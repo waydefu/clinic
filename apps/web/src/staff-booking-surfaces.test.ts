@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { hydrateStaff } from '../public/modules/hydrate-staff.js';
 import { isInternalTestBookingEnabled } from '../public/modules/api-client.js';
+// @ts-expect-error — the repository gate is plain ESM with no type declarations.
+import { sourceWithParts } from '../../../scripts/web-merge.mjs';
 
 describe('public booking vs staff surfaces', () => {
   it('enables Canonical Booking API on isolated C1 preview without Google login', () => {
@@ -181,10 +183,7 @@ describe('public booking vs staff surfaces', () => {
     expect(totpSession).toContain('teardownCalendarPilotSessions');
     expect(totpSession).toContain("credentials: 'same-origin'");
     expect(totpSession).toContain('runWorkbenchCalendarPilotLogout');
-    const admin = readFileSync(
-      fileURLToPath(new URL('../public/admin-bootstrap.js', import.meta.url)),
-      'utf8'
-    );
+    const admin = sourceWithParts('admin-bootstrap.js');
     expect(admin).not.toContain("void fetch('/v1/calendar-session'");
     expect(admin).toContain('runWorkbenchCalendarPilotLogout');
     expect(admin).toContain(

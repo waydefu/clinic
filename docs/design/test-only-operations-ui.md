@@ -90,7 +90,7 @@ D-006/D-010 已核准；D-006 目前已有部分 server-side 委派授權碼證�
 | 選取狀態不單靠顏色 | 色覺障礙者無法辨識 | 邊框粗細 + 勾號 + `aria-pressed` |
 | 觸控目標至少 44px | 行動裝置誤觸 | `.slot-chip`、`.text-button` |
 | **送出按鈕不得因驗證未過而停用** | 停用的按鈕不會說明「為什麼不能按」，使用者只能猜 | 按下後逐欄提示並聚焦第一個問題欄位 |
-| 錯誤在離開欄位後才提示，送出時全部攤開 | 邊打邊報錯很煩躁；送出時則要一次講完 | `patient-app.js` 的 `touched` 集合 |
+| 錯誤在離開欄位後才提示，送出時全部攤開 | 邊打邊報錯很煩躁；送出時則要一次講完 | `modules/patient-app/form.js` 的 `touched` 集合 |
 | 錯誤訊息以 `aria-describedby` 綁定欄位，並帶 `role="alert"` 與 `aria-invalid` | 螢幕報讀者需要知道是哪一欄、錯在哪 | `patient.html` |
 | 必填以文字說明加符號標示，不只用顏色；紅色星號緊跟欄名同列，四個患者資料 input 全寬等寬 | 同上；符號掉到獨立列會切斷欄名與狀態的視覺關係，原生 date 欄位也不可保留較短固有寬度 | `.field-label`、`.required-mark`、`.patient-form-grid` 與表單說明 |
 | 錯誤訊息要說「怎麼填才對」而非只說「格式錯誤」 | 可行動的訊息才有用 | `patient-registry.js` 的 `fieldErrors` |

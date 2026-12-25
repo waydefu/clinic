@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
+// @ts-expect-error — the repository gate is plain ESM with no type declarations.
+import { sourceWithParts } from '../../../scripts/web-merge.mjs';
+
 // P13 / S4-4: the booking page must carry no medical solicitation wording.
 // Basis: 醫療法第 61 條 and 衛署醫字第0940203047號公告 (gifts, discounts,
 // lotteries, vouchers, interest-free / instalment / low-down-payment /
@@ -109,7 +112,7 @@ describe('booking page solicitation wording (P13)', () => {
   });
 
   it('patient-app.js has no banned term', () => {
-    expect(hits([jsSource(read('patient-app.js'))])).toEqual([]);
+    expect(hits([jsSource(sourceWithParts('patient-app.js'))])).toEqual([]);
   });
 
   it.each(MODULES)('modules/%s has no banned term', (name) => {

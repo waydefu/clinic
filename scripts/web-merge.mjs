@@ -1,4 +1,6 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // 原始碼分成小檔、發布時併回一個檔（PUBLISH-MERGE-2026-12-25）。
 //
@@ -34,15 +36,100 @@ export function isPart(path) {
   return Object.values(MERGED_FILES).some((folder) => path.startsWith(folder));
 }
 
-/** 從匯入關係找一圈繞回自己的路，沒有就是 undefined。 */
-function findCycle(inputs, path, trail = []) {
-  if (trail.includes(path)) return [...trail.slice(trail.indexOf(path)), path];
-  for (const next of inputs[path]?.imports ?? []) {
-    const cycle = next.external
-      ? undefined
-      : findCycle(inputs, next.path, [...trail, path]);
-    if (cycle !== undefined) return cycle;
-  }
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+
+/**
+ * 名單上的檔和它現有的小檔，從 repo 根目錄算的路徑，原檔在前。檢查「這一頁的程式」要
+ * 用這個列，只讀原檔的話，搬進小檔的那一段就沒有人看。
+ *
+ * @param {string} entry 名單上的檔，例如 `patient-app.js`
+ */
+export function withParts(entry, root = ROOT) {
+  const folder = MERGED_FILES[entry];
+  if (folder === undefined) fail(`${entry} 不在名單上。`);
+  const directory = `${root}/apps/web/public/${folder}`;
+  const parts = existsSync(directory)
+    ? readdirSync(directory, { recursive: true })
+        .map((name) => String(name).replaceAll('\\', '/'))
+        .filter((name) => name.endsWith('.js'))
+        .sort()
+    : [];
+  return [entry, ...parts.map((name) => folder + name)].map(
+    (path) => `apps/web/public/${path}`
+  );
+}
+
+/** 名單上的檔和它的小檔的全文，接成一段。 */
+export function sourceWithParts(entry, root = ROOT) {
+  return withParts(entry, root)
+    .map((path) => readFileSync(`${root}/${path}`, 'utf8'))
+    .join('\n');
+}
+
+/** esbuild 的錯誤換成一句話；自己丟的錯也從這裡出來。 */
+function readable(error) {
+  throw new Error(
+    error.errors?.map(({ text }) => text).join('\n') || error.message,
+    { cause: error }
+  );
+}
+
+/**
+ * 從一個檔出發，所有碰得到的檔各自匯入誰，照寫的順序。`import()` 用到才下載，不算。
+ * 不併的檔也要走進去，才看得到「小檔 → 別的檔 → 原檔」這種繞回來的路。
+ */
+async function staticImports(build, files, entry) {
+  const { metafile } = await build({
+    entryPoints: [entry],
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2022',
+    write: false,
+    logLevel: 'silent',
+    metafile: true,
+    plugins: [
+      {
+        name: 'every-static-import',
+        setup(plugin) {
+          plugin.onResolve({ filter: /.*/ }, ({ path, importer, kind }) => {
+            if (kind === 'entry-point')
+              return { path: entry, namespace: 'public' };
+            const target = resolveFrom(importer, path);
+            return files.has(target)
+              ? { path: target, namespace: 'public' }
+              : { path, external: true };
+          });
+          plugin.onLoad({ filter: /.*/, namespace: 'public' }, ({ path }) => ({
+            contents: String(files.get(path)),
+            loader: 'js'
+          }));
+        }
+      }
+    ]
+  }).catch(readable);
+  const name = (path) => path.replace(/^public:/, '');
+  return new Map(
+    Object.entries(metafile.inputs).map(([path, { imports }]) => [
+      name(path),
+      imports
+        .filter(({ kind }) => kind === 'import-statement')
+        .map((item) => name(item.path))
+    ])
+  );
+}
+
+/** 從一個檔沿著匯入走，繞回自己的最短路，沒有就是 undefined。 */
+function findCycle(graph, start) {
+  const seen = new Set();
+  const trails = [[start]];
+  for (const trail of trails)
+    for (const next of graph.get(trail.at(-1)) ?? []) {
+      if (next === start) return [...trail, next];
+      if (seen.has(next)) continue;
+      seen.add(next);
+      trails.push([...trail, next]);
+    }
   return undefined;
 }
 
@@ -50,7 +137,10 @@ function findCycle(inputs, path, trail = []) {
  * 小檔載入時會做的事，沒有就是空字串。把小檔當成沒人要用來打包，esbuild 會拿掉所有
  * 純宣告，留下的就是載入時真的會執行的。
  *
- * 確定只是讀取、先後不影響結果的呼叫，在前面標 `@__PURE__` 就放行。
+ * 沒有任何匯入的小檔，esbuild 會先算出 `60 * 1000` 和用檔內常數組成的字串，不算
+ * 做事；有匯入時它不先算，仍會被擋。確定只是讀取、先後不影響結果的，在值的前面標
+ * `@__PURE__` 就放行。不要標在單獨一行的呼叫上：沒有人用它的結果，壓縮時整行會被
+ * 刪掉。
  */
 async function loadTimeWork(build, contents) {
   const result = await build({
@@ -60,6 +150,7 @@ async function loadTimeWork(build, contents) {
     target: 'es2022',
     charset: 'utf8',
     write: false,
+    minifySyntax: true,
     logLevel: 'silent',
     plugins: [
       {
@@ -91,6 +182,9 @@ async function loadTimeWork(build, contents) {
  * 才輪到小檔和原檔。例如小檔排在 `ui.js` 前面匯入，直接載入是小檔、`ui.js`、原檔，
  * 併檔後是 `ui.js`、小檔、原檔。所以小檔載入時不可以做事，只能宣告；要做的事寫成
  * 函式，由原檔在原來的位置呼叫，兩邊的結果才會一樣。
+ *
+ * 留在外面的檔彼此的先後也可能對調：小檔排在前面，它匯入的外部檔就跟著先執行。所以
+ * 原檔和小檔都要把小檔的匯入排在其他匯入之前，先後才會和直接載入相同。
  *
  * @param {Map<string, string | Uint8Array>} files public 底下的檔案
  * @param {string} entry 要併的檔
@@ -149,29 +243,45 @@ export async function mergeFile(files, entry) {
         }
       }
     ]
-  }).catch((error) => {
-    throw new Error(
-      error.errors?.map(({ text }) => text).join('\n') || error.message,
-      { cause: error }
-    );
-  });
-  // 例如小檔忘了 export：esbuild 只警告，名稱會變成 undefined 照樣出貨。
+  }).catch(readable);
+  const parts = [...used].filter((path) => path !== entry);
+  // 沒有 import 也沒有 export 的檔，esbuild 不當成模組：忘了 export 的名稱會變成
+  // undefined 照樣出貨，用預設匯入時連警告都沒有。
+  const script = parts.find(
+    (path) => result.metafile.inputs[`public:${path}`].format !== 'esm'
+  );
+  if (script !== undefined)
+    fail(`${script} 沒有 import 也沒有 export，是不是忘了 export？`);
   if (result.warnings.length > 0)
     fail(result.warnings.map(({ text }) => text).join('\n'));
-  // 併檔會把頂層的 const 改成 var。繞一圈匯入時，載入當下拿到還沒算好的值，直接載入
-  // 會報錯，併檔後卻是 undefined。
-  const { inputs } = result.metafile;
-  const cycle = findCycle(inputs, `public:${entry}`);
-  if (cycle !== undefined)
-    fail(
-      `匯入繞了一圈：${cycle.join(' → ').replaceAll('public:', '')}。小檔不能匯入原檔，` +
-        '共用的值用參數傳，或放到另一個小檔。'
-    );
+
+  const graph = await staticImports(build, files, entry);
   for (const path of used) {
-    if (path === entry) continue;
+    // 併檔會把頂層的 const 改成 var。繞一圈匯入時，載入當下拿到還沒算好的值，直接
+    // 載入會報錯，併檔後卻是 undefined。
+    const cycle = findCycle(graph, path);
+    if (cycle !== undefined)
+      fail(
+        `匯入繞了一圈：${cycle.join(' → ')}。小檔不能匯入原檔，也不能匯入會用到` +
+          '原檔的檔；共用的值用參數傳，或放到另一個小檔。'
+      );
+    const imports = graph.get(path);
+    const other = imports.findIndex((target) => !target.startsWith(folder));
+    const late = imports.findLast((target) => target.startsWith(folder));
+    if (other !== -1 && imports.lastIndexOf(late) > other)
+      fail(
+        `${path} 先匯入 ${imports[other]} 才匯入小檔 ${late}。小檔的匯入要排在` +
+          '其他匯入之前，執行的先後才會和直接載入相同。'
+      );
+  }
+  for (const path of parts) {
     const work = await loadTimeWork(build, String(files.get(path)));
     if (work !== '')
-      fail(`${path} 載入時就會做事，要寫成函式由 ${entry} 呼叫：\n${work}`);
+      fail(
+        `${path} 載入時就會做事，要寫成函式由 ${entry} 呼叫。如果只是組合常數` +
+          '（算式、樣板字串、展開、Object.freeze、讀別的檔的欄位），寫成 ' +
+          `/* @__PURE__ */ (() => 原本的值)()。\n${work}`
+      );
   }
   const orphan = partsOf(files, folder).find((path) => !used.has(path));
   if (orphan !== undefined) fail(`${orphan} 沒有被 ${entry} 用到，不會出貨。`);

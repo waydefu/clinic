@@ -1,3 +1,26 @@
+// 小檔排在最前面，發布時併回這個檔。它們用到的第一個外部檔也是 trusted-html.js
+// （web-merge.test.mjs 檢查）。
+import { elements } from './modules/patient-app/shared.js';
+import {
+  message,
+  notice,
+  callButton,
+  syncStatusVisibility,
+  UNREAD,
+  clearMessage,
+  phrases
+} from './modules/patient-app/notices.js';
+import {
+  clearUnconfirmed,
+  showFieldErrors,
+  patientInput,
+  formFields,
+  touched,
+  NATIONALITY_INPUTS,
+  fieldUi,
+  FIELD_INPUTS,
+  monthDayValue
+} from './modules/patient-app/form.js';
 // Trusted Types 的 default policy。必須第一個匯入：它要在任何模組
 // 有機會寫 innerHTML 之前就註冊好。
 import { assertRenderable } from './modules/trusted-html.js';
@@ -10,11 +33,6 @@ import {
 } from './modules/constants.js';
 import { renderTagOptions } from './modules/tag-picker.js';
 import { openPolicyDialog } from './modules/policy-dialog.js';
-import {
-  fieldErrors,
-  phoneBeforeNationality,
-  phoneHint
-} from './modules/patient-registry.js';
 import { isUpcomingSlot } from './modules/schedule-engine.js';
 import {
   DEFAULT_ANNOUNCEMENT_BODY,
@@ -58,9 +76,6 @@ const LOCAL_STORAGE_NOTICE = {
   warning: '合成測試預覽｜勿填真實患者或健康資料；測試資料只存本機瀏覽器。',
   confirmation: '我了解此頁為測試版本，填寫的資料只會保存在我這台裝置的瀏覽器。'
 };
-const elements = Object.fromEntries(
-  [...document.querySelectorAll('[id]')].map((element) => [element.id, element])
-);
 // 後備文案只給「JS 沒跑」。JS 在跑時失敗不再打開它（它會叫人檢查 JavaScript）；
 // 線上模式載入中直接顯示（停用的）流程與載入說明，不留空白。
 elements['booking-fallback'].hidden = true;
@@ -186,94 +201,6 @@ async function refreshPublishedGrid(context) {
     state = { ...state, slots, slotsUnread };
 }
 
-// 主流程 status 唯一播報；modal 內改由 lookup status 播報。
-let inlineStatus;
-// 成功與進度只給報讀器；只有第一步的錯誤才佔版面。
-function syncStatusVisibility() {
-  const status = elements['patient-status'];
-  const hidden =
-    status.dataset.state !== 'error' ||
-    document.body.dataset.bookingFlowStep !== '1';
-  status.classList.toggle('visually-hidden', hidden);
-  // 手機版 .status-message 的 position: static 會蓋掉 .visually-hidden 的 absolute，
-  // 隱藏區就佔回 54px；用 CSSOM（CSP 允許）直接指定。
-  status.style.position = hidden ? 'absolute' : '';
-}
-// 訊息裡的診所電話一律做成可撥的連結（年長者在手機上直接點）。標點後面放 <wbr>：
-// WebKit 的 keep-all 連標點後面也不換行，會折成「…生日／。還是…」。
-const sentence = (text) =>
-  escapeHtml(text)
-    .replace(/[，。；]/g, '$&<wbr>')
-    .replaceAll(
-      CLINIC.phoneDisplay,
-      `<a href="${CLINIC.phoneHref}">${CLINIC.phoneDisplay}</a>`
-    );
-function setText(element, text) {
-  element.innerHTML = assertRenderable(sentence(text));
-}
-// 測試版本那一句只在詞與詞之間換行（曾折成「填／寫的資料」）；字一個都不改。
-const phrases = (element, text) => {
-  element.innerHTML = assertRenderable(
-    sentence(text).replace(/資料|會送到|保存在|診所的|我這台/g, '$&<wbr>')
-  );
-};
-
-function message(text, tone = 'info', anchorId, retry) {
-  const dialog = elements['booking-management-dialog'];
-  const inLookup = dialog.open && anchorId === 'booking-lookup-status';
-  if (!inLookup) {
-    setText(elements['patient-status'], text);
-    elements['patient-status'].dataset.state = tone;
-    syncStatusVisibility();
-  }
-  const target = anchorId === undefined ? undefined : elements[anchorId];
-  if (inlineStatus !== undefined && inlineStatus !== target) {
-    inlineStatus.hidden = true;
-    inlineStatus.textContent = '';
-  }
-  inlineStatus = target;
-  if (target !== undefined) {
-    setText(target, text);
-    // 找不到預約：號碼做成按鈕，不用回頭找。
-    if (text === PATIENT_LOOKUP_ERROR)
-      target.innerHTML = assertRenderable(
-        sentence(text) + callButton('secondary')
-      );
-    target.dataset.state = tone;
-    target.hidden = false;
-  }
-  if (retry !== undefined)
-    addRetry(target ?? elements['patient-status'], retry);
-}
-
-// 問題處理好了，就把說明收掉；看不到的主狀態留著同一句，回到第一步會再出現。
-function clearMessage(id) {
-  elements[id].toggleAttribute('hidden', true);
-  elements[id].textContent = '';
-  elements['patient-status'].textContent = '';
-}
-
-function addRetry(box, retry) {
-  const button = document.createElement('button');
-  // 送出沒成功時，下一步就是重試：自己一整行、最醒目，「送出預約」由樣式退成次要（G1）。
-  button.className = `button ${box === elements['patient-submit-status'] ? 'button-primary' : 'button-tertiary'} inline-retry`;
-  button.type = 'button';
-  button.textContent = '重試';
-  button.addEventListener('click', () => retry());
-  box.append(' ', button);
-}
-
-const callButton = (tone) =>
-  `<a class="button button-${tone}" href="${CLINIC.phoneHref}">打電話 ${CLINIC.phoneDisplay}</a>`;
-
-// 讀不到時段、沒有時段：一句標題、怎麼辦，再來是整行的按鈕（PATIENT-BOOKING-2026-12-25）。
-function notice(box, title, text = '', retry) {
-  box.innerHTML = assertRenderable(
-    `<strong>${title}</strong>${text && `<p>${sentence(text)}</p>`}${retry ? '<button class="button button-primary inline-retry" type="button">重試</button>' : ''}${callButton(retry ? 'secondary' : 'primary')}`
-  );
-  box.querySelector('button')?.addEventListener('click', () => retry());
-}
-const UNREAD = ['現在讀不到可以約的時間', '請按「重試」，或直接打電話給我們。'];
 function noticeWithRetry(title, text, anchorId) {
   message(`${title}。${text}`, 'error', anchorId);
   notice(elements[anchorId ?? 'patient-status'], title, text, () =>
@@ -961,131 +888,11 @@ function renderConfirmation() {
   updateSubmitState();
 }
 
-const NATIONALITY_INPUTS = [
-  'patient-nationality-domestic',
-  'patient-nationality-foreign'
-];
-
-const formFields = [
-  'patient-name',
-  ...NATIONALITY_INPUTS,
-  'patient-phone',
-  'patient-birth-month',
-  'patient-birth-day'
-];
-
-// 月、日兩格拼成 domain 認得的 `--MM-DD`（XSD gMonthDay）。只填一半一律回空字串，
-// 讓 domain 報 `required`——使用者沒有填錯，是還沒填完。
-function monthDayValue(monthId, dayId) {
-  const pad = (value) => (value.length === 1 ? `0${value}` : value);
-  const month = elements[monthId].value.trim();
-  const day = elements[dayId].value.trim();
-  if (month === '' || day === '') return '';
-  return `--${pad(month)}-${pad(day)}`;
-}
-
-function nationalityValue() {
-  const checked = NATIONALITY_INPUTS.find((id) => elements[id].checked);
-  return checked === undefined ? '' : elements[checked].value;
-}
-
-function patientInput() {
-  return {
-    name: elements['patient-name'].value,
-    phone: elements['patient-phone'].value,
-    birthDate: monthDayValue('patient-birth-month', 'patient-birth-day'),
-    nationality: nationalityValue()
-  };
-}
-
-// domain 的欄位名 → 畫面上「該把錯誤放哪裡、焦點帶到哪裡」。生日兩格只有一則
-// 錯誤，掛在分組下方，焦點帶到月份；國籍的焦點帶到第一個選項。
-const FIELD_UI = {
-  name: { input: 'patient-name', error: 'patient-name-error' },
-  nationality: {
-    input: 'patient-nationality-domestic',
-    error: 'patient-nationality-error'
-  },
-  phone: { input: 'patient-phone', error: 'patient-phone-error' },
-  birthDate: { input: 'patient-birth-month', error: 'patient-birth-error' }
-};
-
-const FIELD_INPUTS = {
-  birthDate: ['patient-birth-month', 'patient-birth-day'],
-  nationality: NATIONALITY_INPUTS
-};
-
-function fieldUi(field) {
-  return FIELD_UI[field];
-}
-
-// 只對「使用者已經離開過」的欄位顯示錯誤，避免一進表單就滿江紅。
-const touched = new Set();
-
-function showFieldErrors(only = touched) {
-  const input = patientInput();
-  const errors = fieldErrors(input);
-  // 跳過國籍、又填完了電話（或按了送出）才提醒，還在打電話的當下不先標紅。
-  const early = phoneBeforeNationality(input.phone, input.nationality);
-  if (
-    errors.phone === undefined &&
-    early !== undefined &&
-    only.has('patient-phone') &&
-    NATIONALITY_INPUTS.some((id) => only.has(id))
-  )
-    errors.phone = early;
-  // 先清空所有錯誤位置再逐一填，避免上一輪的紅字留在已經改好的欄位上。
-  for (const { error: id } of Object.values(FIELD_UI)) {
-    elements[id].textContent = '';
-    elements[id].hidden = true;
-  }
-  for (const id of formFields) {
-    elements[id].setAttribute('aria-invalid', 'false');
-    elements[id].closest('label')?.classList.remove('has-error');
-  }
-
-  for (const [field, message] of Object.entries(errors)) {
-    const ui = fieldUi(field);
-    if (ui === undefined) continue;
-    // 由多個控制項組成的欄位（生日兩格、國籍兩個選項）只要有一個被造訪過，
-    // 就算這個邏輯欄位已經被造訪。
-    const seen = (FIELD_INPUTS[field] ?? [ui.input]).some((id) => only.has(id));
-    if (!seen) continue;
-    setText(elements[ui.error], message);
-    elements[ui.error].hidden = false;
-    // 生日月、日都空著就兩格都標；只空一格就標那一格（G5）。
-    const blank = (FIELD_INPUTS[field] ?? []).filter(
-      (id) => elements[id].type === 'text' && elements[id].value.trim() === ''
-    );
-    for (const id of blank.length > 0 ? blank : [ui.input]) {
-      elements[id].setAttribute('aria-invalid', 'true');
-      elements[id].closest('label')?.classList.add('has-error');
-    }
-  }
-  // 填之前就說要哪種號碼；已經有紅字時不重複。放在這裡，按送出一次標出所有錯誤時
-  // 也會跟著清掉（盲測 12/18：灰色提示和紅字同時出現）。
-  setText(
-    elements['patient-phone-hint'],
-    phoneHint(input.nationality) ||
-      (elements['patient-phone-error'].hidden
-        ? '請填 09 開頭的手機，例如 0912345678。'
-        : '')
-  );
-  // 照表單由上而下的順序交回：送出時焦點落在第一個有錯的欄位。電話的提醒是後補的，
-  // 不重排會排到生日後面，焦點就跳過上面已經紅了的電話。
-  return {
-    ...Object.fromEntries(
-      Object.keys(FIELD_UI)
-        .filter((field) => errors[field] !== undefined)
-        .map((field) => [field, errors[field]])
-    ),
-    ...errors
-  };
-}
-
 // 送出鈕刻意保持可按。停用的按鈕不會說明「為什麼不能按」，使用者只能自己猜；
 // 改為按下後把問題逐欄指出來，並把焦點帶到第一個要修正的地方。
 function updateSubmitState() {
+  // 回診沿用原聯絡資料，不用勾這一項。
+  if (hasReturnSession()) clearUnconfirmed();
   const problems = Object.keys(showFieldErrors()).length > 0;
   const notice = elements['patient-submit-status'].textContent;
   if (
@@ -1389,10 +1196,7 @@ elements['open-privacy-policy'].addEventListener('click', (event) => {
 });
 
 elements['synthetic-confirmation'].addEventListener('change', () => {
-  if (elements['synthetic-confirmation'].checked) {
-    elements['synthetic-confirmation-error'].hidden = true;
-    elements['synthetic-confirmation-error'].textContent = '';
-  }
+  if (elements['synthetic-confirmation'].checked) clearUnconfirmed();
   updateSubmitState();
 });
 // 離開欄位才提示該欄錯誤（on-blur）；輸入中只更新送出按鈕，避免邊打邊被罵。
@@ -1797,6 +1601,7 @@ function restartBooking({ focusHeading = true } = {}) {
   elements['booking-result'].textContent = '';
   elements['patient-booking-form'].reset();
   touched.clear();
+  clearUnconfirmed();
   verifiedReturnBooking = false;
   carriedReturnContact = false;
   selectedBookingType = 'initial';
