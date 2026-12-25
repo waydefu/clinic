@@ -29,6 +29,15 @@
   border-top: 1px solid var(--line);
   padding-top: var(--space-sm);
 }
+/* 放大文字時卡片很窄：時間跟著螢幕寬縮，小字換行，都不伸到卡片外。 */
+.booking-lookup-card .booking-context .when:last-child > :first-child {
+  font-size: min(calc(var(--text-2xl) * 1.2), 13vw);
+}
+.patient-body .booking-lookup-card .when > span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  word-break: keep-all;
+}
 .booking-lookup-card-heading {
   align-items: center;
   display: flex;

@@ -1639,6 +1639,17 @@ test.describe('患者線上預約', () => {
 
       await doubleText(page);
       await noScroll('查詢對話框');
+      // 對話框沒捲不代表沒超出：時間曾伸到卡片外 41px。
+      expect
+        .soft(
+          await page.locator('.booking-lookup-card').evaluate((card) => {
+            const edge = card.getBoundingClientRect().right;
+            return [...card.querySelectorAll('.when > span')]
+              .filter((part) => part.getBoundingClientRect().right > edge)
+              .map((part) => part.textContent);
+          })
+        )
+        .toEqual([]);
       await openCancel();
       await noScroll('取消確認框');
       await confirm.getByRole('button', { name: '保留預約' }).click();
@@ -1836,7 +1847,7 @@ test.describe('患者線上預約', () => {
           method === 'GET' &&
           target.origin === origin &&
           target.search === '' &&
-          /^(?:\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact|patient-history|patient-managed-actions)(?:\.[a-f0-9]+)?\.js|\/patient-managed(?:\.[a-f0-9]+)?\.css)$/.test(
+          /^(?:\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact|patient-history|patient-managed-actions)(?:\.[a-f0-9]+)?\.js|\/patient-(?:brand|managed)(?:\.[a-f0-9]+)?\.css|\/assets\/booking-band(?:\.[a-f0-9]+)?\.svg)$/.test(
             target.pathname
           )
         );

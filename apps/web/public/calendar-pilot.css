@@ -208,7 +208,6 @@
 }
 .cp-actions {
   display: flex;
-  min-width: 0;
   flex-wrap: wrap;
   gap: var(--space-2xs);
 }
@@ -495,11 +494,9 @@ a.cp-button {
  * 的，另一份放按鈕。 */
 .cp-event[data-candidate-group] {
   padding: var(--space-md) var(--space-lg);
-  border: 1px solid var(--line);
-  border-inline-start: 5px solid color-mix(in srgb, var(--tint-2), var(--ink));
+  border-inline-start-color: color-mix(in srgb, var(--tint-2), var(--ink));
   border-radius: var(--radius-lg);
   background: var(--tint-1);
-  color: var(--ink);
 }
 .cp-event[data-candidate-group='busy'] {
   --tint-1: var(--tint-mist-1);
@@ -512,12 +509,12 @@ a.cp-button {
 .cp-event[data-candidate-group] > .cp-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: center;
   gap: var(--space-xs) var(--space-sm);
 }
+/* 320 寬略小一點，引號裡的整筆預約才放得進一行。 */
 .cp-headline {
   display: block;
-  font-size: var(--text-lg);
+  font-size: clamp(var(--text-md), 0.4rem + 4.5vw, var(--text-lg));
   line-height: 1.35;
   text-wrap: balance;
 }
@@ -591,7 +588,6 @@ a.cp-button {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  justify-content: flex-start;
   padding: var(--space-2xs) var(--space-2xs) 0;
   font-weight: var(--weight-medium);
   text-align: center;

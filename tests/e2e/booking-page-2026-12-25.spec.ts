@@ -1228,6 +1228,16 @@ test.describe('看得出是這間診所：卡片上緣的葉蔭與小樹', () =>
         const left = right - parseFloat(style.width);
         const top = box.top + parseFloat(style.top);
         const bottom = top + parseFloat(style.height);
+        for (const button of panel.querySelectorAll('button')) {
+          const at = button.getBoundingClientRect();
+          if (
+            at.right > left &&
+            at.left < right &&
+            at.bottom > top &&
+            at.top < bottom
+          )
+            return `壓到按鈕「${button.textContent?.trim()}」`;
+        }
         const words = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
         const range = document.createRange();
         while (words.nextNode() !== null) {
@@ -1252,6 +1262,8 @@ test.describe('看得出是這間診所：卡片上緣的葉蔭與小樹', () =>
 
   for (const [width, height, form] of [
     [320, 640, 'none'],
+    [360, 740, 'clear'],
+    [375, 667, 'clear'],
     [390, 844, 'clear'],
     [844, 390, 'clear'],
     [1280, 800, 'clear']
