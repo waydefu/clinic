@@ -56,6 +56,17 @@ describe('managed booking card', () => {
     expect(html).not.toContain('data-managed-reschedule');
   });
 
+  it.each([
+    ['confirmed', '預約成立'],
+    ['completed', '已完成到診'],
+    ['follow_up_required', '待安排回診'],
+    ['cancellation_requested', '取消處理中']
+  ])('客人看到的說法不跟著工作臺改短：%s', (status, label) => {
+    expect(managedCardHtml({ ...appointment, status }, options)).toContain(
+      label
+    );
+  });
+
   it('explains when there is no other slot to move to', () => {
     const taken = {
       id: 'slot_taken',

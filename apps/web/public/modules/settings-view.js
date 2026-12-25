@@ -277,7 +277,7 @@ export function renderAudit(state, filter) {
       const who = accounts.find((account) => account.id === event.actorId);
       const heading = dayHeading(event.occurredAt);
       const title =
-        heading === day ? '' : `<h4 class="st-day-title">${heading}</h4>`;
+        heading === day ? '' : `<h3 class="st-day-title">${heading}</h3>`;
       day = heading;
       return `${title}<div class="st-item audit-row" data-audit-row="${escapeHtml(event.appointmentId)}"><span><span class="st-time">${escapeHtml(clock(event.occurredAt))}</span><strong>${escapeHtml(auditLabels[event.action] ?? '其他操作')}</strong> ${targetHtml(state, event.appointmentId)} ${detail}</span><span class="st-mute">${who === undefined ? '' : escapeHtml(who.label)}</span></div>`;
     })

@@ -101,6 +101,9 @@ export type Permission =
   // CP-05 (BD-POLICY-2026-09-29 §2): manager and system_admin patient
   // retention (MAINTAINER-ROLE-2026-12-15).
   | 'manage_business_retention'
+  // Permanent deletion and setting or clearing a legal hold are the manager's
+  // alone (OWNER-CONFIRM-2026-12-23). system_admin may not.
+  | 'delete_or_hold_patient_records'
   // CP-07 (BD-POLICY-2026-09-29 §6): manager and system_admin termination
   // evidence (MAINTAINER-ROLE-2026-12-15).
   | 'manage_business_termination';
@@ -174,6 +177,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'acknowledge_business_milestone',
     'export_business_data',
     'manage_business_retention',
+    'delete_or_hold_patient_records',
     'manage_business_termination'
   ],
   system_admin: [
@@ -203,7 +207,8 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'record_payroll_adjustment',
     'read_audit',
     // MAINTAINER-ROLE-2026-12-15: everything the manager has except
-    // `acknowledge_business_milestone` (launch and final payment).
+    // `acknowledge_business_milestone` (launch and final payment) and
+    // `delete_or_hold_patient_records` (OWNER-CONFIRM-2026-12-23).
     'read_business_delivery',
     'export_business_data',
     'manage_business_retention',

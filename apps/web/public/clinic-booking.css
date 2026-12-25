@@ -26,22 +26,15 @@
   --forest-light: var(--brand-sage-100);
   --ink-muted: var(--brand-muted);
   --line: var(--brand-line);
-  --forest: var(--brand-forest);
-  --forest-dark: var(--brand-forest-deep);
-  --accent-solid: var(--brand-forest);
-  --accent-solid-strong: var(--brand-forest-deep);
+  /* 主色（--forest、--accent-solid 兩組）、--radius-md 與 --focus-ring 不在這裡重寫：
+     styles.css 的值和 --brand-* 相同，只留那一份（clinic-site.test.ts 釘住兩邊同值）。 */
 
   /* 圓角與陰影改成官網的：卡片一階、膠囊一階；卡片陰影與頁首陰影兩階。 */
-  --radius-md: var(--brand-radius-card);
   --radius-lg: var(--brand-radius-card);
   --radius-xl: var(--brand-radius-card);
   --radius-pill: var(--brand-radius-pill);
   --elevation-1: var(--brand-elevation-card);
   --elevation-2: var(--brand-elevation-header);
-
-  /* 焦點環：官網的 #d49b45 對白底只有 2.45:1，改用實算過的 --brand-focus-ring。
-     深色主題由 styles.css 的 :root[data-theme='dark'] 繼續用淺琥珀。 */
-  --focus-ring: var(--brand-focus-ring);
 
   /* 標題帶的背景：自製的葉形向量圖，放大不會出現方塊。深色主題改用深綠漸層，不載入圖。 */
   --booking-band-image: url('/assets/booking-band.svg');
@@ -263,7 +256,6 @@ html {
 }
 
 .patient-hero h1 {
-  color: var(--forest-dark);
   font-family: var(--font-sans);
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-wide);
@@ -382,7 +374,6 @@ html {
    這裡只把字級升到內文，並讓標籤在頁尾的窄版也留著（styles.css 在手機把它收掉）。
    第一步的資訊卡有一枚，頁尾有一枚；第二步起與手機沒有資訊卡，頁尾那枚每個寬度都顯示。 */
 .patient-credentials {
-  color: var(--ink-muted);
   font-size: var(--text-body);
 }
 
@@ -433,10 +424,9 @@ html {
 
 .booking-context {
   border-left: 3px solid var(--forest);
-  border-radius: var(--radius-sm);
 }
 
-/* 按鈕：膠囊、48px 高。主要＝forest 實心；次要＝1px forest 外框；第三級＝淡綠底。 */
+/* 按鈕：膠囊、48px 高；次要＝1px forest 外框。底色與字色沿用 styles.css。 */
 .button {
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
@@ -446,15 +436,11 @@ html {
 }
 
 .button-primary {
-  background: var(--accent-solid);
   box-shadow: none;
-  color: var(--on-accent);
 }
 
 .button-secondary {
-  background: var(--surface);
   border-color: var(--forest);
-  color: var(--forest-dark);
 }
 
 .button-secondary:not(:disabled):hover {
@@ -477,7 +463,6 @@ html {
 
 .service-choice:hover {
   background: var(--surface);
-  border-color: var(--forest);
   transform: none;
 }
 
@@ -498,7 +483,6 @@ html {
 }
 
 .slot-chip.is-selected {
-  background: var(--forest-light);
   border-width: 2px;
   padding: calc(var(--space-xs) - 1px) calc(var(--space-2xs) - 1px);
 }
@@ -519,7 +503,6 @@ html {
 }
 
 .patient-slot-date {
-  border-radius: var(--radius-md);
   box-shadow: var(--elevation-1);
 }
 
@@ -581,7 +564,6 @@ html {
   font-family: var(--font-sans);
   font-size: var(--text-body);
   font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-label);
   margin: 0;
 }
 

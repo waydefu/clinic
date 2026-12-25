@@ -6,6 +6,7 @@
 **不授權：** production、真實病患資料、production deletion、雲端部署或備份操作。
 production 套用仍需專業隱私／法律審查及另行授權。
 **後續修訂（2026-10-30）：** 決策第 3 點的「第 30 天起不得復原」已被 [decision register](../product/phase-1-decision-register.md)「2026-10-30 Sol：既有答案更正」取代；封存病患未永久刪除前管理者均可復原，30 天只是列入「待永久刪除」清單的門檻。`packages/domain/src/business-delivery-policy.ts` 的 `recoverableDays: 30` 尚未對齊此修訂。
+**後續修訂（2026-12-23）：** 決策第 1 點的角色改為：封存與復原由 `manager` 與 `system_admin`（維護者）執行（`MAINTAINER-ROLE-2026-12-15`）；永久刪除、設定或解除 legal hold 仍只有 `manager`，維護者不行（`OWNER-CONFIRM-2026-12-23`）。
 
 ## 背景
 
