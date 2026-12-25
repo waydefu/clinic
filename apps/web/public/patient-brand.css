@@ -62,13 +62,15 @@
     margin-inline-end: 6rem;
   }
 }
-/* 位置不夠時（320 寬、字放大）先縮小、再不顯示；第三步上面兩顆按鈕佔滿一列，直接不放。 */
+/* 位置不夠時（320 寬、字放大）先縮小、再不顯示；320 寬的第三步，上面兩顆按鈕佔滿一列，不放。 */
 @container brand-panel (width < 20rem) {
   .patient-body .booking-panel::after {
     height: 4.8rem;
     background-size: 60rem;
     width: 3.7rem;
   }
+}
+@container brand-panel (width < 18rem) {
   .patient-body [data-booking-step='3']::after {
     display: none;
   }
