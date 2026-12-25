@@ -214,7 +214,7 @@ describe('CAL-PILOT extension policy', () => {
     expect(client).toContain(
       '這是測試網站，只放測試資料：請不要輸入真實客人的姓名、電話或病歷。'
     );
-    expect(client).toContain('<span>日曆同步測試</span>');
+    expect(client).toContain('<span>日曆審核</span>');
     expect(client).not.toContain('30 天合成');
   });
 });

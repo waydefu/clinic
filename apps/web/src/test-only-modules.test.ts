@@ -253,7 +253,7 @@ describe('週曆事件排版', () => {
         .find((part) => part.includes(`wk-head-${date}`))!;
     // 位數不含已取消與爽約，爽約另外寫（和今天頁同一個算法）。
     // 有預約的日子不說「沒有預約」，整天沒有預約的才說。
-    expect(day('2030-01-02')).toContain('，1 位，爽約 1<');
+    expect(day('2030-01-02')).toContain('，1 位，另有爽約\u00a01\u00a0位<');
     expect(day('2030-01-02')).not.toContain('沒有預約');
     expect(day('2030-01-03')).toContain('，2 位<');
     // 沒有預約的日子只有日期加一行，不重複平常的看診時間。
@@ -388,7 +388,7 @@ describe('病人查詢與自助取消', () => {
       { ...verification, birthDate: '1990-05-20' }
     ])
       expect(() => lookupPatientAppointments(state, bad)).toThrow(
-        '找不到符合的預約。請確認電話與生日；初診預約或還是找不到，請來電診所。'
+        '找不到符合的預約。請再確認電話和生日。還是找不到，或約的是初診，請打電話給我們。'
       );
   });
 
@@ -409,7 +409,7 @@ describe('病人查詢與自助取消', () => {
       birthDate: '1988-05-20'
     });
     expect(() => lookupPatientAppointments(state, verification)).toThrow(
-      '找不到符合的預約。請確認電話與生日；初診預約或還是找不到，請來電診所。'
+      '找不到符合的預約。請再確認電話和生日。還是找不到，或約的是初診，請打電話給我們。'
     );
   });
 

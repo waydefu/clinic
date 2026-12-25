@@ -63,6 +63,8 @@ import {
   compareRows,
   lacksClinicTime,
   needsBooking,
+  NEVER_CLOSED,
+  neverClosed,
   displayTime,
   fillSlotPicker,
   googleDayUrl,
@@ -80,6 +82,7 @@ import {
   syncMetrics,
   taipeiClock,
   takeoverBlock,
+  textNode,
   timeParts,
   whenSpans
 } from './calendar-pilot-review.js';
@@ -118,14 +121,8 @@ export async function signOutCalendarPilotFirebase() {
   await (auth === undefined ? clearSavedFirebaseSignIn() : signOut(auth));
 }
 
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
+const escapeHtml = (value) =>
+  String(value).replace(/[&<>"']/g, (mark) => `&#${mark.charCodeAt(0)};`);
 
 const NETWORK_ERROR_MESSAGE = '網路連線中斷，請確認網路後再試一次。';
 const GENERIC_ERROR_MESSAGE = '目前無法完成操作，請稍後再試。';
@@ -180,8 +177,7 @@ function showInlineError(container, error) {
   }
   let node = container.querySelector(':scope > [data-inline-error]');
   if (node === null) {
-    node = document.createElement('p');
-    node.className = 'cp-alert';
+    node = textNode('p', 'cp-alert', '');
     node.dataset.tone = 'error';
     node.dataset.inlineError = '';
     node.setAttribute('role', 'alert');
@@ -190,6 +186,16 @@ function showInlineError(container, error) {
   node.textContent = text;
   return node;
 }
+
+const newButton = (label, primary) =>
+  Object.assign(
+    textNode(
+      'button',
+      `cp-button${primary ? ' cp-button-primary' : ''}`,
+      label
+    ),
+    { type: 'button' }
+  );
 
 function errorText(error) {
   if (typeof error === 'string') return error;
@@ -204,29 +210,19 @@ function errorText(error) {
  */
 function confirmAction({ title, detail, confirmLabel, plain }, opener) {
   return new Promise((resolve) => {
-    const dialog = document.createElement('dialog');
-    dialog.className = 'cp-dialog';
-    const body = document.createElement('div');
-    body.className = 'cp-correction';
-    const heading = document.createElement('h2');
+    const dialog = textNode('dialog', 'cp-dialog', '');
+    const body = textNode('div', 'cp-correction', '');
+    const heading = textNode('h2', '', title);
     heading.id = 'cp-confirm-heading';
-    heading.textContent = title;
-    const text = document.createElement('p');
+    const text = textNode('p', '', detail);
     text.id = 'cp-confirm-detail';
-    text.textContent = detail;
     dialog.setAttribute('aria-labelledby', heading.id);
     dialog.setAttribute('aria-describedby', text.id);
-    const actions = document.createElement('div');
-    actions.className = 'cp-actions';
-    const back = document.createElement('button');
-    back.type = 'button';
-    back.className = 'cp-button';
-    back.textContent = '返回，不處理';
+    const actions = textNode('div', 'cp-actions', '');
+    const back = newButton('返回，不處理');
     back.addEventListener('click', () => dialog.close());
-    const go = document.createElement('button');
-    go.type = 'button';
-    go.className = `cp-button cp-button-${plain ? 'primary' : 'danger'}`;
-    go.textContent = confirmLabel;
+    const go = newButton(confirmLabel, plain);
+    if (!plain) go.classList.add('cp-button-danger');
     go.addEventListener('click', () => dialog.close('confirm'));
     actions.append(back, go);
     body.append(heading, text, actions);
@@ -285,11 +281,8 @@ function announce(text, tone = 'info', near) {
   statusMessage = text ? { text, tone } : null;
   paintStatus();
   if (near === undefined || near === null) return;
-  const note = document.createElement('p');
-  note.className = 'cp-alert';
-  note.dataset.tone = tone === 'error' ? 'error' : 'success';
-  note.dataset.resultNote = '';
-  note.textContent = text;
+  const note = textNode('p', 'cp-alert', text);
+  note.dataset.tone = tone;
   near.after(note);
 }
 
@@ -371,16 +364,24 @@ window.addEventListener('beauessence:reauth-discard', () =>
   reauthReuse.clear()
 );
 
-// 只有工作臺會要求重新登入。說明卡要先出現：登出一開始就會清掉登入狀態。登出沒完成
-// 時重新載入，開機流程會顯示「登出未完成」與重試。
-function endSessionAfterWrongAccount() {
-  showSessionEnded(WRONG_ACCOUNT_MESSAGE);
+const endSession = () =>
   teardownCalendarPilotSessions({
     deleteServerSession: () =>
       request('/calendar-session', { method: 'DELETE' }),
     signOut: () => signOutCalendarPilotFirebase(),
     storage: sessionStorage
-  }).catch(() => location.reload());
+  });
+const endSessionAndReload = async () => {
+  await endSession();
+  csrfToken = undefined;
+  location.reload();
+};
+
+// 只有工作臺會要求重新登入。說明卡要先出現：登出一開始就會清掉登入狀態。登出沒完成
+// 時重新載入，開機流程會顯示「登出未完成」與重試。
+function endSessionAfterWrongAccount() {
+  showSessionEnded(WRONG_ACCOUNT_MESSAGE);
+  endSession().catch(() => location.reload());
 }
 
 async function freshIdToken() {
@@ -479,8 +480,7 @@ function bootStatusView(message) {
 /** 登入卡與讀取失敗也用在工作臺：只有日曆審核的入口才寫日曆、給返回工作臺。 */
 const onReviewPage = () =>
   new URLSearchParams(location.search).get('calendarPilot') === '1';
-const BACK_TO_WORKBENCH =
-  '<a class="cp-button" href="/staff" data-back-to-workbench>返回工作臺</a>';
+const BACK_TO_WORKBENCH = '<a class="cp-button" href="/staff">返回工作臺</a>';
 
 function loginView() {
   root.innerHTML = assertRenderable(`
@@ -568,14 +568,7 @@ function showLogoutLocked(message = CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT) {
     const release = lockButton(button, '正在登出…');
     if (release === undefined) return;
     try {
-      await teardownCalendarPilotSessions({
-        deleteServerSession: () =>
-          request('/calendar-session', { method: 'DELETE' }),
-        signOut: () => signOutCalendarPilotFirebase(),
-        storage: sessionStorage
-      });
-      csrfToken = undefined;
-      location.reload();
+      await endSessionAndReload();
     } catch {
       release();
       root.querySelector('[data-login-status]').textContent =
@@ -585,19 +578,19 @@ function showLogoutLocked(message = CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT) {
   });
 }
 
-const FIELD_LABELS = Object.freeze({
+const FIELD_LABELS = {
   operationalStatus: '預約狀態'
-});
+};
 
-const HEALTH_LABELS = Object.freeze({
+const HEALTH_LABELS = {
   idle: '待命',
   syncing: '同步中',
   healthy: '正常',
   degraded: '異常，請通知管理者',
   expired: '已到期'
-});
+};
 
-const VALIDATION_LABELS = Object.freeze({
+const VALIDATION_LABELS = {
   title_missing: '缺少標題',
   title_format_invalid: '標題看不出是哪位客人、初診還是回診',
   patient_code_unknown: '客人代碼不存在',
@@ -608,9 +601,10 @@ const VALIDATION_LABELS = Object.freeze({
   appointment_off_grid: '時間沒有對到時段',
   appointment_outside_hours: '那個時間沒有開放預約',
   busy_reason_unknown: '看不出忙碌的原因'
-});
+};
 
 const UNDOABLE = '送出後無法復原。';
+const CHANGEABLE = '之後要再改，請到工作臺改期。';
 
 /**
  * 一顆決定按鈕：有 detail 就先確認，確認框標題與按鈕都用同一個後果文字。
@@ -638,26 +632,26 @@ function decision(action, label, done, detail, result, after = UNDOABLE) {
 function candidateDecisions(candidate) {
   const subject = candidateSubject(candidate);
   const name = subject.who;
-  const google =
-    candidate.startsAt === null ? '' : ` ${displayTime(candidate.startsAt)}`;
+  // 忙碌寫到幾點結束；預約一律 30 分鐘，只寫開始。
+  const at = (item) =>
+    item?.startsAt
+      ? ` ${(candidate.kind.includes('block') ? rangeParts(item.startsAt, item.endsAt) : timeParts(item.startsAt)).join('')}`
+      : '';
+  const google = at(candidate);
   // 結果訊息寫出是哪一天幾點：卡片這時已經不在清單上，看不到「這段時間」是哪段。
-  // 手機上要一行放得下：變兩行會把清單往下推，Safari 不會自己捲回來。
+  // 手機上最多兩行（狀態列預留的高度）：再多會把清單往下推，Safari 不會自己捲回來。
   const handled = `已處理這一筆${google}。`;
-  const clinic =
-    candidate.before === null
-      ? ''
-      : ` ${displayTime(candidate.before.startsAt)}`;
-  // 選哪一個時間：診所與 Google 日曆各寫一行結果。
-  const sides = (ours, theirs, fallback) =>
-    google && clinic
-      ? `${name}\n診所：${ours}\nGoogle 日曆：${theirs}\n`
-      : fallback;
+  const clinic = at(candidate.before);
+  const ours = clinic || '診所的時間';
+  const theirs = google || ' Google 的時間';
+  // 選哪一個時間：診所與 Google 日曆各寫一行結果，讀不到診所的時間也照寫。
+  const sides = (ours, google) =>
+    `${name}\n診所：${clinic ? '' : '現在讀不到時間，'}${ours}\nGoogle 日曆：${google}\n${clinic ? '' : '可以先返回，按「重新讀取」，讀到時間再決定。\n'}`;
   const useGoogle = sides(
-    `從${clinic} 改成${google}`,
-    `維持${google}`,
-    `${name}將以 Google 日曆的版本取代診所資料。`
+    `${clinic && `從${clinic} `}改成${theirs}`,
+    `維持${theirs}`
   );
-  const moved = `${name}已改到${google || ' Google 的時間'}。`;
+  const moved = `${name}已改到${theirs}。`;
   const deleted = candidate.kind === 'cancel_appointment';
   // 要選哪一邊的卡片，「保留診所」一律排在前面。
   const keepClinic = deleted
@@ -670,13 +664,16 @@ function candidateDecisions(candidate) {
     : decision(
         'reject',
         '保留診所的時間',
-        `${name}維持${clinic || '診所的時間'}。`,
-        sides(
-          `維持${clinic}`,
-          `從${google} 改回${clinic}`,
-          `${name}維持診所的${clinic || '版本'}；Google 日曆上的${google || '變更'}會被改回。`
-        ),
-        candidate.before?.startsAt
+        `${name}維持${ours}。`,
+        sides(clinic ? `維持${clinic}` : '不會改', `從${theirs} 改回${ours}`),
+        // 讀不到時間也不是刪東西：null 只是不寫第二行，兩顆還是一樣重。
+        candidate.before?.startsAt ?? null,
+        // 還沒到診的，之後在工作臺仍可改期。
+        candidate.kind === 'update_appointment' &&
+          candidate.status === 'pending' &&
+          !candidate.visit
+          ? CHANGEABLE
+          : UNDOABLE
       );
   if (candidate.kind === 'unmatched' || candidate.status === 'unmatched')
     return [
@@ -718,14 +715,16 @@ function candidateDecisions(candidate) {
       }
     ];
   }
-  const reject = (label) =>
+  // 不採用：伺服器只記下這筆處理過，診所與 Google 日曆都不動。
+  const reject = (label, clinic) =>
     decision(
       'reject',
       label,
       handled,
-      `Google 日曆上的${name}${google}不會寫入診所資料。`
+      `${name}${google}\n診所：${clinic}\nGoogle 日曆：${candidate.kind === 'release_block' ? '不會加回來' : '這個事件會留著'}\n`
     );
-  if (candidate.kind === 'invalid_format') return [reject('不採用這筆事件')];
+  if (candidate.kind === 'invalid_format')
+    return [reject('不採用這筆事件', '不會新增預約或忙碌')];
   // 已到診或看完的不能改時間：不給一顆按了一定失敗的「採用」。
   if (candidate.visit) return [keepClinic];
   if (candidate.kind === 'update_appointment')
@@ -737,7 +736,7 @@ function candidateDecisions(candidate) {
         moved,
         useGoogle,
         candidate.startsAt,
-        '之後要再改，請到工作臺改期。'
+        CHANGEABLE
       )
     ];
   if (deleted)
@@ -750,13 +749,23 @@ function candidateDecisions(candidate) {
         `${subject.booking}${clinic} 會取消，時段會空出來。`
       )
     ];
-  const [acceptLabel, rejectLabel] = {
-    create_appointment: ['新增這筆預約', '不新增預約'],
-    create_block: ['新增忙碌時段', '不新增忙碌'],
-    update_block: ['採用 Google 的忙碌時間', '保留原忙碌時間'],
-    release_block: ['解除忙碌時段', '保留忙碌時段']
-  }[candidate.kind] ?? ['核准', '拒絕'];
-  const done = `已${candidate.kind === 'update_block' ? '改忙碌時段' : acceptLabel}${google}。`;
+  // 沒加進診所過的忙碌：沒有東西可以解除，伺服器只收「不採用」。
+  if (neverClosed(candidate)) return [reject('標記已處理', NEVER_CLOSED)];
+  const [acceptLabel, rejectLabel, result] = {
+    create_appointment: ['新增這筆預約', '不新增預約', '不會新增預約'],
+    create_block: [
+      '新增忙碌時段',
+      '不新增忙碌',
+      '不會新增忙碌，這段時間照舊開放'
+    ],
+    update_block: ['採用 Google 的忙碌時間', '保留原忙碌時間', '忙碌時間不變'],
+    release_block: [
+      '解除忙碌時段',
+      '保留忙碌時段',
+      '忙碌時段還在，客人約不到這段時間'
+    ]
+  }[candidate.kind] ?? ['核准', '拒絕', '不變'];
+  const done = `已${acceptLabel}${google || clinic}。`;
   // 只有「照日曆新增預約」是單純往前走的一步，才用主要按鈕；改時間、刪除與忙碌
   // 兩顆一樣重，不替員工選邊（負責人選的樣稿）。
   const accept = {
@@ -771,32 +780,27 @@ function candidateDecisions(candidate) {
     primary: candidate.kind === 'create_appointment'
   };
   return ['update_block', 'release_block'].includes(candidate.kind)
-    ? [reject(rejectLabel), accept]
-    : [accept, reject(rejectLabel)];
+    ? [reject(rejectLabel, result), accept]
+    : [accept, reject(rejectLabel, result)];
 }
 
 /** 卡片上的一句話：系統不能接手這一格的原因與下一步。 */
 function addTakeoverNote(item, text) {
-  const note = document.createElement('p');
-  note.className = 'cp-subtle cp-takeover-block';
+  const note = textNode('p', 'cp-subtle', text);
   note.dataset.takeoverBlock = '';
-  note.textContent = text;
   item.querySelector('.cp-main').append(note);
 }
 
 function openInGoogle(candidate) {
-  const link = document.createElement('a');
-  link.className = 'cp-button';
+  const link = textNode('a', 'cp-button', '在 Google 日曆打開');
   link.href = googleDayUrl(candidate.startsAt);
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  link.textContent = '在 Google 日曆打開';
   return link;
 }
 
 function candidateItem(candidate, correctionContext) {
-  const item = document.createElement('li');
-  item.className = 'cp-list-item cp-event';
+  const item = textNode('li', 'cp-list-item cp-event', '');
   item.dataset.candidateId = candidate.candidateId;
   item.dataset.status = candidate.status;
   item.dataset.version = String(candidate.expectedVersion);
@@ -813,10 +817,12 @@ function candidateItem(candidate, correctionContext) {
     ? takeoverBlock(candidate, correctionContext.availability)
     : undefined;
   const headline = candidateHeadline(candidate, block);
-  const mark = document.createElement('mark');
-  mark.textContent = headline.mark;
-  if (headline.deleted) mark.className = 'cp-mark-del';
-  item.querySelector('strong').append(headline.before, mark);
+  item
+    .querySelector('strong')
+    .append(
+      textNode('span', '', headline.before),
+      textNode('mark', headline.deleted ? 'cp-mark-del' : '', headline.mark)
+    );
   const detail = item.querySelector('.cp-detail');
   // 不能直接新增時，原因與下一步寫在下面那一段，這裡不再叫人先去約。
   if (block === undefined || candidate.titlePrefill !== undefined)
@@ -837,13 +843,19 @@ function candidateItem(candidate, correctionContext) {
     typeof candidate.suggestedPatientName === 'string'
   ) {
     // 建議的病患寫在按鈕之前，按鈕本身也寫出是誰。
-    const suggestion = document.createElement('p');
-    suggestion.className = 'cp-subtle';
-    suggestion.textContent = `建議對應：${candidate.suggestedPatientName}`;
-    item.querySelector('.cp-main').append(suggestion);
-    const createBooking = document.createElement('button');
-    createBooking.className = 'cp-button cp-button-primary';
-    createBooking.textContent = `為${candidate.suggestedPatientName}建立預約`;
+    item
+      .querySelector('.cp-main')
+      .append(
+        textNode(
+          'p',
+          'cp-subtle',
+          `建議對應：${candidate.suggestedPatientName}`
+        )
+      );
+    const createBooking = newButton(
+      `為${candidate.suggestedPatientName}建立預約`,
+      true
+    );
     const blocked = takeoverBlock(candidate, correctionContext.availability);
     createBooking.disabled =
       blocked?.past === true ||
@@ -865,10 +877,7 @@ function candidateItem(candidate, correctionContext) {
   if (handmade) {
     // 手打的事件：能新增就給按鈕；不能就直接寫為什麼與下一步，不等填完才說。
     if (block === undefined) {
-      const takeOver = document.createElement('button');
-      takeOver.className = 'cp-button cp-button-primary';
-      takeOver.type = 'button';
-      takeOver.textContent = '新增這筆預約';
+      const takeOver = newButton('新增這筆預約', true);
       takeOver.addEventListener('click', () =>
         takeOverCandidate(candidate, takeOver)
       );
@@ -882,10 +891,8 @@ function candidateItem(candidate, correctionContext) {
           : `不能直接新增：${block.reason}${block.next}`
       );
       if (!block.past) {
-        const book = document.createElement('a');
-        book.className = 'cp-button';
+        const book = textNode('a', 'cp-button', '去建立預約');
         book.href = '/staff#booking-section';
-        book.textContent = '去建立預約';
         item.querySelector('.cp-actions').append(book);
       }
     }
@@ -894,9 +901,9 @@ function candidateItem(candidate, correctionContext) {
   // 手打的事件已經寫了能不能新增、為什麼，不再說格式不合。
   const errors = handmade ? [] : candidate.validationErrors;
   for (const code of errors) {
-    const error = document.createElement('li');
-    error.textContent = VALIDATION_LABELS[code] ?? '有一項內容看不懂';
-    validation.append(error);
+    validation.append(
+      textNode('li', '', VALIDATION_LABELS[code] ?? '有一項內容看不懂')
+    );
   }
   if (errors.length === 0) validation.remove();
   // 只有一個原因時寫成一句話，不放項目符號。
@@ -907,9 +914,7 @@ function candidateItem(candidate, correctionContext) {
     candidate.status !== 'unmatched' &&
     candidate.status !== 'conflict'
   ) {
-    const correct = document.createElement('button');
-    correct.className = 'cp-button cp-button-primary';
-    correct.textContent = '補上資料';
+    const correct = newButton('補上資料', true);
     // 同卡的決定還在送出時不開修正對話框（處理中只標 aria-disabled，仍收得到 click）。
     correct.addEventListener('click', async () => {
       if (isLocked(correct)) return;
@@ -931,36 +936,31 @@ function candidateItem(candidate, correctionContext) {
     actions.append(openInGoogle(candidate));
   // 不知道診所是幾點就沒辦法選：先給重讀，決定的按鈕排在後面。
   if (lacksClinicTime(candidate)) {
-    const reread = document.createElement('button');
-    reread.className = 'cp-button';
-    reread.textContent = '重新讀取';
+    const reread = newButton('重新讀取', true);
     reread.addEventListener('click', () => refreshAll(reread));
     actions.append(reread);
   }
   for (const decision of candidateDecisions(candidate)) {
-    const button = document.createElement('button');
-    button.className = `cp-button${decision.primary ? ' cp-button-primary' : ''}`;
-    button.textContent = decision.label;
+    const choice = newButton(decision.label, decision.primary);
     if (decision.result) {
-      const result = document.createElement('span');
-      result.className = 'cp-result';
+      const result = textNode('span', 'cp-result', '');
       result.append(...whenSpans(timeParts(decision.result)));
-      button.append(result);
+      choice.append(result);
     }
-    button.addEventListener('click', () =>
+    choice.addEventListener('click', () =>
       reviewCandidate(
         candidate,
         decision.action,
         decision.extra ?? {},
-        button,
+        choice,
         decision
       )
     );
-    actions.append(button);
+    actions.append(choice);
   }
   if (correctionContext.expired)
-    for (const button of actions.querySelectorAll('button'))
-      button.disabled = true;
+    for (const control of actions.querySelectorAll('button'))
+      control.disabled = true;
   return item;
 }
 
@@ -1089,6 +1089,7 @@ async function candidateFailed(candidate, error, button) {
   card.querySelector('.cp-actions button')?.focus();
 }
 
+const DELETE_OLD = '請到 Google 日曆刪掉原本那一格，再按「標記已處理」。';
 window.addEventListener(
   'beauessence:calendar-booking-created',
   async (event) => {
@@ -1109,11 +1110,11 @@ window.addEventListener(
       announce(
         takeover === true
           ? '預約已建立，日曆上原本那一格已交給系統。'
-          : '預約已建立。請到 Google 日曆刪掉原本那一格，再按「標記已處理」。'
+          : `預約已建立。${DELETE_OLD}`
       );
     } catch {
       announce(
-        `預約已建立，但待確認清單暫時無法重新讀取；請稍後重新整理頁面${takeover === true ? '' : '，刪掉 Google 日曆上原本那一格，再標記已處理'}。`,
+        `預約已建立，但清單暫時無法重新讀取。${takeover === true ? '' : DELETE_OLD}`,
         'error'
       );
     }
@@ -1169,10 +1170,7 @@ function showToolsLoadFailure(container, error) {
   if (note === undefined) return;
   note.dataset.toolsFailed = '';
   if (note.querySelector('button') !== null) return;
-  const reload = document.createElement('button');
-  reload.className = 'cp-button';
-  reload.type = 'button';
-  reload.textContent = '重新整理頁面';
+  const reload = newButton('重新整理頁面');
   reload.addEventListener('click', () => location.reload());
   note.append(' ', reload);
 }
@@ -1238,9 +1236,9 @@ function applicationShell({ view, denied, showMaintainerLink }) {
   const template = document.createElement('div');
   const maintainerPage = view === 'maintainer';
   const pageLink = maintainerPage
-    ? `<a class="cp-button${denied ? ' cp-button-primary' : ''}" href="${REVIEW_HREF}" data-back-to-review>回到日曆審核</a>`
+    ? `<a class="cp-button${denied ? ' cp-button-primary' : ''}" href="${REVIEW_HREF}">回到日曆審核</a>`
     : showMaintainerLink
-      ? `<a class="cp-button" href="${MAINTAINER_HREF}" data-maintainer-link>維護者工具</a>`
+      ? `<a class="cp-button" href="${MAINTAINER_HREF}">維護者工具</a>`
       : '';
   const reviewPage = view === 'review' && !denied;
   const syncDetails =
@@ -1257,14 +1255,14 @@ function applicationShell({ view, denied, showMaintainerLink }) {
     <div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}>
       <a class="skip-link" href="#cp-main">跳至主要內容</a>
       <header class="cp-topbar">
-        <div class="cp-brand"><img src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><span>日曆同步測試</span></div></div>
+        <div class="cp-brand"><img src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><span>日曆審核</span></div></div>
         <div class="cp-actions"><span class="cp-badge">測試資料</span>${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div>
       </header>
       <main class="cp-grid" id="cp-main">
         ${
           reviewPage
             ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view)}</h1><div class="cp-reread"><span class="cp-read" data-read-at></span><button class="cp-button" type="button" data-refresh>重新讀取</button></div></div><div class="cp-syncbox" data-sync-box>${syncDetails}</div></section>`
-            : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert" data-maintainer-denied>${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`
+            : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert">${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`
         }
         ${reviewPage ? reviewBody : ''}
       </main>
@@ -1280,10 +1278,7 @@ function pageHeading(view) {
 }
 
 function empty(list, text) {
-  const item = document.createElement('li');
-  item.className = 'cp-empty';
-  item.textContent = text;
-  list.append(item);
+  list.append(textNode('li', 'cp-empty', text));
 }
 
 /** 第幾次重畫。讀取期間又重畫或登出，先前那一次就不畫，不會蓋掉後來的畫面。 */
@@ -1374,14 +1369,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     const control = root.querySelector('[data-logout]');
     if (control !== null) control.disabled = true;
     try {
-      await teardownCalendarPilotSessions({
-        deleteServerSession: () =>
-          request('/calendar-session', { method: 'DELETE' }),
-        signOut: () => signOutCalendarPilotFirebase(),
-        storage: sessionStorage
-      });
-      csrfToken = undefined;
-      location.reload();
+      await endSessionAndReload();
     } catch {
       csrfToken = undefined;
       showLogoutLocked();
@@ -1417,14 +1405,10 @@ async function renderApplication({ rereadUnsent = false } = {}) {
       : `同步${health.replace(/^同步/, '')}・待確認 ${sync.pendingCandidateCount}・兩邊都改過 ${sync.conflictCount}`;
     const statusGrid = shell.querySelector('[data-status-grid]');
     for (const [label, value] of syncMetrics(sync, health)) {
-      const metric = document.createElement('div');
-      metric.className = 'cp-metric';
-      const labelNode = document.createElement('span');
-      labelNode.className = 'cp-nowrap';
-      labelNode.textContent = label;
+      const metric = textNode('div', 'cp-metric', '');
       const valueNode = document.createElement('strong');
       valueNode.append(...whenSpans(value));
-      metric.append(labelNode, ' ', valueNode);
+      metric.append(textNode('span', 'cp-nowrap', label), ' ', valueNode);
       statusGrid.append(metric);
     }
     const attention =
@@ -1436,11 +1420,9 @@ async function renderApplication({ rereadUnsent = false } = {}) {
           : '');
     const details = shell.querySelector('[data-sync-details]');
     if (attention !== '') {
-      const notice = document.createElement('p');
-      notice.className = 'cp-alert';
+      const notice = textNode('p', 'cp-alert', attention);
       notice.dataset.syncNotice = '';
       if (stale !== '') notice.dataset.staleSync = '';
-      notice.textContent = attention;
       if (reviewPage) details.before(notice);
       else details.after(notice);
     } else if (reviewPage)
@@ -1455,7 +1437,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     if (candidates.length > 0)
       lead.textContent = `${candidates.length} 筆要確認。確認之前，診所的預約不會變，但 Google 上已經是新的。`;
     else {
-      lead.textContent = sync === undefined ? '' : emptyListText(sync);
+      lead.textContent = sync ? emptyListText(sync) : '';
       const clear = sync !== undefined && allClear(sync);
       lead.toggleAttribute('data-clear', clear);
       if (clear) {
@@ -1483,13 +1465,8 @@ async function renderApplication({ rereadUnsent = false } = {}) {
         })
       );
     const incomplete = incompleteListNotice(sync, candidates);
-    if (incomplete !== '') {
-      const notice = document.createElement('p');
-      notice.className = 'cp-alert';
-      notice.dataset.incompleteList = '';
-      notice.textContent = incomplete;
-      candidateList.before(notice);
-    }
+    if (incomplete !== '')
+      candidateList.before(textNode('p', 'cp-alert', incomplete));
     const filterBox = /** @type {HTMLElement} */ (
       shell.querySelector('[data-candidate-filter]')
     );
@@ -1537,16 +1514,9 @@ async function renderApplication({ rereadUnsent = false } = {}) {
         item.hidden = value !== 'all' && item.dataset.candidateGroup !== value;
         if (!item.hidden) visible += 1;
       }
-      let filteredEmpty = candidateList.querySelector('[data-filtered-empty]');
-      if (visible === 0 && candidates.length > 0) {
-        if (filteredEmpty === null) {
-          filteredEmpty = document.createElement('li');
-          filteredEmpty.className = 'cp-empty';
-          filteredEmpty.dataset.filteredEmpty = '';
-          filteredEmpty.textContent = '這一類目前沒有要確認的。';
-          candidateList.append(filteredEmpty);
-        }
-      } else filteredEmpty?.remove();
+      candidateList.querySelector('.cp-empty')?.remove();
+      if (visible === 0 && candidates.length > 0)
+        empty(candidateList, '這一類目前沒有要確認的。');
       statusMessage = null;
       filterSummary = countFiltered(visible);
       paintStatus();
@@ -1685,15 +1655,14 @@ async function loadNoticeView(...lists) {
 function showNotices(section, loadError) {
   section.replaceChildren();
   if (unsent === null) {
-    const note = document.createElement('p');
-    note.className = 'cp-alert';
+    const note = textNode(
+      'p',
+      'cp-alert',
+      '還沒送到 Google 日曆的預約目前讀不到。 '
+    );
     note.dataset.tone = 'error';
     note.setAttribute('role', 'status');
-    note.append('還沒送到 Google 日曆的預約目前讀不到。 ');
-    const retry = document.createElement('button');
-    retry.className = 'cp-button';
-    retry.type = 'button';
-    retry.textContent = '再試一次';
+    const retry = newButton('再試一次');
     retry.addEventListener('click', async () => {
       const release = lockButton(retry, '正在讀取…');
       if (release === undefined) return;

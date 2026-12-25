@@ -172,6 +172,28 @@ describe('the menu badge', () => {
     ]);
     expect(unregistered.length + unbooked.length).toBe(followUpCount(state));
   });
+  it('puts the visit waiting longest for its instruction first', () => {
+    const visit = (id: string, startsAt: string) => ({
+      id,
+      patientId: `patient_${id}`,
+      status: 'completed',
+      startsAt
+    });
+    const { unregistered } = followUpQueues({
+      ...initialState(),
+      followUps: [],
+      appointments: [
+        visit('newest', '2026-12-18T04:00:00.000Z'),
+        visit('oldest', '2026-12-10T04:00:00.000Z'),
+        visit('middle', '2026-12-15T04:00:00.000Z')
+      ]
+    });
+    expect(unregistered.map((item: any) => item.id)).toEqual([
+      'oldest',
+      'middle',
+      'newest'
+    ]);
+  });
   it('adds the calls to make, and leaves out the overdue and postponed ones', () => {
     const today = '2026-12-18';
     const rows = [

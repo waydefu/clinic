@@ -36,10 +36,13 @@
   gap: var(--space-xs);
   justify-content: space-between;
 }
-.booking-lookup-card .button,
-.booking-lookup-card .booking-phone-fallback {
+/* 視窗裡的按鈕同一種寬度、同一邊對齊；手機上和內容欄同寬。56px（LAY-T1），
+   「取消這筆預約」和上面的按鈕隔開（LAY-T2）。 */
+.patient-body .booking-lookup-results .button {
   justify-self: start;
   margin-top: var(--space-2xs);
+  min-height: var(--control-height-lg);
+  width: min(100%, 24.5rem);
 }
 /* 裡面的月曆再寬也不撐開卡片。 */
 .booking-lookup-results,
@@ -73,16 +76,13 @@
   font-size: var(--text-lg);
   line-height: var(--leading-tight);
 }
-.booking-lookup-results > .button {
-  justify-self: center;
-}
 /* 改期：和第二步同一套月曆。 */
 .booking-lookup-reschedule {
   display: grid;
   gap: var(--space-xs);
   min-width: 0;
 }
-.booking-lookup-reschedule :is(h3, .slot-day) {
+.booking-lookup-reschedule :is(h3, p) {
   margin: 0;
 }
 .booking-lookup-reschedule h3 {

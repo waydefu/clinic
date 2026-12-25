@@ -6,6 +6,7 @@ import { BOOKING_KIND_LABELS, CLINIC } from './constants.js';
 import { managedCardHtml, returnInviteHtml } from './patient-booking-cards.js';
 import { patientRescheduleTargets } from './patient-booking-management.js';
 import { assertRenderable } from './trusted-html.js';
+import { groupSlotsByDate } from './ui-format.js';
 
 const STATUS = 'booking-lookup-status';
 
@@ -73,14 +74,28 @@ export async function createManagedCards(app) {
       attr: 'target-slot'
     });
     const view = picking;
+    const appointment = app.managed.find((item) => item.id === view.id);
     const targets = patientRescheduleTargets(
       app.state,
-      app.managed.find((item) => item.id === view.id),
+      appointment,
       Date.now()
     );
     // 按下去時以畫面上這一份為準：背景重讀不會重畫這裡。
     view.targets = targets;
-    const draw = () => app.drawCalendar(view, targets);
+    const [{ key: day }] = groupSlotsByDate([appointment]);
+    const draw = () => {
+      app.drawCalendar(view, targets);
+      // 原本那天還有別的時段可選時，格子上標出來。
+      const cell = dates.querySelector(`[data-slot-date="${day}"]`);
+      if (cell === null) return;
+      cell.setAttribute(
+        'aria-label',
+        `${cell.getAttribute('aria-label')}，原本約的那天`
+      );
+      cell.append(
+        Object.assign(document.createElement('small'), { textContent: '原本' })
+      );
+    };
     draw();
     app.bindCalendar(view, draw);
   }
@@ -157,7 +172,7 @@ export async function createManagedCards(app) {
       !(await confirmed(
         context,
         button,
-        `確定取消 ${original(appointment)}？取消後時段會立即釋出。`,
+        `確定取消 ${original(appointment)}？取消後，這個時間會開放給其他人約。`,
         {
           title: '取消這筆預約？',
           confirmLabel: '確認取消',
@@ -183,7 +198,7 @@ export async function createManagedCards(app) {
         const patch = { status: result.status };
         if (!(await applied(appointment, result, patch, context))) return;
         if (appointment.id === app.completedId) {
-          app.setComplete('預約已取消', '取消已完成，原時段已釋出。', true);
+          app.setComplete('預約已取消', '這個時間會開放給其他人約。', true);
           elements['booking-complete-phone'].hidden = true;
           app.setCalendarExports(undefined, context);
           elements['booking-result'].innerHTML = assertRenderable(
@@ -191,7 +206,7 @@ export async function createManagedCards(app) {
           );
         }
         app.renderSlots();
-        message('預約已取消，原時段已釋出。', 'success', STATUS);
+        message('預約已取消，這個時間會開放給其他人約。', 'success', STATUS);
       },
       failureMessage: managedFailure('取消')
     });
@@ -252,7 +267,7 @@ export async function createManagedCards(app) {
           card.append(...kept);
         }
         app.renderSlots();
-        message('預約已改期，原時段已釋出。', 'success', STATUS);
+        message('預約已改期，請以新的時間為準。', 'success', STATUS);
       },
       failureMessage: managedFailure('改期')
     });

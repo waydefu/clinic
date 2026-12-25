@@ -12,6 +12,7 @@ import {
   submitBooking
 } from './support/patient';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
+import { linesOf, pulledDown } from './support/line-breaks.js';
 import { doubleText } from './support/text-size.js';
 
 /** 讀出瀏覽器裡的合成狀態。斷言「送出去的東西真的存下來了」時用。 */
@@ -98,6 +99,8 @@ async function wrappedButtons(page: import('@playwright/test').Page) {
   return page.evaluate(() =>
     [...document.querySelectorAll('.button, button, a.patient-management-open')]
       .filter((button) => button.getClientRects().length > 0)
+      // 改期的日期格本來就是兩行：日期，下面小字「原本」。
+      .filter((button) => button.querySelector('small') === null)
       .filter((button) => {
         const range = document.createRange();
         range.selectNodeContents(button);
@@ -138,7 +141,7 @@ test.describe('患者線上預約', () => {
 
   // P31：主管改了營業時間，標題下方的資訊卡要跟頁尾一起變，不能留著舊時間。
   test('標題下方的門診時間跟著已發布的營業時間', async ({ page }) => {
-    const card = page.locator('.booking-facts li').first().locator('span');
+    const card = page.locator('.booking-facts li:first-child > span');
     await expect(card).toHaveText([
       '週三至週五 12:00–20:00',
       '週六 10:00–18:00'
@@ -164,6 +167,14 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#patient-hours-footer')).toHaveText(
       '週二 13:00–17:00'
     );
+  });
+
+  // Safari：整個換行的詞不能把前面那個字一起帶下去（「臺北市松山／區光復北路…」）。
+  test('資訊卡的地址換行時，「區」留在上一行', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const address = page.locator('.booking-facts li:nth-child(2) > span');
+    await expect(address).toBeVisible();
+    expect(await pulledDown(address, '光復北路112號2樓')).toEqual([]);
   });
 
   // F-W12-11：頁尾在 600px 品牌與聯絡同列。
@@ -638,7 +649,7 @@ test.describe('患者線上預約', () => {
 
   // U1e：點社群連結離開後，手機可能把這個分頁收掉，回來時整頁重新載入。
   // 畫面驗收 12/18：1280 寬「健康資料」被拆成兩行，摘要卡和「測試版本」說明貼在一起。
-  test('第三步：「健康資料」不拆行，摘要卡和測試版本說明之間有間距', async ({
+  test('第三步：「其他健康資料」不拆行，摘要卡和測試版本說明之間有間距', async ({
     page
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -646,9 +657,14 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-services [data-service]').first().click();
     await page.locator('[data-patient-slot]').first().click();
     await expect(page.locator('#patient-name')).toBeVisible();
-    const phrase = page.locator('#patient-note-hint .keep-phrase');
-    await expect(phrase).toHaveText('健康資料');
-    expect(await textLines(phrase)).toBe(1);
+    const lines = () => linesOf(page, '#patient-note-hint', '其他健康資料');
+    expect(await lines()).toBe(1);
+    // Safari 會為了行尾好看提早換行，曾斷成「其／他健康資料」：各種寬度都量。
+    for (const width of [320, 360, 375, 390, 430, 768, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await lines(), `${width}px`).toBe(1);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
     const [summary, note] = await Promise.all([
       page.locator('#booking-confirmation-summary').boundingBox(),
       page.locator('#patient-test-note').boundingBox()
@@ -792,12 +808,18 @@ test.describe('患者線上預約', () => {
     const status = page.locator('#patient-submit-status');
     await page.locator('#confirm-patient-booking').click();
     await expect(status).toContainText('有欄位需要修正');
+    // 測試版本沒勾也同一次標出來，焦點在第一個要改的欄位。
+    const confirmation = page.locator('#synthetic-confirmation-error');
+    await expect(confirmation).toContainText('請勾選此項才能送出');
+    await expect(page.locator('#patient-name')).toBeFocused();
     await page.locator('#patient-name').fill('林雅婷');
     await expect(status).toBeVisible();
     await page.locator('#patient-phone').fill('0912345678');
     await fillBirthDate(page, { month: '05', day: '20' });
     await chooseNationality(page);
-    await expect(status).toBeHidden();
+    // 還有一項沒勾：說明留著，標記也還在。
+    await expect(status).toBeVisible();
+    await expect(confirmation).toBeVisible();
 
     await page.locator('#confirm-patient-booking').click();
     await expect(status).toContainText('請先勾選');
@@ -2009,7 +2031,7 @@ test.describe('患者線上預約', () => {
     await page.locator('#booking-lookup-birth-day').fill('17');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
     await expect(page.locator('#booking-lookup-status')).toHaveText(
-      '找不到符合的預約。請確認電話與生日；初診預約或還是找不到，請來電診所。'
+      '找不到符合的預約。請再確認電話和生日。還是找不到，或約的是初診，請打電話給我們。打電話 02-2577-1314'
     );
     await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
     expect(

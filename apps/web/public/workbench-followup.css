@@ -105,11 +105,6 @@
   border-color: var(--danger);
 }
 
-.contact-why,
-.contact-meta {
-  line-height: var(--leading-tight);
-}
-
 .contact-why {
   color: var(--ink-muted);
   font-weight: var(--weight-regular);
@@ -142,7 +137,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4xs) var(--space-sm);
-  margin: var(--space-4xs) 0 0;
+  margin: 0;
 }
 
 .contact-owner {
@@ -206,11 +201,16 @@
   margin: var(--space-2xs) 0 0;
 }
 
-/* 過了時間還沒處理的：和上面算進件數的分開。 */
+/* 之後才要打的、過了時間還沒處理的：另一份名單，畫一條線和上面算進件數的分開。 */
 .contact-aside {
+  border-top: 1px solid var(--line-strong);
   color: var(--ink-muted);
   font-weight: var(--weight-bold);
-  margin: var(--space-sm) 0 0;
+  margin: var(--space-md) 0 0;
+  padding-top: var(--space-sm);
+}
+.contact-later {
+  margin-top: var(--space-2xs);
 }
 
 /* 登錄回診的表單：淡底，不再套一層大圓角外框；欄位排法同設定頁。 */
@@ -332,6 +332,11 @@
 
 /* 窄手機放不下四顆一行時排成兩行各兩顆，不要孤零零掉一顆到第二行。 */
 @media (max-width: 48rem) {
+  /* 「誰在追」自己一行：每一位的排法才一樣，不會有的接在「上次」後面、有的換行。 */
+  .contact-owner {
+    flex-basis: 100%;
+  }
+
   .contact-acts {
     container-type: inline-size;
     /* 和上面的「誰在追」下拉拉開，手指才不會按錯。 */

@@ -491,11 +491,13 @@ export function headcount(statuses) {
     noShow
   };
 }
-/** 「，爽約 1」；沒有就不寫。 */
+/** 「，另有爽約 1 位」：不在前面的位數裡；沒有就不寫。 */
 export const noShowText = (count) =>
-  count > 0 ? `，${APPOINTMENT_STATUS_LABELS.no_show} ${count}` : '';
+  count > 0
+    ? `，另有${APPOINTMENT_STATUS_LABELS.no_show}\u00a0${count}\u00a0位`
+    : '';
 
-/** 「10 位，看完 2，到了在等 1，爽約 1」。 */
+/** 「10 位，看完 2，到了在等 1，另有爽約 1 位」。 */
 export function todaySummary(state, day = taipeiTodayDate()) {
   const statuses = state.appointments
     .filter((item) => taipeiDate(item.startsAt) === day)
@@ -955,7 +957,8 @@ const RECENT_ONLY = {
 };
 
 /** 沒選狀態、沒打字時只列今天以後的：寫出來，才知道以前的怎麼找。 */
-const FROM_TODAY = '只列今天以後的；要找以前的，請打姓名、電話，或選狀態。';
+const FROM_TODAY =
+  '這裡先列今天和之後的。要找以前的，請輸入姓名或電話，或選狀態。';
 
 /** 清單只列得出一部分時，說清楚是哪些；選了「今天」的不用說。 */
 export const searchLimit = (state, filters) =>
@@ -965,7 +968,7 @@ export const searchLimit = (state, filters) =>
   filters.query.trim() === ''
     ? FROM_TODAY
     : state.online === true && filters.status !== 'today'
-      ? `這裡查得到一週前到之後的預約；更早的只列還沒處理完的。${sentence(backlogGap(state, filters.status === 'overdue'))}`
+      ? `找得到最近一週和之後的預約；更早的只列還沒處理完的。${sentence(backlogGap(state, filters.status === 'overdue'))}`
       : '');
 
 export function appointmentPageLabels(page, truncated = false) {
@@ -974,7 +977,7 @@ export function appointmentPageLabels(page, truncated = false) {
     : `第 ${page.page} 頁，共 ${page.totalPages} 頁`;
   return {
     status,
-    summary: `${truncated ? '至少找到' : '找到'} ${page.totalCount} 筆${truncated ? '；尚有資料未載入，篩選與搜尋僅涵蓋已載入資料。' : ''}`
+    summary: `${truncated ? '至少找到' : '找到'} ${page.totalCount} 筆${truncated ? '；資料還沒全部讀到，只找了讀到的這些。' : ''}`
   };
 }
 
@@ -1000,8 +1003,8 @@ export function renderAppointments(
 
   if (page.totalCount === 0 && state.appointmentsTruncated === true)
     return emptyState(
-      '已載入的資料沒有符合條件的預約',
-      '尚有資料未載入；篩選與搜尋僅涵蓋已載入資料。'
+      '讀到的資料裡沒有符合條件的預約',
+      '資料還沒全部讀到，只找了讀到的這些。'
     );
   if (page.totalCount === 0)
     return emptyState(

@@ -175,7 +175,7 @@ describe('患者資料驗證與遮罩', () => {
       validatePatientInput({ ...VALID, name: 'x'.repeat(31) })
     ).toThrow(/姓名/);
     expect(() => validatePatientInput({ ...VALID, phone: '12' })).toThrow(
-      /09 開頭的 10 碼手機/
+      /09 開頭的 10\s碼手機/
     );
     expect(() =>
       validatePatientInput({ ...VALID, nationality: 'foreign', phone: '12' })

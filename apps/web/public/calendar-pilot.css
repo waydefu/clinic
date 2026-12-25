@@ -35,6 +35,13 @@
   word-break: keep-all;
   overflow-wrap: break-word;
 }
+/* WebKit 的 keep-all 連標點後面也不換行（「2／筆要確認…會變／，但」）：整句的字在
+ * Safari 照一般中文換行。只有 WebKit 認得這個屬性。 */
+@supports (-webkit-hyphens: none) {
+  .calendar-pilot-root p {
+    word-break: normal;
+  }
+}
 /* 權重要壓過 styles.css 的 input:not(...)：欄位 16px，iOS 聚焦才不會整頁放大。 */
 .calendar-pilot-root input:not([type='checkbox']):not([type='radio']),
 .calendar-pilot-root select:not([multiple]) {
@@ -105,12 +112,14 @@
   font-size: var(--text-micro);
   font-weight: var(--weight-bold);
 }
-.cp-badge::before {
+.cp-badge::before,
+.cp-status-line[data-tone]::before {
   content: '';
+  flex: none;
   width: 0.5rem;
   height: 0.5rem;
   border-radius: var(--radius-circle);
-  background: var(--forest);
+  background: currentcolor;
 }
 .cp-grid {
   display: grid;
@@ -127,9 +136,6 @@
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--elevation-1);
-}
-.cp-card h1 {
-  font-size: var(--text-xl);
 }
 .cp-card h1,
 .cp-card h2,
@@ -204,7 +210,6 @@
 }
 .cp-row > div:first-child {
   flex: 1 1 16rem;
-  min-width: 0;
 }
 .cp-actions {
   display: flex;
@@ -283,6 +288,7 @@ a.cp-button {
 }
 /* 欄位的底、邊、圓角、高度沿用 styles.css 的 input／select。 */
 .cp-form label,
+.cp-inline-field label,
 .cp-correction > label {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -291,6 +297,7 @@ a.cp-button {
 }
 .cp-form input,
 .cp-form select,
+.cp-inline-field select,
 .cp-correction select,
 .cp-correction input {
   width: 100%;
@@ -323,8 +330,7 @@ a.cp-button {
 .cp-row > .cp-alert {
   margin: 0;
 }
-.cp-alert[data-tone='success'] {
-  border-color: var(--line-strong);
+.cp-alert[data-tone='info'] {
   background: var(--success-soft);
   color: var(--forest-dark);
 }
@@ -363,6 +369,9 @@ a.cp-button {
 }
 .cp-head h1 {
   margin: 0;
+}
+.cp-card h1,
+.cp-head h1 {
   font-size: var(--text-xl);
 }
 .cp-head .cp-row {
@@ -388,7 +397,8 @@ a.cp-button {
   color: var(--ink);
   font-weight: var(--weight-bold);
 }
-.cp-head > .cp-alert {
+.cp-head > .cp-alert,
+.cp-event[data-candidate-group] > .cp-alert {
   margin: var(--space-sm) 0 0;
 }
 .cp-head > .cp-syncbox {
@@ -482,10 +492,6 @@ a.cp-button {
   align-items: center;
   margin-inline-start: auto;
 }
-/* 手打的事件不能直接新增時，原因與下一步寫在卡片上。 */
-.cp-takeover-block {
-  margin: var(--space-2xs) 0 0;
-}
 .cp-undelivered summary {
   align-content: center;
   min-height: var(--control-height-md);
@@ -529,9 +535,6 @@ a.cp-button {
   --ink-muted: color-mix(in srgb, var(--ink) 82%, var(--surface));
   --action-line: var(--action-line-strong);
 }
-.cp-event[data-candidate-group] .cp-main {
-  min-width: 0;
-}
 .cp-headline {
   display: block;
   font-size: var(--text-lg);
@@ -548,19 +551,11 @@ a.cp-button {
   color: inherit;
   box-decoration-break: clone;
 }
-.cp-headline mark.cp-mark-del {
-  background: linear-gradient(
-    transparent 58%,
-    var(--cp-mark-del) 58% 94%,
-    transparent 94%
-  );
+.cp-mark-del {
+  --cp-mark: var(--cp-mark-del);
 }
-.cp-event[data-candidate-group] .cp-subtle {
+.cp-event[data-candidate-group] :is(.cp-subtle, .cp-validation) {
   margin: var(--space-3xs) 0 0;
-}
-.cp-event[data-candidate-group] .cp-validation {
-  margin: var(--space-3xs) 0 0;
-  color: var(--ink);
 }
 .cp-event[data-candidate-group] .cp-actions {
   flex-direction: column;
@@ -569,9 +564,6 @@ a.cp-button {
 }
 .cp-event[data-candidate-group] .cp-actions .cp-button {
   flex: none;
-}
-.cp-event[data-candidate-group] > .cp-alert {
-  margin: var(--space-sm) 0 0;
 }
 @media (max-width: 64rem) {
   /* 中寬：文字與時間一欄上下排，動作跨兩列放右邊。 */
@@ -632,35 +624,37 @@ a.cp-button {
   margin: 0;
 }
 /* 第二邊前面的箭頭只是裝飾，窄螢幕上下排時不需要。 */
-.cp-time > dd + dd {
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--space-xs);
-}
-.cp-time > dd + dd > * {
-  grid-column: 2;
-}
-.cp-time > dd + dd::before {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  align-self: end;
-  width: 1.25rem;
-  height: 0.75rem;
-  margin-bottom: var(--space-2xs);
-  background: var(--ink-muted);
-  /* 自己畫，不用「→」字元：各平台字型的箭頭長短粗細不同。 */
-  clip-path: polygon(
-    0 43%,
-    84% 43%,
-    64% 11%,
-    71% 0,
-    100% 50%,
-    71% 100%,
-    64% 89%,
-    84% 57%,
-    0 57%
-  );
-  content: '';
-  forced-color-adjust: none;
+@media not all and (max-width: 48rem) {
+  .cp-time > dd + dd {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-xs);
+  }
+  .cp-time > dd + dd > * {
+    grid-column: 2;
+  }
+  .cp-time > dd + dd::before {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: end;
+    width: 1.25rem;
+    height: 0.75rem;
+    margin-bottom: var(--space-2xs);
+    background: var(--ink-muted);
+    /* 自己畫，不用「→」字元：各平台字型的箭頭長短粗細不同。 */
+    clip-path: polygon(
+      0 43%,
+      84% 43%,
+      64% 11%,
+      71% 0,
+      100% 50%,
+      71% 100%,
+      64% 89%,
+      84% 57%,
+      0 57%
+    );
+    content: '';
+    forced-color-adjust: none;
+  }
 }
 .cp-value {
   display: grid;
@@ -686,6 +680,12 @@ a.cp-button {
   margin: 0;
   color: var(--ink-muted);
 }
+/* 讀不到時間：和時間一樣醒目。 */
+.cp-time .cp-note {
+  color: var(--ink);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
 /* 日期與時間各是一整塊：放不下就整塊換到下一行；只有比整行還寬時（放大文字）
  * 才在塊內的 <wbr> 換行（「9/4」｜「（週三）」、「09:00」｜「–09:30」），小塊本身
  * 不斷開。括號標籤（「時間（台北）」）同樣不斷開。 */
@@ -698,7 +698,6 @@ a.cp-button {
   white-space: nowrap;
 }
 .cp-validation {
-  margin: var(--space-2xs) 0 0;
   padding-inline-start: var(--space-md);
 }
 .cp-validation.cp-single {
@@ -710,15 +709,6 @@ a.cp-button {
   grid-template-columns: minmax(0, 1fr);
   flex-basis: 100%;
   gap: var(--space-2xs);
-}
-.cp-inline-field label {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3xs);
-  font-weight: var(--weight-bold);
-}
-.cp-inline-field select {
-  width: 100%;
 }
 /* 手機上接近滿版：svh 不會被網址列收合騙到；內容可捲、標題列（含關閉）固定。
    兩側留白各最多 1rem、最少 4vw（一般字級的手機約 15–16px，和原本差不到 2px）：字放大時留白不跟著加倍（320 寬放大兩倍原本左右各
@@ -863,7 +853,7 @@ a.cp-button {
   padding: var(--space-lg) var(--space-md);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
+  background: linear-gradient(112deg, var(--tint-1), var(--tint-2));
   color: var(--ink);
   font-weight: var(--weight-bold);
   text-align: center;
@@ -883,7 +873,7 @@ a.cp-button {
 }
 .cp-status-line[data-tone] {
   position: sticky;
-  top: max(0px, env(safe-area-inset-top, 0px));
+  top: env(safe-area-inset-top, 0px);
   z-index: 2;
   padding-inline: var(--space-2xs);
   border-inline-width: 1px;
@@ -893,21 +883,10 @@ a.cp-button {
   font-weight: var(--weight-bold);
   box-shadow: var(--elevation-1);
 }
-.cp-status-line[data-tone]::before {
-  content: '';
-  flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: var(--radius-circle);
-  background: var(--forest);
-}
 .cp-status-line[data-tone='error'] {
   border-color: var(--danger-line);
   background: var(--danger-light);
   color: var(--danger);
-}
-.cp-status-line[data-tone='error']::before {
-  background: var(--danger);
 }
 @media (max-width: 48rem) {
   /* 左右邊距用 vw 封頂：放大文字時外框、卡片、清單項目的內距不跟著加倍，
@@ -958,15 +937,6 @@ a.cp-button {
     align-items: stretch;
     gap: var(--space-xs);
   }
-  .cp-time > dd + dd {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .cp-time > dd + dd > * {
-    grid-column: 1;
-  }
-  .cp-time > dd + dd::before {
-    content: none;
-  }
   .cp-time > dd:first-of-type:not(:last-child) {
     min-width: 0;
   }
@@ -994,8 +964,6 @@ a.cp-button {
   }
   /* 指標在手機收成一段摘要，待審清單才進得了第一屏。 */
   .cp-status {
-    display: flex;
-    flex-wrap: wrap;
     gap: var(--space-4xs) var(--space-sm);
   }
   .cp-metric {
@@ -1031,6 +999,11 @@ a.cp-button {
   }
 }
 @media (max-width: 30rem) {
+  /* 說明那句在手機上是兩行：結果訊息撐滿同樣高度，下面不留一行空白，兩行的訊息
+   * 也不會推動清單。 */
+  .cp-review:has([data-tone] + .cp-lead:not([data-clear])) {
+    --status-row: calc(2lh + 2 * var(--space-3xs));
+  }
   /* 頂列只留標誌圖、「返回工作臺」與登出，320 寬也維持一列；
    * 「不得輸入真實資料」仍在標題卡。 */
   .cp-topbar .cp-badge,
