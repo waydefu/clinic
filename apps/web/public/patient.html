@@ -335,15 +335,6 @@
           <div class="booking-flow">
             <!-- 診所公告：空容器一直在（讀報用），有已發布的公告才由 JS 放進一個框。 -->
             <div id="patient-clinic-announcement" aria-live="polite"></div>
-            <p
-              id="patient-status"
-              class="status-message"
-              role="status"
-              aria-live="polite"
-            >
-              正在準備預約流程。
-            </p>
-
             <ol class="booking-stepper" aria-label="預約步驟">
               <li class="is-active" data-step-indicator="1">
                 <span aria-hidden="true">1</span><strong>類型與項目</strong>
@@ -356,6 +347,15 @@
               </li>
             </ol>
             <p class="booking-step-progress" data-step-progress></p>
+
+            <p
+              id="patient-status"
+              class="status-message"
+              role="status"
+              aria-live="polite"
+            >
+              正在準備預約流程。
+            </p>
 
             <section
               class="booking-panel"

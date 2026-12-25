@@ -460,6 +460,8 @@ function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
   // D7：手機二、三步以這行取代被收起的步驟列；桌機以 CSS 隱藏。
   progress.textContent = step > 1 ? `第 ${step} 步，共 3 步` : '';
   if (step === 3) void fillContact();
+  // 讀不到之後換了步驟：說明和「重試」「打電話」跟著到這一步。
+  if (readFailure !== undefined) loadFailed(readFailure);
   const panel = document.querySelector(`[data-booking-step="${step}"]`);
   if (scroll && panel !== null) {
     // F-W12-13：上緣停在頁首底（手機二、三步沒有頁首時是視窗頂）下方 1.25rem。
@@ -759,7 +761,7 @@ function availableSlots(all) {
     );
 }
 
-function dayPeriodsHtml(group, attr) {
+function dayPeriodsHtml(group, { attr }) {
   const periods = [
     { label: '上午', accepts: (hour) => hour < 12 },
     { label: '下午', accepts: (hour) => hour >= 12 && hour < 18 },
@@ -773,7 +775,8 @@ function dayPeriodsHtml(group, attr) {
       if (slots.length === 0) return '';
       const buttons = slots
         .map((slot) => {
-          const selected = slot.id === selectedSlotId;
+          // 改期的月曆按了就直接確認，沒有「已選」；前一次約的那格不能打勾。
+          const selected = attr === calendar.attr && slot.id === selectedSlotId;
           return `<button class="slot-chip${selected ? ' is-selected' : ''}" type="button" data-${attr}="${escapeHtml(slot.id)}" aria-pressed="${selected}">${escapeHtml(formatTime(slot.startsAt))}${selected ? spriteIcon('check') : ''}</button>`;
         })
         .join('');
@@ -854,7 +857,7 @@ function drawCalendar(view, slots) {
   });
   // 年份在月份鈕上；這裡短一點，手機上不會只剩「時段」兩個字換行。
   view.label.textContent = `${active.label.replace(/^\d+年/, '')} · ${active.slots.length} 個時段`;
-  view.list.innerHTML = assertRenderable(dayPeriodsHtml(active, view.attr));
+  view.list.innerHTML = assertRenderable(dayPeriodsHtml(active, view));
 }
 
 // 日期與月份分頁共用同一組點擊與左右鍵行為。
@@ -916,7 +919,11 @@ function renderSlots() {
         .getElementById('slot-choice-heading')
         .focus({ preventScroll: true });
     });
-  else notice(calendar.list, '目前沒有可以約的時間，請來電');
+  else
+    notice(
+      calendar.list,
+      '目前沒有<span class="keep-phrase">可以約的時間，</span><span class="keep-phrase">請來電</span>'
+    );
 }
 
 // 「初診・止鼾」
@@ -1151,7 +1158,9 @@ function stateReadStatusAnchor() {
 }
 
 // 讀取失敗只說一次、放在目前這一步；沒有網路時先請客人連上（Q3）。
+let readFailure;
 function loadFailed(error) {
+  readFailure = error;
   noticeWithRetry(
     UNREAD[0],
     error.reason === 'OFFLINE' || !navigator.onLine
@@ -1168,6 +1177,7 @@ async function requestPatientState({ retry = false } = {}) {
     return undefined;
   }
   const generation = ++stateReadGeneration;
+  readFailure = undefined;
   if (apiMode) {
     stateReadPending = true;
     dataReady = false;
@@ -1523,9 +1533,10 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
             key,
             same || !unsureSends.has(key) ? startedAt : -Infinity
           );
-        // 明確約不到的這一格不必接回；更早那一筆不明的話還是要說。
-        if (!error.retryable || !unsureSends.size)
-          keepProgress(unsureSends.size ? 0 : undefined);
+        // 明確約不到的這一格不必接回；更早那一筆不明的話還是要說。確定沒送到
+        // （沒有網路、429）的還沒送過，重新整理後接回同一格。
+        if (!error.retryable) keepProgress(unsureSends.size ? 0 : undefined);
+        else if (!unsureSends.size) keepProgress('');
         throw error;
       });
     },
@@ -1869,7 +1880,17 @@ function renderManagedAppointments() {
     elements['booking-management-dialog'].open &&
     currentPatientContext(context);
   loadBookingCards().then(
-    () => onScreen() && renderManagedAppointments(),
+    () => {
+      if (!onScreen()) return;
+      renderManagedAppointments();
+      // 卡片晚到時查詢表單會收起來：焦點原本在上面的，移到卡片。
+      const lost = document.activeElement;
+      if (
+        lost?.closest('#booking-lookup-form') &&
+        !lost.getClientRects().length
+      )
+        reveal('booking-lookup-status', lost);
+    },
     () =>
       onScreen() &&
       message(
@@ -1888,6 +1909,11 @@ function openBookingManagement(trigger, title = '查詢／取消回診') {
     `關閉${title}`
   );
   renderManagedAppointments();
+  // 按「回診」進來是要填電話與生日：先前查到的卡片還在，表單也要看得到。
+  elements['booking-management-dialog'].toggleAttribute(
+    'data-lookup',
+    trigger.dataset.bookingType !== undefined
+  );
   bookingManagementReturnFocus = trigger;
   elements['booking-management-dialog'].showModal();
   elements['booking-management-heading'].setAttribute('tabindex', '-1');

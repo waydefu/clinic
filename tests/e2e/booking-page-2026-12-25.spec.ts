@@ -8,6 +8,7 @@ import {
   chooseNationality,
   expandReschedule,
   fillBirthDate,
+  openPatientRescheduleControls,
   pickRescheduleSlot
 } from './support/patient';
 import { expect, test } from './support/test';
@@ -81,13 +82,15 @@ async function openBooking(
     slotId: 'slot_follow_up_20270114_1500'
   };
   const pending = [...posts];
+  const sent: Record<string, unknown>[] = [];
+  const reads = { fail: failReads };
   await page.clock.setFixedTime(new Date(now));
   await page.route('**/v1/**', (route) => {
     const { pathname } = new URL(route.request().url());
     const post = route.request().method() === 'POST';
     const error = (status: number, code: string) =>
       route.fulfill({ status, json: { error: { code } } });
-    if (failReads) return error(503, 'SERVICE_UNAVAILABLE');
+    if (reads.fail) return error(503, 'SERVICE_UNAVAILABLE');
     if (pathname === '/v1/slots') return route.fulfill({ json: { slots } });
     if (pathname === '/v1/schedule')
       return route.fulfill({
@@ -110,7 +113,16 @@ async function openBooking(
       });
     if (pathname === `/v1/bookings/${booked.appointmentId}`)
       return route.fulfill({ json: booked });
+    const moved = /^\/v1\/bookings\/([^/]+)\/reschedule$/.exec(pathname);
+    if (moved !== null) {
+      const slotId = route.request().postDataJSON().targetSlotId as string;
+      const { startsAt } = slots.find((slot) => slot.slotId === slotId)!;
+      return route.fulfill({
+        json: { appointmentId: moved[1], status: 'confirmed', startsAt }
+      });
+    }
     if (pathname === '/v1/bookings' && post) {
+      sent.push(route.request().postDataJSON());
       const answer = pending.shift();
       if (answer !== undefined) return error(answer.status, answer.code);
       const { slotId } = route.request().postDataJSON() as { slotId: string };
@@ -128,6 +140,7 @@ async function openBooking(
     return error(404, 'NOT_FOUND');
   });
   await page.goto('/booking?internalTestBooking=1');
+  return { sent, reads };
 }
 
 async function toSlots(page: Page) {
@@ -151,12 +164,21 @@ async function send(page: Page) {
 }
 async function lookup(page: Page) {
   await page.locator('#booking-management-open').click();
+  await fillLookup(page);
+  await expect(page.locator('.booking-lookup-card')).toBeVisible();
+}
+async function fillLookup(page: Page) {
   await page.locator('#booking-lookup-phone').fill('0912345678');
   await page.locator('#booking-lookup-birth-month').fill('05');
   await page.locator('#booking-lookup-birth-day').fill('20');
   await page.locator('#booking-lookup-form button[type="submit"]').click();
-  await expect(page.locator('.booking-lookup-card')).toBeVisible();
 }
+/** 別的分頁動過資料：這一頁會重讀。 */
+const reread = (page: Page) =>
+  page.evaluate(
+    (key) => window.dispatchEvent(new StorageEvent('storage', { key })),
+    storageKey
+  );
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 /** 主要按鈕是淡彩漸層；次要的沒有。 */
@@ -174,6 +196,16 @@ test.describe('沒有時段、讀不到時段', () => {
       const step = page.locator('[data-booking-step="2"]');
       await expect(step).toContainText('目前沒有可以約的時間，請來電');
       expect((await step.innerText()).match(/沒有/g)).toHaveLength(1);
+      // 「請來電」三個字不拆成兩行。
+      for (const wide of [width, 360, 375, 412]) {
+        await page.setViewportSize({ width: wide, height });
+        expect(
+          await step
+            .getByText('請來電', { exact: true })
+            .evaluate((node) => node.getClientRects().length)
+        ).toBe(1);
+      }
+      await page.setViewportSize({ width, height });
       const call = page.locator(`#patient-slots a[href="${PHONE}"]`);
       await expect(call).toHaveText('打電話 02-2577-1314');
       await expect(call).toBeInViewport({ ratio: 1 });
@@ -218,14 +250,42 @@ test.describe('沒有時段、讀不到時段', () => {
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   });
 
+  test('第二步讀不到，回到第一步一樣有「重試」和「打電話」', async ({
+    page
+  }) => {
+    const { reads } = await openBooking(page);
+    await toSlots(page);
+    reads.fail = true;
+    await reread(page);
+    await expect(page.locator('#patient-read-status')).toContainText('讀不到');
+    await page.locator('[data-booking-back="1"]').click();
+    const box = page.locator('#patient-status');
+    await expect(box.locator(`a[href="${PHONE}"]`)).toBeVisible();
+    // 選項這時按不動，原因要在畫面裡，也不能蓋住選項。
+    for (const viewport of [
+      { width: 375, height: 700 },
+      { width: 1280, height: 800 }
+    ]) {
+      await page.setViewportSize(viewport);
+      await expect(box.getByRole('button', { name: '重試' })).toBeInViewport({
+        ratio: 1
+      });
+      const [notice, panel] = await Promise.all([
+        box.boundingBox(),
+        page.locator('[data-booking-step="1"]').boundingBox()
+      ]);
+      expect(notice!.y + notice!.height).toBeLessThanOrEqual(panel!.y);
+    }
+    reads.fail = false;
+    await box.getByRole('button', { name: '重試' }).click();
+    await expect(box).toContainText('已重新載入');
+  });
+
   test('沒有網路：請客人連上再重試', async ({ page, context }) => {
     await openBooking(page);
     await expect(page.locator('#patient-status')).toContainText('已載入');
     await context.setOffline(true);
-    await page.evaluate(
-      (key) => window.dispatchEvent(new StorageEvent('storage', { key })),
-      storageKey
-    );
+    await reread(page);
     await expect(page.locator('#patient-status p')).toHaveText(
       '目前沒有網路，連上後再按「重試」。'
     );
@@ -246,8 +306,24 @@ test.describe('送出沒有成功', () => {
     await expect(page.locator(status)).not.toContainText('是否已建立');
   });
 
+  test('被限速後重新整理，選好的時段還在', async ({ page }) => {
+    await openBooking(page, { posts: [{ status: 429, code: 'RATE_LIMITED' }] });
+    await send(page);
+    await expect(page.locator(status)).toContainText('未送出預約');
+    const chosen = await page
+      .locator('#booking-confirmation-summary')
+      .innerText();
+    await page.reload();
+    await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+    await expect(page.locator('#booking-confirmation-summary')).toHaveText(
+      chosen,
+      { useInnerText: true }
+    );
+    await expect(page.locator('main')).not.toContainText('還不確定');
+  });
+
   test('前一次結果不明，再試才被限速：仍然照結果不明說', async ({ page }) => {
-    await openBooking(page, {
+    const { sent } = await openBooking(page, {
       posts: [
         { status: 503, code: 'SERVICE_UNAVAILABLE' },
         { status: 429, code: 'RATE_LIMITED' }
@@ -259,6 +335,13 @@ test.describe('送出沒有成功', () => {
     await expect(page.locator('#confirm-patient-booking')).toBeEnabled();
     await expect(page.locator(status)).toContainText('無法確認預約是否已建立');
     await expect(page.locator(status)).not.toContainText('未送出預約');
+    // 三次送的是同一份（同一把防重複的鑰匙），才不會變成兩筆。
+    await page.locator(status).getByRole('button', { name: '重試' }).click();
+    await expect(page.locator('#booking-result')).toBeVisible();
+    expect(sent).toHaveLength(3);
+    expect(sent[0]!['idempotencyKey']).toBeTruthy();
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[2]).toEqual(sent[0]);
   });
 
   for (const [width, height] of PHONES) {
@@ -526,6 +609,73 @@ test.describe('第三步', () => {
 });
 
 test.describe('查詢改期視窗', () => {
+  test('查過一次再按「回診」：看得到要填的電話與生日', async ({ page }) => {
+    await openBooking(page);
+    await lookup(page);
+    await page.locator('#booking-management-close').click();
+    await page.locator('[data-booking-type="follow_up"]').click();
+    await expect(page.locator('#booking-lookup-phone')).toBeVisible();
+    // 從「查詢／取消回診」打開時照舊只看卡片。
+    await page.locator('#booking-management-close').click();
+    await page.locator('#booking-management-open').click();
+    await expect(page.locator('#booking-lookup-phone')).toBeHidden();
+    await expect(page.locator('.booking-lookup-card')).toBeVisible();
+  });
+
+  test('挑時段時背景重讀失敗：按下去照樣問要不要改', async ({ page }) => {
+    const { reads } = await openBooking(page);
+    await lookup(page);
+    await expandReschedule(page);
+    reads.fail = true;
+    await reread(page);
+    await expect(page.locator('#patient-status')).toContainText('讀不到');
+    await page.locator('[data-target-slot]').first().click();
+    await expect(page.locator('.confirm-dialog-message')).toContainText(
+      '改到：'
+    );
+  });
+
+  test('改期選到一半去查別筆，再查到同一位時從卡片開始', async ({ page }) => {
+    await openBooking(page);
+    await lookup(page);
+    await expandReschedule(page);
+    await page.getByRole('button', { name: '查詢其他預約' }).click();
+    await expect(page.locator('#booking-lookup-phone')).toBeFocused();
+    await fillLookup(page);
+    await expect(page.locator('#booking-lookup-form')).toBeHidden();
+    await expect(page.locator('[data-managed-reschedule-slot]')).toHaveCount(0);
+    await expect(page.locator('[data-managed-cancel]')).toBeVisible();
+  });
+
+  test('約好後改期，再改一次：月曆裡沒有打勾的舊時段', async ({ page }) => {
+    await openPatientRescheduleControls(page);
+    await pickRescheduleSlot(page);
+    await page.getByRole('button', { name: '確認改期' }).click();
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '預約已改期'
+    );
+    await expandReschedule(page);
+    const picker = page.locator('[data-managed-reschedule-slot]');
+    await expect(picker.locator('[data-target-slot]').first()).toBeVisible();
+    await expect(
+      picker.locator('[data-target-slot][aria-pressed="true"]')
+    ).toHaveCount(0);
+  });
+
+  test('卡片晚到：查詢欄收起來時，焦點移到卡片', async ({ page }) => {
+    await openBooking(page);
+    await page.route('**/patient-managed-actions*.js', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      await route.fallback();
+    });
+    await page.locator('#booking-management-open').click();
+    await fillLookup(page);
+    await expect(page.locator('.booking-lookup-card')).toBeVisible({
+      timeout: 10_000
+    });
+    await expect(page.locator('.booking-lookup-card')).toBeFocused();
+  });
+
   for (const [width, height] of PHONES)
     test(`${width}px 查到後收起查詢欄、標題列不捲走，改期用同一套月曆`, async ({
       page
@@ -589,4 +739,21 @@ test.describe('查詢改期視窗', () => {
       await page.getByRole('button', { name: '查詢其他預約' }).click();
       await expect(page.locator('#booking-lookup-phone')).toBeFocused();
     });
+});
+
+test('時段按鈕放大只在客人預約頁，員工工作臺不變', async ({ page }) => {
+  const height = async (path: string) => {
+    await page.goto(path);
+    return page.evaluate(() => {
+      const box = document.createElement('div');
+      box.className = 'sc';
+      const chip = document.createElement('button');
+      chip.className = 'slot-chip';
+      box.append(chip);
+      document.body.append(box);
+      return getComputedStyle(chip).minHeight;
+    });
+  };
+  expect(await height('/booking')).toBe('56px');
+  expect(await height('/staff')).toBe('44px');
 });

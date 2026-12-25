@@ -1506,6 +1506,8 @@ textarea {
   width: min(100%, 24.5rem);
 }
 .patient-body :is(.form-status, .status-message):has(> strong) {
+  /* 有按鈕的說明留在原位：黏在頂端會蓋住下面的選項。 */
+  position: static;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -2111,7 +2113,8 @@ label:has(> input[type='radio']) {
   gap: var(--space-2xs);
 }
 .slot-chip {
-  min-height: var(--control-height-lg);
+  /* 44px 最小點擊區，符合行動裝置觸控建議 */
+  min-height: var(--control-height-md);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2122,6 +2125,10 @@ label:has(> input[type='radio']) {
   background: none;
   font: inherit;
   cursor: pointer;
+}
+/* 客人選的時段是主要動作，56px（PATIENT-BOOKING-2026-12-25 B1）。 */
+.patient-body .slot-chip {
+  min-height: var(--control-height-lg);
 }
 .slot-chip:hover {
   border-width: 2px;

@@ -43,7 +43,8 @@ function loadStyles() {
 }
 
 export async function createManagedCards(app) {
-  await loadStyles();
+  // 樣式卡住時先畫出來，晚一點到了再套上。
+  await app.atMost3s(loadStyles());
   const { elements, message } = app;
   const dialog = elements['booking-management-dialog'];
   const box = elements['booking-lookup-results'];
@@ -72,6 +73,8 @@ export async function createManagedCards(app) {
       app.managed.find((item) => item.id === view.id),
       Date.now()
     );
+    // 按下去時以畫面上這一份為準：背景重讀不會重畫這裡。
+    view.targets = targets;
     const draw = () => app.drawCalendar(view, targets);
     draw();
     app.bindCalendar(view, draw);
@@ -189,7 +192,7 @@ export async function createManagedCards(app) {
   }
 
   async function reschedule(button, appointment, targetSlotId) {
-    const target = app.state.slots.find((slot) => slot.id === targetSlotId);
+    const target = picking.targets.find((slot) => slot.id === targetSlotId);
     const context = app.capturePatientContext(app.apiMode);
     const body = JSON.stringify({ ...(app.verification ?? {}), targetSlotId });
     // 原時段與新時段各一行，才比得出差在哪裡。
@@ -255,6 +258,11 @@ export async function createManagedCards(app) {
     const { managedCancel, managedReschedule, targetSlot, lookupAgain } =
       button.dataset;
     if (lookupAgain !== undefined) {
+      // 改期選到一半就放掉，再查到同一位時從卡片開始。
+      if (picking !== undefined) {
+        picking = undefined;
+        render();
+      }
       dialog.toggleAttribute('data-lookup', true);
       elements['booking-lookup-phone'].focus();
       return;
