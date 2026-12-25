@@ -4,6 +4,8 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import { isDirectRun } from './direct-run.mjs';
+import { MAX_ALLOWED_PER_RUN } from './e2e-flaky-allowance.mjs';
+import { e2eJobs } from './e2e-groups.mjs';
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -64,6 +66,49 @@ export function evaluateContainers(env) {
   return { result, required, accepted };
 }
 
+// `needs.e2e.result` 只彙總「有排進 matrix 的 job」，看不出少排了一片。因此每一片
+// 還要用自己的名字回報跑了幾個測試（scripts/e2e-flaky-allowance.mjs 寫出），少一份、
+// 或讀不懂，結論就是 failure。同一組各片放行的 WebKit 逾時也在這裡加總，切片後一組
+// 仍然最多 MAX_ALLOWED_PER_RUN 個（E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08）。
+function parseObject(text) {
+  try {
+    const value = JSON.parse(text);
+    return typeof value === 'object' && value !== null ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+export function evaluateE2e(env, expected = e2eJobs()) {
+  const outputs = parseObject(env.CI_EVIDENCE_E2E_OUTPUTS);
+  const allowedByGroup = {};
+  const jobs = expected.map(({ name, group }) => {
+    const { tests, allowed } = parseObject(outputs[name]);
+    if (
+      !Number.isInteger(tests) ||
+      tests < 1 ||
+      !Number.isInteger(allowed) ||
+      allowed < 0
+    )
+      return { name, tests: null, allowed: null };
+    allowedByGroup[group] = (allowedByGroup[group] ?? 0) + allowed;
+    return { name, tests, allowed };
+  });
+  const missing = jobs
+    .filter(({ tests }) => tests === null)
+    .map(({ name }) => name);
+  const overCap = Object.keys(allowedByGroup).filter(
+    (group) => allowedByGroup[group] > MAX_ALLOWED_PER_RUN
+  );
+  return {
+    jobs,
+    totalTests: jobs.reduce((sum, { tests }) => sum + (tests ?? 0), 0),
+    missing,
+    overCap,
+    accepted: missing.length === 0 && overCap.length === 0
+  };
+}
+
 export const safeMarkdown = (value) =>
   String(value).replaceAll('|', '\\|').replaceAll('\n', ' ');
 
@@ -80,10 +125,12 @@ export function createCiEvidence({ env = {}, now = new Date() } = {}) {
   const sastCommitMatchesCandidate =
     commit !== 'unknown' && sastReportedCommit === commit;
   const containers = evaluateContainers(env);
+  const e2e = evaluateE2e(env);
   const passed =
     jobs.every(({ result }) => result === 'success') &&
     sastCommitMatchesCandidate &&
-    containers.accepted;
+    containers.accepted &&
+    e2e.accepted;
   const serverUrl = env.GITHUB_SERVER_URL ?? 'https://github.com';
   const repository = env.GITHUB_REPOSITORY ?? 'unknown/unknown';
   const runId = env.GITHUB_RUN_ID ?? 'unknown';
@@ -113,6 +160,7 @@ export function createCiEvidence({ env = {}, now = new Date() } = {}) {
       commitMatchesCandidate: sastCommitMatchesCandidate
     },
     containers,
+    e2e,
     conclusion: passed ? 'success' : 'failure'
   };
 }
@@ -144,6 +192,18 @@ export function renderCiEvidenceSummary(evidence) {
     )}\` (scope: \`${safeMarkdown(evidence.containers.required)}\`, ${
       evidence.containers.accepted ? 'accepted' : 'not accepted'
     })`,
+    `- E2E: ${evidence.e2e.totalTests} tests reported by ${
+      evidence.e2e.jobs.length - evidence.e2e.missing.length
+    } of ${evidence.e2e.jobs.length} jobs (${
+      evidence.e2e.accepted ? 'accepted' : 'not accepted'
+    })`,
+    ...evidence.e2e.missing.map(
+      (name) => `  - No result from \`e2e-${safeMarkdown(name)}\``
+    ),
+    ...evidence.e2e.overCap.map(
+      (group) =>
+        `  - Group \`${safeMarkdown(group)}\` allowed more than ${MAX_ALLOWED_PER_RUN} WebKit goto stalls across its jobs`
+    ),
     `- Generated: ${evidence.generatedAt}`,
     '',
     '| Required job | Result |',
@@ -159,7 +219,9 @@ export function renderCiEvidenceSummary(evidence) {
         ? 'At least one required verification job did not complete successfully.'
         : !evidence.sast.commitMatchesCandidate
           ? 'Every required job reported success, but the SAST evidence does not name this commit, so this run is not accepted.'
-          : 'Every required job reported success, but container source verification is not accepted for this event, so this run is not accepted.',
+          : !evidence.containers.accepted
+            ? 'Every required job reported success, but container source verification is not accepted for this event, so this run is not accepted.'
+            : 'Every required job reported success, but the E2E results are incomplete or over the flaky allowance, so this run is not accepted.',
     ''
   ].join('\n');
 }

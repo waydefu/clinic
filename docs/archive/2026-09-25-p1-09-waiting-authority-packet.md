@@ -10,7 +10,7 @@
 操作書仍是 [P1-09 operator packet](../plans/2026-09-22-p1-09-operator-packet.md)。
 本頁不取代那 19 個 gates，也不覆寫
 [2026-09-22 驗收矩陣](../plans/2026-09-22-current-project-acceptance-matrix.md)
-或 [2026-09-24 未關帳交接](2026-09-24-p1-09-unclosed-source-fix-handoff.md)。
+或 [2026-09-24 未關帳交接](../reviews/2026-09-24-p1-09-unclosed-source-fix-handoff.md)。
 
 標籤：`OBSERVED FACT` 是這次讀到的。`PROPOSED MUTATION` 要等業主把文末區塊原樣簽回。`OWNER-TO-FILL` 不能由這份文件代填。`BLOCKER` 未解除就不執行。`HISTORICAL_ONLY` 不能當這次的 rollback。
 

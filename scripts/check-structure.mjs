@@ -22,6 +22,7 @@ const requiredPaths = [
   'docs/governance/waivers.json',
   '.env.example',
   'docs/README.md',
+  'docs/HISTORY.md',
   'docs/document-lifecycle.md',
   'docs/enterprise-appointment-project-plan.md',
   'docs/archive/clinic-zerocost-proposal.md',
