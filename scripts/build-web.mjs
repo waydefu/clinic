@@ -10,7 +10,7 @@ import {
   syntheticArtifactFindings,
   syntheticMarkers
 } from './web-artifact-profile.mjs';
-import { mergeListedFiles } from './web-merge.mjs';
+import { isPart, mergeListedFiles } from './web-merge.mjs';
 
 // 把 apps/web/public 產出成內容雜湊過的 apps/web/dist。
 //
@@ -297,6 +297,8 @@ async function bundleCalendarPilot(files, repoRoot) {
     target: 'es2022',
     write: false,
     minify: false,
+    absWorkingDir: repoRoot,
+    metafile: true,
     plugins: [
       {
         name: 'shared-calendar-session-authority',
@@ -323,6 +325,14 @@ async function bundleCalendarPilot(files, repoRoot) {
   const output = result.outputFiles?.[0];
   if (output === undefined)
     throw new Error('CAL-PILOT browser bundle was not produced.');
+  // 小檔已經併在原檔裡出貨，再打包進來就是同一段程式出貨兩份。
+  const publicRoot = 'apps/web/public/';
+  const part = Object.keys(result.metafile.inputs).find(
+    (path) =>
+      path.startsWith(publicRoot) && isPart(path.slice(publicRoot.length))
+  );
+  if (part !== undefined)
+    throw new Error(`併檔失敗：日曆審核用到 ${part}，它只能由自己的原檔使用。`);
   files.set('calendar-pilot-client.js', output.text);
 }
 
