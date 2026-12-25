@@ -344,9 +344,8 @@ const show = async (page: Page, review: Review, candidates: unknown[]) => {
   review.candidates = [...candidates];
   review.decisionFails = false;
   await page.goto(REVIEW_URL);
-  await expect(
-    page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
-  ).toBeVisible();
+  // 清單空了只剩一個標題，文字也不同，所以認標記不認字。
+  await expect(page.locator('[data-candidates-heading]')).toBeVisible();
   await waitForScrollIdle(page);
 };
 
