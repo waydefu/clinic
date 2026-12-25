@@ -10,6 +10,10 @@ export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
+  // CI：公開倉庫的 ubuntu-latest 是 4 核心，Playwright 預設只用一半。Chromium 用滿
+  // 之後測試段快 1.3～1.9 倍；WebKit 一個 worker 就吃超過一核，4 個和 2 個一樣久，所以在
+  // 它的 project 維持 2（2026-12-23 的 CI 實測，issue 921）。本機維持預設。
+  ...(process.env['CI'] ? { workers: 4 } : {}),
   retries: process.env['CI'] ? 1 : 0,
   // A retry is for diagnosis, not permission to pass the required CI gate.
   // The one exception (E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08) is enforced by
@@ -68,6 +72,7 @@ export default defineConfig({
       // 與系統字級、瀏覽器 chrome、安全區域，以及平台輔助科技整合。
       // 規則書 §5.3 的實體裝置矩陣不會因為這個 project 而被滿足。
       name: 'webkit',
+      ...(process.env['CI'] ? { workers: 2 } : {}),
       testMatch: WEBKIT_SPECS.map((spec) => `**/${spec}`),
       use: { ...devices['Desktop Safari'] }
     }
