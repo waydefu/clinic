@@ -1469,11 +1469,15 @@ async function renderApplication({ rereadUnsent = false } = {}) {
       const clear = sync !== undefined && allClear(sync);
       lead.toggleAttribute('data-clear', clear);
       if (clear) {
+        // 橫幅的樣子在 clear-banner.css，和「今天沒有預約」同一條；窄的時候在這裡換行。
+        lead.innerHTML = assertRenderable('<span>目前沒有<wbr>要確認的</span>');
         // 都處理完：只留一個標題，焦點也回到它。還有沒送到或要看一下的（或這個角色
         // 讀不到有沒有）就不說「都一致」。
         const heading = shell.querySelector('h1');
         heading.textContent =
-          unsent?.items.length === 0 && takeoverNotices?.items.length === 0
+          sync.lastSuccessfulSyncAt &&
+          unsent?.items.length === 0 &&
+          takeoverNotices?.items.length === 0
             ? '日曆和診所都一致了'
             : '日曆的變更都處理完了';
         document.title = `${heading.textContent}｜一森渼診所`;

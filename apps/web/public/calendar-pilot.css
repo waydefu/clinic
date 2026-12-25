@@ -811,17 +811,6 @@ button.cp-side > :last-child {
 .cp-status-line[data-tone] + .cp-lead:not([data-clear]) {
   visibility: hidden;
 }
-/* 都處理完：一塊淡綠寫清楚。固定排在狀態列下面，結果訊息出現時不會跳動。 */
-.cp-lead[data-clear] {
-  margin-top: 0;
-  padding: var(--space-lg) var(--space-md);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: linear-gradient(112deg, var(--tint-1), var(--tint-2));
-  color: var(--ink);
-  font-weight: var(--weight-bold);
-  text-align: center;
-}
 .cp-status-line {
   align-content: center;
   min-height: var(--status-row);

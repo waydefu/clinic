@@ -1212,3 +1212,73 @@ test('時段按鈕放大只在客人預約頁，員工工作臺不變', async ({
   expect(await height('/booking')).toBe('56px');
   expect(await height('/staff')).toBe('44px');
 });
+
+test.describe('看得出是這間診所：卡片上緣的葉蔭與小樹', () => {
+  /** 目前這張卡的樹：沒有放是 'none'，有放就回答有沒有壓到字或按鈕。 */
+  const tree = (page: Page) =>
+    page
+      .locator('.booking-panel:visible')
+      .first()
+      .evaluate((panel) => {
+        const style = getComputedStyle(panel, '::after');
+        if (style.display === 'none' || style.backgroundImage === 'none')
+          return 'none';
+        const box = panel.getBoundingClientRect();
+        const right = box.right - parseFloat(style.right);
+        const left = right - parseFloat(style.width);
+        const top = box.top + parseFloat(style.top);
+        const bottom = top + parseFloat(style.height);
+        const words = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        while (words.nextNode() !== null) {
+          range.selectNodeContents(words.currentNode);
+          for (const at of range.getClientRects())
+            if (
+              at.width > 1 &&
+              at.right > left &&
+              at.left < right &&
+              at.bottom > top &&
+              at.top < bottom
+            )
+              return `壓到「${words.currentNode.textContent?.trim()}」`;
+        }
+        return 'clear';
+      });
+  const leaves = (page: Page) =>
+    page
+      .locator('.booking-panel:visible')
+      .first()
+      .evaluate((panel) => getComputedStyle(panel, '::before').backgroundImage);
+
+  for (const [width, height, form] of [
+    [320, 640, 'none'],
+    [390, 844, 'clear'],
+    [844, 390, 'clear'],
+    [1280, 800, 'clear']
+  ] as const)
+    test(`${width}×${height}：第二、三步有葉蔭，樹不壓到字`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page);
+      expect(await leaves(page)).toBe('none');
+      await page.locator('#patient-services [data-service]').first().click();
+      await expect(page.locator('[data-patient-slot]').first()).toBeVisible();
+      await expect.poll(() => tree(page)).toBe('clear');
+      expect(await leaves(page)).toContain('booking-band');
+      await page.locator('[data-patient-slot]').first().click();
+      await expect(page.locator('#patient-name')).toBeVisible();
+      // 320 寬：第三步上面兩顆按鈕佔滿一列，只留葉蔭。
+      await expect.poll(() => tree(page)).toBe(form);
+      expect(await leaves(page)).toContain('booking-band');
+    });
+
+  test('文字放大 200%：位置不夠，不放樹', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBooking(page);
+    await page.locator('#patient-services [data-service]').first().click();
+    await expect.poll(() => tree(page)).toBe('clear');
+    await doubleText(page);
+    await expect.poll(() => tree(page)).toBe('none');
+  });
+});

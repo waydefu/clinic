@@ -2603,7 +2603,36 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       '已新增忙碌時段 9月10日（二）11:00–11:30。'
     );
     await expect(clear).toBeVisible();
-    await expect(clear).toHaveText('目前沒有要確認的。');
+    await expect(clear).toHaveText('目前沒有要確認的');
+    // Same banner as the workbench's 「今天沒有預約」: a big count, the clinic's tree
+    // on the right, and a gap between it and the result message.
+    const look = () =>
+      clear.evaluate((node) => {
+        const banner = node.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(node.querySelector('span')!);
+        const text = range.getBoundingClientRect();
+        const tree = getComputedStyle(node, '::after');
+        const status = document
+          .querySelector('[data-status-line]')!
+          .getBoundingClientRect();
+        return {
+          count: getComputedStyle(node, '::before').content,
+          gap: banner.top - status.bottom,
+          tree: tree.display !== 'none' && tree.backgroundImage !== 'none',
+          clearOfText:
+            banner.right - parseFloat(tree.right) - parseFloat(tree.width) >=
+            text.right
+        };
+      });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect
+        .poll(look, `${width}`)
+        .toMatchObject({ tree: true, clearOfText: true });
+      expect((await look()).count).toContain('0 筆');
+      expect((await look()).gap).toBeGreaterThanOrEqual(8);
+    }
     // One heading, and it says the result instead of 「不一樣的」. The front desk
     // cannot read the unsent bookings, so it does not say everything matches.
     await expect(page.getByRole('heading')).toHaveText([
@@ -2615,7 +2644,9 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
 
   for (const [unsent, title] of [
     ['none', '日曆和診所都一致了'],
-    ['unreadable', '日曆的變更都處理完了']
+    ['unreadable', '日曆的變更都處理完了'],
+    // No successful read on record: an empty list proves nothing about Google.
+    ['never read', '日曆的變更都處理完了']
   ] as const)
     test(`an empty list says everything matches only when nothing is unsent (${unsent})`, async ({
       page
@@ -2634,7 +2665,8 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
             json: {
               health: 'healthy',
               activeSource: null,
-              lastSuccessfulSyncAt: '2030-09-04T01:00:00.000Z',
+              lastSuccessfulSyncAt:
+                unsent === 'never read' ? null : '2030-09-04T01:00:00.000Z',
               nextScheduledSyncAt: '2030-09-04T01:05:00.000Z',
               pendingCandidateCount: 0,
               conflictCount: 0,
@@ -2644,7 +2676,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
           return true;
         },
         deliveryFailures: async (_count, route) => {
-          if (unsent === 'none') return false;
+          if (unsent !== 'unreadable') return false;
           await route.fulfill({ status: 503, json: {} });
           return true;
         }

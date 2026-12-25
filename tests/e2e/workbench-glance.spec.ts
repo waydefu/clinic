@@ -9,6 +9,7 @@ import {
   visit
 } from './support/followup';
 import { expect, test } from './support/test';
+import { doubleText } from './support/text-size';
 import {
   chooseCalendarSlot,
   login,
@@ -241,6 +242,30 @@ test.describe('橫幅與更新不了', () => {
     const banner = page.locator('#next-up .is-banner');
     await expect(banner).toContainText('0 位');
     await expect(banner).toContainText(/今天沒有(預約|門診)/);
+    // 右邊空白處站著診所那棵樹，不擋字；放大文字沒位置就不放。
+    const tree = () =>
+      banner.evaluate((node) => {
+        const style = getComputedStyle(node, '::after');
+        const left =
+          node.getBoundingClientRect().right -
+          parseFloat(style.right) -
+          parseFloat(style.width);
+        const text = [...node.querySelectorAll('.next-up-name, .next-up-meta')];
+        return style.display === 'none' || style.backgroundImage === 'none'
+          ? 'none'
+          : text.every((item) => {
+              const range = document.createRange();
+              range.selectNodeContents(item);
+              return range.getBoundingClientRect().right <= left;
+            });
+      });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(tree, `${width}`).toBe(true);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await doubleText(page);
+    await expect.poll(tree).toBe('none');
     await expect(page.locator('#next-up button')).toHaveCount(0);
     await expect(page.locator('#today-list')).toHaveText('');
     await expect(

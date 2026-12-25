@@ -8,6 +8,12 @@
 const DEPTH = 'bookingDepth';
 const RESULT = 'result';
 
+// 第二步起的葉蔭與樹：第一步用不到，跟著這個模組一起到，不佔首屏。沒下載到只是少了裝飾。
+const brand = document.createElement('link');
+brand.rel = 'stylesheet';
+brand.href = '../patient-brand.css';
+document.head.append(brand);
+
 /**
  * @param {{ allow: (step: number) => boolean, show: (step: number) => void }} options
  *   `allow`：現在可不可以換到這一步；`show`：換到這一步
