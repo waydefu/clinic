@@ -1321,8 +1321,35 @@ elements['patient-slots'].addEventListener('click', (event) => {
 
 bindCalendar(calendar, renderSlots);
 
+// 按下按鈕時，正在填的欄位會先失去焦點。這時就改紅字，下面的東西跟著移動，放開時已經
+// 不在按鈕上，那一下就不算數。所以按著的時候先不改，這一下結束（click 之後）再補上。
+// 觸控的 mousedown 在手指放開後才來，也在失去焦點之前，所以兩種都從 mousedown 算起。
+let pressing = false;
+let refreshAfterPress = false;
+function refreshErrors() {
+  refreshAfterPress = pressing;
+  if (!pressing) updateSubmitState();
+}
+window.addEventListener('mousedown', (event) => {
+  pressing = event.button === 0;
+});
+// 拖走才放開、按到一半被系統取消或切到別的視窗，都算結束。
+for (const type of [
+  'mouseup',
+  'dragend',
+  'pointercancel',
+  'contextmenu',
+  'blur'
+])
+  window.addEventListener(type, () =>
+    setTimeout(() => {
+      pressing = false;
+      if (refreshAfterPress) refreshErrors();
+    })
+  );
+
 for (const field of [...formFields, 'synthetic-confirmation'])
-  elements[field].addEventListener('input', updateSubmitState);
+  elements[field].addEventListener('input', refreshErrors);
 
 // 告知入口是真的 `<a href="/privacy">`：沒有 JavaScript 時它仍然是一條走得到
 // 完整告知的路（個資法要的是蒐集**前**告知，不是「有腳本才告知」）。有腳本時
@@ -1358,7 +1385,7 @@ elements['synthetic-confirmation'].addEventListener('change', () => {
 for (const field of formFields)
   elements[field].addEventListener('blur', () => {
     touched.add(field);
-    updateSubmitState();
+    refreshErrors();
   });
 // 電話的規則與提示看國籍，選了就更新，不等離開欄位。
 for (const id of NATIONALITY_INPUTS)

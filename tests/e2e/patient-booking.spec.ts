@@ -1241,7 +1241,7 @@ test.describe('患者線上預約', () => {
     [600, 800]
   ] as const) {
     for (const reducedMotion of ['no-preference', 'reduce'] as const) {
-      test(`換到第二步，卡片上緣停在畫面內（${width}px，${reducedMotion}）`, async ({
+      test(`換到第二步，標題與「返回」停在畫面內（${width}px，${reducedMotion}）`, async ({
         page
       }) => {
         await page.emulateMedia({ reducedMotion });
@@ -1250,28 +1250,185 @@ test.describe('患者線上預約', () => {
         await page.locator('#patient-services [data-service]').first().click();
         const panel = page.locator('[data-booking-step="2"]');
         await expect(panel).toBeVisible();
-        const settledTop = () =>
+        // 對齊的是步驟列、「第 2 步，共 3 步」、卡片裡看得到的最上面那一個，離它該停的
+        // 位置差多少：1.25rem（20px）；它離頁面最上方不到 20px 時，捲到頂就是到位。
+        const offBy = () =>
           panel.evaluate(
             (element) =>
               new Promise<number>((resolve) => {
+                const top = () =>
+                  Math.min(
+                    ...[
+                      ...document.querySelectorAll<HTMLElement>(
+                        '.booking-stepper, [data-step-progress]'
+                      ),
+                      element as HTMLElement
+                    ]
+                      .filter((item) => item.offsetHeight > 0)
+                      .map((item) => item.getBoundingClientRect().top)
+                  );
                 let last = window.scrollY;
                 let still = 0;
                 const look = () => {
                   still = window.scrollY === last ? still + 1 : 0;
                   last = window.scrollY;
-                  if (still >= 20) resolve(element.getBoundingClientRect().top);
+                  if (still >= 20)
+                    resolve(
+                      Math.abs(top() - Math.min(20, top() + window.scrollY))
+                    );
                   else requestAnimationFrame(look);
                 };
                 requestAnimationFrame(look);
               })
           );
-        // 上緣是 1.25rem（20px）。
-        await expect
-          .poll(async () => Math.abs((await settledTop()) - 20))
-          .toBeLessThanOrEqual(1);
+        await expect.poll(offBy).toBeLessThanOrEqual(1);
+        for (const item of [
+          page.locator('#slot-choice-heading'),
+          panel.locator('[data-booking-back]')
+        ])
+          await expect(item).toBeInViewport({ ratio: 1 });
       });
     }
   }
+
+  // 按下去時欄位先失去焦點、跳出紅字，下面的東西跟著移動，放開時已經不在按鈕上，
+  // 那一下就不算數。用沒有捲動錨定的瀏覽器（Safari 26 以前）的條件測。
+  for (const width of [390, 1280]) {
+    for (const touch of [false, true]) {
+      test.describe(`填到一半直接按別的東西（${width}px，${touch ? '觸控' : '滑鼠'}）`, () => {
+        test.use({ hasTouch: touch, viewport: { width, height: 844 } });
+
+        const errors = ['name', 'nationality', 'phone', 'birth'].map(
+          (field) => `#patient-${field}-error`
+        );
+
+        test.beforeEach(async ({ page }) => {
+          await page.evaluate(() => {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('html { overflow-anchor: none !important }');
+            document.adoptedStyleSheets = [
+              ...document.adoptedStyleSheets,
+              sheet
+            ];
+          });
+          await page.locator('[data-booking-type="initial"]').click();
+          await page
+            .locator('#patient-services [data-service]')
+            .first()
+            .click();
+          await page.locator('[data-patient-slot]').first().click();
+          await waitForScrollIdle(page);
+        });
+
+        /** 在按下前量好的位置按一下，像真的手指：中途版面移動了也不會跟著改位置。 */
+        const press = async (
+          page: import('@playwright/test').Page,
+          target: import('@playwright/test').Locator
+        ) => {
+          await target.scrollIntoViewIfNeeded();
+          await waitForScrollIdle(page);
+          const box = (await target.boundingBox())!;
+          const point = [
+            box.x + box.width / 2,
+            box.y + box.height / 2
+          ] as const;
+          if (touch) await page.touchscreen.tap(...point);
+          else await page.mouse.click(...point);
+        };
+
+        for (const [field, value] of [
+          ['patient-name', ''],
+          ['patient-phone', '123']
+        ] as const)
+          test(`${field} 填到一半按「送出預約」，第一下就標出所有錯誤`, async ({
+            page
+          }) => {
+            await page.locator(`#${field}`).fill(value);
+            await page.locator(`#${field}`).focus();
+            await press(page, page.locator('#confirm-patient-booking'));
+            for (const error of errors)
+              await expect(page.locator(error)).toBeVisible();
+            await expect(page.locator('#patient-name')).toBeFocused();
+          });
+
+        test('姓名空著直接選國籍，第一下就選到', async ({ page }) => {
+          await page.locator('#patient-name').focus();
+          await press(page, page.locator('#patient-nationality-foreign'));
+          await expect(
+            page.locator('#patient-nationality-foreign')
+          ).toBeChecked();
+          await expect(page.locator('#patient-name-error')).toBeVisible();
+        });
+
+        // 自動更正與部分輸入法到離開欄位才把字填進去，紅字也在那時才消失。
+        for (const late of [false, true])
+          test(`紅字改對後直接按「送出預約」，第一下就送出（${late ? '離開欄位才填入' : '打字當下填入'}）`, async ({
+            page
+          }) => {
+            await chooseNationality(page);
+            await page.locator('#patient-phone').fill('0912345678');
+            await fillBirthDate(page, { month: '1', day: '1' });
+            await page.locator('#synthetic-confirmation').check();
+            const submit = page.locator('#confirm-patient-booking');
+            await submit.click();
+            await expect(page.locator('#patient-name-error')).toBeVisible();
+            const name = page.locator('#patient-name');
+            await expect(name).toBeFocused();
+            if (late)
+              await name.evaluate((input) =>
+                input.addEventListener(
+                  'blur',
+                  () => {
+                    (input as HTMLInputElement).value = '測試患者乙';
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                  },
+                  { capture: true, once: true }
+                )
+              );
+            else await name.fill('測試患者乙');
+            await press(page, submit);
+            await expect(page.locator('[data-booking-result]')).toBeVisible();
+          });
+      });
+    }
+  }
+
+  test('按住時不改版面，拖走或取消後補上提示；用 Tab 離開立刻提示', async ({
+    page
+  }) => {
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await waitForScrollIdle(page);
+    const submit = page.locator('#confirm-patient-booking');
+    const hold = async (field: string) => {
+      await page.locator(`#${field}`).focus();
+      await submit.scrollIntoViewIfNeeded();
+      await submit.hover();
+      await page.mouse.down();
+      await expect(page.locator(`#${field}`)).not.toBeFocused();
+    };
+
+    await hold('patient-name');
+    await expect(page.locator('#patient-name-error')).toBeHidden();
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    await expect(page.locator('#patient-name-error')).toBeVisible();
+
+    await page.locator('#patient-phone').fill('123');
+    await hold('patient-phone');
+    await expect(page.locator('#patient-phone-error')).toBeHidden();
+    await submit.dispatchEvent('pointercancel');
+    await expect(page.locator('#patient-phone-error')).toBeVisible();
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    // 沒有送出：還沒碰過的欄位不標。
+    await expect(page.locator('#patient-birth-error')).toBeHidden();
+
+    await page.locator('#patient-birth-day').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#patient-birth-error')).toBeVisible();
+  });
 
   // M 留給 E3：患者頁的程式捲動經過 modules/scroll-motion.js。鍵盤換步驟不做捲動動畫
   // （booking-19）；減少動態時送出漏填也瞬間到位（web-booking-1-5，先前寫死 smooth）。
