@@ -234,6 +234,16 @@ describe('patient flag permission (DEMO-REQUESTS-2026-12-14)', () => {
   });
 });
 
+describe('identity review permission (IDENTITY-REVIEW-EXITS-2026-12-23)', () => {
+  it('belongs to the front desk, the manager and the maintainer only', () => {
+    expect(
+      ROLES.filter((role) =>
+        CANDIDATE_ROLE_PERMISSIONS[role].includes('resolve_identity_review')
+      ).sort()
+    ).toEqual(['front_desk', 'manager', 'system_admin']);
+  });
+});
+
 describe('contact permission (CONTACT-TASKS-2026-12-17)', () => {
   it('belongs to the front desk, the manager and the maintainer only', () => {
     expect(

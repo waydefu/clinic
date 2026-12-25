@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { MAX_ALLOWED_PER_RUN } from './e2e-flaky-allowance.mjs';
+import { e2eJobs, firestoreShards } from './e2e-groups.mjs';
 import {
   createCiEvidence,
   renderCiEvidenceSummary,
@@ -19,7 +21,16 @@ import {
 
 const CANDIDATE_COMMIT = '0123456789abcdef';
 
+const e2eOutputs = (changes = {}) =>
+  JSON.stringify({
+    ...Object.fromEntries(
+      e2eJobs().map(({ name }) => [name, '{"tests":2,"allowed":0}'])
+    ),
+    ...changes
+  });
+
 const allGreen = {
+  CI_EVIDENCE_E2E_OUTPUTS: e2eOutputs(),
   CI_EVIDENCE_VERIFY_RESULT: 'success',
   CI_EVIDENCE_RULES_RESULT: 'success',
   CI_EVIDENCE_E2E_RESULT: 'success',
@@ -134,6 +145,106 @@ describe('required job evaluation', () => {
   it('records schemaVersion 3 after SCM-R03', () => {
     expect(evidenceFor({ ...runContext, ...allGreen }).schemaVersion).toBe(3);
   });
+});
+
+// 切片後，`needs.e2e.result` 仍是 success 卻少跑一片，是最像通過的失敗。
+describe('E2E job results', () => {
+  const withOutputs = (outputs) =>
+    evidenceFor({
+      ...runContext,
+      ...allGreen,
+      CI_EVIDENCE_E2E_OUTPUTS: outputs
+    });
+
+  it('records every job and the total number of tests', () => {
+    const { conclusion, e2e } = withOutputs(e2eOutputs());
+    expect(conclusion).toBe('success');
+    expect(e2e.jobs.map(({ name }) => name)).toEqual(
+      e2eJobs().map(({ name }) => name)
+    );
+    expect(e2e.totalTests).toBe(e2eJobs().length * 2);
+  });
+
+  it.each(e2eJobs().map(({ name }) => name))(
+    'fails when %s reported nothing although e2e succeeded',
+    (name) => {
+      const evidence = withOutputs(e2eOutputs({ [name]: undefined }));
+      expect(evidence.conclusion).toBe('failure');
+      expect(evidence.e2e.missing).toEqual([name]);
+      expect(renderCiEvidenceSummary(evidence)).toContain(
+        `No result from \`e2e-${name}\``
+      );
+    }
+  );
+
+  it.each([
+    '',
+    'not json',
+    '{"tests":0,"allowed":0}',
+    '{"tests":"5","allowed":0}',
+    '{"tests":5}',
+    '{"tests":5,"allowed":-1}',
+    'null'
+  ])('does not count the malformed result %j as a run', (value) => {
+    expect(withOutputs(e2eOutputs({ ui: value })).conclusion).toBe('failure');
+  });
+
+  it.each([undefined, '', '{}', 'null', '[]'])(
+    'fails when the outputs as a whole are %j',
+    (outputs) => {
+      expect(withOutputs(outputs).conclusion).toBe('failure');
+    }
+  );
+
+  // E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08：上限是一組 3 個，切片不能讓它變多。
+  it('applies the goto-stall cap to a whole group, not to each shard', () => {
+    const [first, second] = e2eJobs().filter(
+      ({ group, project }) => group === 'appointments' && project === 'webkit'
+    );
+    // 每一片自己都沒超過上限，加起來才超過。
+    const stalls = (total) =>
+      withOutputs(
+        e2eOutputs({
+          [first.name]: `{"tests":2,"allowed":${total - 1}}`,
+          [second.name]: '{"tests":2,"allowed":1}'
+        })
+      );
+    expect(stalls(MAX_ALLOWED_PER_RUN).conclusion).toBe('success');
+    const over = stalls(MAX_ALLOWED_PER_RUN + 1);
+    expect(over.conclusion).toBe('failure');
+    expect(over.e2e.overCap).toEqual(['appointments']);
+    expect(renderCiEvidenceSummary(over)).toContain(
+      'the E2E results are incomplete or over the flaky allowance'
+    );
+  });
+
+  it('receives the job results from the workflow', () => {
+    const { jobs } = parse(
+      readFileSync('.github/workflows/verify.yml', 'utf8')
+    );
+    expect(
+      jobs.evidence.steps.find(({ env }) => env?.CI_EVIDENCE_E2E_RESULT).env
+        .CI_EVIDENCE_E2E_OUTPUTS
+    ).toBe('${{ toJSON(needs.e2e.outputs) }}');
+    const run = jobs.e2e.steps.find(({ id }) => id === 'e2e');
+    expect(run.env.E2E_JOB).toBe('${{ matrix.group }}');
+    expect(run.run).toContain('--args "$E2E_JOB"');
+    expect(Object.keys(jobs.e2e.outputs)).toEqual(
+      jobs.e2e.strategy.matrix.group
+    );
+  });
+});
+
+// `rules` 沒有逐片回報，所以每一片「真的跑自己那一片」由這裡釘住：兩片都跑同一半
+// 時，兩個 job 一樣會是綠燈。
+it('runs each Firestore shard exactly once', () => {
+  const { rules } = parse(
+    readFileSync('.github/workflows/verify.yml', 'utf8')
+  ).jobs;
+  expect(rules.strategy.matrix).toEqual({ shard: firestoreShards() });
+  const step = rules.steps.find(({ run }) => run?.includes('test:rules'));
+  expect(step.env).toEqual({ SHARD: '${{ matrix.shard }}' });
+  expect(step.run).toBe('pnpm test:rules "--shard=${SHARD/of//}"');
 });
 
 // `SCM-R01` 的整個重點：required evidence 消費的必須是**這一個 commit** 的 SAST
