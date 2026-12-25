@@ -391,9 +391,9 @@ function drawHint(ctx) {
         ? [`${slotWhen(slot.startsAt)}，`, `還缺${rest}`]
         : [`還缺時間${count > 2 ? '和' : '、'}${rest}`];
   // 字都是固定的欄位名稱、件數與時間。
-  elements['booking-slot-hint'].innerHTML = parts
-    .map((part) => `<span>${part}</span>`)
-    .join('');
+  elements['booking-slot-hint'].innerHTML = assertRenderable(
+    parts.map((part) => `<span>${part}</span>`).join('')
+  );
 }
 
 /** 接手時表單上方那句話：資料從哪來（時間寫在「什麼時候」那一欄）。 */

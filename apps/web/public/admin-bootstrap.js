@@ -1289,10 +1289,11 @@ function renderAppointmentList() {
   const limit = searchLimit(state, filters);
   // 手機上只露出「；」前面那一句（workbench-daily.css）；沒讀完、沒列完的提醒照樣
   // 整段寫出來。字都是固定的句子加件數。
-  elements['appointment-result-summary'].innerHTML =
+  elements['appointment-result-summary'].innerHTML = assertRenderable(
     none || !limit
       ? summary
-      : `${summary}。${limit.replace(/；.+完的。$/, '<span>$&</span>')}`;
+      : `${summary}。${limit.replace(/；.+完的。$/, '<span>$&</span>')}`
+  );
   elements['appointment-pagination'].hidden = none;
   elements['appointment-page-status'].textContent = status;
   elements['appointment-page-prev'].disabled = page.page <= 1;
