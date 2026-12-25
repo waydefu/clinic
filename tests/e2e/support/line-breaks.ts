@@ -1,0 +1,58 @@
+import type { Locator } from '@playwright/test';
+
+/**
+ * 整個一起換行的詞（word-break: keep-all）在 WebKit 會把前面那個字一起帶到下一行，
+ * 除非詞的前面有 <wbr>：「臺北市松山／區光復北路112號2樓」。
+ *
+ * 把元素從窄到寬逐一量一次，回傳前面那個字「上一行明明放得下，卻排到下一行」的寬度
+ * 與換行的樣子。沒有就是空的。
+ */
+export const pulledDown = (target: Locator, phrase: string) =>
+  target.evaluate((node, words) => {
+    const element = node as HTMLElement;
+    const at = element.textContent.indexOf(words);
+    if (at < 2) throw new Error(`「${words}」前面要有兩個字`);
+    const rectOf = (index: number) => {
+      const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let seen = 0;
+      while (walk.nextNode()) {
+        const { length } = walk.currentNode as Text;
+        if (index < seen + length) {
+          const range = document.createRange();
+          range.setStart(walk.currentNode, index - seen);
+          range.setEnd(walk.currentNode, index - seen + 1);
+          // 行首的字在 WebKit 會多一個寬度 0 的框，留在上一行。
+          return [...range.getClientRects()].find((rect) => rect.width > 0)!;
+        }
+        seen += length;
+      }
+      throw new Error('超出文字長度');
+    };
+    const before = element.style.cssText;
+    // 減少動態時每個元素都有極短的轉場，寬度不會馬上生效。
+    element.style.transition = 'none';
+    element.style.display = 'block';
+    const found: string[] = [];
+    let wrapped = 0;
+    for (let size = 100; size <= 480; size += 4) {
+      element.style.width = `${size}px`;
+      const [earlier, last, first, end] = [
+        at - 2,
+        at - 1,
+        at,
+        at + words.length - 1
+      ].map(rectOf);
+      // 詞自己一行都放不下（只有放大文字時才會）：折在哪裡都行。
+      if (end!.top - first!.top > first!.height / 2) continue;
+      if (first!.top - earlier!.top > earlier!.height / 2) wrapped += 1;
+      const room = element.getBoundingClientRect().right - earlier!.right;
+      if (
+        last!.top - earlier!.top > earlier!.height / 2 &&
+        room > last!.width + 1
+      )
+        found.push(`${size}px：前面還有 ${Math.round(room)}px`);
+    }
+    element.style.cssText = before;
+    if (wrapped === 0) throw new Error(`「${words}」從頭到尾沒有換行過`);
+    return found;
+  }, phrase);

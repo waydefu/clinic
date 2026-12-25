@@ -37,7 +37,7 @@ const MESSAGES = {
   'phone.required': '請填寫聯絡電話。',
   'phone.format': '電話請填 8–20 個字，只能有數字、「+」、「-」、空格和括號。',
   'phone.domestic_mobile':
-    '本國電話請填 09 開頭的 10 碼手機，例如 0912345678。',
+    '本國電話請填 09 開頭的 10\u00a0碼手機，例如 0912345678。',
   'birthDate.required': '請填寫出生的月份與日期。',
   'birthDate.format': '出生月份與日期請填數字，例如 5 月 20 日。',
   'birthDate.not_a_calendar_date': '生日不是有效的月份與日期。',

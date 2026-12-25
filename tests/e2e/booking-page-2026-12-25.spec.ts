@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import {
   initialState,
@@ -179,6 +179,29 @@ const reread = (page: Page) =>
     (key) => window.dispatchEvent(new StorageEvent('storage', { key })),
     storageKey
   );
+/** 這幾個字畫在幾行上。 */
+const rowsOf = (target: Locator, words: string) =>
+  target.evaluate((node, text) => {
+    const at = node.textContent.indexOf(text);
+    if (at < 0) throw new Error(`找不到「${text}」`);
+    const range = document.createRange();
+    const tops = new Set<number>();
+    let seen = 0;
+    const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const { length } = walk.currentNode as Text;
+      const from = Math.max(at - seen, 0);
+      const to = Math.min(at + text.length - seen, length);
+      if (from < to) {
+        range.setStart(walk.currentNode, from);
+        range.setEnd(walk.currentNode, to);
+        for (const rect of range.getClientRects())
+          if (rect.width > 0) tops.add(Math.round(rect.top));
+      }
+      seen += length;
+    }
+    return tops.size;
+  }, words);
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 /** 主要按鈕是淡彩漸層；次要的沒有。 */
@@ -196,14 +219,13 @@ test.describe('沒有時段、讀不到時段', () => {
       const step = page.locator('[data-booking-step="2"]');
       await expect(step).toContainText('目前沒有可以約的時間，請來電');
       expect((await step.innerText()).match(/沒有/g)).toHaveLength(1);
-      // 「請來電」三個字不拆成兩行。
+      // 只在逗號後面換行。
       for (const wide of [width, 360, 375, 412]) {
         await page.setViewportSize({ width: wide, height });
-        expect(
-          await step
-            .getByText('請來電', { exact: true })
-            .evaluate((node) => node.getClientRects().length)
-        ).toBe(1);
+        const title = step.getByText('請來電');
+        expect(await rowsOf(title, '請來電')).toBe(1);
+        if (wide >= 375)
+          expect(await rowsOf(title, '沒有可以約的時間，')).toBe(1);
       }
       await page.setViewportSize({ width, height });
       const call = page.locator(`#patient-slots a[href="${PHONE}"]`);
@@ -292,6 +314,45 @@ test.describe('沒有時段、讀不到時段', () => {
     await context.setOffline(false);
   });
 });
+
+// 詞和電話號碼整個一起換行；放大到自己一行都放不下時才折開，不能伸到隔壁欄或畫面外。
+for (const width of [320, 375, 1024, 1280])
+  test(`${width}px 文字 200%：門診時間、地址與電話不超出自己的框`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openBooking(page, { slots: [] });
+    await expect(page.locator('#patient-status')).toContainText('已載入');
+    await doubleText(page);
+    const outside = () =>
+      page
+        .locator(
+          '.keep-phrase:visible, .phone-number:visible, .booking-facts strong ~ span:visible'
+        )
+        .evaluateAll((nodes) =>
+          nodes
+            .map((node) => {
+              const box = node.closest('li, a, strong, p, label')!;
+              // 量字畫到哪裡，不量框：資訊卡的框跟著欄寬縮，字卻伸到隔壁格。
+              const text = document.createRange();
+              text.selectNodeContents(node);
+              return [
+                node.textContent.trim(),
+                Math.round(
+                  text.getBoundingClientRect().right -
+                    box.getBoundingClientRect().right
+                )
+              ] as const;
+            })
+            .filter(([, over]) => over > 0)
+        );
+    expect(await outside()).toEqual([]);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await toSlots(page);
+    await expect(page.locator('#patient-slots')).toContainText('請來電');
+    expect(await outside()).toEqual([]);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  });
 
 test.describe('送出沒有成功', () => {
   const status = '#patient-submit-status';
@@ -414,7 +475,35 @@ test.describe('主要動作 56px、第一個控制項在首屏', () => {
       await expect(name).toBeVisible();
       if (width === 390) await expect(name).toBeInViewport({ ratio: 1 });
       await tall('#confirm-patient-booking');
+      await tall('.patient-contact-phone');
     });
+});
+
+test('第三步：電話的錯誤不拆開「手機」「例如」，國籍的圓圈和字對齊', async ({
+  page
+}) => {
+  await openBooking(page);
+  await toForm(page);
+  await chooseNationality(page);
+  await page.locator('#patient-phone').fill('123');
+  await page.locator('#patient-phone').blur();
+  const error = page.locator('#patient-phone-error');
+  await expect(error).toContainText('10 碼手機，例如 0912345678');
+  for (const width of [320, 360, 375, 390, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const word of ['開頭的', '碼手機', '例如'])
+      expect(await rowsOf(error, word), `${width} ${word}`).toBe(1);
+  }
+  const off = await page.locator('.choice-row label').evaluateAll((labels) =>
+    labels.map((label) => {
+      const range = document.createRange();
+      range.selectNodeContents(label.lastChild!);
+      const text = range.getBoundingClientRect();
+      const dot = label.querySelector('input')!.getBoundingClientRect();
+      return Math.abs(text.top + text.height / 2 - (dot.top + dot.height / 2));
+    })
+  );
+  expect(Math.max(...off)).toBeLessThanOrEqual(1.5);
 });
 
 test('1280 換到第二步：步驟列完整露出，不被頁首切一半', async ({ page }) => {
@@ -609,6 +698,60 @@ test.describe('第三步', () => {
 });
 
 test.describe('查詢改期視窗', () => {
+  test('找不到：紅框裡有整顆的「打電話」按鈕，沒寫是哪一種原因', async ({
+    page
+  }) => {
+    await openBooking(page);
+    await page.route('**/v1/return-lookup', (route) =>
+      route.fulfill({
+        status: 404,
+        json: { error: { code: 'NOT_FOUND', message: '查無此人' } }
+      })
+    );
+    await page.locator('#booking-management-open').click();
+    await fillLookup(page);
+    const status = page.locator('#booking-lookup-status');
+    await expect(status).toHaveText(
+      '找不到符合的預約。請再確認電話和生日。還是找不到，或約的是初診，請打電話給我們。打電話 02-2577-1314'
+    );
+    const call = status.locator(`a[href="${PHONE}"]`);
+    expect((await call.boundingBox())!.height).toBeGreaterThanOrEqual(56);
+  });
+
+  for (const width of [375, 1280])
+    test(`${width}px 改期看得到原本是哪一天；按鈕同寬、靠同一邊、56px`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openBooking(page);
+      await lookup(page);
+      const card = page.locator('.booking-lookup-card');
+      const boxes = () =>
+        card
+          .locator('.button')
+          .evaluateAll((nodes) =>
+            nodes.map((node) => node.getBoundingClientRect().toJSON())
+          );
+      const [move, cancel] = await boxes();
+      expect(move.height).toBeGreaterThanOrEqual(56);
+      expect(cancel.height).toBeGreaterThanOrEqual(56);
+      expect(cancel.x).toBe(move.x);
+      expect(cancel.width).toBe(move.width);
+      // 「取消這筆預約」和上面那顆至少隔 16px（LAY-T2）。
+      expect(cancel.top - move.bottom).toBeGreaterThanOrEqual(16);
+
+      await expandReschedule(page);
+      const picker = page.locator('[data-managed-reschedule-slot]');
+      await expect(picker).toContainText('原本：1月14日 星期四 15:00');
+      const day = picker.locator('[data-slot-date="2027-01-14"]');
+      await expect(day).toContainText('原本');
+      await expect(day).toHaveAccessibleName(/原本約的那天$/);
+      await expect(picker.getByText('原本', { exact: true })).toHaveCount(1);
+      // 換一天再看，標示還在。
+      await picker.locator('[data-slot-date="2027-01-15"]').click();
+      await expect(day).toContainText('原本');
+    });
+
   test('查過一次再按「回診」：看得到要填的電話與生日', async ({ page }) => {
     await openBooking(page);
     await lookup(page);

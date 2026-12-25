@@ -146,6 +146,9 @@ export function candidateSubject(candidate) {
     return { title: name, who: `「${name}」`, booking: `「${name}」的預約` };
   if (candidate.displayLabel === '診所預約')
     return { title: '這筆預約', who: '這筆預約', booking: '這筆預約' };
+  // 伺服器不留標題的事件（可能有個資）只有代稱，不當成名字寫出來。
+  if (/^(格式需修正|未對應事件)$/.test(candidate.displayLabel))
+    return { title: '這個事件', who: '這個事件', booking: '這個事件' };
   const label = readableLabel(candidate.displayLabel);
   return { title: label, who: `「${label}」`, booking: `「${label}」的預約` };
 }
@@ -329,7 +332,8 @@ export function candidateDetail(candidate, takeable = false) {
     : candidate.status === 'conflict' && candidate.kind !== 'conflict'
       ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
       : '';
-  if (candidate.displayLabel === '格式需修正') return clinicOnly;
+  if (candidate.displayLabel === '格式需修正')
+    return clinicOnly || '請按「在 Google 日曆打開」看原本的標題';
   const what = candidate.appointmentPatientName
     ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。
       label.split(/^測試患者 \d+[，\s]*/)[1]?.replaceAll('，', ' ')
@@ -337,7 +341,13 @@ export function candidateDetail(candidate, takeable = false) {
       HEADLINES[headlineKey(candidate)]?.[0].includes('{}')
       ? ''
       : `日曆上寫的是「${label}」`;
-  return [what, clinicOnly].filter(Boolean).join('。');
+  return [
+    what,
+    clinicOnly,
+    lacksClinicTime(candidate) && '請先按「重新讀取」，讀到時間再決定'
+  ]
+    .filter(Boolean)
+    .join('。');
 }
 
 const TAKEOVER_NEXT =
@@ -406,7 +416,7 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
       };
 }
 
-function textNode(tag, className, text) {
+export function textNode(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
   node.textContent = text;
@@ -434,15 +444,10 @@ export function whenSpans(value) {
   if (!Array.isArray(value)) return [value];
   return withBreaks(
     value.map((piece) => {
-      const block = document.createElement('span');
-      block.className = 'cp-when';
+      const block = textNode('span', 'cp-when', '');
       block.append(
         ...withBreaks(
-          whenChunks(piece).map((chunk) =>
-            Object.assign(document.createElement('span'), {
-              textContent: chunk
-            })
-          )
+          whenChunks(piece).map((chunk) => textNode('span', '', chunk))
         )
       );
       return block;
@@ -453,14 +458,16 @@ export function whenSpans(value) {
 /** 把 compareRows 畫進 <dl>：不同的欄位有「兩邊不同」字樣，不只靠顏色。 */
 export function renderComparison(list, rows) {
   for (const row of rows) {
-    const group = document.createElement('div');
     const isTime = row.field === TIME_FIELD;
-    group.className = `cp-diff-field ${isTime ? 'cp-time' : 'cp-wrote'}`;
-    const term = document.createElement('dt');
-    term.className = 'cp-sr';
-    term.textContent = row.same ? row.field : `${row.field} 兩邊不同`;
+    const group = textNode(
+      'div',
+      `cp-diff-field ${isTime ? 'cp-time' : 'cp-wrote'}`,
+      ''
+    );
     if (!row.same) group.dataset.changed = '';
-    group.append(term);
+    group.append(
+      textNode('dt', 'cp-sr', row.same ? row.field : `${row.field} 兩邊不同`)
+    );
     const sides = row.same
       ? [['兩邊相同', row.google]]
       : [
@@ -470,10 +477,11 @@ export function renderComparison(list, rows) {
     for (const [source, text] of sides) {
       if (text === NO_CLINIC) continue;
       const detail = document.createElement('dd');
-      const value = document.createElement('span');
-      value.className = Array.isArray(text)
-        ? 'cp-value'
-        : `cp-value ${text === '已刪除' ? 'cp-figure' : 'cp-note'}`;
+      const value = textNode(
+        'span',
+        `cp-value ${Array.isArray(text) ? '' : text === '已刪除' ? 'cp-figure' : 'cp-note'}`,
+        ''
+      );
       if (isTime) {
         value.append(...whenSpans(text));
         detail.append(textNode('span', 'cp-source', source), ' ', value);
@@ -688,18 +696,18 @@ export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
 const CONFLICT_TAIL =
   '這筆已改列為「兩邊都改過」；請按「保留診所的時間」，要改期請到工作臺選';
 /** 伺服器沒有照按鈕的意思完成時，說出實際結果與原因（原因只在按下當時回傳）。 */
-const REFUSAL_MESSAGES = Object.freeze({
+const REFUSAL_MESSAGES = {
   wrong_minute: `沒有採用：Google 日曆上的開始時間不能預約。初診只能約整點或半點，回診只能約 15 分或 45 分。${CONFLICT_TAIL}時段。`,
   slot_closed: `沒有採用：診所這個時段沒有開放預約（可能是休診、營業時間外，或固定不開放的時段）。${CONFLICT_TAIL}時段。`,
   slot_occupied: `沒有採用：這個時段已經有其他預約。${CONFLICT_TAIL}其他時段。`,
   appointment_changed:
     '沒有採用：這筆預約在診所這邊後來又改過時間或狀態。請到工作臺看現在的預約。'
-});
-const STATUS_MESSAGES = Object.freeze({
+};
+const STATUS_MESSAGES = {
   conflict:
     '沒有採用：這個時間不能約、已經有人約，或這筆已到診或已完成，已改列為「兩邊都改過」。請按「保留診所的時間」。',
   superseded: '這筆預約後來又改過，日曆上的變更已失效，不會寫入。'
-});
+};
 
 export function outcomeMessage(response) {
   return (

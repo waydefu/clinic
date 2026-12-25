@@ -193,7 +193,7 @@ export function contactsHtml({ rows, truncated }, state, today, status) {
         ? line('今天的電話都打完了。')
         : '',
     later.length > 0
-      ? `<details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-tertiary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${list(later)}</details>`
+      ? `<p class="contact-aside">之後才要打的（不算在上面的件數裡）</p><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-tertiary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${list(later)}</details>`
       : '',
     overdue.length > 0
       ? `<p class="contact-aside">過了時間還沒處理的（不算在上面的件數裡）</p>${list(overdue)}`
@@ -372,12 +372,13 @@ function unbookedHtml(state) {
     .map(({ appointment, decision }) => {
       const id = escapeHtml(appointment.id);
       const item = appointment.itemLabel
-        ? `，${escapeHtml(appointment.itemLabel)}`
+        ? `${escapeHtml(appointment.itemLabel)}，`
         : '';
+      // 項目寫在前面：「（三）」後面接逗號，中間會空一格。
       const why =
         decision.dueDate === undefined
-          ? `醫師沒有指定日期${item}`
-          : `醫師希望 <b>${escapeHtml(dayText(decision.dueDate))}</b>${item}`;
+          ? `${item}醫師沒有指定日期`
+          : `${item}醫師希望 <b>${escapeHtml(dayText(decision.dueDate))}</b>`;
       return `<li class="contact-row" data-followup-pending-row="${id}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('followup')}${why}</p>${manage ? `<div class="contact-acts"><button class="button button-tertiary" type="button" data-follow-up-cancel="${id}">不用回診</button><button class="button button-tertiary" type="button" data-follow-up-edit="${id}">調整</button><button class="button button-primary" type="button" data-follow-up-book="${id}">約回診</button></div>` : ''}</li>`;
     })
     .join('')}</ul>${older}`;

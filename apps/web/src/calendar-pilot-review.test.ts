@@ -213,6 +213,12 @@ describe('calendar review per-field comparison', () => {
 
 describe('candidate headline: one sentence for every kind', () => {
   const named = { ...base, appointmentPatientName: '許雅慧' };
+  // 清單帶得到診所那筆的時間（平常的樣子）。
+  const before = {
+    displayLabel: 'A17 初診 止鼾',
+    startsAt: '2030-09-08T06:00:00.000Z',
+    endsAt: '2030-09-08T06:30:00.000Z'
+  };
   const busy = { ...base, displayLabel: '忙碌：會議' };
   const cases: [string, Record<string, unknown>, string, boolean][] = [
     ['update_appointment', named, '許雅慧的時間被改了', false],
@@ -258,7 +264,8 @@ describe('candidate headline: one sentence for every kind', () => {
       ...base,
       kind: 'cancel_appointment',
       status: 'conflict',
-      displayLabel: 'A22 初診 醫美'
+      displayLabel: 'A22 初診 醫美',
+      before
     };
     const line = candidateHeadline(item);
     expect(line.before + line.mark).toBe(
@@ -271,7 +278,7 @@ describe('candidate headline: one sentence for every kind', () => {
   });
 
   it('writes the calendar title only when the headline does not', () => {
-    const label = { ...base, displayLabel: 'A17 初診 止鼾' };
+    const label = { ...base, displayLabel: 'A17 初診 止鼾', before };
     expect(candidateDetail({ ...label, kind: 'update_appointment' })).toBe('');
     expect(candidateDetail({ ...label, kind: 'create_appointment' })).toBe(
       '日曆上寫的是「測試患者 17 初診 止鼾」'
@@ -283,7 +290,7 @@ describe('candidate headline: one sentence for every kind', () => {
       for (const kind of ['update_appointment', 'cancel_appointment'])
         for (const person of [{}, { appointmentPatientName: '合成患者甲' }])
           expect(
-            candidateDetail({ ...base, ...person, kind, displayLabel })
+            candidateDetail({ ...base, ...person, before, kind, displayLabel })
           ).toBe('');
   });
 
@@ -468,9 +475,12 @@ describe('candidate headline: one sentence for every kind', () => {
         kind: 'invalid_format',
         displayLabel: '格式需修正'
       })
-    ).toBe('');
-    expect(candidateDetail({ ...named, kind: 'update_appointment' })).toBe(
-      '初診 止鼾'
+    ).toBe('請按「在 Google 日曆打開」看原本的標題');
+    const moved = { ...named, kind: 'update_appointment' };
+    expect(candidateDetail({ ...moved, before })).toBe('初診 止鼾');
+    // 讀不到診所的時間：先叫人重新讀取，不叫人直接選。
+    expect(candidateDetail(moved)).toBe(
+      '初診 止鼾。請先按「重新讀取」，讀到時間再決定'
     );
   });
 
@@ -486,7 +496,7 @@ describe('candidate headline: one sentence for every kind', () => {
     expect(
       candidateDetail({ ...unmatched, suggestedPatientId: 'patient_1' })
     ).toBe('');
-    const conflict = { ...named, kind: 'update_appointment' };
+    const conflict = { ...named, before, kind: 'update_appointment' };
     expect(candidateDetail({ ...conflict, status: 'conflict' })).toBe(
       '初診 止鼾。以診所的為準，要改時間請到工作臺改期；已到診或已完成的不能改'
     );

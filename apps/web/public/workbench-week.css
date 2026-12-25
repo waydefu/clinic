@@ -120,8 +120,21 @@
   position: relative;
   z-index: 1;
 }
-.wk-lane + .wk-lane {
+/* 初診、回診中間的虛線：先畫，整天休診的斜線才蓋得住它。 */
+.wk-body::before {
   border-left: 1px dashed var(--line-strong);
+  content: '';
+  inset-block: 0;
+  left: 50%;
+  position: absolute;
+}
+/* 已經過了的時間：淡一層灰，空格才不會看起來還能約。 */
+.wk-past {
+  background: color-mix(in srgb, var(--tint-quiet-2) 55%, transparent);
+  height: calc(var(--wk-len, 0) * var(--wk-px));
+  inset-inline: 0;
+  position: absolute;
+  top: 0;
 }
 
 /* 斜線＝不開放：休診、某天某段（寫原因）、固定不開放的時間（只有斜線）。 */
@@ -384,7 +397,7 @@
 .wk-key > .is-ended {
   background: var(--tint-quiet-1);
 }
-.wk-key .wk-off {
+.wk-key :is(.wk-off, .wk-past) {
   border: 1px solid var(--line);
   height: 1.25rem;
   position: static;

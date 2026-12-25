@@ -483,7 +483,7 @@ async function prepareEligibleCancellation(page: Page): Promise<void> {
   await page.locator('[data-managed-cancel]').click();
   await expect(page.locator('.confirm-dialog')).toBeVisible();
   await expect(page.locator('.confirm-dialog-message')).toContainText(
-    '取消後時段會立即釋出'
+    '取消後，這個時間會開放給其他人約'
   );
 }
 
@@ -590,7 +590,7 @@ async function prepareCalendarOpenedException(page: Page): Promise<void> {
   const calendar = page.locator('.wk-grid');
   await expect(calendar).toBeVisible();
   await expect(calendar.locator('.wk-headcell')).toHaveCount(4);
-  await expect(calendar.locator('.wk-extra')).toContainText('加開');
+  await expect(calendar.locator('.wk-extra')).toHaveText(['加開', '今天']);
   await expect(calendar.locator('.wk-axis')).toContainText('09:00');
   // 表頭日期寫成「7月27日」，與清單同一種寫法（E2b #3、ART-T8）。
   const monthDay = (date: string) =>

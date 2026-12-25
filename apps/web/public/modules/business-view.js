@@ -320,9 +320,16 @@ export async function requestPendingDeletionPage(api, cursor) {
 function element(tag, className, label) {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (label !== undefined) node.textContent = label;
+  if (label !== undefined) node.textContent = zhDates(label);
   return node;
 }
+
+/** 日期一種寫法：「2026-10-01」都寫成「2026年10月1日」，和其他日期時間一樣。 */
+export const zhDates = (text) =>
+  String(text).replace(
+    /(\d{4})-(\d\d)-(\d\d)/g,
+    (_, year, month, day) => `${year}年${+month}月${+day}日`
+  );
 
 function button(label, className = 'button button-secondary', type = 'button') {
   const node = element('button', className, label);
@@ -480,10 +487,11 @@ export function monthAfter(day) {
   return next.toISOString().slice(0, 10);
 }
 
-function milestoneText(value) {
+export function milestoneText(value) {
   const status = MILESTONE_STATUS_LABELS[value.status] ?? '狀態需人工確認';
+  // 資料存的是結束的隔天；畫面寫最後一天。
   if (value.startDate && value.endExclusiveDate)
-    return `${status} · ${value.startDate} 至 ${value.endExclusiveDate}（不含）`;
+    return `${status} · ${value.startDate} 至 ${new Date(Date.parse(value.endExclusiveDate) - 86400000).toISOString().slice(0, 10)}`;
   const date =
     value.startDate ??
     value.endExclusiveDate ??
@@ -954,7 +962,9 @@ export function initializeBusinessView({
       preview.textContent =
         same ||
         (day &&
-          `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。${Date.parse(taipeiTodayDate()) - Date.parse(day) > 30 * 86400000 ? '這是 30 天以前的日期，請再看一次年和月。' : ''}`);
+          zhDates(
+            `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。${Date.parse(taipeiTodayDate()) - Date.parse(day) > 30 * 86400000 ? '這是 30 天以前的日期，請再看一次年和月。' : ''}`
+          ));
     });
     return [launchDate, makeField(label, launchDate, hint), preview];
   }
@@ -1028,7 +1038,7 @@ export function initializeBusinessView({
               launchDate: launchDate.value
             }),
             (sent) =>
-              `正式上線日已確認：${sent.launchDate}（證據 ${sent.evidenceRef}）。`
+              `正式上線日已確認：${zhDates(sent.launchDate)}（證據 ${sent.evidenceRef}）。`
           )
         );
       } else if (finalPayment.status !== 'acknowledged') {
@@ -1051,7 +1061,8 @@ export function initializeBusinessView({
               launchDate: launchDate.value,
               reasonCode: reasonCode.value
             }),
-            (sent) => `上線日已更正為 ${sent.launchDate}，原本的紀錄還在。`
+            (sent) =>
+              `上線日已更正為 ${zhDates(sent.launchDate)}，原本的紀錄還在。`
           )
         );
         milestoneForms.append(fold);
@@ -1632,7 +1643,7 @@ export function initializeBusinessView({
     cancelForm.hidden =
       record?.state !== 'termination_pending' || record.receipts.length > 0;
     if (record)
-      caseLine.textContent = `對象：通知日 ${record.noticeDate}（${dateLabel(record.noticeStartedAt)} 建立）`;
+      caseLine.textContent = `對象：通知日 ${zhDates(record.noticeDate)}（${dateLabel(record.noticeStartedAt)} 建立）`;
   };
   const renderTerminationCase = (record) => {
     caseReads(); // 還沒回來的讀取作廢，不能蓋掉剛顯示的這一案。
@@ -1690,7 +1701,9 @@ export function initializeBusinessView({
       if (receipt.exportId)
         details.push(
           receipt.from
-            ? `匯出 ${receipt.from} 至 ${receipt.to} ${receipt.rowCount} 筆`
+            ? zhDates(
+                `匯出 ${receipt.from} 至 ${receipt.to} ${receipt.rowCount} 筆`
+              )
             : '匯出（期間沒有記錄，不在合計裡）'
         );
       if (receipt.sha256) details.push(`檔案驗證碼 ${receipt.sha256}`);
@@ -1735,7 +1748,7 @@ export function initializeBusinessView({
       );
       noticeForm.hidden = Boolean(running);
       noticeHint.textContent = running
-        ? `已有進行中的終止通知（通知日 ${running.noticeDate}），處理完或取消才能再開。`
+        ? `已有進行中的終止通知（通知日 ${zhDates(running.noticeDate)}），處理完或取消才能再開。`
         : '';
       terminationListSummary.textContent =
         terminations.length === 0
@@ -1828,7 +1841,7 @@ export function initializeBusinessView({
     const today = taipeiTodayDate();
     if (noticeDate.value !== today) {
       noticeDate.value = today;
-      return setStatus(`通知日已改成今天（${today}），請再按一次。`);
+      return setStatus(`通知日已改成今天（${zhDates(today)}），請再按一次。`);
     }
     const result = await runWrite(
       noticeSubmit,
@@ -1838,7 +1851,7 @@ export function initializeBusinessView({
       {
         reauthenticate: true,
         responseLabel: (record) =>
-          `${terminationState(record)}（通知日 ${record.noticeDate}）。`
+          `${terminationState(record)}（通知日 ${zhDates(record.noticeDate)}）。`
       }
     );
     if (result) renderTerminationCase(result);

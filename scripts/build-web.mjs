@@ -10,6 +10,7 @@ import {
   syntheticArtifactFindings,
   syntheticMarkers
 } from './web-artifact-profile.mjs';
+import { isPart, mergeListedFiles } from './web-merge.mjs';
 
 // 把 apps/web/public 產出成內容雜湊過的 apps/web/dist。
 //
@@ -251,7 +252,8 @@ async function minifyStylesheets(files) {
  *
  * **不做 bundling**，只逐檔壓縮。理由是**逐檔可讀性**：dist 必須與 public 逐檔
  * 對應，出貨的程式碼才能被讀、被對照原始碼檢查（2026-07-26 決策，見
- * `docs/product/phase-1-decision-register.md`）。
+ * `docs/product/phase-1-decision-register.md`）。例外只有 `web-merge.mjs` 名單上的
+ * 三個檔，壓縮前就先把各自的小檔併回去（PUBLISH-MERGE-2026-12-25）。
  *
  * 先前這裡寫的理由是「CSP 是 `script-src 'self'`，產物必須維持一份份的 ES
  * module」——**那是錯的**。CSP 管的是腳本的來源與是否 inline，不是檔案數量；
@@ -295,6 +297,8 @@ async function bundleCalendarPilot(files, repoRoot) {
     target: 'es2022',
     write: false,
     minify: false,
+    absWorkingDir: repoRoot,
+    metafile: true,
     plugins: [
       {
         name: 'shared-calendar-session-authority',
@@ -321,6 +325,14 @@ async function bundleCalendarPilot(files, repoRoot) {
   const output = result.outputFiles?.[0];
   if (output === undefined)
     throw new Error('CAL-PILOT browser bundle was not produced.');
+  // 小檔已經併在原檔裡出貨，再打包進來就是同一段程式出貨兩份。
+  const publicRoot = 'apps/web/public/';
+  const part = Object.keys(result.metafile.inputs).find(
+    (path) =>
+      path.startsWith(publicRoot) && isPart(path.slice(publicRoot.length))
+  );
+  if (part !== undefined)
+    throw new Error(`併檔失敗：日曆審核用到 ${part}，它只能由自己的原檔使用。`);
   files.set('calendar-pilot-client.js', output.text);
 }
 
@@ -356,6 +368,14 @@ export function dropRetiredSite(outputs, manifest) {
   }
 }
 
+/** 算內容雜湊之前的步驟，就地改寫：併回小檔，再壓縮。 */
+export async function prepareSources(files, repoRoot) {
+  await bundleCalendarPilot(files, repoRoot);
+  await mergeListedFiles(files);
+  await minifyStylesheets(files);
+  await minifyModules(files);
+}
+
 export async function main({ env = process.env, distDir: distOverride } = {}) {
   const profile = resolveBuildProfile(env);
   const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -363,9 +383,7 @@ export async function main({ env = process.env, distDir: distOverride } = {}) {
   const distDir = distOverride ?? join(repoRoot, 'apps', 'web', 'dist');
 
   const files = await collectFiles(publicDir);
-  await bundleCalendarPilot(files, repoRoot);
-  await minifyStylesheets(files);
-  await minifyModules(files);
+  await prepareSources(files, repoRoot);
   const { outputs, manifest } = planHashedBuild(files);
   dropRetiredSite(outputs, manifest);
 

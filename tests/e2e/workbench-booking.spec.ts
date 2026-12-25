@@ -96,6 +96,8 @@ test.describe('填表', () => {
     }) => {
       await page.setViewportSize({ width, height });
       await openOnline(page);
+      // 月曆載入後會把下面的欄位往下推：等它好了才開始量。
+      await expect(page.locator('#slots')).not.toContainText('載入月曆中');
       await page.locator('#booking-name').focus();
       const seen: string[] = [];
       for (let step = 0; step < 30; step += 1) {
