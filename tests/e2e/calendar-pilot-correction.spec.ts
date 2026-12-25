@@ -3500,6 +3500,33 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     );
   });
 
+  test('doubleText hands the page over only once nothing moves any more', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 812 });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
+    // Reduced motion shortens every transition to 0.01ms but keeps it, and a
+    // nested element starts only after its parent. On a busy WebKit runner the
+    // buttons were still growing while they were clicked (#946, #964). Longer
+    // transitions make that happen every time.
+    await page.evaluate(() => {
+      const slow = new CSSStyleSheet();
+      slow.replaceSync('* { transition-duration: 600ms !important }');
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, slow];
+    });
+    await doubleText(page);
+    expect(
+      await page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter((animation) => animation instanceof CSSTransition).length
+      )
+    ).toBe(0);
+  });
+
   test('at 200% text on a phone nothing leaves its card and 登出 stays on screen', async ({
     page
   }) => {
