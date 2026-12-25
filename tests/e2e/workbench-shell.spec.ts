@@ -598,7 +598,7 @@ test.describe('線上資料', () => {
     await expect(card.locator('.appt-note-input')).toHaveValue('要輪椅');
   });
 
-  test('備註沒存就記未到：說明沒有存；更正回來，備註欄回來，那句收掉', async ({
+  test('備註沒存就記爽約：說明沒有存；更正回來，備註欄回來，那句收掉', async ({
     page
   }) => {
     const { rows } = await openToday(page, 'admin');
@@ -613,7 +613,7 @@ test.describe('線上資料', () => {
       });
     await showPanel(page, 'appointments-section');
     await showPanel(page, 'appointments-section');
-    // 只看已約的：記未到之後，這一列會被篩掉。
+    // 只看已約的：記爽約之後，這一列會被篩掉。
     await page.locator(FIND).selectOption('confirmed');
     const card = page.locator(
       '#appointments [data-appointment-card="appointment_a"]'
@@ -622,8 +622,8 @@ test.describe('線上資料', () => {
     await openCard(card);
     await card.locator('.appt-note-input').fill('要輪椅');
     await card.locator('[data-appointment-action="no_show"]').click();
-    await dialog.getByRole('button', { name: '標記未到' }).click();
-    await expect(page.locator('#status')).toContainText('已標記未到');
+    await dialog.getByRole('button', { name: '標記爽約' }).click();
+    await expect(page.locator('#status')).toContainText('已標記爽約');
     await expect(card).toHaveCount(0);
     await page.locator(FIND).selectOption('all');
     await openCard(card);
@@ -639,6 +639,50 @@ test.describe('線上資料', () => {
     await expect(page.locator('#status')).toContainText('已更正爽約');
     await expect(card.locator('.appt-notes')).toHaveCount(1);
     await expect(said).toBeHidden();
+  });
+
+  // NO-SHOW-SPLIT-2026-12-23：未到只算已約又超過 30 分鐘的；已到診、還沒按完成的不算。
+  test('鈴鐺與今日提醒：超過 30 分鐘沒到才寫「未到」，其餘是「今天還在等的客人」', async ({
+    page
+  }) => {
+    await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
+    const row = (id: string, status: string, time: string) =>
+      visit(id, {
+        status,
+        startsAt: new Date(`2030-10-16T${time}:00+08:00`).toISOString(),
+        endsAt: new Date(`2030-10-16T${time}:30+08:00`).toISOString(),
+        patient: { name: '王美玲', phone: '0912345678' }
+      });
+    await serve(page, {
+      rows: [
+        row('appointment_a', 'arrived', '12:00'),
+        row('appointment_b', 'confirmed', '13:15'),
+        row('appointment_c', 'confirmed', '13:45'),
+        row('appointment_d', 'confirmed', '15:00')
+      ]
+    });
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1',
+      dailyNotice: true
+    });
+    const notice = page.getByRole('dialog', { name: '今日提醒' });
+    await expect(notice.getByRole('listitem')).toHaveText([
+      '今天有 4 筆預約待處理',
+      '1 筆未到'
+    ]);
+    await notice.getByRole('button', { name: '我知道了' }).click();
+
+    await page.locator('#nav-bell').click();
+    const bell = (kind: string) =>
+      page.locator(`#notification-list [data-bell-kind="${kind}"]`);
+    await expect(
+      page.locator('#notification-list [data-bell-kind]')
+    ).toHaveCount(2);
+    await expect(bell('overdue')).toContainText('未到');
+    await expect(bell('overdue')).toContainText('1');
+    await expect(bell('today')).toContainText('今天還在等的客人');
+    await expect(bell('today')).toContainText('2');
   });
 
   test('「客人自己改期了」只列改期的那一筆，焦點跟過去，也能清除條件', async ({
@@ -912,7 +956,7 @@ test.describe('線上資料', () => {
     await expect(line).toHaveText('資料更新於 14:05');
   });
 
-  /** 15:40 把王美玲記成未到；寫入後重讀時段那一次先不回，由呼叫端放行。 */
+  /** 15:40 把王美玲記成爽約；寫入後重讀時段那一次先不回，由呼叫端放行。 */
   async function markNoShowHoldingSlots(
     page: Page,
     rows: { status?: string }[]
@@ -942,17 +986,17 @@ test.describe('線上資料', () => {
     await a.locator('[data-appointment-action="no_show"]').click();
     await page
       .getByRole('dialog')
-      .getByRole('button', { name: '標記未到' })
+      .getByRole('button', { name: '標記爽約' })
       .click();
     await expect.poll(() => reading).toBe(true);
     return { a, release };
   }
 
-  test('記未到後重讀時段的途中，背景更新帶來的新預約不會被蓋掉', async ({
+  test('記爽約後重讀時段的途中，背景更新帶來的新預約不會被蓋掉', async ({
     page
   }) => {
     const { rows } = await openToday(page);
-    // 未到要等預約時間過了才能記。
+    // 爽約要等預約時間過了才能記。
     await page.clock.setFixedTime(new Date('2030-10-16T15:40:00+08:00'));
     const { release } = await markNoShowHoldingSlots(page, rows);
     rows.push({
@@ -970,11 +1014,11 @@ test.describe('線上資料', () => {
     // 之後的背景更新都不回：畫面上只剩寫入那一次套用的結果。
     await page.route('**/v1/bookings?*', () => {});
     release();
-    await expect(page.locator('#status')).toContainText('已標記未到');
+    await expect(page.locator('#status')).toContainText('已標記爽約');
     await expect(c).toHaveCount(1);
   });
 
-  test('記未到之前就開始讀的背景更新，晚回來也不會把未到退回已約', async ({
+  test('記爽約之前就開始讀的背景更新，晚回來也不會把爽約退回已約', async ({
     page
   }) => {
     const { rows } = await openToday(page);
@@ -998,7 +1042,7 @@ test.describe('線上資料', () => {
     // 舊的那次讀完後一定會再讀一次清單，或把舊資料換上畫面；兩者都在這之前發生。
     await expect.poll(() => reads).toBeGreaterThan(1);
     release();
-    await expect(page.locator('#status')).toContainText('已標記未到');
+    await expect(page.locator('#status')).toContainText('已標記爽約');
     await expect(a).toHaveClass(/st-no_show/);
   });
 });

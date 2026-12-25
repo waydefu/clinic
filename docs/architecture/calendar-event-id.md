@@ -127,7 +127,7 @@ worker 依**執行當下**的預約狀態決定動作，而不是工作排入時
 | 預約狀態 | action | 真實 Calendar 呼叫 | 特殊情形 |
 | --- | --- | --- | --- |
 | 一般預約：`confirmed`／`arrived`／`completed`／`cancellation_requested` | `upsert` | `events.insert`（自訂 ID）；回 **409 就改 `events.patch`** | 409 = 事件已存在 → **冪等成功**，不是失敗。WP-B10：到診／完成不得刪除事件 |
-| 一般預約：`cancelled`／`no_show` | `upsert` | 同上，標題開頭寫「取消」／「未到」，`transparency: transparent`（空閒） | 事件不刪（`CALENDAR-KEEP-EVENTS-2026-12-15`）。狀態改回時前綴消失、`transparency: opaque`；每次寫入都明確帶 `transparency` |
+| 一般預約：`cancelled`／`no_show` | `upsert` | 同上，標題開頭寫「取消」／「爽約」（2026-12-23 前寫「未到」），`transparency: transparent`（空閒） | 事件不刪（`CALENDAR-KEEP-EVENTS-2026-12-15`）。狀態改回時前綴消失、`transparency: opaque`；每次寫入都明確帶 `transparency` |
 | 一般預約：`deleted`（永久刪除、封存） | `cancel` | `events.delete`，另刪除所有「改期」事件 | 410／404 = 早就沒了 → **視為成功**，目標狀態已達成 |
 | 回診提醒：`follow_up_required` | `upsert` | 使用獨立的回診 event ID | 來源預約此時雖是 `completed`，不得因此誤判為刪除 |
 | 回診提醒：`follow_up_not_required`／`follow_up_scheduled` | `cancel` | 刪除同一個回診 event ID | 正式回診預約另有自己的事件 |

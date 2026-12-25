@@ -60,7 +60,15 @@ describe('contactReason', () => {
     expect(contactReason(row({ reason: 'overdue' }))).toBe('過了時間還沒處理');
   });
   it('says which appointment is overdue and which day the doctor wanted', () => {
-    expect(contactReason(row({ reason: 'overdue', startsAt: OLD }))).toBe(
+    const late = (after: number, status = 'confirmed') =>
+      contactReason(
+        row({ reason: 'overdue', startsAt: OLD, status }),
+        Date.parse(OLD) + after
+      );
+    expect(late(1_801_000)).toBe('未到：12月18日（五）14:00');
+    // 伺服器從開始時間就列進來，也列到了但沒按完成的：這兩種都不能說成未到。
+    expect(late(1_799_000)).toBe('過了時間還沒處理：12月18日（五）14:00');
+    expect(late(86_400_000, 'arrived')).toBe(
       '過了時間還沒處理：12月18日（五）14:00'
     );
     expect(

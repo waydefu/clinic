@@ -285,7 +285,7 @@ deferred，不得為了 410 去 register watch。
 
 **Recovery.** 一般 outbox 的死信（含回診提醒）：排除根因後，由負責人在核准的窗口內執行
 `scripts/calendar-outbox-requeue.mjs`，一次一筆，先試跑、確認後才加 `--apply`。CAL-PILOT 工作與
-還在重試的移除工作不適用。沒有窗口時可以先讓那筆預約再變更一次；已取消、已完成、未到、已永久
+還在重試的移除工作不適用。沒有窗口時可以先讓那筆預約再變更一次；已取消、已完成、爽約、已永久
 刪除的與回診提醒沒有這條路。見 [calendar-sync-failure](calendar-sync-failure.md)「重送一筆死信」。
 
 **Rollback.** 維持死信，不要手改 job payload 塞 PII。

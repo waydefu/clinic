@@ -198,7 +198,7 @@
   width: 0.625rem;
 }
 
-/* 預約塊：初診綠、回診霧藍、過了時間還沒處理紅、已結束灰。 */
+/* 預約塊：初診綠、回診霧藍、未到紅、已結束灰。 */
 .wk-ev {
   background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
   border: 1px solid var(--line-accent);

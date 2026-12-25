@@ -496,7 +496,7 @@ describe('after the takeover every update goes to the same event', () => {
     const { google, links } = await takenOver();
     for (const [status, word] of [
       ['cancelled', '取消'],
-      ['no_show', '未到']
+      ['no_show', '爽約']
     ] as const) {
       await run(google, links, {
         job: { appointmentStatus: status },

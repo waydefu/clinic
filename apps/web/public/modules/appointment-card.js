@@ -159,11 +159,11 @@ export function cardActions(
     isToday &&
     own.includes(PERMISSIONS.CORRECT_NO_SHOW)
   )
-    add('correct_no_show', '更正未到', 'refresh');
+    add('correct_no_show', '更正爽約', 'refresh');
   // 不可逆的紅字排最後。
   if (open) add('cancel', '取消預約', 'can', { danger: true });
   if (unstarted || status === 'arrived')
-    add('no_show', '未到', 'noShow', { danger: true });
+    add('no_show', '爽約', 'noShow', { danger: true });
   // 櫃台被委派時也能刪，按下去要出示授權碼（D-006；線上沒有委派）。
   if ([...own, ...delegated].includes(PERMISSIONS.DELETE_APPOINTMENT))
     add('delete', '刪除紀錄', 'bin', { danger: true });
@@ -520,7 +520,7 @@ function catchUp(detail, row, state, appointment, seen, said) {
   // 內容沒變，備註欄該在就在、該收就收：不用動。
   if (now === seen && locked === (notes === null)) return now;
   const note = detail.querySelector('[data-card-updated]');
-  // 取消或未到之後被更正回來：備註欄跟著回來，「不能再改」那句收掉。
+  // 取消或爽約之後被更正回來：備註欄跟著回來，「不能再改」那句收掉。
   if (!locked && notes === null) {
     note.hidden = true;
     detail
@@ -535,7 +535,7 @@ function catchUp(detail, row, state, appointment, seen, said) {
   let text = sameWords(now, seen) ? '' : said;
   if (locked) notes?.remove();
   if (typed && locked) {
-    text = '這筆預約已取消或未到，備註不能再改；剛才打的備註沒有存。';
+    text = '這筆預約已取消或爽約，備註不能再改；剛才打的備註沒有存。';
   } else if (typed && notePart(now) !== notePart(seen)) {
     const words = noteWords(appointment);
     // 先前問「要留哪一份」說的是更早的內容，收掉，改用這一句。

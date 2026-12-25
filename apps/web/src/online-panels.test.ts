@@ -267,15 +267,15 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
       expect(count('陳ＡＭＹ', query), query).toBe(1);
   });
 
-  it('客人自己改期：提醒和清單同一個條件，過了時間的都改列在還沒處理', () => {
+  it('客人自己改期：提醒和清單同一個條件，過了 30 分鐘的改列在未到', () => {
     freeze();
     const now = Date.now();
     const at = (minutes: number) =>
       new Date(now + minutes * 60_000).toISOString();
     const patientRescheduledAt = at(-60);
     const state = online([
-      appt('late', at(-30), { status: 'confirmed', patientRescheduledAt }),
-      appt('justPast', at(-5), { status: 'confirmed', patientRescheduledAt }),
+      appt('late', at(-31), { status: 'confirmed', patientRescheduledAt }),
+      appt('justPast', at(-29), { status: 'confirmed', patientRescheduledAt }),
       appt('soon', at(30), { status: 'confirmed', patientRescheduledAt })
     ]);
     const ids = (status: string) =>
@@ -284,7 +284,7 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     expect(ids('moved')).toEqual(patientRescheduledAppointments(state));
     expect(ids('overdue')).toEqual(['late']);
     expect(ids('overdue')).toEqual(overdueAppointments(state));
-    // 改列到「還沒處理」的那一筆，列上仍看得出是客人自己改的。
+    // 改列到「未到」的那一筆，列上仍看得出是客人自己改的。
     expect(
       renderAppointments(state, { status: 'overdue', kind: 'all', query: '' })
     ).toContain('客人自己改期');

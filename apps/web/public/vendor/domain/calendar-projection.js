@@ -98,7 +98,7 @@ const OPERATIONAL_STATUS_PREFIX = Object.freeze({
     arrived: '✅到診',
     completed: '已到診',
     cancelled: '取消',
-    no_show: '未到'
+    no_show: '爽約'
 });
 /** Title word of the free event left at the original time of a reschedule. */
 export const CALENDAR_RESCHEDULED_PREFIX = '改期';
