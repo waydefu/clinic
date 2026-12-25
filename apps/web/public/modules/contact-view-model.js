@@ -1,4 +1,4 @@
-import { datedLabel } from './admin-view.js';
+import { datedLabel, needsInstruction } from './admin-view.js';
 import { OVERDUE_MINUTES } from './case-management.js';
 import { BOOKABLE_ITEMS } from './constants.js';
 import { followUpDueTimes } from './schedule-engine.js';
@@ -148,7 +148,7 @@ export function followUpQueues(state) {
     const decision = state.followUps.find(
       (entry) => entry.appointmentId === appointment.id
     );
-    if (decision === undefined) unregistered.push(appointment);
+    if (needsInstruction(appointment, decision)) unregistered.push(appointment);
     else if (
       decision.status === 'required' &&
       decision.scheduledAppointmentId === undefined &&

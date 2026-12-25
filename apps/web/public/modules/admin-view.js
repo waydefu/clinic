@@ -115,6 +115,10 @@ export { dayLabel };
 
 const keep = (html) => html && `<span class="nowrap">${html}</span>`;
 
+/** 看完了，還沒登錄醫師指示：回診頁、側欄件數與「已結束」那一行共用這個判斷。 */
+export const needsInstruction = (appointment, decision) =>
+  appointment.status === 'completed' && decision === undefined;
+
 /** 回診決定要排但還沒排：列上寫「要回診」。 */
 export function waitingFollowUp(state, appointment, decision) {
   return (
@@ -366,6 +370,30 @@ const nothingToday = (state, day) => {
   return day === taipeiTodayDate() && total + noShow === 0;
 };
 
+/** 收起來的人裡還有事沒做的，跟著「已結束 N 位」一起寫；都做完了就不寫。 */
+function endedTodo(ended) {
+  const count = (test) => ended.filter(({ entry }) => test(entry)).length;
+  const parts = [
+    [
+      count(({ appointment, decision }) =>
+        needsInstruction(appointment, decision)
+      ),
+      '還沒登錄回診'
+    ],
+    [
+      count(({ appointment }) => appointment.identityReviewRequired === true),
+      '待櫃台確認'
+    ]
+  ].filter(([number]) => number > 0);
+  // 一件一段：放不下就整段換到下一行，不從字中間斷開。
+  return parts
+    .map(
+      ([number, text], index) =>
+        `<span class="appt-todo">${index === 0 ? '（' : ''}${number}\u00a0位${text}${index === parts.length - 1 ? '）' : '，'}</span>`
+    )
+    .join('');
+}
+
 /**
  * 欄名（桌機）、收成一行的已結束、現在線、進行中與未來的列。沒有進行中的就直接展開，
  * 不讓人多按一次；`endedOpen` 是員工自己按過的，`openId` 是展開中的那一筆。
@@ -408,7 +436,7 @@ export function renderToday(
   const fold =
     ended.length === 0
       ? ''
-      : `<li class="appt-ended"><details data-ended${open ? ' open' : ''}><summary><span>已結束 ${ended.length} 位</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary><ul class="appt-list">${ended.map(html).join('')}</ul></details></li>`;
+      : `<li class="appt-ended"><details data-ended${open ? ' open' : ''}><summary><span>已結束 ${ended.length} 位${endedTodo(ended)}</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary><ul class="appt-list">${ended.map(html).join('')}</ul></details></li>`;
   const activeHtml = active.map(html);
   if (day === taipeiTodayDate()) {
     const index = nowLineIndex(
@@ -719,7 +747,7 @@ export function followUpCount(state) {
       (entry) => entry.appointmentId === item.id
     );
     return (
-      decision === undefined ||
+      needsInstruction(item, decision) ||
       (decision.status === 'required' &&
         decision.scheduledAppointmentId === undefined &&
         (!state.online || decision.current === true))

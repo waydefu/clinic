@@ -325,7 +325,10 @@
   list-style: none;
   margin-block: var(--space-2xs);
   min-height: var(--control-height-md);
-  padding: 0 var(--space-sm);
+  padding: var(--space-2xs) var(--space-sm);
+}
+.appt-todo {
+  display: inline-block;
 }
 .appt-ended > details > summary::-webkit-details-marker,
 .appt-more > summary::-webkit-details-marker {

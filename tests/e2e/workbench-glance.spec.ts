@@ -147,6 +147,38 @@ test.describe('今天頁與本週頁的數字', () => {
     await expect(row(page, '王美玲')).toBeHidden();
   });
 
+  for (const width of [320, 375, 1280])
+    test(`${width}px 已結束的人還有事沒做：收起來的那一行寫出件數`, async ({
+      page
+    }) => {
+      const rows: ReturnType<typeof booking>[] = DAY();
+      rows[0] = booking('appointment_1', '王美玲', '12:00', 'completed');
+      rows[2] = booking('appointment_3', '李佩珊', '13:00', 'no_show', {
+        identityReviewRequired: true
+      });
+      await openStaff(page, { rows }, { width });
+      const line = page.locator('#today-list [data-ended] > summary');
+      await expect(line).toHaveText(
+        '已結束 4 位（1 位還沒登錄回診，1 位待櫃台確認）'
+      );
+      await expect(row(page, '王美玲')).toBeHidden();
+      // 字都在框裡；放不下時整段換行，每一段自己不斷開。
+      const frame = await box(line);
+      for (const part of await line.locator('.appt-todo').all()) {
+        const { right, bottom, height } = await box(part);
+        expect(right).toBeLessThanOrEqual(frame.right);
+        expect(bottom).toBeLessThanOrEqual(frame.bottom);
+        expect(height).toBeLessThan(30);
+      }
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        )
+      ).toBe(0);
+    });
+
   test('卡片開著時記了爽約：收起卡片後，他還在「已結束」裡看得到', async ({
     page
   }) => {
