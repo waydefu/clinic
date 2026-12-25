@@ -133,6 +133,21 @@ function safeSyncMetrics(
   return metrics;
 }
 
+/** Takes the server-only flag off, so the public response keeps its shape. */
+function splitUsageLimit(outcome: unknown): {
+  readonly usageLimited: boolean;
+  readonly summary: unknown;
+} {
+  if (
+    typeof outcome !== 'object' ||
+    outcome === null ||
+    !('usageLimited' in outcome)
+  )
+    return { usageLimited: false, summary: outcome };
+  const { usageLimited, ...summary } = outcome;
+  return { usageLimited: usageLimited === true, summary };
+}
+
 function logInfo(fields: Record<string, boolean | number | string>): void {
   process.stdout.write(
     `${JSON.stringify({
@@ -305,15 +320,19 @@ export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
     let stage: 'run' | 'reconcile' = 'run';
     void Promise.resolve()
       .then(() => runtime.run())
-      .then(async (summary) => {
-        if (runtime.reconcile !== undefined) {
+      .then(async (outcome) => {
+        const { usageLimited, summary } = splitUsageLimit(outcome);
+        // Reconciliation calls Google too: it waits for the next round.
+        let reconciled = false;
+        if (runtime.reconcile !== undefined && !usageLimited) {
           stage = 'reconcile';
           await runtime.reconcile();
+          reconciled = true;
         }
-        return summary;
+        return { summary, reconciled, usageLimited };
       })
       .then(
-        (summary) => {
+        ({ summary, reconciled, usageLimited }) => {
           // Validate first: no success log for a response that then fails.
           const sent = sendValidated(
             response,
@@ -327,9 +346,13 @@ export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
             event: 'calendar_sync_completed',
             route: '/tasks/calendar-sync',
             durationMs: elapsedMs(startedAt),
-            reconciled: runtime.reconcile !== undefined,
+            reconciled,
             ...metrics
           };
+          if (usageLimited) {
+            logWarn({ ...completed, errorCode: 'calendar_usage_limited' });
+            return;
+          }
           // A run that skipped unreadable records is still a success, but it
           // must be findable by the same code as the per-record warnings.
           if (Number(metrics['malformed'] ?? 0) > 0)

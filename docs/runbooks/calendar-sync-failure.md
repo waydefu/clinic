@@ -166,7 +166,7 @@ corepack pnpm --filter @beauessence/contracts --filter @beauessence/domain --fil
 
 用量上限的 403 與 429 要用同樣方式退避（[Google 錯誤說明](https://developers.google.com/workspace/calendar/api/guides/errors)）。
 官方文件沒有寫「遇到用量上限就一定沒寫入」，所以本次嘗試已送出寫入時，仍照第一列當成結果不明。
-一輪裡只要有一筆遇到用量上限，這一輪就停：其餘已領取的工作放回 `pending`、不加次數，也不跑同步，
+一輪裡只要有一筆遇到用量上限，這一輪就停：其餘已領取的工作放回 `pending`、不加次數，也不跑同步與對帳，
 並把健康狀態標成 `degraded`，下一次同步成功就恢復。唯一例外是寫入時收到 429：照結果不明處理，這一輪直接中止。
 `quotaExceeded` 可能要幾小時才恢復（[用量限制](https://knowledge.workspace.google.com/admin/calendar/avoid-calendar-use-limits)），
 先遇到的工作會用完 6 次而進死信；等限制解除後再重新排入。
