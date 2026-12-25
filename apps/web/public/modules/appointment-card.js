@@ -356,8 +356,25 @@ function noteSync(detail, appointment) {
       if (!touched || field.value.trim() === text.trim()) field.value = text;
     }
   }
-  return notesTyped(detail);
+  const typed = notesTyped(detail);
+  // 沒有要選的了（存好了，或跟現在的一樣）：那一段收掉。
+  if (!typed) detail.querySelector('.appt-notes-taken')?.remove();
+  return typed;
 }
+/** 這張備註表單是照哪一份填的：欄位的「原狀」（見 noteSync）。 */
+export const notesSeen = (form) => ({
+  noteTags: [...form.querySelectorAll('input[type="checkbox"]')]
+    .filter((field) => field.defaultChecked)
+    .map((field) => field.value),
+  noteText: form.querySelector('.appt-note-input').defaultValue
+});
+/** 兩份備註一樣不一樣：標籤不分先後，前後空白不算。 */
+export const sameNote = (a, b) =>
+  JSON.stringify([
+    [...(a.noteTags ?? [])].sort(),
+    (a.noteText ?? '').trim()
+  ]) ===
+  JSON.stringify([[...(b.noteTags ?? [])].sort(), (b.noteText ?? '').trim()]);
 /** 換上現在的備註，並回傳這筆預約現在的樣子。 */
 function noteSettled(detail, state, appointment) {
   noteSync(detail, appointment);
@@ -372,6 +389,56 @@ const noteWords = ({ noteTags = [], noteText = '' }) =>
   ]
     .filter(Boolean)
     .join('、');
+/**
+ * 儲存被退回，因為別人先改了備註：把別人的備註（重讀到的 `fresh`）換成表單的「原
+ * 狀」，自己送出的整份留著，問員工要留哪一份。不換原狀的話，再按幾次都會被退回。只換
+ * 備註，其他欄位等背景更新。回傳要寫在結果訊息的那一句。
+ */
+export function notesTaken(id, fresh) {
+  if (fresh === undefined)
+    return '備註還沒存：別人剛改過，但現在讀不到最新的內容。請稍後再按一次「儲存」。';
+  // 等的時候卡片收起來了：再打開時 catchUp 會說。
+  const card = live();
+  if (card?.id !== id) return undefined;
+  const state = card.deps.getState();
+  const appointment = state.appointments.find((item) => item.id === id);
+  const form = card.detail.querySelector('.appt-notes');
+  if (appointment === undefined || form === null) return undefined;
+  appointment.noteTags = fresh.noteTags;
+  appointment.noteText = fresh.noteText;
+  const mine = [...form.querySelectorAll('input')].map((field) => [
+    field,
+    field.checked,
+    field.value
+  ]);
+  const typed = noteSync(card.detail, appointment);
+  // 兩份擇一：沒動過的標籤也照自己送出的，不混進別人的。
+  if (typed)
+    for (const [field, checked, value] of mine)
+      if (field.type === 'checkbox') field.checked = checked;
+      else field.value = value;
+  card.seen = signature(state, appointment);
+  // 上面那句說的是更早的一次，留著會互相矛盾。
+  card.detail.querySelector('[data-card-updated]').hidden = true;
+  const words = noteWords(appointment);
+  const changed = `別人剛把備註${words === '' ? '清空了' : `改成「${words}」`}`;
+  form.querySelector('.appt-notes-taken')?.remove();
+  // 標記是固定的，別人寫的內容只用 textContent 放進去。
+  form.insertAdjacentHTML(
+    'beforeend',
+    assertRenderable(
+      '<div class="appt-notes-taken"><p class="appt-updated"></p><div class="appt-notes-choice"><button class="button button-secondary" type="submit">照我打的存</button><button class="button button-tertiary" type="button" data-notes-theirs>用別人改的</button></div></div>'
+    )
+  );
+  const taken = form.querySelector('.appt-notes-taken');
+  taken.querySelector('p').textContent =
+    `${changed}。${typed ? '你打的還在，還沒存，要留哪一份？' : '已經換成他的。'}`;
+  if (!typed) taken.querySelector('.appt-notes-choice').remove();
+  taken.scrollIntoView({ block: 'nearest' });
+  return typed
+    ? `備註還沒存：${changed}。請在卡片上選要留哪一份。`
+    : `備註沒有存：${changed}，已經換成他的。`;
+}
 const notePart = (seen) =>
   JSON.stringify(JSON.parse(bookingPart(seen)).slice(2, 4));
 
@@ -405,6 +472,8 @@ function catchUp(detail, row, state, appointment, seen, said) {
     text = '這筆預約已取消或未到，備註不能再改；剛才打的備註沒有存。';
   } else if (typed && notePart(now) !== notePart(seen)) {
     const words = noteWords(appointment);
+    // 先前問「要留哪一份」說的是更早的內容，收掉，改用這一句。
+    notes?.querySelector('.appt-notes-taken')?.remove();
     text = `備註${words === '' ? '剛被清空' : `剛被改成「${words}」`}。你打的還沒存，按「儲存」會換掉它。`;
   }
   if (text !== '') {
@@ -495,6 +564,14 @@ const clearError = (panel) => {
 
 function wire(detail, deps) {
   detail.addEventListener('click', (event) => {
+    if (event.target.closest('[data-notes-theirs]') !== null) {
+      for (const field of detail.querySelectorAll('.notes-form input'))
+        if (field.type === 'checkbox') field.checked = field.defaultChecked;
+        else field.value = field.defaultValue;
+      detail.querySelector('.appt-notes-taken').remove();
+      detail.querySelector('.appt-note-input').focus({ preventScroll: true });
+      return;
+    }
     if (event.target.closest('[data-card-panel-close]') === null) return;
     const panel = event.target.closest('.appt-panel');
     panel.hidden = true;

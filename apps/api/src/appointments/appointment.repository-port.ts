@@ -69,6 +69,11 @@ export interface NotesUpdateRequest {
   readonly appointmentId: string;
   readonly noteTags: readonly AppointmentNoteTag[];
   readonly noteText: string;
+  /** The note the writer was looking at; absent from an older page. */
+  readonly seenNotes?: {
+    readonly noteTags: readonly AppointmentNoteTag[];
+    readonly noteText: string;
+  };
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;

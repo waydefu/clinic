@@ -444,6 +444,135 @@ test.describe('線上資料', () => {
     );
   });
 
+  /** 甲打開卡片、打好備註還沒存。 */
+  async function typeNote(page: Page) {
+    const served = await openToday(page);
+    await showPanel(page, 'appointments-section');
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_a"]'
+    );
+    await openCard(card);
+    const note = card.locator('.appt-note-input');
+    await note.fill('晚到二十分');
+    const save = () =>
+      card.getByRole('button', { name: '儲存', exact: true }).click();
+    return { ...served, row: served.rows[0]!, card, note, save };
+  }
+
+  for (const width of [320, 1280])
+    test(`備註存的時候別人剛改過：不蓋掉，打的字留著，選「照我打的存」才換（${width}）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const { row, card, note, save, posted } = await typeNote(page);
+      Object.assign(row, { noteText: '要輪椅', noteTags: ['long_distance'] });
+      await save();
+      await expect(page.locator('#status')).toContainText(
+        '備註還沒存：別人剛把備註改成「遠距離、要輪椅」'
+      );
+      const choice = card.locator('.appt-notes-taken');
+      await expect(choice).toContainText('遠距離、要輪椅');
+      await expect(choice).toContainText('你打的還在');
+      await expect(note).toHaveValue('晚到二十分');
+      expect(row.noteText).toBe('要輪椅');
+
+      await choice.getByRole('button', { name: '照我打的存' }).click();
+      await expect(page.locator('#status')).toContainText('備註已更新');
+      await expect(choice).toHaveCount(0);
+      // 存的是自己送出的那一整份，不混進別人勾的標籤。
+      expect(row).toMatchObject({ noteText: '晚到二十分', noteTags: [] });
+      await expect(
+        card.getByRole('button', { name: '儲存', exact: true })
+      ).toBeFocused();
+      expect(posted.at(-1)!.body.seenNotes).toEqual({
+        noteTags: ['long_distance'],
+        noteText: '要輪椅'
+      });
+    });
+
+  test('備註存的時候別人剛改過：選「用別人改的」，不再送出，也不算還沒存', async ({
+    page
+  }) => {
+    const { row, card, note, save, posted } = await typeNote(page);
+    row.noteText = '要輪椅';
+    await save();
+    await card.getByRole('button', { name: '用別人改的' }).click();
+    await expect(note).toHaveValue('要輪椅');
+    await expect(note).toBeFocused();
+    await expect(card.locator('.appt-notes-taken')).toHaveCount(0);
+    expect(posted).toHaveLength(1);
+    await page.locator('#appointment-search').fill('陳志豪');
+    await expect(page.locator('.confirm-dialog[open]')).toHaveCount(0);
+    expect(row.noteText).toBe('要輪椅');
+  });
+
+  for (const other of [false, true])
+    test(`備註存了但沒收到回答，再改幾個字存：${other ? '中間別人改過就問' : '不把自己寫的說成別人改的'}`, async ({
+      page
+    }) => {
+      const { row, card, note, save, posted } = await typeNote(page);
+      let lost = true;
+      await page.route('**/v1/bookings/appointment_a/notes', (route) => {
+        if (!lost) return route.fallback();
+        lost = false;
+        row.noteText = '晚到二十分';
+        return route.abort();
+      });
+      await save();
+      await expect(page.locator('#status')).toContainText('未更新備註');
+      if (other) row.noteText = '要輪椅';
+      await note.fill('晚到三十分');
+      await save();
+      if (other) {
+        await expect(card.locator('.appt-notes-taken')).toContainText('要輪椅');
+        expect(row.noteText).toBe('要輪椅');
+        return;
+      }
+      await expect(page.locator('#status')).toContainText('備註已更新');
+      await expect(card.locator('.appt-notes-taken')).toHaveCount(0);
+      expect(row.noteText).toBe('晚到三十分');
+      expect(posted.at(-1)!.body.seenNotes.noteText).toBe('晚到二十分');
+    });
+
+  test('被退回之後卡片收著，備註又被改：再打開只說最新的那一次', async ({
+    page
+  }) => {
+    const { row, card, note, save } = await typeNote(page);
+    row.noteText = '要輪椅';
+    await save();
+    await expect(card.locator('.appt-notes-taken')).toContainText('要輪椅');
+    await page.locator('#appointment-search').fill('陳志豪');
+    await expect(card).toHaveCount(0);
+    await page.locator('#appointment-search').fill('');
+    row.noteText = '改坐計程車';
+    row.startsAt = new Date('2030-10-16T15:30:00+08:00').toISOString();
+    await page.locator('#sync-refresh').click();
+    await expect(card).toContainText('15:30');
+    await openCard(card);
+    await expect(card.locator('[data-card-updated]')).toContainText(
+      '改坐計程車'
+    );
+    await expect(card.locator('.appt-notes-taken')).toHaveCount(0);
+    await expect(note).toHaveValue('晚到二十分');
+
+    // 又被改一次才存：只留要選的那一段。
+    row.noteText = '家人陪同';
+    await save();
+    await expect(card.locator('.appt-notes-taken')).toContainText('家人陪同');
+    await expect(card.locator('[data-card-updated]')).toBeHidden();
+  });
+
+  test('打備註的時候這筆被標到診：備註沒人改，照樣存得進去', async ({
+    page
+  }) => {
+    const { row, card, save } = await typeNote(page);
+    row.status = 'arrived';
+    await save();
+    await expect(page.locator('#status')).toContainText('備註已更新');
+    await expect(card.locator('.appt-notes-taken')).toHaveCount(0);
+    expect(row.noteText).toBe('晚到二十分');
+  });
+
   test('卡片開著時這筆被取消：備註欄收掉，更正回來又看得到', async ({
     page
   }) => {

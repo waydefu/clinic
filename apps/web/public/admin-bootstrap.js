@@ -991,8 +991,12 @@ const rowControl = (row) =>
     .flatMap((selector) => [...(row?.querySelectorAll(selector) ?? [])])
     .find((control) => !control.disabled);
 
+/** 送出過、但沒收到回答的備註：每一筆預約一份清單，用來認出「別人改的」其實是自己。 */
+const unsureNotes = new Map();
+
 /** 登出、換帳號：各頁填到一半的內容都不留給下一個人。 */
 function forgetDrafts() {
+  unsureNotes.clear();
   bookingModule?.forgetContact();
   booking?.resetBooking(bookingContext);
   cardModule?.forgetCards();
@@ -3116,20 +3120,73 @@ onRows('submit', async (event) => {
     event.preventDefault();
     const appointmentId = notesForm.dataset.notesForm;
     const data = new FormData(notesForm);
+    const note = {
+      noteTags: data.getAll('noteTags'),
+      noteText: data.get('noteText')
+    };
+    const seenNotes = cardModule.notesSeen(notesForm);
+    let said;
+    const save = async (basis, again = false) => {
+      try {
+        const saved = await post(`/bookings/${appointmentId}/notes`, {
+          ...note,
+          seenNotes: basis
+        });
+        unsureNotes.delete(appointmentId);
+        return saved;
+      } catch (error) {
+        const unsure = unsureNotes.get(appointmentId) ?? [];
+        if (error.retryable) unsureNotes.set(appointmentId, [...unsure, note]);
+        if (error.reason !== 'APPOINTMENT_NOTES_CHANGED') throw error;
+        // 打字時先讀好、還沒套用的那一份已經過時。
+        sync?.discard();
+        const fresh = await client.request('/state').then(
+          (next) => next.appointments.find(({ id }) => id === appointmentId),
+          () => undefined
+        );
+        // 上一次其實存進去了，只是沒收到回答：那是自己寫的，不用問。
+        if (
+          !again &&
+          fresh !== undefined &&
+          unsure.some((sent) => cardModule.sameNote(sent, fresh))
+        )
+          return save(
+            {
+              noteTags: fresh.noteTags ?? [],
+              noteText: fresh.noteText ?? ''
+            },
+            true
+          );
+        // 別人先改了：卡片換上他的備註、留著打的字，讓員工選。
+        said = cardModule.notesTaken(appointmentId, fresh);
+        keepNoteFocus();
+        throw error;
+      }
+    };
+    // 「照我打的存」按完就收掉了：焦點給「儲存」，不要掉到「到診」上。
+    const keepNoteFocus = () => {
+      if (
+        !event.submitter.isConnected &&
+        document.activeElement === document.body
+      )
+        notesForm
+          .querySelector('button[type="submit"]')
+          ?.focus({ preventScroll: true });
+    };
     await runUiAction({
       control: event.submitter,
       pendingLabel: '儲存中…',
       pendingMessage: '正在更新備註，請稍候。',
-      action: () =>
-        post(`/bookings/${appointmentId}/notes`, {
-          noteTags: data.getAll('noteTags'),
-          noteText: data.get('noteText')
-        }),
+      action: () => {
+        said = undefined;
+        return save(seenNotes);
+      },
       onSuccess: () => {
         message('備註已更新。', 'success');
         flashRows([appointmentId]);
+        keepNoteFocus();
       },
-      failureMessage: (error) => `未更新備註：${error.message}`
+      failureMessage: (error) => said ?? `未更新備註：${error.message}`
     });
     return;
   }

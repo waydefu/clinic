@@ -203,9 +203,8 @@ export const AppointmentNoteTagSchema = z.enum([
   'long_distance'
 ]);
 
-export const UpdateAppointmentNotesRequestSchema = z
+const AppointmentNotesSchema = z
   .object({
-    idempotencyKey: IdempotencyKeySchema,
     noteTags: z
       .array(AppointmentNoteTagSchema)
       .max(3)
@@ -213,6 +212,19 @@ export const UpdateAppointmentNotesRequestSchema = z
     noteText: z.string().max(120)
   })
   .strict();
+
+/**
+ * `seenNotes` is the note the form was filled from. When the stored note is
+ * no longer that one, the save is refused (409 `APPOINTMENT_NOTES_CHANGED`)
+ * instead of replacing words the writer never saw. Only the note is compared,
+ * so an arrival or a reschedule in between does not refuse it. Optional: a
+ * page opened before this existed saves as it always did.
+ */
+export const UpdateAppointmentNotesRequestSchema =
+  AppointmentNotesSchema.extend({
+    idempotencyKey: IdempotencyKeySchema,
+    seenNotes: AppointmentNotesSchema.optional()
+  });
 
 export const UpdateAppointmentNotesResponseSchema = z
   .object({
