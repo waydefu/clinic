@@ -3660,6 +3660,11 @@ test.describe('internal-test booking occupancy overlay', () => {
     await card.locator('[data-appointment-action="correct_no_show"]').click();
     const dialog = page.locator('.confirm-dialog');
     await expect(dialog).toContainText('恢復為哪個狀態');
+    // 選項和恢復之後列上顯示的狀態是同一套字。
+    await expect(dialog.locator('select option:not([value=""])')).toHaveText([
+      '已約',
+      '已到診'
+    ]);
     await dialog.locator('select').selectOption('arrived');
     return { dialog, corrections };
   }
