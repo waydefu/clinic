@@ -14,6 +14,9 @@ export function isLocked(button) {
   );
 }
 
+/** 按鈕上寫動作的地方：時間塊是最後一個元素（前面是來源與時間），其他就是按鈕。 */
+export const actionText = (button) => button.lastElementChild ?? button;
+
 /**
  * 鎖住按鈕並換成處理中文字；同一張卡的其他決定按鈕一起鎖住，不能在處理中
  * 再送出另一個決定。回傳解鎖函式，已鎖住（或同卡處理中）時回傳 undefined。
@@ -25,20 +28,20 @@ export function lockButton(button, pendingLabel) {
     card?.getAttribute('aria-busy') === 'true'
   )
     return undefined;
-  // 節點原樣留著再放回：按鈕裡的時間是另一個元素。
-  const label = [...button.childNodes];
-  const others = [...(card?.querySelectorAll('.cp-actions button') ?? [])]
+  const label = actionText(button);
+  const text = label.textContent;
+  const others = [...(card?.querySelectorAll('button') ?? [])]
     .filter((other) => other !== button)
     .filter((other) => other.getAttribute('aria-disabled') !== 'true');
   button.setAttribute('aria-disabled', 'true');
   button.setAttribute('data-pending', '');
-  button.textContent = pendingLabel;
+  label.textContent = pendingLabel;
   for (const other of others) other.setAttribute('aria-disabled', 'true');
   card?.setAttribute('aria-busy', 'true');
   return () => {
     button.removeAttribute('aria-disabled');
     button.removeAttribute('data-pending');
-    button.replaceChildren(...label);
+    label.textContent = text;
     for (const other of others) other.removeAttribute('aria-disabled');
     card?.removeAttribute('aria-busy');
   };

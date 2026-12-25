@@ -234,12 +234,9 @@
 a.cp-button {
   text-decoration: none;
 }
-/* 按下去以後的時間：另起一行。 */
-.cp-button:has(> .cp-result) {
-  flex-direction: column;
-}
-.cp-button:not(:disabled):hover {
-  border-color: var(--forest);
+/* 滑過只換底色：決定後下一張卡移到游標下，深框會像在推薦那一顆。 */
+.cp-button:not(:disabled, .cp-button-primary):hover {
+  background: var(--surface-soft);
 }
 /* 處理中：同卡其他決定按鈕停用並淡化（停用元件不受對比規範），卡片換底色。 */
 .cp-button[aria-disabled='true']:not([data-pending]) {
@@ -272,7 +269,6 @@ a.cp-button {
   color: var(--danger);
 }
 .cp-button-danger:not(:disabled):hover {
-  border-color: var(--danger-line);
   background: var(--danger-light);
 }
 .cp-form {
@@ -286,7 +282,7 @@ a.cp-button {
 .cp-correction > label {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3xs);
+  gap: var(--space-2xs);
   font-weight: var(--weight-bold);
 }
 .cp-form input,
@@ -348,9 +344,7 @@ a.cp-button {
   text-align: center;
 }
 .cp-subtle,
-.cp-read,
-.cp-source,
-.cp-note {
+.cp-read {
   color: var(--ink-muted);
 }
 /* 頁首：標題、讀取時間與重新讀取同一列；下面一句話說有幾筆要確認。 */
@@ -496,36 +490,30 @@ a.cp-button {
 .cp-review > .cp-list {
   gap: var(--space-sm);
 }
-/* 待確認的卡片：整張淡彩漸層底，不用框線表格。分組靠底色，卡片上另有一句話標題
- * 與「診所／Google 日曆」字樣，不只靠顏色。三欄：文字、時間、動作。 */
-.cp-list-item.cp-event[data-candidate-group] {
+/* 待確認的卡片：淺底，分組的顏色留在左邊線；卡片上另有一句話標題與
+ * 「診所／Google 日曆」字樣，不只靠顏色。三等份：文字一份、兩邊各一份；只有一個時間
+ * 的，另一份放按鈕。 */
+.cp-event[data-candidate-group] {
   padding: var(--space-md) var(--space-lg);
   border: 1px solid var(--line);
+  border-inline-start: 5px solid color-mix(in srgb, var(--tint-2), var(--ink));
   border-radius: var(--radius-lg);
-  background: linear-gradient(112deg, var(--tint-1), var(--tint-2));
+  background: var(--tint-1);
   color: var(--ink);
 }
-.cp-list-item.cp-event[data-candidate-group='busy'] {
+.cp-event[data-candidate-group='busy'] {
   --tint-1: var(--tint-mist-1);
   --tint-2: var(--tint-mist-2);
 }
-.cp-list-item.cp-event[data-candidate-group='look'] {
+.cp-event[data-candidate-group='look'] {
   --tint-1: var(--tint-honey-1);
   --tint-2: var(--tint-honey-2);
 }
 .cp-event[data-candidate-group] > .cp-row {
   display: grid;
-  grid-template-columns:
-    minmax(0, 1.15fr) minmax(0, 1.6fr)
-    15rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
-  gap: var(--space-xs) var(--space-lg);
-}
-/* 疊在淡彩較深的那一端：三個主題的灰字都不到 4.5:1，往 --ink 靠；主要按鈕的框
- * 不到 3:1，用深一階的框（滑過時本來就是這一階）。 */
-.cp-event[data-candidate-group] {
-  --ink-muted: color-mix(in srgb, var(--ink) 82%, var(--surface));
-  --action-line: var(--action-line-strong);
+  gap: var(--space-xs) var(--space-sm);
 }
 .cp-headline {
   display: block;
@@ -549,31 +537,27 @@ a.cp-button {
 .cp-event[data-candidate-group] :is(.cp-subtle, .cp-validation) {
   margin: var(--space-3xs) 0 0;
 }
-.cp-event[data-candidate-group] .cp-actions {
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: stretch;
-}
 .cp-event[data-candidate-group] .cp-actions .cp-button {
-  flex: none;
+  flex: 1 1 auto;
+}
+.cp-main > .cp-button {
+  margin-top: var(--space-2xs);
+}
+/* 兩邊都有的占兩份；這時還有別的按鈕就排到下一列。 */
+.cp-diff:has(.cp-time dd + dd) {
+  grid-column: span 2;
 }
 @media (max-width: 64rem) {
-  /* 中寬：文字與時間一欄上下排，動作跨兩列放右邊。 */
+  /* 中寬：文字一整列，下面兩等份。 */
   .cp-event[data-candidate-group] > .cp-row {
-    grid-template-columns: minmax(0, 1fr) minmax(11rem, 14rem);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .cp-event[data-candidate-group] .cp-diff {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  .cp-event[data-candidate-group] .cp-actions {
-    grid-column: 2;
-    grid-row: 1 / span 2;
+  .cp-main {
+    grid-column: 1 / -1;
   }
 }
 
-/* 時間：診所 → Google 並排，襯線大數字，上面小字寫來源與日期；只有一邊有就只畫一邊。
- * 欄位名稱（dt）只給報讀器。放不下就整邊換到下一行，不會撐出橫捲。 */
+/* 欄位名稱（dt）只給報讀器。 */
 .cp-sr,
 .cp-sr-heading:not(:focus) {
   position: absolute;
@@ -584,99 +568,77 @@ a.cp-button {
   white-space: nowrap;
 }
 .cp-diff {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2xs);
-  margin: 0;
-}
-.cp-diff-field {
   position: relative;
-  min-width: 0;
+  margin: 0;
 }
+/* 時間塊：每一邊一塊，一樣大、一樣重。放得下一行「採用 Google 的時間」就並排，放不下
+ * （很窄或放大文字）上下排。能按的才有底、框與下面那條動作。 */
 .cp-time {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-xs) var(--space-md);
-}
-/* 左邊固定寬，每張卡的第二個時間才會上下對齊。 */
-.cp-time > dd:first-of-type:not(:last-child) {
-  flex: 0 0 auto;
-  max-width: 100%;
-  min-width: min(9.5rem, 100%);
-}
-/* 診所原本的時間淡一點，先看到 Google 上的新時間。 */
-.cp-time > dd:first-of-type:not(:last-child) .cp-when {
-  color: var(--ink-muted);
-}
-.cp-time > dd {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-2xs);
+}
+/* 忙碌寫起訖兩個時間，要寬一點才排得下一行。 */
+[data-candidate-group='busy'] .cp-time {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.cp-diff dd {
+  display: grid;
   min-width: 0;
   margin: 0;
 }
-/* 第二邊前面的箭頭只是裝飾，窄螢幕上下排時不需要。 */
-@media not all and (max-width: 48rem) {
-  .cp-time > dd + dd {
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: var(--space-xs);
-  }
-  .cp-time > dd + dd > * {
-    grid-column: 2;
-  }
-  .cp-time > dd + dd::before {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    align-self: end;
-    width: 1.25rem;
-    height: 0.75rem;
-    margin-bottom: var(--space-2xs);
-    background: var(--ink-muted);
-    /* 自己畫，不用「→」字元：各平台字型的箭頭長短粗細不同。 */
-    clip-path: polygon(
-      0 43%,
-      84% 43%,
-      64% 11%,
-      71% 0,
-      100% 50%,
-      71% 100%,
-      64% 89%,
-      84% 57%,
-      0 57%
-    );
-    content: '';
-    forced-color-adjust: none;
-  }
+.cp-side {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: var(--space-2xs) var(--space-2xs) 0;
+  font-weight: var(--weight-medium);
+  text-align: center;
 }
-.cp-value {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
+/* 不能按的那一種：同樣的塊，沒有底色與動作。 */
+div.cp-side {
+  padding-bottom: var(--space-2xs);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+/* 兩塊高度不同時，來源在最上、動作在最下，時間在中間。 */
+.cp-side > :nth-child(2) {
+  margin-block: auto;
+}
+button.cp-side > :last-child {
+  margin: var(--space-2xs) calc(-1 * var(--space-2xs)) 0;
+  padding: var(--space-2xs) 0;
+  border-top: 1px solid var(--line);
+  font-weight: var(--weight-bold);
 }
 .cp-value > wbr {
   display: none;
 }
-.cp-value > .cp-when:nth-of-type(odd) {
-  color: var(--ink-muted);
+/* 跨日的起訖各占一列：這個寬度放得下一組日期與起訖，放不下第二個日期。 */
+.cp-value {
+  display: flex;
+  align-self: center;
+  max-width: min(19rem, 100%);
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 var(--space-2xs);
 }
-.cp-value > .cp-when:nth-of-type(even),
-.cp-figure {
+.cp-value > .cp-when:nth-of-type(even) {
   font-family: var(--font-figure);
   font-size: var(--text-xl);
   font-variant-numeric: lining-nums tabular-nums;
-  font-weight: var(--weight-medium);
-  line-height: 1.15;
+  line-height: 1.3;
+}
+/* 已刪除、讀不到時間：同一種字，和時間一樣醒目。 */
+.cp-note {
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
 }
 /* 其他欄位也不同：小字逐項寫「診所寫…／Google 寫…」。 */
-.cp-wrote > dd {
-  margin: 0;
-  color: var(--ink-muted);
-}
-/* 讀不到時間：和時間一樣醒目。 */
-.cp-time .cp-note {
-  color: var(--ink);
-  font-size: var(--text-lg);
-  font-weight: var(--weight-bold);
+.cp-wrote {
+  margin-top: var(--space-2xs);
 }
 /* 日期與時間各是一整塊：放不下就整塊換到下一行；只有比整行還寬時（放大文字）
  * 才在塊內的 <wbr> 換行（「9/4」｜「（週三）」、「09:00」｜「–09:30」），小塊本身
@@ -730,11 +692,11 @@ a.cp-button {
 .cp-correction {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-sm);
+  gap: var(--space-xs);
   padding: var(--space-md);
 }
 .cp-correction > .cp-row:first-child {
-  align-items: flex-start;
+  align-items: center;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -743,14 +705,21 @@ a.cp-button {
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
-.cp-correction > .cp-row:first-child > div:first-child {
-  flex: 1 1 auto;
-}
 .cp-correction > .cp-row:first-child > .cp-button {
   flex: none;
 }
-.cp-correction > .cp-subtle {
+.cp-correction h2 {
+  flex: 1;
   margin: 0;
+}
+/* 說明與後面的按鈕同一列，放不下就換行；兩種都隔開。 */
+.cp-correction > .cp-subtle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-xs);
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 /* 送出鍵固定在視窗底部：手機上欄位比視窗高，不捲到底也看得到。 */
 .cp-correction-send {
@@ -777,6 +746,9 @@ a.cp-button {
 }
 /* 放大字：視窗只剩十個字寬，拿掉內框與多餘留白給欄位，標題列不再黏住。 */
 @container cp-dialog (width < 14em) {
+  .cp-form > * {
+    grid-column: 1 / -1;
+  }
   .cp-correction {
     padding: var(--space-2xs);
   }
@@ -834,6 +806,7 @@ a.cp-button {
   margin: calc(-1 * var(--status-row)) 0 0;
   padding: var(--space-3xs) 0;
   color: var(--ink-muted);
+  word-break: normal;
 }
 .cp-status-line[data-tone] + .cp-lead:not([data-clear]) {
   visibility: hidden;
@@ -904,49 +877,18 @@ a.cp-button {
   .cp-head h1 {
     font-size: var(--text-lg);
   }
-  /* 卡片單欄：標題、時間、動作由上而下；時間每邊一列，日期靠左、數字靠右。 */
-  .cp-list-item.cp-event[data-candidate-group] {
-    padding: var(--space-sm) min(var(--space-sm), 5vw);
+  /* 卡片單欄：標題、時間、動作由上而下。 */
+  .cp-event[data-candidate-group] {
+    padding: var(--space-xs) min(var(--space-xs), 4vw);
   }
   .cp-event[data-candidate-group] > .cp-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-xs);
   }
-  .cp-event[data-candidate-group] .cp-diff,
-  .cp-event[data-candidate-group] .cp-actions {
-    grid-column: 1;
-    grid-row: auto;
+  .cp-diff:has(.cp-time dd + dd) {
+    grid-column: auto;
   }
   .cp-chip {
     padding-inline: var(--space-xs);
-  }
-  .cp-time {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    gap: var(--space-xs);
-  }
-  .cp-time > dd:first-of-type:not(:last-child) {
-    min-width: 0;
-  }
-  .cp-time > dd:has(> .cp-figure) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0 var(--space-sm);
-  }
-  .cp-value {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0 var(--space-sm);
-  }
-  .cp-value > .cp-when:nth-of-type(even) {
-    margin-inline-start: auto;
-  }
-  .cp-value.cp-figure {
-    justify-content: flex-end;
   }
   /* 指標在手機收成一段摘要，待審清單才進得了第一屏。 */
   .cp-status {
@@ -977,8 +919,9 @@ a.cp-button {
   .cp-two {
     grid-column: 1 / -1;
   }
-  .cp-form {
-    grid-template-columns: minmax(0, 1fr);
+  /* 手機一欄；只有兩三個字的選單兩格一列。 */
+  .cp-form > :not(.cp-half) {
+    grid-column: 1 / -1;
   }
   .cp-actions .cp-button {
     flex: 1 1 auto;
@@ -1027,7 +970,7 @@ a.cp-button {
 
 /* 強制高對比：底色與漸層會被系統拿掉，卡片、按鈕與膠囊靠框線與系統色認得出來。 */
 @media (forced-colors: active) {
-  .cp-list-item.cp-event[data-candidate-group],
+  .cp-event[data-candidate-group],
   .cp-chip,
   .cp-button,
   .cp-sync > summary {
