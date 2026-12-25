@@ -92,7 +92,9 @@ export async function createManagedCards(app) {
         'aria-label',
         `${cell.getAttribute('aria-label')}，原本約的那天`
       );
-      cell.insertAdjacentHTML('beforeend', '<small>原本</small>');
+      cell.append(
+        Object.assign(document.createElement('small'), { textContent: '原本' })
+      );
     };
     draw();
     app.bindCalendar(view, draw);

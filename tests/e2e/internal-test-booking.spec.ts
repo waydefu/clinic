@@ -491,6 +491,18 @@ function upcomingIso(hoursFromNow: number): string {
   return new Date(Date.now() + hoursFromNow * 3_600_000).toISOString();
 }
 
+/**
+ * 兩天後起的第一個看診日（週三到週六），台北時間 `time`。要兩個時段在同一天時用這個：
+ * `upcomingIso` 差一小時，台北晚上十一點以後跑就會跨到隔天。
+ */
+function clinicDayIso(time: string): string {
+  const day = new Date(Date.parse(upcomingIso(48)) + 8 * 3_600_000);
+  while (day.getUTCDay() < 3) day.setUTCDate(day.getUTCDate() + 1);
+  return new Date(
+    `${day.toISOString().slice(0, 10)}T${time}:00+08:00`
+  ).toISOString();
+}
+
 /** iCalendar／Google 日曆網址的 UTC 時間格式：20300102T040000Z。 */
 function calendarStamp(iso: string): string {
   return new Date(iso)
@@ -793,8 +805,8 @@ test.describe('internal-test booking occupancy overlay', () => {
   test('opt-in overlays published occupancy and keeps occupied slots unbookable', async ({
     page
   }) => {
-    const openStartsAt = upcomingIso(48);
-    const takenStartsAt = upcomingIso(49);
+    const openStartsAt = clinicDayIso('14:00');
+    const takenStartsAt = clinicDayIso('15:00');
     await stubV1(page, {
       slots: [
         {
@@ -5052,6 +5064,8 @@ test.describe('patient booking page failure and result states', () => {
       page
     }) => {
       const other = 'slot_e3_other';
+      // 同一天的兩個時段：換時段不用先換日期。
+      const startsAt = clinicDayIso('14:00');
       let sends = 0;
       const slots = () => ({
         slots: [
@@ -5059,7 +5073,7 @@ test.describe('patient booking page failure and result states', () => {
           {
             slotId: other,
             kind: 'initial',
-            startsAt: upcomingIso(49),
+            startsAt: clinicDayIso('15:00'),
             available: sends < 2
           }
         ]
