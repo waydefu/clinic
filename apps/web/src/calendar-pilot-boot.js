@@ -77,10 +77,10 @@ export function createReauthReuse(now = Date.now) {
       now() - last.at < REAUTH_REUSE_MS
         ? last.token
         : undefined,
-    save: (uid, token) => {
+    save(uid, token) {
       last = { uid, token, at: now() };
     },
-    clear: () => {
+    clear() {
       last = undefined;
     }
   };

@@ -2315,7 +2315,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await card.locator('[data-appointment-action="cancel"]').click();
       await chooseWho(panel, 'clinic');
       await expect(panel.locator('button[type="submit"]')).toHaveText(
-        '取消預約'
+        '確認取消'
       );
       await panel.locator('[data-card-panel-close]').click();
 

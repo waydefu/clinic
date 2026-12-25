@@ -2084,3 +2084,17 @@
     margin-left: var(--space-3xs);
   }
 }
+
+/* 深色主題：沒選的方框和圓圈畫成空心，原生的實心灰塊看起來像停用。勾了的和「只選了
+   一部分」照原生的畫。登入後每一頁都用得到，放在這一份。 */
+:root[data-theme='dark']
+  input:where([type='radio'], [type='checkbox']:not(:indeterminate)):not(
+    :checked
+  ) {
+  appearance: none;
+  border: 2px solid var(--ink-muted);
+  border-radius: var(--radius-xs);
+}
+:root[data-theme='dark'] input[type='radio']:not(:checked) {
+  border-radius: var(--radius-circle);
+}

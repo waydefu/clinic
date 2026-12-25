@@ -301,7 +301,7 @@ export async function requestPendingDeletionPage(api, cursor) {
     'retention/pending-deletion' +
       (cursor === undefined ? '' : `?cursor=${encodeURIComponent(cursor)}`),
     {
-      onResponse: (response) => {
+      onResponse(response) {
         next = response?.headers?.get?.('x-next-cursor') || undefined;
       }
     }

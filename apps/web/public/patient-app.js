@@ -883,10 +883,10 @@ const kindText = (kind, serviceId) =>
 
 function renderConfirmation() {
   const slot = state.slots.find((item) => item.id === selectedSlotId);
+  elements['booking-slot-gone'].toggleAttribute('hidden', slot !== undefined);
   if (slot === undefined) {
-    elements['booking-confirmation-summary'].textContent =
-      '尚未選擇有效時段，請返回上一步重新選擇。';
-    // 送出鈕上方那一份一起收掉，不留著剛才的日期時間。
+    // 上下兩份摘要一起收掉，不留著剛才的日期時間。
+    elements['booking-confirmation-summary'].textContent = '';
     elements['booking-summary'].textContent = '';
     return;
   }

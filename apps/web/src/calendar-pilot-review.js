@@ -107,10 +107,6 @@ export function compareRows(candidate) {
     isGone(candidate)
       ? '已刪除'
       : '時間無法判讀');
-  // 比時間本身，不比畫面字串：字串沒有年份，跨年同月日會被當成相同。
-  const sameTime = (left, right) =>
-    Date.parse(left.startsAt) === Date.parse(right.startsAt) &&
-    Date.parse(left.endsAt) === Date.parse(right.endsAt);
   /** @type {{ field: string, clinic: string | string[], google: string | string[], source?: string, same: boolean }[]} */
   const rows = [
     {
@@ -123,8 +119,13 @@ export function compareRows(candidate) {
           ? `${GOOGLE_SOURCE}原本`
           : undefined,
       same:
+        // 比時間本身，不比畫面字串：字串沒有年份，跨年同月日會被當成相同。
         Array.isArray(clinic) && Array.isArray(google)
-          ? sameTime(candidate.before, candidate)
+          ? ['startsAt', 'endsAt'].every(
+              (edge) =>
+                Date.parse(candidate.before[edge]) ===
+                Date.parse(candidate[edge])
+            )
           : clinic === google
     }
   ];
@@ -373,7 +374,7 @@ export function candidateDetail(candidate, takeable = false, busyOnly = false) {
   if (candidate.displayLabel === '格式需修正')
     return (
       clinicOnly ||
-      `請先看 Google 日曆上的標題。${busyOnly ? '是忙碌就設成忙碌時段；是客人的預約，請到工作臺建立，再到 Google 日曆刪掉原本那一格。約好之後，或兩種都不是，就按「不採用這筆事件」' : '是預約或忙碌就補上資料，都不是就不採用'}`
+      `請先看 Google 日曆上的標題。${busyOnly ? '\n是忙碌：按「設成忙碌時段」\n是客人的預約：到工作臺建立，刪掉 Google 日曆那一格，再按「不採用這筆事件」\n都不是：按「不採用這筆事件」' : '是預約或忙碌就補上資料，都不是就不採用'}`
     );
   const what = candidate.appointmentPatientName
     ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。

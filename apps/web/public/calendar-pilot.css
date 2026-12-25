@@ -672,8 +672,9 @@ button.cp-side > :last-child {
   color: var(--ink);
   box-shadow: var(--elevation-3);
 }
-/* 確認框的結果一行寫一邊。 */
-#cp-confirm-detail {
+/* 確認框的結果一行寫一邊；卡片的說明一行寫一種情況。 */
+#cp-confirm-detail,
+.cp-detail {
   white-space: pre-line;
 }
 .cp-dialog::backdrop {

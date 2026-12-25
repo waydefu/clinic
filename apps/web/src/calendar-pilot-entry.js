@@ -393,11 +393,11 @@ async function freshIdToken() {
     user,
     reuse: reauthReuse,
     onWrongAccount: endSessionAfterWrongAccount,
-    popup: async () => {
+    async popup() {
       const result = await reauthenticateWithPopup(user, googleProvider());
       return result.user.getIdToken(true);
     },
-    mfa: async (error, assertSameAccount) => {
+    async mfa(error, assertSameAccount) {
       const resolver = getMultiFactorResolver(auth, error);
       const hint = resolver.hints.find(
         (item) => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
@@ -406,7 +406,7 @@ async function freshIdToken() {
         throw new Error('這個帳號還沒有設定手機驗證器', { cause: error });
       // 輸錯時沿用同一個 resolver 在框內重試，最多三次。
       return promptReauthTotp({
-        verify: async (code) => {
+        async verify(code) {
           const result = await resolver.resolveSignIn(
             TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code)
           );
@@ -425,7 +425,7 @@ async function completeGoogleSignIn() {
     getMultiFactorResolver: (error) => getMultiFactorResolver(auth, error),
     totp: TotpMultiFactorGenerator,
     multiFactor,
-    signOut: () => {
+    signOut() {
       reauthReuse.clear();
       return signOut(auth);
     },
@@ -707,15 +707,22 @@ function candidateDecisions(candidate) {
     ];
   }
   // 不採用：伺服器只記下這筆處理過，診所與 Google 日曆都不動。
-  const reject = (label, clinic) =>
+  const reject = (label, clinic, theirs = '這個事件會留著') =>
     decision(
       'reject',
       label,
       handled,
-      `${name}${google}\n診所：${clinic}\nGoogle 日曆：${candidate.kind === 'release_block' ? '不會加回來' : '這個事件會留著'}\n`
+      `${name}${google}\n診所：${clinic}\nGoogle 日曆：${theirs}\n`
     );
   if (candidate.kind === 'invalid_format')
-    return [reject('不採用這筆事件', '不會新增預約或忙碌')];
+    // 卡片請人先刪掉那一格：刪了或還沒刪，這兩句都成立。
+    return [
+      reject(
+        '不採用這筆事件',
+        '不會新增預約或忙碌，工作臺建好的預約不受影響',
+        '系統不會動它'
+      )
+    ];
   // 已到診或看完的不能改時間：不給一顆按了一定失敗的「採用」。
   if (candidate.visit) return [keepClinic];
   if (candidate.kind === 'update_appointment')
@@ -740,7 +747,7 @@ function candidateDecisions(candidate) {
         `${booking}${clinic} 會取消，時段會空出來。`
       )
     ];
-  const [acceptLabel, rejectLabel, result] = {
+  const [acceptLabel, ...rejected] = {
     create_appointment: ['新增這筆預約', '不新增預約', '不會新增預約'],
     create_block: [
       '新增忙碌時段',
@@ -751,7 +758,8 @@ function candidateDecisions(candidate) {
     release_block: [
       '解除忙碌時段',
       '保留忙碌時段',
-      '忙碌時段還在，客人約不到這段時間'
+      '忙碌時段還在，客人約不到這段時間',
+      '不會加回來'
     ]
   }[candidate.kind] ?? ['核准', '拒絕', '不變'];
   const done = `已${acceptLabel}${google || clinic}。`;
@@ -769,8 +777,8 @@ function candidateDecisions(candidate) {
     primary: candidate.kind === 'create_appointment'
   };
   return ['update_block', 'release_block'].includes(candidate.kind)
-    ? [reject(rejectLabel, result), accept]
-    : [accept, reject(rejectLabel, result)];
+    ? [reject(...rejected), accept]
+    : [accept, reject(...rejected)];
 }
 
 /** 卡片上的一句話：系統不能接手這一格的原因與下一步。 */
@@ -821,10 +829,12 @@ function candidateItem(candidate, correctionContext) {
   const detail = item.querySelector('.cp-detail');
   // 不能直接新增時，原因與下一步寫在下面那一段，這裡不再叫人先去約。
   if (block === undefined || candidate.titlePrefill !== undefined)
-    detail.textContent = candidateDetail(
-      candidate,
-      handmade,
-      correctionContext.busyOnly
+    detail.append(
+      ...textNode(
+        'p',
+        '',
+        candidateDetail(candidate, handmade, correctionContext.busyOnly)
+      ).childNodes
     );
   if (detail.textContent === '') detail.remove();
   // 兩邊的時間已經在卡片上；只有時間以外的欄位變了才寫變更了什麼。
@@ -1782,13 +1792,13 @@ async function handoffToStaffWorkbench() {
 void bootCalendarPilot({
   initializeAuth: (config) =>
     (auth = getAuth(calendarPilotFirebaseApp(config))),
-  mountRoot: () => {
+  mountRoot() {
     root = document.createElement('div');
     root.className = 'calendar-pilot-root';
     root.addEventListener('focusin', keepFocusClearOfStatus);
     document.body.append(root);
   },
-  setCsrfToken: (value) => {
+  setCsrfToken(value) {
     csrfToken = value;
   },
   registerReauthBridge: () =>

@@ -761,6 +761,54 @@ test.describe('預約卡片', () => {
     await expect(hint).toHaveText('還沒選日期，還沒選是誰要改的');
   });
 
+  // 原生的深色方框是實心灰塊，看起來像停用。
+  test('深色主題：沒選的方框和圓圈是空心，勾了、只選一部分照原生的畫', async ({
+    page
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem('beauessence_theme', 'dark')
+    );
+    await openStaff(page, { rows: DAY() });
+    await showPanel(page, 'appointments-section');
+    const look = (box: Locator) =>
+      box.evaluate((node) => {
+        const { appearance, backgroundColor, borderRadius, borderTopWidth } =
+          getComputedStyle(node);
+        return { appearance, backgroundColor, borderRadius, borderTopWidth };
+      });
+    const HOLLOW = {
+      appearance: 'none',
+      backgroundColor: 'rgba(0, 0, 0, 0)',
+      borderRadius: '4px',
+      borderTopWidth: '2px'
+    };
+    const CIRCLE = { ...HOLLOW, borderRadius: '50%' };
+    const all = page.locator('#appointment-select-all');
+    const one = page.locator('.row-select').first();
+    expect(await look(one)).toEqual(HOLLOW);
+    expect(await look(all)).toEqual(HOLLOW);
+    const before = await one.boundingBox();
+    await one.check();
+    // 勾了大小和位置都不動；「全選」變成只選了一部分，那一橫是原生畫的。
+    expect((await look(one)).appearance).toBe('auto');
+    expect(await one.boundingBox()).toEqual(before);
+    expect(await all.evaluate((node) => node.matches(':indeterminate'))).toBe(
+      true
+    );
+    expect((await look(all)).appearance).toBe('auto');
+    await one.uncheck();
+    // 卡片裡「是誰要取消的」兩個圓圈也一樣。
+    const card = row(page, '陳小安', '#appointments');
+    await openCard(card);
+    await card.locator('[data-appointment-action="cancel"]').click();
+    const who = card.locator('[data-appointment-form="cancel"] [type="radio"]');
+    for (const circle of await who.all())
+      expect(await look(circle)).toEqual(CIRCLE);
+    await who.first().check();
+    expect((await look(who.first())).appearance).toBe('auto');
+    expect(await look(who.last())).toEqual(CIRCLE);
+  });
+
   test('取消預約：還沒選是誰要取消就寫出來，選了收起來，按鈕照樣能按', async ({
     page
   }) => {
@@ -772,7 +820,7 @@ test.describe('預約卡片', () => {
     const hint = form.getByText('還沒選是誰要取消的');
     await expect(hint).toBeVisible();
     await expect(
-      form.getByRole('button', { name: '取消預約', exact: true })
+      form.getByRole('button', { name: '確認取消', exact: true })
     ).toBeEnabled();
     await form.getByLabel('客人要取消的').check();
     await expect(hint).toBeHidden();
