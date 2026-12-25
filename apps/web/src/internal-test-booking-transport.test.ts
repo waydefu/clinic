@@ -3354,7 +3354,7 @@ describe('staff list follows the continuation cursor', () => {
     };
     expect(appointmentPageLabels(page, true)).toEqual({
       status: '第 2 頁，已載入 3 頁',
-      summary: '至少找到 50 筆；尚有資料未載入，篩選與搜尋僅涵蓋已載入資料。'
+      summary: '至少找到 50 筆；資料還沒全部讀到，只找了讀到的這些。'
     });
     expect(appointmentPageLabels(page, false)).toEqual({
       status: '第 2 頁，共 3 頁',
@@ -3371,8 +3371,8 @@ describe('staff list follows the continuation cursor', () => {
       kind: 'all',
       query: 'synthetic_no_match'
     });
-    expect(html).toContain('已載入的資料沒有符合條件的預約');
-    expect(html).toContain('尚有資料未載入');
+    expect(html).toContain('讀到的資料裡沒有符合條件的預約');
+    expect(html).toContain('資料還沒全部讀到');
     expect(html).not.toContain('<strong>沒有符合條件的預約</strong>');
   });
 });

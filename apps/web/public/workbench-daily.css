@@ -327,6 +327,24 @@
   min-height: var(--control-height-md);
   padding: var(--space-2xs) var(--space-sm);
 }
+/* 展開後整塊淡底加框，和下面還沒結束的名單分得開。 */
+.appt-ended > details[open] {
+  background: var(--tint-quiet-1);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  margin: var(--space-2xs) calc(var(--space-2xs) * -1) var(--space-sm);
+  padding: 0 var(--space-2xs) var(--space-2xs);
+}
+.appt-ended > details[open] > summary {
+  background: none;
+  border-color: transparent;
+  margin-block: 0;
+  padding-inline: var(--space-2xs);
+}
+.appt-ended .appt-row.is-open {
+  margin-inline: 0;
+  padding-inline: var(--space-2xs);
+}
 .appt-todo {
   display: inline-block;
 }
@@ -678,6 +696,11 @@
   max-width: 28rem;
   min-width: 0;
 }
+/* 提示字比打進去的字淡，對白底仍有 4.5 以上。 */
+.appt-note-input::placeholder {
+  color: color-mix(in srgb, var(--ink) 65%, var(--surface));
+  opacity: 1;
+}
 /* 別人先改了備註：在備註欄下面選要留哪一份。 */
 .appt-notes-taken {
   display: grid;
@@ -712,10 +735,27 @@
   border: 1px solid var(--danger);
   color: var(--danger);
 }
-.appt-actions .visit-not-due-hint {
-  margin-block-start: var(--space-2xs);
-  order: 1;
-  text-align: end;
+/* 爽約、取消預約：畫一條線和一般動作分開；不能按的原因寫在爽約左邊（手機在下面）。 */
+.appt-risk {
+  border-inline-start: 1px solid var(--line-strong);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
+  margin-inline-start: var(--space-3xs);
+  padding-inline-start: var(--space-xs);
+}
+.appt-risk > span {
+  align-items: center;
+  display: flex;
+  flex-direction: row-reverse;
+  gap: var(--space-2xs);
+}
+.appt-risk > :has(> [hidden]) {
+  display: none;
+}
+.appt-risk .visit-not-due-hint {
+  flex: 0 1 auto;
 }
 /* 「更多」：刪除收在這裡，展開後自己一行，不和「取消預約」排在一起。
    下面那顆不佔寬度、往左伸，「更多」和同一排的按鈕都留在原位。 */
@@ -761,6 +801,15 @@
   flex-wrap: wrap;
   gap: var(--space-2xs);
   justify-content: flex-end;
+}
+.appt-panel-actions > p {
+  align-self: center;
+  font-weight: var(--weight-bold);
+  margin: 0;
+}
+/* 時間、還缺的那一句各自整段換行。 */
+.appt-panel-actions > p > span {
+  display: inline-block;
 }
 .appt-who {
   border: 0;
@@ -817,6 +866,10 @@
   .appt-line .consultant-label {
     display: none;
   }
+  /* 「全選」排在最左邊，和下面每一列的勾選框同一直線。 */
+  .find-meta label {
+    order: -1;
+  }
 }
 
 /* ---- 找預約的工具列 ---- */
@@ -855,6 +908,13 @@
   display: inline-flex;
   gap: var(--space-2xs);
   min-height: var(--control-height-md);
+}
+/* 勾選框和清單每一列的對齊：同樣一格 44px，放在正中間。 */
+.find-meta input {
+  margin-inline: calc((var(--control-height-md) - 1.25rem) / 2);
+}
+.find-meta label {
+  gap: 0;
 }
 .row-select-hit {
   align-items: center;
@@ -971,9 +1031,14 @@
       'time stat act'
       'time what cons'
       'time phone cons'
-      'time tags cons';
+      'time . cons'
+      'time tags tags';
     grid-template-columns: 4rem minmax(6.5rem, 1fr) minmax(0, 7rem);
     row-gap: var(--space-4xs);
+  }
+  /* 諮詢師那一格比旁邊兩行字高：多出來的留在電話下面，兩行字的行距才不會被撐開。 */
+  .appt-row:not(.is-find):is(:not(.is-ended), .is-open) .appt-line {
+    grid-template-rows: repeat(4, auto) 1fr auto;
   }
   .appt-time {
     align-self: start;
@@ -1074,7 +1139,8 @@
       'time stat act'
       'time what cons'
       'time phone cons'
-      'time tags cons';
+      'time . cons'
+      'time tags tags';
     grid-template-columns: 4rem minmax(6.5rem, 1fr) minmax(0, 7rem);
   }
   .appt-row.is-open.is-ended
@@ -1149,6 +1215,23 @@
   .appt-actions > :is(.appt-card-btn, .appt-more),
   .appt-panel-actions > .button {
     flex: 1 1 calc(var(--space-3xl) * 2);
+  }
+  .appt-panel-actions > p {
+    flex: 1 0 100%;
+  }
+  .appt-risk {
+    align-items: flex-start;
+    border-block-start: 1px solid var(--line-strong);
+    border-inline-start: 0;
+    flex: 1 0 100%;
+    margin: var(--space-3xs) 0 0;
+    padding: var(--space-xs) 0 0;
+  }
+  .appt-risk > span {
+    align-items: stretch;
+    flex: 1 1 calc(var(--space-3xl) * 2);
+    flex-direction: column;
+    gap: var(--space-4xs);
   }
   .appt-more > summary,
   .appt-more-list,
@@ -1528,7 +1611,8 @@
       'time stat act'
       'time what cons'
       'time phone cons'
-      'time tags cons';
+      'time . cons'
+      'time tags tags';
     grid-template-columns: 4rem minmax(6.5rem, 1fr) minmax(0, 7rem);
   }
   #task-list {

@@ -99,7 +99,8 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
 });
 
-const FROM_TODAY = '只列今天以後的；要找以前的，請打姓名、電話，或選狀態。';
+const FROM_TODAY =
+  '這裡先列今天和之後的。要找以前的，請輸入姓名或電話，或選狀態。';
 
 test.describe('營運首頁指揮中心', () => {
   test('沒有待辦時保持安靜，不顯示一排零', async ({ page }) => {
@@ -340,13 +341,15 @@ test.describe('排序', () => {
     const sort = page.locator('#appointment-sort');
     const direction = page.locator('#appointment-sort-direction');
     const names = page.locator('#appointments .appt-name-text');
-    // 進場預設依時間、由前到後。
+    // 進場預設依時間、由早到晚。
     await expect(sort).toHaveValue('time');
-    await expect(direction).toHaveText('由前到後');
+    await expect(direction).toHaveText('由早到晚');
 
     await sort.selectOption('patient');
     await expect(sort).toHaveValue('patient');
     await expect(names.first()).toHaveText('測試患者乙');
+    // 依客人排沒有早晚。
+    await expect(direction).toHaveText('由前到後');
 
     // 再按方向鈕：換成由後到前，名單反過來。
     await direction.click();
@@ -372,7 +375,7 @@ test.describe('預約清單分頁', () => {
     const next = page.locator('#appointment-page-next');
 
     await expect(rows).toHaveCount(20);
-    // 沒打字、沒選狀態時只列今天以後的：寫出來，才知道以前的怎麼找。
+    // 沒打字、沒選狀態時先列今天和之後的：寫出來，才知道以前的怎麼找。
     await expect(page.locator('#appointment-result-summary')).toHaveText(
       `找到 25 筆。${FROM_TODAY}`
     );
@@ -2170,8 +2173,8 @@ test.describe('E2b 確認框、選單與對話框', () => {
         .locator('[data-card-actions] .appt-card-btn')
         .allTextContents();
       expect(labels.slice(-4)).toEqual([
-        '取消預約',
         '爽約',
+        '取消預約',
         '更多',
         '刪除紀錄'
       ]);

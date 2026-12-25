@@ -79,7 +79,7 @@ describe('角色 × 狀態：卡片裡看得到的動作', () => {
     const a = row('a1', '10:00');
     const state = build([a], FRONT);
     state.session.delegatable = [PERMISSIONS.DELETE_APPOINTMENT];
-    expect(ids(state, a).slice(-3)).toEqual(['cancel', 'no_show', 'delete']);
+    expect(ids(state, a).slice(-3)).toEqual(['no_show', 'cancel', 'delete']);
     // 委派的只有刪除；注意標記與到診改回仍是主管與維護者的事。
     expect(ids(state, a)).not.toContain('flag_set');
   });
@@ -88,7 +88,7 @@ describe('角色 × 狀態：卡片裡看得到的動作', () => {
     const a = row('a1', '10:00');
     const list = ids(build([a], MANAGER, 'manager'), a);
     expect(list).toContain('flag_set');
-    expect(list.slice(-3)).toEqual(['cancel', 'no_show', 'delete']);
+    expect(list.slice(-3)).toEqual(['no_show', 'cancel', 'delete']);
   });
 
   it('已有注意標記時給的是解除', () => {

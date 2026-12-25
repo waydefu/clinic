@@ -627,6 +627,11 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   padding: 0;
 }
 
+/* 驗收：表單和上面最後一條分隔線拉開。 */
+.st-biz .card-list + .card-list:not(:empty) {
+  margin-top: var(--space-lg);
+}
+
 .st-biz .filter-bar label:not(:has(> input[type='checkbox'])) {
   flex: 0 1 15rem;
 }

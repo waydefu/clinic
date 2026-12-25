@@ -35,10 +35,17 @@ test.describe('桌機日期欄週曆', () => {
     await expect(page.locator('.wk-grid')).toBeVisible();
     await expect(page.locator('.wk-headcell')).toHaveCount(4);
     await expect(page.locator('.wk-sub')).toContainText('星期一、二、日休診。');
-    await expect(page.locator('.wk-key')).toHaveText('不開放');
+    await expect(page.locator('.wk-key > li')).toHaveText([
+      '不開放',
+      '已經過了'
+    ]);
     await expect(
       page.locator('[data-week-session], .wv-session-label, .wv-hour')
     ).toHaveCount(0);
+    // 下一週還沒開始：沒有淡掉的時間，圖例就不寫。
+    await page.getByRole('button', { name: '下一週' }).click();
+    await expect(page.locator('.wk-key > li')).toHaveText(['不開放']);
+    await expect(page.locator('.wk-body .wk-past')).toHaveCount(0);
   });
 
   // #864 web-booking-modules-9：改成休診之前約好的人，不能從本週頁消失。

@@ -62,7 +62,7 @@ export function managedCardHtml(
   const toggle = (label) =>
     `<button class="button button-secondary" type="button" data-managed-reschedule="${id}" aria-expanded="${choosing}" ${pending}>${label}</button>`;
   const rescheduleAction = choosing
-    ? `<div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼時候？</h3><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div>${toggle('返回')}</div>`
+    ? `<div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼時候？</h3><p>原本：${fullWhen(appointment.startsAt).replace(/^\d+年/, '')}</p><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div>${toggle('返回')}</div>`
     : targets.length > 0
       ? toggle('改期')
       : // 先說清楚，免得想改期的人先取消而失去名額。時段讀取失敗時清單是空的，

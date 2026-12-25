@@ -370,6 +370,11 @@
   --brand-metallic-line: #aa8e5d;
   --brand-metallic-surface: #eee5d5;
 }
+/* 頁首的葉形底圖是綠的：只留明暗，顏色改用畫布的暖色。 */
+:root[data-theme='warm'] .patient-body::before {
+  background-blend-mode: normal, luminosity;
+  background-color: var(--canvas);
+}
 /* 深色：綠灰基底，文字用亮色；實心綠底白字沿用，對比維持 WCAG AA。 */
 :root[data-theme='dark'] {
   --canvas: #101714;
@@ -749,9 +754,6 @@ textarea {
   grid-template-columns: minmax(16rem, 0.7fr) minmax(22rem, 1.3fr);
 }
 /* Enterprise synthetic patient booking */
-.patient-body {
-  background: var(--surface-soft);
-}
 .patient-header {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -909,12 +911,6 @@ textarea {
 }
 .booking-panel {
   min-height: 0;
-  scroll-margin-top: var(--scroll-anchor-offset);
-}
-#patient-booking-app:not([hidden]) {
-  display: grid;
-  gap: 0;
-  grid-template-columns: minmax(0, 1fr);
 }
 .patient-hero,
 #patient-status,
@@ -1052,10 +1048,6 @@ textarea {
   background: var(--surface);
   border-color: var(--forest);
 }
-.booking-back:focus-visible {
-  outline: 2px solid var(--forest);
-  outline-offset: 2px;
-}
 .booking-back .back-arrow {
   display: flex;
   font-size: var(--text-md);
@@ -1184,7 +1176,6 @@ textarea {
 }
 .patient-form-section > h3 {
   color: var(--forest-dark);
-  font-family: var(--font-serif-tc);
   margin-bottom: var(--space-sm);
 }
 .patient-form-section-fields {
@@ -1211,6 +1202,9 @@ textarea {
 }
 .booking-submit {
   margin-top: var(--space-sm);
+}
+.booking-submit,
+.booking-lookup-form > .button {
   width: min(100%, 24.5rem);
 }
 .booking-complete {
@@ -1316,10 +1310,16 @@ textarea {
 }
 /* 頁尾電話：號碼本身不在中間斷行（「0800-000-／913」），只在號碼和「（免付費）」
    之間換行。畫面寬不到 12 個字寬（窄螢幕又放大字）時膠囊左右留白收到 0.1 個字寬，
-   號碼才放得下；一般字級照舊。連自己一行都放不下時才在「-」後面折。 */
-.patient-body .patient-footer > .booking-footer a[href^='tel:'] {
+   號碼才放得下；一般字級照舊。連自己一行都放不下時才在「-」後面折。
+   「隱私權政策」是同一種框，一起處理。 */
+.patient-body
+  .patient-footer
+  > .booking-footer
+  a:is([href^='tel:'], [href='/privacy']) {
   flex-wrap: wrap;
+  overflow-wrap: anywhere;
   padding-inline: clamp(0.1rem, (100vw - 12rem) * 0.1, var(--space-xs));
+  word-break: keep-all;
 }
 .patient-body .patient-footer .phone-number {
   color: inherit;
@@ -1415,7 +1415,7 @@ textarea {
    文字）時才在塊內換行——日期時間在小塊之間，電話在連字號後。訊息列是 flex，連結會
    變成 flex 項目：不收縮，讓旁邊的句子先換行。 */
 .patient-body .when,
-.patient-body .phone,
+.patient-body :is(.phone, .hours-range, .whole),
 .patient-body a[href^='tel:']:not(.button) {
   display: inline-block;
   flex-shrink: 0;
@@ -1425,6 +1425,17 @@ textarea {
    :where 不加權重，頁尾與按鈕自己的顏色照舊。 */
 :where(.patient-body a[href^='tel:']:not(.button)) {
   color: inherit;
+}
+/* 放大文字時資訊卡四格、頁尾四欄都擠不下（時間與電話伸到隔壁格、壓到框線）：跟著
+   字級改成兩格一列。手機頁尾的排法在後面另外寫。 */
+.patient-hero > div,
+.patient-body .booking-footer {
+  container-type: inline-size;
+}
+@container (width < 40rem) {
+  .patient-body :is(.booking-facts, .booking-footer__grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 /* 資訊卡：行數不同的格子都從上緣對齊（門診時間可能有兩行以上）。 */
 .patient-body .booking-facts li {
@@ -1480,7 +1491,13 @@ textarea {
 }
 /* 主要動作 56px（LAY-T1）；和主要按鈕並排的另一顆一樣高。 */
 .patient-body
-  :is(.button-primary, .confirm-dialog .button, .button-primary ~ .button) {
+  :is(
+    .button-primary,
+    .confirm-dialog .button,
+    .button-primary ~ .button,
+    .patient-contact-phone,
+    .form-status > .button-secondary
+  ) {
   min-height: var(--control-height-lg);
 }
 /* 送出沒成功、下一步是「重試」或打電話時，「送出預約」退成次要（G1）。 */
@@ -1492,7 +1509,7 @@ textarea {
 /* 訊息裡的主要按鈕、讀不到或沒有時段的說明：文字在上，按鈕各佔一整行。 */
 .patient-body
   :is(.form-status, .status-message, .patient-slot-list):has(
-    > .button-primary
+    > .button:not(.button-tertiary)
   ) {
   display: block;
 }
@@ -1518,8 +1535,10 @@ textarea {
   content: none;
 }
 /* 只在標點後面換行：不拆開「直接」「診所」，最後一行也不會只剩「我們。」。 */
-:is(.form-status, .status-message, .patient-slot-list) > p,
-#booking-lookup-status {
+:is(.form-status, .status-message, .patient-slot-list) > :is(p, strong),
+#booking-lookup-status,
+#patient-phone-hint,
+.patient-body .field-error {
   overflow-wrap: anywhere;
   word-break: keep-all;
 }
@@ -1623,10 +1642,6 @@ textarea {
   display: grid;
   gap: var(--space-3xs);
 }
-.booking-phone-fallback {
-  color: var(--forest-dark);
-  font-weight: var(--weight-bold);
-}
 .booking-cancel-contact {
   background: var(--surface);
   border: 1px solid var(--line-strong);
@@ -1635,11 +1650,6 @@ textarea {
   gap: var(--space-xs);
   margin-top: var(--space-xs);
   padding: var(--space-sm);
-}
-.booking-cancel-contact > .booking-phone-fallback {
-  color: var(--on-accent);
-  justify-self: start;
-  margin-top: 0;
 }
 .booking-social-fallback {
   display: flex;
@@ -1751,35 +1761,6 @@ body:not(.patient-body) .patient-footer {
 .patient-footer a {
   color: var(--on-inverse-muted);
   font-size: var(--text-body);
-}
-/* 連結列不得被壓縮。
-   `.patient-footer` 是 space-between 的 flex，左邊那格放的是地址那種長字串；
-   flex 項目預設可以縮到比內容還窄，於是右邊這格被擠到比一個連結還窄，中文就
-   一個字一行地直排下來（2026-07-27 實機回報）。`flex-shrink: 0` 讓它守住自己的
-   內容寬度，`flex-wrap` 則保留窄螢幕換行的餘地。 */
-.patient-footer > div:nth-child(2) {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-/* 頁尾的「預約須知」「隱私權政策」是**獨立的入口**，不是散在句子裡的連結，
-   所以依介面規則書 R-1／R-2 做成按鈕外觀：14px 的底線文字太小、太難辨認是不是
-   可以按的（2026-07-27 實機回報）。語意仍是 `<a>`——它們是導覽，不是動作。
-   R-4：名稱不得被斷在字與字之間。 */
-.patient-footer > div:nth-child(2) a {
-  align-items: center;
-  border: 1px solid var(--on-inverse-muted);
-  border-radius: var(--radius-pill);
-  display: inline-flex;
-  min-height: var(--control-height-md);
-  padding: 0 var(--space-sm);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.patient-footer > div:nth-child(2) a:hover {
-  border-color: var(--on-inverse);
-  color: var(--on-inverse);
 }
 /* 電話等行文中的連結保留底線：那是 NN/g 對行內連結的建議，也符合 R-2 的
    第三項豁免。 */
@@ -2000,9 +1981,6 @@ label:has(> input[type='radio']) {
     font-size: var(--text-micro);
     padding: var(--space-4xs) var(--space-2xs);
   }
-  #patient-main {
-    padding: var(--space-sm) var(--space-sm) var(--space-2xl);
-  }
   .booking-panel-heading-inline {
     display: block;
   }
@@ -2014,15 +1992,12 @@ label:has(> input[type='radio']) {
   }
   .patient-hero {
     border-radius: var(--radius-lg);
-    gap: var(--space-sm);
+    gap: var(--space-xs);
     padding: var(--space-md);
   }
   /* 首屏優先讓「開始預約」露出：手機版把 hero 壓成精簡標題帶——收起與步驟
      內容重複的長介紹段落、信任標籤，以及診所聯絡卡（地址與門診時間改由頁尾
      承接），讓步驟指示與預約操作盡早出現，不再被推到第二屏。 */
-  .patient-hero {
-    gap: var(--space-xs);
-  }
   .patient-hero > div > p:last-of-type {
     display: none;
   }
@@ -2055,9 +2030,6 @@ label:has(> input[type='radio']) {
   .booking-stepper li span {
     height: 1.9rem;
     width: 1.9rem;
-  }
-  .booking-panel {
-    scroll-margin-top: var(--space-sm);
   }
   .service-choice-grid,
   .booking-confirmation-grid,
@@ -2144,15 +2116,6 @@ label:has(> input[type='radio']) {
     border-color: var(--field-border);
   }
 }
-.slot-chip:focus-visible {
-  outline: 3px solid currentColor;
-  outline-offset: 2px;
-}
-.slot-chip.is-selected {
-  /* 選取狀態同時用邊框粗細與勾號表示，不單靠顏色 */
-  border-width: 3px;
-  font-weight: var(--weight-bold);
-}
 
 /* ---- 表單：必填標示與逐欄位錯誤 ---- */
 .form-required-note {
@@ -2236,6 +2199,7 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
  *
  * 選取狀態同時用邊框粗細、底色與勾號表示，不單靠顏色（WCAG 1.4.1）。
  * --------------------------------------------------------------- */
+/* 選取狀態同時用邊框粗細與勾號表示，不單靠顏色。 */
 .service-choice.is-selected,
 .slot-chip.is-selected {
   border-color: var(--forest);
@@ -2344,6 +2308,13 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs);
+}
+/* 圓圈和「本國」「外國」對齊同一條中線。 */
+.choice-row .consent-preview {
+  align-items: center;
+}
+.choice-row input {
+  margin: 0;
 }
 
 /* ---------------------------------------------------------------
@@ -2579,7 +2550,8 @@ dialog {
 
 /* 詞拆到兩行會讀錯（「健康資／料」，畫面驗收 12/18）：整個詞一起換行；放大字時自己
    一行都放不下才折開，不伸到隔壁欄。 */
-.patient-body .keep-phrase {
+.patient-body .keep-phrase,
+.patient-body :is(.status-message, .form-status) {
   overflow-wrap: anywhere;
   word-break: keep-all;
 }
@@ -2759,9 +2731,6 @@ dialog {
   border-top: 1px solid var(--line-strong);
 }
 /* F-W12-22: a single time range never splits across lines. */
-.hours-range {
-  white-space: nowrap;
-}
 
 /* ---------------------------------------------------------------
  * 客人預約頁的字級與窄版面
@@ -2776,6 +2745,10 @@ dialog {
 .patient-body .patient-announcement strong,
 .patient-body .status-chip {
   font-size: var(--text-body);
+}
+/* 健保說明離項目卡片遠一點，下面不另外留白。 */
+.patient-body .booking-service-hint {
+  margin: var(--space-sm) 0 0;
 }
 /* 欄位填錯：字與框都是紅色，和灰色的說明分得開，和頁底的錯誤同一個顏色。 */
 .patient-body .field-error {

@@ -139,7 +139,7 @@ export const callCount = (rows, today) =>
       !(row.nextCallOn !== undefined && row.nextCallOn > today)
   ).length;
 
-/** 回診頁兩份清單：還沒登錄醫師指示的看診、醫師要他回診還沒約的看診。 */
+/** 回診頁兩份清單：還沒登錄醫師指示的看診（等最久的在最前）、醫師要他回診還沒約的看診。 */
 export function followUpQueues(state) {
   const unregistered = [];
   const unbooked = [];
@@ -156,6 +156,9 @@ export function followUpQueues(state) {
     )
       unbooked.push({ appointment, decision });
   }
+  unregistered.sort(
+    (left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt)
+  );
   return { unregistered, unbooked };
 }
 

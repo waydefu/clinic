@@ -12,6 +12,7 @@ import {
   pickRescheduleSlot,
   rescheduleTargets
 } from './support/patient';
+import { pulledDown } from './support/line-breaks';
 import { doubleText } from './support/text-size';
 import {
   clickDelete,
@@ -490,6 +491,18 @@ function upcomingIso(hoursFromNow: number): string {
   return new Date(Date.now() + hoursFromNow * 3_600_000).toISOString();
 }
 
+/**
+ * 兩天後起的第一個看診日（週三到週六），台北時間 `time`。要兩個時段在同一天時用這個：
+ * `upcomingIso` 差一小時，台北晚上十一點以後跑就會跨到隔天。
+ */
+function clinicDayIso(time: string): string {
+  const day = new Date(Date.parse(upcomingIso(48)) + 8 * 3_600_000);
+  while (day.getUTCDay() < 3) day.setUTCDate(day.getUTCDate() + 1);
+  return new Date(
+    `${day.toISOString().slice(0, 10)}T${time}:00+08:00`
+  ).toISOString();
+}
+
 /** iCalendar／Google 日曆網址的 UTC 時間格式：20300102T040000Z。 */
 function calendarStamp(iso: string): string {
   return new Date(iso)
@@ -543,7 +556,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.reload();
 
     await openPatientSlotStep(page);
-    await expect(page.getByText('目前沒有可以約的時間，請來電')).toBeVisible();
+    const title = page.getByText('目前沒有可以約的時間，請來電');
+    await expect(title).toBeVisible();
+    // Safari：「沒有」的「有」不能跟著後面的詞換到下一行。
+    expect(await pulledDown(title, '可以約的時間')).toEqual([]);
     await expect(page.locator('[data-patient-slot]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '重試' })).toHaveCount(0);
     await expect(page.locator('#patient-env-boundary')).toHaveText(
@@ -789,8 +805,8 @@ test.describe('internal-test booking occupancy overlay', () => {
   test('opt-in overlays published occupancy and keeps occupied slots unbookable', async ({
     page
   }) => {
-    const openStartsAt = upcomingIso(48);
-    const takenStartsAt = upcomingIso(49);
+    const openStartsAt = clinicDayIso('14:00');
+    const takenStartsAt = clinicDayIso('15:00');
     await stubV1(page, {
       slots: [
         {
@@ -1601,9 +1617,22 @@ test.describe('internal-test booking occupancy overlay', () => {
     await card.locator('[data-card-reschedule]').click();
     const form = page.locator('[data-reschedule-form="appointment_api_001"]');
     await expect(form).toBeVisible();
-    await chooseWho(form, 'clinic');
+    // 按鈕旁寫還缺什麼；按鈕照樣可以按，漏選時原本的提醒照舊。
+    const hint = form.locator('[data-reschedule-hint]');
+    const submit = form.getByRole('button', { name: '確認改期' });
+    await expect(hint).toHaveText('還沒選時間，還沒選是誰要改的');
     await chooseCalendarSlot(form, 'slot_overlay_alt');
-    await form.getByRole('button', { name: '確認改期' }).click();
+    await expect(hint).toHaveText(
+      /^\d+月\d+日（.）\d\d:\d\d，還沒選是誰要改的$/
+    );
+    await submit.click();
+    await expect(form.locator('[data-card-error]')).toHaveText(
+      '請先選是客人要改，還是診所要改。'
+    );
+    expect(posted.reschedule.path).toBeUndefined();
+    await chooseWho(form, 'clinic');
+    await expect(hint).toHaveText(/^\d+月\d+日（.）\d\d:\d\d$/);
+    await submit.click();
 
     await expect(page.locator('#status')).toContainText('預約已改期');
     expect(posted.reschedule.path).toBe(
@@ -5048,6 +5077,8 @@ test.describe('patient booking page failure and result states', () => {
       page
     }) => {
       const other = 'slot_e3_other';
+      // 同一天的兩個時段：換時段不用先換日期。
+      const startsAt = clinicDayIso('14:00');
       let sends = 0;
       const slots = () => ({
         slots: [
@@ -5055,7 +5086,7 @@ test.describe('patient booking page failure and result states', () => {
           {
             slotId: other,
             kind: 'initial',
-            startsAt: upcomingIso(49),
+            startsAt: clinicDayIso('15:00'),
             available: sends < 2
           }
         ]

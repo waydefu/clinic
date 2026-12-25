@@ -46,7 +46,7 @@ describe('今天幾位', () => {
     expect(
       headcount(['confirmed', 'completed', 'no_show', 'cancelled'])
     ).toEqual({ total: 2, noShow: 1 });
-    expect(noShowText(1)).toBe('，爽約 1');
+    expect(noShowText(1)).toBe('，另有爽約\u00a01\u00a0位');
     expect(noShowText(0)).toBe('');
     const text = renderTodaySummary(
       stateWith(
@@ -55,7 +55,7 @@ describe('今天幾位', () => {
         ['14:00', 'confirmed']
       )
     ).replace(/<[^>]+>/g, '');
-    expect(text).toContain('2 位，看完 1，到了在等 0，爽約 1');
+    expect(text).toContain('2 位，看完 1，到了在等 0，另有爽約\u00a01\u00a0位');
   });
 });
 

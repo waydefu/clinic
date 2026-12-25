@@ -211,7 +211,7 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     freeze();
     const filters = { status: 'all', kind: 'all', query: '李' };
     expect(renderAppointments(online(), filters)).toContain(
-      '這裡查得到一週前到之後的預約；更早的只列還沒處理完的。'
+      '找得到最近一週和之後的預約；更早的只列還沒處理完的。'
     );
     const limit = (
       appointmentsBacklog: Record<string, string>,

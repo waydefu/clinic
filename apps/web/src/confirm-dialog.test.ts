@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+
 import { expect, it, vi } from 'vitest';
 
 // 最小的假 DOM：confirm-dialog 只用到建立節點、掛事件與幾個屬性。
@@ -157,4 +159,42 @@ it('確認框的說明連到內文，有清單時才連清單', async () => {
   expect(dialog.attributes.get('aria-describedby')).toBe(
     `${idOf('confirm-dialog-items')} ${message}`
   );
+});
+
+it('內文逐句可以換行，一字不少；標點留在前一句', async () => {
+  vi.resetModules();
+  const nodes: FakeNode[] = [];
+  vi.stubGlobal('document', {
+    createElement: (tag: string) => {
+      const node = new FakeNode(tag);
+      nodes.push(node);
+      return node;
+    },
+    createTextNode: (data: string) => ({ data, textContent: data }),
+    body: new FakeNode('body')
+  });
+  const { confirmDialog } = await import('../public/modules/confirm-dialog.js');
+  const asked = confirmDialog('取消後，時段會放出來。\n要取消嗎');
+  const message = nodes.find(
+    (node) => node.className === 'confirm-dialog-message'
+  )!;
+  expect(message.children.filter((child) => typeof child === 'string')).toEqual(
+    ['取消後，', '時段會放出來。', '\n要取消嗎']
+  );
+  nodes.find((node) => node.className === 'button button-secondary')!.click();
+  await expect(asked).resolves.toBe(false);
+  vi.unstubAllGlobals();
+});
+
+it('網頁程式不用 lookbehind：舊版 Safari 會整個檔載入失敗', () => {
+  const root = new URL('../public/', import.meta.url);
+  const own = readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .map((name) => name.replaceAll('\\', '/'))
+    .filter((name) => name.endsWith('.js') && !name.startsWith('vendor/'));
+  expect(own).toContain('modules/confirm-dialog.js');
+  expect(
+    own.filter((name) =>
+      /\(\?<[=!]/.test(readFileSync(new URL(name, root), 'utf8'))
+    )
+  ).toEqual([]);
 });
