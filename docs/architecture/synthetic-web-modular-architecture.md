@@ -29,6 +29,7 @@
 | `modules/admin-view.js` | 純 HTML renderer | 可沿用或替換為框架元件 |
 | `admin-bootstrap.js` | 管理者 UI controller 與事件協調 | 呼叫正式 API client |
 | `patient-app.js` | 患者四步驟流程與逐欄驗證 | Web／Android／iOS 共用 API contract |
+| `modules/patient-app/`、`modules/admin-bootstrap/` | 上面兩個檔的小檔（訊息、表單；本週、通知鈴），發布時併回原檔（`scripts/web-merge.mjs`） | 不單獨出貨，別的檔不能匯入 |
 
 ## 工作臺分頁：為什麼用 hash 而不是 History 路由（2026-07-22 決定）
 

@@ -7,6 +7,7 @@ import {
   lineCount,
   TARGETS
 } from './maintainability-baseline.mjs';
+import { MERGED_FILES, withParts } from './web-merge.mjs';
 
 describe('maintainability baseline', () => {
   it('counts physical lines, including a final line without a newline', () => {
@@ -45,7 +46,15 @@ describe('maintainability baseline', () => {
     expect(report).toContain('| sample.js | 1 | 0.0% | 1 / 1.0 / 1 |');
     expect(report).toContain('| sample.css | 0 | 0.0% | N/A (CSS) |');
     expect(report).toContain('not merge thresholds');
-    expect(TARGETS).toHaveLength(16);
+    const parts = Object.values(MERGED_FILES);
+    expect(
+      TARGETS.filter((path) => !parts.some((folder) => path.includes(folder)))
+    ).toHaveLength(16);
+  });
+
+  it('measures the parts of the merged web files too', () => {
+    for (const entry of ['admin-bootstrap.js', 'patient-app.js'])
+      expect(TARGETS).toEqual(expect.arrayContaining(withParts(entry)));
   });
 
   it('measures every file the calendar pilot repository was split into', () => {

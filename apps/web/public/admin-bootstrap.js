@@ -1,3 +1,40 @@
+// 小檔排在最前面，發布時併回這個檔。它們用到的第一個外部檔也是 trusted-html.js
+// （web-merge.test.mjs 檢查）。
+import {
+  elements,
+  state,
+  activePanel,
+  cardModule,
+  setState,
+  rowLists,
+  setFlashing,
+  paintFlash,
+  flashing,
+  extras,
+  setActivePanel,
+  setExtras,
+  setCardModule
+} from './modules/admin-bootstrap/shared.js';
+import {
+  compactWeek,
+  weekStart,
+  renderWeek,
+  connectWeek,
+  tickWeek,
+  setWeekAuto,
+  setWeekStart,
+  setWeekSlotFailed,
+  weekOpenId,
+  setWeekOpenId
+} from './modules/admin-bootstrap/week.js';
+import {
+  overdueUnread,
+  syncBell,
+  setNotificationOpen,
+  BELL_ROWS,
+  bellGroups,
+  TASK_KIND
+} from './modules/admin-bootstrap/bell.js';
 // Trusted Types default policy 必須先於其他模組註冊。
 import { assertRenderable } from './modules/trusted-html.js';
 import { activateFormPlaceholders } from './modules/form-placeholders.js';
@@ -14,7 +51,6 @@ import {
   renderAppointments,
   renderCaseAssignments,
   followUpCount,
-  isTodayWork,
   nextUpAppointment,
   renderNextUp,
   renderTasks,
@@ -46,14 +82,8 @@ import {
   patientCancelledAppointments,
   patientRescheduledAppointments
 } from './modules/case-management.js';
-import { taipeiDate, taipeiTodayDate } from './modules/taipei-time.js';
-import {
-  COMPACT_WEEK_QUERY,
-  addDays,
-  currentWeekStart,
-  initialWeekStart,
-  weekRangeText
-} from './modules/week-view.js';
+import { taipeiTodayDate } from './modules/taipei-time.js';
+import { addDays, currentWeekStart } from './modules/week-view.js';
 import {
   applyWorkspacePanel,
   bootStaffWorkbench,
@@ -99,12 +129,6 @@ const confirmDialog = async (...args) =>
 const confirmWithReason = async (...args) =>
   (await loadConfirmModule())?.confirmWithReason(...args);
 
-// 工作臺的標記與樣式直接寫在 index.html 裡，不再於執行期 fetch 一份 shell
-// 再抽換 document.body。那個做法多一次往返、會讓畫面從假骨架跳成真介面，
-// 而且是先前 CSP 事故的成因（connect-src 少了 'self' 就整頁掛掉）。
-const elements = Object.fromEntries(
-  [...document.querySelectorAll('[id]')].map((element) => [element.id, element])
-);
 // index.html 裡的圖示位置（data-icon）在這裡補上 SVG；不把線稿寫進 HTML，守文件預算。
 for (const el of document.querySelectorAll('[data-icon]'))
   el.innerHTML = assertRenderable(icon(el.dataset.icon));
@@ -610,9 +634,6 @@ function runCalendarPilotLogout(control) {
   });
 }
 
-let state;
-// 線上才有的諮詢師與注意標記畫面（modules/consultant-ui.js）。
-let extras;
 // 找預約預設「全部狀態、從今天往後」；選了狀態或打了搜尋字就不限日期。
 const DEFAULT_FILTERS = {
   status: 'all',
@@ -624,8 +645,6 @@ let filters = { ...DEFAULT_FILTERS };
 // 今天頁看的那一天（YYYY-MM-DD）；undefined＝今天，會跟著午夜換日。
 let viewDay;
 const shownDay = () => viewDay ?? taipeiTodayDate();
-// 展開的預約卡片（appointment-card.js）第一次按名字才載入，不佔工作臺首次傳輸量。
-let cardModule;
 // 卡片還沒載入時自己約好的，載入後交給它。
 /** @type {string[]} */
 const ownBookings = [];
@@ -646,206 +665,6 @@ const BATCH_ELIGIBLE_STATUS = {
 };
 // 已決定回診但被「調整回診」重新開啟編輯的預約 id；讓它暫時回到逐筆回診確認。
 const editingFollowUps = new Set();
-// 本週頁目前顯示的週一（YYYY-MM-DD）。undefined 時於首次 render 對齊到最早一筆
-// 預約／時段所在的週，讓合成資料一進來就有內容可看。
-let weekStart;
-// 沒按過上一週、下一週：線上模式跟著午夜換週（同今天頁的 viewDay）。
-let weekAuto = true;
-// 本週頁的程式與樣式，第一次打開才載入（同設定頁）。
-let weekPage;
-let weekLoading = false;
-// 在原地展開的預約 id；那一筆的卡片接在 #week-view 裡（appointment-card.js）。
-let weekOpenId;
-let weekObserver;
-let weekSignature = '';
-// 這一週要讀的可約時段月份讀不到時，記下是哪一週，畫面上寫明並可重試。
-let weekSlotFailed;
-let weekSlotLoading;
-
-// 手機與平板用清單、桌機用時間軸；64rem 與 workbench-week.css 的規劃一致，
-// media query 不能用 CSS 變數。
-const compactWeek = window.matchMedia(COMPACT_WEEK_QUERY);
-
-async function loadWeekPage() {
-  if (weekLoading) return;
-  weekLoading = true;
-  const view = elements['week-view'];
-  const note = (text, retry) => {
-    view.replaceChildren(
-      Object.assign(document.createElement('p'), {
-        className: 'form-status',
-        textContent: text
-      })
-    );
-    // 讀取中與讀不到都要唸出來；畫好的整週不是報讀區，不會整張重唸。
-    view.firstElementChild.setAttribute(
-      'role',
-      retry === undefined ? 'status' : 'alert'
-    );
-    if (retry === undefined) return;
-    view.firstElementChild.append(
-      ' ',
-      Object.assign(document.createElement('button'), {
-        className: 'button button-tertiary inline-retry',
-        type: 'button',
-        textContent: '重試',
-        onclick: retry
-      })
-    );
-  };
-  note('正在載入本週頁…');
-  let page;
-  try {
-    page = await import('./modules/week-page.js');
-    await page.loadWeekStyles();
-  } catch {
-    // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
-    weekLoading = false;
-    note(
-      '本週頁目前無法載入，請檢查網路後再試一次。',
-      page === undefined ? () => location.reload() : loadWeekPage
-    );
-    return;
-  }
-  weekPage = page;
-  weekLoading = false;
-  if (activePanel === 'week-section') renderWeek();
-}
-
-function weekNotes(today) {
-  const cutoff = taipeiDate(
-    new Date(Date.now() - 7 * 86_400_000).toISOString()
-  );
-  return {
-    // 線上載入「一週前到之後」的預約，更早的只有還沒處理完的。
-    early: state.online === true && weekStart < cutoff,
-    gap: backlogGap(state),
-    truncated:
-      state.appointmentsTruncated === true && addDays(weekStart, 6) >= today,
-    slots:
-      weekSlotFailed === weekStart
-        ? 'failed'
-        : weekSlotLoading === weekStart
-          ? 'loading'
-          : undefined
-  };
-}
-
-/** 線上只先讀近兩個月的可約時段；翻到沒讀的月份才去讀，失敗寫明並可重試。 */
-async function loadWeekSlots() {
-  const have = state.slotMonths;
-  if (have === undefined || weekSlotLoading !== undefined) return;
-  const months = [
-    ...new Set(
-      Array.from({ length: 7 }, (_, index) =>
-        addDays(weekStart, index).slice(0, 7)
-      )
-    )
-  ].filter(
-    (month) => month >= taipeiTodayDate().slice(0, 7) && !have.includes(month)
-  );
-  if (months.length === 0 || weekSlotFailed === weekStart) return;
-  const shown = weekStart;
-  weekSlotLoading = shown;
-  renderWeek();
-  try {
-    for (const month of months) await bookingContext.readSlotMonth(month);
-    weekSlotFailed = undefined;
-  } catch {
-    weekSlotFailed = shown;
-  }
-  weekSlotLoading = undefined;
-  if (activePanel === 'week-section') renderWeek();
-}
-
-function renderWeek() {
-  if (!dailyStylesReady(renderWeek)) return;
-  if (weekPage === undefined) {
-    void loadWeekPage();
-    return;
-  }
-  const today = taipeiTodayDate();
-  weekStart =
-    weekAuto && state.online === true
-      ? currentWeekStart(state, today)
-      : initialWeekStart(state, weekStart);
-  const current = weekStart === currentWeekStart(state, today);
-  elements['week-title'].textContent = current ? '本週' : '一週';
-  elements['week-range'].replaceChildren(
-    ...weekRangeText(weekStart, today)
-      .match(/.+到|.+/g)
-      .map((text) =>
-        Object.assign(document.createElement('span'), { textContent: text })
-      )
-  );
-  elements['week-today'].hidden = current;
-  elements['week-today'].style.display = current ? 'none' : '';
-  const view = elements['week-view'];
-  const now = Date.now();
-  const consultantOf = extras?.cellFor(state);
-  const html = weekPage.renderWeek(state, weekStart, {
-    today,
-    now,
-    cell:
-      consultantOf &&
-      ((id) => consultantOf(state.appointments.find((item) => item.id === id))),
-    compact: compactWeek.matches,
-    openId: weekOpenId,
-    notes: weekNotes(today)
-  });
-  const redraw = () => {
-    view.innerHTML = assertRenderable(html);
-    activateFormPlaceholders(view);
-    weekPage.hydrateWeek(view);
-    paintFlash();
-  };
-  if (cardModule === undefined) redraw();
-  else cardModule.keepCardAcross(view, redraw);
-  weekSignature = weekPage.weekSignature(state, weekStart, today, now);
-  watchWeekCard();
-  applyVisitTiming();
-  void loadWeekSlots();
-}
-
-/** 展開的卡片被收起（按收起、Esc、改期或取消完成）：週格換回原樣，焦點回到那一塊。 */
-function watchWeekCard() {
-  weekObserver?.disconnect();
-  const view = elements['week-view'];
-  const host = view.querySelector('[data-appointment-card]');
-  if (host === null) {
-    weekOpenId = undefined;
-    return;
-  }
-  weekObserver = new MutationObserver(() => {
-    // 重畫時卡片被搬到新的那一列：舊的那一列已不在畫面上，不算收起。
-    if (!host.isConnected || host.querySelector('.appt-detail') !== null)
-      return;
-    weekObserver.disconnect();
-    const id = weekOpenId;
-    const hadFocus =
-      host.contains(document.activeElement) ||
-      document.activeElement === document.body;
-    weekOpenId = undefined;
-    renderWeek();
-    if (hadFocus)
-      view
-        .querySelector(`[data-week-event="${CSS.escape(id)}"]`)
-        ?.focus({ preventScroll: true });
-  });
-  weekObserver.observe(host, { childList: true });
-}
-
-/** 一分鐘一次：未到的有變、換日或現在線出了時間軸才重畫，否則只移線。 */
-function tickWeek() {
-  if (activePanel !== 'week-section' || weekPage === undefined) return;
-  const now = Date.now();
-  const today = taipeiTodayDate();
-  if (
-    weekPage.weekSignature(state, weekStart, today, now) !== weekSignature ||
-    !weekPage.moveNow(elements['week-view'], now)
-  )
-    renderWeek();
-}
 
 // 轉向或拉動視窗會跨過斷點，此時要換成另一種畫法。
 compactWeek.addEventListener('change', () => {
@@ -1077,43 +896,45 @@ async function post(path, body = {}) {
     if (isInternalTestBookingEnabled()) {
       const { applyEditWrite, commitInternalTestBookingWrite } =
         await import('./modules/internal-test-booking-transport.js');
-      state = await commitInternalTestBookingWrite({
-        path,
-        body,
-        state,
-        request: (nextPath, nextOptions) =>
-          client.request(nextPath, nextOptions),
-        currentState: () => state,
-        applyContractWrite: (writePath, writeBody, writeResult) => {
-          // 寫入前就開始讀的背景更新要重讀，不能在接下來的等待中換上畫面。
-          sync?.discard();
-          if (
-            !applyEditWrite(
-              state,
-              writePath,
-              writeBody,
-              writeResult,
-              new Date().toISOString()
+      setState(
+        await commitInternalTestBookingWrite({
+          path,
+          body,
+          state,
+          request: (nextPath, nextOptions) =>
+            client.request(nextPath, nextOptions),
+          currentState: () => state,
+          applyContractWrite: (writePath, writeBody, writeResult) => {
+            // 寫入前就開始讀的背景更新要重讀，不能在接下來的等待中換上畫面。
+            sync?.discard();
+            if (
+              !applyEditWrite(
+                state,
+                writePath,
+                writeBody,
+                writeResult,
+                new Date().toISOString()
+              )
             )
-          )
-            applyContractWrite(writePath, writeBody, writeResult);
-          committed = true;
-          return state;
-        },
-        onCommitted: (nextState) => {
-          state = nextState;
-          committed = true;
-        }
-      });
+              applyContractWrite(writePath, writeBody, writeResult);
+            committed = true;
+            return state;
+          },
+          onCommitted: (nextState) => {
+            setState(nextState);
+            committed = true;
+          }
+        })
+      );
     } else {
       const result = await client.request(path, {
         method: 'POST',
         body: JSON.stringify(body)
       });
       if (Array.isArray(result?.appointments)) {
-        state = result;
+        setState(result);
       } else if (path === '/schedule/publish') {
-        state = await client.request('/state');
+        setState(await client.request('/state'));
       } else {
         applyContractWrite(path, body, result);
       }
@@ -1401,33 +1222,18 @@ function applyVisitTiming() {
   renderBatchBar();
 }
 
-// 今天、找預約與本週；展開的卡片在列裡面，所以三處共用同一組事件。
-const rowLists = [
-  elements['today-list'],
-  elements.appointments,
-  elements['week-view']
-];
 const onRows = (type, handler) => {
   for (const list of rowLists) list.addEventListener(type, handler);
 };
 
-/** 剛處理完的那幾筆亮一下：改期會換位置，看得出它現在在哪裡。 */
-let flashing = [];
-function paintFlash() {
-  for (const id of flashing)
-    for (const list of rowLists)
-      list
-        .querySelector(`[data-appointment-card="${CSS.escape(id)}"]`)
-        ?.classList.add('is-flash');
-}
 function flashRows(ids) {
-  flashing = ids;
+  setFlashing(ids);
   paintFlash();
   // 停留時間跟著 --motion-attention，不在 JS 寫死。
   window.setTimeout(() => {
     // 這段時間內又處理了別筆：由後面那次收。
     if (flashing !== ids) return;
-    flashing = [];
+    setFlashing([]);
     for (const list of rowLists)
       for (const row of list.querySelectorAll('.is-flash'))
         row.classList.remove('is-flash');
@@ -1603,7 +1409,7 @@ const pickerContext = {
     return state;
   },
   set state(next) {
-    state = next;
+    setState(next);
     if (activePanel === 'booking-section') drawBooking();
   },
   request: (path, options) => client.request(path, options),
@@ -1657,12 +1463,6 @@ function todayState(now = Date.now()) {
     next: nextUpAppointment(state, now)?.id
   };
 }
-
-/** 更早還沒處理的這次沒讀到：件數會少算，要說出來，不能像是都處理好了。 */
-const overdueUnread = () =>
-  state.appointmentsBacklog?.overdue === 'unread'
-    ? `${backlogGap(state)}。`
-    : '';
 
 // 提醒膠囊每分鐘用現在時間重算，不用上次讀 /state 時存的值；要打電話的名單讀到後也會再算。
 function renderTaskPills(overdue = overdueAppointments(state)) {
@@ -1778,6 +1578,7 @@ const bookingContext = {
     return state;
   }
 };
+connectWeek(bookingContext, applyVisitTiming, dailyStylesReady);
 
 /** 載入好就回傳模組；載入失敗就地說明並可重試。 */
 function loadBooking() {
@@ -1837,9 +1638,6 @@ function renderCommunicationForms() {
   );
 }
 
-// 只畫目前看得到的面板：資料一更新全部重畫，等於每次都白做看不到的工作；
-// 換到某個面板時再畫，畫的就是最新的資料。
-let activePanel = 'overview';
 const PANEL_DRAW = {
   overview: renderSummary,
   'week-section': renderWeek,
@@ -1873,7 +1671,7 @@ function drawPanel(id) {
       booking?.dropTakeover(bookingContext);
     }
   }
-  activePanel = id;
+  setActivePanel(id);
   if (state?.session?.authenticated === true) PANEL_DRAW[id]?.(entered);
 }
 
@@ -1915,7 +1713,7 @@ function renderNavCounts() {
 
 function render() {
   if (serverAuthority !== undefined && state !== undefined)
-    state = serverAuthority.applyCalendarPilotWorkbenchAuthority(state);
+    setState(serverAuthority.applyCalendarPilotWorkbenchAuthority(state));
   renderGate();
   renderSession();
   drawPanel(applyWorkspacePanel());
@@ -1946,107 +1744,6 @@ function maybeShowDailyNotice() {
     .catch(() => {});
 }
 
-// 今日提醒（側欄與手機頂列的鈴鐺）：每種提醒一列，顏色與圖示不同；按一列換到對的清單。
-// 清單是一般 popover，不掛 aria-live、不使用 modal dialog。
-//
-// D-f（業主 2026-07-27）：未到**併入現有鈴鐺**，不新增第二個彈窗。
-// C-07：患者自行取消。時段已經空出來，只是讓櫃台知道，到期自動消失（見 case-management）。
-// 「要求取消」這個狀態負責人 2026-12-17 決定拿掉（只改畫面；網域與 API 的
-// cancellation_requested 不動），所以提醒只剩三種。順序即急迫性。
-const BELL_ROWS = [
-  {
-    kind: 'overdue',
-    tone: 'is-overdue',
-    icon: 'late',
-    text: '未到',
-    status: 'overdue'
-  },
-  {
-    kind: 'today',
-    tone: 'is-today',
-    icon: 'day',
-    text: '今天還在等的客人',
-    status: 'today'
-  },
-  {
-    kind: 'self',
-    tone: 'is-self',
-    icon: 'can',
-    text: '客人自己取消了',
-    status: 'self'
-  },
-  {
-    kind: 'moved',
-    tone: 'is-self',
-    icon: 'day',
-    text: '客人自己改期了',
-    status: 'moved'
-  }
-];
-// 首頁待辦卡（data-task-key）點進清單時套用的篩選。
-const TASK_KIND = {
-  overdueArrivals: 'overdue',
-  patientCancellations: 'self',
-  patientReschedules: 'moved'
-};
-
-/** 各類提醒的預約，每類依時間由早到晚。 */
-function bellGroups() {
-  const overdue = new Set(overdueAppointments(state));
-  const self = new Set(patientCancelledAppointments(state));
-  const moved = new Set(patientRescheduledAppointments(state));
-  const groups = { overdue: [], today: [], self: [], moved: [] };
-  for (const item of [...state.appointments].sort((left, right) =>
-    String(left.startsAt).localeCompare(String(right.startsAt))
-  )) {
-    if (overdue.has(item.id)) groups.overdue.push(item);
-    else if (self.has(item.id)) groups.self.push(item);
-    else if (moved.has(item.id)) groups.moved.push(item);
-    else if (item.status === 'confirmed' && isTodayWork(state, item))
-      groups.today.push(item);
-  }
-  return groups;
-}
-
-function setNotificationOpen(open, { returnFocus = false } = {}) {
-  elements['notification-popover'].hidden = !open;
-  elements['nav-bell'].setAttribute('aria-expanded', String(open));
-  if (!open && returnFocus) elements['nav-bell'].focus();
-}
-
-// 每分鐘算一次；沒變就不重寫，鍵盤焦點與按到一半的那一下才不會掉。
-let bellHtml;
-function syncBell() {
-  const groups = bellGroups();
-  const rows = BELL_ROWS.filter(({ kind }) => groups[kind].length > 0);
-  // 鈴鐺上的件數只算要人處理的（未到、客人自己取消或改期）；「今天還在等的」只是看一眼。
-  const unread =
-    groups.overdue.length + groups.self.length + groups.moved.length;
-  const dot = elements['nav-bell-dot'];
-  dot.hidden = unread === 0;
-  dot.textContent = String(unread);
-  elements['nav-bell'].classList.toggle('has-alert', unread > 0);
-  elements['nav-bell'].setAttribute(
-    'aria-label',
-    unread === 0 ? '今日提醒，沒有未讀' : `今日提醒，${unread} 筆未讀`
-  );
-  elements['notification-summary'].textContent =
-    rows.length === 0
-      ? overdueUnread() || '目前沒有待處理的通知。'
-      : `${overdueUnread()}${rows.map(({ kind, text }) => `${groups[kind].length} 筆${text}`).join('；')}。`;
-  const html = rows
-    .map(
-      ({ kind, tone, icon: name, text }) =>
-        `<li><button type="button" class="bell-kind ${tone}" data-bell-kind="${kind}"><span aria-hidden="true">${icon(name)}</span><b>${groups[kind].length}</b><span>${text}</span><span aria-hidden="true">${icon('chevronRight')}</span></button></li>`
-    )
-    .join('');
-  if (html !== bellHtml)
-    elements['notification-list'].innerHTML = assertRenderable(html);
-  bellHtml = html;
-  elements['notification-goto'].hidden = rows.length === 0;
-  if (rows.length === 0) setNotificationOpen(false);
-}
-
 // 「未到」是**時間**造成的狀態改變：沒有任何使用者動作會觸發它，櫃台
 // 開著同一個畫面，某一筆預約會在某一分鐘自己變成待處理。所以這裡需要一個計時器
 // ——這是全站唯一一個。
@@ -2069,7 +1766,7 @@ window.setInterval(() => {
 let sync;
 async function startOnline() {
   (await import('./modules/online-panels.js')).limitOnlinePanels();
-  extras = await import('./modules/consultant-ui.js');
+  setExtras(await import('./modules/consultant-ui.js'));
   extras.mount(pickerContext);
   const { startWorkbenchSync } = await import('./modules/workbench-sync.js');
   // 自己按的更新全部重讀；背景更新讀到一半時按，由那一次補讀。不能丟掉那一次重來：別的
@@ -2087,7 +1784,7 @@ async function startOnline() {
     elements,
     read: () => client.request('/state', { fresh: takeFresh }),
     apply: (next) => {
-      state = next;
+      setState(next);
       enforceRoleDomBoundary();
       render();
     },
@@ -2414,8 +2111,8 @@ async function shiftWeek(days) {
   // 展開的卡片有沒存的內容時先問；不收起就不換週。
   if (cardModule !== undefined && !(await cardModule.closeAppointmentCard()))
     return;
-  weekAuto = false;
-  weekStart = addDays(weekStart, days);
+  setWeekAuto(false);
+  setWeekStart(addDays(weekStart, days));
   renderWeek();
 }
 elements['week-prev'].addEventListener('click', () => shiftWeek(-7));
@@ -2423,8 +2120,8 @@ elements['week-next'].addEventListener('click', () => shiftWeek(7));
 elements['week-today'].addEventListener('click', async () => {
   if (cardModule !== undefined && !(await cardModule.closeAppointmentCard()))
     return;
-  weekAuto = true;
-  weekStart = currentWeekStart(state, taipeiTodayDate());
+  setWeekAuto(true);
+  setWeekStart(currentWeekStart(state, taipeiTodayDate()));
   renderWeek();
   elements['week-prev'].focus();
 });
@@ -2475,7 +2172,7 @@ function focusRow(id, headingId) {
 // 按週格上的名字：在原地展開那一筆（再按一次收起）；週格上沒有的才去找預約頁。
 elements['week-view'].addEventListener('click', async (event) => {
   if (event.target.closest('[data-week-retry]') !== null) {
-    weekSlotFailed = undefined;
+    setWeekSlotFailed(undefined);
     renderWeek();
     return;
   }
@@ -2494,7 +2191,7 @@ elements['week-view'].addEventListener('click', async (event) => {
     !(await module.closeAppointmentCard())
   )
     return;
-  weekOpenId = id;
+  setWeekOpenId(id);
   renderWeek();
   // 展開的過程中週格若被別處重畫，卡片會接到已經換掉的那一列：再接一次。
   let opened = await openCardFor(id);
@@ -2504,7 +2201,7 @@ elements['week-view'].addEventListener('click', async (event) => {
       .querySelector('.wk-close')
       ?.focus({ preventScroll: true });
   } else {
-    weekOpenId = undefined;
+    setWeekOpenId(undefined);
     renderWeek();
   }
 });
@@ -2512,7 +2209,9 @@ elements['week-view'].addEventListener('click', async (event) => {
 // ---- 預約卡片（今天與找預約共用，appointment-card.js） ----
 async function loadCard() {
   try {
-    cardModule ??= await import('./modules/appointment-card.js');
+    setCardModule(
+      cardModule ?? (await import('./modules/appointment-card.js'))
+    );
     ownBookings.splice(0).forEach(cardModule.noteOwnBooking);
     return cardModule;
   } catch {
@@ -3461,7 +3160,7 @@ if (isInternalTestBookingEnabled()) {
 const workbench = {
   getState: () => state,
   setState: (next) => {
-    state = next;
+    setState(next);
   },
   setClient: (next) => {
     client = next;
