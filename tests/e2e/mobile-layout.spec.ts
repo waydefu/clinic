@@ -1103,3 +1103,57 @@ test.describe('internal-test booking on a phone', () => {
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
   });
 });
+
+// 標題右側那棵連莖的枝葉（booking-band.svg 右下角，取自診所標誌），手機與平板同一棵：畫在
+// 標題帶底部往上 117px、右邊 90px 內；和電話同高的是莖，只有 50px 寬。
+test('預約頁手機與平板的枝葉整棵看得到、不壓到標題與電話；320px 與深色不放', async ({
+  page
+}) => {
+  await page.goto('/booking');
+  await expect(page.locator('.patient-hero h1')).toBeVisible();
+  const measure = () =>
+    page.locator('.patient-hero').evaluate((hero) => {
+      const box = hero.getBoundingClientRect();
+      const beside = (selector: string) => {
+        const range = document.createRange();
+        range.selectNodeContents(hero.querySelector(selector)!);
+        return box.right - range.getBoundingClientRect().right;
+      };
+      const usesBand = (element: Element, pseudo?: string) =>
+        getComputedStyle(element, pseudo).backgroundImage.includes(
+          'booking-band'
+        );
+      return {
+        sprig: usesBand(hero),
+        corner: getComputedStyle(hero).backgroundPosition === '100% 100%',
+        band: usesBand(document.querySelector('.patient-body')!, '::before'),
+        height: box.height,
+        besideTitle: beside('h1'),
+        besidePhone: beside('.booking-hero-phone')
+      };
+    });
+  for (const width of [360, 375, 390, 480, 481, 600, 768]) {
+    await page.setViewportSize({ width, height: 740 });
+    // 減少動態時全站轉場是 0.01ms，剛換寬度那一刻讀到的還是舊位置，等它定下來。
+    await expect
+      .poll(measure, `${width} 有葉子，而且是右下角連莖的那一棵`)
+      .toMatchObject({ sprig: true, corner: true });
+    const hero = await measure();
+    expect(hero.band, `${width} 不留桌機底圖的一角`).toBe(false);
+    expect(hero.height, `${width} 整棵放得下`).toBeGreaterThanOrEqual(117);
+    expect(hero.besideTitle, `${width} 標題`).toBeGreaterThanOrEqual(96);
+    expect(hero.besidePhone, `${width} 電話`).toBeGreaterThanOrEqual(56);
+    expect(await pageOverflow(page), `${width} 橫向捲動`).toBeLessThanOrEqual(
+      1
+    );
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await measure()).toMatchObject({ sprig: false, band: false });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  expect(await measure()).toMatchObject({ sprig: false, band: true });
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark';
+  });
+  expect(await measure()).toMatchObject({ sprig: false, band: false });
+});
