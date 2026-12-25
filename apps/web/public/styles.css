@@ -61,8 +61,6 @@
   --weight-bold: 700;
 
   --canvas: #f5f6f3;
-  --canvas-top: #fbfcfb;
-  --canvas-glow: rgba(204, 229, 216, 0.85);
   --surface: #ffffff;
   --surface-soft: #f8f9f6;
   --surface-tint: #edf2ec;
@@ -81,7 +79,6 @@
   --forest-light: #e4f1ea;
   --accent-solid: #184f40;
   --accent-solid-strong: #103b30;
-  --accent-solid-soft: #2f7f68;
   /* 白字襯底的危險色：--danger 在深色主題會調亮，不能配白字。 */
   --danger-solid: #a83737;
   --on-accent: #ffffff;
@@ -224,6 +221,8 @@
   --radius-lg: 1rem;
   --radius-xl: 1rem;
   --radius-pill: 999px;
+  /* 一行高（2.75rem）的一半：一行時就是膠囊，折成兩行時角比膠囊小。 */
+  --radius-line: 1.375rem;
   --radius-circle: 50%;
 
   /* ---------------------------------------------------------------
@@ -253,14 +252,11 @@
    * --------------------------------------------------------------- */
   --surface-inverse: #123a31;
   --surface-inverse-soft: #195b49;
-  --surface-inverse-strong: #327863;
   --surface-inverse-deep: #122d26;
   --on-inverse: #f4fff8;
   --on-inverse-muted: #b9d1c4;
   --on-inverse-accent: #aee5c9;
-  --on-inverse-line: rgba(236, 255, 245, 0.16);
   --dot-live: #7ce0a9;
-  --dot-neutral: #718d81;
 
   /* ---------------------------------------------------------------
    * Brand Decorative Accent（香檳金）。
@@ -327,8 +323,6 @@
 /* 護眼暖色：整體移向低藍光的紙感暖白，品牌綠維持辨識。 */
 :root[data-theme='warm'] {
   --canvas: #f5efe3;
-  --canvas-top: #faf6ec;
-  --canvas-glow: rgba(226, 219, 195, 0.85);
   --surface: #fffdf6;
   --surface-soft: #faf5e9;
   --surface-tint: #f0e9d8;
@@ -356,14 +350,11 @@
   /* 深底也要低藍光：綠往橄欖移，淺字換成暖白。 */
   --surface-inverse: #26352a;
   --surface-inverse-soft: #35482f;
-  --surface-inverse-strong: #4d6440;
   --surface-inverse-deep: #232f26;
   --on-inverse: #f8f4e8;
   --on-inverse-muted: #cdd6bf;
   --on-inverse-accent: #d3e3ba;
-  --on-inverse-line: rgba(248, 244, 232, 0.16);
   --dot-live: #a7d98c;
-  --dot-neutral: #7f8b74;
   /* 香檳金在暖白紙感上要跟著移暖一點，否則會偏冷、看起來像沒調過。
      文字金同樣以「金字疊在金底」為最嚴格條件實測：#725e3c 最差 4.97:1。 */
   --brand-metallic-text: #725e3c;
@@ -378,8 +369,6 @@
 /* 深色：綠灰基底，文字用亮色；實心綠底白字沿用，對比維持 WCAG AA。 */
 :root[data-theme='dark'] {
   --canvas: #101714;
-  --canvas-top: #131b17;
-  --canvas-glow: rgba(30, 54, 44, 0.6);
   --surface: #18221d;
   --surface-soft: #141d18;
   --surface-tint: #1e2b25;
@@ -405,12 +394,8 @@
   --danger-light: #34201f;
   --danger-line: #5c3532;
   --focus-ring: #ecb662;
-  --action-face: linear-gradient(
-    112deg,
-    var(--amber-light),
-    var(--forest-light) 50%,
-    var(--info-soft)
-  );
+  /* 同淺色的三個色系，比次要按鈕的底亮一階；和字的對比至少 6。 */
+  --action-face: linear-gradient(112deg, #594823, #2c5b4a 50%, #2d4b68);
   --action-line: var(--forest);
   --action-ink: var(--ink);
   --action-line-strong: var(--forest-dark);
@@ -424,14 +409,11 @@
      否則 hero 與頁尾會比預約卡片更搶眼。`tests/e2e/theme.spec.ts` 釘住這個順序。 */
   --surface-inverse: #14201b;
   --surface-inverse-soft: #1b2e26;
-  --surface-inverse-strong: #26433a;
   --surface-inverse-deep: #111a16;
   --on-inverse: #e3ece6;
   --on-inverse-muted: #9db0a6;
   --on-inverse-accent: #7fd3ae;
-  --on-inverse-line: rgba(227, 236, 230, 0.14);
   --dot-live: #5cc39c;
-  --dot-neutral: #55655c;
   /* 深色主題的金必須整個翻過來：深底上要用**亮**金當文字，暗金只能當線。
      直接沿用淺色值會得到 2.5:1 的一團泥。金底改成極低不透明度的疊色，
      而不是一塊實心金——深色介面上大面積金會變成刺眼的黃斑。 */
@@ -1012,9 +994,11 @@ textarea {
   justify-content: center;
   min-height: var(--control-height-lg);
 }
-.service-go:has(svg) {
-  border: 1px solid;
+#patient-services .service-go:has(svg) {
+  background: var(--action-face);
+  border: 1px solid var(--action-line);
   border-radius: var(--radius-pill);
+  color: var(--action-ink);
   padding-inline: var(--space-sm);
 }
 .service-go .icon {
@@ -1142,7 +1126,7 @@ textarea {
 .active-slot-date-heading h3 {
   margin: 0;
 }
-:is(.patient-slot-months, .patient-slot-dates):empty,
+:is(.patient-slot-months, .patient-slot-dates, .booking-context):empty,
 .active-slot-date-heading:has(h3:empty) {
   display: none;
 }
@@ -1320,19 +1304,19 @@ textarea {
   }
 }
 /* 頁尾電話：號碼本身不在中間斷行（「0800-000-／913」），只在號碼和「（免付費）」
-   之間換行。畫面寬不到 12 個字寬（窄螢幕又放大字）時膠囊左右留白收到 0.1 個字寬，
-   號碼才放得下；一般字級照舊。連自己一行都放不下時才在「-」後面折。
+   之間換行；連自己一行都放不下時才在「-」後面折。左右留白放大時照樣留著（320 寬放大
+   兩倍也放得下號碼）。圓角是一行高的一半：一行時是膠囊，折成兩行時角小，不壓到字。
    「隱私權政策」是同一種框，一起處理。折成兩行時上下也要留白，字不貼著框。
    F-W12-16：a[href^='tel:'] 的 inline-block 在這裡改回 inline-flex，字才垂直置中。 */
 .patient-body
   .patient-footer
   > .booking-footer
   a:is([href^='tel:'], [href='/privacy']) {
+  border-radius: var(--radius-line);
   display: inline-flex;
   flex-wrap: wrap;
   overflow-wrap: anywhere;
   padding-block: var(--space-2xs);
-  padding-inline: clamp(0.1rem, (100vw - 12rem) * 0.1, var(--space-xs));
   word-break: keep-all;
 }
 .patient-body .patient-footer .phone-number {
@@ -2747,7 +2731,8 @@ dialog {
   max-width: 24.5rem;
 }
 /* 320 寬時聯絡框裡只剩約 180px：電話按鈕照一般按鈕左右各留 24px，放大後的號碼會
-   斷成兩行。左右收成 8px，號碼不拆行（字再放大、容器變窄時由下面的容器查詢放開）。 */
+   斷成兩行。左右收成 8px，號碼不拆行；字放大兩倍時話筒圖示自己一行，號碼照樣
+   一行寫完。 */
 .patient-body :is(.patient-contact-phone, .booking-phone-fallback) {
   padding-inline: var(--space-2xs);
 }
@@ -2800,11 +2785,14 @@ dialog {
     grid-template-columns: minmax(0, 1fr);
     overflow-wrap: anywhere;
   }
+  .patient-body .patient-contact-phone {
+    flex-wrap: wrap;
+    font-size: min(var(--text-body), 11cqi);
+  }
   /* keep-all：每一小塊（「2026年」「12月18日」「星期五」）放得下就整塊換行，比一整行
      還寬才在塊內斷（畫面驗收 12/18：曾拆成「2026年12／月18日 星／期五」）。 */
   .patient-body .booking-context .when,
-  .patient-body .booking-context .when > span,
-  .patient-body .patient-contact-phone > span {
+  .patient-body .booking-context .when > span {
     overflow-wrap: anywhere;
     white-space: normal;
     word-break: keep-all;

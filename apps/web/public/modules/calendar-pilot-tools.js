@@ -199,13 +199,16 @@ export function createTools(k) {
 
   function openCorrectionDrawer(candidate, context, opener) {
     const dialog = getRoot().querySelector('[data-correction-dialog]');
+    // 視窗的名稱就是卡片上那顆按鈕：「補上資料」或「設成忙碌時段」。
+    const title = opener.textContent;
+    dialog.setAttribute('aria-label', title);
     dialog.innerHTML = assertRenderable(`
     <div data-client-form class="cp-correction" data-correction-form>
-      <div class="cp-row"><h2>補上資料</h2><button class="cp-button" type="button" data-close-correction>關閉</button></div>
+      <div class="cp-row"><h2>${title}</h2><button class="cp-button" type="button" data-close-correction>關閉</button></div>
       <label>這是哪一種<select name="kind"><option value="appointment">預約</option><option value="busy">忙碌</option></select></label>
       <fieldset data-appointment-correction><legend>哪位客人、什麼時候</legend><div class="cp-form"><label>客人<select name="patientCode"><option value="">請選客人</option></select></label><label class="cp-half">初診或回診<select name="bookingKind"><option value="">請選擇</option><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label class="cp-half">看什麼<select name="serviceId"><option value="">請選擇</option><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select name="day" data-slot-day></select></label><label>時間（只列還能約的）<select name="startsAt"></select></label></div></fieldset>
-      <fieldset data-busy-correction hidden><legend>哪段時間、為什麼</legend><div class="cp-form"><label class="cp-half">原因<select name="busyReason"><option value="meeting">會議</option><option value="leave">休假</option><option value="training">教育訓練</option><option value="other">其他</option></select></label><label class="cp-half">時間類型<select name="timeKind"><option value="timed">指定起訖</option><option value="all_day">整天／跨日</option></select></label><label data-timed-field><span>開始時間<span class="cp-nowrap">（台北）</span></span><input name="busyStartsAt" type="datetime-local" step="60" required /></label><label data-timed-field><span>結束時間<span class="cp-nowrap">（台北）</span></span><input name="busyEndsAt" type="datetime-local" step="60" required /></label><label data-all-day-field hidden>開始日期<input name="startDate" type="date" required disabled /></label><label data-all-day-field hidden><span>結束日期<span class="cp-nowrap">（不含）</span></span><input name="endDate" type="date" required disabled /></label></div></fieldset>
-      <p class="cp-alert" data-tone="error" role="alert" id="cp-correction-error" data-correction-error hidden></p>
+      <fieldset data-busy-correction hidden><legend>哪段時間、為什麼</legend><div class="cp-form"><label class="cp-half">原因<select name="busyReason"><option value="">請選原因</option><option value="meeting">會議</option><option value="leave">休假</option><option value="training">教育訓練</option><option value="other">其他</option></select></label><label class="cp-half">時間類型<select name="timeKind"><option value="timed">指定起訖</option><option value="all_day">整天／跨日</option></select></label><label data-timed-field><span>開始時間<span class="cp-nowrap">（台北）</span></span><input name="busyStartsAt" type="datetime-local" step="60" required /></label><label data-timed-field><span>結束時間<span class="cp-nowrap">（台北）</span></span><input name="busyEndsAt" type="datetime-local" step="60" required /></label><label data-all-day-field hidden>開始日期<input name="startDate" type="date" required disabled /></label><label data-all-day-field hidden><span>結束日期<span class="cp-nowrap">（不含）</span></span><input name="endDate" type="date" required disabled /></label></div></fieldset>
+      <p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-correction-error" data-correction-error hidden></p>
       <div class="cp-correction-send"><button class="cp-button cp-button-primary" type="submit">建立這筆預約</button></div>
     </div>`);
     activateFormPlaceholders(dialog);
@@ -263,15 +266,10 @@ export function createTools(k) {
     unset(day, '請先選初診或回診');
     unset(time, '請先選日期');
     const kind = form.querySelector('[name="kind"]');
-    // 沒有測試客人名單或讀不到已約時段：約不成，只留「忙碌」，不必再問是哪一種。
-    if (context.patients.length === 0 || context.availability === undefined) {
+    // 約不成（卡片上已經寫了預約要到哪裡建立）：不必再問是哪一種。
+    if (context.busyOnly) {
       kind.value = 'busy';
       kind.closest('label').hidden = true;
-      const why = document.createElement('p');
-      why.className = 'cp-subtle';
-      why.textContent =
-        '現在這裡只能設成忙碌時段。這是客人的預約的話，請先關閉，到工作臺按「建立預約」。';
-      kind.closest('label').after(why);
     }
     const appointmentFields = form.querySelector(
       '[data-appointment-correction]'
@@ -356,6 +354,8 @@ export function createTools(k) {
             serviceId: fields.serviceId,
             startsAt: fields.startsAt
           };
+        } else if (!fields.busyReason) {
+          throw invalid('請選原因。', 'busyReason');
         } else if (fields.timeKind === 'all_day') {
           if (!fields.startDate) throw invalid('請選擇開始日期。', 'startDate');
           if (!fields.endDate || fields.endDate <= fields.startDate)
@@ -414,8 +414,8 @@ export function createTools(k) {
         const message = field
           ? reason
           : candidate.unsure
-            ? `不確定「補上資料」有沒有完成，請重新整理頁面看結果。${reason}`
-            : `「補上資料」沒有完成，資料沒有變。${reason}`;
+            ? `不確定「${title}」有沒有完成，請重新整理頁面看結果。${reason}`
+            : `「${title}」沒有完成，資料沒有變。${reason}`;
         // 送出途中關掉視窗：寫在視窗裡看不到，寫到那張卡片上。
         if (!form.isConnected || !dialog.open) {
           showInlineError(opener.closest('li'), message);
@@ -423,6 +423,9 @@ export function createTools(k) {
         }
         errorNode.textContent = message;
         errorNode.hidden = false;
+        // 欄位沒填好：寫在那一格下面；其餘寫在送出鈕上面。
+        if (field) field.closest('label').after(errorNode);
+        else submit.parentElement.before(errorNode);
         if (field) {
           field.setAttribute('aria-invalid', 'true');
           field.setAttribute('aria-describedby', errorNode.id);

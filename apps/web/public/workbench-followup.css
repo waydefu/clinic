@@ -168,6 +168,11 @@
   justify-content: flex-end;
 }
 
+/* 按鈕排在「誰在追」下拉下面時（手機、字放大兩倍）拉開，不會按錯。 */
+.contact-meta + .contact-acts {
+  margin-block-start: var(--space-2xs);
+}
+
 /* 會結束這一件的（不要再聯絡、不用回診）：不上底色、只有一條淡框，字細一階，靠左和
    其他幾顆分開。 */
 .contact-acts > .contact-quiet {
@@ -393,6 +398,7 @@
     .contact-row > .contact-acts {
       grid-column: 2;
       grid-row: 1 / span 4;
+      margin-block-start: 0;
     }
   }
 

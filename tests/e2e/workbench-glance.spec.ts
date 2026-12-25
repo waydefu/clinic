@@ -849,6 +849,32 @@ test.describe('預約卡片', () => {
       await expect(remove).toBeFocused();
     });
 
+  // 原本「更多」照樣開著：紅色的「刪除紀錄」緊貼在取消或改期表單的上面。
+  test('打開取消或改期表單：「更多」收起來，不留著「刪除紀錄」', async ({
+    page
+  }) => {
+    await openStaff(page, { rows: DAY() }, { role: 'admin', width: 375 });
+    const card = row(page, '陳小安');
+    await openCard(card);
+    const remove = card.locator('[data-appointment-action="delete"]');
+    for (const [name, form, back] of [
+      ['取消預約', '[data-appointment-form="cancel"]', '不要取消'],
+      ['改期', '[data-reschedule-form]', '不改期']
+    ] as const) {
+      await openCardMore(card);
+      await expect(remove).toBeVisible();
+      const opener = card
+        .locator('.appt-actions, .appt-risk, [data-card-actions]')
+        .getByRole('button', { name, exact: true })
+        .first();
+      await opener.click();
+      await expect(card.locator(form)).toBeVisible();
+      await expect(remove).toBeHidden();
+      await card.getByRole('button', { name: back }).click();
+      await expect(opener).toBeFocused();
+    }
+  });
+
   test('找預約：「清除條件」和同一排的按鈕同高、對齊', async ({ page }) => {
     await openStaff(page, { rows: DAY() }, { width: 1280 });
     await showPanel(page, 'appointments-section');

@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { expect, test } from './support/test';
+import { doubleText } from './support/text-size';
 import {
   chooseCalendarSlot,
   chooseWho,
@@ -814,6 +815,25 @@ test.describe('followup page: customers to call', () => {
     await expect
       .poll(lines)
       .toEqual(Array(2).fill({ lines: 1, beside: false }));
+  });
+
+  // 電腦上字放大兩倍時按鈕排到下拉下面，原本只隔 4px，容易按錯。
+  test('文字 200%：「誰在追」下拉和下面的按鈕至少隔 8px', async ({ page }) => {
+    await serve(page, { contacts: [contact('appointment_a')] });
+    await open(page);
+    await doubleText(page);
+    const one = row(page, 'appointment_a');
+    for (const width of [375, 768, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const gap = async () => {
+        const select = (await one
+          .locator('select[data-contact-owner]')
+          .boundingBox())!;
+        const acts = (await one.locator('.contact-acts').boundingBox())!;
+        return acts.y - (select.y + select.height);
+      };
+      await expect.poll(gap, `${width}`).toBeGreaterThanOrEqual(8);
+    }
   });
 
   // #864 web-booking-modules-5

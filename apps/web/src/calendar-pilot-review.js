@@ -146,17 +146,18 @@ export function compareRows(candidate) {
  * 通用的「診所預約」改寫「這筆預約」，不會出現「「診所預約」的預約」。
  * 測試日曆自己的標題照原樣，只把開頭的代碼換掉（「測試患者 17 初診 止鼾」）。
  */
-export function candidateSubject(candidate) {
-  const name = candidate.appointmentPatientName;
-  if (typeof name === 'string' && name !== '')
-    return { title: name, who: `「${name}」`, booking: `「${name}」的預約` };
-  if (candidate.displayLabel === '診所預約')
-    return { title: '這筆預約', who: '這筆預約', booking: '這筆預約' };
+export function candidateSubject({
+  appointmentPatientName: name,
+  displayLabel: label
+}) {
   // 伺服器不留標題的事件（可能有個資）只有代稱，不當成名字寫出來。
-  if (/^(格式需修正|未對應事件)$/.test(candidate.displayLabel))
-    return { title: '這個事件', who: '這個事件', booking: '這個事件' };
-  const label = readableLabel(candidate.displayLabel);
-  return { title: label, who: `「${label}」`, booking: `「${label}」的預約` };
+  const generic =
+    label === '診所預約'
+      ? '這筆預約'
+      : /^(格式需修正|未對應事件)$/.test(label) && '這個事件';
+  if (!name && generic) return { who: generic, booking: generic };
+  const who = `「${name || readableLabel(label)}」`;
+  return { who, booking: `${who}的預約` };
 }
 
 /** 測試患者代碼「A01」不給員工看，寫成「測試患者 1」；送出的值仍是代碼。 */
@@ -335,8 +336,12 @@ const BUSY_EFFECT = {
 
 const KIND_WORDS = { initial: '初診', follow_up: '回診' };
 
-/** takeable：卡片上有「新增這筆預約」可以按，下一步就是按它。 */
-export function candidateDetail(candidate, takeable = false) {
+/**
+ * takeable：卡片上有「新增這筆預約」可以按，下一步就是按它。
+ * busyOnly：現在只能設成忙碌，預約要到工作臺建立。「不採用」只記下這筆處理過，診所與
+ * Google 日曆都不動，所以另外約好之後用它結掉這張卡。
+ */
+export function candidateDetail(candidate, takeable = false, busyOnly = false) {
   const label = readableLabel(candidate.displayLabel);
   const prefill = candidate.titlePrefill;
   if (prefill !== undefined)
@@ -368,7 +373,7 @@ export function candidateDetail(candidate, takeable = false) {
   if (candidate.displayLabel === '格式需修正')
     return (
       clinicOnly ||
-      '請先看 Google 日曆上的標題。是預約或忙碌就補上資料，都不是就不採用'
+      `請先看 Google 日曆上的標題。${busyOnly ? '是忙碌就設成忙碌時段；是客人的預約，請到工作臺建立，再到 Google 日曆刪掉原本那一格。約好之後，或兩種都不是，就按「不採用這筆事件」' : '是預約或忙碌就補上資料，都不是就不採用'}`
     );
   const what = candidate.appointmentPatientName
     ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。

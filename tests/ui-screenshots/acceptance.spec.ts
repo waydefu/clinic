@@ -202,7 +202,7 @@ for (const [width, height] of [
       await shot(page, '預約頁-第三步空白', ALL);
       await page.locator('#confirm-patient-booking').click();
       await expect(page.locator('#patient-name-error')).toBeVisible();
-      await shot(page, '預約頁-第三步漏填');
+      await shot(page, '預約頁-第三步漏填', ALL);
       await fill(page);
       await page.locator('#confirm-patient-booking').click();
       await expect(page.locator('#booking-result')).toContainText(/年/);
@@ -238,6 +238,25 @@ for (const [width, height] of [
         ])
       );
       await shot(page, '預約頁-第三步電話填123按送出', { keepFocus: true });
+    });
+    // 選好時段、還沒送出，那個時段就被約走：上下兩處都要說沒有時段。
+    test('預約頁 時段不見了', async ({ page }) => {
+      const o: any = {};
+      await booking(page, o);
+      await toForm(page);
+      o.noSlots = true;
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: 'beauessence_synthetic_online_preview_v7'
+          })
+        )
+      );
+      await expect(page.locator('#booking-confirmation-summary')).toContainText(
+        '尚未選擇有效時段',
+        { timeout: 20000 }
+      );
+      await shot(page, '預約頁-第三步時段不見了');
     });
     test('預約頁 沒有時段', async ({ page }) => {
       await booking(page, { noSlots: true });
@@ -574,7 +593,7 @@ for (const [width, height] of [
         ...at('2027-01-13', '14:00')
       }
     ];
-    async function review(page, list) {
+    async function review(page, list, patients = []) {
       const r = { list };
       await page.clock.setFixedTime(new Date(NOW));
       await suppressDailyNotice(page);
@@ -623,7 +642,7 @@ for (const [width, height] of [
             sourceVersion: 1,
             blocks: []
           });
-        if (p === '/v1/calendar/synthetic-patients') return j([]);
+        if (p === '/v1/calendar/synthetic-patients') return j(patients);
         return j({ error: { code: 'NOT_FOUND' } }, 404);
       });
       await page.goto('/staff?calendarPilot=1');
@@ -652,12 +671,14 @@ for (const [width, height] of [
         await expect(page.locator('dialog.cp-dialog[open]')).toHaveCount(0);
       }
       await reviewCard(page, '格式需修正')
-        .getByRole('button', { name: '補上資料' })
+        .getByRole('button', { name: '設成忙碌時段' })
         .click();
-      await expect(
-        page.locator('dialog.cp-dialog[open] select')
-      ).not.toHaveCount(0);
-      await shot(page, '日曆審核-按了補上資料', DIALOG);
+      const dialog = page.locator('dialog.cp-dialog[open]');
+      await expect(dialog.getByLabel('原因')).toBeVisible();
+      await shot(page, '日曆審核-按了設成忙碌時段', DIALOG);
+      await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+      await expect(dialog.getByRole('alert')).toHaveText('請選原因。');
+      await shot(page, '日曆審核-沒選原因就送出', DIALOG);
       await page.keyboard.press('Escape');
       await expect(page.locator('dialog.cp-dialog[open]')).toHaveCount(0);
       // 「新增忙碌時段」沒有確認視窗，按了就直接新增：拍按完之後的樣子。
@@ -667,6 +688,15 @@ for (const [width, height] of [
       await expect(page.locator('[data-candidates] > li')).toHaveCount(2);
       await page.waitForTimeout(300);
       await shot(page, '日曆審核-處理一筆之後');
+    });
+    // 有客人名單、也讀得到已約時段：同一張卡可以補成預約或忙碌。
+    test('日曆審核 有客人名單', async ({ page }) => {
+      await review(page, LIST().slice(2), [{ patientCode: 'A17' }]);
+      await expect(page.locator('[data-candidates] > li')).toHaveCount(1);
+      await shot(page, '日曆審核-有客人名單的看不懂事件');
+      await page.getByRole('button', { name: '補上資料' }).click();
+      await expect(page.locator('dialog.cp-dialog[open]')).toBeVisible();
+      await shot(page, '日曆審核-按了補上資料', DIALOG);
     });
     // 最後一筆處理完：綠色提示和「0 筆」橫幅同時在。
     test('日曆審核 處理完最後一筆', async ({ page }) => {
@@ -745,6 +775,9 @@ test('預約頁 放大 375', async ({ page }) => {
   await page.locator('[data-patient-slot]:not([disabled])').nth(1).click();
   await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
   await shot(page, '預約頁-第三步文字放大200%');
+  await page.locator('#confirm-patient-booking').click();
+  await expect(page.locator('#patient-name-error')).toBeVisible();
+  await shot(page, '預約頁-第三步漏填文字放大200%');
   await fill(page);
   await page.locator('#confirm-patient-booking').click();
   await expect(page.locator('#booking-result')).toContainText(/年/);

@@ -571,7 +571,6 @@ describe('calendar review candidate subject (F-W12-02)', () => {
         appointmentPatientName: '合成患者甲'
       })
     ).toEqual({
-      title: '合成患者甲',
       who: '「合成患者甲」',
       booking: '「合成患者甲」的預約'
     });
@@ -580,7 +579,6 @@ describe('calendar review candidate subject (F-W12-02)', () => {
   it('never quotes the generic clinic label as if it were a name', () => {
     const subject = candidateSubject({ displayLabel: '診所預約' });
     expect(subject).toEqual({
-      title: '這筆預約',
       who: '這筆預約',
       booking: '這筆預約'
     });
@@ -589,7 +587,6 @@ describe('calendar review candidate subject (F-W12-02)', () => {
 
   it('keeps a test calendar title, with the patient code written plainly', () => {
     expect(candidateSubject({ displayLabel: 'A17，初診，止鼾' })).toEqual({
-      title: '測試患者 17，初診，止鼾',
       who: '「測試患者 17，初診，止鼾」',
       booking: '「測試患者 17，初診，止鼾」的預約'
     });
