@@ -3644,7 +3644,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
           const log = await page.evaluate(
             () => (window as unknown as { probe: string[] }).probe
           );
-          console.log(
+          console.warn(
             `PROBE ${way} ${batch}.${attempt} ${reread} :: ${log.join(' ; ')}`
           );
         }
