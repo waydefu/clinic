@@ -206,6 +206,14 @@
       "rationale": "Whether a later Calendar job for the same event succeeded, so the undelivered list leaves it out."
     },
     {
+      "id": "outbox-jobs-later-success-worker",
+      "collection": "outbox_jobs",
+      "fields": ["idempotencyKey", "status", "createdAt"],
+      "composite": true,
+      "owner": "apps/worker/src/calendar-invariants.ts",
+      "rationale": "Same query for the queue snapshot and the nightly check: a failure a later job made good is not counted."
+    },
+    {
       "id": "calendar-pilot-appointments-confirmed-future",
       "collection": "calendar_pilot_appointments",
       "fields": ["status", "startsAt"],

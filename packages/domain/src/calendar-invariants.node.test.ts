@@ -10,6 +10,8 @@ import {
   calendarInvariantWindow,
   calendarInvariantsPassed,
   checkCalendarInvariants,
+  isCalendarDeliveryFailure,
+  unresolvedCalendarFailures,
   type CalendarInvariantCode,
   type CalendarInvariantInput,
   type InvariantAppointment,
@@ -596,5 +598,115 @@ describe('calendar invariants', () => {
     const text = JSON.stringify(report);
     for (const secret of ['appt_a', 'strayevent'])
       expect(text).not.toContain(secret);
+  });
+});
+
+describe('unresolvedCalendarFailures', () => {
+  type Job = Record<string, unknown>;
+  const at = (hour: number) =>
+    `2026-12-20T${String(hour).padStart(2, '0')}:00:00.000Z`;
+  const failed = (patch: Job = {}): Job => ({
+    idempotencyKey: 'key_a',
+    status: 'dead_letter',
+    createdAt: at(2),
+    ...patch
+  });
+  const done = (patch: Job = {}): Job => ({
+    idempotencyKey: 'key_a',
+    status: 'completed',
+    createdAt: at(3),
+    ...patch
+  });
+  const moved = { historyStartsAt: ['2026-12-19T02:00:00.000Z'] };
+
+  async function unresolved(failures: Job[], finished: Job[]) {
+    const asked: string[] = [];
+    const left = await unresolvedCalendarFailures(
+      failures,
+      (job) => job,
+      (key, createdAt) => {
+        asked.push(key);
+        return Promise.resolve(
+          finished.filter(
+            (job) =>
+              job['idempotencyKey'] === key &&
+              (job['createdAt'] as string) > createdAt
+          )
+        );
+      }
+    );
+    return { left, asked };
+  }
+
+  it.each<[string, Job, Job[], boolean]>([
+    ['nothing went through since', failed(), [], true],
+    ['a later job went through', failed(), [done()], false],
+    ['only an earlier job did', failed(), [done({ createdAt: at(1) })], true],
+    [
+      'a job made at the same time did',
+      failed({ createdAt: at(3) }),
+      [done()],
+      true
+    ],
+    [
+      'the later job is for another event',
+      failed(),
+      [done({ idempotencyKey: 'key_b' })],
+      true
+    ],
+    [
+      'a move failed and only the main event was written since',
+      failed(moved),
+      [done()],
+      true
+    ],
+    [
+      'a move failed and a later empty list went through',
+      failed(moved),
+      [done({ historyStartsAt: [] })],
+      true
+    ],
+    [
+      'a move failed and a later move went through',
+      failed(moved),
+      [done(), done({ createdAt: at(4), ...moved })],
+      false
+    ],
+    ['its key cannot be read', failed({ idempotencyKey: 7 }), [done()], true],
+    [
+      'its creation time cannot be read',
+      failed({ createdAt: 'x' }),
+      [done()],
+      true
+    ]
+  ])('when %s', async (_name, failure, finished, stays) => {
+    expect((await unresolved([failure], finished)).left).toEqual(
+      stays ? [failure] : []
+    );
+  });
+
+  it('judges each failure of one event on its own and asks once', async () => {
+    const old = failed({ createdAt: at(1) });
+    const oldMove = failed({ createdAt: at(1), ...moved });
+    const recent = failed({ createdAt: at(5) });
+    const { left, asked } = await unresolved([recent, old, oldMove], [done()]);
+    expect(left).toEqual([recent, oldMove]);
+    expect(asked).toEqual(['key_a']);
+  });
+
+  it('calls a job failed when it gave up or asked for a person', () => {
+    expect(isCalendarDeliveryFailure(failed())).toBe(true);
+    for (const [status, expected] of [
+      ['pending', true],
+      ['in_progress', true],
+      ['completed', false]
+    ] as const) {
+      expect(isCalendarDeliveryFailure({ status, needsOperator: true })).toBe(
+        expected
+      );
+      expect(isCalendarDeliveryFailure({ status, needsOperator: false })).toBe(
+        false
+      );
+    }
   });
 });

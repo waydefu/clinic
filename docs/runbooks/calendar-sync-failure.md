@@ -71,6 +71,17 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 
 補上提醒前，請櫃台直接用工作臺的回診清單聯絡客人，不要只看日曆。
 
+### 告警什麼時候會停
+
+同一個事件之後有一個工作成功，前面的失敗就算已解決：`dead_letter_present` 告警、夜間比對的
+`delivery_in_time` 和主管的清單都不再算它，死信文件本身不用刪。兩個例外：
+
+- **改期失敗**要等下一次改期成功（或刪除、封存）才算解決。之後按到診、取消只會寫預約本身的事件，
+  不會補「改期」事件，所以那一筆會繼續列著。
+- **回診提醒**和它的來源就診是兩個事件，就診成功不代表提醒寫進去了。
+
+規則見 [calendar-invariants](../architecture/calendar-invariants.md)「失敗什麼時候算已解決」。
+
 ## CAL-PILOT 工作重試、死信與重新排入（H1-2／H1-3）
 
 適用 `calendar_pilot_outbox` 的工作（`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts`）。
