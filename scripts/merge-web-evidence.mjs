@@ -41,13 +41,24 @@ const SHARD_PATTERN =
  * 工作臺／患者端互動狀態掃描（單一來源）。
  *
  * 路由殼與具體 clinic 路由由 public-pages.json 與 CLINIC_ROUTES 推導；
- * 只有這四個互動狀態是手寫的——tests/e2e/accessibility.spec.ts 的 scan()
+ * 只有這些互動狀態是手寫的——tests/e2e/accessibility.spec.ts 的 scan()
  * 呼叫必須逐字使用這裡的字串，否則 merge 會以「未知掃描」讓 gate 變紅。
  */
 export const WORKBENCH_SCAN_STATES = [
   { route: '/staff', state: 'workbench-appointments' },
+  { route: '/staff', state: 'workbench-booking' },
   { route: '/staff', state: 'workbench-reschedule' },
   { route: '/booking', state: 'patient-reschedule' },
+  { route: '/booking', state: 'booking-slots' },
+  { route: '/booking', state: 'booking-form-errors' },
+  { route: '/staff', state: 'workbench-follow-up' },
+  { route: '/staff', state: 'workbench-week' },
+  { route: '/staff', state: 'workbench-accounts' },
+  { route: '/staff', state: 'workbench-communications' },
+  { route: '/staff', state: 'workbench-audit' },
+  { route: '/staff', state: 'workbench-business' },
+  { route: '/staff', state: 'workbench-schedule' },
+  { route: '/staff', state: 'workbench-confirm-dialog' },
   { route: '/staff', state: 'workbench-pagination' }
 ];
 

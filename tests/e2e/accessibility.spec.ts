@@ -14,12 +14,15 @@ import {
   writeEvidenceShard
 } from './support/evidence-shards.js';
 
+import { contact, hours, open, serve, visit } from './support/followup.js';
 import {
   createBooking,
   login,
   openStaffRescheduleForm,
   seedAppointmentCopies,
+  settingsReady,
   showAllAppointments,
+  showPanel,
   suppressDailyNotice
 } from './support/workbench.js';
 import { openPatientRescheduleControls } from './support/patient.js';
@@ -192,6 +195,84 @@ test.describe('無障礙掃描', () => {
       page.getByRole('heading', { name: '查詢／取消回診' })
     ).toBeVisible();
     await scan(page, BOOKING_ROUTE, 'patient-reschedule');
+  });
+
+  test('客人選時段與漏填錯誤沒有未豁免違規', async ({ page }) => {
+    await page.goto(BOOKING_ROUTE);
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    const slot = page.locator('[data-patient-slot]').first();
+    await expect(slot).toBeVisible();
+    await scan(page, BOOKING_ROUTE, 'booking-slots');
+
+    await slot.click();
+    await page.locator('#patient-phone').fill('123');
+    await page.locator('#confirm-patient-booking').click();
+    // 格式錯與漏填都要在畫面上，才掃得到錯誤字與紅框。
+    for (const field of [
+      'patient-phone',
+      'patient-birth',
+      'patient-nationality'
+    ])
+      await expect(page.locator(`#${field}-error`)).toBeVisible();
+    await scan(page, BOOKING_ROUTE, 'booking-form-errors');
+  });
+
+  // 回診與本週登入一次一起掃，而且都要有資料：空清單掃不到列、按鈕與表單。
+  test('回診頁與本週週曆沒有未豁免違規', async ({ page }) => {
+    await serve(page, {
+      contacts: [
+        contact('appointment_a', { reason: 'rescheduled' }),
+        contact('appointment_b')
+      ],
+      rows: [
+        visit('appointment_done'),
+        visit('appointment_wait', {
+          patientId: 'patient_wait',
+          followUp: { decision: 'required', dueAt: null, current: true }
+        }),
+        // 星期日預設看下一週：明天也放一筆，哪一天跑都有得點。
+        ...[1, 25].map((ahead) =>
+          visit(`appointment_next_${ahead}`, {
+            status: 'confirmed',
+            startsAt: hours(ahead),
+            endsAt: hours(ahead + 0.5)
+          })
+        )
+      ]
+    });
+    await open(page, 'admin');
+    await page.locator('[data-followup-toggle="appointment_done"]').click();
+    await expect(page.locator('.followup-form')).toBeVisible();
+    await expect(
+      page.locator('#contact-list .contact-row').first()
+    ).toBeVisible();
+    await scan(page, WORKBENCH_ROUTE, 'workbench-follow-up');
+
+    await showPanel(page, 'week-section');
+    await page.locator('[data-week-event]').first().click();
+    await expect(page.locator('.wk-open .appt-detail')).toBeVisible();
+    await scan(page, WORKBENCH_ROUTE, 'workbench-week');
+  });
+
+  test('設定各頁與確認框沒有未豁免違規', async ({ page }) => {
+    await login(page);
+    for (const name of [
+      'accounts',
+      'communications',
+      'audit',
+      'business',
+      'schedule'
+    ]) {
+      await showPanel(page, `${name}-section`);
+      await settingsReady(page);
+      await scan(page, WORKBENCH_ROUTE, `workbench-${name}`);
+    }
+
+    // 停在營業時間頁：刪除每週時段會跳確認框。
+    await page.locator('[data-remove-weekly]').first().click();
+    await expect(page.locator('dialog.confirm-dialog')).toBeVisible();
+    await scan(page, WORKBENCH_ROUTE, 'workbench-confirm-dialog');
   });
 
   test('預約分頁有可及名稱、頁碼狀態且沒有未豁免違規', async ({ page }) => {

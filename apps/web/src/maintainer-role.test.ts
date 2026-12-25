@@ -8,7 +8,7 @@ import {
 } from '../public/modules/permissions.js';
 import {
   MILESTONE_NOT_FOR_MAINTAINER,
-  canAcknowledgeMilestones
+  managerMay
 } from '../public/modules/business-view.js';
 import { verifyCalendarPilotClientSession } from '../public/modules/pilot-google-totp-session.js';
 import { ROLES } from '../public/vendor/domain/roles.js';
@@ -70,9 +70,9 @@ describe('maintainer role in the workbench', () => {
     expect(next.session.permissions).toContain(PERMISSIONS.MANAGE_SCHEDULE);
   });
 
-  it('keeps launch and final payment confirmation with the manager', () => {
-    expect(canAcknowledgeMilestones('manager')).toBe(true);
-    expect(canAcknowledgeMilestones('system_admin')).toBe(false);
+  it('keeps launch, final payment, permanent deletion and legal hold with the manager', () => {
+    expect(managerMay('manager')).toBe(true);
+    expect(managerMay('system_admin')).toBe(false);
     expect(MILESTONE_NOT_FOR_MAINTAINER).toBe('這一步由診所主管確認。');
   });
 });

@@ -164,13 +164,14 @@ function setup(
     identityReviews: vi.fn(() => Promise.resolve({ patients: [] }))
   };
   const assertFresh = vi.fn(reauthenticate);
+  const assertServerStepUp = vi.fn(() => Promise.resolve(undefined));
   const service = new BusinessRetentionApplicationService(
     config,
     repository,
-    { assertFresh, assertServerStepUp: () => Promise.resolve(undefined) },
+    { assertFresh, assertServerStepUp },
     () => NOW
   );
-  return { service, repository, calls, assertFresh };
+  return { service, repository, calls, assertFresh, assertServerStepUp };
 }
 
 const confirmRequest = {
@@ -189,6 +190,84 @@ describe('BusinessRetentionApplicationService authorization', () => {
   it('grants retention operations to manager and system_admin (MAINTAINER-ROLE-2026-12-15)', () => {
     expect(managers).toEqual(['manager', 'system_admin']);
     expect(POLICY.retention).toEqual({ recoverableDays: 30 });
+  });
+
+  // OWNER-CONFIRM-2026-12-23: permanent deletion and legal hold are the manager's alone.
+  describe('permanent deletion and legal hold', () => {
+    const deletion = { ...patientRequest, reasonCode: 'patient_request' };
+    const holding = { ...patientRequest, hold: true, reasonCode: 'other' };
+    type Service = ReturnType<typeof setup>['service'];
+    const operations: readonly (readonly [
+      string,
+      unknown,
+      (service: Service, body: unknown, role: string) => Promise<unknown>
+    ])[] = [
+      [
+        'permanent deletion',
+        deletion,
+        (service, body, role) =>
+          service.permanentlyDelete(body, 'fresh', staff(role))
+      ],
+      [
+        'setting a hold',
+        holding,
+        (service, body, role) => service.setLegalHold(body, staff(role))
+      ],
+      [
+        'clearing a hold',
+        { ...holding, hold: false },
+        (service, body, role) => service.setLegalHold(body, staff(role))
+      ]
+    ];
+
+    it.each(operations)(
+      'refuses %s to system_admin before the body, the re-authentication or storage',
+      async (_label, body, run) => {
+        const { service, repository, assertFresh, assertServerStepUp } =
+          setup();
+        for (const sent of [body, {}])
+          await expect(
+            run(service, sent, 'system_admin')
+          ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+        expect(assertFresh).not.toHaveBeenCalled();
+        expect(assertServerStepUp).not.toHaveBeenCalled();
+        for (const method of Object.values(repository))
+          expect(method).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(operations)(
+      'answers 404 for %s to system_admin while the feature is off',
+      async (_label, body, run) => {
+        const { service } = setup({ enabled: false });
+        await expect(run(service, body, 'system_admin')).rejects.toBeInstanceOf(
+          NotFoundException
+        );
+      }
+    );
+
+    it.each(operations)('still allows %s to the manager', async (...row) => {
+      const [, body, run] = row;
+      const { service, calls } = setup();
+      await run(service, body, 'manager');
+      expect([...calls.permanentlyDelete, ...calls.setLegalHold]).toEqual([
+        expect.objectContaining(body as object)
+      ]);
+    });
+
+    it('leaves archive, restore and the pending list with system_admin', async () => {
+      const { service } = setup();
+      const maintainer = staff('system_admin');
+      await expect(
+        service.archive(patientRequest, 'fresh', maintainer)
+      ).resolves.toEqual(ARCHIVED);
+      await expect(
+        service.restore(patientRequest, maintainer)
+      ).resolves.toEqual(RESTORED);
+      await expect(service.pendingDeletion(maintainer)).resolves.toEqual(
+        PENDING
+      );
+    });
   });
 
   it('lets system_admin list identity candidates', async () => {

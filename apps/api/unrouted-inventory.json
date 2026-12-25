@@ -297,7 +297,10 @@
       "note": "CP-04：只限 manager；建立需 10 分鐘內重新 Google＋TOTP；24 小時內最多下載 3 次；檔案 7 天由 Firestore TTL 刪除且 API 過期即拒絕。"
     },
     "business_patient_retention": {
-      "permissions": ["manage_business_retention"],
+      "permissions": [
+        "manage_business_retention",
+        "delete_or_hold_patient_records"
+      ],
       "approvedPolicyDependencies": ["D-006"],
       "remainingBlockers": [
         {
@@ -307,7 +310,7 @@
           "blocks": "public_production_route"
         }
       ],
-      "note": "CP-05：人工操作只限 manager；未永久刪除的封存病患可不限期復原，30 天只開啟人工刪除審理，不會自動永久刪除；永久刪除仍需重新驗證、無 legal hold 並逐層清除。2026-10-30 的系統入口只能封存，不取得復原或刪除權。"
+      "note": "CP-05：封存與復原限 manager 與 system_admin；永久刪除、設定與解除 legal hold 只限 manager（OWNER-CONFIRM-2026-12-23）；未永久刪除的封存病患可不限期復原，30 天只開啟人工刪除審理，不會自動永久刪除；永久刪除仍需重新驗證、無 legal hold 並逐層清除。2026-10-30 的系統入口只能封存，不取得復原或刪除權。"
     },
     "business_delivery_termination": {
       "permissions": ["manage_business_termination"],

@@ -2925,12 +2925,13 @@ describe('staff list follows the continuation cursor', () => {
   /**
    * Rows per page for each range; every page except a range's last carries a
    * cursor, and a range in `endless` never runs out. Ids start at FIRST_ID; a
-   * range in `broken` answers 503.
+   * range in `broken` answers 503, and one in `silent` never answers.
    */
   function stateWithBookingPages(
     sizes: Partial<Record<Range, number[]>>,
     endless: Range[] = [],
-    broken: Range[] = []
+    broken: Range[] = [],
+    silent: Range[] = []
   ) {
     vi.stubGlobal('location', { pathname: '/clinic' });
     vi.stubGlobal('sessionStorage', {
@@ -2939,7 +2940,8 @@ describe('staff list follows the continuation cursor', () => {
       removeItem: () => undefined
     });
     const bookingUrls: string[] = [];
-    const fetchImpl = vi.fn((url: string) => {
+    const given: AbortSignal[] = [];
+    const fetchImpl = vi.fn((url: string, init?: RequestInit) => {
       if (url === '/v1/slots')
         return Promise.resolve(Response.json({ slots: [] }));
       if (url === '/v1/schedule')
@@ -2958,6 +2960,12 @@ describe('staff list follows the continuation cursor', () => {
           return Promise.resolve(
             Response.json({ appointmentId: 'written', status: 'no_show' })
           );
+        if (init?.method === 'POST')
+          return Promise.resolve(Response.json({ appointmentId: 'created' }));
+        if (silent.includes(range)) {
+          if (init?.signal) given.push(init.signal);
+          return new Promise<Response>(() => undefined);
+        }
         if (broken.includes(range))
           return Promise.resolve(
             Response.json(
@@ -2989,7 +2997,7 @@ describe('staff list follows the continuation cursor', () => {
       fetchImpl
     });
     const state = transport('/state') as Promise<any>;
-    return { state, transport, bookingUrls };
+    return { state, transport, bookingUrls, given };
   }
 
   it('merges every page of both ranges without omissions or repeats and does not flag a complete list', async () => {
@@ -3106,8 +3114,8 @@ describe('staff list follows the continuation cursor', () => {
       await transport('/state', { fresh: () => presses.shift() });
       expect(reads(bookingUrls, 'undecided')).toBe(3);
 
-      // So does any write: a new booking can settle an older visit.
-      await transport(`/bookings/${kept(first)[2]}/arrive`, {
+      // So does completing a visit: it may join the list or settle a round.
+      await transport(`/bookings/${kept(first)[2]}/complete`, {
         method: 'POST',
         body: '{}'
       });
@@ -3120,6 +3128,117 @@ describe('staff list follows the continuation cursor', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows today within ten seconds when the older visits never answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const { state, given } = stateWithBookingPages(
+        { upcoming: [3], past: [1] },
+        [],
+        [],
+        ['overdue', 'undecided']
+      );
+      let loaded: any;
+      void state.then((value) => (loaded = value));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(loaded).toBeDefined();
+      expect(kept(loaded)).toHaveLength(4);
+      expect(loaded.appointmentsBacklog).toEqual({
+        overdue: 'unread',
+        undecided: 'unread'
+      });
+      expect(given.map((signal) => signal.aborted)).toEqual([true, true]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not search the undecided visits again because the overdue ones could not be read', async () => {
+    const broken: Range[] = [];
+    const counts: Partial<Record<Range, number[]>> = {
+      upcoming: [1],
+      past: [1],
+      overdue: [1],
+      undecided: [1]
+    };
+    const { state, transport, bookingUrls } = stateWithBookingPages(
+      counts,
+      [],
+      broken
+    );
+    await state;
+    broken.push('overdue');
+    counts.past = [0];
+    await transport('/state');
+    expect(reads(bookingUrls, 'undecided')).toBe(1);
+
+    // The visit that left the past week meanwhile is still looked for.
+    broken.length = 0;
+    await transport('/state');
+    expect(reads(bookingUrls, 'undecided')).toBe(2);
+  });
+
+  describe('the kept undecided visits after a write', () => {
+    const listedId = bookingRows(3000, 1)[0]!.appointmentId;
+    const otherId = bookingRows(0, 1)[0]!.appointmentId;
+    const searchesAfter = async (path: string, body: object) => {
+      const { state, transport, bookingUrls } = stateWithBookingPages({
+        upcoming: [1],
+        undecided: [1]
+      });
+      await state;
+      await transport(path, {
+        method: 'POST',
+        body: JSON.stringify(body)
+      }).catch(() => undefined);
+      await transport('/state');
+      return reads(bookingUrls, 'undecided') - 1;
+    };
+
+    it.each([
+      ['an arrival', `/bookings/${otherId}/arrive`, {}],
+      ['an arrival taken back', `/bookings/${otherId}/arrival-correction`, {}],
+      ['a move', `/bookings/${otherId}/reschedule`, { targetSlotId: 'slot_b' }],
+      ['a first visit', '/bookings', { bookingKind: 'initial' }],
+      ['a note on another visit', `/bookings/${otherId}/notes`, {}],
+      [
+        'a consultant on another visit',
+        `/bookings/${otherId}/consultant`,
+        { consultantId: null }
+      ],
+      ['a contact result', '/contacts/outcome', {}],
+      ['published hours', '/schedule/publish', { expectedVersion: 1 }]
+    ])('are kept after %s', async (_name, path, body) => {
+      expect(await searchesAfter(path, body)).toBe(0);
+    });
+
+    it.each([
+      ['a completed visit', `/bookings/${otherId}/complete`, {}],
+      ['a cancelled visit', `/bookings/${otherId}/cancel`, {}],
+      ['a no-show', `/bookings/${otherId}/no-show`, {}],
+      ['a no-show taken back', `/bookings/${otherId}/correct-no-show`, {}],
+      ['a deleted visit', `/bookings/${otherId}/delete`, {}],
+      [
+        "the doctor's instruction",
+        `/follow-ups/${listedId}`,
+        { decision: 'not_required' }
+      ],
+      ['a return visit', '/bookings', { bookingKind: 'follow_up' }],
+      [
+        'a flag, which shows on every visit of the person',
+        `/bookings/${otherId}/patient-flag`,
+        { flagged: false }
+      ],
+      ['a note on a listed visit', `/bookings/${listedId}/notes`, {}],
+      [
+        'a consultant on a listed visit',
+        `/bookings/${listedId}/consultant`,
+        { consultantId: null }
+      ]
+    ])('are read again after %s', async (_name, path, body) => {
+      expect(await searchesAfter(path, body)).toBe(1);
+    });
   });
 
   it('does not lose a visit that turns a week old between two refreshes', async () => {

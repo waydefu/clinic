@@ -18,7 +18,7 @@
 
 1. 使用核准的 C1 `internal-preproduction` Hosting 網址，開啟 `/staff`。先核對瀏覽器網址的主機屬於 isolated C1；不可用正式網站、`beauessence-clinic-staging` 或舊 `synthetic-review` 預覽。
 2. 選「用 Google 帳號登入」，登入已授權的員工身分，完成 TOTP 動態驗證碼。第一次建立 TOTP 後，依畫面重新用 Google 帳號登入，再輸入 TOTP；完成雙因素驗證之前不會建立 staff session。
-3. 登入後確認工作臺角色與權限正確。只有 manager（主管）與 system_admin（維護者）能查看核准的商務交付操作，其中確認上線與尾款只有主管可以；`front_desk` 不能匯出或執行 CP-05 病患 lifecycle。遇到「帳號停用」、「需要重新登入」或 401／403，停止並請負責人檢查帳號，不換另一帳號代做。
+3. 登入後確認工作臺角色與權限正確。只有 manager（主管）與 system_admin（維護者）能查看核准的商務交付操作，其中確認上線與尾款、永久刪除病患資料、設定或解除法律保全只有主管可以；`front_desk` 不能匯出或執行 CP-05 病患 lifecycle。遇到「帳號停用」、「需要重新登入」或 401／403，停止並請負責人檢查帳號，不換另一帳號代做。
 4. session 的期限為建立時驗證 token 的 `auth_time` 加 7 天，期間不會因閒置自動登出；確認里程碑、匯出、封存、刪除與終止仍會要求重新驗證。之後恢復若使用重新驗證後的新 `auth_time`，新 session 以該時間起算。人員離座時請鎖定電腦。
 5. 離開共用電腦前，按「登出」，等待成功訊息，再重新載入確認仍在登入頁。登出錯誤時不要假設 session 已清除；停止使用該瀏覽器並回報。
 
@@ -70,8 +70,8 @@ CP-05 API 只接受單筆患者（畫面以選取帶入，不手打代碼）；�
 
 1. **封存：** 由負責人核准一筆合成記錄與範圍。候選表單只用選取的單一患者（不手打代碼），沒有 preview/fingerprint；必須先在同一核准 release 的受驗收 Workbench 讀回該 synthetic record 與其預約，確認沒有未來 `confirmed`／`arrived` 預約，否則停止。source 要求封存動作有 fresh Google＋TOTP。若畫面不能讓操作者把唯一對象對到本次核准並核對 30 日後才可送人工刪除審理的日期，就不要執行。
 2. **復原：** 未永久刪除前（不限 30 日，登記簿 2026-10-30 條），由 manager 核對同一合成記錄後申請復原。source contract 不要求此動作 fresh reauth；仍須 manager 登入並在畫面確認。30 日只決定何時可送人工刪除審理，不限制復原；復原不會重啟已撤銷登入 session。若一直顯示「資料狀態已變更」，重新整理也不會好，可能是他的回診追蹤紀錄讀不懂；請停止並交給維護者，不要重複送出。沒有已驗證畫面時停止。
-3. **Legal hold：** 由有 `manage_business_retention` 權限的 manager，依已核准理由及範圍設定或解除；source contract 不要求此動作 fresh reauth。確認狀態讀回；有 hold 的資料不可永久刪除。權限或讀回不明時停止。
-4. **永久刪除：** 不會自動發生。只可在封存滿 30 天、無 legal hold、依存關係已對帳、reason code 屬核准選項時，對另行核准的 exact synthetic record 重新 Google＋TOTP 後執行。UI 候選提供已選患者、原因與確認勾選，但 source 沒有 preview/fingerprint 確認步驟；沒有正式 UI 的單一對象核對與本次範圍核准前，禁止操作。不得用「全部」選擇或擴大 scope。
+3. **Legal hold：** 只有主管（`delete_or_hold_patient_records` 權限）可以，維護者不行；依已核准理由及範圍設定或解除；source contract 不要求此動作 fresh reauth。確認狀態讀回；有 hold 的資料不可永久刪除。權限或讀回不明時停止。
+4. **永久刪除：** 只有主管可以，維護者不行。不會自動發生。只可在封存滿 30 天、無 legal hold、依存關係已對帳、reason code 屬核准選項時，對另行核准的 exact synthetic record 重新 Google＋TOTP 後執行。UI 候選提供已選患者、原因與確認勾選，但 source 沒有 preview/fingerprint 確認步驟；沒有正式 UI 的單一對象核對與本次範圍核准前，禁止操作。不得用「全部」選擇或擴大 scope。
 5. 執行後按回傳結果確認患者及預約狀態；audit 記錄與備份／PITR 依政策保留，因此不可宣稱所有副本已即時刪除。還原備份時須依核准流程處理既有刪除紀錄。操作未完成、任何層 partial 或出現 hold 時保持未結，不重複操作、不把失敗改標 complete。
 
 **本節所有 destructive synthetic 操作均另需精確範圍 owner approval。不可套用至真實病患或 production。**
