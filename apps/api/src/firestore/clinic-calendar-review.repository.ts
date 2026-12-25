@@ -38,19 +38,13 @@ import type {
 import type { FirestoreBookingRepository } from './booking.repository.js';
 import { COLLECTIONS } from './booking/collections.js';
 import { parsePilotIdempotencyRecord } from './calendar-pilot.repository.js';
+import { CALENDAR_PILOT_COLLECTIONS } from './calendar-pilot/collections.js';
 import {
   ConflictError,
   ServiceUnavailableError
 } from '../platform/errors/api-error.js';
 
-const CANDIDATES = 'calendar_pilot_candidates';
-const MIRRORS = 'calendar_pilot_mirrors';
-const AUDITS = 'calendar_pilot_audit_events';
 const APPOINTMENT_OUTBOX = 'outbox_jobs';
-// Shared with the CAL-PILOT review path on purpose: the key, the fingerprint
-// and the stored response have the same shape there, so a retry is answered
-// the same way whichever path recorded the first request.
-const IDEMPOTENCY = 'calendar_pilot_idempotency';
 
 export function clinicCalendarRestoreOutbox(input: {
   readonly candidateId: string;
@@ -117,10 +111,13 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
     decide: ClinicCalendarReviewDecider
   ): Promise<ReviewCalendarCandidateResponse | undefined> {
     const candidateRef = this.db
-      .collection(CANDIDATES)
+      .collection(CALENDAR_PILOT_COLLECTIONS.candidates)
       .doc(command.candidateId);
+    // Shared with the CAL-PILOT review path on purpose: the key, the fingerprint
+    // and the stored response have the same shape there, so a retry is answered
+    // the same way whichever path recorded the first request.
     const idempotencyRef = this.db
-      .collection(IDEMPOTENCY)
+      .collection(CALENDAR_PILOT_COLLECTIONS.idempotency)
       .doc(sha256(`${command.actorId}:${command.idempotencyKey}`).slice(0, 40));
     const fingerprint = sha256(
       JSON.stringify({
@@ -177,7 +174,9 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
       // the historical CAL-PILOT staging project. Check that live authority
       // in this transaction (not a hard-coded staging expiry), before writes.
       const configuration = await transaction.get(
-        this.db.collection('calendar_pilot_configuration').doc('active')
+        this.db
+          .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
+          .doc('active')
       );
       const data = configuration.data();
       const parsed = CalendarPilotSourceConfigurationSchema.safeParse(data);
@@ -236,13 +235,16 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
           : { titlePrefill: FieldValue.delete() })
       });
       const auditEventId = randomUUID();
-      transaction.create(this.db.collection(AUDITS).doc(auditEventId), {
-        action: decision.auditAction,
-        actorId: command.actorId,
-        actorRole: command.actorRole,
-        candidateId: command.candidateId,
-        occurredAt: command.occurredAt
-      });
+      transaction.create(
+        this.db.collection(CALENDAR_PILOT_COLLECTIONS.audits).doc(auditEventId),
+        {
+          action: decision.auditAction,
+          actorId: command.actorId,
+          actorRole: command.actorRole,
+          candidateId: command.candidateId,
+          occurredAt: command.occurredAt
+        }
+      );
       if (decision.restoreCalendar && stored.localRecordId !== undefined) {
         const restore = clinicCalendarRestoreOutbox({
           candidateId: command.candidateId,
@@ -287,7 +289,7 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
       throw new ConflictError();
 
     const snapshot = await transaction.get(
-      this.db.collection(MIRRORS).doc(mirrorId.data)
+      this.db.collection(CALENDAR_PILOT_COLLECTIONS.mirrors).doc(mirrorId.data)
     );
     const parsed = CalendarPilotMirrorRecordSchema.safeParse(snapshot.data());
     if (!parsed.success) throw new ConflictError();

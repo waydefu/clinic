@@ -1,0 +1,42 @@
+import { CalendarPilotAvailabilityOverlapRecordSchema } from '@beauessence/contracts';
+import {
+  calendarBlockTakesSlot,
+  type CalendarWantedSlot
+} from '@beauessence/domain';
+import type { Transaction } from 'firebase-admin/firestore';
+
+import { ConflictError } from '../../platform/errors/api-error.js';
+import { CALENDAR_PILOT_COLLECTIONS } from './collections.js';
+import type { CalendarPilotContext } from './pilot-context.js';
+import { documentData } from './records.js';
+
+/** `ownId` is the record being moved: its own block never counts. */
+export async function assertSlotFree(
+  context: CalendarPilotContext,
+  transaction: Transaction,
+  slot: CalendarWantedSlot,
+  ownId: string | undefined
+): Promise<void> {
+  const blocks = await transaction.get(
+    context.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.blocks)
+      .where('startsAt', '<', slot.endsAt)
+  );
+  if (
+    blocks.docs.some((document) => {
+      const block = documentData(
+        CalendarPilotAvailabilityOverlapRecordSchema,
+        document
+      );
+      return (
+        document.id !== ownId &&
+        calendarBlockTakesSlot(
+          // The query returns only documents that have a startsAt.
+          { ...block, startsAt: String(block['startsAt']) },
+          slot
+        )
+      );
+    })
+  )
+    throw new ConflictError(undefined, 'SLOT_TAKEN');
+}
