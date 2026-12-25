@@ -163,12 +163,13 @@ export function cardActions(
     add('correct_no_show', '更正爽約', 'refresh');
   // 不可逆的紅字排最後。
   if (open) add('cancel', '取消預約', 'can', { danger: true });
-  // 已到診的，預約開始前連按鈕都不放：客人就在這裡，不用寫「開始後才能記」。
-  if (
-    unstarted ||
-    (status === 'arrived' && Date.parse(appointment.startsAt) <= now)
-  )
-    add('no_show', '爽約', 'noShow', { danger: true });
+  // 已到診的，預約開始前先藏著：客人就在這裡，不用寫「開始後才能記」。
+  if (unstarted || status === 'arrived')
+    add('no_show', '爽約', 'noShow', {
+      danger: true,
+      whenDue: !unstarted,
+      hidden: !unstarted && Date.parse(appointment.startsAt) > now
+    });
   // 櫃台被委派時也能刪，按下去要出示授權碼（D-006；線上沒有委派）。
   if ([...own, ...delegated].includes(PERMISSIONS.DELETE_APPOINTMENT))
     add('delete', '刪除紀錄', 'bin', { danger: true });
@@ -255,7 +256,7 @@ function actionHtml(state, appointment, action) {
     }[action.id];
     return `<button class="${cls}" type="button" ${hook}="${id}">${mark}${action.label}</button>`;
   }
-  return `<button class="${cls}" type="button" data-appointment-action="${action.id}" data-appointment-id="${id}">${mark}${action.label}</button>`;
+  return `<button class="${cls}" type="button" data-appointment-action="${action.id}" data-appointment-id="${id}"${action.whenDue ? ' data-when-due' : ''}${action.hidden ? ' hidden' : ''}>${mark}${action.label}</button>`;
 }
 
 const countText = (left) => `還可以寫 ${left} 個字`;

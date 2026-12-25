@@ -189,7 +189,7 @@ export function contactsHtml({ rows, truncated }, state, today, status) {
     rows.length === 0 ? line('現在沒有要聯絡的客人。') : '',
     now.length > 0
       ? list(now)
-      : later.length > 0
+      : later.length > 0 && !truncated && status !== 'error'
         ? line('今天的電話都打完了。')
         : '',
     later.length > 0
@@ -207,12 +207,14 @@ const editing = (host) =>
   host.contains(document.activeElement) &&
   document.activeElement.matches('input, select, textarea');
 
+const contactsShown = (state) => mayContact(state) && phase !== 'denied';
+
 let host;
 function drawContacts(ctx) {
   const { state, elements } = ctx;
   host = elements['contact-list'];
   const section = elements['contact-section'];
-  section.hidden = !mayContact(state) || phase === 'denied';
+  section.hidden = !contactsShown(state);
   // 樣式還沒載好就先不畫，免得閃一下沒有樣式的清單。
   if (section.hidden || !styled) return;
   const html = contactsHtml(
@@ -360,22 +362,13 @@ function unregisteredHtml(state, editingIds, today) {
 }
 
 function unbookedHtml(state) {
-  // 同一位客人也在上面的清單裡：說清楚，數字才不會看起來對不上。
-  const { alsoListed } = followUpCounts(
-    state,
-    contacts?.rows,
-    taipeiTodayDate()
-  );
-  const also =
-    alsoListed === 0
-      ? ''
-      : `<p class="contact-line">有 ${alsoListed} 位也在上面「要聯絡的客人」裡，件數只算一次。</p>`;
   const { unbooked } = followUpQueues(state);
   const older = olderText(state, '約');
   if (unbooked.length === 0)
     return older || '<p class="contact-line">沒有要約回診的客人。</p>';
   const manage = canManage(state);
-  return `${also}<ul class="contact-list">${unbooked
+  // 同一位也在上面清單裡的那一句由 drawAlso 填：名單可能比這一段晚到。
+  return `<p class="contact-line" data-also-listed hidden></p><ul class="contact-list">${unbooked
     .map(({ appointment, decision }) => {
       const id = escapeHtml(appointment.id);
       const item = appointment.itemLabel
@@ -391,7 +384,11 @@ function unbookedHtml(state) {
 }
 
 /** 件數：照畫面上三段的順序寫，加起來和側欄的數字一樣。 */
-export function summaryHtml(state, list, { today, ready, editing = false }) {
+export function summaryHtml(
+  state,
+  list,
+  { today, ready, stale = false, editing = false }
+) {
   const { calls, unregistered, unbooked, total } = followUpCounts(
     state,
     list?.rows,
@@ -399,11 +396,14 @@ export function summaryHtml(state, list, { today, ready, editing = false }) {
   );
   if (total > 0)
     return `<p>共 ${total} 件要處理：${calls === undefined ? '' : `要打電話\u00a0${calls}，`}還沒登錄\u00a0${unregistered}，還沒約\u00a0${unbooked}。</p>`;
-  // 名單完整讀到、三段都沒有了，才說「都追完了」。
+  // 名單和預約都是最新、完整的，三段都沒有了，也沒有過了時間還沒處理的，才說「都追完了」。
   if (
     !ready ||
+    stale ||
+    state.appointmentsTruncated === true ||
     list?.rows === undefined ||
     list.truncated ||
+    list.rows.some((row) => row.reason === 'overdue') ||
     editing ||
     state.appointmentsBacklog?.undecided !== undefined ||
     followUpQueues(state).unbooked.length > 0
@@ -418,11 +418,30 @@ export function summaryHtml(state, list, { today, ready, editing = false }) {
   });
 }
 
+/** 同一位客人也在上面的清單裡：說清楚，數字才不會看起來對不上。名單到了、變了都重算。 */
+function drawAlso({ state, elements }) {
+  const box =
+    elements['follow-up-pending-list'].querySelector('[data-also-listed]');
+  if (box === null) return;
+  const { alsoListed } = followUpCounts(
+    state,
+    contacts?.rows,
+    taipeiTodayDate()
+  );
+  box.hidden = alsoListed === 0;
+  box.textContent =
+    alsoListed === 0
+      ? ''
+      : `有 ${alsoListed} 位也在上面「要聯絡的客人」裡，件數只算一次。`;
+}
+
 let summary;
-function drawSummary({ state, elements, editingFollowUps }) {
+export function drawSummary(ctx) {
+  const { state, elements, editingFollowUps } = ctx;
   const html = summaryHtml(state, contacts, {
     today: taipeiTodayDate(),
     ready: phase === 'ready',
+    stale: ctx.stale === true,
     editing: editingFollowUps.size > 0
   });
   const box = elements['follow-up-summary'];
@@ -436,8 +455,17 @@ function drawSummary({ state, elements, editingFollowUps }) {
   const done = html.includes('is-banner');
   elements['follow-up-workflow'].hidden = done;
   elements['follow-up-pending'].hidden = done;
-  if (done && contacts.rows.length === 0)
-    elements['contact-section'].hidden = true;
+  // 還有一列在送出或正在填（pendingDraw）就先留著，畫好才收。
+  const section = elements['contact-section'];
+  const focused =
+    document.activeElement !== null &&
+    section.contains?.(document.activeElement);
+  section.hidden =
+    !contactsShown(state) ||
+    (done && contacts.rows.length === 0 && !pendingDraw);
+  if (section.hidden && focused)
+    elements['follow-up-heading'].focus({ preventScroll: true });
+  drawAlso(ctx);
 }
 
 /** 畫回診頁；回傳前 DOM 已更新，表單的占位與月曆由呼叫端接手。 */
@@ -474,6 +502,7 @@ export function bindFollowUpPage(ctx) {
   const section = elements['follow-up-section'];
   const redraw = () => {
     drawContacts(ctx);
+    drawSummary(ctx);
     ctx.renderNav();
   };
   // 員工自己按的只換那一列，立刻有反應；別列送到一半的按鈕不會被換掉。

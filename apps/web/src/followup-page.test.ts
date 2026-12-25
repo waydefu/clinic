@@ -34,7 +34,8 @@ const row = (extra: Record<string, unknown> = {}) => ({
 const summaryBox = () => ({
   'follow-up-summary': { dataset: {} },
   'follow-up-workflow': {},
-  'follow-up-pending': {}
+  'follow-up-pending': {},
+  'follow-up-pending-list': { querySelector: () => null }
 });
 const load = async () => {
   vi.resetModules();
@@ -154,9 +155,32 @@ describe('最上面那一塊', () => {
       await show({ rows: [], truncated: true }),
       await show({ rows: undefined, truncated: false }),
       await show(none, { ready: false }),
-      await show(none, { editing: true })
+      await show(none, { editing: true }),
+      // 預約資料是舊的，或只讀到一部分。
+      await show(none, { stale: true }),
+      (await load()).summaryHtml(
+        { ...state, appointmentsTruncated: true },
+        none,
+        { today: TODAY, ready: true }
+      ),
+      // 過了時間還沒處理的還列在下面。
+      await show({ rows: [row({ reason: 'overdue' })], truncated: false })
     ])
       expect(html).toBe('');
+  });
+  it('名單沒列完或更新不到時，不說「今天的電話都打完了」', async () => {
+    const { contactsHtml } = await load();
+    const rows = [row({ nextCallOn: '2026-12-23' })];
+    const said = '今天的電話都打完了。';
+    expect(contactsHtml({ rows, truncated: false }, state, TODAY)).toContain(
+      said
+    );
+    expect(contactsHtml({ rows, truncated: true }, state, TODAY)).not.toContain(
+      said
+    );
+    expect(
+      contactsHtml({ rows, truncated: false }, state, TODAY, 'error')
+    ).not.toContain(said);
   });
   it('「正在載入回診頁…」蓋上去以後，內容一樣也會換回來', async () => {
     const { refreshContacts } = await load();
@@ -177,7 +201,7 @@ describe('最上面那一塊', () => {
     await refreshContacts(ctx, { force: true });
     expect(box.innerHTML).toContain('回診都追完了');
     // admin-bootstrap 在頁面模組載入前會先寫上這一句。
-    box.innerHTML = '正在載入回診頁…';
+    box.innerHTML = '';
     delete box.dataset.ready;
     await refreshContacts(ctx, { force: true });
     expect(box.innerHTML).toContain('回診都追完了');

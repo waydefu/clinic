@@ -332,6 +332,10 @@ const followUpContext = {
   get editingFollowUps() {
     return editingFollowUps;
   },
+  // 「現在更新不了」：畫面上是舊資料，不能說都追完了。
+  get stale() {
+    return elements['sync-line'].classList.contains('is-failed');
+  },
   goToAppointment: (id) => showAppointment(id),
   message,
   render,
@@ -359,6 +363,8 @@ function loadFollowUp() {
     elements['follow-up-summary'].removeAttribute('data-ready');
     try {
       followupPage = await import('./modules/followup-page.js');
+      // 橫幅和今天頁共用一份樣式。
+      await loadDailyStyles();
       await followupPage.loadFollowUpStyles();
     } catch {
       // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
@@ -1350,9 +1356,15 @@ function applyVisitTiming() {
       .join(', ')
   )) {
     const action = button.dataset.appointmentAction;
+    const due = isVisitDue(action, button.dataset.appointmentId);
     const hintId = `visit-hint-${button.dataset.appointmentId}-${action}`;
     const hint = document.getElementById(hintId);
-    if (isVisitDue(action, button.dataset.appointmentId)) {
+    // 已到診的：預約開始前不出現，到了時間自己出現，不用重開卡片。
+    if (button.hasAttribute('data-when-due')) {
+      button.toggleAttribute('hidden', !due);
+      continue;
+    }
+    if (due) {
       button.removeAttribute('aria-disabled');
       button.removeAttribute('title');
       button.removeAttribute('aria-describedby');
@@ -1690,6 +1702,9 @@ function renderSummary() {
       openId: cardModule?.openCardId()
     })
   );
+  // 因為卡片打開而展開的，收起卡片後也照樣開著：那一列不會不見。
+  if (elements['today-list'].querySelector('[data-ended] .is-open') !== null)
+    endedOpen = true;
   applyVisitTiming();
 }
 
@@ -1758,6 +1773,7 @@ function loadBooking() {
     try {
       page = await import('./modules/booking-page.js');
       bookingModule = page;
+      await loadDailyStyles();
       await page.loadBookingStyles();
     } catch {
       // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
@@ -2028,6 +2044,8 @@ window.setInterval(() => {
   if (state === undefined) return;
   syncBell();
   tickToday();
+  // 開著的卡片：到了預約時間，「爽約」自己出現。
+  if (cardModule?.openCardId() !== undefined) applyVisitTiming();
   tickWeek();
   applyVisitTiming();
 }, OVERDUE_POLL_MS);
@@ -2058,7 +2076,11 @@ async function startOnline() {
       enforceRoleDomBoundary();
       render();
     },
-    enabled: () => state?.session?.authenticated === true
+    enabled: () => state?.session?.authenticated === true,
+    onStatus: () => {
+      if (followupReady && activePanel === 'follow-up-section')
+        followupPage.drawSummary(followUpContext);
+    }
   });
 }
 // 下載失敗的模組在同一頁不能再載一次，只能重新載入；不接著開機，免得少了
@@ -2581,6 +2603,7 @@ async function openCardFor(id) {
   const appointment = state.appointments.find((item) => item.id === id);
   if (row === undefined || appointment === undefined) return false;
   row.closest('details')?.setAttribute('open', '');
+  if (row.closest('[data-ended]') !== null) endedOpen = true;
   const module = await loadCard();
   if (module === undefined) return false;
   const opened = await module.openAppointmentCard(row, appointment, cardDeps);

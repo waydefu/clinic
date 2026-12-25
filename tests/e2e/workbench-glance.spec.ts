@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 
-import { contact, hours, serve, taipeiDay, visit } from './support/followup';
+import {
+  contact,
+  hours,
+  said,
+  serve,
+  taipeiDay as realDay,
+  visit
+} from './support/followup';
 import { expect, test } from './support/test';
 import {
   chooseCalendarSlot,
@@ -19,6 +26,11 @@ import {
 // 工作臺「一眼看懂」：數字對得起來、橫幅與更新不了、按鈕旁邊寫清楚是誰、
 // 手機上不跳動也不掉行。每一條都是 2026-12-25 評分時實際看到的問題。
 
+/** 畫面上的今天。週日診所休息、本週頁直接看下一週，所以改用週一，哪一天跑都一樣。 */
+const taipeiDay = (offset = 0) =>
+  realDay(offset + (new Date(`${realDay()}T00:00Z`).getUTCDay() === 0 ? 1 : 0));
+/** 畫面上的「12月31日（四）」；跨年時前面有年份。 */
+const dayName = (day: string) => said(`${day}T04:00:00Z`).slice(0, -5);
 /** 台北今天的某個時刻；畫面的時鐘固定在今天 14:05。 */
 const at = (time: string, offset = 0) =>
   new Date(`${taipeiDay(offset)}T${time}:00+08:00`).toISOString();
@@ -135,6 +147,47 @@ test.describe('今天頁與本週頁的數字', () => {
     await expect(row(page, '王美玲')).toBeHidden();
   });
 
+  test('卡片開著時記了爽約：收起卡片後，他還在「已結束」裡看得到', async ({
+    page
+  }) => {
+    const server = await openStaff(page, {
+      rows: [...DAY(), booking('appointment_9', '林志明', '13:50', 'confirmed')]
+    });
+    const card = row(page, '林志明');
+    await openCard(card);
+    await card.locator('[data-appointment-action="no_show"]').click();
+    await page
+      .locator('.confirm-dialog .button:not(.button-secondary)')
+      .click();
+    const ended = page.locator('#today-list [data-ended]');
+    await expect(ended.filter({ hasText: '林志明' })).toHaveCount(1);
+    await expect(card).toBeVisible();
+    if ((await card.getAttribute('class'))?.includes('is-open'))
+      await card.locator('.appt-name').click();
+    await expect(card).not.toHaveClass(/is-open/);
+    // 別的櫃台動了另一筆：清單重畫。
+    server.rows.find((item) => item.appointmentId === 'appointment_7')!.status =
+      'arrived';
+    await page.locator('#sync-refresh').click();
+    await expect(row(page, '黃俊傑')).toContainText('已到診');
+    await expect(card).toBeVisible();
+  });
+
+  test('已到診的：到了預約時間「爽約」自己出現，不用重開卡片', async ({
+    page
+  }) => {
+    await openStaff(page, { rows: DAY() }, { time: '14:29' });
+    const card = row(page, '蔡雅婷');
+    await openCard(card);
+    const noShow = card.locator('[data-appointment-action="no_show"]');
+    await expect(noShow).toBeHidden();
+    await expect(card).not.toContainText('預約開始後才能記爽約');
+    await page.clock.setFixedTime(new Date(at('14:31')));
+    await page.clock.runFor(61_000);
+    await expect(noShow).toBeVisible();
+    await expect(noShow).not.toHaveAttribute('aria-disabled');
+  });
+
   test('本週沒有預約的日子只有一行', async ({ page }) => {
     await openStaff(page, { rows: [] });
     await showPanel(page, 'week-section');
@@ -215,7 +268,7 @@ test.describe('橫幅與更新不了', () => {
     await page.locator('#booking-form button[type="submit"]').click();
     const done = page.locator('#booking-done');
     await expect(done.locator('.is-banner .next-up-lead')).toHaveText(
-      /^約好了，\d+月\d+日（.）$/
+      `約好了，${said(hours(48)).slice(0, -5)}`
     );
     await expect(done.locator('.next-up-time')).toHaveText(/^\d\d:\d\d$/);
     await expect(done.locator('.next-up-name')).toHaveText('游雅琪');
@@ -244,10 +297,65 @@ test.describe('橫幅與更新不了', () => {
     await showPanel(page, 'follow-up-section');
     const banner = page.locator('#follow-up-summary .is-banner');
     await expect(banner).toContainText('回診都追完了');
-    const [, month, day] = taipeiDay(6).split('-').map(Number);
-    await expect(banner).toContainText(`下一位要追的：${month}月${day}日`);
+    await expect(banner).toContainText(
+      `下一位要追的：${dayName(taipeiDay(6))}`
+    );
     await expect(page.locator('#follow-up-workflow')).toBeHidden();
     await expect(page.locator('#follow-up-pending')).toBeHidden();
+  });
+
+  test('一進來就是回診頁：橫幅照樣有樣式', async ({ page }) => {
+    await openStaff(page);
+    await page.goto('/staff?internalTestBooking=1#follow-up-section');
+    await page.reload();
+    const banner = page.locator('#follow-up-summary .is-banner');
+    await expect(banner).toContainText('回診都追完了');
+    await expect(banner).toHaveCSS('display', 'flex');
+  });
+
+  test('還有過了時間沒處理的，就不說都追完了', async ({ page }) => {
+    await openStaff(page, {
+      contacts: [
+        contact('appointment_c', {
+          reason: 'overdue',
+          status: 'confirmed',
+          startsAt: at('10:00', -2)
+        })
+      ]
+    });
+    await showPanel(page, 'follow-up-section');
+    await expect(page.locator('#contact-list')).toContainText('合成客人c');
+    await expect(page.locator('#follow-up-summary .is-banner')).toHaveCount(0);
+  });
+
+  test('打完最後一通：只剩橫幅，焦點在回診標題', async ({ page }) => {
+    await openStaff(page, { contacts: [contact('appointment_a')] });
+    await showPanel(page, 'follow-up-section');
+    await page
+      .locator('#contact-list')
+      .getByRole('button', { name: '聯絡到了' })
+      .click();
+    await expect(page.locator('#follow-up-summary .is-banner')).toContainText(
+      '回診都追完了'
+    );
+    await expect(page.locator('#contact-section')).toBeHidden();
+    await expect(page.locator('#follow-up-heading')).toBeFocused();
+  });
+
+  test('更新不了的時候不說都追完了', async ({ page }) => {
+    await openStaff(page);
+    await showPanel(page, 'follow-up-section');
+    const banner = page.locator('#follow-up-summary .is-banner');
+    await expect(banner).toBeVisible();
+    await page.route('**/v1/bookings**', (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+      })
+    );
+    await page.locator('#sync-refresh').click();
+    await expect(page.locator('#sync-line')).toContainText('現在更新不了');
+    await expect(banner).toHaveCount(0);
   });
 
   for (const theme of ['light', 'warm', 'dark'])
@@ -301,6 +409,46 @@ test.describe('橫幅與更新不了', () => {
 });
 
 test.describe('回診頁', () => {
+  test('同一位也在要聯絡的清單裡：名單晚到，那一句也會寫上去', async ({
+    page
+  }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const seed = {
+      contacts: [
+        contact('appointment_v', {
+          target: { kind: 'follow_up', id: 'patient_appointment_v' },
+          reason: 'follow_up_unbooked',
+          status: 'completed'
+        })
+      ],
+      rows: [
+        visit('appointment_v', {
+          followUp: { decision: 'required', dueAt: null, current: true }
+        })
+      ]
+    };
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(new Date(at(NOW)));
+    await serve(page, seed);
+    await page.route('**/v1/contacts', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'follow-up-section');
+    await expect(page.locator('#follow-up-pending-list')).toContainText(
+      '合成客人看診'
+    );
+    release();
+    await expect(page.locator('#follow-up-pending-list')).toContainText(
+      '有 1 位也在上面「要聯絡的客人」裡，件數只算一次。'
+    );
+  });
+
   test('件數和名單對得起來：過了時間的另外放，今天要打的標在名字旁', async ({
     page
   }) => {

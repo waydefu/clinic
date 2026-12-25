@@ -145,7 +145,13 @@ export function syncText({ ok, at, waiting }, today = taipeiTodayDate()) {
 }
 
 // 接上頁面事件：重新可見、每 2 分鐘、表單關閉後補畫、手動按鈕。
-export function startWorkbenchSync({ elements, read, apply, enabled }) {
+export function startWorkbenchSync({
+  elements,
+  read,
+  apply,
+  enabled,
+  onStatus = () => {}
+}) {
   // 按下到放開之間不重畫：按鈕被換掉，瀏覽器就不會送出 click（點了沒反應）。
   let pressing = false;
   const sync = createWorkbenchSync({
@@ -158,6 +164,7 @@ export function startWorkbenchSync({ elements, read, apply, enabled }) {
       elements['sync-line'].classList.toggle('is-failed', !status.ok);
       elements['sync-title'].hidden = status.ok;
       elements['sync-text'].textContent = syncText(status);
+      onStatus();
     }
   });
   document.addEventListener('visibilitychange', () => {
