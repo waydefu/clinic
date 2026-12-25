@@ -409,7 +409,7 @@
   transition: transform var(--motion-fast) var(--ease-standard);
   width: 1rem;
 }
-.appt-row.is-open .appt-caret svg {
+.appt-row.is-open .appt-line .appt-caret svg {
   transform: rotate(180deg);
 }
 .appt-name:hover {
@@ -796,6 +796,9 @@
 .visit-not-due-hint {
   flex-basis: 100%;
 }
+.appt-primary > .visit-not-due-hint {
+  flex: 0 1 auto;
+}
 .appt-line > .visit-not-due-hint {
   color: var(--ink-muted);
   font-size: var(--text-body);
@@ -924,7 +927,7 @@
   }
   /* 「回到今天、回到本週」接在日期右邊，「建立預約」才不會被擠到下一行。 */
   .today-head h2:has(+ .today-pick:not([hidden])) {
-    flex-basis: calc(100% - 6.5rem);
+    flex-basis: calc(100% - 7rem);
   }
   .today-head .today-create {
     margin-left: auto;
@@ -1192,6 +1195,10 @@
     column-gap: var(--space-2xs);
     grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 7rem);
   }
+  /* 五個字的名字也排得進一行。 */
+  .appt-row.appt-row.appt-row.appt-row:not(.is-find) .appt-name {
+    font-size: var(--text-body);
+  }
   .appt-row.appt-row.appt-row.is-find .appt-line {
     grid-template-areas:
       'sel name stat'
@@ -1434,7 +1441,10 @@
 
 /* 展開的卡片：主要動作在上緣右側；備註是可按的膠囊。 */
 .appt-primary {
+  align-items: center;
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
   justify-content: flex-end;
 }
 .appt-primary:empty {
@@ -1735,20 +1745,29 @@
     border: 1px solid ButtonText;
   }
 }
-/* 320px 的手機：翻日期的按鈕只留圖示（名稱仍讀得到），「建立預約」才排得進同一行。 */
-@media (max-width: 22rem) {
+/* 320px 的手機：翻日期的按鈕只留圖示（名稱仍讀得到），「建立預約」才排得進同一行。
+   量的是標題列自己的寬度（320 減兩側留白是 288）。 */
+.today-head {
+  container-type: inline-size;
+}
+@media (max-width: 30rem) {
+  .today-head {
+    column-gap: var(--space-2xs);
+  }
+}
+@container (max-width: 19rem) {
+  .today-word {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
   .today-nav > .today-pick {
-    font-size: 0;
-    gap: 0;
     justify-content: center;
     min-width: var(--control-height-md);
     padding: 0;
-  }
-  .today-nav > .today-pick > [data-icon] {
-    font-size: var(--text-body);
-  }
-  .today-head {
-    column-gap: var(--space-2xs);
   }
   .today-head > .today-pick {
     padding: 0 var(--space-2xs);

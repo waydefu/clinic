@@ -611,8 +611,8 @@ const awayText = (start, now) => {
  * 和「下一位」同一個樣子的橫幅，只給人看、不能按：今天沒有預約、約好了、回診都追完了。
  * `lead` 是名稱上面那一行，`more` 是線下面那一行（可以沒有）。
  */
-export const bannerHtml = ({ figure, lead, title, more = '' }) =>
-  `<div class="next-up-open is-banner"><span class="next-up-time"><strong>${escapeHtml(figure)}</strong></span><span class="next-up-body"><span class="next-up-lead">${escapeHtml(lead)}</span><span class="next-up-name">${escapeHtml(title)}</span></span>${more === '' ? '' : `<span class="next-up-meta"><span>${escapeHtml(more)}</span></span>`}</div>`;
+export const bannerHtml = ({ figure, lead, day = '', title, more = '' }) =>
+  `<div class="next-up-open is-banner"><span class="next-up-time"><strong>${escapeHtml(figure)}</strong></span><span class="next-up-body"><span class="next-up-lead">${escapeHtml(lead)}<span class="nowrap">${escapeHtml(day)}</span></span><span class="next-up-name">${escapeHtml(title)}</span></span>${more === '' ? '' : `<span class="next-up-meta"><span>${escapeHtml(more)}</span></span>`}</div>`;
 
 export function renderNextUp(state, now = Date.now()) {
   const next = nextUpAppointment(state, now);

@@ -356,7 +356,7 @@ function warmFollowUp() {
 function loadFollowUp() {
   followupLoading ??= (async () => {
     elements['follow-up-summary'].textContent = '正在載入回診頁…';
-    delete elements['follow-up-summary'].dataset.ready;
+    elements['follow-up-summary'].removeAttribute('data-ready');
     try {
       followupPage = await import('./modules/followup-page.js');
       await followupPage.loadFollowUpStyles();
@@ -2447,7 +2447,8 @@ elements['week-view'].addEventListener('click', async (event) => {
   const id = button.dataset.weekEvent;
   const module = await loadCard();
   if (module === undefined) return;
-  if (module.openCardId() === id) {
+  // 同一筆可能開在別頁（例如剛按過「看這一筆」）：在這一頁開著才是要收起。
+  if (weekOpenId === id && module.openCardId() === id) {
     await module.closeAppointmentCard();
     return;
   }
@@ -2597,7 +2598,7 @@ onRows('click', async (event) => {
   const id = trigger.dataset.appointmentOpen;
   const module = await loadCard();
   if (module === undefined) return;
-  if (module.openCardId() === id) await module.closeAppointmentCard();
+  if (trigger.closest('.is-open') !== null) await module.closeAppointmentCard();
   else await openCardFor(id);
 });
 onRows('click', async (event) => {
@@ -2616,9 +2617,10 @@ async function showDay(day) {
   renderSummary();
 }
 // 「已結束 N 位」員工自己按過就照他的；換一天重新開始。
-elements['today-list'].addEventListener('click', ({ target }) => {
+elements['today-list'].addEventListener('click', (event) => {
+  const target = /** @type {Element} */ (event.target);
   const fold = target.closest('summary')?.parentElement;
-  if (fold?.matches('[data-ended]')) endedOpen = !fold.open;
+  if (fold?.matches('[data-ended]')) endedOpen = !fold.hasAttribute('open');
 });
 function shiftDay(delta) {
   const date = new Date(`${shownDay()}T12:00:00Z`);

@@ -201,7 +201,7 @@
 .contact-form .field-error,
 .followup-form .field-error {
   color: var(--danger);
-  margin: 0;
+  margin: var(--space-2xs) 0 0;
 }
 
 /* 過了時間還沒處理的：和上面算進件數的分開。 */

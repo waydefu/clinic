@@ -834,7 +834,7 @@ function bookingBody(ctx) {
   };
 }
 
-/** 完成橫幅線下那一行：「初診 止鼾　0912-345-678」。 */
+/** 完成橫幅線下那一行：「初診 止鼾」空一格接電話。 */
 function doneDetail(state, appointment) {
   if (appointment === undefined) return '';
   const phone = state.patients.find(
@@ -847,7 +847,7 @@ function doneDetail(state, appointment) {
     phone
   ]
     .filter(Boolean)
-    .join('　');
+    .join('\u3000');
 }
 
 function showDone(ctx, { created, name, startsAt, noteLost, takenOver }) {
@@ -858,7 +858,8 @@ function showDone(ctx, { created, name, startsAt, noteLost, takenOver }) {
   done.innerHTML = assertRenderable(
     `<div id="booking-done-text">${bannerHtml({
       figure: formatTime(startsAt),
-      lead: `約好了，${datedLabel(startsAt)}`,
+      lead: '約好了，',
+      day: datedLabel(startsAt),
       title: name || '這位客人',
       more: doneDetail(ctx.state, created)
     })}</div>${takenOver === undefined ? '' : '<p class="booking-done-takeover">Google 日曆上那一格會跟著更新，不會變成兩筆。</p>'}${noteLost ? '<p class="booking-done-note">備註可能沒有存到，請打開這一筆確認。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`

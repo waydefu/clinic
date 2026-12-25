@@ -8,6 +8,7 @@ import { expect, test } from './support/test';
 import { chooseNationality, fillBirthDate } from './support/patient';
 import { doubleText } from './support/text-size';
 import {
+  clickDelete,
   chooseCalendarSlot,
   chooseWho,
   openCard,
@@ -1959,7 +1960,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await openCard(card);
     await expect(card.locator('.appt-message')).toHaveText(`客人留言${note}`);
     // 備註是文字，不是標記：沒有任何元素是從備註內容長出來的。
-    await expect(card.locator('b')).toHaveCount(0);
+    await expect(card.locator('b:not([data-card-target])')).toHaveCount(0);
   });
 
   test('shows only the server identity review flag without archived patient refs', async ({
@@ -3091,7 +3092,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     await openCard(card);
-    await card.locator('[data-appointment-action="delete"]').click();
+    await clickDelete(card);
     await expect(page.locator('.confirm-dialog')).not.toContainText('回診');
     await page
       .locator('.confirm-dialog-reason select')
@@ -3144,7 +3145,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     await openCard(card);
-    await card.locator('[data-appointment-action="delete"]').click();
+    await clickDelete(card);
     await page
       .locator('.confirm-dialog-reason select')
       .selectOption('created_in_error');
@@ -3793,7 +3794,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(dialog).toBeHidden();
 
     // 刪掉記著「要回診」的就診：先說回診資格會一起取消，刪完再說一次。
-    await pending.locator('[data-appointment-action="delete"]').click();
+    await clickDelete(pending);
     await expect(dialog).toContainText('刪除後回診資格會一起取消');
     await expect(dialog).not.toContainText('已約好的回診會保留');
     await dialog.locator('select').selectOption('created_in_error');
@@ -3914,7 +3915,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-items [data-booking-item]').first().check();
     await chooseCalendarSlot(page.locator('#slots'), 'slot_own_open');
     await page.locator('#booking-form button[type="submit"]').click();
-    await expect(page.locator('#booking-done')).toContainText('已約好');
+    await expect(page.locator('#booking-done')).toContainText('約好了');
 
     await showPanel(page, 'appointments-section');
     await expect(card).toHaveClass(/is-open/);
@@ -6804,7 +6805,7 @@ test.describe('consultants and the attention flag online', () => {
     const done = page.locator('[data-appointment-card="appointment_c3"]');
     await expect(done.locator('select')).toHaveCount(0);
     await expect(done.locator('.appt-consultant')).toHaveText(
-      '已指派，名字讀不到'
+      '諮詢師已指派，名字讀不到'
     );
 
     // 櫃台看不到主管的動作與名單維護。
@@ -6856,7 +6857,7 @@ test.describe('consultants and the attention flag online', () => {
       if (width >= 1280) await expect(rows).toHaveCount(3);
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
       await page.goto('/staff?internalTestBooking=1#overview');
-      await expect(page.locator('#today-list')).toBeVisible();
+      await expect(page.locator('#next-up')).toBeVisible();
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
     });
   }

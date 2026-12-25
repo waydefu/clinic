@@ -102,11 +102,15 @@ test.describe('followup page: customers to call', () => {
     await later.locator('summary').click();
     await expect(row(page, 'appointment_e')).toBeVisible();
     await expect(row(page, 'appointment_e')).toContainText('下次：');
-    // 件數：還沒登錄 1、還沒約 1、要打電話 2（今天要打的與沒排日期的改期取消），側欄與這行同一個數字
+    // 件數和畫面上一位一位數得到的一樣：要打電話 3（今天要打的、改期或取消的、要約回診的）、
+    // 還沒登錄 1、還沒約 1；過了時間的與之後再打的不算。側欄與這行同一個數字
     await expect(page.locator('#follow-up-summary')).toHaveText(
-      '共 4 件要處理：還沒登錄 1，還沒約 1，要打電話 2。'
+      '共 5 件要處理：要打電話\u00a03，還沒登錄\u00a01，還沒約\u00a01。'
     );
-    await expect(page.locator('#nav-follow-up-count')).toHaveText('4');
+    await expect(page.locator('#nav-follow-up-count')).toHaveText('5');
+    await expect(
+      list.locator('.contact-row:visible [data-contact-outcome="reached"]')
+    ).toHaveCount(4); // 3 位現在要打的，加上剛展開的之後再打
   });
 
   test('on a 390 wide phone the four results share one line and a row stays short', async ({
@@ -1042,13 +1046,15 @@ test.describe('followup page: register a follow-up and book it', () => {
     await form.locator('select[name="wait"]').selectOption('custom');
     await form.locator('input[name="customDate"]').fill(sunday);
     await form.getByRole('button', { name: '儲存回診指示' }).click();
-    await expect(page.locator('#status')).toContainText(
-      '那天沒有門診，請改選別天。'
-    );
+    // 錯在哪裡就寫在日期欄位正下方，不只在頁首。
+    const wrong = form.locator('[data-wait-error]');
+    await expect(wrong).toHaveText('那天沒有門診，請改選別天。');
+    await expect(form.locator('input[name="customDate"]')).toBeFocused();
     expect(server.posted).toHaveLength(0);
     await form.locator('select[name="wait"]').selectOption('14');
     await form.getByRole('button', { name: '儲存回診指示' }).click();
     await expect(page.locator('#status')).toContainText('回診指示已登錄');
+    await expect(form.locator('[data-wait-error]:visible')).toHaveCount(0);
     expect(server.posted[0].body.dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(server.posted[0].body.dueTime).toMatch(/:(15|45)$/);
     expect(server.posted[0].body.dueDate >= taipeiDay(14)).toBe(true);
@@ -1166,7 +1172,7 @@ test.describe('followup page: register a follow-up and book it', () => {
     await expect(
       form.locator('[data-select-slot="slot_followup_open"]')
     ).toHaveCount(0);
-    await expect(form.locator('.slot-host-title')).toHaveCount(1);
+    await expect(form.locator('.appt-panel-who')).toHaveCount(1);
     await expect(
       form.locator('input[name$="hangeRequestedBy"][value="clinic"]')
     ).toBeChecked();
@@ -1346,7 +1352,9 @@ test.describe('followup page: register a follow-up and book it', () => {
       '已經過了。請改日期，或改選「不填」。'
     );
     await form.getByRole('button', { name: '儲存回診指示' }).click();
-    await expect(page.locator('#status')).toContainText('請選今天以後的日期。');
+    await expect(form.locator('[data-wait-error]')).toHaveText(
+      '請選今天以後的日期。'
+    );
     expect(server.posted).toHaveLength(0);
     // 「不改了」就放在儲存旁邊；收起來之後焦點回到「調整」。
     await form.getByRole('button', { name: '不改了' }).click();
@@ -1549,7 +1557,7 @@ test.describe('followup page: booking from the call list', () => {
       const reads = server.reads.contacts;
       await page.locator('#booking-form button[type="submit"]').click();
       await expect(page.locator('#booking-done')).toContainText(
-        '已約好：林雅婷'
+        /約好了，.+林雅婷/
       );
       const sent = server.posted.filter((item) => item.path === '/v1/bookings');
       expect(sent).toHaveLength(1);
@@ -1663,9 +1671,9 @@ test.describe('visits older than a week that nobody finished', () => {
       await row(page, 'appointment_old')
         .getByRole('button', { name: '去處理這一筆' })
         .click();
+      // 過去之後那一筆自己打開，不用再按一次。
       const old = card(page, 'appointment_old');
-      await expect(old).toBeVisible();
-      await openCard(old);
+      await expect(old).toHaveClass(/is-open/);
       // 卡片是完整的一筆：備註與項目都在，存檔不會把它們清掉。
       await expect(old).toContainText('止鼾');
       await expect(old).toContainText('鼻中膈彎曲');

@@ -30,7 +30,7 @@ export async function settingsReady(page: Page): Promise<void> {
   });
 }
 
-const PASSWORDS: Record<WorkbenchRole, string> = {
+export const PASSWORDS: Record<WorkbenchRole, string> = {
   admin: 'beauessence-admin',
   front: 'beauessence-front'
 };
@@ -120,7 +120,8 @@ export async function waitForScrollIdle(page: Page): Promise<void> {
 /**
  * 建立一筆預約，走與操作者相同的表單流程。
  *
- * 送出成功後留在同一頁，寫「已約好：…」；這裡接著按「看這一筆」，回來時停在「找預約」。
+ * 送出成功後留在同一頁，寫「約好了，…」；這裡接著按「看這一筆」，回來時停在「找預約」，
+ * 那一筆已經打開。
  */
 export async function createBooking(
   page: Page,
@@ -198,9 +199,12 @@ export async function createBooking(
 /** 建立預約送出之後：等結果出現，按「看這一筆」到「找預約」。 */
 export async function openBooked(page: Page, name = ''): Promise<void> {
   const done = page.locator('#booking-done');
-  await expect(done).toContainText(`已約好：${name}`);
+  await expect(done).toContainText('約好了，');
+  await expect(done).toContainText(name);
   await done.getByRole('button', { name: '看這一筆' }).click();
   await expect(page.locator('#appointments-section')).toBeVisible();
+  // 那一筆會自己打開；等它開好，後面的點擊才不會把它收起來。
+  await expect(page.locator('#appointments .appt-row.is-open')).toBeVisible();
 }
 
 /** 合成狀態在瀏覽器裡的鍵。改版時 state-schema.js 與這裡要一起改。 */
@@ -322,6 +326,28 @@ export async function openCard(card: Locator): Promise<void> {
   if ((await card.getAttribute('class'))?.includes('is-open')) return;
   await card.locator('[data-appointment-open]').first().click();
   await expect(card).toHaveClass(/is-open/);
+}
+
+/** 展開卡片裡的「更多」（刪除收在這裡；已展開就不動）。 */
+export async function openCardMore(card: Locator): Promise<void> {
+  const more = card.locator('[data-card-more]');
+  if ((await more.getAttribute('open')) !== null) return;
+  await more.locator('summary').click();
+  await expect(more).toHaveAttribute('open', '');
+}
+
+/** 展開卡片裡的「更多」，按「刪除紀錄」。 */
+export async function clickDelete(card: Locator): Promise<void> {
+  await openCardMore(card);
+  await card.locator('[data-appointment-action="delete"]').click();
+}
+
+/** 今天頁：把「已結束 N 位」打開（已展開就不動）。 */
+export async function openEnded(page: Page): Promise<void> {
+  const ended = page.locator('#today-list [data-ended]');
+  if ((await ended.getAttribute('open')) !== null) return;
+  await ended.locator('summary').click();
+  await expect(ended).toHaveAttribute('open', '');
 }
 
 /** 改期、取消都要先選「是誰要改的」；預設選客人要改的。 */

@@ -5,6 +5,7 @@ import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 
 import {
+  clickDelete,
   chooseCalendarSlot,
   createBooking,
   login,
@@ -909,7 +910,7 @@ for (const theme of THEMES) {
       await setTheme(page, theme);
       const card = page.locator('[data-appointment-card]').first();
       await openCard(card);
-      await card.locator('[data-appointment-action="delete"]').click();
+      await clickDelete(card);
       const select = page.locator(
         'dialog.confirm-dialog[open] .confirm-dialog-reason select'
       );
