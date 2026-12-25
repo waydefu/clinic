@@ -40,6 +40,7 @@ import type {
 import {
   OPEN_STATUSES,
   SLOT_DURATION_MINUTES,
+  calendarBlockTakesSlot,
   formatBusyTitle,
   formatSyntheticAppointmentTitle,
   closuresForCalendarBlock,
@@ -47,6 +48,7 @@ import {
   parseCalendarEntry,
   taipeiCalendarDate,
   withCalendarClosures,
+  type CalendarWantedSlot,
   type ParsedCalendarEntry,
   type ScheduleClosure
 } from '@beauessence/domain';
@@ -1261,6 +1263,34 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
     });
   }
 
+  /** `ownId` is the record being moved: its own block never counts. */
+  private async assertSlotFree(
+    transaction: Transaction,
+    slot: CalendarWantedSlot,
+    ownId: string | undefined
+  ): Promise<void> {
+    const blocks = await transaction.get(
+      this.db.collection(COLLECTIONS.blocks).where('startsAt', '<', slot.endsAt)
+    );
+    if (
+      blocks.docs.some((document) => {
+        const block = documentData(
+          CalendarPilotAvailabilityOverlapRecordSchema,
+          document
+        );
+        return (
+          document.id !== ownId &&
+          calendarBlockTakesSlot(
+            // The query returns only documents that have a startsAt.
+            { ...block, startsAt: String(block['startsAt']) },
+            slot
+          )
+        );
+      })
+    )
+      throw new ConflictError(undefined, 'SLOT_TAKEN');
+  }
+
   private async applyCandidate(
     transaction: Transaction,
     candidate: CandidateRecord,
@@ -1342,29 +1372,15 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
       Date.parse(parsed.startsAt) >= Date.parse(configuration.expiresAt)
     )
       throw new ConflictError();
-    const incomingBookingKind =
-      parsed.kind === 'appointment' ? parsed.bookingKind : null;
-    const overlapping = await transaction.get(
-      this.db
-        .collection(COLLECTIONS.blocks)
-        .where('startsAt', '<', parsed.endsAt)
+    await this.assertSlotFree(
+      transaction,
+      {
+        startsAt: parsed.startsAt,
+        endsAt: parsed.endsAt,
+        bookingKind: parsed.kind === 'appointment' ? parsed.bookingKind : null
+      },
+      candidate.localRecordId
     );
-    if (
-      overlapping.docs.some((document) => {
-        const block = documentData(
-          CalendarPilotAvailabilityOverlapRecordSchema,
-          document
-        );
-        return (
-          document.id !== candidate.localRecordId &&
-          Date.parse(block.endsAt) > Date.parse(parsed.startsAt) &&
-          (parsed.kind === 'busy' ||
-            block.kind === 'busy' ||
-            block.bookingKind === incomingBookingKind)
-        );
-      })
-    )
-      throw new ConflictError(undefined, 'SLOT_TAKEN');
     const projectionId = candidate.localRecordId ?? randomUUID();
     const appointmentRef = this.db
       .collection(COLLECTIONS.appointments)
@@ -1642,26 +1658,11 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
           .limit(1)
       );
       if (action !== 'cancel') {
-        const overlapping = await transaction.get(
-          this.db
-            .collection(COLLECTIONS.blocks)
-            .where('startsAt', '<', appointment.endsAt)
+        await this.assertSlotFree(
+          transaction,
+          appointment,
+          appointment.appointmentId
         );
-        if (
-          overlapping.docs.some((document) => {
-            const block = documentData(
-              CalendarPilotAvailabilityOverlapRecordSchema,
-              document
-            );
-            return (
-              document.id !== appointment.appointmentId &&
-              Date.parse(block.endsAt) > Date.parse(appointment.startsAt) &&
-              (block.kind === 'busy' ||
-                block.bookingKind === appointment.bookingKind)
-            );
-          })
-        )
-          throw new ConflictError(undefined, 'SLOT_TAKEN');
         if (
           guard.exists &&
           documentData(CalendarPilotGuardRecordSchema, guard).recordId !==
