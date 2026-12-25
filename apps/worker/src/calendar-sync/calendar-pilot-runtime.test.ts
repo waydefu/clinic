@@ -1323,6 +1323,76 @@ describe('calendar pilot lease after a failed Calendar request', () => {
     }
   );
 
+  it.each([
+    {
+      name: '429 on a read',
+      replies: () => [usageLimit(429)],
+      first: { status: 'pending', attemptCount: 1 }
+    },
+    {
+      name: '403 on a read',
+      replies: () => [usageLimit(403)],
+      first: { status: 'pending', attemptCount: 1 }
+    },
+    {
+      name: '403 on a write',
+      replies: () => [syntheticEvent(), usageLimit(403)],
+      first: { status: 'failed', lastErrorCode: 'needs_reconcile' }
+    }
+  ])(
+    'ends the run at a usage limit and gives the other jobs back: $name',
+    async ({ replies, first }) => {
+      const { runtime, configuration, store } = setup({
+        job_1: deleteJob,
+        job_2: { ...deleteJob, createdAt: '2026-12-02T00:00:01.000Z' },
+        job_3: {
+          ...deleteJob,
+          createdAt: '2026-12-02T00:00:02.000Z',
+          attemptCount: 2,
+          nextAttemptAt: '2026-12-02T00:00:03.000Z'
+        }
+      });
+      const sync = inboundListEvents();
+      const transport = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(() =>
+          Promise.resolve(Response.json({ items: [] }))
+        );
+      const answers = replies();
+      for (const reply of answers) transport.mockResolvedValueOnce(reply);
+
+      await expect(runtime.run()).resolves.toEqual({
+        acquired: true,
+        processedJobs: 0,
+        failedJobs: 1
+      });
+      expect(transport).toHaveBeenCalledTimes(answers.length);
+      expect(sync).not.toHaveBeenCalled();
+      expect(store.get('calendar_pilot_outbox/job_1')).toMatchObject(first);
+      const untouched = store.get('calendar_pilot_outbox/job_2');
+      expect(untouched).toMatchObject({
+        status: 'pending',
+        leaseOwner: null,
+        leaseExpiresAt: null
+      });
+      expect(untouched).not.toHaveProperty('attemptCount');
+      expect(untouched).not.toHaveProperty('lastErrorCode');
+      expect(store.get('calendar_pilot_outbox/job_3')).toMatchObject({
+        status: 'pending',
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        attemptCount: 2,
+        nextAttemptAt: '2026-12-02T00:00:03.000Z'
+      });
+      // The skipped sync shows, as it does when Google limits the sync itself.
+      expect(configuration()).toMatchObject({
+        workerLeaseOwner: null,
+        health: 'degraded',
+        lastErrorCode: 'calendar_api_error'
+      });
+    }
+  );
+
   it('does not retry a usage limit that answered a write', async () => {
     const { runtime, configuration, store } = setup({ job_1: deleteJob });
     inboundListEvents();
