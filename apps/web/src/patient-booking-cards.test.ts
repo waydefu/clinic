@@ -5,6 +5,7 @@ import {
   managedCardHtml,
   returnInviteHtml
 } from '../public/modules/patient-booking-cards.js';
+import { patientRescheduleTargets } from '../public/modules/patient-booking-management.js';
 
 const NOW = Date.parse('2026-12-11T02:00:00Z');
 const appointment = {
@@ -99,15 +100,31 @@ describe('managed booking card', () => {
         { ...slot, id: 'slot_initial', kind: 'initial' }
       ]
     };
-    const html = managedCardHtml(appointment, { ...options, state });
-    expect(html).toContain('value="slot_new"');
-    for (const id of ['slot_old', 'slot_taken', 'slot_initial'])
-      expect(html).not.toContain(`value="${id}"`);
     expect(
-      managedCardHtml(appointment, { ...options, state, busy: true }).match(
-        / disabled>/g
-      )
-    ).toHaveLength(3);
+      patientRescheduleTargets(state, appointment, NOW).map((item) => item.id)
+    ).toEqual(['slot_new']);
+    const html = managedCardHtml(appointment, { ...options, state });
+    expect(html).toContain('data-managed-reschedule="appointment_test_001"');
+    expect(html).not.toContain('data-managed-reschedule-slot');
+    // 按了「改期」：月曆的位置出現，取消鍵先收起來，免得按錯。
+    const picking = managedCardHtml(appointment, {
+      ...options,
+      state,
+      picking: true
+    });
+    expect(picking).toContain(
+      'data-managed-reschedule-slot="appointment_test_001"'
+    );
+    expect(picking).not.toContain('data-managed-cancel');
+    // 送出中：不能再挑，改期與取消都停用。
+    const busy = managedCardHtml(appointment, {
+      ...options,
+      state,
+      picking: true,
+      busy: true
+    });
+    expect(busy).not.toContain('data-managed-reschedule-slot');
+    expect(busy.match(/ disabled>/g)).toHaveLength(2);
   });
 
   it('offers the phone instead of buttons without a usable identity', () => {
@@ -132,7 +149,9 @@ it('the booking page loads the cards on demand only', () => {
     'utf8'
   );
   expect(source).toContain(
-    "await import('./modules/patient-booking-cards.js')"
+    "await import('./modules/patient-managed-actions.js')"
   );
-  expect(source).not.toMatch(/from '\.\/modules\/patient-booking-cards\.js'/);
+  expect(source).not.toMatch(
+    /from '\.\/modules\/patient-(booking-cards|managed-actions)\.js'/
+  );
 });

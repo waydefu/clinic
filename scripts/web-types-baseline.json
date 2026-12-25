@@ -16,7 +16,7 @@
   "apps/web/public/modules/slot-pickers.js": 2,
   "apps/web/public/modules/workbench-sync.js": 8,
   "apps/web/public/modules/workspace-tabs.js": 3,
-  "apps/web/public/patient-app.js": 126,
+  "apps/web/public/patient-app.js": 120,
   "apps/web/public/theme.js": 3,
   "apps/web/src/calendar-pilot-boot.js": 4,
   "apps/web/src/calendar-pilot-entry.js": 8

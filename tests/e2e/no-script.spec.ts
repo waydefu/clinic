@@ -158,7 +158,7 @@ test.describe('預約後備文案不閃現', () => {
     );
     await page.goto('/booking?internalTestBooking=1');
     await expect(page.locator('#patient-status')).toContainText(
-      '無法載入診所預約資料'
+      '現在讀不到可以約的時間'
     );
     await expect(
       page.locator('#patient-status a[href="tel:+886225771314"]')

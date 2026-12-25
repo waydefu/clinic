@@ -1,0 +1,111 @@
+/* 查詢視窗查到預約之後才用到的樣式：卡片、改期的月曆、取消後的完成頁。
+   由 modules/patient-managed-actions.js 在用到時載入，不佔預約頁首屏；一定在
+   styles.css 與 clinic-booking.css 之後。 */
+/* 取消是不可逆動作：外框加危險色字。 */
+.button.booking-cancel {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.booking-complete[data-cancelled] .complete-mark {
+  color: var(--neutral-text);
+}
+.booking-complete[data-cancelled] .booking-result {
+  border-color: var(--line-strong);
+}
+.booking-complete[data-cancelled] .when:last-child > :first-child {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+.booking-lookup-results {
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+.booking-lookup-card {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-sm);
+}
+.booking-lookup-card-heading {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  justify-content: space-between;
+}
+.booking-lookup-card .button,
+.booking-lookup-card .booking-phone-fallback {
+  justify-self: start;
+  margin-top: var(--space-2xs);
+}
+/* 裡面的月曆再寬也不撐開卡片。 */
+.booking-lookup-results,
+.booking-lookup-card,
+.booking-lookup-reschedule {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 查到之後：標題與「關閉」固定在上緣，查詢欄收起來，第一眼就是那一筆預約。
+   字放大到一行排不了幾個字時不固定，免得標題佔掉整個視窗。 */
+.booking-management-dialog {
+  container: lookup / inline-size;
+}
+@container lookup (width >= 14rem) {
+  .patient-body .booking-management-heading-row {
+    background: var(--surface);
+    margin-top: calc(-1 * var(--space-lg));
+    padding-block: var(--space-lg) var(--space-2xs);
+    position: sticky;
+    top: calc(-1 * var(--space-lg));
+    z-index: 1;
+  }
+}
+.booking-management-dialog:not([data-lookup]):has(.booking-lookup-card)
+  :is(#booking-lookup-guidance, #booking-lookup-form) {
+  display: none;
+}
+.patient-body .booking-lookup-card-heading strong {
+  /* 放不下時在日期、星期、時間之間換行，「星期四」不拆開。 */
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+}
+.booking-lookup-results > .button {
+  justify-self: center;
+}
+/* 改期：和第二步同一套月曆。 */
+.booking-lookup-reschedule {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.booking-lookup-reschedule :is(h3, .slot-day) {
+  margin: 0;
+}
+.booking-lookup-reschedule h3 {
+  font-size: var(--text-md);
+}
+.booking-lookup-reschedule .slot-day {
+  border-bottom: 1px solid var(--line);
+  font-weight: var(--weight-bold);
+  padding-bottom: var(--space-xs);
+}
+/* 確認改期：原時段、新時段各一行，日期不拆開；真的放不下才在字之間換行。 */
+.patient-body .confirm-dialog-message {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+@media (max-width: 30rem) {
+  .booking-management-dialog {
+    width: calc(100% - var(--space-sm));
+  }
+  .patient-body .booking-lookup-card {
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+}

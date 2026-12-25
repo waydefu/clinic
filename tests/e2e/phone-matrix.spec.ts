@@ -11,6 +11,7 @@ import { expect, test } from './support/test';
 import {
   chooseNationality,
   createPatientInitialBooking,
+  expandReschedule,
   fillBirthDate,
   lookupBooking,
   makeLatestBookingSelfCancellable
@@ -272,7 +273,7 @@ const booking: Surface = {
         await page.locator('#patient-services [data-service]').first().click();
       },
       anchor: (page) =>
-        page.locator('#patient-slots').getByText('目前沒有可預約時段')
+        page.locator('#patient-slots').getByText('目前沒有可以約的時間')
     },
     {
       id: 'maintenance',
@@ -305,8 +306,12 @@ const booking: Surface = {
       enter: async (page) => {
         await page.locator('#booking-management-close').click();
         await lookupBooking(page, PATIENT);
+        await expandReschedule(page);
       },
-      anchor: (page) => page.locator('[data-managed-reschedule-slot]')
+      anchor: (page) => page.locator('[data-managed-reschedule-slot]'),
+      leave: async (page) => {
+        await page.getByRole('button', { name: '返回', exact: true }).click();
+      }
     },
     {
       id: 'cancel-confirm',

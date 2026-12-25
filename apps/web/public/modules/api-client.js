@@ -394,7 +394,8 @@ export const PATIENT_LOOKUP_ERROR =
   '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。';
 
 // 送出預約被拒、又不是時段問題：一律同一句，不說原因（O9）。
-export const submitFailureText = (error, slotLost, text, phone) =>
+// 號碼由預約頁放在下面的「打電話」按鈕上。
+export const submitFailureText = (error, slotLost, text) =>
   error.code === 'CONFLICT' && !slotLost
-    ? `這次無法在網路上完成預約，請來電由櫃台協助。診所電話：${phone}`
+    ? '這次無法在網路上完成預約，請來電由櫃台協助。'
     : text;

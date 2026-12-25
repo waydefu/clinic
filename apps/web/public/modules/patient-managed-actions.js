@@ -1,0 +1,297 @@
+// 查詢視窗裡查到預約之後的事：畫卡片、改期、取消。查到或約好之後才用到，和
+// patient-booking-cards.js 一起延後載入，不進首屏。`app` 是 patient-app.js 交出來的
+// 目前狀態與共用動作；狀態仍只有那一份，這裡不另存。
+import { isSlotLost, userErrorMessage } from './api-client.js';
+import { BOOKING_KIND_LABELS, CLINIC } from './constants.js';
+import { managedCardHtml, returnInviteHtml } from './patient-booking-cards.js';
+import { patientRescheduleTargets } from './patient-booking-management.js';
+import { assertRenderable } from './trusted-html.js';
+
+const STATUS = 'booking-lookup-status';
+
+// 對外只給可照唸的 4 碼英數（去掉底線等符號、大寫），不露出內部 id 的樣子。
+const codeLabel = (id) =>
+  `預約末碼 ${id
+    .replace(/[^a-z0-9]/gi, '')
+    .slice(-4)
+    .toUpperCase()}`;
+
+// 暫時性錯誤與名額被搶顯示伺服器的中文訊息；「請來電」只留給其餘被拒的情況。
+const managedFailure = (verb) => (error) =>
+  error.message.includes('已取消')
+    ? '這筆預約已取消。'
+    : error.retryable ||
+        // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
+        // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
+        isSlotLost(error, error.message) ||
+        error.message.includes('3 個月')
+      ? userErrorMessage(error)
+      : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
+
+let styles;
+// 只有查到預約才用得到的樣式，跟著這個模組一起到，不佔首屏。
+function loadStyles() {
+  styles ??= new Promise((resolve) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = '../patient-managed.css';
+    link.addEventListener('load', resolve);
+    link.addEventListener('error', resolve);
+    document.head.append(link);
+  });
+  return styles;
+}
+
+export async function createManagedCards(app) {
+  await loadStyles();
+  const { elements, message } = app;
+  const dialog = elements['booking-management-dialog'];
+  const box = elements['booking-lookup-results'];
+  let confirming = false;
+  // 正在挑新時段的那一筆，與看到哪個月、哪一天；重畫卡片不會跳回第一天。
+  let picking;
+
+  // 確認句寫出原時段與項目，患者才知道動的是哪一筆。
+  const original = (appointment) =>
+    `${app.shortWhen(appointment.startsAt)} 的${BOOKING_KIND_LABELS[appointment.bookingKind] ?? ''}${appointment.itemLabel ? `（${appointment.itemLabel}）` : ''}`;
+
+  function drawPicker() {
+    const host = box.querySelector('[data-managed-reschedule-slot]');
+    if (host === null) return;
+    const [months, dates] = host.querySelectorAll('[role="tablist"]');
+    Object.assign(picking, {
+      months,
+      dates,
+      label: host.querySelector('.slot-day'),
+      list: host.querySelector('.patient-slot-list'),
+      attr: 'target-slot'
+    });
+    const view = picking;
+    const targets = patientRescheduleTargets(
+      app.state,
+      app.managed.find((item) => item.id === view.id),
+      Date.now()
+    );
+    const draw = () => app.drawCalendar(view, targets);
+    draw();
+    app.bindCalendar(view, draw);
+  }
+
+  function render() {
+    // 有回診邀請時一定沒有預約卡：每次查詢都先清空兩者。
+    box.innerHTML = assertRenderable(
+      (app.invite !== undefined
+        ? returnInviteHtml(app.invite.result)
+        : app.managed
+            .map((appointment) =>
+              managedCardHtml(appointment, {
+                code: codeLabel(appointment.id),
+                state: app.dataReady ? app.state : undefined,
+                canManage: !app.apiMode || Boolean(app.currentReturnSession()),
+                busy: app.managedOperationPending(appointment.id),
+                picking: picking?.id === appointment.id,
+                nowMs: Date.now()
+              })
+            )
+            .join('')) +
+        '<button class="button button-tertiary" type="button" data-lookup-again>查詢其他預約</button>'
+    );
+    if (box.querySelector('[data-contact-fallback]')) void app.fillContact();
+    drawPicker();
+  }
+
+  async function confirmed(context, control, text, options) {
+    if (confirming) return false;
+    confirming = true;
+    const stillCurrent = () =>
+      control.isConnected && dialog.open && app.currentPatientContext(context);
+    try {
+      const { confirmDialog } = await import('./confirm-dialog.js');
+      if (!stillCurrent()) return false;
+      const asked = confirmDialog(text, options);
+      // WebKit 在另一個 modal 內第二次開啟時，焦點會留在對話框本身；明確放到「取消」。
+      const cancel = /** @type {HTMLElement | null} */ (
+        document.querySelector('.confirm-dialog .button-secondary')
+      );
+      cancel?.focus();
+      setTimeout(() => cancel?.focus(), 0);
+      return (await asked) && stillCurrent();
+    } catch {
+      if (!stillCurrent()) return false;
+      message('無法開啟確認畫面，請稍後重試或來電診所。', 'error', STATUS);
+      return false;
+    } finally {
+      confirming = false;
+    }
+  }
+
+  // 伺服器回一筆預約（線上）或整份狀態（本機）：兩種都把卡片換成新的。
+  // 回傳 false 表示期間換了人，後面都不能再動。
+  async function applied(appointment, result, patch, context) {
+    if (app.isContractBooking(result)) {
+      app.rememberManagedAppointment({ ...appointment, ...patch });
+      await app.refreshPublishedGrid(context);
+      return app.currentPatientContext(context);
+    }
+    app.state = result.state;
+    app.managed = app.managed.map((item) =>
+      item.id === result.appointment.id ? result.appointment : item
+    );
+    render();
+    return true;
+  }
+
+  async function cancel(button, appointment) {
+    const context = app.capturePatientContext(app.apiMode);
+    const body = JSON.stringify(app.verification ?? {});
+    if (
+      !(await confirmed(
+        context,
+        button,
+        `確定取消 ${original(appointment)}？取消後時段會立即釋出。`,
+        {
+          title: '取消這筆預約？',
+          confirmLabel: '確認取消',
+          cancelLabel: '保留預約',
+          danger: true
+        }
+      ))
+    )
+      return;
+    await app.runUiAction({
+      control: button,
+      pendingLabel: '取消中…',
+      pendingMessage: '正在取消預約。',
+      anchorId: STATUS,
+      context,
+      managedId: appointment.id,
+      action: () =>
+        app.client.request(`/patient/bookings/${appointment.id}/self-cancel`, {
+          method: 'POST',
+          body
+        }),
+      onSuccess: async (result) => {
+        const patch = { status: result.status };
+        if (!(await applied(appointment, result, patch, context))) return;
+        if (appointment.id === app.completedId) {
+          app.setComplete('預約已取消', '取消已完成，原時段已釋出。', true);
+          elements['booking-complete-phone'].hidden = true;
+          app.setCalendarExports(undefined, context);
+          elements['booking-result'].innerHTML = assertRenderable(
+            `<strong>${app.whenHtml(appointment.startsAt)}</strong><span>已取消</span>`
+          );
+        }
+        app.renderSlots();
+        message('預約已取消，原時段已釋出。', 'success', STATUS);
+      },
+      failureMessage: managedFailure('取消')
+    });
+  }
+
+  async function reschedule(button, appointment, targetSlotId) {
+    const target = app.state.slots.find((slot) => slot.id === targetSlotId);
+    const context = app.capturePatientContext(app.apiMode);
+    const body = JSON.stringify({ ...(app.verification ?? {}), targetSlotId });
+    // 原時段與新時段各一行，才比得出差在哪裡。
+    if (
+      !(await confirmed(
+        context,
+        button,
+        `原本：${original(appointment)}\n改到：${app.shortWhen(target.startsAt)}`,
+        {
+          title: '改期這筆預約？',
+          confirmLabel: '確認改期',
+          cancelLabel: '不改期'
+        }
+      ))
+    )
+      return;
+    await app.runUiAction({
+      control: button,
+      pendingLabel: '改期中…',
+      pendingMessage: '正在改期。',
+      anchorId: STATUS,
+      context,
+      managedId: appointment.id,
+      action: () =>
+        app.client.request(
+          `/patient/bookings/${appointment.id}/self-reschedule`,
+          { method: 'POST', body }
+        ),
+      onSuccess: async (result) => {
+        picking = undefined;
+        const startsAt = result.startsAt ?? result.appointment?.startsAt;
+        const patch = {
+          startsAt,
+          status: result.status ?? 'confirmed',
+          slotId: targetSlotId
+        };
+        if (!(await applied(appointment, result, patch, context))) return;
+        if (appointment.id === app.completedId) {
+          // 結果畫面的 Google 日曆網址跟著新時間更新，否則加入行事曆的仍是舊時間。
+          await app.atMost3s(
+            app.setCalendarExports({ ...app.completed, startsAt }, context)
+          );
+          if (!app.currentPatientContext(context)) return;
+          app.setComplete('預約已改期', '改期已完成，請以新時段為準。');
+          // 項目、地址與健保卡提醒改期後一樣要看，留著。
+          const card = elements['booking-result'];
+          const kept = card.querySelectorAll('dl, p');
+          card.innerHTML = assertRenderable(
+            `<strong>${app.whenHtml(startsAt)}</strong><span>已改期</span>`
+          );
+          card.append(...kept);
+        }
+        app.renderSlots();
+        message('預約已改期，原時段已釋出。', 'success', STATUS);
+      },
+      failureMessage: managedFailure('改期')
+    });
+  }
+
+  box.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (button === null) return;
+    const { managedCancel, managedReschedule, targetSlot, lookupAgain } =
+      button.dataset;
+    if (lookupAgain !== undefined) {
+      dialog.toggleAttribute('data-lookup', true);
+      elements['booking-lookup-phone'].focus();
+      return;
+    }
+    const id =
+      managedCancel ??
+      managedReschedule ??
+      (targetSlot === undefined ? undefined : picking?.id);
+    const appointment = app.managed.find((item) => item.id === id);
+    if (
+      appointment === undefined ||
+      app.managedOperationPending(id) ||
+      (app.apiMode && !app.currentReturnSession())
+    )
+      return;
+    if (managedCancel !== undefined) void cancel(button, appointment);
+    else if (targetSlot !== undefined)
+      void reschedule(button, appointment, targetSlot);
+    else {
+      const opening = picking?.id !== id;
+      picking = opening ? { id } : undefined;
+      render();
+      const next = /** @type {HTMLElement | null} */ (
+        box.querySelector(
+          opening
+            ? '.booking-lookup-reschedule h3'
+            : `[data-managed-reschedule="${id}"]`
+        )
+      );
+      next?.focus();
+    }
+  });
+  dialog.addEventListener('close', () => {
+    if (picking === undefined) return;
+    picking = undefined;
+    render();
+  });
+
+  return render;
+}
