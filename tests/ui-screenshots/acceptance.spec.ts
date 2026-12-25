@@ -634,7 +634,7 @@ for (const [width, height] of [
       }
       // 「新增忙碌時段」沒有確認視窗，按了就直接新增：拍按完之後的樣子。
       await reviewCard(page, '忙碌：會議')
-        .getByRole('button', { name: '新增忙碌時段' })
+        .getByRole('button', { name: '新增忙碌時段', exact: true })
         .click();
       await expect(page.locator('[data-candidates] > li')).toHaveCount(2);
       await page.waitForTimeout(300);
