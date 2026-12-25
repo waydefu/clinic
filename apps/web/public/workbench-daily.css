@@ -1166,7 +1166,11 @@
 .today-updated {
   color: var(--ink-muted);
   font-size: var(--text-body);
-  margin-left: var(--space-xs);
+}
+/* 用空格隔開，不用邊距：剛好換行時，第二行才不會縮排。 */
+.today-updated::before {
+  content: ' ';
+  word-spacing: var(--space-2xs);
 }
 .task-pill {
   padding: 0 var(--space-xs);

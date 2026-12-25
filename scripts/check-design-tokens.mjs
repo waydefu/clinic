@@ -694,7 +694,7 @@ export function planTokenReview(sheets) {
       )
         continue;
       violations.push(
-        `${name}: 寫死的字距 ${value}——請用 --tracking-display/tight/wide/label/eyebrow`
+        `${name}: 寫死的字距 ${value}——請用 --tracking-display/tight/wide/eyebrow`
       );
     }
 

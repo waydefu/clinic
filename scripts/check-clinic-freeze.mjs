@@ -84,6 +84,10 @@ import { isDirectRun } from './direct-run.mjs';
  * 2026-12-23: the owner agreed to replace the booking page's enlarged, blocky
  * background with a self-made vector (issue 927 item 1). One rebaseline of
  * clinic-booking.css only; soft-green-bg.webp stays, the official site uses it.
+ * 2026-12-23: the owner's work order in issue 927 (item 4, W-20261223-cloud-web)
+ * approves one rebaseline of clinic-booking.css: tokens and declarations that
+ * repeat styles.css with the same value are gone, and the footer headings no
+ * longer track their Chinese text. Nothing else.
  */
 export const CLINIC_FREEZE_BASELINE = {
   'apps/web/public/clinic.html':
@@ -95,7 +99,7 @@ export const CLINIC_FREEZE_BASELINE = {
   'apps/web/public/clinic-content.js':
     '196da0ff2abdd3e09622dfafdb9c177b14fc90b34b8e5aac2d02a0afb3f3928f',
   'apps/web/public/clinic-booking.css':
-    '43a62d53f9b8c0eaf0450aff7d6cd8847a80b5d553cdfa350e1949e9b30d70a2',
+    '977fc3edc66e65047d0b81bbaccd8e3b2bc52840756b418ca9128ceec123507b',
   'apps/web/clinic-assets.manifest.json':
     '56bce15f8632fd5309689d953e9a0a92a67e6f9c604120fd4ce32e0151ada633',
   'apps/web/public/clinic-assets/care-aftercare.webp':
