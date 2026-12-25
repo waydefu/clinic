@@ -1,6 +1,7 @@
 // 日曆審核頁的時間寫法、兩邊逐欄比對、同步指標與時段分組（CAL-UI-2）。
 // DOM 只用 createElement／textContent：HTML 字串只允許在受審的進入點。
 
+import { calendarBlockTakesSlot } from '../public/vendor/domain/calendar-slot-occupancy.js';
 import {
   SLOT_DURATION_MINUTES,
   SLOT_MINUTE_MARKS,
@@ -94,16 +95,11 @@ function timed(item, startOnly) {
  * 值是時間片段陣列，或一般文字（一般文字可以照常換行）。
  */
 export function compareRows(candidate) {
-  // 連到診所預約的變更，診所一定有這筆；只是時間讀不到時不能說「沒有」。
-  const linked =
-    typeof candidate.appointmentId === 'string' ||
-    candidate.kind === 'update_appointment' ||
-    candidate.kind === 'cancel_appointment';
   const startOnly =
     !isBusy(candidate) && isOneSlot(candidate.before) && isOneSlot(candidate);
   const clinic =
     timed(candidate.before, startOnly) ??
-    (linked ? '診所預約時間無法讀取' : NO_CLINIC);
+    (lacksClinicTime(candidate) ? '現在讀不到時間' : NO_CLINIC);
   const google =
     timed(candidate, startOnly) ??
     (candidate.kind === 'cancel_appointment' ||
@@ -186,8 +182,58 @@ export function candidateGroup(candidate) {
   // 標題讀得出是誰：和標題一樣算「預約」，不算「要看一下」。
   if (candidate.titlePrefill !== undefined) return 'appointment';
   const category = candidateCategory(candidate);
+  // 兩邊都改過、被刪除的預約也是預約（UI-RESCORE-FIXES-2026-12-25）。
+  if (category === 'conflict')
+    return isBusy(candidate) ? 'busy' : 'appointment';
   return category === 'appointment' || category === 'busy' ? category : 'look';
 }
+
+/**
+ * 伺服器的候選換成畫面要說的樣子（送出的編號與版本不變）。
+ * - 還沒採用過的忙碌事件在 Google 上又改了一次，伺服器記成 update_block，before 是
+ *   上一次的 Google 時間。診所從來沒有這一段，所以照新的忙碌時段說。
+ * - 清單沒帶診所的時間：用單筆預約讀到的補上；已取消、爽約的不補，那不是現在的時間。
+ * - visit：診所這筆已到診或看完，時間不能再改（伺服器一定拒絕採用）。
+ */
+export function shownCandidate(candidate, booking) {
+  if (candidate.kind === 'update_block' && !candidate.appointmentId)
+    return { ...candidate, kind: 'create_block', before: null };
+  if (
+    lacksClinicTime(candidate) &&
+    booking?.startsAt &&
+    !/cancelled|no_show/.test(booking.status)
+  )
+    candidate = {
+      ...candidate,
+      before: { ...booking, displayLabel: candidate.displayLabel }
+    };
+  return VISIT_WORDS[booking?.status] && isPendingMove(candidate)
+    ? { ...candidate, visit: booking.status }
+    : candidate;
+}
+const VISIT_WORDS = { arrived: '到診', completed: '看完' };
+
+const isPendingMove = (candidate) =>
+  candidate.kind === 'update_appointment' && candidate.status === 'pending';
+
+/** 連到診所預約的變更，診所一定有這筆；沒有時間是讀不到，不能說「沒有」。 */
+export const lacksClinicTime = (candidate) =>
+  !candidate.before &&
+  (typeof candidate.appointmentId === 'string' ||
+    candidate.kind === 'update_appointment' ||
+    candidate.kind === 'cancel_appointment');
+
+/** 要不要另外讀診所這一筆：清單沒帶時間的，或可能已到診的（看診時間已到或快到）。 */
+export const needsBooking = (candidate, now = Date.now()) =>
+  candidate.displayLabel === '診所預約' &&
+  Boolean(candidate.appointmentId) &&
+  (lacksClinicTime(candidate) ||
+    (isPendingMove(candidate) &&
+      Date.parse(candidate.before.startsAt) < now + 86_400_000));
+
+/** Google 日曆上的那一天；沒有時間的（整天的）只打開日曆。 */
+export const googleDayUrl = (iso) =>
+  `https://calendar.google.com/calendar/r${iso ? `/day/${taipeiDay(iso).key.replaceAll('-', '/')}` : ''}`;
 
 /** 對不到客人、Google 上又已經刪掉的事件：伺服器只留這個標題。 */
 export const isGone = (candidate) =>
@@ -278,14 +324,15 @@ export function candidateDetail(candidate, takeable = false) {
       : `請打開 Google 日曆，看這個時間寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}`;
   // 審核後變成衝突的門診預約只能照診所的：寫出要改時間或取消該去哪裡。
   // 回應沒有說這筆是不是已到診，所以不能改的情形也一起寫，不叫人白跑一趟。
-  const clinicOnly =
-    candidate.status === 'conflict' && candidate.kind !== 'conflict'
+  const clinicOnly = candidate.visit
+    ? `已經${VISIT_WORDS[candidate.visit]}，時間不能再改`
+    : candidate.status === 'conflict' && candidate.kind !== 'conflict'
       ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
       : '';
-  if (['診所預約', '格式需修正'].includes(candidate.displayLabel))
-    return clinicOnly;
+  if (candidate.displayLabel === '格式需修正') return clinicOnly;
   const what = candidate.appointmentPatientName
-    ? label.replace(/^測試患者 \d+[，\s]*/, '').replaceAll('，', ' ')
+    ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。
+      label.split(/^測試患者 \d+[，\s]*/)[1]?.replaceAll('，', ' ')
     : // 標題已經寫了同一段字，不再寫一次。
       HEADLINES[headlineKey(candidate)]?.[0].includes('{}')
       ? ''
@@ -340,15 +387,14 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
       reason: '現在讀不到哪些時段已經約了。',
       next: '請按「重新讀取」再試一次。'
     };
-  // 初診與回診的時段在時鐘上本來就會重疊（SLOT_MINUTE_MARKS），各約各的：只有同一個
-  // 開始時間才是被約走。不開放的時間則碰到一點就不能約。
-  const used = availability.blocks.find((block) => {
-    const from = Date.parse(block.startsAt);
-    return block.kind === 'busy'
-      ? from < end && Date.parse(block.endsAt) > start
-      : from === start;
-  });
-  if (used === undefined) return undefined;
+  // 開始的分鐘數就決定是初診還是回診，標題沒寫也一樣。
+  const bookingKind = SLOT_MINUTE_MARKS.initial.includes(minute)
+    ? 'initial'
+    : 'follow_up';
+  const used = availability.blocks.find((block) =>
+    calendarBlockTakesSlot(block, { ...candidate, bookingKind })
+  );
+  if (!used) return undefined;
   return used.kind === 'busy'
     ? {
         reason: '這段時間已經設成不開放。',
@@ -647,12 +693,12 @@ const REFUSAL_MESSAGES = Object.freeze({
   slot_closed: `沒有採用：診所這個時段沒有開放預約（可能是休診、營業時間外，或固定不開放的時段）。${CONFLICT_TAIL}時段。`,
   slot_occupied: `沒有採用：這個時段已經有其他預約。${CONFLICT_TAIL}其他時段。`,
   appointment_changed:
-    '沒有採用：Google 日曆變更之後，這筆預約在診所系統又改過時間或狀態。這筆 Google 變更已失效，不會寫入；請到工作臺確認目前的預約。'
+    '沒有採用：這筆預約在診所這邊後來又改過時間或狀態。請到工作臺看現在的預約。'
 });
 const STATUS_MESSAGES = Object.freeze({
   conflict:
-    '無法直接採用：這個時間不在可預約時段、已被占用，或這筆預約已到診或已完成，已改列為「兩邊都改過」。請改按「保留診所的時間」。',
-  superseded: '這筆預約在這段期間已有變動，這筆 Google 變更已失效，不會寫入。'
+    '沒有採用：這個時間不能約、已經有人約，或這筆已到診或已完成，已改列為「兩邊都改過」。請按「保留診所的時間」。',
+  superseded: '這筆預約後來又改過，日曆上的變更已失效，不會寫入。'
 });
 
 export function outcomeMessage(response) {
