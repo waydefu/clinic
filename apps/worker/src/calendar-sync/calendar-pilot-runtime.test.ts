@@ -1,3 +1,6 @@
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+
 import {
   Timestamp,
   type DocumentSnapshot,
@@ -25,6 +28,7 @@ import {
   resolveCalendarPilotRuntimeConfiguration
 } from './calendar-pilot-runtime.js';
 import { calendarEventId } from './calendar-pilot-event-id.js';
+import { createCalendarPilotServer } from './calendar-pilot-main.js';
 import { FirestoreCalendarSyncRepository } from './firestore-calendar-sync.repository.js';
 import { CalendarSyncEngine } from './sync-engine.js';
 import { runCalendarPilotFullScanRound } from './calendar-pilot-full-scan.js';
@@ -1364,7 +1368,8 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       await expect(runtime.run()).resolves.toEqual({
         acquired: true,
         processedJobs: 0,
-        failedJobs: 1
+        failedJobs: 1,
+        usageLimited: true
       });
       expect(transport).toHaveBeenCalledTimes(answers.length);
       expect(sync).not.toHaveBeenCalled();
@@ -1392,6 +1397,64 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       });
     }
   );
+
+  it('sends Google one request when a scheduled run meets a usage limit', async () => {
+    const { runtime, configuration } = setup({
+      job_1: deleteJob,
+      job_2: { ...deleteJob, createdAt: '2026-12-02T00:00:01.000Z' }
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const realFetch = globalThis.fetch;
+    let googleRequests = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith('http://127.0.0.1:')) return realFetch(input, init);
+      googleRequests += 1;
+      return Promise.resolve(usageLimit(429));
+    });
+    const reconcile = vi.fn(async () => {
+      await runtime.runReconciliationRound();
+    });
+    // Wired as startCalendarPilotWorker does.
+    const server = createCalendarPilotServer({
+      run: () => runtime.run(),
+      reconcile,
+      inspect: () => Promise.reject(new Error('Not used here.'))
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(
+        `http://127.0.0.1:${port}/tasks/calendar-sync`,
+        { method: 'POST' }
+      );
+      expect({
+        googleRequests,
+        reconcileRounds: reconcile.mock.calls.length
+      }).toEqual({ googleRequests: 1, reconcileRounds: 0 });
+      expect(response.status).toBe(200);
+      // The public response keeps its shape.
+      await expect(response.json()).resolves.toEqual({
+        acquired: true,
+        processedJobs: 0,
+        failedJobs: 1
+      });
+    } finally {
+      server.close();
+      await once(server, 'close');
+    }
+    expect(configuration()).toMatchObject({
+      health: 'degraded',
+      lastErrorCode: 'calendar_api_error'
+    });
+    expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toMatchObject({
+      event: 'calendar_sync_completed',
+      severity: 'WARNING',
+      reconciled: false,
+      errorCode: 'calendar_usage_limited'
+    });
+  });
 
   it('does not retry a usage limit that answered a write', async () => {
     const { runtime, configuration, store } = setup({ job_1: deleteJob });
