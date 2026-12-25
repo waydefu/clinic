@@ -1316,14 +1316,13 @@ textarea {
 }
 /* 頁尾電話：號碼本身不在中間斷行（「0800-000-／913」），只在號碼和「（免付費）」
    之間換行。畫面寬不到 12 個字寬（窄螢幕又放大字）時膠囊左右留白收到 0.1 個字寬，
-   號碼才放得下；一般字級照舊。 */
+   號碼才放得下；一般字級照舊。連自己一行都放不下時才在「-」後面折。 */
 .patient-body .patient-footer > .booking-footer a[href^='tel:'] {
   flex-wrap: wrap;
   padding-inline: clamp(0.1rem, (100vw - 12rem) * 0.1, var(--space-xs));
 }
 .patient-body .patient-footer .phone-number {
   color: inherit;
-  white-space: nowrap;
 }
 /* 「上一步」「重新開始」：320 寬字放大兩倍時這一列只剩 190px，原本的左右內距讓
    「上一步」擠成三行、「返回類型與項目」五行（盲測 12/18）。畫面窄、字又大時內距
@@ -2578,9 +2577,11 @@ dialog {
   min-height: var(--control-height-md);
 }
 
-/* 詞拆到兩行會讀錯（「健康資／料」，畫面驗收 12/18）：整個詞一起換行。 */
+/* 詞拆到兩行會讀錯（「健康資／料」，畫面驗收 12/18）：整個詞一起換行；放大字時自己
+   一行都放不下才折開，不伸到隔壁欄。 */
 .patient-body .keep-phrase {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
 }
 /* 摘要卡下面的「測試版本」說明和卡片拉開一點，不要貼在一起（畫面驗收 12/18）。 */
 .patient-body .booking-context + .field-hint {
@@ -2703,13 +2704,17 @@ dialog {
   > :is(label:first-child, label ~ fieldset:nth-of-type(n + 2)) {
   grid-column: 1 / -1;
 }
+/* 放大字時主題選單換到標籤下面，不伸出畫面。 */
+.patient-body .patient-footer .theme-picker-label {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.patient-body .patient-footer select {
+  max-width: 100%;
+}
 @media (max-width: 48rem) {
   .patient-body .patient-header .patient-site-link {
     margin-inline-start: 0;
-  }
-  .patient-body .patient-footer .theme-picker-label {
-    flex-wrap: wrap;
-    white-space: normal;
   }
   /* F-W12-11：頁尾手機兩欄（欄寬下限 max(8rem,40%) 讓欄數不超過 2；文字放大時退回單欄）。 */
   .patient-body .booking-footer__grid {
@@ -2718,9 +2723,6 @@ dialog {
       auto-fit,
       minmax(min(100%, max(8rem, 40%)), 1fr)
     );
-  }
-  .patient-body .patient-footer select {
-    max-width: 100%;
   }
   .patient-body .booking-footer__grid > div {
     overflow-wrap: anywhere;
