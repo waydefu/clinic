@@ -11,6 +11,7 @@ import {
 } from './support/workbench.js';
 import { reviewCard as card } from './support/calendar-review.js';
 import { doubleText } from './support/text-size.js';
+import { linesOf } from './support/line-breaks.js';
 
 test('TOTP help is keyboard accessible', async ({ page }) => {
   await page.setContent(totpHelp);
@@ -1223,7 +1224,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(
       page.getByRole('dialog', { name: '不採用這筆事件？' }).locator('p')
     ).toHaveText(
-      '這個事件 9月19日（四）14:00\n診所：不會新增預約或忙碌\nGoogle 日曆：這個事件會留著\n送出後無法復原。',
+      '這個事件 9月19日（四）14:00\n診所：不會新增預約或忙碌，工作臺建好的預約不受影響\nGoogle 日曆：系統不會動它\n送出後無法復原。',
       { useInnerText: true }
     );
     await page.keyboard.press('Escape');
@@ -1899,9 +1900,27 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       );
       await page.goto('/staff?calendarPilot=1');
       const item = card(page, '格式需修正');
-      await expect(item.locator('.cp-detail')).toHaveText(
-        '請先看 Google 日曆上的標題。是忙碌就設成忙碌時段；是客人的預約，請到工作臺建立，再到 Google 日曆刪掉原本那一格。約好之後，或兩種都不是，就按「不採用這筆事件」'
-      );
+      // 一行寫一種情況。
+      const detail = item.locator('.cp-detail');
+      const said = async () =>
+        (await detail.innerText()).replaceAll('\u00a0', ' ').split('\n');
+      expect(await said()).toEqual([
+        '請先看 Google 日曆上的標題。',
+        '是忙碌：按「設成忙碌時段」',
+        '是客人的預約：到工作臺建立，刪掉 Google 日曆那一格，再按「不採用這筆事件」',
+        '都不是：按「不採用這筆事件」'
+      ]);
+      // 手機要折行時不把詞拆開。
+      await page.setViewportSize({ width: 375, height: 812 });
+      for (const words of [
+        '客人的預約',
+        '工作臺建立',
+        'Google 日曆',
+        '那一格',
+        '「設成忙碌時段」',
+        '「不採用這筆事件」'
+      ])
+        expect(await linesOf(page, '.cp-detail', words), words).toBe(1);
       await expect(item.locator('.cp-actions > *')).toHaveText([
         '在 Google 日曆打開',
         '設成忙碌時段',

@@ -252,11 +252,10 @@ for (const [width, height] of [
           })
         )
       );
-      await expect(page.locator('#booking-confirmation-summary')).toContainText(
-        '尚未選擇有效時段',
-        { timeout: 20000 }
-      );
-      await shot(page, '預約頁-第三步時段不見了');
+      await expect(page.locator('#booking-slot-gone')).toBeVisible({
+        timeout: 20000
+      });
+      await shot(page, '預約頁-第三步時段不見了', ALL);
     });
     test('預約頁 沒有時段', async ({ page }) => {
       await booking(page, { noSlots: true });
@@ -351,6 +350,12 @@ for (const [width, height] of [
       await staff(page, 'admin', { noShow: true });
       await go(page, 'appointments-section');
       await shot(page, '工作臺找預約-清單', ALL);
+      // 勾一筆：那一格填色，「全選這一頁」是只選了一部分。
+      const pick = page.locator('#appointments .row-select').first();
+      await pick.check();
+      await page.waitForTimeout(300);
+      await shot(page, '工作臺找預約-勾了一筆', ALL);
+      await pick.uncheck();
       await page.locator('#appointment-search').fill('陳小安');
       await page.waitForTimeout(600);
       const c = page
@@ -367,18 +372,19 @@ for (const [width, height] of [
         c.locator('[data-reschedule-form] [data-sc-month]')
       ).toBeVisible();
       await waitForScrollIdle(page);
-      await shot(page, '工作臺預約卡片-改期');
+      await shot(page, '工作臺預約卡片-改期', ALL);
       // 選好日期與時間，還沒按送出。
       await c
         .locator('[data-reschedule-form] [data-slot-day="2027-01-08"]')
         .click();
       await waitForScrollIdle(page);
-      await shot(page, '工作臺預約卡片-改期選了日期');
+      await shot(page, '工作臺預約卡片-改期選了日期', ALL);
       await c.getByRole('button', { name: '不改期' }).click();
       await c.getByRole('button', { name: '取消預約' }).click();
       await waitForScrollIdle(page);
       await page.waitForTimeout(300);
       await shot(page, '工作臺預約卡片-取消', {
+        ...ALL,
         dialog:
           (await page.locator('dialog[open], .confirm-dialog').count()) > 0
       });

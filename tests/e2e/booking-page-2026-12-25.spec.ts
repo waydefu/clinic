@@ -1596,9 +1596,51 @@ test.describe('最後一批：放大文字、漏填與深色主題', () => {
       ...slots.filter((slot) => slot.startsAt !== startsAt)
     );
     await reread(page);
-    await expect(above).toContainText('尚未選擇有效時段');
+    await expect(above).toBeHidden();
     await expect(below).toHaveText('');
     await expect(below).toBeHidden();
+    // 提醒用和其他錯誤同一個粉紅框，不是平常寫日期的那一塊。
+    const gone = page.locator('.booking-panel-title [data-state="error"]');
+    await expect(gone).toHaveText('尚未選擇有效時段，請返回上一步重新選擇。');
+    // 手機上折成兩行：第二行對齊第一行的字，不是對齊驚嘆號。
+    await page.setViewportSize({ width: 375, height: 812 });
+    const starts = await gone.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      // 每一行最左邊的位置；同一行可能分成好幾個框。
+      const lines = new Map<number, number>();
+      for (const { left, top, width } of range.getClientRects())
+        if (width > 0)
+          lines.set(top, Math.min(left, lines.get(top) ?? Infinity));
+      return [...lines.values()];
+    });
+    expect(starts).toHaveLength(2);
+    expect(Math.abs(starts[0]! - starts[1]!)).toBeLessThanOrEqual(1);
+    const look = (target: Locator) =>
+      target.evaluate((node) => {
+        const { backgroundColor, color } = getComputedStyle(node);
+        return { backgroundColor, color };
+      });
+    expect(await look(gone)).toEqual(
+      await page.evaluate(() => {
+        const probe = document.createElement('p');
+        probe.style.cssText =
+          'background: var(--danger-light); color: var(--danger)';
+        document.body.append(probe);
+        const { backgroundColor, color } = getComputedStyle(probe);
+        probe.remove();
+        return { backgroundColor, color };
+      })
+    );
+    // 照舊按「上一步」重選；選好了提醒就收掉。
+    await page
+      .locator('[data-booking-step="3"]')
+      .getByRole('button', { name: '上一步' })
+      .first()
+      .click();
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(above).toContainText('16:00');
+    await expect(gone).toBeHidden();
   });
 
   test('第一步「選時段」和其他步驟的主要按鈕同一種淡彩', async ({ page }) => {

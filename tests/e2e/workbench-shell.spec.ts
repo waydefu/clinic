@@ -378,7 +378,7 @@ test.describe('線上資料', () => {
     await card.locator('[data-appointment-action="cancel"]').first().click();
     const panel = card.locator('[data-appointment-form="cancel"]');
     await panel.locator('[value="patient"]').check();
-    await panel.getByRole('button', { name: '取消預約' }).click();
+    await panel.getByRole('button', { name: '確認取消' }).click();
     await expect(panel.locator('[data-card-error]')).toContainText(
       '備註還沒存'
     );
@@ -389,7 +389,7 @@ test.describe('線上資料', () => {
       .getByRole('button', { name: '儲存' })
       .click();
     await expect(page.locator('#status')).toContainText('備註已更新');
-    await panel.getByRole('button', { name: '取消預約' }).click();
+    await panel.getByRole('button', { name: '確認取消' }).click();
     await expect(page.locator('#status')).toContainText('已取消');
     expect(posted.map((item) => item.path.split('/').pop())).toEqual([
       'notes',
@@ -408,7 +408,7 @@ test.describe('線上資料', () => {
     await openCard(card);
     await card.locator('[data-appointment-action="cancel"]').first().click();
     const panel = card.locator('[data-appointment-form="cancel"]');
-    await panel.getByRole('button', { name: '取消預約' }).click();
+    await panel.getByRole('button', { name: '確認取消' }).click();
     const error = panel.locator('[data-card-error]');
     await expect(error).toHaveText('請先選是客人要取消，還是診所要取消。');
     await panel.getByRole('button', { name: '不要取消' }).click();
