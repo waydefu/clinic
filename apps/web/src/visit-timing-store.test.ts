@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initialState, stagingRequest, storageKey } from '../public/store.js';
 
-// 本機 store 與伺服器守同一條到診、未到的時間規則（VISIT-TRANSITION-TIMING-2026-12-02）。
+// 本機 store 與伺服器守同一條到診、爽約的時間規則（VISIT-TRANSITION-TIMING-2026-12-02）。
 // 12:00 Asia/Taipei on 2030-01-02; that Taipei day starts at 2030-01-01T16:00Z.
 const STARTS_AT = '2030-01-02T04:00:00.000Z';
 const ID = 'appointment_test_visit_timing';
@@ -65,7 +65,7 @@ describe('local store visit timing', () => {
 
   it('rejects a no-show before the start and keeps the state', async () => {
     vi.setSystemTime(new Date('2030-01-02T03:59:59.000Z'));
-    await expect(post('no-show')).rejects.toThrow('預約開始後才能記未到。');
+    await expect(post('no-show')).rejects.toThrow('預約開始後才能記爽約。');
     expect(status()).toBe('confirmed');
   });
 

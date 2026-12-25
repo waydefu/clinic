@@ -60,7 +60,8 @@ describe('managed booking card', () => {
     ['confirmed', '預約成立'],
     ['completed', '已完成到診'],
     ['follow_up_required', '待安排回診'],
-    ['cancellation_requested', '取消處理中']
+    ['cancellation_requested', '取消處理中'],
+    ['no_show', '未到']
   ])('客人看到的說法不跟著工作臺改短：%s', (status, label) => {
     expect(managedCardHtml({ ...appointment, status }, options)).toContain(
       label

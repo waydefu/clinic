@@ -97,19 +97,19 @@ export function buildWorkload(state) {
 }
 
 /**
- * 已過時卻還沒處理的預約（W2，業主 2026-07-27）。
+ * 未到：過了預約時間卻還沒到診的預約（W2；字與門檻見登記簿 NO-SHOW-SPLIT-2026-12-23）。
  *
  * 判準：看診時間已經過去超過 `OVERDUE_MINUTES` 分鐘，狀態卻還停在「預約成立」
- * ——櫃台既沒按到診、也沒標未到。這種列會在清單裡一路往下沉（排序是依時間），
+ * ——櫃台既沒按到診、也沒標爽約。這種列會在清單裡一路往下沉（排序是依時間），
  * 於是安靜地被忘掉，而它代表的是一個站在門口或根本沒出現的人。
  *
- * 十分鐘是業主給的數字，不是規則推導出來的：太短會在患者剛遲到時就吵，太長就
- * 失去提醒的意義。
+ * 只是顯示：不寫入資料、不放出時段，客人晚到照常按「到診」。爽約（no_show）要櫃台確認。
+ * 三十分鐘是負責人給的數字，不是規則推導出來的；門檻只有這一個來源。
  *
  * `now` 是參數而不是 `Date.now()`：這是一個**會隨時間改變答案**的函式，
  * 呼叫端（store 的快照）必須能在測試裡釘住它。
  */
-export const OVERDUE_MINUTES = 10;
+export const OVERDUE_MINUTES = 30;
 
 export function overdueAppointments(state, now = Date.now()) {
   const threshold = now - OVERDUE_MINUTES * 60_000;
@@ -149,7 +149,7 @@ export const movedByPatient = (item, now = Date.now()) =>
   now - Date.parse(item.patientRescheduledAt) <= PATIENT_CHANGE_VISIBLE_MS &&
   taipeiDate(item.startsAt) >= taipeiDate(now);
 
-/** 提醒的件數與清單的「客人自己改期」：過了時間還沒處理的，只算在「還沒處理」那一類。 */
+/** 提醒的件數與清單的「客人自己改期」：過了門檻的只算在「未到」那一類。 */
 export const patientRescheduled = (item, now = Date.now()) =>
   movedByPatient(item, now) &&
   Date.parse(item.startsAt) >= now - OVERDUE_MINUTES * 60_000;

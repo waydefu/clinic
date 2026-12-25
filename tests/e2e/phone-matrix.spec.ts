@@ -1105,14 +1105,14 @@ const STATE_ROWS: {
     name: '李佩珊',
     time: '13:00',
     status: 'no_show',
-    shown: '未到'
+    shown: '爽約'
   },
   {
     id: 'late',
     name: '劉建國',
     time: '13:15',
     status: 'confirmed',
-    shown: '還沒處理'
+    shown: '未到'
   },
   {
     id: 'here',

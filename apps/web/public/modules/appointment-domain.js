@@ -429,7 +429,7 @@ export function deleteAppointment(
   if (!DELETE_APPOINTMENT_REASONS.some((item) => item.id === reasonCode))
     throw new Error('請選擇刪除理由。');
 
-  // 取消與未到早已釋出時段，那一格可能已經是別人的；不看是誰佔著就清掉
+  // 取消與爽約早已釋出時段，那一格可能已經是別人的；不看是誰佔著就清掉
   // reservationId 會把後來訂走這格的人擠掉。
   const slot = state.slots.find((item) => item.id === appointment.slotId);
   if (slot?.reservationId === appointmentId) delete slot.reservationId;
@@ -525,7 +525,7 @@ export function deleteAppointment(
  *
  * 備註是櫃台的營運註記（當天到、國外客…），與臨床決定無關，因此**不改變
  * 狀態、不動時段、不產生日曆投影**；但仍寫稽核，因為它會影響現場判斷。
- * 已結束（取消／未到）的預約不再修改：那是已經發生的事實。
+ * 已結束（取消／爽約）的預約不再修改：那是已經發生的事實。
  */
 export function updateAppointmentNotes(state, appointmentId, input, actorId) {
   const appointment = state.appointments.find(
@@ -537,7 +537,7 @@ export function updateAppointmentNotes(state, appointmentId, input, actorId) {
       appointment.status
     )
   )
-    throw new Error('已取消或未到的預約不可再修改備註。');
+    throw new Error('已取消或爽約的預約不可再修改備註。');
 
   appointment.noteTags = selectedTags(
     input?.noteTags,

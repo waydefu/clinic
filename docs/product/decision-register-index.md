@@ -7,6 +7,7 @@
 | 段落 | 日期 | Status |
 | --- | --- | --- |
 | UI-RESCORE-FIXES-2026-12-25：三個畫面重新評分後的修正（日曆審核） | 2026-12-25 | approved |
+| NO-SHOW-SPLIT-2026-12-23：「未到」由系統看時間顯示，「爽約」由櫃台確認 | 2026-12-23 | approved |
 | IDENTITY-REVIEW-EXITS-2026-12-23：「待櫃台確認」加「不是同一人」「舊資料已刪除」 | 2026-12-23 | approved |
 | CALENDAR-EXPIRY-2026-12-23：C1 日曆同步的使用期限延到 2027-03-31 | 2026-12-23 | approved |
 | FOLLOW-UP-ENDS-WITH-VISIT-2026-12-23：刪掉「醫師說要回診」的就診，回診資格一起取消 | 2026-12-23 | approved |

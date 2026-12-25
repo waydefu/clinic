@@ -8,6 +8,7 @@ import {
   rememberSend,
   RETRY_WINDOW_MS
 } from './booking-retry-store.js';
+export { forgetAllSends } from './booking-retry-store.js';
 import { BOOKABLE_ITEMS } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { schedulesEqual, validateSchedule } from './schedule-engine.js';
@@ -1107,14 +1108,9 @@ async function listBookingRanges(v1) {
  * 一週前還沒處理完的（只給員工）：沒標結果的，與看完診還沒登錄醫師指示的。
  * 讀不到不能拖垮整次更新，只記下來讓畫面說（unread）；沒列完的記 more。
  */
-async function withBacklog(ranges, readUndecided, v1, startedAt) {
+async function withBacklog(ranges, overdue, undecided) {
   const kinds = ['overdue', 'undecided'];
-  const pending = Promise.allSettled([
-    withinTimeLeft(startedAt, (signal) =>
-      listBookingPages(v1, 'overdue', signal)
-    ),
-    readUndecided(startedAt)
-  ]);
+  const pending = Promise.allSettled([overdue, undecided]);
   const listed = await ranges;
   const reads = await pending;
   const backlog = {};
@@ -1195,7 +1191,9 @@ export function createInternalTestBookingTransport({
   // 寫入途中送出的讀取也不收；不成功也算，可能就是別人先改過了。
   let undecidedSeen;
   let staffWrites = 0;
-  let listedIds = [];
+  // 上一次列著的：最近的一份與沒標結果的一份。沒標結果的讀不到時留著舊的，讀到了再比。
+  let recentIds = [];
+  let overdueIds = [];
   const readUndecided = async (startedAt) => {
     if (
       undecidedSeen !== undefined &&
@@ -1218,26 +1216,38 @@ export function createInternalTestBookingTransport({
   const listForStaff = async (read, fresh, startedAt) => {
     // 自己按「重新整理資料」：全部重讀，不用舊的。
     if (fresh?.() === true) dropUndecided();
+    const readOverdue = () =>
+      withinTimeLeft(startedAt, (signal) =>
+        listBookingPages(read, 'overdue', signal)
+      );
+    const idsOf = ({ appointments }) =>
+      appointments.map((item) => item.appointmentId);
     const ranges = listBookingRanges(read);
     const reused = undecidedSeen;
-    const readAll = () => withBacklog(ranges, readUndecided, read, startedAt);
-    let listed = await readAll();
-    // 有一份沒讀到，少掉的多半就是它的；這次不比，留到下次讀齊了再比。
-    const complete = () => !Object.values(listed.backlog).includes('unread');
-    const ids = () => listed.appointments.map((item) => item.appointmentId);
+    let overdue = readOverdue();
+    let listed = await withBacklog(ranges, overdue, readUndecided(startedAt));
+    const missing = (ids) => {
+      const now = new Set(idsOf(listed));
+      return ids.filter((id) => !now.has(id));
+    };
+    const overdueRead = () => listed.backlog.overdue !== 'unread';
     // 讀的途中自己按了更新；或有一筆從清單上不見了：可能剛滿一週，或別台剛標了完成，
-    // 而重用的那份還沒有它。
+    // 而重用的那份還沒有它。沒標結果的這次沒讀到，少掉的那些不算。
     if (reused !== undefined && reused === undecidedSeen) {
-      const now = new Set(ids());
+      const pressed = fresh?.() === true;
       if (
-        fresh?.() === true ||
-        (complete() && listedIds.some((id) => !now.has(id)))
+        pressed ||
+        missing([...recentIds, ...(overdueRead() ? overdueIds : [])]).length > 0
       ) {
         dropUndecided();
-        listed = await readAll();
+        if (pressed) overdue = readOverdue();
+        listed = await withBacklog(ranges, overdue, readUndecided(startedAt));
       }
     }
-    if (complete()) listedIds = ids();
+    overdueIds = overdueRead()
+      ? idsOf(await overdue)
+      : [...overdueIds, ...missing(recentIds)];
+    recentIds = idsOf(await ranges);
     return listed;
   };
   const readSlots = async () => {

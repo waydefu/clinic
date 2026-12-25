@@ -58,7 +58,7 @@ describe('free events kept for cancelled and no-show bookings', () => {
       '取消｜止鼾初診/合成患者'
     );
     expect(summaries('no_show', '止鼾初診/合成患者')).toBe(
-      '未到｜止鼾初診/合成患者'
+      '爽約｜止鼾初診/合成患者'
     );
     expect(summaries('completed', '止鼾初診/合成患者')).toBe(
       '已到診｜止鼾初診/合成患者'
@@ -71,7 +71,7 @@ describe('free events kept for cancelled and no-show bookings', () => {
     );
     // The minimal title has the status word too.
     expect(summaries('cancelled')).toBe('取消｜一森渼診所｜初診');
-    expect(summaries('no_show')).toBe('未到｜一森渼診所｜初診');
+    expect(summaries('no_show')).toBe('爽約｜一森渼診所｜初診');
     expect(summaries('completed')).toBe('已到診｜一森渼診所｜初診');
     expect(
       formatClinicCalendarSummary({
@@ -118,7 +118,7 @@ describe('free events kept for cancelled and no-show bookings', () => {
       appointmentStatus: 'confirmed',
       title: '止鼾初診/合成患者'
     });
-    expect(cancelled.summary.startsWith('未到')).toBe(true);
+    expect(cancelled.summary.startsWith('爽約')).toBe(true);
     expect(corrected.summary).toBe('止鼾初診/合成患者');
     expect(corrected.transparency).toBe('opaque');
   });

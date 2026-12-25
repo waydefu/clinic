@@ -116,7 +116,7 @@ describe('Phase 1 workbench scope policy', () => {
 
   it('keeps Booking tasks and restores pending Case presentation', () => {
     const html = renderTasks(completedState());
-    expect(html).toContain('還沒處理');
+    expect(html).toContain('未到');
     // 「要求取消」已拿掉，不再有取消待確認的提醒
     expect(html).not.toContain('取消待確認');
     expect(html).toContain('回診要安排');

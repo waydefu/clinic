@@ -114,7 +114,7 @@ function ownerHtml(row, state) {
   );
   const name = current?.displayName ?? known?.displayName;
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
-  // 過了時間還沒處理的：先處理那筆預約，這裡改不了誰在追。
+  // 未到與過了時間還沒處理的：先處理那筆預約，這裡改不了誰在追。
   if (roster === undefined || row.reason === 'overdue')
     return `<p class="contact-owner">誰在追：<b>${escapeHtml(shown)}</b></p>`;
   const options = [option('', UNASSIGNED, current === undefined)];
@@ -131,7 +131,7 @@ function formHtml({ kind, value }, today) {
   return `<div class="contact-form" data-contact-form="${kind}"><label>${later ? '哪一天再打' : '下次哪天打（可以不選）'}<input type="date" name="nextCallOn" min="${today}" value="${escapeHtml(value)}"${later ? ' required' : ''}></label><button class="button button-primary" type="button" data-contact-send>${later ? '記下，之後再打' : '記下沒接'}</button><button class="button button-tertiary" type="button" data-contact-cancel>先不要</button><p class="field-error" data-contact-error role="alert" hidden></p></div>`;
 }
 
-// 為什麼要聯絡，用今天、找預約同一套狀態圖示；沒列到的是過了時間還沒處理。
+// 為什麼要聯絡，用今天、找預約同一套狀態圖示；沒列到的是未到與過了時間還沒處理。
 const REASON_STATUS = {
   rescheduled: 'confirmed',
   cancelled: 'cancelled',

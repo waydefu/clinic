@@ -54,6 +54,9 @@ calendar_appointment_001
 > transparent`），其餘寫入設為忙碌，每次都明確帶值。永久刪除與封存仍刪除事件，
 > 並一併刪除所有「改期」事件。細節見
 > [日曆 event ID 文件](../architecture/calendar-event-id.md)。
+>
+> **2026-12-23 修訂**（`NO-SHOW-SPLIT-2026-12-23`）：`no_show` 的標題開頭改寫「爽約」，
+> 上文的「未到」都指它；已經寫成「未到」的事件不批次改寫。
 
 可讀性未因編碼而喪失：`outbox_jobs` 保留 `appointmentId` 與
 `appointmentStatus` 明文欄位（人工追查優先看這裡），且 `fromCalendarEventId`
