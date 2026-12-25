@@ -69,12 +69,14 @@ export async function login(
     fresh = true,
     path = '/staff',
     awaitBoot = false,
-    dailyNotice = false
+    dailyNotice = false,
+    beforeSubmit
   }: {
     fresh?: boolean;
     path?: string;
     awaitBoot?: boolean;
     dailyNotice?: boolean;
+    beforeSubmit?: () => Promise<void>;
   } = {}
 ): Promise<void> {
   if (!dailyNotice) await suppressDailyNotice(page);
@@ -92,6 +94,7 @@ export async function login(
     await expect(page.locator('#login-account')).toBeFocused();
   await page.locator('#login-account').fill(role);
   await page.locator('#login-password').fill(PASSWORDS[role]);
+  await beforeSubmit?.();
   await page.locator('#login-view button[type="submit"]').click();
   await expect(page.locator('#login-view')).toBeHidden();
 }

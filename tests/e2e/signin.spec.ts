@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './support/test';
 import { login, suppressDailyNotice } from './support/workbench';
@@ -41,6 +41,9 @@ const motions = (page: Page) =>
     () => (window as unknown as { signinMotions: number }).signinMotions
   );
 const curtain = (page: Page) => page.locator('.signin-motion');
+/** 動畫檔還沒到就登入，工作臺會直接打開、不播動畫；要看蓋板的先等標誌換成動畫版。 */
+const motionReady = (page: Page) => async () =>
+  expect(page.locator('#login-view svg.login-mark')).toBeVisible();
 
 /** 線上登入頁：伺服器設定讀得到、沒有登入中的人；Google 端只給合成設定。 */
 async function openOnlineSignin(
@@ -81,17 +84,24 @@ test.describe('登入成功後的展開動畫', () => {
     await page.goto('/staff');
     const mark = page.getByRole('img', { name: '一森渼 Beau Essence' });
     await expect(mark).toBeVisible();
+    // 動畫檔載入前是同名的靜態圖，也沒有遮罩：先等到真的開始畫，下面才不會白過。
+    const longestMotion = () =>
+      page.evaluate(
+        () => (window as unknown as { longestMotion: number }).longestMotion
+      );
+    await expect.poll(longestMotion).toBeGreaterThan(0);
     // 描繪完把遮罩拿掉，留下完整的標誌。
     await expect(page.locator('svg.login-mark mask')).toHaveCount(0);
     await expect(page.locator('svg.login-mark [mask]')).toHaveCount(0);
     // 壓縮後的樣式把 1500ms 寫成 1.5s；時長讀錯時動畫會短到看不見。
-    const longest = await page.evaluate(
-      () => (window as unknown as { longestMotion: number }).longestMotion
-    );
+    const longest = await longestMotion();
     expect(longest).toBeGreaterThan(1_000);
     expect(longest).toBeLessThanOrEqual(1_600);
 
-    await login(page, 'front', { fresh: false });
+    await login(page, 'front', {
+      fresh: false,
+      beforeSubmit: motionReady(page)
+    });
     await expect(curtain(page)).toHaveCount(1);
     await expect(page.locator('#main-content')).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
@@ -110,7 +120,10 @@ test.describe('登入成功後的展開動畫', () => {
       () => page.mouse.click(200, 200)
     ]) {
       await page.goto('/staff');
-      await login(page, 'front', { fresh: false });
+      await login(page, 'front', {
+        fresh: false,
+        beforeSubmit: motionReady(page)
+      });
       await expect(curtain(page)).toHaveCount(1);
       await skip();
       await expect(curtain(page)).toHaveCount(0, { timeout: 250 });
@@ -234,4 +247,87 @@ test.describe('線上登入畫面', () => {
       }
     });
   }
+});
+
+/**
+ * 字色對「畫面上真的畫在字底下的顏色」的最低對比。登入頁是漸層底，讀 CSS 的
+ * background-color 只會拿到透明，所以把字藏起來截圖，再逐點算。
+ */
+async function paintedContrast(page: Page, text: Locator): Promise<number> {
+  const color = await text.evaluate((node) => getComputedStyle(node).color);
+  await text.evaluate((node: HTMLElement) => {
+    node.style.opacity = '0';
+  });
+  const box = (await text.boundingBox())!;
+  const shot = await page.screenshot({ clip: box });
+  await text.evaluate((node: HTMLElement) => {
+    node.style.opacity = '';
+  });
+  // 空白頁沒有這個網站的 CSP，可以直接讀 data: 圖片。
+  const reader = await page.context().newPage();
+  const worst = await reader.evaluate(
+    async ([source, ink]) => {
+      const image = new Image();
+      image.src = source!;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d')!;
+      const luminance = (pixel: ArrayLike<number>, at = 0) =>
+        [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
+          const value = pixel[at + index]! / 255;
+          return (
+            sum +
+            weight *
+              (value <= 0.04045
+                ? value / 12.92
+                : ((value + 0.055) / 1.055) ** 2.4)
+          );
+        }, 0);
+      // 字色可能是 color-mix() 算出來的，畫成一點再讀回 sRGB。
+      context.fillStyle = ink!;
+      context.fillRect(0, 0, 1, 1);
+      const text = luminance(context.getImageData(0, 0, 1, 1).data);
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      let lowest = Infinity;
+      for (let at = 0; at < data.length; at += 4) {
+        const ground = luminance(data, at);
+        lowest = Math.min(
+          lowest,
+          (Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05)
+        );
+      }
+      return lowest;
+    },
+    [`data:image/png;base64,${shot.toString('base64')}`, color] as const
+  );
+  await reader.close();
+  return worst;
+}
+
+test.describe('登入頁的灰字看得清楚', () => {
+  for (const theme of ['light', 'warm', 'dark'])
+    test(`${theme}：每一句說明對底色至少 4.5:1`, async ({ page }) => {
+      await page.addInitScript(
+        (value) => localStorage.setItem('beauessence_theme', value),
+        theme
+      );
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await openOnlineSignin(page);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(
+          page.getByRole('button', { name: '用 Google 帳號登入' })
+        ).toBeVisible();
+        const leads = page.locator('main:has([data-google-login]) .login-lead');
+        await expect(leads).toHaveCount(2);
+        for (const lead of await leads.all())
+          expect(
+            await paintedContrast(page, lead),
+            `${theme}＠${width}：${await lead.textContent()}`
+          ).toBeGreaterThanOrEqual(4.5);
+      }
+    });
 });

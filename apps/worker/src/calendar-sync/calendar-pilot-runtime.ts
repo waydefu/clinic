@@ -1146,6 +1146,21 @@ export class CalendarPilotRuntime {
     );
   }
 
+  /** Gives claimed jobs that were never started back; not a failed attempt. */
+  private async returnUnstartedJobs(
+    documents: readonly DocumentSnapshot[],
+    lease: PilotLeaseContext
+  ): Promise<void> {
+    for (const document of documents)
+      await this.withLease({ ...lease, document }, (transaction) => {
+        transaction.update(document.ref, {
+          status: 'pending',
+          leaseOwner: null,
+          leaseExpiresAt: null
+        });
+      });
+  }
+
   /** H1-2: dead-lettered jobs, oldest first (uses the (status, createdAt) index). */
   public async deadLetters(limit = JOB_BATCH_SIZE): Promise<
     readonly {
@@ -1689,7 +1704,7 @@ export class CalendarPilotRuntime {
     try {
       await this.withLease(lease);
       const jobs = await claimCalendarPilotJobs(this.db, owner, this.clock());
-      for (const document of jobs) {
+      for (const [index, document] of jobs.entries()) {
         const job = parseCalendarPilotRecord(
           CalendarPilotRuntimeJobRecordSchema,
           document.data()
@@ -1745,6 +1760,14 @@ export class CalendarPilotRuntime {
             safeFailureCode(error)
           );
           failedJobs += 1;
+          if (error instanceof GoogleCalendarSyncError && error.usageLimited) {
+            // The limit is not this job's: every further request would meet it
+            // and cost another job an attempt. Stop here and skip the sync too,
+            // but show that it did not run.
+            await this.returnUnstartedJobs(jobs.slice(index + 1), lease);
+            failureCode = safeFailureCode(error);
+            return { acquired: true, processedJobs, failedJobs };
+          }
         }
       }
       // Do not run inbound sync or advertise its healthy checkpoint while the

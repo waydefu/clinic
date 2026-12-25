@@ -16,6 +16,8 @@ import {
   compareRows,
   displayTime,
   emptyListText,
+  googleDayUrl,
+  needsBooking,
   outcomeMessage,
   patientLabel,
   rangeParts,
@@ -23,6 +25,7 @@ import {
   slotDays,
   incompleteListNotice,
   oldestWait,
+  shownCandidate,
   staleSyncNotice,
   syncMetrics,
   takeoverBlock,
@@ -195,11 +198,11 @@ describe('calendar review per-field comparison', () => {
       expect(
         compareRows({ ...base, kind, appointmentId: 'apt_opaque_001' })[0]
           ?.clinic
-      ).toBe('診所預約時間無法讀取');
+      ).toBe('現在讀不到時間');
     expect(
       compareRows({ ...base, kind: 'conflict', appointmentId: 'apt_1' })[0]
         ?.clinic
-    ).toBe('診所預約時間無法讀取');
+    ).toBe('現在讀不到時間');
     // Only a new event, or an unmatched one without a link, has no clinic side.
     for (const kind of ['create_appointment', 'create_block', 'unmatched'])
       expect(
@@ -275,6 +278,15 @@ describe('candidate headline: one sentence for every kind', () => {
     );
   });
 
+  it('never writes a generic clinic title in the detail, whatever its wording', () => {
+    for (const displayLabel of ['診所預約', '門診預約'])
+      for (const kind of ['update_appointment', 'cancel_appointment'])
+        for (const person of [{}, { appointmentPatientName: '合成患者甲' }])
+          expect(
+            candidateDetail({ ...base, ...person, kind, displayLabel })
+          ).toBe('');
+  });
+
   it('says an unknown event was deleted instead of asking staff to change it', () => {
     const gone = {
       ...base,
@@ -320,8 +332,16 @@ describe('candidate headline: one sentence for every kind', () => {
       candidateGroup({ ...base, kind, status });
     expect(group('update_appointment')).toBe('appointment');
     expect(group('create_block')).toBe('busy');
-    for (const kind of ['invalid_format', 'conflict', 'unmatched'])
+    for (const kind of ['invalid_format', 'unmatched'])
       expect(group(kind)).toBe('look');
+    // Changed on both sides, or deleted in Google: still a booking
+    // (UI-RESCORE-FIXES-2026-12-25). A busy time stays a busy time.
+    for (const kind of ['conflict', 'cancel_appointment'])
+      for (const status of ['pending', 'conflict'])
+        expect(group(kind, status)).toBe('appointment');
+    expect(
+      candidateGroup({ ...busy, kind: 'conflict', status: 'conflict' })
+    ).toBe('busy');
     // A typed title that reads as a person is a booking, as its headline says.
     expect(
       candidateGroup({
@@ -331,9 +351,108 @@ describe('candidate headline: one sentence for every kind', () => {
         titlePrefill: { name: '合成客人', bookingKind: 'initial' }
       })
     ).toBe('appointment');
-    // An approval the server turned into a conflict needs a look too.
-    expect(group('update_appointment', 'conflict')).toBe('look');
+    // An approval the server turned into a conflict is still that booking.
+    expect(group('update_appointment', 'conflict')).toBe('appointment');
     expect(candidateCategory({ ...base, kind: 'release_block' })).toBe('busy');
+  });
+
+  it('a busy event edited before anyone adopted it reads as a new one, without a clinic time', () => {
+    const edited = {
+      ...busy,
+      kind: 'update_block',
+      // The worker's "before" is the previous Google time, not a clinic one.
+      before: {
+        displayLabel: busy.displayLabel,
+        startsAt: '2030-09-08T06:00:00.000Z',
+        endsAt: '2030-09-08T06:30:00.000Z'
+      }
+    };
+    for (const appointmentId of [null, undefined]) {
+      const shown = shownCandidate({ ...edited, appointmentId });
+      const line = candidateHeadline(shown);
+      expect(line.before + line.mark).toBe('日曆上多了忙碌時段');
+      expect(candidateDetail(shown)).toContain('新增後');
+      expect(compareRows(shown)[0]?.clinic).toBe('診所沒有這筆');
+      expect(shown.candidateId).toBe(edited.candidateId);
+    }
+    // Adopted before: the clinic has a time to keep.
+    const adopted = { ...edited, appointmentId: 'block_opaque_001' };
+    expect(shownCandidate(adopted)).toBe(adopted);
+  });
+
+  it('says a visit that already started keeps its time, and only asks about ones that may have', () => {
+    const now = Date.parse('2030-09-09T01:00:00.000Z');
+    const moved = {
+      ...named,
+      kind: 'update_appointment',
+      displayLabel: '診所預約',
+      appointmentId: 'apt_opaque_001',
+      before: {
+        displayLabel: '診所預約',
+        startsAt: '2030-09-08T06:00:00.000Z',
+        endsAt: '2030-09-08T06:30:00.000Z'
+      }
+    };
+    expect(
+      candidateDetail(shownCandidate(moved, { status: 'completed' }))
+    ).toBe('已經看完，時間不能再改');
+    expect(candidateDetail(shownCandidate(moved, { status: 'arrived' }))).toBe(
+      '已經到診，時間不能再改'
+    );
+    // Still open, or not readable: the card stays as it was.
+    for (const booking of [{ status: 'confirmed' }, undefined])
+      expect(shownCandidate(moved, booking)).toBe(moved);
+    expect(needsBooking(moved, now)).toBe(true);
+    const later = {
+      ...moved.before,
+      startsAt: '2030-09-12T06:00:00.000Z'
+    };
+    for (const other of [
+      { ...moved, before: later },
+      { ...moved, kind: 'cancel_appointment' },
+      { ...moved, status: 'conflict' },
+      { ...moved, displayLabel: 'A17 初診 止鼾' }
+    ])
+      expect(needsBooking(other, now)).toBe(false);
+  });
+
+  it('fills a clinic time the list left out, but never from a closed booking', () => {
+    const missing = {
+      ...named,
+      kind: 'update_appointment',
+      displayLabel: '診所預約',
+      appointmentId: 'apt_opaque_001',
+      before: null
+    };
+    const at = {
+      startsAt: '2030-09-08T06:00:00.000Z',
+      endsAt: '2030-09-08T06:30:00.000Z'
+    };
+    for (const kind of ['update_appointment', 'cancel_appointment', 'conflict'])
+      expect(needsBooking({ ...missing, kind })).toBe(true);
+    expect(needsBooking({ ...missing, appointmentId: null })).toBe(false);
+    const clinicTime = (booking: unknown, kind = 'update_appointment') =>
+      compareRows(shownCandidate({ ...missing, kind }, booking))[0]?.clinic;
+    for (const status of ['confirmed', 'arrived', 'completed'])
+      expect(clinicTime({ status, ...at })).toEqual(['9月8日（日）', '14:00']);
+    for (const status of ['cancelled', 'no_show'])
+      expect(clinicTime({ status, ...at })).toBe('現在讀不到時間');
+    expect(clinicTime(undefined)).toBe('現在讀不到時間');
+    // 「時間不能再改」 is only about a moved time, not about a deleted event.
+    expect(
+      shownCandidate(
+        { ...missing, kind: 'cancel_appointment' },
+        { status: 'completed', ...at }
+      )
+    ).not.toHaveProperty('visit');
+  });
+
+  it('opens Google Calendar on the Taipei day of the event', () => {
+    // 16:00 UTC is already the next day in Taipei.
+    expect(googleDayUrl('2030-09-04T16:00:00.000Z')).toBe(
+      'https://calendar.google.com/calendar/r/day/2030/9/5'
+    );
+    expect(googleDayUrl(null)).toBe('https://calendar.google.com/calendar/r');
   });
 
   it('says why a busy block matters to customers, and reads the reason', () => {
@@ -771,11 +890,13 @@ describe('takeoverBlock', () => {
       blocks: [
         {
           kind: 'appointment',
+          bookingKind: 'initial',
           startsAt: '2030-09-09T02:00:00.000Z',
           endsAt: '2030-09-09T02:30:00.000Z'
         },
         {
           kind: 'appointment',
+          bookingKind: 'initial',
           startsAt: '2030-09-09T02:30:00.000Z',
           endsAt: '2030-09-09T03:00:00.000Z'
         }
