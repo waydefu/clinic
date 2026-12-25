@@ -627,6 +627,11 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
     await expect(page.locator('#patient-name')).toHaveValue('不應保留');
 
+    // 沒勾確認就送出會有紅字；重新開始後要一起收掉。
+    await page.locator('#confirm-patient-booking').click();
+    const unconfirmed = page.locator('#synthetic-confirmation-error');
+    await expect(unconfirmed).toContainText('請勾選此項才能送出');
+
     await page.getByRole('button', { name: '重新開始' }).click();
     await confirm.getByRole('button', { name: '清除並重新開始' }).click();
 
@@ -636,6 +641,9 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#patient-name')).toHaveValue('');
     // 狀態文字要跟著更新，不能停在舊的「請選擇看診時段。」。
     await expect(page.locator('#patient-status')).toHaveText('已重新開始。');
+    await expect(unconfirmed).toBeHidden();
+    await expect(unconfirmed).toHaveText('');
+    await expect(unconfirmed).toHaveAttribute('hidden', '');
   });
 
   test('步驟三沒有輸入時重新開始不再多問一次', async ({ page }) => {

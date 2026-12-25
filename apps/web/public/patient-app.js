@@ -1083,9 +1083,16 @@ function showFieldErrors(only = touched) {
   };
 }
 
+function clearUnconfirmed() {
+  elements['synthetic-confirmation-error'].hidden = true;
+  elements['synthetic-confirmation-error'].textContent = '';
+}
+
 // 送出鈕刻意保持可按。停用的按鈕不會說明「為什麼不能按」，使用者只能自己猜；
 // 改為按下後把問題逐欄指出來，並把焦點帶到第一個要修正的地方。
 function updateSubmitState() {
+  // 回診沿用原聯絡資料，不用勾這一項。
+  if (hasReturnSession()) clearUnconfirmed();
   const problems = Object.keys(showFieldErrors()).length > 0;
   const notice = elements['patient-submit-status'].textContent;
   if (
@@ -1389,10 +1396,7 @@ elements['open-privacy-policy'].addEventListener('click', (event) => {
 });
 
 elements['synthetic-confirmation'].addEventListener('change', () => {
-  if (elements['synthetic-confirmation'].checked) {
-    elements['synthetic-confirmation-error'].hidden = true;
-    elements['synthetic-confirmation-error'].textContent = '';
-  }
+  if (elements['synthetic-confirmation'].checked) clearUnconfirmed();
   updateSubmitState();
 });
 // 離開欄位才提示該欄錯誤（on-blur）；輸入中只更新送出按鈕，避免邊打邊被罵。
@@ -1797,6 +1801,7 @@ function restartBooking({ focusHeading = true } = {}) {
   elements['booking-result'].textContent = '';
   elements['patient-booking-form'].reset();
   touched.clear();
+  clearUnconfirmed();
   verifiedReturnBooking = false;
   carriedReturnContact = false;
   selectedBookingType = 'initial';
