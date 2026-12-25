@@ -234,6 +234,21 @@ describe('createRbacAppointmentPolicy', () => {
       ).rejects.toBeInstanceOf(AuthorizationDeniedError);
   });
 
+  it('lets the three counter roles settle an identity review and denies every other role', async () => {
+    const roles = Object.keys(CANDIDATE_ROLE_PERMISSIONS) as CandidateRole[];
+    const allowed: CandidateRole[] = ['front_desk', 'manager', 'system_admin'];
+    for (const role of allowed)
+      await expect(
+        policyFor(role).assertCanResolveIdentityReview(context())
+      ).resolves.toBeUndefined();
+    for (const role of roles.filter((other) => !allowed.includes(other)))
+      await expect(
+        policyFor(role).assertCanResolveIdentityReview(
+          context({ verifiedPatientId: 'patient_001' })
+        )
+      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+  });
+
   it('lets the counter read the consultant roster and only managers change it', async () => {
     const roster = (role: CandidateRole) =>
       createConsultantAuthorizationPolicy(() => role);

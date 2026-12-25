@@ -572,8 +572,13 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 }
 
 /* 上面那一列自己有底線，這裡不再畫第二條。 */
-#audit-section .st-fold {
+#audit-section .st-fold,
+.st-biz .st-fold {
   border-top: 0;
+  margin-top: var(--space-md);
+}
+
+.st-biz .st-fold > form {
   margin-top: var(--space-md);
 }
 
@@ -767,6 +772,11 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 /* 驗收等清單：標題與內容貼在一起，一列不要過高。 */
 .st-biz .event-panel > :is(h4, p) {
   margin: 0;
+}
+
+/* 收據上的檔案驗證碼很長：要換行，不能把整塊撐出手機畫面。 */
+.st-biz .event-panel {
+  overflow-wrap: anywhere;
 }
 
 .st-biz .card-list {

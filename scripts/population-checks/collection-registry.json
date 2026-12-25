@@ -54,6 +54,9 @@
   "bd_termination_export_receipts": {
     "exception": "只看文件存在與否，不讀內容。"
   },
+  "bd_termination_guards": {
+    "exception": "只用來讓同一範圍的兩個開案請求互相衝突，不讀內容；是否有進行中的個案以 bd_terminations 為準。"
+  },
   "bd_termination_log": {
     "codecs": [
       "packages/contracts/src/business-delivery-storage.ts#BusinessTerminationOperationLogRecordSchema"

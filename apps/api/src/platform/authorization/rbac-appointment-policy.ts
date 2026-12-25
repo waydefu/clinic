@@ -152,6 +152,17 @@ export function createRbacAppointmentPolicy(
         resolve();
       });
     },
+    assertCanResolveIdentityReview(context): Promise<void> {
+      return new Promise<void>((resolve) => {
+        evaluateAccess(context, {
+          role: resolveRole(context),
+          accountActive: true,
+          permission: 'resolve_identity_review',
+          scope: { kind: 'any' }
+        });
+        resolve();
+      });
+    },
     assertCanAssignConsultant(context): Promise<void> {
       return new Promise<void>((resolve) => {
         evaluateAccess(context, {

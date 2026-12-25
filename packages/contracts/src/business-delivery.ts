@@ -57,6 +57,23 @@ export const MilestoneAcknowledgementRequestSchema = z
   })
   .strict();
 
+/** Why a confirmed launch date is wrong. A closed set, never free text. */
+export const LaunchDateCorrectionReasonSchema = z.enum([
+  'wrong_date',
+  'launch_moved',
+  'other'
+]);
+
+/** Corrects the confirmed launch date; the original confirmation is kept. */
+export const LaunchDateCorrectionRequestSchema = z
+  .object({
+    idempotencyKey: IdempotencyKeySchema,
+    expectedVersion: z.number().int().min(1),
+    launchDate: LocalDateSchema,
+    reasonCode: LaunchDateCorrectionReasonSchema
+  })
+  .strict();
+
 const DatedStatus = <T extends string>(status: T) =>
   z.object({ status: z.literal(status) }).strict();
 
@@ -80,7 +97,9 @@ export const BusinessMilestonesResponseSchema = z
       z
         .object({
           status: z.literal('acknowledged'),
-          launchDate: LocalDateSchema
+          launchDate: LocalDateSchema,
+          /** The first confirmed date; present only after a correction. */
+          originalLaunchDate: LocalDateSchema.optional()
         })
         .strict()
     ]),
@@ -127,6 +146,12 @@ export const MilestoneAcknowledgementResponseSchema = z
 export type MonthlyUsageResponse = z.infer<typeof MonthlyUsageResponseSchema>;
 export type MilestoneAcknowledgementRequest = z.infer<
   typeof MilestoneAcknowledgementRequestSchema
+>;
+export type LaunchDateCorrectionRequest = z.infer<
+  typeof LaunchDateCorrectionRequestSchema
+>;
+export type LaunchDateCorrectionReason = z.infer<
+  typeof LaunchDateCorrectionReasonSchema
 >;
 export type BusinessMilestonesResponse = z.infer<
   typeof BusinessMilestonesResponseSchema
@@ -254,10 +279,26 @@ export const CloseBusinessTerminationRequestSchema = z
   })
   .strict();
 
+/** A closed list, so no free text about a person is stored. */
+export const BusinessTerminationCancelReasonSchema = z.enum([
+  'opened_by_mistake',
+  'cooperation_continues',
+  'other'
+]);
+
+export const CancelBusinessTerminationRequestSchema = z
+  .object({
+    idempotencyKey: IdempotencyKeySchema,
+    expectedVersion: z.number().int().min(1),
+    reasonCode: BusinessTerminationCancelReasonSchema
+  })
+  .strict();
+
 export const BusinessTerminationStateSchema = z.enum([
   'termination_pending',
   'controlled_retention',
-  'manual_close_review'
+  'manual_close_review',
+  'cancelled'
 ]);
 
 export const BusinessTerminationMissingStepSchema = z.enum([
@@ -303,6 +344,10 @@ export const BusinessTerminationReceiptSchema = z.discriminatedUnion(
   ]
 );
 
+const BusinessTerminationReturnPeriodSchema = z
+  .object({ from: LocalDateSchema, to: LocalDateSchema })
+  .strict();
+
 /** Termination id as the server makes it; the only form a path may carry. */
 export const BusinessTerminationIdSchema = z
   .string()
@@ -324,6 +369,26 @@ export const BusinessTerminationResponseSchema = z
         missingSteps: z.array(BusinessTerminationMissingStepSchema)
       })
       .strict(),
+    /** Present only on a cancelled case. */
+    cancellation: z
+      .object({
+        cancelledAt: UtcIsoTimestampSchema,
+        reasonCode: BusinessTerminationCancelReasonSchema
+      })
+      .strict()
+      .optional(),
+    /**
+     * What the data-return receipts cover together. Derived on read, so only
+     * the single GET carries it, and only once something was returned.
+     */
+    returnCoverage: z
+      .object({
+        ranges: z.array(BusinessTerminationReturnPeriodSchema),
+        gaps: z.array(BusinessTerminationReturnPeriodSchema),
+        unknownCount: z.number().int().min(0)
+      })
+      .strict()
+      .optional(),
     replayed: z.boolean().optional()
   })
   .strict();
@@ -354,6 +419,12 @@ export type BusinessTerminationAcknowledgementRequest = z.infer<
 >;
 export type CloseBusinessTerminationRequest = z.infer<
   typeof CloseBusinessTerminationRequestSchema
+>;
+export type CancelBusinessTerminationRequest = z.infer<
+  typeof CancelBusinessTerminationRequestSchema
+>;
+export type BusinessTerminationCancelReason = z.infer<
+  typeof BusinessTerminationCancelReasonSchema
 >;
 export type BusinessTerminationChecklistItem = z.infer<
   typeof BusinessTerminationChecklistItemSchema

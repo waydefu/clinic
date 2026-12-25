@@ -81,6 +81,7 @@
 - **試用與調整期**：試用 30 天，調整期最多 30 天，兩者都不綁付款。（[2026-11-24 商務交付政策對齊外部合約](phase-1-decision-register.md#2026-11-24-商務交付政策對齊外部合約a-10)、[PHASE1-PRICE-TWO-PAYMENTS-2026-12-07](phase-1-decision-register.md#phase1-price-two-payments-2026-12-07第一期不含官網總價-75000-元改兩期)）
 - **以哪份文件為準**：外部合約優先於程式庫裡的商務政策；商務文件以雲端硬碟上的現行原檔為準，不看本機檔案。（[2026-11-24 商務交付政策對齊外部合約](phase-1-decision-register.md#2026-11-24-商務交付政策對齊外部合約a-10)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **誰能確認**：正式上線與尾款只有主管能在系統裡確認，維護者不行。工程驗收通過不等於尾款條件成立。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
+- **上線日填錯**：只有主管能更正，要從固定選項選原因、填正確日期並重新驗證。第一次確認的紀錄保留，另加一筆更正紀錄。尾款確認後不能在系統裡更正，要人工處理。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
 
 ### 維護費與每月用量
 
@@ -92,8 +93,11 @@
 
 ### 合作終止
 
+- **終止通知一次一張**：已有進行中的個案就不能再開。通知已開啟、或資料返還後的受控保留期，都算進行中；送交人工結案審查或取消以後就不算，可以再開新的一張。以前同時開著好幾張的照樣看得到，系統不自動取消或結案。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
+- **取消終止通知**：要從固定選項選原因並留下紀錄；已經開始返還資料的不能取消。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
 - **資料返還期間的權限**：終止後最長 30 日內，診所負責人帳號只保留查閱、下載、簽收與交接的權限，簽收完成或 30 日期滿才撤銷。其他員工與開發者的權限在終止時就撤銷。（[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)）
 - **簽收**：診所負責人在系統內重新驗證身分後按「已收到」，系統記錄簽收人、時間與檔案指紋。簽收完才進下一步，失敗就延後，費用結清由人處理。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
+- **返還收據可以登記多份**：資料多時分幾份返還，每份匯出只能用在一個個案，受控保留期從最後一份收據起算。結案畫面列出合計涵蓋與中間缺的日期；中間有缺只列出來，不擋結案。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
 - **結案要做完五件事**：資料返還、受控副本保存、備份處置、稽核紀錄處置、帳號權限撤銷。沒有實際做完，不得先記錄為完成。（[C1-WINDOW-FOLLOWUP-2026-12-01](phase-1-decision-register.md#c1-window-followup-2026-12-01-匯出櫃台備註國定假日休診合成終止案)）
 - **C1 的合成終止案**：不提前結案，2026-12-28 通知期滿。期滿時系統不會自動結案、停用服務或刪資料；之後另開窗口實際走一次返還，前提是上面的權限規則已先做進系統（延後）。（[C1-WINDOW-FOLLOWUP-2026-12-01](phase-1-decision-register.md#c1-window-followup-2026-12-01-匯出櫃台備註國定假日休診合成終止案)）
 
@@ -196,6 +200,7 @@
 
 - **電話和生日相同、姓名不同**：方向是先建一筆「待櫃台確認」，由櫃台人工核對後再接到病人資料；這個功能做好之前，身分不明確就不接受預約。待確認資料的保存期限和預約資料相同，誰看得到照員工角色權限；怎麼稽核（待定）。（[2026-10-10 身份邊界相關業主決定](phase-1-decision-register.md#2026-10-10-身份邊界相關業主決定sol-開工前問答)、[所選選項及其範圍](phase-1-decision-register.md#所選選項及其範圍)、[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)）
 - **資料已封存的客人**：再次預約時不會自動復原舊資料，先標成待櫃台確認；櫃台核對、主管或維護者確認復原後，再把新預約接回舊紀錄。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
+- **「待櫃台確認」另外兩種處理**：櫃台、主管與維護者可以按「不是同一人」或「舊資料已刪除」，要從固定選項選原因，會留操作紀錄。送出後，同一位客人所有預約的標示一起拿掉。按「不是同一人」後，以後不會因為同一份封存資料再標；按錯沒有復原鈕。還有封存資料在時，不能按「舊資料已刪除」。確認是同一人仍只有主管或維護者可以做。（[IDENTITY-REVIEW-EXITS-2026-12-23](phase-1-decision-register.md#identity-review-exits-2026-12-23待櫃台確認加不是同一人舊資料已刪除)）
 - **最早期的舊紀錄**：舊紀錄沒有留下可對應的電話與生日時，客人再約就當新病人另建一筆，不合併，也不反推出生年。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 
 ### 取消、改期與未到
@@ -801,6 +806,7 @@ fbe509e8b2eb approval-rc-2026-11-14rc-第一批-9-項決定
 8b93836665a2 backup-b-2026-11-15備份保留層級
 e5e2ef15137f booking-horizon-2026-12-17客人自己約最遠-3-個月櫃台不限
 f8a0c4d1f80f booking-social-icons-2026-12-01-預約頁社群連結只留官方圖示
+1e2dae845e7b business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份
 e0cb30e80454 c0-dir-2026-09-11-architecture-direction
 f2d667886604 c0-eng-accept-2026-09-11-engineering-c0-acceptance
 50fe78600523 c0-eng-rec-2026-09-11-engineering-recommendations
@@ -834,6 +840,7 @@ ff57e6b0ffdc fs-001-first-stage-product-scope--2026-09-11
 e57481f58c28 google-calendar-test-integration-authority---2026-07-23-scope-clarified-2026-08-24
 f0e642129b5c handmade-title-2026-12-14手建事件轉預約的標題格式ab
 3e709025b246 identity-print-full-id-2026-11-10
+63f45552bff4 identity-review-exits-2026-12-23待櫃台確認加不是同一人舊資料已刪除
 0e1b3bddc953 intake-guess-guard-2026-12-21匿名初診不能拿來猜生日
 df754c5aa7d3 ip-001-internal-preproduction-and-internal-test-route--2026-09-13
 8bbc89e520e6 ip-001-scope-clarification--2026-09-15

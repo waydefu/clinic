@@ -5,6 +5,7 @@ import { fromCalendarEventId, isCalendarEventId } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
 import type { IdempotencyContext } from './idempotency.js';
 import {
+  mayBecomeFollowUpSource,
   planFollowUpDecision,
   resolveEffectiveFollowUpState,
   followUpActivePointerId,
@@ -419,5 +420,69 @@ describe('effective follow-up state', () => {
         })
       ).toBeUndefined();
     }
+  });
+});
+
+describe('mayBecomeFollowUpSource', () => {
+  const visit = {
+    id: 'visit_later',
+    patientId: 'patient_a',
+    startsAt: '2026-07-10T04:00:00.000Z'
+  };
+  const earlier = {
+    patientId: 'patient_a',
+    startsAt: '2026-07-01T04:00:00.000Z'
+  };
+  const round = { required: true, sourceAppointmentId: 'visit_source' };
+
+  it('accepts a first decision and a change to the current source', () => {
+    expect(mayBecomeFollowUpSource(visit, undefined, undefined)).toBe(true);
+    expect(mayBecomeFollowUpSource(visit, { required: false }, undefined)).toBe(
+      true
+    );
+    expect(
+      mayBecomeFollowUpSource(
+        visit,
+        { required: true, sourceAppointmentId: visit.id },
+        visit
+      )
+    ).toBe(true);
+  });
+
+  it('accepts only a later visit of the same patient over another source', () => {
+    expect(mayBecomeFollowUpSource(visit, round, earlier)).toBe(true);
+    // The source row was deleted: nothing to compare with.
+    expect(mayBecomeFollowUpSource(visit, round, undefined)).toBe(true);
+    for (const source of [
+      { ...earlier, startsAt: visit.startsAt },
+      { ...earlier, startsAt: '2026-07-20T04:00:00.000Z' },
+      { ...earlier, startsAt: undefined },
+      { ...earlier, patientId: 'patient_b' }
+    ])
+      expect(mayBecomeFollowUpSource(visit, round, source)).toBe(false);
+    expect(
+      mayBecomeFollowUpSource(
+        { ...visit, startsAt: undefined },
+        round,
+        undefined
+      )
+    ).toBe(false);
+  });
+
+  it('never displaces a live follow-up of another round', () => {
+    expect(
+      mayBecomeFollowUpSource(
+        visit,
+        { ...round, activeFollowUpAppointmentId: 'visit_booked' },
+        earlier
+      )
+    ).toBe(false);
+    expect(
+      mayBecomeFollowUpSource(
+        visit,
+        { ...round, activeFollowUpAppointmentId: visit.id },
+        earlier
+      )
+    ).toBe(true);
   });
 });
