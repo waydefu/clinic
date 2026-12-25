@@ -56,6 +56,7 @@
 }
 #today-summary {
   font-size: var(--text-body);
+  overflow-wrap: anywhere;
   word-break: keep-all;
 }
 #today-summary span {
@@ -189,7 +190,9 @@
   gap: var(--space-4xs);
   min-width: 0;
 }
+/* WebKit 的 keep-all 連「，」後面也不換行，所以標記裡有 <wbr>，再不夠才斷字。 */
 .next-up-lead {
+  overflow-wrap: anywhere;
   word-break: keep-all;
   color: var(--ink-muted);
 }

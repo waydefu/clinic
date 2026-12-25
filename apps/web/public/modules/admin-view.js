@@ -612,7 +612,7 @@ const awayText = (start, now) => {
  * `lead` 是名稱上面那一行，`more` 是線下面那一行（可以沒有）。
  */
 export const bannerHtml = ({ figure, lead, day = '', title, more = '' }) =>
-  `<div class="next-up-open is-banner"><span class="next-up-time"><strong>${escapeHtml(figure)}</strong></span><span class="next-up-body"><span class="next-up-lead">${escapeHtml(lead)}<span class="nowrap">${escapeHtml(day)}</span></span><span class="next-up-name">${escapeHtml(title)}</span></span>${more === '' ? '' : `<span class="next-up-meta"><span>${escapeHtml(more)}</span></span>`}</div>`;
+  `<div class="next-up-open is-banner"><span class="next-up-time"><strong>${escapeHtml(figure)}</strong></span><span class="next-up-body"><span class="next-up-lead">${escapeHtml(lead)}<wbr><span class="nowrap">${escapeHtml(day)}</span></span><span class="next-up-name">${escapeHtml(title)}</span></span>${more === '' ? '' : `<span class="next-up-meta"><span>${escapeHtml(more)}</span></span>`}</div>`;
 
 export function renderNextUp(state, now = Date.now()) {
   const next = nextUpAppointment(state, now);
@@ -645,7 +645,7 @@ export function renderNextUp(state, now = Date.now()) {
     .filter(([text]) => Boolean(text))
     .map(([text, attrs = '']) => `<span${attrs}>${escapeHtml(text)}</span>`)
     .join('');
-  return `<button class="next-up-open is-${tint}" type="button" data-appointment-open="${escapeHtml(next.id)}" data-next-up-open="${escapeHtml(next.id)}"><span class="next-up-time"><strong><span class="visually-hidden">${period} </span>${escapeHtml(formatTime(next.startsAt))}</strong></span><span class="next-up-body"><span class="next-up-lead">下一位會到的，<span class="nowrap">${awayText(Date.parse(next.startsAt), now)}</span></span><span class="next-up-name">${escapeHtml(patientLabel(state, next.patientId))}</span></span><span class="next-up-meta">${meta}</span></button>`;
+  return `<button class="next-up-open is-${tint}" type="button" data-appointment-open="${escapeHtml(next.id)}" data-next-up-open="${escapeHtml(next.id)}"><span class="next-up-time"><strong><span class="visually-hidden">${period} </span>${escapeHtml(formatTime(next.startsAt))}</strong></span><span class="next-up-body"><span class="next-up-lead">下一位會到的，<wbr><span class="nowrap">${awayText(Date.parse(next.startsAt), now)}</span></span><span class="next-up-name">${escapeHtml(patientLabel(state, next.patientId))}</span></span><span class="next-up-meta">${meta}</span></button>`;
 }
 
 /**

@@ -165,6 +165,7 @@
 }
 .sc-picked {
   margin-top: var(--space-xs);
+  overflow-wrap: anywhere;
   word-break: keep-all;
   font-weight: var(--weight-bold);
 }

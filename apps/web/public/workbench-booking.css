@@ -285,6 +285,7 @@
 }
 #booking-slot-hint {
   font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
   word-break: keep-all;
 }
 .booking-dock > .form-status {
