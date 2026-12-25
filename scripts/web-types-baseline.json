@@ -9,6 +9,7 @@
   "apps/web/public/modules/daily-notice.js": 3,
   "apps/web/public/modules/internal-test-booking-transport.js": 10,
   "apps/web/public/modules/no-show-correction.js": 2,
+  "apps/web/public/modules/patient-app/notices.js": 6,
   "apps/web/public/modules/pilot-google-totp-session.js": 4,
   "apps/web/public/modules/scroll-motion.js": 1,
   "apps/web/public/modules/session-ended.js": 1,
@@ -16,7 +17,7 @@
   "apps/web/public/modules/slot-pickers.js": 2,
   "apps/web/public/modules/workbench-sync.js": 8,
   "apps/web/public/modules/workspace-tabs.js": 3,
-  "apps/web/public/patient-app.js": 120,
+  "apps/web/public/patient-app.js": 114,
   "apps/web/public/theme.js": 3,
   "apps/web/src/calendar-pilot-boot.js": 4,
   "apps/web/src/calendar-pilot-entry.js": 7
