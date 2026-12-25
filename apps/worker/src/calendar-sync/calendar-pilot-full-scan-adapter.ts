@@ -24,6 +24,7 @@ import type {
 } from './calendar-pilot-full-scan.js';
 import {
   GoogleCalendarSyncError,
+  isRefusedCalendarWrite,
   type GoogleCalendarEventReader
 } from './google-sync-client.js';
 
@@ -165,7 +166,16 @@ export class FirestoreCalendarPilotFullScanPort implements CalendarPilotFullScan
       await this.options.reconciler.recordConflict(snapshot);
       return 'conflict';
     }
-    await this.options.reconciler.apply(linkId, action);
+    try {
+      await this.options.reconciler.apply(linkId, action);
+    } catch (error) {
+      // Stopping at an event Google keeps refusing would restart every scan
+      // from its first page and never reach the events behind it. An unknown
+      // outcome still stops the round.
+      if (!isRefusedCalendarWrite(error)) throw error;
+      await this.options.reconciler.recordRefusedWrite(snapshot);
+      return 'conflict';
+    }
     return 'changed';
   }
 

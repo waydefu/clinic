@@ -12,6 +12,8 @@ import {
   calendarInvariantWindow,
   calendarInvariantsPassed,
   checkCalendarInvariants,
+  isCalendarDeliveryFailure,
+  unresolvedCalendarFailures,
   type CalendarInvariantReport,
   type InvariantAppointment,
   type InvariantEvent,
@@ -54,6 +56,8 @@ const STALE_AFTER_MS = 36 * 3_600_000;
 // shortcut: one run reads the whole range in one request within this cap and, if it runs out, ends incomplete and starts over the next night; there is no cursor kept between runs. Upgrade when a run no longer fits in the cap.
 const DEFAULT_MAX_DURATION_MS = 200_000;
 const PAGE_SIZE = 200;
+// The index gate resolves only a literal in this file; the type keeps it equal.
+const JOBS: typeof OUTBOX_COLLECTION = 'outbox_jobs';
 const GET_ALL_CHUNK = 100;
 
 export interface InvariantSnapshot {
@@ -62,7 +66,11 @@ export interface InvariantSnapshot {
   data(): unknown;
 }
 export interface InvariantQuery {
-  where(field: string, op: '==' | '>=' | '<', value: unknown): InvariantQuery;
+  where(
+    field: string,
+    op: '==' | '>' | '>=' | '<',
+    value: unknown
+  ): InvariantQuery;
   orderBy(field: string, direction?: 'asc' | 'desc'): InvariantQuery;
   startAfter(after: InvariantSnapshot): InvariantQuery;
   limit(count: number): InvariantQuery;
@@ -165,6 +173,31 @@ async function readMany(
     for (const snapshot of snapshots) found.set(snapshot.id, snapshot);
   }
   return found;
+}
+
+/**
+ * The failed calendar jobs among `docs` that no later job made good; the rule
+ * is `unresolvedCalendarFailures`. Uses the composite index outbox_jobs
+ * (idempotencyKey, status, createdAt).
+ */
+export async function unresolvedFailedJobs<
+  T extends Pick<InvariantSnapshot, 'data'>
+>(store: InvariantStore, docs: readonly T[]): Promise<T[]> {
+  const jobOf = (doc: Pick<InvariantSnapshot, 'data'>) =>
+    record(doc.data()) ?? {};
+  return unresolvedCalendarFailures(
+    docs.filter((doc) => isCalendarDeliveryFailure(jobOf(doc))),
+    jobOf,
+    async (idempotencyKey, createdAt) => {
+      const { docs: later } = await store
+        .collection(JOBS)
+        .where('idempotencyKey', '==', idempotencyKey)
+        .where('status', '==', 'completed')
+        .where('createdAt', '>', createdAt)
+        .get();
+      return later.map(jobOf);
+    }
+  );
 }
 
 interface Collected {
@@ -458,8 +491,8 @@ async function collect(
     });
   }
 
-  // Jobs that are not finished, or that gave up; then the young finished ones,
-  // delivered while this was reading.
+  // Jobs that are not finished, or that gave up and were not made good since;
+  // then the young finished ones, delivered while this was reading.
   const jobs: InvariantJob[] = [];
   const addJob = (
     doc: InvariantSnapshot,
@@ -476,12 +509,20 @@ async function collect(
       ...(createdAt === undefined ? {} : { createdAt })
     });
   };
-  for (const status of ['pending', 'in_progress', 'dead_letter'] as const)
-    for (const doc of await readPages(
+  for (const status of ['pending', 'in_progress', 'dead_letter'] as const) {
+    const docs = await readPages(
       store.collection(OUTBOX_COLLECTION).where('status', '==', status),
       guard
-    ))
-      addJob(doc, status);
+    );
+    guard();
+    const unresolved = new Set(await unresolvedFailedJobs(store, docs));
+    for (const doc of docs)
+      if (
+        unresolved.has(doc) ||
+        !isCalendarDeliveryFailure(record(doc.data()) ?? {})
+      )
+        addJob(doc, status);
+  }
   for (const doc of await readPages(
     store
       .collection(OUTBOX_COLLECTION)

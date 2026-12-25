@@ -68,6 +68,8 @@ export type Seed = {
   contactsFail?: 'network' | 'denied';
   /** 這些列在第一次寫入前，先被「別人」改過一次。 */
   staleOnce?: string[];
+  /** 一週前沒處理完的清單：讀不到，或太多沒有列完。 */
+  backlog?: Partial<Record<'overdue' | 'undecided', 'unread' | 'more'>>;
   /** 停用諮詢師一定失敗。 */
   rosterFail?: boolean;
   /** 這些轉交一定失敗。 */
@@ -92,6 +94,7 @@ export async function serve(page: Page, seed: Seed = {}) {
   const reads = { contacts: 0 };
   const roster = structuredClone(ROSTER);
   const taken = new Set<string>();
+  const booked = new Set<string>();
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
@@ -140,13 +143,37 @@ export async function serve(page: Page, seed: Seed = {}) {
       entry.active = body.active;
       return json(entry);
     }
-    if (path === '/v1/bookings' && method === 'GET')
-      return json({
-        appointments:
-          new URL(route.request().url()).searchParams.get('range') === 'past'
-            ? []
-            : rows
+    if (path === '/v1/bookings' && method === 'GET') {
+      // 和真的伺服器一樣：超過 7 天的只在「還沒標結果」「還沒登錄指示」這兩種裡才有。
+      const range = new URL(route.request().url()).searchParams.get('range');
+      const kind = range === 'overdue' || range === 'undecided' ? range : null;
+      if (kind !== null && seed.backlog?.[kind] === 'unread')
+        return json({ error: { code: 'SERVICE_UNAVAILABLE' } }, 503);
+      const weekAgo = Date.now() - 7 * 86_400_000;
+      return route.fulfill({
+        headers:
+          kind !== null && seed.backlog?.[kind] === 'more'
+            ? { 'x-next-cursor': 'synthetic_cursor' }
+            : {},
+        json: {
+          appointments: rows.filter((row) => {
+            const old = Date.parse(row.startsAt) < weekAgo;
+            const open = ['confirmed', 'arrived'].includes(row.status);
+            if (range === 'overdue') return old && open;
+            if (range === 'undecided')
+              // 沒登錄指示的，和要回診但還沒約的。
+              return (
+                old &&
+                row.status === 'completed' &&
+                (row.followUp === undefined ||
+                  (row.followUp.decision === 'required' &&
+                    !booked.has(row.patientId)))
+              );
+            return range === 'upcoming' && !old;
+          })
+        }
       });
+    }
     if (path === '/v1/contacts') {
       reads.contacts += 1;
       if (seed.contactsFail === 'network') return route.abort();
@@ -202,7 +229,7 @@ export async function serve(page: Page, seed: Seed = {}) {
       });
     }
     const step =
-      /^\/v1\/bookings\/([^/]+)\/(arrive|notes|cancel|reschedule|arrival-correction)$/.exec(
+      /^\/v1\/bookings\/([^/]+)\/(arrive|complete|no-show|notes|cancel|reschedule|arrival-correction)$/.exec(
         path
       );
     if (step !== null) {
@@ -215,6 +242,21 @@ export async function serve(page: Page, seed: Seed = {}) {
           return json({ error: refused.error }, refused.status);
         }
       }
+      // 和真的伺服器一樣：備註和他看到的不同、也不是他要存的，就是別人先改過了。
+      const key = (note: Record<string, any>) =>
+        JSON.stringify([
+          [...(note.noteTags ?? [])].sort(),
+          note.noteText ?? ''
+        ]);
+      if (
+        step[2] === 'notes' &&
+        body.seenNotes !== undefined &&
+        ![key(body.seenNotes), key(body)].includes(key(row))
+      )
+        return json(
+          { error: { code: 'CONFLICT', reason: 'APPOINTMENT_NOTES_CHANGED' } },
+          409
+        );
       if (step[2] === 'notes')
         Object.assign(row, {
           noteTags: body.noteTags,
@@ -224,6 +266,8 @@ export async function serve(page: Page, seed: Seed = {}) {
         row.status =
           {
             arrive: 'arrived',
+            complete: 'completed',
+            'no-show': 'no_show',
             cancel: 'cancelled'
           }[step[2]!] ?? 'confirmed';
       return json(row);
@@ -234,6 +278,7 @@ export async function serve(page: Page, seed: Seed = {}) {
       if (refused?.error.reason === 'SLOT_TAKEN') taken.add(body.slotId);
       if (refused !== undefined)
         return json({ error: refused.error }, refused.status);
+      booked.add(body.onBehalfPatientId);
       return json(
         {
           appointmentId: 'appointment_followup_new',

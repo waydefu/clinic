@@ -10,3 +10,9 @@ export const OUTBOX_LEASE_SECONDS = 120;
  * Calendar must stop before this window begins.
  */
 export const OUTBOX_SETTLE_SAFETY_MARGIN_MS = 10_000;
+
+/**
+ * Longest wait for the event title. A read that hangs must leave time to write
+ * the event itself.
+ */
+export const CALENDAR_TITLE_READ_TIMEOUT_MS = 10_000;

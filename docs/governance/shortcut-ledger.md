@@ -18,7 +18,6 @@
 | `apps/api/src/firestore/contact.repository.ts` | 要聯絡的客人：「還需要回診」的狀態只增不減，查詢無法先排除已約或已聯絡的；接近每來源 1000 筆時要在寫入時多存一個可查的欄位 | 2026-12-30 |
 | `apps/web/public/consultant-ui.css` | 諮詢師欄只在線上模式有，清單改成卡片的寬度門檻先寫在這裡，沒有併進 `workbench.css` | 2026-12-30 |
 | `apps/web/public/modules/api-client.js` | 斷線沒有穩定的錯誤型別，以整句比對已知訊息認出網路失敗（不用子字串） | 2026-12-30 |
-| `apps/web/public/modules/internal-test-booking-transport.js` | 重送記錄只在頁面記憶體，5 分鐘內有效 | 2026-12-30 |
 | `apps/web/public/modules/trusted-html.js` | 只做屬性斷詞，不是完整 HTML parser | 2026-12-30 |
 | `apps/web/public/patient-app.js` | API 已帶 reason；只在本機 staging transport 沒有 reason 時，退回以訊息比對認出時段被搶 | 2026-12-30 |
 | `apps/worker/src/calendar-invariants.ts` | 夜間日曆比對一次在時間上限內讀完整段範圍，讀不完就記為未完成、隔天重來；兩次之間不留續跑的游標 | 2026-12-30 |

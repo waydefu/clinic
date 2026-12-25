@@ -3,6 +3,11 @@ async function clearCalendarPilotClientAuthState(storage) {
   const session = await import('./pilot-google-totp-session.js');
   session.clearCalendarPilotClientAuthState(storage);
 }
+import {
+  forgetSend,
+  rememberSend,
+  RETRY_WINDOW_MS
+} from './booking-retry-store.js';
 import { BOOKABLE_ITEMS } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { schedulesEqual, validateSchedule } from './schedule-engine.js';
@@ -180,7 +185,8 @@ function staffChange(path, body) {
 }
 
 // 逾時後重送要沿用同一把 key，伺服器才會回放原結果，而不是當成新請求撞到自己。
-// shortcut: 只記在本頁記憶體，距上一次重送 5 分鐘內有效；重新整理頁面後就是新請求。
+// 記在本頁記憶體，距上一次重送 5 分鐘內有效。客人自己約的初診另外由
+// booking-retry-store.js 接住重新整理；其他寫入重新整理後就是新請求。
 const heldKeys = new Map();
 
 function heldKeysFor(returnSession) {
@@ -199,11 +205,13 @@ const writeTarget = (url) =>
 
 // 對同一個對象做了別的動作，之前那次就過去了：再做一次是新的動作，沿用舊 key
 // 伺服器只會回放舊結果，畫面說成功但實際沒有做（#863 web-other-modules-1）。
-// 例外：備註、諮詢師、「注意」不改預約狀態，只讓同一種的舊 key 過去；還沒有結果的
+// 例外：備註、諮詢師、「注意」、「待櫃台確認」不改預約狀態，只讓同一種的舊 key 過去；還沒有結果的
 // 到診要沿用原本的 key，否則伺服器會當成重複到診而拒絕。「注意」屬於客人，不分是從
 // 哪一筆預約改的。
 const sideAction = (url) =>
-  /^\/v1\/bookings\/[^/]+\/(notes|consultant|patient-flag)$/.exec(url)?.[1];
+  /^\/v1\/bookings\/[^/]+\/(notes|consultant|patient-flag|identity-review)$/.exec(
+    url
+  )?.[1];
 function forgetHeldKeys(keys, url, keep) {
   const target = writeTarget(url);
   if (target === undefined) return;
@@ -226,7 +234,7 @@ function stickyKey({ method, url, body }, returnSession) {
   const fp = JSON.stringify([url, { ...body, idempotencyKey: 0 }]);
   forgetHeldKeys(keys, url, fp);
   let held = keys.get(fp);
-  if (held && Date.now() - held.at < 3e5) {
+  if (held && Date.now() - held.at < RETRY_WINDOW_MS) {
     body.idempotencyKey = held.key;
     // 從上一次重送起算：連續重送超過 5 分鐘也不換 key，否則前一次若其實成功會重複預約。
     held.at = Date.now();
@@ -240,8 +248,24 @@ function stickyKey({ method, url, body }, returnSession) {
 function releaseStickyKey(request) {
   // A definitive response releases only its own entry, not a newer key that
   // replaced the old one after five minutes (nor another identity's map).
-  if (request !== undefined && request.keys.get(request.fp) === request.held)
+  if (request === undefined) return;
+  if (request.keys.get(request.fp) === request.held)
     request.keys.delete(request.fp);
+  if (request.stored) forgetSend(request.held.key);
+}
+
+// 客人自己約、沒有回診身分的那一種才跨重新整理；回診要重新確認身分，照舊是新請求。
+const outlivesReload = ({ method, url }, returnSession) =>
+  method === 'POST' &&
+  url === '/v1/bookings' &&
+  returnSession === undefined &&
+  publicBookingLocation();
+
+async function keepAcrossReload(mapped, request) {
+  const { key, settles } = await rememberSend(mapped, request.held.key);
+  request.held.key = key;
+  mapped.body.idempotencyKey = key;
+  Object.assign(request, { stored: true, settles });
 }
 
 // 預約已經建好之後的補做步驟只能用剩下的時間：整件事超過 api-client.js 的 30 秒
@@ -367,6 +391,19 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       }
     };
   }
+  // 「待櫃台確認」：不是同一人，或舊資料已刪除。
+  const review = /^\/bookings\/([A-Za-z0-9_-]+)\/identity-review$/.exec(path);
+  if (verb === 'POST' && review !== null) {
+    return {
+      url: `/v1/bookings/${review[1]}/identity-review`,
+      method: 'POST',
+      body: {
+        idempotencyKey: idempotencyKey(),
+        outcome: body.outcome,
+        reasonCode: body.reasonCode
+      }
+    };
+  }
   const flag = /^\/bookings\/([A-Za-z0-9_-]+)\/patient-flag$/.exec(path);
   if (verb === 'POST' && flag !== null) {
     return {
@@ -476,7 +513,9 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       body: {
         idempotencyKey: idempotencyKey(),
         noteTags: [...new Set(body.noteTags ?? [])],
-        noteText: String(body.noteText ?? '').trim()
+        noteText: String(body.noteText ?? '').trim(),
+        // 填的時候看到的備註，原樣送：伺服器拿它看有沒有人先改過。
+        ...(body.seenNotes === undefined ? {} : { seenNotes: body.seenNotes })
       }
     };
   }
@@ -875,15 +914,22 @@ export async function commitInternalTestBookingWrite({
 
 // 線上寫入成功後，本機只套用能從回應推得出的欄位：備註、未帶健保卡。
 export function applyEditWrite(state, path, body, result, now) {
-  // 名單由 /state 帶回；指派與標記只改這一筆（標記是整個人，同一位患者的預約一起改）。
+  // 名單由 /state 帶回；指派只改這一筆，標記與「待櫃台確認」是整個人，同一位患者的預約一起改。
   if (/^\/consultants(\/|$)/.test(path)) return true;
-  const mark = /^\/bookings\/([^/]+)\/(consultant|patient-flag)$/.exec(path);
+  const mark =
+    /^\/bookings\/([^/]+)\/(consultant|patient-flag|identity-review)$/.exec(
+      path
+    );
   if (mark !== null) {
     const row = state.appointments.find((item) => item.id === mark[1]);
     if (mark[2] === 'consultant') {
       if (row === undefined) return true;
       if (result.consultantId === null) delete row.consultant;
       else row.consultant = { consultantId: result.consultantId };
+    } else if (mark[2] === 'identity-review') {
+      for (const item of state.appointments)
+        if (item.patientId === row?.patientId)
+          delete item.identityReviewRequired;
     } else {
       for (const item of state.appointments)
         if (item.patientId === row?.patientId) {
@@ -998,7 +1044,9 @@ async function requestV1(
 
 // Today onward and the week before are listed apart so past rows never crowd out
 // upcoming ones. Past the page caps the list says so (appointmentsTruncated).
-const MAX_BOOKING_PAGES = { upcoming: 5, past: 3 };
+const MAX_BOOKING_PAGES = { upcoming: 5, past: 3, overdue: 2, undecided: 2 };
+// 一週前沒登錄指示的看診，伺服器要往回翻很多筆才找得到；背景每兩分鐘更新一次不必每次都翻。
+const UNDECIDED_KEEP_MS = 5 * 60_000;
 
 async function listBookingPages(v1, range) {
   const appointments = [];
@@ -1036,6 +1084,40 @@ async function listBookingRanges(v1) {
     appointments: [...past.appointments, ...upcoming.appointments],
     truncated: truncatedRanges.length > 0,
     truncatedRanges
+  };
+}
+
+/**
+ * 一週前還沒處理完的（只給員工）：沒標結果的，與看完診還沒登錄醫師指示的。
+ * 讀不到不能拖垮整次更新，只記下來讓畫面說（unread）；沒列完的記 more。
+ */
+async function withBacklog(ranges, readUndecided, v1) {
+  const kinds = ['overdue', 'undecided'];
+  const pending = Promise.allSettled([
+    listBookingPages(v1, 'overdue'),
+    readUndecided()
+  ]);
+  const listed = await ranges;
+  const reads = await pending;
+  const backlog = {};
+  const seen = new Set(listed.appointments.map((item) => item.appointmentId));
+  const older = [];
+  for (const [index, read] of reads.entries()) {
+    if (read.status === 'rejected') {
+      backlog[kinds[index]] = 'unread';
+      continue;
+    }
+    if (read.value.truncated) backlog[kinds[index]] = 'more';
+    for (const item of read.value.appointments)
+      if (!seen.has(item.appointmentId)) {
+        seen.add(item.appointmentId);
+        older.push(item);
+      }
+  }
+  return {
+    ...listed,
+    appointments: [...older, ...listed.appointments],
+    backlog
   };
 }
 
@@ -1091,6 +1173,46 @@ export function createInternalTestBookingTransport({
   // 櫃台翻過的遠期月份（最近 3 個）：之後每次重讀都一起帶回來，月曆才不會在
   // 背景更新後少掉正在看的那個月。
   let farMonths = [];
+  // 上次讀到的「一週前看完還沒處理好」，只給背景更新重用。這台送出任何寫入就作廢，寫入
+  // 途中送出的讀取也不收；不成功也算，可能就是別人先改過了。
+  let undecidedSeen;
+  let staffWrites = 0;
+  let listedIds = [];
+  const readUndecided = async () => {
+    if (
+      undecidedSeen !== undefined &&
+      Date.now() - undecidedSeen.at < UNDECIDED_KEEP_MS
+    )
+      return undecidedSeen.pages;
+    const at = Date.now();
+    const writes = staffWrites;
+    const pages = await listBookingPages(v1, 'undecided');
+    if (writes === staffWrites) undecidedSeen = { at, pages };
+    return pages;
+  };
+  const dropUndecided = () => {
+    staffWrites += 1;
+    undecidedSeen = undefined;
+  };
+  const listForStaff = async (read, fresh) => {
+    // 自己按「重新整理資料」：全部重讀，不用舊的。
+    if (fresh?.() === true) dropUndecided();
+    const ranges = listBookingRanges(read);
+    const reused = undecidedSeen;
+    let listed = await withBacklog(ranges, readUndecided, read);
+    const ids = () => listed.appointments.map((item) => item.appointmentId);
+    // 讀的途中自己按了更新；或有一筆從清單上不見了：可能剛滿一週，或別台剛標了完成，
+    // 而重用的那份還沒有它。
+    if (reused !== undefined && reused === undecidedSeen) {
+      const now = new Set(ids());
+      if (fresh?.() === true || listedIds.some((id) => !now.has(id))) {
+        dropUndecided();
+        listed = await withBacklog(ranges, readUndecided, read);
+      }
+    }
+    listedIds = ids();
+    return listed;
+  };
   const readSlots = async () => {
     const read = (query) => v1({ url: `/v1/slots${query}`, method: 'GET' });
     const [near, ...far] = await Promise.all([
@@ -1226,9 +1348,10 @@ export function createInternalTestBookingTransport({
         (context.session !== undefined && sameReturnContext(context))
       ) {
         try {
-          listed = await listBookingRanges((mapped, onResponse) =>
-            v1(mapped, onResponse, context)
-          );
+          const read = (mapped, onResponse) => v1(mapped, onResponse, context);
+          listed = await (patientRead
+            ? listBookingRanges(read)
+            : listForStaff(read, options.fresh));
         } catch (error) {
           if (!patientRead || sameReturnContext(context)) throw error;
           // Only this confirmed expiry may reset the current UI, not an older
@@ -1330,6 +1453,9 @@ export function createInternalTestBookingTransport({
               appointmentsTruncatedRanges: listed.truncatedRanges
             }
           : {}),
+        ...(listed.backlog === undefined
+          ? {}
+          : { appointmentsBacklog: listed.backlog }),
         appointments: listed.appointments.map((item) => ({
           id: item.appointmentId,
           slotId: item.slotId ?? item.appointmentId,
@@ -1376,9 +1502,11 @@ export function createInternalTestBookingTransport({
     }
     const session = returnSessionForRequest(mapped, context);
     const held = stickyKey(mapped, session);
+    if (outlivesReload(mapped, session)) await keepAcrossReload(mapped, held);
     let payload;
     const isPublish = path === '/schedule/publish';
     if (isPublish) publishing += 1;
+    if (isPost) dropUndecided();
     try {
       payload = await requestV1(fetchImpl, mapped, {
         signal: options.signal,
@@ -1398,9 +1526,15 @@ export function createInternalTestBookingTransport({
         throw new DOMException('Booking context changed.', 'AbortError');
     } catch (error) {
       // 逾時、斷線、5xx、429 結果不明，保留 key；其餘 4xx 是明確答覆，換新 key。
-      if (error?.retryable === false) releaseStickyKey(held);
+      if (error?.retryable === false) {
+        releaseStickyKey(held);
+        // 重新整理前那一次也跟著有結果了，畫面不必再說「還不確定」。
+        if (held?.settles) error.settlesEarlier = true;
+      }
       if (isPublish) publishing -= 1;
       throw error;
+    } finally {
+      if (isPost) dropUndecided();
     }
     if (isPublish && payload === undefined) publishing -= 1;
     if (isReturnLookup) {
@@ -1427,7 +1561,13 @@ export function createInternalTestBookingTransport({
           {
             url: `/v1/bookings/${payload.appointmentId}/notes`,
             method: 'POST',
-            body: { idempotencyKey: idempotencyKey(), noteTags, noteText }
+            body: {
+              idempotencyKey: idempotencyKey(),
+              noteTags,
+              noteText,
+              // 剛建好的預約還沒有備註；別人搶先寫了就不蓋掉，照下面提示去補。
+              seenNotes: { noteTags: [], noteText: '' }
+            }
           },
           undefined,
           undefined,

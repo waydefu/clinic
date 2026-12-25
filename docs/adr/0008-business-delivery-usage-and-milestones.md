@@ -57,6 +57,13 @@
 並在同一個交易裡建立 `bd_milestone_acknowledgement_log` 的只增紀錄。人與時間由伺服器
 session 與時鐘決定，請求只帶證據參照與上線日期。
 
+> 2026-12-23 修訂（[決策登記](../product/phase-1-decision-register.md)
+> `BUSINESS-CORRECTIONS-2026-12-23`）：上線日填錯可以更正。`formal_launch` 永遠是第一次確認的
+> 原始紀錄；每次更正在同一份文件的 `launch_corrections` 加一筆（新舊日期、原因代碼、人、時間），
+> 並在同一個交易裡加一筆 `bd_milestone_acknowledgement_log`。滿月與維護費起算日以最後一筆為準。
+> 請求要帶讀到的版本；兩人同時更正只有一筆成功。尾款確認後一律拒絕（409，
+> `LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED`），由人工處理。沒有更正過的舊紀錄照讀。
+
 ### 路由與權限
 
 | 路由                                                         | 權限                                       |
@@ -64,6 +71,7 @@ session 與時鐘決定，請求只帶證據參照與上線日期。
 | `GET /v1/business-delivery/monthly-usage?month=YYYY-MM`      | `read_business_delivery`                   |
 | `GET /v1/business-delivery/milestones`                       | `read_business_delivery`                   |
 | `POST /v1/business-delivery/milestones/:id/acknowledgements` | `acknowledge_business_milestone`＋重新驗證 |
+| `POST /v1/business-delivery/milestones/formal_launch/corrections` | `acknowledge_business_milestone`＋重新驗證 |
 
 - 兩個權限只給 `manager`（連 `system_admin` 都不給）。
 - 所有路由需要 Google＋TOTP 員工 session（POST 另需 CSRF）。

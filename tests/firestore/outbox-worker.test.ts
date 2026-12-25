@@ -25,7 +25,10 @@ import {
   type CalendarProjectionOptions,
   type CalendarProjectionRequest
 } from '../../apps/worker/src/calendar-port.js';
-import type { CalendarTitleSource } from '../../apps/worker/src/calendar-title-source.js';
+import {
+  CalendarTitleReadError,
+  type CalendarTitleSource
+} from '../../apps/worker/src/calendar-title-source.js';
 import {
   APPOINTMENTS_COLLECTION,
   FOLLOW_UPS_COLLECTION,
@@ -322,6 +325,33 @@ describe('outbox worker', () => {
       expect(summary.completed).toBe(1);
       expect([...calendar.events.values()][0]).not.toHaveProperty('title');
     }
+  });
+
+  it('waits for a title that could not be read, but not past the last attempt', async () => {
+    await seedJob();
+    processor = new OutboxProcessor(
+      db,
+      calendar,
+      metrics,
+      () => 0.5,
+      undefined,
+      undefined,
+      { titleFor: () => Promise.reject(new CalendarTitleReadError(14)) }
+    );
+
+    expect(await processor.processDue(NOW)).toMatchObject({
+      completed: 0,
+      retried: 1
+    });
+    expect(calendar.events.size).toBe(0);
+    expect(await jobState()).toMatchObject({ status: 'pending', attempts: 1 });
+
+    await db
+      .collection(OUTBOX_COLLECTION)
+      .doc('outbox_001')
+      .update({ attempts: OUTBOX_MAX_ATTEMPTS - 1, nextAttemptAt: NOW });
+    expect(await processor.processDue(NOW)).toMatchObject({ completed: 1 });
+    expect([...calendar.events.values()][0]).not.toHaveProperty('title');
   });
 
   it('cancels the calendar event when the appointment row is already gone', async () => {

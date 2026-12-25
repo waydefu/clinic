@@ -410,3 +410,18 @@ describe('refusal reasons raised as a plain conflict', () => {
     expect(other.body.error.message).toBe(GENERIC['CONFLICT']);
   });
 });
+
+describe('a counter note changed by someone else', () => {
+  it('is a 409 conflict that says the save was refused', () => {
+    const mapped = map(
+      new ConflictError(undefined, 'APPOINTMENT_NOTES_CHANGED')
+    );
+    expect(mapped.status).toBe(409);
+    expect(mapped.body.error).toMatchObject({
+      code: 'CONFLICT',
+      reason: 'APPOINTMENT_NOTES_CHANGED',
+      message: '備註剛被別人改過，這次的沒有存。請先看最新的備註再決定。'
+    });
+    expect(ApiErrorResponseSchema.safeParse(mapped.body).success).toBe(true);
+  });
+});

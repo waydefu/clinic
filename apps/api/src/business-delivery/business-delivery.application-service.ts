@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import {
+  LaunchDateCorrectionRequestSchema,
   MilestoneAcknowledgementRequestSchema,
   MonthlyUsageQuerySchema,
   type BusinessMilestonesResponse,
@@ -39,7 +40,10 @@ export type BusinessMilestoneViewState = MilestoneState & {
 
 export type BusinessDeliveryRepositoryPort = Pick<
   FirestoreBusinessDeliveryRepository,
-  'usageEventsBetween' | 'hasStaffUsageCaptureGap' | 'acknowledge'
+  | 'usageEventsBetween'
+  | 'hasStaffUsageCaptureGap'
+  | 'acknowledge'
+  | 'correctLaunchDate'
 > & {
   milestoneState(): Promise<BusinessMilestoneViewState>;
 };
@@ -180,6 +184,35 @@ export class BusinessDeliveryApplicationService {
       revision: result.revision,
       replayed: result.replayed
     };
+  }
+
+  /** Same permission and fresh re-authentication as confirming the date. */
+  public async correctLaunchDate(
+    body: unknown,
+    reauthenticationToken: string | undefined,
+    authentication: AuthenticationContext
+  ): Promise<MilestoneAcknowledgementResponse> {
+    const config = this.enabledConfig();
+    authorizeAcknowledge(authentication);
+    const request = LaunchDateCorrectionRequestSchema.parse(body);
+    const now = this.nowUtc();
+    const stepUp = await assertSensitive(
+      this.reauthentication,
+      {
+        idToken: reauthenticationToken,
+        now,
+        maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
+      },
+      authentication
+    );
+    const result = await this.repository.correctLaunchDate({
+      ...request,
+      actorRef: actorRefForUid(authentication.actorId),
+      ...(stepUp === undefined ? {} : { stepUp }),
+      now,
+      policy: config.policy
+    });
+    return { milestoneId: 'formal_launch', ...result };
   }
 
   private view(

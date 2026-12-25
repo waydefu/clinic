@@ -43,8 +43,8 @@
      深色主題由 styles.css 的 :root[data-theme='dark'] 繼續用淺琥珀。 */
   --focus-ring: var(--brand-focus-ring);
 
-  /* 標題帶的背景：現有素材庫的淡綠底圖。深色主題改用深綠漸層，不載入圖。 */
-  --booking-band-image: url('/clinic-assets/soft-green-bg.webp');
+  /* 標題帶的背景：自製的葉形向量圖，放大不會出現方塊。深色主題改用深綠漸層，不載入圖。 */
+  --booking-band-image: url('/assets/booking-band.svg');
   --booking-footer: var(--brand-mist);
 
   /* 預約內容欄：單欄置中，標題帶、資訊卡與預約流程同寬。取 min 而不是直接寫
@@ -72,6 +72,7 @@
 @media (max-width: 48rem) {
   :root {
     --patient-header-height: 4rem;
+    --booking-band-image: none;
 
     /* 手機版內容欄兩側各留 1rem（官網是 1.5rem）：預約表單的欄位需要寬度。 */
     --brand-shell: min(76rem, calc(100% - 2rem));
@@ -104,8 +105,8 @@ html {
 
 .patient-body::before {
   background:
-    linear-gradient(to bottom, transparent 55%, var(--canvas)),
-    var(--booking-band-image) left top / cover;
+    linear-gradient(to bottom, transparent 65%, var(--canvas)),
+    var(--booking-band-image) right top / max(100%, 120rem);
   content: '';
   height: 26rem;
   inset: 0 0 auto;
@@ -240,6 +241,15 @@ html {
 
 .patient-hero::after {
   content: none;
+}
+
+/* 手機與平板放不下整條底圖，只會剩看不懂的一角。改露出同一張圖右下角、診所標誌裡連莖的
+   那棵枝葉，跟著標題走，上方橫幅多高都看得到。22rem 以下標題右側放不下，就不放。
+   深色主題照舊沒有圖。 */
+@media (min-width: 22rem) and (max-width: 48rem) {
+  :root:not([data-theme='dark']) .patient-hero {
+    background: url('/assets/booking-band.svg') right bottom;
+  }
 }
 
 /* 眉題用 forest 而不是金：底圖最暗的一小塊亮度約 0.63，金色小字只有 3.9:1，
@@ -450,11 +460,6 @@ html {
 .button-secondary:not(:disabled):hover {
   background: var(--forest-light);
   border-color: var(--forest-dark);
-}
-
-.button-tertiary {
-  background: var(--surface-tint);
-  color: var(--forest-dark);
 }
 
 .booking-back {

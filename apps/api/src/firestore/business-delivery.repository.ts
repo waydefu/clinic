@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 
 import {
   assertMilestoneAcknowledgementAllowed,
+  DomainError,
+  launchDateCorrectionRefusal,
   type ApprovedBusinessDeliveryPolicy,
   type BusinessMilestoneAcknowledgements,
   type BusinessMilestoneId,
@@ -9,7 +11,8 @@ import {
 } from '@beauessence/domain';
 import {
   BusinessFirstEligibleUseRecordSchema,
-  BusinessMilestoneRecordSchema
+  BusinessMilestoneRecordSchema,
+  type LaunchDateCorrectionReason
 } from '@beauessence/contracts';
 import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
 import type { z } from 'zod';
@@ -49,10 +52,34 @@ export interface AcknowledgeMilestoneCommand {
   readonly policy: ApprovedBusinessDeliveryPolicy;
 }
 
+export interface CorrectLaunchDateCommand {
+  readonly idempotencyKey: string;
+  readonly expectedVersion: number;
+  readonly launchDate: string;
+  readonly reasonCode: LaunchDateCorrectionReason;
+  /** sha256 of the server-verified staff UID. */
+  readonly actorRef: string;
+  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
+  readonly stepUp?: StepUpReceipt;
+  readonly now: string;
+  readonly policy: ApprovedBusinessDeliveryPolicy;
+}
+
 interface StoredAcknowledgement {
   readonly evidenceRef: string;
   readonly launchDate?: string;
   readonly acknowledgedAt: string;
+  readonly actorRef: string;
+  readonly idempotencyKey: string;
+  readonly requestHash: string;
+  readonly policyVersion: string;
+}
+
+interface StoredLaunchCorrection {
+  readonly launchDate: string;
+  readonly previousLaunchDate: string;
+  readonly reasonCode: LaunchDateCorrectionReason;
+  readonly correctedAt: string;
   readonly actorRef: string;
   readonly idempotencyKey: string;
   readonly requestHash: string;
@@ -84,10 +111,18 @@ function requestHash(command: AcknowledgeMilestoneCommand): string {
 function toDomain(
   stored: StoredAcknowledgements | undefined
 ): BusinessMilestoneAcknowledgements {
-  const launchDate = stored?.formal_launch?.launchDate;
+  const confirmedDate = stored?.formal_launch?.launchDate;
+  const correctedDate = stored?.launch_corrections?.at(-1)?.launchDate;
   const acknowledgedAt = stored?.final_payment?.acknowledgedAt;
   return {
-    ...(launchDate === undefined ? {} : { formalLaunch: { launchDate } }),
+    ...(confirmedDate === undefined
+      ? {}
+      : {
+          formalLaunch:
+            correctedDate === undefined
+              ? { launchDate: confirmedDate }
+              : { launchDate: correctedDate, originalLaunchDate: confirmedDate }
+        }),
     ...(acknowledgedAt === undefined
       ? {}
       : { finalPayment: { acknowledgedAt } })
@@ -236,6 +271,84 @@ export class FirestoreBusinessDeliveryRepository {
         {
           schemaVersion: 1,
           milestoneId: command.milestoneId,
+          revision: next,
+          ...entry,
+          ...stepUpRecordFields(command.stepUp)
+        }
+      );
+      return { revision: next, replayed: false };
+    });
+  }
+
+  /**
+   * One transaction, same shape as `acknowledge`. `formal_launch` is never
+   * rewritten: the correction is appended beside it and to the log.
+   */
+  public async correctLaunchDate(
+    command: CorrectLaunchDateCommand
+  ): Promise<{ readonly revision: number; readonly replayed: boolean }> {
+    const ref = this.db
+      .collection(BUSINESS_DELIVERY_COLLECTIONS.milestones)
+      .doc(MILESTONE_ACKNOWLEDGEMENTS_DOC);
+    const hash = createHash('sha256')
+      .update(JSON.stringify([command.launchDate, command.reasonCode]))
+      .digest('hex');
+    return this.db.runTransaction(async (transaction) => {
+      const stored = readAcknowledgements(await transaction.get(ref));
+      const corrections = stored?.launch_corrections ?? [];
+      const revision = stored?.revision ?? 0;
+      const existing = corrections.find(
+        (entry) => entry.idempotencyKey === command.idempotencyKey
+      );
+      if (existing !== undefined) {
+        if (existing.requestHash !== hash) throw new ConflictError();
+        return { revision, replayed: true };
+      }
+      const acknowledgements = toDomain(stored);
+      const refusal = launchDateCorrectionRefusal({
+        now: command.now,
+        launchDate: command.launchDate,
+        acknowledgements
+      });
+      // Before the version check: a payment confirmed meanwhile also moved the
+      // version, and "reload and retry" would be the wrong advice.
+      if (refusal === 'final_payment_acknowledged')
+        throw new ConflictError(
+          undefined,
+          'LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED'
+        );
+      const current = acknowledgements.formalLaunch;
+      if (current === undefined || revision !== command.expectedVersion)
+        throw new ConflictError();
+      if (refusal !== undefined)
+        throw new DomainError(
+          'INVALID_VALUE',
+          'the corrected launch date must differ and not be in the future.'
+        );
+
+      const entry: StoredLaunchCorrection = {
+        launchDate: command.launchDate,
+        previousLaunchDate: current.launchDate,
+        reasonCode: command.reasonCode,
+        correctedAt: command.now,
+        actorRef: command.actorRef,
+        idempotencyKey: command.idempotencyKey,
+        requestHash: hash,
+        policyVersion: command.policy.version
+      };
+      const next = revision + 1;
+      transaction.update(ref, {
+        revision: next,
+        launch_corrections: [...corrections, entry]
+      });
+      transaction.create(
+        this.db
+          .collection(MILESTONE_ACKNOWLEDGEMENT_LOG)
+          .doc(`launch_correction_${command.idempotencyKey}`),
+        {
+          schemaVersion: 1,
+          milestoneId: 'formal_launch',
+          action: 'launch_date_corrected',
           revision: next,
           ...entry,
           ...stepUpRecordFields(command.stepUp)
