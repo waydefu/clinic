@@ -346,9 +346,9 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
     ? 'initial'
     : 'follow_up';
   const used = availability.blocks.find((block) =>
-    calendarBlockTakesSlot(block, { startsAt, endsAt, bookingKind })
+    calendarBlockTakesSlot(block, { ...candidate, bookingKind })
   );
-  if (used === undefined) return undefined;
+  if (!used) return undefined;
   return used.kind === 'busy'
     ? {
         reason: '這段時間已經設成不開放。',

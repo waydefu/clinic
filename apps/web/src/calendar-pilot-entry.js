@@ -1104,7 +1104,6 @@ async function loadTools() {
       announce,
       appointmentsHeading,
       assertRenderable,
-      calendarBlockTakesSlot,
       candidateDecided,
       cancelAppointment,
       displayTime,
@@ -1120,6 +1119,7 @@ async function loadTools() {
       request,
       showInlineError,
       timeParts,
+      takesSlot: calendarBlockTakesSlot,
       whenSpans,
       GENERIC_ERROR_MESSAGE,
       UNDOABLE

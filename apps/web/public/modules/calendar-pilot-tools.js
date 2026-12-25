@@ -32,7 +32,7 @@ export function createTools(k) {
     announce,
     appointmentsHeading,
     assertRenderable,
-    calendarBlockTakesSlot,
+    takesSlot,
     candidateDecided,
     cancelAppointment,
     displayTime,
@@ -99,7 +99,7 @@ export function createTools(k) {
         start > now &&
         start < expiry &&
         !availability.blocks.some((block) =>
-          calendarBlockTakesSlot(block, { startsAt, endsAt, bookingKind })
+          takesSlot(block, { startsAt, endsAt, bookingKind })
         )
       );
     });

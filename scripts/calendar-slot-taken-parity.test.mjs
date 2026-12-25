@@ -198,7 +198,7 @@ function askSlotList(slot, block) {
   createTools({
     activateFormPlaceholders: () => undefined,
     assertRenderable: (html) => html,
-    calendarBlockTakesSlot,
+    takesSlot: calendarBlockTakesSlot,
     empty: () => undefined,
     fillSlotPicker: (_day, _time, slots) => (offered = slots),
     rangeParts: () => [],
