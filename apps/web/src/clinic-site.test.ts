@@ -235,4 +235,45 @@ describe('clinic route integration', () => {
       '/clinic-booking.css'
     ]);
   });
+
+  // 2026-12-23（issue 927 第 4 項）：同一個樣式變數、同一個值只留 styles.css 那一份。
+  // 預約頁換膚只寫「真的不一樣」的；相同的那幾個要一直和品牌 token 同值。
+  it('never repeats a styles.css token with the same value in the booking skin', () => {
+    const rootTokens = (sheet: string) => {
+      const source = repoFile(`apps/web/public/${sheet}`).replace(
+        /\/\*[\s\S]*?\*\//g,
+        ''
+      );
+      const block = /^:root \{([\s\S]*?)^\}/m.exec(source)?.[1] ?? '';
+      return new Map(
+        [...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((match) => [
+          match[1] ?? '',
+          (match[2] ?? '').replace(/\s+/g, ' ').trim()
+        ])
+      );
+    };
+    const shared = rootTokens('styles.css');
+    const brand = rootTokens('brand-tokens.css');
+    const skin = rootTokens('clinic-booking.css');
+    expect(shared.size).toBeGreaterThan(50);
+    expect(skin.size).toBeGreaterThan(10);
+
+    const resolve = (value: string) =>
+      brand.get(/^var\((--brand-[\w-]+)\)$/.exec(value)?.[1] ?? '') ?? value;
+    expect(
+      [...skin]
+        .filter(([name, value]) => shared.get(name) === resolve(value))
+        .map(([name]) => name)
+    ).toEqual([]);
+
+    for (const [name, brandName] of [
+      ['--forest', '--brand-forest'],
+      ['--forest-dark', '--brand-forest-deep'],
+      ['--accent-solid', '--brand-forest'],
+      ['--accent-solid-strong', '--brand-forest-deep'],
+      ['--radius-md', '--brand-radius-card'],
+      ['--focus-ring', '--brand-focus-ring']
+    ] as const)
+      expect(shared.get(name), name).toBe(brand.get(brandName));
+  });
 });
