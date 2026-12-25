@@ -1,17 +1,21 @@
 import { readFileSync } from 'node:fs';
 import {
   APPOINTMENT_STATUS_LABELS as DOMAIN_LABELS,
-  toBusinessExportRow
+  toBusinessExportRow,
+  withCalendarStatusPrefix
 } from '@beauessence/domain';
 import { describe, expect, it } from 'vitest';
 
-import { renderAppointments } from '../public/modules/admin-view.js';
+import {
+  renderAppointments,
+  STATUS_ROW
+} from '../public/modules/admin-view.js';
 import { renderCardBody } from '../public/modules/appointment-card.js';
 import { APPOINTMENT_STATUS_LABELS as WEB_LABELS } from '../public/modules/constants.js';
 import { initialState } from '../public/modules/state-schema.js';
 import { renderWeek } from '../public/modules/week-page.js';
 
-// 固定的遠未來日期：不會變成「還沒處理」，也不依賴今天。2029-12-31 是週一。
+// 固定的遠未來日期：不會變成「未到」，也不依賴今天。2029-12-31 是週一。
 const NOW = Date.parse('2030-01-02T11:00:00+08:00');
 const stateWith = (status: string): any => {
   const state: any = initialState();
@@ -57,6 +61,27 @@ describe('appointment status labels', () => {
       completed: '已完成',
       follow_up_required: '要回診'
     });
+  });
+
+  // 負責人 2026-12-23（NO-SHOW-SPLIT-2026-12-23）：未到是系統看時間顯示的，爽約是櫃台確認的。
+  it('no_show 在畫面、匯出檔與日曆標題都是爽約，overdue 是未到', () => {
+    expect(listWord('no_show')).toBe('爽約');
+    expect(toBusinessExportRow({ status: 'no_show' })['status']).toBe('爽約');
+    expect(withCalendarStatusPrefix('no_show', '合成標題')).toBe(
+      '爽約｜合成標題'
+    );
+    expect(STATUS_ROW.overdue[0]).toBe('未到');
+    const at = (seconds: number) =>
+      renderAppointments(
+        stateWith('confirmed'),
+        { status: 'all', kind: 'all', query: '' },
+        undefined,
+        undefined,
+        undefined,
+        { now: Date.parse('2030-01-02T06:00:00.000Z') + seconds * 1000 }
+      );
+    expect(at(1799)).toContain('<span>已約</span>');
+    expect(at(1801)).toContain('<span>未到</span>');
   });
 
   // 「要求取消」不再是一種狀態（2026-12-17）：工作臺把舊資料當成已約，匯出照原值寫。
@@ -121,5 +146,6 @@ describe('appointment status labels', () => {
       'no_show'
     ] as const)
       expect(options[status], status).toBe(WEB_LABELS[status]);
+    expect(options['overdue']).toBe(STATUS_ROW.overdue[0]);
   });
 });

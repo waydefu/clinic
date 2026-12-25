@@ -17,7 +17,8 @@ const PATIENT_STATUS_LABELS = {
   confirmed: '預約成立',
   cancellation_requested: '取消處理中',
   follow_up_required: '待安排回診',
-  completed: '已完成到診'
+  completed: '已完成到診',
+  no_show: '未到'
 };
 const statusLabel = (status) => PATIENT_STATUS_LABELS[status] ?? status;
 

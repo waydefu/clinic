@@ -124,7 +124,7 @@ const OPERATIONAL_STATUS_PREFIX: Readonly<Record<string, string>> =
     arrived: '✅到診',
     completed: '已到診',
     cancelled: '取消',
-    no_show: '未到'
+    no_show: '爽約'
   });
 
 /** Title word of the free event left at the original time of a reschedule. */

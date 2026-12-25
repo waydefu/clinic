@@ -192,7 +192,7 @@ export function candidateGroup(candidate) {
  * 伺服器的候選換成畫面要說的樣子（送出的編號與版本不變）。
  * - 還沒採用過的忙碌事件在 Google 上又改了一次，伺服器記成 update_block，before 是
  *   上一次的 Google 時間。診所從來沒有這一段，所以照新的忙碌時段說。
- * - 清單沒帶診所的時間：用單筆預約讀到的補上；已取消、未到的不補，那不是現在的時間。
+ * - 清單沒帶診所的時間：用單筆預約讀到的補上；已取消、爽約的不補，那不是現在的時間。
  * - visit：診所這筆已到診或看完，時間不能再改（伺服器一定拒絕採用）。
  */
 export function shownCandidate(candidate, booking) {
