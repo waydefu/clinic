@@ -20,7 +20,8 @@ import {
   suppressDailyNotice,
   switchRole,
   travelBackToNow,
-  travelPastAppointmentStart
+  travelPastAppointmentStart,
+  waitForScrollIdle
 } from './support/workbench.js';
 import { doubleText } from './support/text-size.js';
 
@@ -1492,6 +1493,37 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
     await expect(status).not.toContainText('還有沒存的內容');
   });
+
+  // 提示黏在頂端：捲完才出現的話，標題會被推到提示底下。
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+    test(`卡片還沒存就換到「今天」，提示不蓋住標題（${reducedMotion}）`, async ({
+      page
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await login(page);
+      await createBooking(page);
+      await seedAppointmentCopies(page, 12);
+      await page.reload();
+      await showAllAppointments(page);
+      const card = page.locator('[data-appointment-card]').last();
+      await openCard(card);
+      await card.locator('input[name="noteText"]').fill('下次提醒帶健保卡');
+      await page.locator('[data-workspace-nav][href="#overview"]').click();
+      const status = page.locator('#status');
+      await expect(status).toContainText('先幫你留著');
+      await waitForScrollIdle(page);
+      expect(
+        await page
+          .locator('#overview')
+          .evaluate(
+            (element) =>
+              element.getBoundingClientRect().top -
+              document.querySelector('#status')!.getBoundingClientRect().bottom
+          )
+      ).toBeGreaterThanOrEqual(0);
+    });
+  }
 
   for (const width of [1280, 390, 320]) {
     test(`強制色彩模式：未勾的備註標籤不畫勾、已勾的畫勾，勾不貼邊框與字、字不換行（${width}px）`, async ({
@@ -3522,6 +3554,49 @@ test.describe('W2 第二輪', () => {
         }
         await rows.last().locator('button.appt-open').click();
       }
+    });
+  }
+
+  // 結果訊息黏在頂端：捲到那一列之後才出現的話，名字會被推到訊息底下。
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+    test(`從今天頁按「登錄回診」，看得到是在替誰登錄（${reducedMotion}）`, async ({
+      page
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.clock.setFixedTime(new Date('2030-10-19T15:00:00+08:00'));
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await login(page);
+      await createBooking(page);
+      await seedAppointmentCopies(page, 8);
+      await page.evaluate((key) => {
+        const state = JSON.parse(window.localStorage.getItem(key)!);
+        for (const [index, item] of state.appointments.entries())
+          Object.assign(item, {
+            status: 'completed',
+            startsAt: new Date(
+              Date.parse('2030-10-19T10:00:00+08:00') + index * 900_000
+            ).toISOString()
+          });
+        window.localStorage.setItem(key, JSON.stringify(state));
+      }, STORAGE_KEY);
+      await page.goto('/staff#overview');
+      await page.reload();
+      await page.getByRole('button', { name: '登錄回診' }).nth(3).click();
+      const row = page
+        .locator('[data-followup-row]')
+        .filter({ has: page.locator('[data-follow-up-form]') });
+      await expect(row).toBeVisible();
+      await expect(page.locator('#status')).toContainText('登錄回診指示');
+      await waitForScrollIdle(page);
+      await expect
+        .poll(() =>
+          row.evaluate(
+            (element) =>
+              element.getBoundingClientRect().top -
+              document.querySelector('#status')!.getBoundingClientRect().bottom
+          )
+        )
+        .toBeGreaterThanOrEqual(0);
     });
   }
 
