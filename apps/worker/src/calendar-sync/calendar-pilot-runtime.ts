@@ -258,6 +258,11 @@ export interface CalendarPilotRunSummary {
   readonly processedJobs: number;
   readonly failedJobs: number;
   readonly sync?: CalendarSyncSummary;
+  /**
+   * A usage limit ended the run, so nothing else may call Google this round.
+   * For the server only: it is not part of the HTTP response.
+   */
+  readonly usageLimited?: true;
 }
 
 function parseSourceRegistry(raw: string | undefined): SourceRegistry {
@@ -1766,7 +1771,12 @@ export class CalendarPilotRuntime {
             // but show that it did not run.
             await this.returnUnstartedJobs(jobs.slice(index + 1), lease);
             failureCode = safeFailureCode(error);
-            return { acquired: true, processedJobs, failedJobs };
+            return {
+              acquired: true,
+              processedJobs,
+              failedJobs,
+              usageLimited: true
+            };
           }
         }
       }
