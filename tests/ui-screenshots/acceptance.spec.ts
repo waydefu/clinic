@@ -88,6 +88,14 @@ async function shot(
   });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(350);
+  // 完成頁會自己捲到結果：等它停了再回到最上面，頁首才不會拍在中間。
+  if (native) {
+    await waitForScrollIdle(page);
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await page.waitForTimeout(150);
+    if ((await page.evaluate(() => scrollY)) !== 0)
+      console.log('沒有回到最上面', name);
+  }
   if (!dialog && !native) {
     const again = await page.evaluate(
       () => document.documentElement.scrollHeight
@@ -334,6 +342,12 @@ for (const [width, height] of [
       ).toBeVisible();
       await waitForScrollIdle(page);
       await shot(page, '工作臺預約卡片-改期');
+      // 選好日期與時間，還沒按送出。
+      await c
+        .locator('[data-reschedule-form] [data-slot-day="2027-01-08"]')
+        .click();
+      await waitForScrollIdle(page);
+      await shot(page, '工作臺預約卡片-改期選了日期');
       await c.getByRole('button', { name: '不改期' }).click();
       await c.getByRole('button', { name: '取消預約' }).click();
       await waitForScrollIdle(page);
@@ -350,6 +364,10 @@ for (const [width, height] of [
         page.locator('#contact-list .contact-row').first()
       ).toBeVisible();
       await shot(page, '工作臺回診頁-有名單');
+      const later = page.locator('[data-contact-later]');
+      await later.locator('summary').first().click();
+      await expect(later.locator('.contact-row').first()).toBeVisible();
+      await shot(page, '工作臺回診頁-之後才要打的打開');
     });
     test('工作臺 回診完成', async ({ page }) => {
       await staff(page, 'front', { contactsDone: true });
@@ -361,6 +379,28 @@ for (const [width, height] of [
       await staff(page, 'front');
       await go(page, 'week-section');
       await shot(page, '工作臺本週頁-本週');
+    });
+    test('工作臺 建立選日期', async ({ page }) => {
+      await staff(page, 'front');
+      await go(page, 'booking-section');
+      await expect(page.locator('#slots [data-sc-month]')).toBeVisible();
+      for (const [kind, day, name] of [
+        ['initial', '2027-01-08', '選初診1月8日'],
+        ['follow_up', '2027-01-09', '選回診1月9日']
+      ]) {
+        await page.locator(`#booking-kind [value="${kind}"]`).check();
+        // 選了回診要先說客人在不在系統裡，月曆才出來。
+        if (kind === 'follow_up')
+          await page
+            .getByRole('radio', { name: '沒有，系統上線前來過' })
+            .check();
+        await page.locator(`#slots [data-slot-day="${day}"]`).click();
+        await expect(
+          page.locator('#slots [data-select-slot]').first()
+        ).toBeVisible();
+        await waitForScrollIdle(page);
+        await shot(page, `工作臺建立預約-${name}`);
+      }
     });
     test('工作臺 建立', async ({ page }) => {
       await staff(page, 'front');
@@ -584,7 +624,10 @@ for (const [width, height] of [
           .getByRole('button', { name: button })
           .click();
         await expect(page.locator('dialog.cp-dialog[open]')).toBeVisible();
-        await shot(page, `日曆審核-按了${button.replaceAll(' ', '')}`, DIALOG);
+        await shot(page, `日曆審核-按了${button.replaceAll(' ', '')}`, {
+          ...DIALOG,
+          ...(button === '保留診所的時間' ? ALL : {})
+        });
         await page.getByRole('button', { name: '返回，不處理' }).click();
         await expect(page.locator('dialog.cp-dialog[open]')).toHaveCount(0);
       }
@@ -604,5 +647,30 @@ for (const [width, height] of [
       await review(page, [{ ...LIST()[0], before: null }]);
       await expect(page.getByText('現在讀不到時間')).toBeVisible();
       await shot(page, '日曆審核-讀不到診所時間');
+      for (const button of ['保留診所的時間', '採用 Google 的時間']) {
+        await reviewCard(page, moved.patient.name)
+          .getByRole('button', { name: button })
+          .click();
+        await expect(page.locator('dialog.cp-dialog[open]')).toBeVisible();
+        await shot(
+          page,
+          `日曆審核-讀不到診所時間按了${button.replaceAll(' ', '')}`,
+          DIALOG
+        );
+        await page.getByRole('button', { name: '返回，不處理' }).click();
+        await expect(page.locator('dialog.cp-dialog[open]')).toHaveCount(0);
+      }
     });
+  });
+
+for (const width of [1280, 1024])
+  test(`預約頁 放大 ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await booking(page);
+    await ready(page);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await page.waitForTimeout(400);
+    await shot(page, '預約頁-第一步文字放大200%');
   });
