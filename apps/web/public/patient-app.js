@@ -1695,7 +1695,13 @@ async function restoreProgress() {
 function restartBooking({ focusHeading = true } = {}) {
   keepProgress();
   unsureSends.clear();
-  if (apiMode) client?.clearPatientContext?.();
+  if (apiMode) {
+    client?.clearPatientContext?.();
+    // 開頁時已經載入過這個模組，這裡只是再拿一次。
+    import('./modules/internal-test-booking-transport.js')
+      .then(({ forgetAllSends }) => forgetAllSends())
+      .catch(() => {});
+  }
   resetManagedContext();
   completedAppointmentId = undefined;
   setCalendarExports(undefined);

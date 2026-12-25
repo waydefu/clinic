@@ -8,6 +8,7 @@ import {
   rememberSend,
   RETRY_WINDOW_MS
 } from './booking-retry-store.js';
+export { forgetAllSends } from './booking-retry-store.js';
 import { BOOKABLE_ITEMS } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { schedulesEqual, validateSchedule } from './schedule-engine.js';
