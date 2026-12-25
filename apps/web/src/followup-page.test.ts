@@ -129,7 +129,7 @@ describe('存好之後重讀清單', () => {
 describe('最上面那一塊', () => {
   const state: any = { ...stateFor(FRONT), appointments: [], followUps: [] };
   const show = async (list: unknown, options = {}) =>
-    (await load()).summaryHtml(state, list as never, {
+    (await load()).summaryHtml(state, list, {
       today: TODAY,
       ready: true,
       ...options

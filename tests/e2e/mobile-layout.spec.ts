@@ -121,6 +121,10 @@ test.describe('工作臺手機版版面', () => {
     const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
 
+    // 按「看這一筆」過來時那一筆已經打開；先收起來量平常的一列。
+    await card.locator('button.appt-open').click();
+    await expect(card).not.toHaveClass(/is-open/);
+
     // 手機一筆只有三行：姓名＋末三碼｜狀態；日期時間｜打開；看什麼。
     const rowHeight = (await card.boundingBox())?.height ?? 0;
     expect(rowHeight).toBeLessThan(110);

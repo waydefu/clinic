@@ -186,6 +186,7 @@
 
 .contact-form {
   justify-content: flex-end;
+  margin-block-start: var(--space-xs);
 }
 
 .contact-form label {
