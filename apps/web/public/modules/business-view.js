@@ -381,7 +381,8 @@ const evidenceInput = () =>
   input('text', 'evidenceRef', { autocomplete: 'off' });
 
 // 證據編號是使用者自己的文件編號，不是系統代碼。
-const EVIDENCE_LABEL = '證據編號（收據或簽收單上的編號）';
+const evidenceLabel = (prefix, control) =>
+  makeField(`${prefix}證據編號`, control, '收據或簽收單上的編號。');
 
 const holdLabel = (p) => `法律保全：${p.legalHold ? '已' : '未'}設定`;
 
@@ -848,7 +849,7 @@ export function initializeBusinessView({
   exportField.append(
     makeField('已簽收的匯出（只列最近 10 筆）', recentExports)
   );
-  const evidenceField = makeField(`人工核對${EVIDENCE_LABEL}`, evidenceRef);
+  const evidenceField = evidenceLabel('人工核對', evidenceRef);
   const acknowledgmentSubmit = submitButton('重新登入並記錄確認');
   const acknowledgmentForm = formOf(
     makeField('確認項目', receiptKind),
@@ -1020,7 +1021,7 @@ export function initializeBusinessView({
             '重新登入並確認正式上線日',
             'formal_launch',
             'formal_launch/acknowledgements',
-            [...dateNodes, makeField(EVIDENCE_LABEL, evidenceRef)],
+            [...dateNodes, evidenceLabel('', evidenceRef)],
             () => ({
               expectedVersion: data.revision,
               evidenceRef: evidenceRef.value,
@@ -1062,7 +1063,7 @@ export function initializeBusinessView({
             '重新登入並確認尾款',
             'final_payment',
             'final_payment/acknowledgements',
-            [makeField(`尾款${EVIDENCE_LABEL}`, evidenceRef)],
+            [evidenceLabel('尾款', evidenceRef)],
             () => ({
               expectedVersion: data.revision,
               evidenceRef: evidenceRef.value

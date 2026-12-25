@@ -147,6 +147,38 @@ test.describe('今天頁與本週頁的數字', () => {
     await expect(row(page, '王美玲')).toBeHidden();
   });
 
+  for (const width of [320, 375, 1280])
+    test(`${width}px 已結束的人還有事沒做：收起來的那一行寫出件數`, async ({
+      page
+    }) => {
+      const rows: ReturnType<typeof booking>[] = DAY();
+      rows[0] = booking('appointment_1', '王美玲', '12:00', 'completed');
+      rows[2] = booking('appointment_3', '李佩珊', '13:00', 'no_show', {
+        identityReviewRequired: true
+      });
+      await openStaff(page, { rows }, { width });
+      const line = page.locator('#today-list [data-ended] > summary');
+      await expect(line).toHaveText(
+        '已結束 4 位（1 位還沒登錄回診，1 位待櫃台確認）'
+      );
+      await expect(row(page, '王美玲')).toBeHidden();
+      // 字都在框裡；放不下時整段換行，每一段自己不斷開。
+      const frame = await box(line);
+      for (const part of await line.locator('.appt-todo').all()) {
+        const { right, bottom, height } = await box(part);
+        expect(right).toBeLessThanOrEqual(frame.right);
+        expect(bottom).toBeLessThanOrEqual(frame.bottom);
+        expect(height).toBeLessThan(30);
+      }
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        )
+      ).toBe(0);
+    });
+
   test('卡片開著時記了爽約：收起卡片後，他還在「已結束」裡看得到', async ({
     page
   }) => {
@@ -602,6 +634,52 @@ test.describe('預約卡片', () => {
     await expect(
       page.locator('dialog.confirm-dialog .confirm-dialog-message')
     ).toHaveText(/^刪了就不能復原。/);
+  });
+
+  for (const width of [375, 1280])
+    test(`按「更多」：那顆和同一排的按鈕都留在原位，焦點不動（${width}px）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { role: 'admin', width });
+      const card = row(page, '陳小安');
+      await openCard(card);
+      const more = card.locator('[data-card-more] > summary');
+      const cancel = card.locator('[data-appointment-action="cancel"]').first();
+      await more.scrollIntoViewIfNeeded();
+      const place = async () => {
+        const [a, b] = [await box(more), await box(cancel)];
+        return [a.x - b.x, a.y - b.y, a.right - a.x, b.bottom - b.y].map(
+          Math.round
+        );
+      };
+      const before = await place();
+      await more.focus();
+      await page.keyboard.press('Enter');
+      const remove = card.locator('[data-appointment-action="delete"]');
+      await expect(remove).toBeVisible();
+      expect(await place()).toEqual(before);
+      await expect(more).toBeFocused();
+      const [button, below] = [await box(more), await box(remove)];
+      expect(below.y).toBeGreaterThan(button.bottom);
+      expect(below.x).toBeGreaterThanOrEqual(0);
+      expect(below.right).toBeLessThanOrEqual(width);
+      await page.keyboard.press('Tab');
+      await expect(remove).toBeFocused();
+    });
+
+  test('找預約：「清除條件」和同一排的按鈕同高、對齊', async ({ page }) => {
+    await openStaff(page, { rows: DAY() }, { width: 1280 });
+    await showPanel(page, 'appointments-section');
+    await page.locator('#appointment-search').fill('陳小安');
+    const clear = page.locator('#appointment-filter-reset');
+    await expect(clear).toBeVisible();
+    const [a, b] = [
+      await box(clear),
+      await box(page.locator('#appointment-sort-direction'))
+    ];
+    expect([a.y, a.bottom].map(Math.round)).toEqual(
+      [b.y, b.bottom].map(Math.round)
+    );
   });
 
   test('有沒存的內容要收起來：危險的那顆寫明「不存」', async ({ page }) => {
