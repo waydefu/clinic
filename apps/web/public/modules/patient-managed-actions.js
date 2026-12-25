@@ -29,14 +29,19 @@ const managedFailure = (verb) => (error) =>
       : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
 
 let styles;
-// 只有查到預約才用得到的樣式，跟著這個模組一起到，不佔首屏。
+// 只有查到預約才用得到的樣式，跟著這個模組一起到，不佔首屏。沒下載到就不記住，
+// 下次畫卡片時再要一次。
 function loadStyles() {
   styles ??= new Promise((resolve) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = '../patient-managed.css';
     link.addEventListener('load', resolve);
-    link.addEventListener('error', resolve);
+    link.addEventListener('error', () => {
+      styles = undefined;
+      link.remove();
+      resolve();
+    });
     document.head.append(link);
   });
   return styles;
@@ -81,6 +86,7 @@ export async function createManagedCards(app) {
   }
 
   function render() {
+    void loadStyles();
     // 有回診邀請時一定沒有預約卡：每次查詢都先清空兩者。
     box.innerHTML = assertRenderable(
       (app.invite !== undefined

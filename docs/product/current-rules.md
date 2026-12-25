@@ -207,6 +207,7 @@
 ### 取消、改期與爽約
 
 - **客人自己取消或改期**：到預約當天早上 10:00 為止，之後要打電話。（[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)、[IP-001 internal-preproduction an…](phase-1-decision-register.md#ip-001-internal-preproduction-and-internal-test-route--2026-09-13)、[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)、[Owner answers to the 39-question…](phase-1-decision-register.md#owner-answers-to-the-39-question-decision-list---2026-08-16)）
+- **自己改期怎麼選**：查到預約後按「改期」，用和第二步同一套月曆；點時段會先跳確認框，按「確認改期」才會改。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **過了 10:00**：由員工人工處理，要寫原因並留紀錄（暫行）。（[IP-001 internal-preproduction an…](phase-1-decision-register.md#ip-001-internal-preproduction-and-internal-test-route--2026-09-13)）
 - **沒來的客人**：只記錄，不會自動限制之後的預約。要不要限制，上線前的法規確認時一併決定（待確認）。（[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)、[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)）
 - **費用**：第一期不收取消或爽約的費用；正式收費與否另議（待定）。（[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)、[IP-001 internal-preproduction an…](phase-1-decision-register.md#ip-001-internal-preproduction-and-internal-test-route--2026-09-13)）
@@ -224,6 +225,7 @@
 - **按鈕高度**：時段、日期、送出、查詢、重試、打電話、確認這類主要動作至少 56px 高，只限預約頁。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **沒有時段**：寫「目前沒有可以約的時間，請來電」，下面放打電話按鈕，不重複說。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **讀不到時段**：標題「現在讀不到可以約的時間」，請客人按「重試」或打電話；沒有網路時請客人連上後再重試。「重試」是主要按鈕。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
+- **送出時太多人**：第一次送出就被擋，確定沒有建立預約時，說「請稍後再試」；之前那次送出結果不明的，仍說無法確認有沒有建立。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **選時段那一步**：不放時段規則說明，也不放「目前選擇」提示框。（[C1-W12-FOLLOWUP-2026-12-06](phase-1-decision-register.md#c1-w12-followup-2026-12-06-126-窗口後的介面決定)）
 - **先拿掉的醫療廣告用語**：頁尾標語，以及給搜尋引擎看的「止鼾是非侵入性治療」，等診所或法律專業確認後才能放回（待確認）。給搜尋引擎看的服務項目也不寫「醫學美容」。（[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)、[2026-10-25 官網卡片質感、換頁接續、圖片淡入、每頁獨立…](phase-1-decision-register.md#2026-10-25-官網卡片質感換頁接續圖片淡入每頁獨立標題與官方社群配色)）
 - **送出逾時後重送**：重新整理頁面再送，也認得出是同一張單；客人的瀏覽器只留不含填寫內容的識別值，保留 5 分鐘。最晚 2026-12-30 前做完。（[SHORTCUT-LEDGER-2026-12-13](phase-1-decision-register.md#shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清)）
@@ -866,7 +868,7 @@ d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
 5c8b8e08e0cb owner-confirm-2026-12-23現行規則頁同步檢查與五項確認
 d2c7617bbde7 owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13
-6fcbd698a5f0 patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置
+8bb3f1b56452 patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置
 8a96bc6b0592 patient-identity-fields-in-the-preview---2026-07-21--historical-superseded
 23e4617a289d patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示
 0e79184c600d perf-business-tab-2026-12-23商務桶放寬到-15-kib

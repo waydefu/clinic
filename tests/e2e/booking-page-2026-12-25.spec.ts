@@ -676,6 +676,28 @@ test.describe('查詢改期視窗', () => {
     await expect(page.locator('.booking-lookup-card')).toBeFocused();
   });
 
+  test('卡片的樣式沒下載到：先畫出卡片，再查一次會重新下載', async ({
+    page
+  }) => {
+    await openBooking(page);
+    let broken = true;
+    await page.route('**/patient-managed*.css', (route) =>
+      broken ? route.abort() : route.fallback()
+    );
+    await lookup(page);
+    const card = page.locator('.booking-lookup-card');
+    await expect(card).not.toHaveCSS('display', 'grid');
+
+    broken = false;
+    await page.getByRole('button', { name: '查詢其他預約' }).click();
+    await fillLookup(page);
+    await expect(card).toHaveCSS('display', 'grid');
+    // 沒下載到的那個不留在頁面上。
+    await expect(
+      page.locator('link[href*="patient-managed"][rel="stylesheet"]')
+    ).toHaveCount(1);
+  });
+
   for (const [width, height] of PHONES)
     test(`${width}px 查到後收起查詢欄、標題列不捲走，改期用同一套月曆`, async ({
       page

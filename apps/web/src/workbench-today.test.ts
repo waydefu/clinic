@@ -7,6 +7,7 @@ import {
   renderToday,
   renderTodaySummary
 } from '../public/modules/admin-view.js';
+import { followUpQueues } from '../public/modules/contact-view-model.js';
 import { initialState } from '../public/modules/state-schema.js';
 import { syncText } from '../public/modules/workbench-sync.js';
 
@@ -87,6 +88,35 @@ describe('已結束的收成一行', () => {
     expect(
       renderToday(stateWith(['10:00', 'completed']), { endedOpen: false })
     ).not.toContain(open);
+  });
+  it('收起來的人還有事沒做，就在那一行寫出件數，算法和回診頁同一個', () => {
+    const line = (todo: any) =>
+      /<summary>(.*?)<\/summary>/
+        .exec(renderToday(todo))![1]
+        .replace(/<[^>]+>/g, '')
+        .replaceAll('\u00a0', ' ');
+    const todo = stateWith(
+      ['10:00', 'completed'],
+      ['10:30', 'completed'],
+      ['11:00', 'no_show'],
+      ['14:00', 'confirmed']
+    );
+    todo.followUps = [
+      { appointmentId: 'appointment_0', status: 'not_required' }
+    ];
+    expect(line(todo)).toBe('已結束 3 位（1 位還沒登錄回診）');
+    expect(followUpQueues(todo).unregistered).toHaveLength(1);
+    todo.appointments[2].identityReviewRequired = true;
+    expect(line(todo)).toBe('已結束 3 位（1 位還沒登錄回診，1 位待櫃台確認）');
+    // 還沒看的人的待辦在他自己那一列，不算進來。
+    todo.appointments[3].identityReviewRequired = true;
+    todo.followUps.push({
+      appointmentId: 'appointment_1',
+      status: 'not_required'
+    });
+    expect(line(todo)).toBe('已結束 3 位（1 位待櫃台確認）');
+    todo.appointments[2].identityReviewRequired = false;
+    expect(line(todo)).toBe('已結束 3 位');
   });
   it('沒有已結束的就沒有這一行', () => {
     expect(renderToday(stateWith(['14:00', 'confirmed']))).not.toContain(
