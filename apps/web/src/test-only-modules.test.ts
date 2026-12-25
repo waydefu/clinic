@@ -388,7 +388,7 @@ describe('病人查詢與自助取消', () => {
       { ...verification, birthDate: '1990-05-20' }
     ])
       expect(() => lookupPatientAppointments(state, bad)).toThrow(
-        '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。'
+        '找不到符合的預約。請確認電話與生日；初診預約或還是找不到，請來電診所。'
       );
   });
 
@@ -409,7 +409,7 @@ describe('病人查詢與自助取消', () => {
       birthDate: '1988-05-20'
     });
     expect(() => lookupPatientAppointments(state, verification)).toThrow(
-      '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。'
+      '找不到符合的預約。請確認電話與生日；初診預約或還是找不到，請來電診所。'
     );
   });
 
