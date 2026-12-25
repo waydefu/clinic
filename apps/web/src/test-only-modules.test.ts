@@ -2464,21 +2464,19 @@ describe('工作臺語意 T2-WB-02', () => {
 });
 
 describe('a refused booking on the patient page', () => {
-  const PHONE = '02-0000-0000';
-
   it('O9 points every unexplained conflict to the counter, never the cause', () => {
     for (const reason of [undefined, 'PHONE_ACTIVE_BOOKING_LIMIT'])
       expect(
-        submitFailureText({ code: 'CONFLICT', reason }, false, '原訊息', PHONE)
-      ).toBe(`這次無法在網路上完成預約，請來電由櫃台協助。診所電話：${PHONE}`);
+        submitFailureText({ code: 'CONFLICT', reason }, false, '原訊息')
+      ).toBe('這次無法在網路上完成預約，請來電由櫃台協助。');
   });
 
   it('keeps the message for a lost slot and for any other failure', () => {
-    expect(
-      submitFailureText({ code: 'CONFLICT' }, true, '請另選時段。', PHONE)
-    ).toBe('請另選時段。');
-    expect(
-      submitFailureText({ code: 'RATE_LIMITED' }, false, '請稍後。', PHONE)
-    ).toBe('請稍後。');
+    expect(submitFailureText({ code: 'CONFLICT' }, true, '請另選時段。')).toBe(
+      '請另選時段。'
+    );
+    expect(submitFailureText({ code: 'RATE_LIMITED' }, false, '請稍後。')).toBe(
+      '請稍後。'
+    );
   });
 });

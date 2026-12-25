@@ -179,6 +179,7 @@
 ### 要填的資料
 
 - **收哪些**：姓名、電話、生日的月和日、國籍（本國或外國）。不收出生年、身分證、護照、LINE ID、性別、從哪裡知道診所、有沒有帶健保卡。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[Current synthetic patient identi…](phase-1-decision-register.md#current-synthetic-patient-identity-scope---2026-07-27)）
+- **順序**：姓名、國籍、聯絡電話、生日。先選國籍，因為電話怎麼填要看國籍。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **本國電話**：國籍選本國的，只收 09 開頭的 10 碼手機號碼，不能用市話。客人自己約與員工代約都一樣；只管新建立與之後修改的資料。（[PHONE-FORMAT-2026-12-14](phase-1-decision-register.md#phone-format-2026-12-14本國手機格式)）
 - **外國電話**：國籍選外國的，收 8 到 20 碼，可以有 + - ( ) 與空格，並提示對方填含國碼、聯絡得到的電話。（[PHONE-FORMAT-2026-12-14](phase-1-decision-register.md#phone-format-2026-12-14本國手機格式)）
 - **輸入細節**：電話可以打空格與「-」，系統只比對數字（待確認）；國籍維持必填（待確認）。（[PHONE-FORMAT-2026-12-14](phase-1-decision-register.md#phone-format-2026-12-14本國手機格式)）
@@ -212,7 +213,7 @@
 
 ### 預約完成頁
 
-- **主要資訊**：日期時間放大，當作最重要的內容。不放英文小標、「提前十分鐘到櫃台」那句，也不放掛號別、療程與預約末碼那一行。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
+- **主要資訊**：日期時間放大，當作最重要的內容。不放英文小標、「提前十分鐘到櫃台」那句，也不放預約末碼；寫出約的項目，例如「初診・止鼾」。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **加入行事曆**：只有「加入 Google 日曆」一顆按鈕；客人自己的行事曆只標開始時間。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
 - **手機差別**：Android 先開 Google 日曆 App，沒有 App 就留在原頁顯示一行提醒，不開商店也不開網頁版。iPhone 開 Google 日曆，沒有 App 時開網頁版。（[DEMO-FOLLOWUP-2026-12-15](phase-1-decision-register.md#demo-followup-2026-12-15演示需求的後續答覆諮詢師google-日曆-app到診確認框敏感操作驗證)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **提醒怎麼寫**：寫成「加入行事曆，就會由行事曆提醒到診」，不能說系統會提醒。系統不發 LINE 或簡訊提醒。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)、[PRODUCT-DIRECTION-2026-12-15](phase-1-decision-register.md#product-direction-2026-12-15第一期的定位設計標準與文件瘦身)）
@@ -220,6 +221,9 @@
 ### 預約頁的畫面
 
 - **手機的步驟**：第 2、3 步顯示精簡的「第 2 步，共 3 步」。（[PHASE1-ART-STANDARD-2026-12-02](phase-1-decision-register.md#phase1-art-standard-2026-12-02美術與版面標準重訂舊美術技能刪除手機版細項)、[PHASE1-FIX-PLAN-DECISIONS-2026-12-02](phase-1-decision-register.md#phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13)）
+- **按鈕高度**：時段、日期、送出、查詢、重試、打電話、確認這類主要動作至少 56px 高，只限預約頁。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
+- **沒有時段**：寫「目前沒有可以約的時間，請來電」，下面放打電話按鈕，不重複說。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
+- **讀不到時段**：標題「現在讀不到可以約的時間」，請客人按「重試」或打電話；沒有網路時請客人連上後再重試。「重試」是主要按鈕。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **選時段那一步**：不放時段規則說明，也不放「目前選擇」提示框。（[C1-W12-FOLLOWUP-2026-12-06](phase-1-decision-register.md#c1-w12-followup-2026-12-06-126-窗口後的介面決定)）
 - **先拿掉的醫療廣告用語**：頁尾標語，以及給搜尋引擎看的「止鼾是非侵入性治療」，等診所或法律專業確認後才能放回（待確認）。給搜尋引擎看的服務項目也不寫「醫學美容」。（[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)、[2026-10-25 官網卡片質感、換頁接續、圖片淡入、每頁獨立…](phase-1-decision-register.md#2026-10-25-官網卡片質感換頁接續圖片淡入每頁獨立標題與官方社群配色)）
 - **送出逾時後重送**：重新整理頁面再送，也認得出是同一張單；客人的瀏覽器只留不含填寫內容的識別值，保留 5 分鐘。最晚 2026-12-30 前做完。（[SHORTCUT-LEDGER-2026-12-13](phase-1-decision-register.md#shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清)）
@@ -862,6 +866,7 @@ d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
 5c8b8e08e0cb owner-confirm-2026-12-23現行規則頁同步檢查與五項確認
 d2c7617bbde7 owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13
+6fcbd698a5f0 patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置
 8a96bc6b0592 patient-identity-fields-in-the-preview---2026-07-21--historical-superseded
 23e4617a289d patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示
 0e79184c600d perf-business-tab-2026-12-23商務桶放寬到-15-kib

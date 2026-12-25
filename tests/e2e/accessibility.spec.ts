@@ -25,7 +25,10 @@ import {
   showPanel,
   suppressDailyNotice
 } from './support/workbench.js';
-import { openPatientRescheduleControls } from './support/patient.js';
+import {
+  expandReschedule,
+  openPatientRescheduleControls
+} from './support/patient.js';
 
 export const PUBLIC_PAGE_SCAN_ROUTES = [
   '/staff',
@@ -194,6 +197,7 @@ test.describe('無障礙掃描', () => {
     await expect(
       page.getByRole('heading', { name: '查詢／取消回診' })
     ).toBeVisible();
+    await expandReschedule(page);
     await scan(page, BOOKING_ROUTE, 'patient-reschedule');
   });
 

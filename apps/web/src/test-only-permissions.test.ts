@@ -179,7 +179,13 @@ describe('患者資料驗證與遮罩', () => {
     );
     expect(() =>
       validatePatientInput({ ...VALID, nationality: 'foreign', phone: '12' })
-    ).toThrow(/8–20 位數字/);
+    ).toThrow('電話請填 8–20 個字，只能有數字、「+」、「-」、空格和括號。');
+    // G6：訊息說可以的寫法真的收，說不行的真的擋（接受範圍不變）。
+    const phoneOf = (phone: string) =>
+      validatePatientInput({ ...VALID, nationality: 'foreign', phone }).phone;
+    expect(phoneOf('+1 (202) 555-0123')).toBe('+1 (202) 555-0123');
+    expect(() => phoneOf('1.202.555.0123')).toThrow(/只能有數字/);
+    expect(() => phoneOf('+123456')).toThrow(/8–20 個字/);
     expect(() =>
       validatePatientInput({ ...VALID, birthDate: '1990-05-20' })
     ).toThrow(/出生月份與日期/);

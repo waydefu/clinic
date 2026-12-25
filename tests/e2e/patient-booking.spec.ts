@@ -3,9 +3,12 @@ import {
   chooseNationality,
   fillBirthDate,
   createPatientInitialBooking,
+  expandReschedule,
+  lookupAgain,
   lookupBooking,
   makeLatestBookingSelfCancellable,
   openPatientRescheduleControls,
+  pickRescheduleSlot,
   submitBooking
 } from './support/patient';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
@@ -264,6 +267,10 @@ test.describe('患者線上預約', () => {
           nationality: document
             .getElementById('patient-nationality-domestic')!
             .closest('fieldset')!
+            .getBoundingClientRect().top,
+          phone: document
+            .getElementById('patient-phone')!
+            .closest('label')!
             .getBoundingClientRect().top
         };
       });
@@ -273,7 +280,9 @@ test.describe('患者線上預約', () => {
     expect(r.domestic).toBe(r.foreign);
     await page.setViewportSize({ width: 600, height: 900 });
     r = await rows();
-    expect(r.birth).toBe(r.nationality);
+    // 電話怎麼填看國籍，兩題排在同一列；生日在下面自己一列（Q1）。
+    expect(r.nationality).toBeLessThan(r.birth);
+    expect(Math.abs(r.nationality - r.phone)).toBeLessThanOrEqual(1);
   });
 
   // 結果卡不得被捲到黏頂的頁首之下（減少動態時 padding-top 過渡曾讓它被蓋住 8px）。
@@ -581,9 +590,10 @@ test.describe('患者線上預約', () => {
         await expect(page.locator('#patient-slot-months button')).toHaveCount(
           0
         );
-        await expect(page.locator('#active-slot-date-label')).toHaveText(
-          '目前沒有可預約日期'
+        await expect(page.locator('#patient-slots')).toContainText(
+          '目前沒有可以約的時間，請來電'
         );
+        await expect(page.locator('#active-slot-date-label')).toBeEmpty();
       }
       expect(pageErrors).toEqual([]);
     });
@@ -1037,7 +1047,7 @@ test.describe('患者線上預約', () => {
     expect(style.color).toBe(style.danger);
     expect(style.background).not.toBe(style.queryBackground);
     const reschedule = (await page
-      .locator('.booking-lookup-reschedule')
+      .locator('[data-managed-reschedule]')
       .boundingBox())!;
     const cancelBox = (await cancel.boundingBox())!;
     expect(
@@ -1047,14 +1057,10 @@ test.describe('患者線上預約', () => {
     // booking-18：確認句寫出原時段與項目。
     // 改到最晚的時段：最早的可能是今天，台北 10:00 後今天的預約不能線上取消（D-005），
     // 下面的取消鍵就不會出現，測試會隨執行時刻失敗。
-    const rescheduleSlot = page.locator('[data-managed-reschedule-slot]');
-    await rescheduleSlot.selectOption({
-      index: (await rescheduleSlot.locator('option').count()) - 1
-    });
-    await page.locator('[data-managed-reschedule]').click();
+    await pickRescheduleSlot(page, 'last');
     const confirm = page.locator('.confirm-dialog');
     await expect(confirm).toContainText(
-      /確定把 \d+月\d+日（.） \d{2}:\d{2} 的初診（.+）改到 \d+月\d+日（.） \d{2}:\d{2}？/
+      /原本：\d+月\d+日（.） \d{2}:\d{2} 的初診（.+）\s*改到：\d+月\d+日（.） \d{2}:\d{2}/
     );
     expect(await confirm.innerText()).not.toMatch(/ · |，？/);
     await expect(confirm).not.toContainText('，？');
@@ -1379,62 +1385,27 @@ test.describe('患者線上預約', () => {
     });
   }
 
-  // 改期下拉（選項是「2026年12月3日 星期四 12:30」這種長字串）在文字 200% 時不能把
-  // 查詢卡撐寬：下拉那一列的最小內容寬度不超過卡片可用的寬度。
-  // - 字級用 CSSOM 放大：CSP 擋 <style>，addStyleTag 會靜默失敗、量到的仍是 100%。
-  // - 不量 select 的 computed overflow：Chromium 與 WebKit 對 select 都固定回 visible。
-  //   WebKit 有沒有把選項文字裁在框內，只看得到捲動範圍，由下面 200% 那條量對話框。
-  // - 600 寬時頁面與對話框都不橫捲。320／390 寬在 200% 時會橫捲，撐出的是不換行的按鈕、
-  //   日期與電話（「取消這筆預約」一顆就 290px），不是下拉；屬文字放大的工作包
-  //   （T200，booking-A10），這裡不斷言。
+  // 改期的月曆在文字 200% 時不能把頁面或查詢視窗撐寬；日期多到排不下時只有日期那一格
+  // 自己捲。字級用 CSSOM 放大：CSP 擋 <style>，addStyleTag 會靜默失敗、量到的仍是 100%。
   for (const [width, height] of [
     [320, 568],
     [390, 664],
     [600, 800]
   ] as const) {
-    test(`改期下拉在 ${width}px、文字 200% 不撐寬查詢卡`, async ({ page }) => {
+    test(`改期月曆在 ${width}px、文字 200% 不撐寬查詢視窗`, async ({
+      page
+    }) => {
       await page.setViewportSize({ width, height });
       await openPatientRescheduleControls(page);
+      await expandReschedule(page);
       await doubleText(page);
-      const sizes = await page
-        .locator('[data-managed-reschedule-slot]')
-        .evaluate((select) => {
-          const dialog = select.closest('dialog')!;
-          const card = select.closest('.booking-lookup-card') as HTMLElement;
-          const label = select.closest('label')!;
-          const inline = (element: Element) => {
-            const style = getComputedStyle(element);
-            return (
-              parseFloat(style.paddingLeft) +
-              parseFloat(style.paddingRight) +
-              parseFloat(style.borderLeftWidth) +
-              parseFloat(style.borderRightWidth)
-            );
-          };
-          label.style.width = 'min-content';
-          const row = label.getBoundingClientRect().width;
-          label.style.width = '';
-          return {
-            root: parseFloat(
-              getComputedStyle(document.documentElement).fontSize
-            ),
-            row,
-            available:
-              dialog.getBoundingClientRect().width -
-              inline(dialog) -
-              inline(card),
-            page: document.documentElement.scrollWidth - window.innerWidth,
-            dialog: dialog.scrollWidth - dialog.clientWidth
-          };
-        });
-      expect(sizes.root, JSON.stringify(sizes)).toBe(32);
-      expect(sizes.row, JSON.stringify(sizes)).toBeLessThanOrEqual(
-        sizes.available
-      );
-      if (width >= 600) {
-        expect(sizes.page, JSON.stringify(sizes)).toBeLessThanOrEqual(0);
-        expect(sizes.dialog, JSON.stringify(sizes)).toBeLessThanOrEqual(0);
-      }
+      expect(
+        await page.evaluate(() =>
+          parseFloat(getComputedStyle(document.documentElement).fontSize)
+        )
+      ).toBe(32);
+      const { page: wide, dialogs } = await horizontalOverflow(page);
+      expect({ wide, dialogs }).toEqual({ wide: 0, dialogs: [0] });
     });
   }
 
@@ -1465,10 +1436,7 @@ test.describe('患者線上預約', () => {
         await expect(confirm).toBeVisible();
       };
       const openReschedule = async () => {
-        await page
-          .locator('[data-managed-reschedule-slot]')
-          .selectOption({ index: 1 });
-        await page.locator('[data-managed-reschedule]').click();
+        await pickRescheduleSlot(page);
         await expect(confirm).toBeVisible();
       };
 
@@ -1480,6 +1448,7 @@ test.describe('患者線上預約', () => {
       await openReschedule();
       expect(await wrappedButtons(page)).toEqual([]);
       await confirm.getByRole('button', { name: '不改期' }).click();
+      await page.getByRole('button', { name: '返回', exact: true }).click();
 
       await doubleText(page);
       await noScroll('查詢對話框');
@@ -1515,12 +1484,7 @@ test.describe('患者線上預約', () => {
       phone: '0977000333',
       birth: { month: '04', day: '18' }
     });
-    const select = page.locator('[data-managed-reschedule-slot]');
-    const optionValues = await select.evaluate((element: HTMLSelectElement) =>
-      [...element.options].map((option) => option.value).filter(Boolean)
-    );
-    await select.selectOption(optionValues[0]);
-    await page.locator('[data-managed-reschedule]').click();
+    await pickRescheduleSlot(page);
     await page.getByRole('button', { name: '確認改期' }).click();
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已改期'
@@ -1685,7 +1649,7 @@ test.describe('患者線上預約', () => {
           method === 'GET' &&
           target.origin === origin &&
           target.search === '' &&
-          /^\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact|patient-history)(?:\.[a-f0-9]+)?\.js$/.test(
+          /^(?:\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact|patient-history|patient-managed-actions)(?:\.[a-f0-9]+)?\.js|\/patient-managed(?:\.[a-f0-9]+)?\.css)$/.test(
             target.pathname
           )
         );
@@ -1904,6 +1868,7 @@ test.describe('患者線上預約', () => {
       '預約成立'
     );
     // A failed new lookup must never leave the former person's card/actions.
+    await lookupAgain(page);
     await page.locator('#booking-lookup-birth-day').fill('');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
     await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
@@ -1931,14 +1896,14 @@ test.describe('患者線上預約', () => {
       phone: '0977000111',
       birth: { month: '04', day: '18' }
     });
-    const select = page.locator('[data-managed-reschedule-slot]');
-    await expect(select).toBeVisible();
-    const optionValues = await select.evaluate((element: HTMLSelectElement) =>
-      [...element.options].map((option) => option.value).filter(Boolean)
-    );
-    expect(optionValues.length).toBeGreaterThan(0);
-    await select.selectOption(optionValues[0]);
-    await page.locator('[data-managed-reschedule]').click();
+    // 只要第一個新時段；翻完四個月的每一天，在 WebKit 會超過 30 秒。
+    await expandReschedule(page);
+    const targetSlotId = await page
+      .locator('[data-target-slot]')
+      .first()
+      .getAttribute('data-target-slot');
+    expect(targetSlotId).toBeTruthy();
+    await pickRescheduleSlot(page, targetSlotId!);
     await page.getByRole('button', { name: '確認改期' }).click();
     await expect(page.locator('#booking-lookup-status')).toContainText(
       '預約已改期'
@@ -1949,7 +1914,7 @@ test.describe('患者線上預約', () => {
       (item: { id: string }) => item.id === before.appointments.at(-1).id
     );
     expect(appointment.slotId).not.toBe(originalSlotId);
-    expect(appointment.slotId).toBe(optionValues[0]);
+    expect(appointment.slotId).toBe(targetSlotId);
     expect(
       after.slots.find((item: { id: string }) => item.id === originalSlotId)
         .reservationId
@@ -2277,7 +2242,7 @@ test.describe('身分欄位', () => {
     await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
     await expect(error).toHaveText(
-      '這不是 09 開頭的手機。本國客人請填手機；外國客人請先在下面選「外國」，再填含國碼的電話。'
+      '這不是 09 開頭的手機。本國客人請填手機；外國客人請先在上面選「外國」，再填含國碼的電話。'
     );
     // 有紅字時灰色提示讓開，不重複講一次（盲測 12/18：送出後兩個同時出現）。
     await expect(page.locator('#patient-phone-hint')).toHaveText('');
@@ -2320,15 +2285,20 @@ test.describe('身分欄位', () => {
   });
 
   // 審查 12/18：電話的提醒是後補的，送出時焦點跳過已經紅了的電話，落到下面的生日。
-  test('生日沒填、電話填市話、國籍沒選就送出：焦點落在最上面有錯的電話', async ({
+  // Q1（2026-12-25）：國籍移到電話前面，沒選國籍時焦點先到國籍；選了就到電話。
+  test('國籍沒選、電話填市話、生日沒填就送出：焦點落在最上面有錯的那一題', async ({
     page
   }) => {
     await page.locator('#patient-name').fill('焦點測試');
     await page.locator('#patient-phone').fill('02-2577-0000');
     await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#patient-nationality-error')).toBeVisible();
     await expect(page.locator('#patient-phone-error')).toBeVisible();
     await expect(page.locator('#patient-birth-error')).toBeVisible();
+    await expect(page.locator('#patient-nationality-domestic')).toBeFocused();
+    await chooseNationality(page);
+    await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-phone')).toBeFocused();
     // 拿到焦點的錯誤欄顯示一般的焦點框（3px、焦點色），和旁邊沒焦點的錯誤紅框分得開；
     // 單選鈕外面不加方框（盲測 12/18）。

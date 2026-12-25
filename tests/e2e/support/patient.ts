@@ -57,6 +57,12 @@ export async function lookupBooking(
   await expect(page.locator('.booking-lookup-card')).toBeVisible();
 }
 
+/** 查到預約後查詢欄會收起來；要再查一次先按「查詢其他預約」。 */
+export async function lookupAgain(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '查詢其他預約' }).click();
+  await expect(page.locator('#booking-lookup-phone')).toBeFocused();
+}
+
 /** 讓需要走完取消／改期流程的案例不受 CI 實際執行時刻影響。 */
 export async function makeLatestBookingSelfCancellable(
   page: Page
@@ -98,7 +104,73 @@ export async function createPatientInitialBooking(
   await submitBooking(page);
 }
 
-/** 打開患者自助改期控制（查詢卡上的時段選單）。 */
+/** 按「改期」，展開和第二步同一套的月曆（PATIENT-BOOKING-2026-12-25）。 */
+export async function expandReschedule(page: Page): Promise<void> {
+  const picker = page.locator('[data-managed-reschedule-slot]');
+  if (!(await picker.isVisible()))
+    await page.locator('[data-managed-reschedule]').click();
+  await expect(picker.locator('[data-target-slot]').first()).toBeVisible();
+}
+
+/** 月曆裡全部可以改的時段（逐月逐日翻過一遍）。 */
+export async function rescheduleTargets(page: Page): Promise<string[]> {
+  await expandReschedule(page);
+  const picker = page.locator('[data-managed-reschedule-slot]');
+  const [months, dates] = [
+    picker.locator('[data-slot-month]'),
+    picker.locator('[data-slot-date]')
+  ];
+  const found: string[] = [];
+  for (let month = 0; month < (await months.count()); month += 1) {
+    await months.nth(month).click();
+    for (let date = 0; date < (await dates.count()); date += 1) {
+      await dates.nth(date).click();
+      found.push(
+        ...(await picker
+          .locator('[data-target-slot]')
+          .evaluateAll((slots) =>
+            slots.map((slot) => (slot as HTMLElement).dataset['targetSlot']!)
+          ))
+      );
+    }
+  }
+  return found;
+}
+
+/** 選一個新時段；按下時段就會跳出改期確認框。沒指定就選畫面上第一個，'last' 是最後一個。 */
+export async function pickRescheduleSlot(
+  page: Page,
+  slotId?: string
+): Promise<void> {
+  await expandReschedule(page);
+  const picker = page.locator('[data-managed-reschedule-slot]');
+  if (slotId === 'last') {
+    await picker.locator('[data-slot-month]').last().click();
+    await picker.locator('[data-slot-date]').last().click();
+    await picker.locator('[data-target-slot]').last().click();
+    return;
+  }
+  if (slotId === undefined) {
+    await picker.locator('[data-target-slot]').first().click();
+    return;
+  }
+  const target = picker.locator(`[data-target-slot="${slotId}"]`);
+  const [months, dates] = [
+    picker.locator('[data-slot-month]'),
+    picker.locator('[data-slot-date]')
+  ];
+  for (let month = 0; month < (await months.count()); month += 1) {
+    if (await target.isVisible()) break;
+    await months.nth(month).click();
+    for (let date = 0; date < (await dates.count()); date += 1) {
+      if (await target.isVisible()) break;
+      await dates.nth(date).click();
+    }
+  }
+  await target.click();
+}
+
+/** 打開查詢卡，看得到「改期」與「取消這筆預約」。 */
 export async function openPatientRescheduleControls(page: Page): Promise<void> {
   const identity = {
     name: '改期品質患者',
@@ -111,5 +183,5 @@ export async function openPatientRescheduleControls(page: Page): Promise<void> {
   await createPatientInitialBooking(page, identity);
   await makeLatestBookingSelfCancellable(page);
   await lookupBooking(page, { phone: identity.phone, birth: identity.birth });
-  await expect(page.locator('[data-managed-reschedule-slot]')).toBeVisible();
+  await expect(page.locator('[data-managed-reschedule]')).toBeVisible();
 }
