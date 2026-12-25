@@ -1,6 +1,7 @@
 ﻿import { expect, test, type Page } from '@playwright/test';
 
 import {
+  clickDelete,
   createBooking,
   login,
   openCard,
@@ -36,8 +37,9 @@ async function enableDelegation(page: Page) {
 async function openDeleteDialog(page: Page) {
   await page.goto('/staff#appointments-section');
   await showAllAppointments(page);
-  await openCard(page.locator('[data-appointment-card]').first());
-  await page.locator('[data-appointment-action="delete"]').first().click();
+  const card = page.locator('[data-appointment-card]').first();
+  await openCard(card);
+  await clickDelete(card);
   // 刪除理由不預選（比照 D10），選第一個真正的理由。
   await page
     .locator('.confirm-dialog-reason select')

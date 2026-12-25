@@ -2,6 +2,8 @@ import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './support/test';
 import {
+  clickDelete,
+  openCardMore,
   STORAGE_KEY,
   chooseCalendarSlot,
   chooseWho,
@@ -97,6 +99,8 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
 });
 
+const FROM_TODAY = '只列今天以後的；要找以前的，請打姓名、電話，或選狀態。';
+
 test.describe('營運首頁指揮中心', () => {
   test('沒有待辦時保持安靜，不顯示一排零', async ({ page }) => {
     await login(page);
@@ -105,7 +109,12 @@ test.describe('營運首頁指揮中心', () => {
     // 零筆的待辦不出現：沒有一排零，也沒有空殼。
     await expect(page.locator('#task-list .task-pill')).toHaveCount(0);
     await expect(page.locator('#task-summary')).toHaveText('目前沒有待辦事項');
-    await expect(page.locator('#next-up')).toContainText('今天沒有下一位了');
+    // 今天一位都沒有：同一塊橫幅寫 0 位，不能按；清單不再說一次。
+    const next = page.locator('#next-up');
+    await expect(next).toContainText('0 位');
+    await expect(next).toContainText(/今天沒有(預約|門診)/);
+    await expect(next.locator('a, button')).toHaveCount(0);
+    await expect(page.locator('#today-list')).toHaveText('');
   });
 
   test('待辦依急迫性排序，零筆的不出現', async ({ page }) => {
@@ -279,6 +288,8 @@ test.describe('櫃台處理清單', () => {
       '#appointments ul.appt-list.is-find > li[data-appointment-card]'
     );
     await expect(rows).toHaveCount(2);
+    // 按「看這一筆」過來的，那一筆已經打開；先收起來看平常的樣子。
+    await page.locator('.is-open button.appt-open').click();
     // 一列一顆有框的「打開」，不再有欄位表頭、處置選單或內嵌動作。
     for (let index = 0; index < 2; index += 1) {
       const open = rows.nth(index).locator('button.appt-open');
@@ -361,8 +372,9 @@ test.describe('預約清單分頁', () => {
     const next = page.locator('#appointment-page-next');
 
     await expect(rows).toHaveCount(20);
+    // 沒打字、沒選狀態時只列今天以後的：寫出來，才知道以前的怎麼找。
     await expect(page.locator('#appointment-result-summary')).toHaveText(
-      '找到 25 筆'
+      `找到 25 筆。${FROM_TODAY}`
     );
     await expect(status).toHaveText('第 1 頁，共 2 頁');
     await expect(previous).toBeDisabled();
@@ -376,7 +388,7 @@ test.describe('預約清單分頁', () => {
     await next.click();
     await expect(rows).toHaveCount(5);
     await expect(page.locator('#appointment-result-summary')).toHaveText(
-      '找到 25 筆'
+      `找到 25 筆。${FROM_TODAY}`
     );
     await expect(status).toHaveText('第 2 頁，共 2 頁');
     await expect(previous).toBeEnabled();
@@ -516,6 +528,8 @@ test.describe('批次選取與批次操作', () => {
       lastSlot: true
     });
     await showAllAppointments(page);
+    // 兩筆可能不同天，時鐘撥到後一筆之後前一筆就是昨天的：打字找，才不限今天以後。
+    await page.locator('#appointment-search').fill('測試患者');
 
     const boxes = page.locator('[data-appointment-select]');
     await expect(boxes).toHaveCount(2);
@@ -1205,7 +1219,7 @@ test.describe('工作臺預約生命週期', () => {
     await chooseCalendarSlot(page.locator('#slots'));
     await page.locator('#booking-form button[type="submit"]').click();
     await expect(page.locator('#booking-done')).toContainText(
-      /已約好：測試患者甲 .+ 回診/
+      /約好了，.+測試患者甲.*回診/
     );
     const patientIds = await page.evaluate((key) => {
       const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
@@ -1360,7 +1374,7 @@ test.describe('工作臺預約生命週期', () => {
 
     // 刪除（管理者限定）仍在，列在卡片動作的最後。
     await openCard(completedRow);
-    await completedRow.locator('[data-appointment-action="delete"]').click();
+    await clickDelete(completedRow);
     const dialog = page.locator('.confirm-dialog');
     await expect(dialog.locator('.confirm-dialog-reason')).toBeVisible();
     await dialog.locator('select').selectOption('wrong_patient');
@@ -1410,8 +1424,10 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await expect(empty).toBeVisible();
     await expect(empty).toContainText('沒有符合條件的預約');
     await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
-    // 今天頁沒有預約時也用同一種空狀態，說明是沒預約還是沒開門診。
+    // 今天頁沒有預約時由橫幅說；看別天時清單用同一種空狀態，說明是沒預約還是沒開門診。
     await page.goto('/staff#overview');
+    await expect(page.locator('#next-up')).toContainText(/今天沒有(預約|門診)/);
+    await page.locator('#today-next').click();
     await expect(page.locator('#today-list .empty-state')).toContainText(
       /這天沒有(預約|門診)/
     );
@@ -1434,7 +1450,7 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     const done = page.locator('#booking-done');
     await expect(done).toBeFocused();
     await expect(done).toHaveAccessibleName(
-      /^已約好：測試患者甲 \d+月\d+日（.）\d\d:\d\d 初診$/
+      /^\d\d:\d\d ?約好了，\d+月\d+日（.） ?測試患者甲 ?初診 /
     );
     await expect(page.locator('#booking-form')).toBeHidden();
     await expect(page.locator('#booking-leave')).toBeHidden();
@@ -2149,11 +2165,25 @@ test.describe('E2b 確認框、選單與對話框', () => {
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width);
 
-      // 危險處置排在最後，和常用動作隔開至少 16px。
+      // 危險處置排在最後；刪除收在「更多」裡，不和「取消預約」排在一起。
       const labels = await detail
         .locator('[data-card-actions] .appt-card-btn')
         .allTextContents();
-      expect(labels.slice(-3)).toEqual(['取消預約', '爽約', '刪除紀錄']);
+      expect(labels.slice(-4)).toEqual([
+        '取消預約',
+        '爽約',
+        '更多',
+        '刪除紀錄'
+      ]);
+      const remove = detail.locator('[data-appointment-action="delete"]');
+      await expect(remove).toBeHidden();
+      await openCardMore(first);
+      await expect(remove).toBeVisible();
+      const removeBox = (await remove.boundingBox())!;
+      const cancelBox = (await detail
+        .locator('[data-appointment-action="cancel"]')
+        .boundingBox())!;
+      expect(removeBox.y).toBeGreaterThan(cancelBox.y + cancelBox.height);
       // 展開時頁面不被撐出橫向捲動。
       expect(
         await page.evaluate(
@@ -2288,7 +2318,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
 
       const dialog = page.locator('dialog.confirm-dialog');
       // 刪除理由不預選；漏選時框內有中文說明與 aria-invalid，不關框（#6、#8）。
-      await card.locator('[data-appointment-action="delete"]').click();
+      await clickDelete(card);
       const reason = dialog.locator('.confirm-dialog-reason select');
       await expect(reason).toHaveValue('');
       await dialog.locator('.button-danger').click();
@@ -2325,7 +2355,9 @@ test.describe('E2b 確認框、選單與對話框', () => {
       const done = page.locator('#booking-done');
       await expect(done).toBeFocused();
       await expect(done).toBeInViewport({ ratio: 1 });
-      const broken = await done.locator('b').evaluate((element) => {
+      const lead = done.locator('.next-up-lead');
+      await expect(lead).toHaveText(/^約好了，\d+月\d+日（.）$/);
+      const broken = await lead.locator('.nowrap').evaluate((element) => {
         const text = element.firstChild as Text;
         const top = (index: number) => {
           const range = document.createRange();
@@ -2333,7 +2365,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
           range.setEnd(text, index + 1);
           return range.getBoundingClientRect().top;
         };
-        return [...text.data.matchAll(/\d+月\d+日|\d\d:\d\d/g)].some(
+        return [...text.data.matchAll(/\d+月\d+日（.）/g)].some(
           (match) =>
             Math.abs(
               top(match.index) - top(match.index + match[0].length - 1)
@@ -2405,13 +2437,15 @@ test.describe('E2b 確認框、選單與對話框', () => {
       // 頁內的中文說明與 aria-invalid，不靠瀏覽器（可能是英文）的提示（#8）。
       await expect(status).toHaveAttribute('aria-invalid', 'true');
       await expect(status).toBeFocused();
-      await expect(form.locator('.field-error')).toContainText(
-        '請選擇醫師指示。'
-      );
+      await expect(
+        form.locator('.follow-up-status .field-error')
+      ).toContainText('請選擇醫師指示。');
       // 說明在 label 外，用 aria-describedby 連到欄位，不併進欄位名稱（N-b）；⚠ 是
       // aria-hidden，描述只有那句話（E2b 第四輪 #5）。
       await expect(form.locator('label .field-error')).toHaveCount(0);
-      const errorId = await form.locator('.field-error').getAttribute('id');
+      const errorId = await form
+        .locator('.follow-up-status .field-error')
+        .getAttribute('id');
       expect(errorId).not.toBeNull();
       await expect(status).toHaveAttribute('aria-describedby', errorId!);
       await expect(status).toHaveAccessibleDescription('請選擇醫師指示。');
@@ -2434,7 +2468,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
         return {
           select: box('select[name="status"]'),
           input: box('input[name="medicalRecordNumber"]'),
-          error: box('.field-error')
+          error: box('.follow-up-status .field-error')
         };
       });
       expect(
@@ -2450,7 +2484,9 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await status.selectOption('required');
       await expect(status).not.toHaveAttribute('aria-invalid');
       await expect(status).not.toHaveAttribute('aria-describedby');
-      await expect(form.locator('.field-error')).toHaveCount(0);
+      await expect(form.locator('.follow-up-status .field-error')).toHaveCount(
+        0
+      );
     });
   }
 
@@ -2726,6 +2762,8 @@ test.describe('E2b 確認框、選單與對話框', () => {
     }
     const card = page.locator('[data-appointment-card]').first();
     await openCard(card);
+    expect(await overflow()).toBeLessThanOrEqual(1);
+    await openCardMore(card);
     expect(await overflow()).toBeLessThanOrEqual(1);
     const del = card.locator('[data-appointment-action="delete"]');
     await del.evaluate((el: HTMLElement) =>
@@ -3516,7 +3554,7 @@ test.describe('W2 第二輪', () => {
       ).toBeTruthy();
       await submit.click();
       await expect(page.locator('#booking-done')).toContainText(
-        '已約好：測試患者丁'
+        /約好了，.+測試患者丁/
       );
     });
   }

@@ -1,5 +1,5 @@
 import { SLOT_MINUTE_MARKS } from '../vendor/domain/schedule.js';
-import { renderTagPicker } from './admin-view.js';
+import { bannerHtml, datedLabel, renderTagPicker } from './admin-view.js';
 import {
   BOOKABLE_ITEMS,
   BOOKING_KIND_LABELS,
@@ -18,7 +18,7 @@ import { dayText, slotWhen } from './slot-calendar.js';
 import { renderTagOptions } from './tag-picker.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
-import { escapeHtml } from './ui-format.js';
+import { escapeHtml, formatTime } from './ui-format.js';
 
 /**
  * 建立預約頁：打開這一頁才載入程式與樣式（同回診頁、設定頁）。
@@ -338,6 +338,8 @@ const setHtml = (host, html) => {
 };
 
 function syncPhone(ctx) {
+  // 正在建立：清單裡一出現剛建立的那一筆，這裡會把它當成「已經有預約」。
+  if (submitting) return;
   const { elements, state } = ctx;
   const phone = elements['booking-phone'];
   const hint = elements['booking-phone-hint'];
@@ -832,13 +834,35 @@ function bookingBody(ctx) {
   };
 }
 
-function showDone(ctx, { created, name, when, noteLost, takenOver }) {
+/** 完成橫幅線下那一行：「初診 止鼾」空一格接電話。 */
+function doneDetail(state, appointment) {
+  if (appointment === undefined) return '';
+  const phone = state.patients.find(
+    (item) => item.id === appointment.patientId
+  )?.phone;
+  return [
+    [KIND_LABELS[appointment.bookingKind], appointment.itemLabel]
+      .filter(Boolean)
+      .join(' '),
+    phone
+  ]
+    .filter(Boolean)
+    .join('\u3000');
+}
+
+function showDone(ctx, { created, name, startsAt, noteLost, takenOver }) {
   const { elements } = ctx;
   const done = elements['booking-done'];
   // 接手：下一步是回審核頁（那一格已經交給系統），所以那顆是主要按鈕。
   const seeClass = takenOver === undefined ? 'primary' : 'secondary';
   done.innerHTML = assertRenderable(
-    `<p id="booking-done-text"><span>已約好：</span><b>${escapeHtml(`${name ? `${name} ` : ''}${when}`)}</b></p>${takenOver === undefined ? '' : '<p class="booking-done-takeover">Google 日曆上那一格會跟著更新，不會變成兩筆。</p>'}${noteLost ? '<p class="booking-done-note">備註可能沒有存到，請打開這一筆確認。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
+    `<div id="booking-done-text">${bannerHtml({
+      figure: formatTime(startsAt),
+      lead: '約好了，',
+      day: datedLabel(startsAt),
+      title: name || '這位客人',
+      more: doneDetail(ctx.state, created)
+    })}</div>${takenOver === undefined ? '' : '<p class="booking-done-takeover">Google 日曆上那一格會跟著更新，不會變成兩筆。</p>'}${noteLost ? '<p class="booking-done-note">備註可能沒有存到，請打開這一筆確認。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
   );
   elements['booking-workflow'].hidden = true;
   // 已經建好了，沒有東西可以「先不要」。
@@ -954,7 +978,13 @@ async function submit(ctx, event) {
         draw(ctx);
         ctx.clearStatus();
         if (same && ctx.isActive())
-          showDone(ctx, { created, name, when, noteLost, takenOver });
+          showDone(ctx, {
+            created,
+            name,
+            startsAt: bookedSlot.startsAt,
+            noteLost,
+            takenOver
+          });
         else
           ctx.message(
             `已約好：${name ? `${name} ` : ''}${when}。${noteLost ? '備註可能沒有存到，請打開這一筆確認。' : ''}`,

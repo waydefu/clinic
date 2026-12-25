@@ -228,6 +228,9 @@
 
 ### 今天的預約與清單
 
+- **已結束的收成一行**：今天頁把已經結束的預約收成一行「已結束 N 位」，按了才展開；沒有進行中的預約時直接展開。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
+- **人數怎麼算**：今天頁與本週頁同一個算法：爽約與取消不算進位數，爽約另外標「爽約 N」。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
+- **橫幅與更新不了**：今天沒有預約（或沒有門診）、約好了、回診都追完了，用同一種橫幅寫，不能按。讀不到新資料時用紅框寫「現在更新不了」和這是幾點的資料，並留「重新整理資料」。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
 - **顯示全名與完整手機**：預約相關清單顯示客人全名與完整手機，不遮；初診列印頁與建立預約表單也顯示完整手機。通知列的手機照舊遮住。目前只適用測試環境的假資料。（[STAFF-LIST-PATIENT-DISPLAY-2026-11-23](phase-1-decision-register.md#staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機)、[PATIENT-LOOKUP-RESULT-DISPLAY-2026-12-09](phase-1-decision-register.md#patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示)）
 - **不顯示預約末碼**：櫃台與主管都看不到預約末碼，只留給開發維運查問題。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **每頁筆數**：預約清單每頁最多 50 筆，往下再載；還沒載完時顯示「至少 N 筆」。（[2026-11-04：INGRESS K6 與 LIST 清單契約](phase-1-decision-register.md#2026-11-04ingress-k6-與-list-清單契約)）
@@ -263,6 +266,7 @@
 
 ### 刪除預約
 
+- **按鈕放在哪裡**：「刪除紀錄」收在預約卡片的「更多」裡，不和「取消預約」排在一起。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
 - **誰可以刪**：只有主管與維護者，櫃台不行。維護者不能永久刪除病人資料之後，刪單筆預約是否照舊可以（待確認）。員工驗證切換到新模式後，刪除要輸入驗證碼。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **要選原因**：原因只有重複紀錄、病人錯誤、建立錯誤三種。預約刪除後，稽核紀錄仍保留。（[Owner build directions, formal a…](phase-1-decision-register.md#owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24)、[D-006 identity, security and aud…](phase-1-decision-register.md#d-006-identity-security-and-audit-boundary-approved---2026-07-28)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 
@@ -910,6 +914,7 @@ f63f7273db11 synthetic-front-desk-capability-baseline---2026-07-25
 65d099dfc3e5 synthetic-online-preview-authority---2026-07-21-deployment-status-updated-2026-07-27
 4bba780c803d test-only-authority---2026-07-20
 05132eb45569 ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核
+27e112d54e85 ui-rescore-workbench-2026-12-25重新評分後的修正工作臺
 d57ae8d5ed3a visit-transition-timing-2026-12-02爽約到診的時間規則與月報維護費
 e373ba8c0d12 w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認
 1b9ac1786fea web-build-profile-2026-12-08網頁建置加-web_build_profileproduction-產物不得含合成模式

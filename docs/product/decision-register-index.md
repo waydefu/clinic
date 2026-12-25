@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| UI-RESCORE-WORKBENCH-2026-12-25：重新評分後的修正（工作臺） | 2026-12-25 | approved |
 | UI-RESCORE-FIXES-2026-12-25：三個畫面重新評分後的修正（日曆審核） | 2026-12-25 | approved |
 | NO-SHOW-SPLIT-2026-12-23：「未到」由系統看時間顯示，「爽約」由櫃台確認 | 2026-12-23 | approved |
 | IDENTITY-REVIEW-EXITS-2026-12-23：「待櫃台確認」加「不是同一人」「舊資料已刪除」 | 2026-12-23 | approved |

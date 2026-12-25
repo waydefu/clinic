@@ -234,27 +234,21 @@
   padding: var(--space-xs) var(--space-sm);
 }
 
-/* 建立好了：淡彩一條，下一步在右邊。 */
+/* 建立好了：橫幅寫約了誰、什麼時候，下一步在下面靠右。 */
 .booking-done {
   align-items: center;
-  background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
-  border: 1px solid var(--action-line);
-  border-radius: var(--radius-lg);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs) var(--space-sm);
   justify-content: flex-end;
-  padding: var(--space-sm) var(--space-md);
+}
+#booking-done-text {
+  flex: 1 0 100%;
 }
 .booking-done > p {
   flex: 1 1 16rem;
   margin: 0;
   min-width: 0;
-}
-.booking-done b {
-  font-size: var(--text-md);
-  overflow-wrap: anywhere;
-  word-break: keep-all;
 }
 .booking-done .booking-done-note {
   color: var(--danger);
@@ -270,10 +264,6 @@
   flex-wrap: wrap;
   gap: var(--space-2xs);
   justify-content: flex-end;
-}
-/* 這一條本身是淡綠色，次要按鈕用白底才看得出是按鈕。 */
-.booking-done-acts > .button-tertiary {
-  background: var(--surface);
 }
 
 /* 底部的條：選好的時間、送出鍵；送不出去的原因也寫在這裡。 */
@@ -295,6 +285,7 @@
 }
 #booking-slot-hint {
   font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
   word-break: keep-all;
 }
 .booking-dock > .form-status {
@@ -342,6 +333,11 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
     bottom: calc(
       var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom, 0px)
     );
+    /* 外圈一道底色：捲動時下面的欄位不會從圓角與空隙露出半截。 */
+    box-shadow:
+      0 0 0 var(--space-2xs) var(--canvas),
+      0 var(--space-md) 0 var(--space-2xs) var(--canvas),
+      var(--elevation-2);
   }
   html:has(#booking-dock):has(#booking-section:not([hidden])) {
     scroll-padding-bottom: min(var(--space-3xl) * 4, 40vh);

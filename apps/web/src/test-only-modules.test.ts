@@ -251,11 +251,15 @@ describe('週曆事件排版', () => {
       agenda
         .split('<section class="wk-daysec')
         .find((part) => part.includes(`wk-head-${date}`))!;
-    // 位數不含已取消；有預約的日子不說「沒有預約」，整天沒有預約的才說。
-    expect(day('2030-01-02')).toContain('，2 位');
+    // 位數不含已取消與爽約，爽約另外寫（和今天頁同一個算法）。
+    // 有預約的日子不說「沒有預約」，整天沒有預約的才說。
+    expect(day('2030-01-02')).toContain('，1 位，爽約 1<');
     expect(day('2030-01-02')).not.toContain('沒有預約');
-    expect(day('2030-01-03')).toContain('，2 位');
+    expect(day('2030-01-03')).toContain('，2 位<');
+    // 沒有預約的日子只有日期加一行，不重複平常的看診時間。
     expect(day('2030-01-04')).toContain('沒有預約');
+    expect(day('2030-01-04').match(/<p/g)).toHaveLength(1);
+    expect(day('2030-01-04')).not.toContain('12:00');
     expect(grid).toContain('，已完成"');
   });
 

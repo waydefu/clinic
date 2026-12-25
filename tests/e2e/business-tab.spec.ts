@@ -568,7 +568,16 @@ test.describe('商務與驗收工作區', () => {
     await expect(submit).toBeHidden();
     await panel.getByText('更正上線日', { exact: true }).click();
     const date = page.getByLabel('正確的上線日');
+    // 填了和現在一樣的日期：當場就說，選好原因也送不出去。
+    await date.fill('2026-09-10');
+    await expect(panel).toContainText('和現在的日期相同。');
+    await expect(panel).not.toContainText('尾款最早');
+    await page.getByLabel('更正原因').selectOption({ label: '日期填錯' });
+    await submit.click();
+    expect(writes).toHaveLength(0);
+    await page.getByLabel('更正原因').selectOption({ index: 0 });
     await date.fill('2026-09-01');
+    await expect(panel).not.toContainText('和現在的日期相同。');
     await expect(panel).toContainText('尾款最早 2026-10-01 可確認');
     // 沒選原因就送不出去。
     await submit.click();

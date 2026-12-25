@@ -44,6 +44,8 @@ const option = (value, label, selected) =>
   `<option value="${escapeHtml(value)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
 
 /** 諮詢師那一格的內容：還能指派的是下拉選單，其餘只顯示名字。 */
+// 名字旁邊寫明這是什麼；電腦版清單上面有欄名，那裡不重複（workbench-daily.css）。
+const LABEL = '<span class="consultant-label">諮詢師</span>';
 export function consultantCell(state, appointment) {
   const roster = rosterOf(state);
   const current = appointment.consultant;
@@ -61,7 +63,7 @@ export function consultantCell(state, appointment) {
     !mayAssign(state)
   )
     return cell(
-      `<span class="consultant-name${current === undefined ? ' is-muted' : ''}">${escapeHtml(shown)}</span>`
+      `${LABEL}<span class="consultant-name${current === undefined ? ' is-muted' : ''}">${escapeHtml(shown)}</span>`
     );
   const options = [option('', UNASSIGNED, current === undefined)];
   // 現任排第一；已停用或不在名單上也留著，才不會被默默清掉。
@@ -77,7 +79,7 @@ export function consultantCell(state, appointment) {
     if (item.active && item.consultantId !== current?.consultantId)
       options.push(option(item.consultantId, item.displayName, false));
   return cell(
-    `<select class="consultant-select" aria-label="指派諮詢師" data-consultant-select="${escapeHtml(appointment.id)}" data-current="${escapeHtml(current?.consultantId ?? '')}">${options.join('')}</select><span class="consultant-status" role="status"></span>${known?.active === false ? '<span class="consultant-status">這位已停用</span>' : ''}`
+    `${LABEL}<select class="consultant-select" aria-label="指派諮詢師" data-consultant-select="${escapeHtml(appointment.id)}" data-current="${escapeHtml(current?.consultantId ?? '')}">${options.join('')}</select><span class="consultant-status" role="status"></span>${known?.active === false ? '<span class="consultant-status">這位已停用</span>' : ''}`
   );
 }
 

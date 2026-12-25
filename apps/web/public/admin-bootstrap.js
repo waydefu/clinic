@@ -332,6 +332,10 @@ const followUpContext = {
   get editingFollowUps() {
     return editingFollowUps;
   },
+  // 「現在更新不了」：畫面上是舊資料，不能說都追完了。
+  get stale() {
+    return elements['sync-line'].classList.contains('is-failed');
+  },
   goToAppointment: (id) => showAppointment(id),
   message,
   render,
@@ -356,8 +360,11 @@ function warmFollowUp() {
 function loadFollowUp() {
   followupLoading ??= (async () => {
     elements['follow-up-summary'].textContent = '正在載入回診頁…';
+    elements['follow-up-summary'].removeAttribute('data-ready');
     try {
       followupPage = await import('./modules/followup-page.js');
+      // 橫幅和今天頁共用一份樣式。
+      await loadDailyStyles();
       await followupPage.loadFollowUpStyles();
     } catch {
       // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
@@ -1349,9 +1356,15 @@ function applyVisitTiming() {
       .join(', ')
   )) {
     const action = button.dataset.appointmentAction;
+    const due = isVisitDue(action, button.dataset.appointmentId);
     const hintId = `visit-hint-${button.dataset.appointmentId}-${action}`;
     const hint = document.getElementById(hintId);
-    if (isVisitDue(action, button.dataset.appointmentId)) {
+    // 已到診的：預約開始前不出現，到了時間自己出現，不用重開卡片。
+    if (button.hasAttribute('data-when-due')) {
+      button.toggleAttribute('hidden', !due);
+      continue;
+    }
+    if (due) {
       button.removeAttribute('aria-disabled');
       button.removeAttribute('title');
       button.removeAttribute('aria-describedby');
@@ -1620,6 +1633,7 @@ function pickFollowUpSlots(forms) {
 // 今天頁的版面：每分鐘只在「誰逾時、誰是下一位」變了才重畫清單，否則只移動「現在」線，
 // 不動展開中的卡片與輸入。
 let todaySignature = '';
+let endedOpen;
 function todayState(now = Date.now()) {
   const overdue = overdueAppointments(state);
   return {
@@ -1683,9 +1697,14 @@ function renderSummary() {
       day,
       now,
       nextId: next,
-      cell: extras?.cellFor(state)
+      cell: extras?.cellFor(state),
+      endedOpen,
+      openId: cardModule?.openCardId()
     })
   );
+  // 因為卡片打開而展開的，收起卡片後也照樣開著：那一列不會不見。
+  if (elements['today-list'].querySelector('[data-ended] .is-open') !== null)
+    endedOpen = true;
   applyVisitTiming();
 }
 
@@ -1754,6 +1773,7 @@ function loadBooking() {
     try {
       page = await import('./modules/booking-page.js');
       bookingModule = page;
+      await loadDailyStyles();
       await page.loadBookingStyles();
     } catch {
       // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
@@ -1874,7 +1894,8 @@ function renderNavCounts() {
   const count = followupPage?.badge(state) ?? followUpCount(state);
   elements['nav-follow-up-count'].textContent = String(count);
   elements['nav-follow-up-count'].hidden = count === 0;
-  if (activePanel === 'overview') renderTaskPills();
+  // 樣式還沒好就先不畫：沒有樣式的一疊字之後縮成一行，會把下面整頁往上拉。
+  if (activePanel === 'overview' && dailyReady) renderTaskPills();
 }
 
 function render() {
@@ -2023,6 +2044,8 @@ window.setInterval(() => {
   if (state === undefined) return;
   syncBell();
   tickToday();
+  // 開著的卡片：到了預約時間，「爽約」自己出現。
+  if (cardModule?.openCardId() !== undefined) applyVisitTiming();
   tickWeek();
   applyVisitTiming();
 }, OVERDUE_POLL_MS);
@@ -2053,7 +2076,11 @@ async function startOnline() {
       enforceRoleDomBoundary();
       render();
     },
-    enabled: () => state?.session?.authenticated === true
+    enabled: () => state?.session?.authenticated === true,
+    onStatus: () => {
+      if (followupReady && activePanel === 'follow-up-section')
+        followupPage.drawSummary(followUpContext);
+    }
   });
 }
 // 下載失敗的模組在同一頁不能再載一次，只能重新載入；不接著開機，免得少了
@@ -2387,7 +2414,7 @@ elements['week-today'].addEventListener('click', async () => {
   elements['week-prev'].focus();
 });
 
-/** 換到「找預約」，捲到那一筆、短暫標亮，焦點跟過去。 */
+/** 換到「找預約」，捲到那一筆、打開它，焦點跟過去。 */
 function showAppointment(id) {
   // 清單樣式還沒載好時清單不會畫；載好後再跳一次。
   if (!dailyStylesReady(() => showAppointment(id))) return;
@@ -2404,6 +2431,7 @@ function showAppointment(id) {
   scrollToElement(card, 'center', elements.status);
   focusRow(id);
   flashRows([id]);
+  void openCardFor(id);
 }
 
 /**
@@ -2441,7 +2469,8 @@ elements['week-view'].addEventListener('click', async (event) => {
   const id = button.dataset.weekEvent;
   const module = await loadCard();
   if (module === undefined) return;
-  if (module.openCardId() === id) {
+  // 同一筆可能開在別頁（例如剛按過「看這一筆」）：在這一頁開著才是要收起。
+  if (weekOpenId === id && module.openCardId() === id) {
     await module.closeAppointmentCard();
     return;
   }
@@ -2571,6 +2600,8 @@ async function openCardFor(id) {
     .find((item) => item != null);
   const appointment = state.appointments.find((item) => item.id === id);
   if (row === undefined || appointment === undefined) return false;
+  row.closest('details')?.setAttribute('open', '');
+  if (row.closest('[data-ended]') !== null) endedOpen = true;
   const module = await loadCard();
   if (module === undefined) return false;
   const opened = await module.openAppointmentCard(row, appointment, cardDeps);
@@ -2588,7 +2619,7 @@ onRows('click', async (event) => {
   const id = trigger.dataset.appointmentOpen;
   const module = await loadCard();
   if (module === undefined) return;
-  if (module.openCardId() === id) await module.closeAppointmentCard();
+  if (trigger.closest('.is-open') !== null) await module.closeAppointmentCard();
   else await openCardFor(id);
 });
 onRows('click', async (event) => {
@@ -2603,8 +2634,15 @@ async function showDay(day) {
   if (cardModule !== undefined && !(await cardModule.closeAppointmentCard()))
     return;
   viewDay = next;
+  endedOpen = undefined;
   renderSummary();
 }
+// 「已結束 N 位」員工自己按過就照他的；換一天重新開始。
+elements['today-list'].addEventListener('click', (event) => {
+  const target = /** @type {Element} */ (event.target);
+  const fold = target.closest('summary')?.parentElement;
+  if (fold?.matches('[data-ended]')) endedOpen = !fold.hasAttribute('open');
+});
 function shiftDay(delta) {
   const date = new Date(`${shownDay()}T12:00:00Z`);
   date.setUTCDate(date.getUTCDate() + delta);
@@ -3013,7 +3051,7 @@ onRows('click', async (event) => {
         (!state.online || entry.current)
     );
     const answer = await confirmWithReason(
-      `刪除 ${appointmentTarget(state, id)} 的預約紀錄？時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（操作紀錄仍會留下這次刪除）。刪了就不能復原。${round ? `\n這筆記著「要回診」，刪除後回診資格會一起取消${round.scheduledAppointmentId ? '，已約好的回診會保留' : ''}。還要回診的話，請在留下的那筆重新登錄。` : ''}`,
+      `刪了就不能復原。要刪除的是 ${appointmentTarget(state, id)} 的預約紀錄：時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（操作紀錄仍會留下這次刪除）。${round ? `\n這筆記著「要回診」，刪除後回診資格會一起取消${round.scheduledAppointmentId ? '，已約好的回診會保留' : ''}。還要回診的話，請在留下的那筆重新登錄。` : ''}`,
       {
         reasons: DELETE_APPOINTMENT_REASONS,
         label: '刪除理由',
