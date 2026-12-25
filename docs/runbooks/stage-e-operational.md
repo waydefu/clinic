@@ -186,8 +186,9 @@ production `events.watch`。
 **Diagnosis.** 認證、配額、410 gone、outbox 死信。見下節 410 與 watch
 renewal。
 
-**Recovery.** 重送失敗的工作目前沒有指令。排除根因後讓那筆預約再變更一次；已取消、
-已完成、爽約、已永久刪除的沒有這條路，請工程師處理。步驟見 [calendar-sync-failure](calendar-sync-failure.md)「操作步驟」。
+**Recovery.** 排除根因後，由負責人在核准的窗口內用 `scripts/calendar-outbox-requeue.mjs` 重送那一筆
+（先試跑，加 `--apply` 才寫入）；沒有窗口時可以先讓那筆預約再變更一次。指令與不適用的工作見
+[calendar-sync-failure](calendar-sync-failure.md)「操作步驟」與「重送一筆死信」。
 
 **Rollback.** 停 outbound worker；Firestore SoT 不變。
 
@@ -263,7 +264,7 @@ deferred，不得為了 410 去 register watch。
 **Detection.** WP-B4 `outbox_dead_letter`、`excessive_outbox_age`；worker
 `/health` 可為 `degraded` 且仍 HTTP 200。`/live` 必須繼續 200。
 
-**Immediate containment.** 不要刪死信，也不要手動加重試次數。系統自己的規則是：
+**Immediate containment.** 不要刪死信，也不要自己改資料庫的重試次數。系統自己的規則是：
 
 | 工作 | 可重試的失敗 | 不可重試的失敗 |
 | --- | --- | --- |
@@ -282,17 +283,18 @@ deferred，不得為了 410 去 register watch。
 （建立超過 10 分鐘還沒完成就算差異）。根因排除後它會自己重試成功；有人在 Google 日曆手動刪掉那個
 事件，下一次重試也會完成。
 
-**Recovery.** 目前沒有重送指令（`OutboxProcessor.requeue` 沒有任何畫面、API 或腳本會呼叫）。
-暫行做法是讓那筆預約再變更一次；已取消、已完成、爽約、已永久刪除的與回診提醒沒有這條路，由工程師
-在核准的窗口內處理。見[calendar-sync-failure](calendar-sync-failure.md)「操作步驟」。
+**Recovery.** 一般 outbox 的死信（含回診提醒）：排除根因後，由負責人在核准的窗口內執行
+`scripts/calendar-outbox-requeue.mjs`，一次一筆，先試跑、確認後才加 `--apply`。CAL-PILOT 工作與
+還在重試的移除工作不適用。沒有窗口時可以先讓那筆預約再變更一次；已取消、已完成、爽約、已永久
+刪除的與回診提醒沒有這條路。見 [calendar-sync-failure](calendar-sync-failure.md)「重送一筆死信」。
 
 **Rollback.** 維持死信，不要手改 job payload 塞 PII。
 
-**Verification.** 死信歸零；最老年齡回到門檻下。
+**Verification.** `deadLettered` 歸零（之後已成功的不算在內）；最老年齡回到門檻下。
 
 **Escalation.** 死信持續增加 → SEV2。
 
-**Forbidden actions.** 重設 attempt 計數來繞過上限。
+**Forbidden actions.** 根因還沒排除就重送；直接改資料庫的 attempt 計數（重試次數只由上面的重送指令歸零）。
 
 **Evidence to capture.** job id、appointment id、idempotency key、operator
 id。

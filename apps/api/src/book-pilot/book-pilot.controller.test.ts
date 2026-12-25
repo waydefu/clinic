@@ -139,6 +139,11 @@ const harnessRepository: AppointmentRepositoryPort = {
       replayed: false,
       flagged: request.flagged
     }),
+  resolveIdentityReview: (request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false
+    }),
   updateNotes: () =>
     Promise.resolve({
       appointmentId: 'appointment_unused',

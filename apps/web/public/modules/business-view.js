@@ -9,6 +9,20 @@ const RETENTION_REASONS = Object.freeze([
   ['other', '其他']
 ]);
 
+const CORRECTION_REASONS = [
+  ['', '請選原因'],
+  ['wrong_date', '日期填錯'],
+  ['launch_moved', '實際上線日改了'],
+  ['other', '其他']
+];
+
+const CANCEL_REASONS = [
+  ['', '請選原因'],
+  ['opened_by_mistake', '開錯了'],
+  ['cooperation_continues', '繼續合作'],
+  ['other', '其他']
+];
+
 const COMPLETENESS_LABELS = Object.freeze({
   complete: '完整',
   partial: '部分完整',
@@ -46,8 +60,11 @@ const REAUTH_PENDING =
 const TERMINATION_STATE_LABELS = Object.freeze({
   termination_pending: '合作終止通知進行中',
   controlled_retention: '受控保留期',
-  manual_close_review: '已提交人工結案審查'
+  manual_close_review: '已提交人工結案審查',
+  cancelled: '已取消'
 });
+const terminationState = ({ state }) =>
+  TERMINATION_STATE_LABELS[state] ?? '狀態需人工確認';
 const TERMINATION_RECEIPT_LABELS = Object.freeze({
   data_return: '資料返還',
   controlled_copy_retention: '受控副本保存',
@@ -71,17 +88,21 @@ function synchronizePendingWriteKeyScope(csrf) {
   pendingWriteKeysCsrf = scope;
 }
 
-/** 這筆寫入動到誰：患者代碼，或合作終止個案（個案代碼在 action 裡）。 */
+/** 這筆寫入動到誰：患者代碼，或合作終止個案（個案代碼在 action 裡）。取消以後可以
+ * 再開一張，所以取消也算動到「開新的一張」：沒收到回應的舊開案鍵不能再沿用。 */
 function writeTargets(fingerprint) {
   const [action, payload] = fingerprint.split('\u0000');
   // 個案代碼可以含「-」，回執種類不會；所以從兩端的固定字樣往中間取。
-  const [, receipt, close] =
-    /^termination-(?:receipt-(.+)-\w+|close-(.+))$/.exec(action) ?? [];
-  const termination = receipt ?? close;
+  const [, receipt, other] =
+    /^termination-(?:receipt-(.+)-\w+|(?:close|cancel)-(.+))$/.exec(action) ??
+    [];
   return Object.entries(JSON.parse(payload))
     .filter(([name]) => /patientId$/i.test(name))
     .map(([, id]) => id)
-    .concat(termination ?? []);
+    .concat(
+      receipt ?? other ?? [],
+      /^termination-(open|cancel)/.test(action) ? 'open' : []
+    );
 }
 
 /**
@@ -288,7 +309,7 @@ export async function requestBusinessApi(
 export async function requestPendingDeletionPage(api, cursor) {
   let next;
   const data = await api(
-    '/v1/business-delivery/retention/pending-deletion' +
+    'retention/pending-deletion' +
       (cursor === undefined ? '' : `?cursor=${encodeURIComponent(cursor)}`),
     {
       onResponse: (response) => {
@@ -310,6 +331,12 @@ function button(label, className = 'button button-secondary', type = 'button') {
   const node = element('button', className, label);
   node.type = type;
   return node;
+}
+
+function formOf(...nodes) {
+  const form = element('form', 'filter-bar');
+  form.append(...nodes);
+  return form;
 }
 
 function onSubmit(form, run) {
@@ -361,16 +388,16 @@ const evidenceInput = () =>
 
 // 證據編號是使用者自己的文件編號，不是系統代碼。
 const EVIDENCE_LABEL = '證據編號（收據或簽收單上的編號）';
-const NO_CASE = '請先從清單選一個合作個案。';
 
 const holdLabel = (p) =>
   p.legalHold ? '法律保全：已設定' : '法律保全：未設定';
 
-// 標題只用伺服器給的顯示文字；沒有就用 title（ADR-0010：封存清單不顯示姓名或代碼）。
-function patientCard(patient, lines, label, onPick, title = '患者') {
+// 清單裡的一張卡（患者或合作終止個案）。標題只用給的顯示文字；沒有就用 title
+// （ADR-0010：封存清單不顯示姓名或代碼）。
+function listCard(record, lines, label, onPick, title = '患者') {
   const item = element('article', 'event-panel');
   item.append(
-    element('strong', '', patient.label ?? title),
+    element('strong', '', record.label ?? title),
     ...lines.map((line) => element('p', '', line))
   );
   const pick = button(label);
@@ -385,10 +412,10 @@ function select(name) {
   return node;
 }
 
-function reasonSelect(name, omit = []) {
+function reasonSelect(name, omit = [], reasons = RETENTION_REASONS) {
   const node = select(name);
   node.required = true;
-  for (const [value, label] of RETENTION_REASONS)
+  for (const [value, label] of reasons)
     if (!omit.includes(value)) node.append(new Option(label, value));
   return node;
 }
@@ -469,7 +496,11 @@ function milestoneText(value) {
     value.launchDate ??
     value.checkpointDate ??
     value.acknowledgedDate;
-  return date ? `${status} · ${date}` : status;
+  // 上線日更正過：第一次確認的日期一起寫出來。
+  const original = value.originalLaunchDate;
+  return date
+    ? `${status} · ${date}${original ? `（原本 ${original}）` : ''}`
+    : status;
 }
 
 // 伺服器的安全訊息（含中文）原樣顯示；瀏覽器英文原文（Failed to fetch）換成
@@ -689,8 +720,9 @@ export function initializeBusinessView({
     status.textContent = message;
     status.dataset.state = state;
   };
+  // 這一頁只用商務交付這一組路徑，前綴寫在這一處。
   const api = (path, options = {}) =>
-    requestBusinessApi(path, {
+    requestBusinessApi(`/v1/business-delivery/${path}`, {
       ...options,
       signal: options.signal ?? viewController.signal,
       storage,
@@ -732,12 +764,11 @@ export function initializeBusinessView({
   const headingRow = element('div', 'section-heading');
   headingRow.append(heading);
   const monthPanel = section('月用量');
-  const monthForm = element('form', 'filter-bar');
   const monthInput = input('month', 'month', {
     value: taipeiTodayDate().slice(0, 7)
   });
   const monthSubmit = submitButton('查看月報');
-  monthForm.append(makeField('月份', monthInput), monthSubmit);
+  const monthForm = formOf(makeField('月份', monthInput), monthSubmit);
   const monthOutput = element('div', 'st-month', '選擇月份以查看月用量。');
   monthPanel.append(monthForm, monthOutput);
 
@@ -750,11 +781,10 @@ export function initializeBusinessView({
     '預約 CSV 匯出',
     '只匯出預約欄位，不含操作紀錄。下載有次數和期限。'
   );
-  const exportForm = element('form', 'filter-bar');
   const exportFrom = input('date', 'from');
   const exportTo = input('date', 'to');
   const exportSubmit = submitButton('重新登入並建立匯出');
-  exportForm.append(
+  const exportForm = formOf(
     makeField('起始日期（台北）', exportFrom),
     makeField('結束日期（台北）', exportTo),
     exportSubmit
@@ -789,21 +819,19 @@ export function initializeBusinessView({
 
   const terminationPanel = section(
     '合作終止與資料返還',
-    '送交結案只會進入人工審查，不會停止服務或刪資料。帳號撤權仍須由人員實際操作並核對。'
+    '資料可以分幾份返還，保存期限從最後一份起算。帳號撤權要由人員實際操作並核對。'
   );
-  const noticeForm = element('form', 'filter-bar');
   const noticeDate = input('date', 'noticeDate', { value: taipeiTodayDate() });
   noticeDate.readOnly = true;
   const noticeSubmit = submitButton('重新登入並開啟終止通知');
-  // 誤開的一案不能取消：已有進行中的，寫在送出鈕旁邊。
+  // 一次只能有一張：已有進行中的就收起表單，換成這一句。
   const noticeHint = element('p');
-  noticeForm.append(
+  const noticeForm = formOf(
     makeField('通知日期（台北）', noticeDate),
-    noticeSubmit,
-    noticeHint
+    noticeSubmit
   );
   const terminationListHeader = element('div', 'list-section-heading');
-  terminationListHeader.append(element('h4', '', '進行中的合作個案'));
+  terminationListHeader.append(element('h4', '', '合作終止個案'));
   const refreshTerminations = button('重新整理清單');
   terminationListHeader.append(refreshTerminations);
   const terminationListSummary = element(
@@ -813,7 +841,6 @@ export function initializeBusinessView({
   );
   const terminationList = element('div', 'card-list');
   const terminationOutput = element('div', 'card-list');
-  const acknowledgmentForm = element('form', 'filter-bar');
   const receiptKind = select('receiptKind');
   for (const kind of [
     'data_return',
@@ -830,26 +857,30 @@ export function initializeBusinessView({
   );
   const evidenceField = makeField(`人工核對${EVIDENCE_LABEL}`, evidenceRef);
   const acknowledgmentSubmit = submitButton('重新登入並記錄確認');
-  // 兩個表單都寫明對象，多案並列時才不會送錯。
-  const caseLines = [1, 2].map(() => element('p', 'result-summary', NO_CASE));
-  acknowledgmentForm.append(
-    caseLines[0],
+  const acknowledgmentForm = formOf(
     makeField('確認項目', receiptKind),
     exportField,
     evidenceField,
     acknowledgmentSubmit
   );
-  const closeForm = element('form', 'filter-bar');
   const closeSubmit = submitButton('重新登入並送交結案審查', 'danger-outline');
-  closeForm.append(caseLines[1], closeSubmit);
+  const closeForm = formOf(closeSubmit);
+  const cancelReason = reasonSelect('reasonCode', [], CANCEL_REASONS);
+  const cancelSubmit = submitButton('重新登入並取消通知', 'danger-outline');
+  const cancelForm = formOf(makeField('取消原因', cancelReason), cancelSubmit);
+  // 選了一案才有得登記；載入中或讀取失敗時收起來，不會對舊資料送出。
+  const caseForms = element('div');
+  const caseLine = element('p', 'result-summary');
+  caseForms.append(caseLine, acknowledgmentForm, closeForm, cancelForm);
+  caseForms.hidden = true;
   terminationPanel.append(
     noticeForm,
+    noticeHint,
     terminationListHeader,
     terminationListSummary,
     terminationList,
     terminationOutput,
-    acknowledgmentForm,
-    closeForm
+    caseForms
   );
 
   // 一次只顯示一塊：分頁膠囊切換，網址的 biz 參數記住停在哪一頁（重新整理後還在）。
@@ -907,7 +938,7 @@ export function initializeBusinessView({
     monthOutput.textContent = '正在載入月報…';
     try {
       const data = await api(
-        `/v1/business-delivery/monthly-usage?month=${encodeURIComponent(monthInput.value)}`
+        `monthly-usage?month=${encodeURIComponent(monthInput.value)}`
       );
       if (!disposed) monthOutput.replaceChildren(monthStatus(data));
     } catch (error) {
@@ -917,10 +948,41 @@ export function initializeBusinessView({
     }
   };
 
+  // 確認尾款後就不能更正：先寫出會算成哪一天，年份或月份選錯才看得出來。
+  function launchDateField(data, label, hint) {
+    const launchDate = input('date', 'launchDate');
+    const preview = element('p', 'result-summary');
+    launchDate.addEventListener('input', () => {
+      const day = launchDate.value;
+      preview.textContent =
+        day &&
+        `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。${Date.parse(taipeiTodayDate()) - Date.parse(day) > 30 * 86400000 ? '這是 30 天以前的日期，請再看一次年和月。' : ''}`;
+    });
+    return [launchDate, makeField(label, launchDate, hint), preview];
+  }
+
+  // 確認上線日、更正上線日、確認尾款同一個送法。
+  function milestoneForm(label, action, path, nodes, readPayload, done) {
+    const submit = submitButton(label);
+    const form = formOf(...nodes, submit);
+    onSubmit(form, async () => {
+      const payload = readPayload();
+      if (
+        await runWrite(submit, action, `milestones/${path}`, payload, {
+          reauthenticate: true,
+          ...unchangedSince(readPayload, payload),
+          responseLabel: () => done(payload)
+        })
+      )
+        await loadMilestones();
+    });
+    return form;
+  }
+
   const loadMilestones = async () => {
     milestoneOutput.replaceChildren(element('li', '', '正在載入里程碑…'));
     try {
-      const data = await api('/v1/business-delivery/milestones');
+      const data = await api('milestones');
       if (disposed) return;
       const rows = [
         ['試營運', data.trial],
@@ -949,84 +1011,70 @@ export function initializeBusinessView({
           data.finalPayment.status === 'awaiting_acknowledgement')
       )
         milestoneForms.append(element('p', '', MILESTONE_NOT_FOR_MAINTAINER));
-      if (
-        mayAcknowledge &&
-        data.formalLaunch.status === 'awaiting_acknowledgement'
-      ) {
-        const form = element('form', 'filter-bar');
-        const launchDate = input('date', 'launchDate');
+      if (!mayAcknowledge) return;
+      const { formalLaunch, finalPayment } = data;
+      if (formalLaunch.status === 'awaiting_acknowledgement') {
         const evidenceRef = evidenceInput();
-        const submit = submitButton('重新登入並確認正式上線日');
-        // 確認後不能更正：先寫出會算成哪一天，年份或月份選錯才看得出來。
-        const preview = element('p', 'result-summary');
-        launchDate.addEventListener('input', () => {
-          const day = launchDate.value;
-          preview.textContent =
-            day &&
-            `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。${Date.parse(taipeiTodayDate()) - Date.parse(day) > 30 * 86400000 ? '這是 30 天以前的日期，請再看一次年和月。' : ''}`;
-        });
-        form.append(
-          makeField('正式上線日', launchDate, '確認後不能更正。'),
-          preview,
-          makeField(EVIDENCE_LABEL, evidenceRef),
-          submit
+        const [launchDate, ...dateNodes] = launchDateField(
+          data,
+          '正式上線日',
+          '確認尾款前都可以更正。'
         );
-        onSubmit(form, async () => {
-          const readPayload = () => ({
-            expectedVersion: data.revision,
-            evidenceRef: evidenceRef.value,
-            launchDate: launchDate.value
-          });
-          const payload = readPayload();
-          if (
-            await runWrite(
-              submit,
-              'formal_launch',
-              '/v1/business-delivery/milestones/formal_launch/acknowledgements',
-              payload,
-              {
-                reauthenticate: true,
-                ...unchangedSince(readPayload, payload),
-                responseLabel: () =>
-                  `正式上線日已確認：${payload.launchDate}（證據 ${payload.evidenceRef}）。`
-              }
-            )
+        milestoneForms.append(
+          milestoneForm(
+            '重新登入並確認正式上線日',
+            'formal_launch',
+            'formal_launch/acknowledgements',
+            [...dateNodes, makeField(EVIDENCE_LABEL, evidenceRef)],
+            () => ({
+              expectedVersion: data.revision,
+              evidenceRef: evidenceRef.value,
+              launchDate: launchDate.value
+            }),
+            (sent) =>
+              `正式上線日已確認：${sent.launchDate}（證據 ${sent.evidenceRef}）。`
           )
-            await loadMilestones();
-        });
-        milestoneForms.append(form);
+        );
+      } else if (finalPayment.status !== 'acknowledged') {
+        const reasonCode = reasonSelect('reasonCode', [], CORRECTION_REASONS);
+        const [launchDate, ...dateNodes] = launchDateField(
+          data,
+          '正確的上線日'
+        );
+        launchDate.max = taipeiTodayDate();
+        const fold = element('details', 'st-fold');
+        fold.append(
+          element('summary', '', '更正上線日'),
+          milestoneForm(
+            '重新登入並更正',
+            'launch_correction',
+            'formal_launch/corrections',
+            [...dateNodes, makeField('更正原因', reasonCode)],
+            () => ({
+              expectedVersion: data.revision,
+              launchDate: launchDate.value,
+              reasonCode: reasonCode.value
+            }),
+            (sent) => `上線日已更正為 ${sent.launchDate}，原本的紀錄還在。`
+          )
+        );
+        milestoneForms.append(fold);
       }
-      if (
-        mayAcknowledge &&
-        data.finalPayment.status === 'awaiting_acknowledgement'
-      ) {
-        const form = element('form', 'filter-bar');
+      if (finalPayment.status === 'awaiting_acknowledgement') {
         const evidenceRef = evidenceInput();
-        const submit = submitButton('重新登入並確認尾款');
-        form.append(makeField(`尾款${EVIDENCE_LABEL}`, evidenceRef), submit);
-        onSubmit(form, async () => {
-          const readPayload = () => ({
-            expectedVersion: data.revision,
-            evidenceRef: evidenceRef.value
-          });
-          const payload = readPayload();
-          if (
-            await runWrite(
-              submit,
-              'final_payment',
-              '/v1/business-delivery/milestones/final_payment/acknowledgements',
-              payload,
-              {
-                reauthenticate: true,
-                ...unchangedSince(readPayload, payload),
-                responseLabel: () =>
-                  `尾款已確認（證據 ${payload.evidenceRef}）。`
-              }
-            )
+        milestoneForms.append(
+          milestoneForm(
+            '重新登入並確認尾款',
+            'final_payment',
+            'final_payment/acknowledgements',
+            [makeField(`尾款${EVIDENCE_LABEL}`, evidenceRef)],
+            () => ({
+              expectedVersion: data.revision,
+              evidenceRef: evidenceRef.value
+            }),
+            (sent) => `尾款已確認（證據 ${sent.evidenceRef}）。`
           )
-            await loadMilestones();
-        });
-        milestoneForms.append(form);
+        );
       }
     } catch (error) {
       milestoneOutput.replaceChildren(
@@ -1083,9 +1131,7 @@ export function initializeBusinessView({
     refresh.addEventListener('click', async () => {
       refresh.disabled = true;
       try {
-        const next = await api(
-          `/v1/business-delivery/exports/${encodeURIComponent(job.exportId)}`
-        );
+        const next = await api(`exports/${encodeURIComponent(job.exportId)}`);
         Object.assign(job, next);
         state.hidden = verify.hidden = false;
         refresh.textContent = '查詢狀態';
@@ -1107,10 +1153,10 @@ export function initializeBusinessView({
       try {
         // 新模式下載也要驗證碼；舊模式照舊直接下載。
         const fetchCsv = () =>
-          api(
-            `/v1/business-delivery/exports/${encodeURIComponent(job.exportId)}/download`,
-            { responseType: 'text', signal: controller.signal }
-          );
+          api(`exports/${encodeURIComponent(job.exportId)}/download`, {
+            responseType: 'text',
+            signal: controller.signal
+          });
         const result = await (stepUpView?.stepUp.guard(fetchCsv, {
           signal: controller.signal,
           say: setStatus
@@ -1153,7 +1199,7 @@ export function initializeBusinessView({
       const revoked = await runWrite(
         revoke,
         `export-revoke-${job.exportId}`,
-        `/v1/business-delivery/exports/${encodeURIComponent(job.exportId)}/revoke`,
+        `exports/${encodeURIComponent(job.exportId)}/revoke`,
         revokeBody
       );
       if (revoked) {
@@ -1180,7 +1226,7 @@ export function initializeBusinessView({
     const job = await runWrite(
       exportSubmit,
       'export-create',
-      '/v1/business-delivery/exports',
+      'exports',
       payload,
       {
         reauthenticate: true,
@@ -1229,7 +1275,7 @@ export function initializeBusinessView({
     return runWrite(
       control,
       `retention-${action}`,
-      `/v1/business-delivery/retention/${action}`,
+      `retention/${action}`,
       { patientId, ...fields },
       {
         reauthenticate,
@@ -1239,21 +1285,20 @@ export function initializeBusinessView({
       }
     );
   };
-  const searchForm = element('form', 'filter-bar');
   const searchQuery = input('search', 'patientSearch', {
     autocomplete: 'off'
   });
   searchQuery.placeholder = '例：王小明 或 0912345678';
   searchQuery.maxLength = 30;
   const searchSubmit = submitButton('找患者');
-  searchForm.append(makeField('姓名或電話', searchQuery), searchSubmit);
+  const searchForm = formOf(makeField('姓名或電話', searchQuery), searchSubmit);
   const searchOutput = element('div', 'card-list');
   onSubmit(searchForm, async () => {
     const q = searchQuery.value.trim();
     searchOutput.replaceChildren();
     searchSubmit.disabled = true;
     try {
-      const data = await api('/v1/business-delivery/retention/patient-search', {
+      const data = await api('retention/patient-search', {
         method: 'POST',
         body: { q }
       });
@@ -1271,7 +1316,7 @@ export function initializeBusinessView({
       );
       for (const p of data.patients)
         searchOutput.append(
-          patientCard(p, [p.detail], '選這位', () => selectPatient(p))
+          listCard(p, [p.detail], '選這位', () => selectPatient(p))
         );
     } catch (error) {
       if (!disposed) setStatus(reportError(error), 'error');
@@ -1280,9 +1325,12 @@ export function initializeBusinessView({
     }
   });
 
-  const archiveForm = element('form', 'filter-bar');
   const archiveSubmit = submitButton('重新登入並封存', 'secondary');
-  archiveForm.append(element('h4', '', '封存'), targetLine(), archiveSubmit);
+  const archiveForm = formOf(
+    element('h4', '', '封存'),
+    targetLine(),
+    archiveSubmit
+  );
   onSubmit(archiveForm, async () => {
     // 封存成功後保留選取，方便立刻復原。
     await writePatient(
@@ -1295,9 +1343,12 @@ export function initializeBusinessView({
     );
   });
 
-  const restoreForm = element('form', 'filter-bar');
   const restoreSubmit = submitButton('復原封存患者', 'secondary');
-  restoreForm.append(element('h4', '', '復原'), targetLine(), restoreSubmit);
+  const restoreForm = formOf(
+    element('h4', '', '復原'),
+    targetLine(),
+    restoreSubmit
+  );
   onSubmit(restoreForm, async () => {
     await writePatient(
       restoreSubmit,
@@ -1307,7 +1358,6 @@ export function initializeBusinessView({
     );
   });
 
-  const holdForm = element('form', 'filter-bar');
   const hold = select('hold');
   hold.append(
     new Option('設定法律保全', 'true'),
@@ -1315,7 +1365,7 @@ export function initializeBusinessView({
   );
   const holdReason = reasonSelect('reasonCode');
   const holdSubmit = submitButton('更新法律保全', 'secondary');
-  holdForm.append(
+  const holdForm = formOf(
     element('h4', '', '法律保全'),
     targetLine(),
     makeField('要做的事', hold),
@@ -1334,7 +1384,6 @@ export function initializeBusinessView({
     );
   });
 
-  const deleteForm = element('form', 'filter-bar');
   const deleteReason = reasonSelect('reasonCode');
   const confirmationLabel = element('label');
   confirmation = input('checkbox', 'confirmed');
@@ -1344,7 +1393,7 @@ export function initializeBusinessView({
     document.createTextNode('我確認永久刪除此患者資料')
   );
   const deleteSubmit = submitButton('重新登入並永久刪除', 'danger-outline');
-  deleteForm.append(
+  const deleteForm = formOf(
     element('h4', '', '永久刪除（無法復原）'),
     targetLine(),
     makeField('原因', deleteReason),
@@ -1375,7 +1424,6 @@ export function initializeBusinessView({
       selectPatient(undefined);
   });
 
-  const identityForm = element('form', 'filter-bar');
   // 新紀錄由「待確認的新紀錄」清單選取，候選由查詢結果選取；沒有手動輸入欄。
   let provisional;
   let archivedCandidate;
@@ -1387,7 +1435,7 @@ export function initializeBusinessView({
   const identityOutput = element('div', 'card-list');
   const reviewsSummary = element('p', 'result-summary');
   const reviewsOutput = element('div', 'card-list');
-  identityForm.append(
+  const identityForm = formOf(
     identityTarget,
     identityCandidate,
     makeField('確認原因', identityReason),
@@ -1397,9 +1445,7 @@ export function initializeBusinessView({
   async function loadIdentityReviews() {
     const isLatest = reviewReads();
     try {
-      const data = await api(
-        '/v1/business-delivery/retention/identity-reviews'
-      );
+      const data = await api('retention/identity-reviews');
       if (disposed || !isLatest()) return;
       reviewsOutput.replaceChildren();
       reviewsSummary.textContent =
@@ -1410,7 +1456,7 @@ export function initializeBusinessView({
             : `最多列出 ${LIST_LIMIT} 筆，處理完再看有沒有其他筆。`;
       for (const p of data.patients)
         reviewsOutput.append(
-          patientCard(p, [p.detail], '查詢候選', () => {
+          listCard(p, [p.detail], '查詢候選', () => {
             provisional = { patientId: p.patientId, label: p.label };
             archivedCandidate = undefined;
             identityTarget.textContent = `新紀錄：${p.label}`;
@@ -1427,7 +1473,7 @@ export function initializeBusinessView({
     identityOutput.replaceChildren();
     try {
       const data = await api(
-        `/v1/business-delivery/retention/identity-candidates?patientId=${encodeURIComponent(record.patientId)}`
+        `retention/identity-candidates?patientId=${encodeURIComponent(record.patientId)}`
       );
       // 每按一次就是一個新物件：連按（含同一筆）時，只有最後一次的回應算數。
       if (disposed || provisional !== record) return;
@@ -1441,7 +1487,7 @@ export function initializeBusinessView({
       data.candidates.forEach((c, index) => {
         const when = `封存時間 ${dateLabel(c.archivedAt)}`;
         identityOutput.append(
-          patientCard(
+          listCard(
             c,
             [`封存時間：${dateLabel(c.archivedAt)}`, holdLabel(c)],
             '選用此候選',
@@ -1469,7 +1515,7 @@ export function initializeBusinessView({
       await runWrite(
         identitySubmit,
         'retention-confirm-identity',
-        '/v1/business-delivery/retention/confirm-identity',
+        'retention/confirm-identity',
         {
           provisionalPatientId: record?.patientId ?? '',
           archivedPatientId: candidate?.patientId ?? '',
@@ -1544,7 +1590,7 @@ export function initializeBusinessView({
       patients.forEach((patient, index) => {
         const position = offset + index + 1;
         pendingList.append(
-          patientCard(
+          listCard(
             patient,
             [
               `封存時間：${dateLabelSeconds(patient.archivedAt)}`,
@@ -1591,11 +1637,12 @@ export function initializeBusinessView({
   const caseReads = createLatestGuard();
   const setTerminationCase = (record) => {
     terminationCase = record;
-    closeSubmit.disabled = acknowledgmentSubmit.disabled = !record;
-    for (const line of caseLines)
-      line.textContent = record
-        ? `對象：通知日 ${record.noticeDate}（${dateLabel(record.noticeStartedAt)} 建立）`
-        : NO_CASE;
+    // 取消以後就沒有下一步了；還沒登記任何返還步驟的才能取消。
+    caseForms.hidden = !record || record.state === 'cancelled';
+    cancelForm.hidden =
+      record?.state !== 'termination_pending' || record.receipts.length > 0;
+    if (record)
+      caseLine.textContent = `對象：通知日 ${record.noticeDate}（${dateLabel(record.noticeStartedAt)} 建立）`;
   };
   const renderTerminationCase = (record) => {
     caseReads(); // 還沒回來的讀取作廢，不能蓋掉剛顯示的這一案。
@@ -1603,11 +1650,7 @@ export function initializeBusinessView({
     setTerminationCase(record);
     const card = element('article', 'event-panel');
     card.append(
-      element(
-        'h4',
-        '',
-        TERMINATION_STATE_LABELS[record.state] ?? '狀態需人工確認'
-      ),
+      element('h4', '', terminationState(record)),
       element('p', '', `通知日期：${record.noticeDate}`),
       element('p', '', `通知時間：${dateLabel(record.noticeStartedAt)}`),
       element('p', '', `通知期限：${dateLabel(record.noticeDueAt)}`),
@@ -1617,47 +1660,49 @@ export function initializeBusinessView({
         `受控保存期限：${record.controlledRetentionUntil ? dateLabel(record.controlledRetentionUntil) : '尚未排定'}`
       )
     );
-    if (record.state === 'manual_close_review')
-      card.append(
-        element(
-          'p',
-          'form-status',
-          '已提交人工結案審查；服務仍待人員確認，系統沒有停用服務或刪除資料。'
-        )
-      );
-    const readiness = record.closeReadiness ?? {
-      ready: false,
-      missingSteps: []
-    };
+    const { cancellation, closeReadiness } = record;
     card.append(
       element(
         'p',
         'result-summary',
-        readiness.ready
-          ? '必要步驟已記錄，可送交人工結案審查。'
-          : `尚缺：${(readiness.missingSteps ?? []).map((step) => TERMINATION_RECEIPT_LABELS[step] ?? step).join('、') || '伺服器尚未提供清單'}`
+        cancellation
+          ? `取消原因：${new Map(CANCEL_REASONS).get(cancellation.reasonCode)}（${dateLabel(cancellation.cancelledAt)}）`
+          : record.state === 'manual_close_review'
+            ? '等待人員確認；系統沒有停用服務或刪除資料。'
+            : closeReadiness.ready
+              ? '必要步驟已記錄，可送交人工結案審查。'
+              : `尚缺：${closeReadiness.missingSteps.map((step) => TERMINATION_RECEIPT_LABELS[step] ?? step).join('、')}`
       )
     );
+    // 分幾份返還時，合計涵蓋哪些日期、中間缺哪些，結案前看得到。
+    const { returnCoverage } = record;
+    if (returnCoverage)
+      for (const [label, periods] of [
+        ['合計涵蓋', returnCoverage.ranges],
+        ['中間缺', returnCoverage.gaps]
+      ])
+        if (periods.length)
+          card.append(
+            element(
+              'p',
+              'result-summary',
+              `${label}：${periods.map(({ from, to }) => `${from} 至 ${to}`).join('、')}`
+            )
+          );
     const receipts = element('div', 'card-list');
-    for (const receipt of record.receipts ?? []) {
-      const label =
-        TERMINATION_RECEIPT_LABELS[receipt.receiptKind] ?? '確認項目';
+    for (const receipt of record.receipts) {
       const item = element('p', 'section-description');
       const details = [
-        label,
-        `時間 ${receipt.acknowledgedAt ? dateLabel(receipt.acknowledgedAt) : '未提供'}`
+        TERMINATION_RECEIPT_LABELS[receipt.receiptKind],
+        `時間 ${dateLabel(receipt.acknowledgedAt)}`
       ];
       if (receipt.evidenceRef) details.push(`證據 ${receipt.evidenceRef}`);
-      if (receipt.exportId) {
-        const covered =
-          receipt.from && receipt.to ? `${receipt.from} 至 ${receipt.to}` : '';
-        const rows =
-          typeof receipt.rowCount === 'number' ? `${receipt.rowCount} 筆` : '';
+      if (receipt.exportId)
         details.push(
-          ['匯出', covered, rows].filter(Boolean).join(' ') ||
-            '匯出（期間未記錄）'
+          receipt.from
+            ? `匯出 ${receipt.from} 至 ${receipt.to} ${receipt.rowCount} 筆`
+            : '匯出（期間沒有記錄，不在合計裡）'
         );
-      }
       if (receipt.sha256) details.push(`檔案驗證碼 ${receipt.sha256}`);
       item.textContent = details.join(' · ');
       receipts.append(item);
@@ -1675,9 +1720,7 @@ export function initializeBusinessView({
     setTerminationCase(undefined);
     terminationOutput.textContent = '正在載入合作個案…';
     try {
-      const record = await api(
-        `/v1/business-delivery/terminations/${encodeURIComponent(id)}`
-      );
+      const record = await api(`terminations/${encodeURIComponent(id)}`);
       if (disposed || !isLatest()) return undefined;
       renderTerminationCase(record);
       return record;
@@ -1695,13 +1738,14 @@ export function initializeBusinessView({
     refreshTerminations.disabled = true;
     terminationListSummary.textContent = '正在載入清單…';
     try {
-      const { terminations } = await api('/v1/business-delivery/terminations');
+      const { terminations } = await api('terminations');
       if (disposed || !isLatest()) return;
-      const [running] = terminations.filter(
-        ({ state }) => state === 'termination_pending'
+      const running = terminations.find(
+        ({ state }) => !/review|cancelled/.test(state)
       );
+      noticeForm.hidden = Boolean(running);
       noticeHint.textContent = running
-        ? `已有進行中的終止通知（通知日 ${running.noticeDate}）。`
+        ? `已有進行中的終止通知（通知日 ${running.noticeDate}），處理完或取消才能再開。`
         : '';
       terminationListSummary.textContent =
         terminations.length === 0
@@ -1710,25 +1754,17 @@ export function initializeBusinessView({
             ? `只顯示最近 ${LIST_LIMIT} 筆。`
             : '';
       terminationList.replaceChildren(
-        ...terminations.map((record) => {
-          const card = element('article', 'event-panel');
-          card.append(
-            element(
-              'strong',
-              '',
-              TERMINATION_STATE_LABELS[record.state] ?? '狀態需人工確認'
-            ),
-            element('p', '', `通知日期：${record.noticeDate}`),
-            element('p', '', `通知期限：${dateLabel(record.noticeDueAt)}`)
-          );
-          const open = button('查看這一案');
-          open.addEventListener(
-            'click',
+        ...terminations.map((record) =>
+          listCard(
+            { label: terminationState(record) },
+            [
+              `通知日期：${record.noticeDate}`,
+              `通知期限：${dateLabel(record.noticeDueAt)}`
+            ],
+            '查看這一案',
             () => void loadTermination(record.terminationId)
-          );
-          card.append(open);
-          return card;
-        })
+          )
+        )
       );
     } catch (error) {
       if (disposed || !isLatest()) return;
@@ -1755,7 +1791,7 @@ export function initializeBusinessView({
     const isLatest = exportReads();
     let jobs;
     try {
-      ({ exports: jobs } = await api('/v1/business-delivery/exports'));
+      ({ exports: jobs } = await api('exports'));
     } catch {
       if (!disposed && isLatest()) {
         recentExports.replaceChildren(new Option(EXPORTS_FAILED, ''));
@@ -1809,93 +1845,82 @@ export function initializeBusinessView({
     const result = await runWrite(
       noticeSubmit,
       'termination-open',
-      '/v1/business-delivery/terminations',
+      'terminations',
       { noticeDate: noticeDate.value },
       {
         reauthenticate: true,
         responseLabel: (record) =>
-          `${TERMINATION_STATE_LABELS[record.state] ?? '終止通知已建立'}（通知日 ${record.noticeDate}）。`
+          `${terminationState(record)}（通知日 ${record.noticeDate}）。`
       }
     );
-    if (result && result.terminationId) {
-      renderTerminationCase(result);
-      void loadTerminationList();
-    }
+    if (result) renderTerminationCase(result);
+    // 沒開成也重讀：可能別人剛開了一張。
+    if (result !== undefined) void loadTerminationList();
   });
-  onSubmit(acknowledgmentForm, async () => {
-    if (!terminationCase) {
-      setStatus(NO_CASE, 'error');
-      return;
-    }
-    const kind = receiptKind.value;
-    if (kind === 'data_return' && recentExports.value === '') {
-      setStatus('請先選一筆已簽收的匯出。', 'error');
-      recentExports.focus();
-      return;
-    }
-    const readPayload = () =>
+  // 登記確認、送審、取消同一個送法：等待重新登入時，對象與內容都不能變。
+  function onCaseSubmit(form, submit, path, readPayload, done) {
+    onSubmit(form, async () => {
+      if (!terminationCase) return;
+      const payload = readPayload();
+      const { receiptKind: kind } = payload;
+      if (payload.exportId === '') {
+        setStatus('請先選一筆已簽收的匯出。', 'error');
+        return recentExports.focus();
+      }
+      const { terminationId: id, noticeDate: day } = terminationCase;
+      const result = await runWrite(
+        submit,
+        kind
+          ? `termination-receipt-${id}-${kind}`
+          : `termination-${path}-${id}`,
+        `terminations/${encodeURIComponent(id)}/${path}`,
+        payload,
+        {
+          reauthenticate: true,
+          stillValid: () =>
+            terminationCase?.terminationId === id &&
+            JSON.stringify(readPayload()) === JSON.stringify(payload),
+          responseLabel: () => done(`（通知日 ${day}）`, kind)
+        }
+      );
+      // 沒收到回應時也可能已經成立，開案表單要不要出現看清單。
+      if (result !== undefined) void loadTerminationList();
+      // 登記好就清掉選的匯出，下一份要重新選，不會把同一份再送一次。
+      if (result) recentExports.value = '';
+      // undefined＝另一筆寫入進行中，這次沒有開始；不可重讀而讓那一筆的對象失效。
+      // 登記沒成功時也不重讀，填好的內容留著再按一次。等待期間換看另一案時，不把
+      // 畫面拉回來。
+      if ((result || (result === false && !kind)) && openCaseId === id)
+        await loadTermination(id, { preserveStatus: true });
+    });
+  }
+  onCaseSubmit(
+    acknowledgmentForm,
+    acknowledgmentSubmit,
+    'acknowledgements',
+    () =>
       receiptKind.value === 'data_return'
         ? { receiptKind: receiptKind.value, exportId: recentExports.value }
-        : { receiptKind: receiptKind.value, evidenceRef: evidenceRef.value };
-    const payload = readPayload();
-    const { terminationId: id, noticeDate: caseDate } = terminationCase;
-    const result = await runWrite(
-      acknowledgmentSubmit,
-      `termination-receipt-${id}-${kind}`,
-      `/v1/business-delivery/terminations/${encodeURIComponent(id)}/acknowledgements`,
-      payload,
-      {
-        reauthenticate: true,
-        // 確認的內容（項目、匯出、證據）也是對象的一部分。
-        stillValid: () =>
-          terminationCase?.terminationId === id &&
-          JSON.stringify(readPayload()) === JSON.stringify(payload),
-        responseLabel: (response) => {
-          const receipt =
-            response.receipt ??
-            response.receipts?.find((item) => item.receiptKind === kind) ??
-            response;
-          return `${TERMINATION_RECEIPT_LABELS[kind]}已記錄（通知日 ${caseDate}）；時間 ${receipt.acknowledgedAt ? dateLabel(receipt.acknowledgedAt) : '未提供'}。`;
-        }
-      }
-    );
-    // 等待期間換看另一案時，不把畫面拉回來。
-    if (result && openCaseId === id)
-      await loadTermination(id, { preserveStatus: true });
-  });
-  onSubmit(closeForm, async () => {
-    if (!terminationCase) {
-      setStatus(NO_CASE, 'error');
-      return;
-    }
-    const {
-      terminationId: id,
-      noticeDate: caseDate,
-      version
-    } = terminationCase;
-    const result = await runWrite(
-      closeSubmit,
-      `termination-close-${id}`,
-      `/v1/business-delivery/terminations/${encodeURIComponent(id)}/close`,
-      { expectedVersion: version },
-      {
-        reauthenticate: true,
-        stillValid: () =>
-          terminationCase?.terminationId === id &&
-          terminationCase.version === version,
-        responseLabel: (record) =>
-          `${
-            record.state === 'manual_close_review'
-              ? '已提交人工結案審查；未執行服務終止或資料刪除'
-              : (TERMINATION_STATE_LABELS[record.state] ?? '結案狀態已更新')
-          }（通知日 ${caseDate}）。`
-      }
-    );
-    // undefined＝另一筆寫入進行中，這次沒有開始；不可重讀而讓那一筆的對象失效。
-    if (result === undefined) return;
-    if (result) void loadTerminationList();
-    if (openCaseId === id) await loadTermination(id, { preserveStatus: true });
-  });
+        : { receiptKind: receiptKind.value, evidenceRef: evidenceRef.value },
+    (day, kind) => `${TERMINATION_RECEIPT_LABELS[kind]}已記錄${day}。`
+  );
+  onCaseSubmit(
+    closeForm,
+    closeSubmit,
+    'close',
+    () => ({ expectedVersion: terminationCase.version }),
+    (day) => `已提交人工結案審查${day}。`
+  );
+  onCaseSubmit(
+    cancelForm,
+    cancelSubmit,
+    'cancel',
+    () => ({
+      expectedVersion: terminationCase.version,
+      reasonCode: cancelReason.value
+    }),
+    (day) => `終止通知已取消${day}。`
+  );
 
   const onAccessChange = (event) => {
     synchronizePendingWriteKeyScope(storage?.getItem('calPilotCsrf'));

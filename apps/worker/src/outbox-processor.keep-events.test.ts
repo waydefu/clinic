@@ -5,6 +5,10 @@ import {
 } from '@beauessence/domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  CalendarTitleReadError,
+  type CalendarTitleSource
+} from './calendar-title-source.js';
 import { GoogleCalendarClient } from './google-calendar.js';
 import {
   APPOINTMENTS_COLLECTION,
@@ -88,6 +92,7 @@ interface Scenario {
   /** `undefined` means the record is gone. */
   readonly appointment: Record<string, unknown> | undefined;
   readonly patient?: Record<string, unknown>;
+  readonly titleFor?: CalendarTitleSource['titleFor'];
 }
 
 function booking(overrides: Record<string, unknown> = {}) {
@@ -171,7 +176,7 @@ async function run(
     undefined,
     () => 0,
     'synthetic_worker',
-    { titleFor: () => Promise.resolve(TITLE) }
+    { titleFor: scenario.titleFor ?? (() => Promise.resolve(TITLE)) }
   );
   const summary = await processor.processDue(NOW, 1);
   return { summary, stored };
@@ -466,4 +471,116 @@ describe('deletion and archive take the 改期 events down too (rule 4)', () => 
     });
     expect(events.size).toBe(0);
   });
+});
+
+describe('a title that cannot be read', () => {
+  const failsWith = (code: unknown) => () =>
+    Promise.reject(new CalendarTitleReadError(code));
+
+  function captureWarnings() {
+    const lines: string[] = [];
+    const spy = vi
+      .spyOn(console, 'warn')
+      .mockImplementation((line: string) => void lines.push(line));
+    return { lines, restore: () => spy.mockRestore() };
+  }
+
+  // Cancelled, unknown, unavailable, unauthenticated, and no code at all.
+  it.each([1, 2, 14, 16, undefined])(
+    'retries a read that failed with code %s and leaves the event as it was',
+    async (code) => {
+      const { client, events, calls } = fakeGoogle();
+      await run(client, { appointment: booking() });
+      calls.length = 0;
+      const { summary, stored } = await run(client, {
+        appointment: booking({ status: 'arrived' }),
+        titleFor: failsWith(code)
+      });
+      expect(summary).toMatchObject({ retried: 1, completed: 0 });
+      expect(stored).toMatchObject({ status: 'pending', attempts: 1 });
+      expect(calls).toEqual([]);
+      expect(events.get(MAIN_ID)?.summary).toBe(TITLE);
+    }
+  );
+
+  it.each([
+    ['the attempt before the last one waits', 10, 'pending', 0],
+    ['the last attempt writes the short title', 11, 'completed', 1]
+  ])('%s', async (_name, attempts, status, written) => {
+    const { client, events } = fakeGoogle();
+    const { lines, restore } = captureWarnings();
+    const { stored } = await run(client, {
+      job: { attempts },
+      appointment: booking(),
+      titleFor: failsWith(4)
+    });
+    restore();
+    expect(stored['status']).toBe(status);
+    expect(events.size).toBe(written);
+    expect(lines).toHaveLength(written);
+    if (written === 0) return;
+    expect(events.get(MAIN_ID)?.summary).not.toContain('合成患者甲');
+    expect(JSON.parse(lines[0] ?? '')).toEqual({
+      severity: 'WARNING',
+      service: 'internal-test-outbox-worker',
+      event: 'calendar_title_unavailable',
+      errorCode: 'calendar_title_unavailable',
+      appointmentId: APPOINTMENT_ID
+    });
+  });
+
+  it('does not hold a booking back for a read failure that will not pass', async () => {
+    const { client, events } = fakeGoogle();
+    const { lines, restore } = captureWarnings();
+    const { summary } = await run(client, {
+      appointment: booking(),
+      titleFor: failsWith(7)
+    });
+    restore();
+    expect(summary).toMatchObject({ completed: 1, retried: 0 });
+    expect(events.size).toBe(1);
+    expect(lines).toHaveLength(1);
+  });
+
+  it.each([
+    ['has no title', () => Promise.resolve(undefined)],
+    ['fails for another reason', () => Promise.reject(new Error('synthetic'))]
+  ])(
+    'writes the short title at once when the source %s',
+    async (_name, titleFor) => {
+      const { client, events } = fakeGoogle();
+      const { summary } = await run(client, {
+        appointment: booking(),
+        titleFor
+      });
+      expect(summary).toMatchObject({ completed: 1, retried: 0 });
+      expect(events.size).toBe(1);
+    }
+  );
+
+  it('stops waiting for a hanging read while there is still time to write', async () => {
+    const { client, events } = fakeGoogle();
+    const { restore } = captureWarnings();
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    // Shortens only the wait for the title; the projection keeps its own.
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) => realTimeout(ms === 10_000 ? 5 : ms));
+    const hang = () => new Promise<undefined>(() => undefined);
+    const early = await run(client, {
+      appointment: booking(),
+      titleFor: hang
+    });
+    expect(early.summary).toMatchObject({ retried: 1 });
+    expect(events.size).toBe(0);
+    const last = await run(client, {
+      job: { attempts: 11 },
+      appointment: booking(),
+      titleFor: hang
+    });
+    timeout.mockRestore();
+    restore();
+    expect(last.summary).toMatchObject({ completed: 1 });
+    expect(events.size).toBe(1);
+  }, 5_000);
 });

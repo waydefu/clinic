@@ -201,16 +201,18 @@ async function stubV1(
         status: 401,
         json: { error: { code: 'UNAUTHENTICATED' } }
       });
-    // The workbench reads the past week as a second list; the stub keeps the
-    // rows and the injected failures on the upcoming one.
-    const pastRange =
-      new URL(route.request().url()).searchParams.get('range') === 'past';
+    // The workbench reads the past week and the unfinished older visits as
+    // separate lists; the stub keeps the rows and the injected failures on the
+    // upcoming one.
+    const olderRange = ['past', 'overdue', 'undecided'].includes(
+      new URL(route.request().url()).searchParams.get('range') ?? ''
+    );
     const readName: StateReadName | undefined =
       path === '/v1/slots'
         ? 'slots'
         : path === '/v1/schedule'
           ? 'schedule'
-          : path === '/v1/bookings' && method === 'GET' && !pastRange
+          : path === '/v1/bookings' && method === 'GET' && !olderRange
             ? 'bookings'
             : undefined;
     const readFailure =
@@ -256,7 +258,7 @@ async function stubV1(
     if (path === '/v1/bookings' && method === 'GET') {
       await route.fulfill({
         json: {
-          appointments: pastRange ? [] : (extras.listBookings?.() ?? server)
+          appointments: olderRange ? [] : (extras.listBookings?.() ?? server)
         }
       });
       return;
@@ -2583,6 +2585,12 @@ test.describe('internal-test booking occupancy overlay', () => {
         await expect(page.locator('#booking-management-dialog')).toBeHidden();
       }
       await expect(page.locator('#patient-name')).toBeDisabled();
+      // web-patient-5：送出中按手機的返回，留在原地等結果。
+      await page.goBack();
+      await expect
+        .poll(() => page.evaluate(() => history.state?.bookingDepth))
+        .toBe(3);
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
     } finally {
       release();
     }
@@ -2847,9 +2855,18 @@ test.describe('internal-test booking occupancy overlay', () => {
           }
         });
       });
+      // 讀慢一點，讓下面的重按落在讀到一半的時候：那一次讀到的提示不能被丟掉。
+      await page.route('**/v1/bookings?*', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await route.fallback();
+      });
       // 存草稿後的背景重讀若還沒讀伺服器版本，就是它拿到新版；若已讀過舊版，
       // 重新整理會開新的一次。重按到讀到新版為止，之後的重讀都卡住不會套用。
       await expect(async () => {
+        await page.evaluate(() =>
+          document.getElementById('sync-refresh')?.click()
+        );
+        await page.waitForTimeout(150);
         await page.evaluate(() =>
           document.getElementById('sync-refresh')?.click()
         );
@@ -4854,6 +4871,217 @@ test.describe('patient booking page failure and result states', () => {
       await expect(status).not.toContainText('不會重複預約');
     });
 
+  // web-other-modules-7：送出逾時、重新整理後再送一次，要是同一把 key，伺服器才會
+  // 回放原本那筆，而不是說這支電話已經有預約。
+  test.describe('送出結果不明之後重新整理', () => {
+    const startsAt = upcomingIso(48);
+    const created = {
+      status: 201,
+      json: { appointmentId: 'appointment_e2e_replayed', startsAt }
+    };
+
+    // 第一次逾時（但伺服器已經佔住那一格），之後照 later 回答。
+    async function lostFirstAnswer(page: Page, later: object = created) {
+      const sent: { idempotencyKey: string; slotId: string }[] = [];
+      let taken = false;
+      await stubV1(page, slotsOf(true, startsAt), 'closed');
+      await page.route('**/v1/slots*', (route) =>
+        route.fulfill({ json: slotsOf(!taken, startsAt) })
+      );
+      await page.route('**/v1/bookings', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        sent.push(route.request().postDataJSON());
+        taken = true;
+        if (sent.length === 1) return route.abort('timedout');
+        await route.fulfill(later);
+      });
+      await reachSubmit(page);
+      await page.locator('#confirm-patient-booking').click();
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        '無法確認預約是否已建立'
+      );
+      return sent;
+    }
+
+    test('同一份內容再送出是同一把 key，看到完成頁；儲存內容沒有個資', async ({
+      page
+    }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      const sent = await lostFirstAnswer(page);
+      const stored = await page.evaluate(() =>
+        JSON.stringify([{ ...sessionStorage }, { ...localStorage }])
+      );
+      expect(stored).toContain(sent[0]!.idempotencyKey);
+      for (const value of ['測試患者甲', '0912345678', '05-20'])
+        expect(stored).not.toContain(value);
+
+      await page.reload();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      const status = page.locator('#patient-submit-status');
+      await expect(status).toContainText(EARLIER);
+      await expect(status).toContainText('已帶回剛才選的項目與時段');
+      // 手機上這句話在表單最後面：要捲到看得見，客人才知道別急著重填。
+      await expect(status).toBeInViewport({ ratio: 1 });
+      await fillPatientCreateForm(page);
+      await page.locator('#confirm-patient-booking').click();
+      await expect(page.locator('#booking-result')).toBeVisible();
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toEqual(sent[0]);
+
+      // 有明確答覆了：記錄清掉，再重新整理從第一步開始。
+      expect(
+        await page.evaluate(() => JSON.stringify({ ...sessionStorage }))
+      ).not.toContain(sent[0]!.idempotencyKey);
+      await page.reload();
+      await expect(page.locator('#patient-status')).toContainText('已載入');
+      await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+    });
+
+    test('改了姓名再送出是另一把 key；被拒絕也說前一次可能已經建立', async ({
+      page
+    }) => {
+      const sent = await lostFirstAnswer(page, {
+        status: 409,
+        json: { error: { code: 'CONFLICT' } }
+      });
+      await page.reload();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      await fillPatientCreateForm(page);
+      await page.locator('#patient-name').fill('合成改名');
+      await page.locator('#confirm-patient-booking').click();
+      const status = page.locator('#patient-submit-status');
+      await expect(status).toContainText('這次無法在網路上完成預約');
+      await expect(status).toContainText(EARLIER);
+      expect(sent[1]!.idempotencyKey).not.toBe(sent[0]!.idempotencyKey);
+    });
+
+    test('同一把 key 得到明確拒絕，前一次就有結果了，不再說還不確定', async ({
+      page
+    }) => {
+      const sent = await lostFirstAnswer(page, {
+        status: 400,
+        json: {
+          error: { code: 'VALIDATION_FAILED', message: '輸入內容不正確。' }
+        }
+      });
+      await page.reload();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      await fillPatientCreateForm(page);
+      await page.locator('#confirm-patient-booking').click();
+      const status = page.locator('#patient-submit-status');
+      await expect(status).toContainText('未送出預約：輸入內容不正確');
+      await expect(status).not.toContainText(EARLIER);
+      expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+    });
+
+    test('重新整理後時段先讀不到，按重試才讀到：照樣接回那一格並說明', async ({
+      page
+    }) => {
+      const sent = await lostFirstAnswer(page);
+      let broken = true;
+      await page.route('**/v1/slots*', (route) =>
+        broken
+          ? route.fulfill({
+              status: 503,
+              json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+            })
+          : route.fallback()
+      );
+      await page.reload();
+      const retry = page.locator('.inline-retry').first();
+      await expect(retry).toBeVisible();
+      broken = false;
+      await retry.click();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        EARLIER
+      );
+      await fillPatientCreateForm(page);
+      await page.locator('#confirm-patient-booking').click();
+      await expect(page.locator('#booking-result')).toBeVisible();
+      expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+    });
+
+    test('重新整理後時段還在讀就先點了項目：照樣接回那一格並說明', async ({
+      page
+    }) => {
+      await lostFirstAnswer(page);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/v1/slots*', async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await page.reload();
+      await page.locator('#patient-services [data-service]').first().click();
+      release();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        EARLIER
+      );
+    });
+
+    test('另一個時段被別人約走後重新整理：回到選時段，不接回那個已知約不到的', async ({
+      page
+    }) => {
+      const other = 'slot_e3_other';
+      let sends = 0;
+      const slots = () => ({
+        slots: [
+          ...slotsOf(sends < 1, startsAt).slots,
+          {
+            slotId: other,
+            kind: 'initial',
+            startsAt: upcomingIso(49),
+            available: sends < 2
+          }
+        ]
+      });
+      await stubV1(page, slots(), 'closed');
+      await page.route('**/v1/slots*', (route) =>
+        route.fulfill({ json: slots() })
+      );
+      await page.route('**/v1/bookings', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        sends += 1;
+        if (sends === 1) return route.abort('timedout');
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: 'CONFLICT', reason: 'SLOT_TAKEN' } }
+        });
+      });
+      await reachSubmit(page);
+      const submit = page.locator('#confirm-patient-booking');
+      await submit.click();
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        '無法確認預約是否已建立'
+      );
+      await page.locator('[data-booking-back="2"]').click();
+      await page.locator(`[data-patient-slot="${other}"]`).click();
+      await submit.click();
+      await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+      await page.reload();
+      await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+      await expect(page.locator('#patient-read-status')).toContainText(EARLIER);
+    });
+
+    test('超過五分鐘就不接回那一格，但還是說前一次可能已經建立', async ({
+      page
+    }) => {
+      await page.clock.install();
+      await lostFirstAnswer(page);
+      await page.clock.fastForward('06:00');
+      await page.reload();
+      await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+      await expect(page.locator('#patient-read-status')).toContainText(EARLIER);
+      await expect(page.locator('#patient-read-status')).toContainText(
+        '剛才選的時段已不能預約，請重新選擇。'
+      );
+    });
+  });
+
   // #862 版面：日期排成月曆的樣子，同一個星期幾在同一直欄；快滿才寫剩幾個。
   for (const width of [320, 1280])
     test(`日期按星期對齊，快滿的那天才寫數字（${width}）`, async ({ page }) => {
@@ -6342,7 +6570,13 @@ test.describe('consultants and the attention flag online', () => {
   /** A stand-in server that keeps its own roster, assignments and flag. */
   async function stubConsultantServer(
     page: Page,
-    seed: { roster: RosterEntry[]; rows: Row[]; assignFailure?: string }
+    seed: {
+      roster: RosterEntry[];
+      rows: Row[];
+      assignFailure?: string;
+      /** 以前封存的資料還在：「舊資料已刪除」會被拒絕。 */
+      oldRecordExists?: boolean;
+    }
   ) {
     // 改名、停用會改到物件本身：每條測試用自己的副本，不影響同一個 worker 的下一條。
     const roster = structuredClone(seed.roster);
@@ -6391,6 +6625,25 @@ test.describe('consultants and the attention flag online', () => {
         body?.consultantId !== undefined
       )
         posted.push({ method, path, body });
+      const review = /^\/v1\/bookings\/([^/]+)\/identity-review$/.exec(path);
+      if (review !== null) {
+        posted.push({ method, path, body });
+        const row = rows.find((item) => item.appointmentId === review[1])!;
+        if (
+          body?.outcome === 'old_record_deleted' &&
+          seed.oldRecordExists === true
+        )
+          return route.fulfill({
+            status: 409,
+            json: { error: { code: 'CONFLICT' } }
+          });
+        for (const other of rows)
+          if (other.patientId === row.patientId)
+            delete other.identityReviewRequired;
+        return route.fulfill({
+          json: { appointmentId: row.appointmentId, outcome: body?.outcome }
+        });
+      }
       if (
         assign === null &&
         flag === null &&
@@ -6776,6 +7029,136 @@ test.describe('consultants and the attention flag online', () => {
     await expect(page.locator('#status')).toContainText('解除');
     await openCard(card);
     await expect(card.locator('.appt-flag')).toHaveCount(0);
+  });
+
+  for (const width of [320, 1280])
+    test(`the counter settles 待櫃台確認 from the card, for every booking of the customer (${width})`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const marked = {
+        patientId: 'patient_marked',
+        patient: { name: '林雅婷', phone: '0922333444' },
+        identityReviewRequired: true
+      } as const;
+      const server = await stubConsultantServer(page, {
+        roster: ROSTER,
+        oldRecordExists: true,
+        rows: [
+          confirmed('appointment_c1', marked),
+          confirmed('appointment_c2', { ...marked, startsAt: upcomingIso(50) }),
+          confirmed('appointment_c3', { startsAt: upcomingIso(52) })
+        ]
+      });
+      await open(page, 'front');
+      const cardOf = (id: string) =>
+        page.locator(`[data-appointment-card="${id}"]`);
+      await openCard(cardOf('appointment_c3'));
+      await expect(
+        cardOf('appointment_c3').locator(
+          '[data-appointment-action^="identity"]'
+        )
+      ).toHaveCount(0);
+
+      const card = cardOf('appointment_c1');
+      await openCard(card);
+      await card.getByRole('button', { name: '舊資料已刪除' }).click();
+      const deleted = card.locator(
+        '[data-appointment-form="identity_deleted"]'
+      );
+      await deleted
+        .locator('select')
+        .selectOption('identity_deleted_by_clinic');
+      await deleted.locator('button[type="submit"]').click();
+      await expect(page.locator('#status')).toContainText(
+        '沒有拿掉「待櫃台確認」：以前的資料可能還在'
+      );
+      // 被退回就收起來，畫面才會換成最新的。
+      await expect(deleted).toBeHidden();
+
+      await card.getByRole('button', { name: '不是同一人' }).click();
+      const panel = card.locator('[data-appointment-form="identity_other"]');
+      await expect(panel).toContainText('請找主管處理');
+      const submit = panel.locator('button[type="submit"]');
+      await submit.click();
+      // 沒選原因不能送出。
+      await expect(panel.locator('[data-card-error]')).toContainText(
+        '請選一個原因。'
+      );
+      expect(server.posted).toHaveLength(1);
+      await panel.locator('select').selectOption('identity_never_visited');
+      await submit.click();
+      await expect(page.locator('#status')).toContainText(
+        '同一位客人的其他預約也一起拿掉了'
+      );
+      expect(server.posted.at(-1)).toMatchObject({
+        path: '/v1/bookings/appointment_c1/identity-review',
+        body: {
+          outcome: 'not_same_person',
+          reasonCode: 'identity_never_visited'
+        }
+      });
+      await expect(page.locator('#appointments')).not.toContainText(
+        '待櫃台確認'
+      );
+    });
+
+  test('the reason panel closes once the flag is gone: settled elsewhere, or after a retry', async ({
+    page
+  }) => {
+    const marked = {
+      patientId: 'patient_marked',
+      identityReviewRequired: true
+    } as const;
+    const server = await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: [
+        confirmed('appointment_c1', marked),
+        confirmed('appointment_c2', {
+          patientId: 'patient_other',
+          identityReviewRequired: true
+        })
+      ]
+    });
+    let status = 409;
+    await page.route('**/v1/bookings/*/identity-review', (route) => {
+      if (status === 200) return route.fallback();
+      const error =
+        status === 409
+          ? { code: 'CONFLICT' }
+          : { code: 'SERVICE_UNAVAILABLE', retryable: true };
+      return route.fulfill({ status, json: { error } });
+    });
+    await open(page, 'front');
+    const submit = async (id: string) => {
+      const card = page.locator(`[data-appointment-card="${id}"]`);
+      await openCard(card);
+      await card.getByRole('button', { name: '不是同一人' }).click();
+      const panel = card.locator('[data-appointment-form="identity_other"]');
+      await panel.locator('select').selectOption('identity_never_visited');
+      await panel.locator('button[type="submit"]').click();
+      return { card, panel };
+    };
+
+    // 另一位櫃台先處理好了：不用再按別的，標示和按鈕自己收掉。
+    delete server.rows[0]!.identityReviewRequired;
+    const first = await submit('appointment_c1');
+    await expect(page.locator('#status')).toContainText('可能已經有人處理過');
+    await expect(first.panel).toBeHidden();
+    await expect(
+      first.card.getByRole('button', { name: '不是同一人' })
+    ).toHaveCount(0);
+
+    status = 503;
+    const second = await submit('appointment_c2');
+    // 先等失敗回來，再讓下一次成功：面板送出前就看得到，不能拿它當「已經失敗」。
+    const retry = page.locator('#status .inline-retry');
+    await expect(retry).toBeVisible();
+    await expect(second.panel).toBeVisible();
+    status = 200;
+    await retry.click();
+    await expect(page.locator('#status')).toContainText('已拿掉');
+    await expect(second.panel).toBeHidden();
   });
 
   test('an answer that arrives late leaves the card opened in the meantime alone', async ({

@@ -48,15 +48,66 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
    （主管在「日曆審核」頁最上面看得到「還沒送到 Google 日曆的預約」。這份清單不列
    回診提醒，見下方「回診提醒沒送到」。）
 2. 檢查專用 Calendar、Cloud Run 服務帳號權限、Secret/服務身分與錯誤碼。
-3. **重送失敗的工作目前沒有指令**，畫面、API、腳本都沒有。程式裡的
-   `OutboxProcessor.requeue(jobId, operatorId)` 只有測試在用，要重送得由工程師在核准的窗口內處理。
-4. 排除根因後的暫行做法：**讓那筆預約再變更一次**（例如改期後改回，或做一次本來就該做的
-   狀態變更）。每次變更都會排入一個新的日曆工作，寫的是同一個事件，不會多出第二筆。
+3. 排除根因後，用 `scripts/calendar-outbox-requeue.mjs` 把那一筆死信放回佇列，指令見下方
+   「重送一筆死信」。**只限負責人在核准的窗口內執行**。寫的是同一個事件，不會多出第二筆；內容依
+   預約當下的狀態與時間。已取消、已完成、爽約、已永久刪除的預約與回診提醒也用這個指令。
+4. 沒有窗口時，可以先**讓那筆預約再變更一次**（例如改期後改回，或做一次本來就該做的
+   狀態變更）。每次變更都會排入一個新的日曆工作，寫的也是同一個事件。
    - 已取消、已完成、爽約的預約沒有這條路：結束後不能再改期或改狀態。爽約只有當天記錯時才能
      更正，不要為了重送去改。
-   - 已永久刪除的預約也沒有這條路。以上都只能請工程師處理。
+   - 已永久刪除的預約也沒有這條路。以上都等窗口，用第 3 步的指令。
    - 不要直接在 Calendar 建立未連結的事件。
 5. 通知技術負責人、記錄根因與修正，並到「日曆審核」頁確認那筆預約已不在清單上。
+
+### 重送一筆死信
+
+本手冊不授權執行。操作者先用自己的帳號設好 ADC（`gcloud auth application-default login`），不用金鑰檔。
+從核准的 commit 執行，先建置：
+
+```text
+corepack pnpm --filter @beauessence/contracts --filter @beauessence/domain --filter @beauessence/worker run build
+```
+
+1. 列出目前的死信，找出工作編號（`jobId`）。這一步只讀：
+
+   ```text
+   GOOGLE_CLOUD_PROJECT=beauessence-clinic-stg-c1a01 node scripts/calendar-outbox-requeue.mjs list
+   ```
+
+   用 `lastAttemptAt` 對「日曆審核」頁那一筆的「最後一次試」（這裡是 UTC，頁面是台北時間，差 8 小時）。
+   `event` 是 `follow_up_reminder` 的是回診提醒。清單列出所有死信，包含後來已經補好的；
+   一般預約只要已不在「日曆審核」頁上，就不用重送。例外是改期：`jobId` 含 `_rescheduled_` 的，
+   就算不在頁上，也要到 Google 日曆看原時間的「改期」事件在不在，沒有就重送：之後的到診、取消
+   不會補它。預約又改回原時間的，那一格本來就沒有「改期」事件，不用重送。
+   同一個 `appointmentId`、同一種 `event` 有好幾筆時，重送 `createdAt` 最晚的那一筆就好：它成功後，
+   前面的就算補好；只重送較早的，較晚的那筆還是會讓告警繼續響。`_rescheduled_` 的照上面的例外另外看。
+   `readable` 是 `false` 的內容壞掉，重送會馬上再回到死信，請工程師處理。
+
+2. 先試跑。不加 `--apply` 就不寫入，只回報這筆工作的狀態：
+
+   ```text
+   GOOGLE_CLOUD_PROJECT=beauessence-clinic-stg-c1a01 node scripts/calendar-outbox-requeue.mjs requeue \
+     --job <工作編號> --operator <操作者代號> --reason <原因代碼>
+   ```
+
+   一次只收一個工作編號。操作者只寫代號，不寫姓名、電話或信箱。原因只收四種代碼：
+   `access_restored`（登入或權限修好了）、`provider_recovered`（Google 恢復了）、
+   `data_corrected`（資料修正了）、`fix_deployed`（程式修正已上線）。
+
+3. 確認 `projectId`、`jobId` 正確，而且 `jobStatus` 是 `dead_letter`，再用同一個指令加上 `--apply`。
+4. 看結果：`requeued` 是 `true` 才算真的放回佇列；`false` 代表那筆不是死信，什麼都沒寫，
+   `jobStatus` 是它現在的狀態。只有錯誤訊息、沒有 JSON 時，不確定有沒有寫入：先再試跑一次，
+   `jobStatus` 還是 `dead_letter` 才重做。
+   把輸出的那一行 JSON 存進窗口紀錄：原因只印在這裡，資料庫只留操作者與時間。
+5. worker 處理過後，再試跑一次看 `jobStatus`：`completed` 是送到了，`pending`／`in_progress`
+   是還在排隊或重試，又是 `dead_letter` 代表根因還在，不要一直重送。
+
+**這個指令不處理：**
+
+- CAL-PILOT 的工作（`calendar_pilot_outbox`），見下方「CAL-PILOT 工作重試、死信與重新排入」。
+- 還在重試的移除工作（`status` 是 `pending`、`needsOperator` 是 `true`）。它不是死信，根因排除後
+  會自己成功。
+- 隔離測試專案以外的任何專案，腳本會直接拒絕。
 
 ### 回診提醒沒送到
 
@@ -70,6 +121,17 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
   `dead_letter_present` 告警。
 
 補上提醒前，請櫃台直接用工作臺的回診清單聯絡客人，不要只看日曆。
+
+### 告警什麼時候會停
+
+同一個事件之後有一個工作成功，前面的失敗就算已解決：`dead_letter_present` 告警、夜間比對的
+`delivery_in_time` 和主管的清單都不再算它，死信文件本身不用刪。兩個例外：
+
+- **改期失敗**要等下一次改期成功（或刪除、封存）才算解決。之後按到診、取消只會寫預約本身的事件，
+  不會補「改期」事件，所以那一筆會繼續列著。
+- **回診提醒**和它的來源就診是兩個事件，就診成功不代表提醒寫進去了。
+
+規則見 [calendar-invariants](../architecture/calendar-invariants.md)「失敗什麼時候算已解決」。
 
 ## CAL-PILOT 工作重試、死信與重新排入（H1-2／H1-3）
 
@@ -96,10 +158,16 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 | 條件（依序判斷） | 分類 | 結果 |
 | --- | --- | --- |
 | 本次嘗試已送出任何非 GET 的 Calendar 請求 | `outcome_unknown` | `failed`＋`needs_reconcile` |
-| 隔離分支原有判斷：`OutcomeUnknown`、Calendar 412、可重試的 Calendar 狀態（408／425／429／5xx）或讀取失敗 | `outcome_unknown` | 同上 |
+| 隔離分支原有判斷：`OutcomeUnknown`、Calendar 412、可重試的 Calendar 狀態（408／425／5xx）或讀取失敗 | `outcome_unknown` | 同上 |
+| 讀取時遇到 Google 的用量上限：429，或 403 且原因是 `rateLimitExceeded`／`userRateLimitExceeded`／`quotaExceeded` | `transient` | `pending`＋退避 |
 | 可重試的 OAuth token 交換失敗（沒有 Calendar 請求） | `transient` | `pending`＋退避 |
 | Firestore `DEADLINE_EXCEEDED`／`RESOURCE_EXHAUSTED`／`ABORTED`／`UNAVAILABLE`，且沒有 Calendar 寫入送出 | `transient` | `pending`＋退避 |
 | 其他沒有 Calendar 寫入送出的失敗（驗證錯誤、讀取時不可重試的 Calendar 4xx、記錄無法解析） | `permanent` | 直接 `dead_letter` |
+
+用量上限的 403 與 429 要用同樣方式退避（[Google 錯誤說明](https://developers.google.com/workspace/calendar/api/guides/errors)）。
+官方文件沒有寫「遇到用量上限就一定沒寫入」，所以本次嘗試已送出寫入時，仍照第一列當成結果不明。
+`quotaExceeded` 可能要幾小時才恢復（[用量限制](https://knowledge.workspace.google.com/admin/calendar/avoid-calendar-use-limits)），
+會先用完 6 次而進死信；等限制解除後再重新排入。
 
 `transient` 累計到第 6 次失敗也會轉 `dead_letter`。`attemptCount` 讀不出來時視為 `permanent`
 直接死信，避免無界重試。執行期出現上表以外的分類值一律比照 `outcome_unknown`（fail closed）。
@@ -147,6 +215,11 @@ upsert 工作重試時會重讀預約狀態：`confirmed` 與 `cancelled` 都寫
   時，同步輪與 reconciliation 輪都保留 owner、寫 `health: degraded`，該 job 或
   link 標 `needs_reconcile`。寫入在送出前就被擋下（期限、lease、token）時不保留
   owner。
+- reconciliation 的寫入被 Google **明確拒絕**（不可重試、也不是用量上限的 4xx，例如沒有權限的 403）時，那一筆沒有寫入：
+  記一筆 `calendar_reconciliation_conflict` 稽核，`calendar_pilot_outbox` 留一筆
+  `failed`＋`needs_reconcile`（同一筆預約同一種寫入只留一筆，不會每輪增加），然後繼續處理
+  下一筆。這次整輪掃描不算收斂，`failed_jobs_present` 會持續告警。排除拒絕的原因後，之後的
+  掃描會重寫並自動結案。遇到用量上限則停下這一輪，下次從頭掃，不繼續送。
 - 其他提早結束的輪次（含 reconciliation 讀取失敗）釋放 owner 並寫
   `health: degraded`。
 - **自動解鎖（決策登記簿 D2）**：保留下來的 owner（或程序中斷留下的 owner），在

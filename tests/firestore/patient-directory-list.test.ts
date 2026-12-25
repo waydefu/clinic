@@ -374,3 +374,225 @@ describe('staff appointment lists continue after a position', () => {
     expect(rows).toHaveLength(7);
   });
 });
+
+// Work order W-20261223-cloud-booking-contact, item 1: visits older than the
+// list window that staff never finished. The two queries must run on indexes
+// that already exist; the plan is pinned by scripts/firestore-index-plan.
+describe('unfinished visits before the list window', () => {
+  const BEFORE = startsAtOf(100);
+  const ids = (result: AppointmentListResult) =>
+    result.records.map((row) => row.appointmentId);
+
+  async function seedVisit(
+    id: string,
+    index: number,
+    fields: Record<string, unknown>
+  ): Promise<void> {
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(id)
+      .set({
+        patientId: `patient_of_${id}`,
+        slotId: `slot_${id}`,
+        bookingKind: 'initial',
+        status: 'confirmed',
+        startsAt: startsAtOf(index),
+        ...fields
+      });
+  }
+
+  const followUpStates = [
+    'patient_moved_on',
+    'patient_same_source',
+    'patient_waiting',
+    'patient_booked',
+    'patient_settled'
+  ];
+  const wipeStates = () =>
+    Promise.all(
+      followUpStates.map((id) =>
+        db.collection(COLLECTIONS.followUpState).doc(id).delete()
+      )
+    );
+  beforeEach(wipeStates);
+  afterAll(wipeStates);
+
+  it('lists every open status, oldest first, and nothing at or after the bound', async () => {
+    await seedVisit('visit_confirmed', 5, { noteText: 'synthetic note' });
+    await seedVisit('visit_arrived', 3, { status: 'arrived' });
+    await seedVisit('visit_requested', 4, { status: 'cancellation_requested' });
+    await seedVisit('visit_done', 6, { status: 'completed' });
+    await seedVisit('visit_missed', 7, { status: 'no_show' });
+    await seedVisit('visit_cancelled', 8, { status: 'cancelled' });
+    await seedVisit('visit_archived', 2, { patientArchived: true });
+    await seedVisit('visit_at_bound', 100, {});
+
+    const all = await directory.listBacklog('overdue', BEFORE, 50);
+    expect(ids(all)).toEqual([
+      'visit_arrived',
+      'visit_requested',
+      'visit_confirmed'
+    ]);
+    expect(all.records[2]?.noteText).toBe('synthetic note');
+
+    const first = await directory.listBacklog('overdue', BEFORE, 2);
+    expect(ids(first)).toEqual(['visit_arrived', 'visit_requested']);
+    expect(
+      ids(
+        await directory.listBacklog('overdue', BEFORE, 2, {
+          startsAt: startsAtOf(4),
+          appointmentId: 'visit_requested'
+        })
+      )
+    ).toEqual(['visit_confirmed']);
+  });
+
+  it('lists completed visits without an instruction, latest first, across equal start times', async () => {
+    for (const id of ['visit_a', 'visit_b', 'visit_c'])
+      await seedVisit(id, 10, { status: 'completed' });
+    await seedVisit('visit_older', 1, { status: 'completed' });
+    await seedVisit('visit_decided', 11, {
+      status: 'completed',
+      followUpDecision: 'not_required',
+      followUpDueAt: null
+    });
+    await seedVisit('visit_open', 12, {});
+    await seedVisit('visit_archived', 13, {
+      status: 'completed',
+      patientArchived: true
+    });
+    await seedVisit('visit_at_bound', 100, { status: 'completed' });
+
+    const first = await directory.listBacklog('undecided', BEFORE, 2);
+    expect(ids(first)).toEqual(['visit_c', 'visit_b']);
+    const rest = await directory.listBacklog('undecided', BEFORE, 50, {
+      startsAt: startsAtOf(10),
+      appointmentId: 'visit_b'
+    });
+    expect(ids(rest)).toEqual(['visit_a', 'visit_older']);
+    expect(rest.resumeAfter).toBeUndefined();
+  });
+
+  it('leaves out a visit whose round has moved on, and keeps the current source', async () => {
+    await seedVisit('visit_first', 1, {
+      status: 'completed',
+      patientId: 'patient_moved_on'
+    });
+    await seedVisit('visit_second', 5, {
+      status: 'completed',
+      patientId: 'patient_moved_on',
+      followUpDecision: 'not_required',
+      followUpDueAt: null
+    });
+    await db
+      .collection(COLLECTIONS.followUpState)
+      .doc('patient_moved_on')
+      .set({ required: false, sourceAppointmentId: 'visit_second' });
+    await seedVisit('visit_later', 9, {
+      status: 'completed',
+      patientId: 'patient_same_source'
+    });
+    await seedVisit('visit_before', 2, {
+      status: 'completed',
+      patientId: 'patient_same_source',
+      followUpDecision: 'required',
+      followUpDueAt: null
+    });
+    await db
+      .collection(COLLECTIONS.followUpState)
+      .doc('patient_same_source')
+      .set({ required: true, sourceAppointmentId: 'visit_before' });
+
+    expect(ids(await directory.listBacklog('undecided', BEFORE, 50))).toEqual([
+      'visit_later',
+      // Its return visit is still wanted and nobody has booked it.
+      'visit_before'
+    ]);
+  });
+
+  it('keeps a visit whose wanted return visit is not booked, until it is', async () => {
+    const required = {
+      status: 'completed',
+      followUpDecision: 'required',
+      followUpDueAt: null
+    };
+    const seedState = (id: string, state: Record<string, unknown>) =>
+      db.collection(COLLECTIONS.followUpState).doc(id).set(state);
+    await seedVisit('visit_waiting', 3, {
+      ...required,
+      patientId: 'patient_waiting'
+    });
+    await seedState('patient_waiting', {
+      required: true,
+      sourceAppointmentId: 'visit_waiting'
+    });
+    await seedVisit('visit_booked', 4, {
+      ...required,
+      patientId: 'patient_booked'
+    });
+    await seedVisit('visit_return', 200, {
+      patientId: 'patient_booked',
+      bookingKind: 'follow_up'
+    });
+    await seedState('patient_booked', {
+      required: true,
+      sourceAppointmentId: 'visit_booked',
+      activeFollowUpAppointmentId: 'visit_return'
+    });
+    // An earlier round: the patient's state is about a later visit now.
+    await seedVisit('visit_superseded', 5, {
+      ...required,
+      patientId: 'patient_settled'
+    });
+    await seedVisit('visit_latest', 6, {
+      status: 'completed',
+      patientId: 'patient_settled',
+      followUpDecision: 'not_required',
+      followUpDueAt: null
+    });
+    await seedState('patient_settled', {
+      required: false,
+      sourceAppointmentId: 'visit_latest'
+    });
+
+    expect(ids(await directory.listBacklog('undecided', BEFORE, 50))).toEqual([
+      'visit_waiting'
+    ]);
+  });
+
+  it('stops at the scan bound and says where to continue', async () => {
+    // 1,000 finished visits sit between the bound and the one still open.
+    for (let start = 0; start < 1000; start += 250) {
+      const batch = db.batch();
+      for (let index = start; index < start + 250; index += 1)
+        batch.set(
+          db
+            .collection(COLLECTIONS.appointments)
+            .doc(`visit_filler_${String(index).padStart(4, '0')}`),
+          {
+            patientId: 'patient_filler',
+            slotId: `slot_filler_${index}`,
+            bookingKind: 'initial',
+            status: 'cancelled',
+            startsAt: startsAtOf(50)
+          }
+        );
+      await batch.commit();
+    }
+    await seedVisit('visit_behind', 1, { status: 'completed' });
+
+    const first = await directory.listBacklog('undecided', BEFORE, 50);
+    expect(first.records).toEqual([]);
+    expect(first.resumeAfter).toEqual({
+      startsAt: startsAtOf(50),
+      appointmentId: 'visit_filler_0000'
+    });
+    const next = await directory.listBacklog(
+      'undecided',
+      BEFORE,
+      50,
+      first.resumeAfter
+    );
+    expect(ids(next)).toEqual(['visit_behind']);
+  }, 60_000);
+});

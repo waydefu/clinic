@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type {
   DocumentSnapshot,
   Firestore,
@@ -101,6 +103,12 @@ export async function verifyReconciliationDocuments(
   });
 }
 
+/**
+ * Keeps one failed job per link, source generation and kind, so a write that
+ * fails on every scan does not add a job each time. A job already settled by a
+ * later scan is opened again; any other state is another worker's or a
+ * person's to finish and is left as it is.
+ */
 export async function markCalendarPilotReconciliationNeeded(
   db: Firestore,
   lease: CalendarPilotWorkerLease,
@@ -113,11 +121,17 @@ export async function markCalendarPilotReconciliationNeeded(
     !OpaqueIdentifierSchema.safeParse(linkId).success
   )
     throw new Error('Invalid calendar reconciliation failure target.');
-  const job = db.collection(CALENDAR_PILOT_COLLECTIONS.outbox).doc();
+  const job = db.collection(CALENDAR_PILOT_COLLECTIONS.outbox).doc(
+    createHash('sha256')
+      .update([linkId, String(lease.generation), kind, 'reconcile'].join(':'))
+      .digest('hex')
+      .slice(0, 32)
+  );
   await db.runTransaction(async (transaction: Transaction) => {
     const configuration = await transaction.get(
       db.collection(CALENDAR_PILOT_COLLECTIONS.configuration).doc('active')
     );
+    const existing = await transaction.get(job);
     const record = parseCalendarPilotRecord(
       CalendarPilotLeaseConfigurationRecordSchema,
       configuration.data()
@@ -125,7 +139,8 @@ export async function markCalendarPilotReconciliationNeeded(
     const now = assertCalendarPilotWorkerLease(record, lease);
     if (record['activeSourceId'] !== sourceId)
       throw new Error('Calendar reconciliation source changed.');
-    transaction.create(job, {
+    if (existing.exists && existing.data()?.['status'] !== 'completed') return;
+    transaction.set(job, {
       kind,
       localRecordId: linkId,
       generation: lease.generation,

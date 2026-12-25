@@ -6,7 +6,8 @@ import {
   renderAppointments,
   renderCaseAssignments,
   renderToday,
-  renderTodaySummary
+  renderTodaySummary,
+  searchLimit
 } from '../public/modules/admin-view.js';
 import {
   overdueAppointments,
@@ -158,7 +159,7 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     vi.setSystemTime(NOW);
   };
 
-  it('空的日子：沒開才說沒有門診，過去的不說休診，一週前的說沒有載入', () => {
+  it('空的日子：沒開才說沒有門診，過去的不說休診，一週前的說只列還沒處理完的', () => {
     freeze();
     const day = (date: string) =>
       renderToday(online(), { day: date, now: NOW });
@@ -166,7 +167,36 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     expect(day('2030-10-11')).toContain('這天沒有預約');
     expect(day('2030-10-11')).not.toContain('營業時間');
     // 十天前。
-    expect(day('2030-10-06')).toContain('一週前的預約沒有載入');
+    expect(day('2030-10-06')).toContain('一週前的預約只列還沒處理完的');
+    expect(day('2030-10-06')).toContain('這一天沒有還沒處理完的');
+    for (const [overdue, said] of [
+      ['more', '過了時間還沒處理的太多，沒有列完。'],
+      ['unread', '這次沒有讀到，請按「重新整理資料」。']
+    ] as const) {
+      const cut = { appointmentsBacklog: { overdue } };
+      const page = renderToday(
+        { ...online(), ...cut },
+        { day: '2030-10-06', now: NOW }
+      );
+      expect(page).toContain(said);
+      expect(page).not.toContain('沒有還沒處理完的');
+      // 列得出幾筆的那天也要說。
+      expect(
+        renderTodaySummary(
+          { ...online([appt('old', '2030-10-06T04:00:00.000Z')]), ...cut },
+          '2030-10-06',
+          NOW
+        )
+      ).toContain(said);
+    }
+    // 有列出來的那天也不能寫成全天的人數。
+    expect(
+      renderTodaySummary(
+        online([appt('old', '2030-10-06T04:00:00.000Z')]),
+        '2030-10-06',
+        NOW
+      )
+    ).toContain('1</span> 筆（一週前的只列還沒處理完的）');
     expect(day('2030-10-06')).not.toContain('門診');
     expect(renderTodaySummary(online(), '2030-10-06', NOW)).toBe('');
     expect(renderTodaySummary(online(), '2030-10-11', NOW)).toContain(
@@ -177,11 +207,25 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     expect(day('2031-01-13')).toContain('這天沒有門診');
   });
 
-  it('線上找不到時說只查得到一週前之後的；本機沒有這個限制', () => {
+  it('線上找不到時說清楚一週前的只列還沒處理完的；本機沒有這個限制', () => {
     freeze();
     const filters = { status: 'all', kind: 'all', query: '李' };
     expect(renderAppointments(online(), filters)).toContain(
-      '只查得到一週前到之後的預約'
+      '這裡查得到一週前到之後的預約；更早的只列還沒處理完的。'
+    );
+    const limit = (
+      appointmentsBacklog: Record<string, string>,
+      status = 'all'
+    ) =>
+      searchLimit({ ...online(), appointmentsBacklog }, { ...filters, status });
+    expect(limit({ overdue: 'more' })).toContain('太多，沒有列完');
+    // 翻太多筆才停的不是「太多沒處理」；只看過時的那張清單時與它無關。
+    expect(limit({ undecided: 'more' })).toContain(
+      '太久以前看完還沒登錄的只找了一部分。'
+    );
+    expect(limit({ undecided: 'more' }, 'overdue')).toMatch(/還沒處理完的。$/);
+    expect(limit({ undecided: 'more', overdue: 'unread' })).toContain(
+      '這次沒有讀到，請按「重新整理資料」'
     );
     expect(
       renderAppointments({ ...online(), online: false }, filters)

@@ -22,6 +22,7 @@ export const DAILY_NOTICE_COPY = Object.freeze({
     ['patientRescheduled', (n) => `${n} 筆預約患者已自行改期`]
   ]),
   empty: '今天目前沒有待處理事項。',
+  unread: '更早還沒處理完的這次沒有讀到，請按「重新整理資料」。',
   note: '開診前請先看一下今日預約與今日提醒。'
 });
 
@@ -33,9 +34,13 @@ export function dailyNoticeItems(counts, copy = DAILY_NOTICE_COPY) {
 }
 
 export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {
-  return dailyNoticeItems(counts, copy).length > 0
-    ? copy.note
-    : `${copy.empty}\n\n${copy.note}`;
+  // 沒讀到時不能說沒有待處理事項。
+  const lead = counts.unread
+    ? copy.unread
+    : dailyNoticeItems(counts, copy).length > 0
+      ? undefined
+      : copy.empty;
+  return lead === undefined ? copy.note : `${lead}\n\n${copy.note}`;
 }
 
 // 「12月7日 星期一」：today 是台北日期字串 YYYY-MM-DD。日期與星期分開格式化再以空格
@@ -77,6 +82,7 @@ export async function showDailyNotice(state) {
   const counts = {
     today: summaryCounts(state, today).pending,
     overdue: overdueAppointments(state).length,
+    unread: state.appointmentsBacklog?.overdue === 'unread',
     patientCancelled: patientCancelledAppointments(state).length,
     patientRescheduled: patientRescheduledAppointments(state).length
   };

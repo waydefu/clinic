@@ -73,6 +73,10 @@ export type Permission =
   // DEMO-REQUESTS-2026-12-14: mark a person, or clear the mark. Seeing the mark
   // needs only the staff clinic list.
   | 'set_patient_flag'
+  // IDENTITY-REVIEW-EXITS-2026-12-23: take the "counter must confirm" flag off
+  // when it is another person, or the old record is gone. Joining the two
+  // records stays with `manage_business_retention`.
+  | 'resolve_identity_review'
   // CONTACT-TASKS-2026-12-17: read the customers-to-call list and record a call
   // result or hand it to another consultant. Not for the consultant role
   | 'manage_contacts'
@@ -130,6 +134,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'update_appointment_notes',
     'read_consultants',
     'assign_consultant',
+    'resolve_identity_review',
     'manage_contacts',
     'decide_follow_up'
   ],
@@ -156,6 +161,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'manage_announcement',
     'assign_consultant',
     'set_patient_flag',
+    'resolve_identity_review',
     'manage_contacts',
     'read_calendar_delivery_failures',
     'decide_follow_up',
@@ -187,6 +193,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'manage_announcement',
     'assign_consultant',
     'set_patient_flag',
+    'resolve_identity_review',
     'manage_contacts',
     'read_calendar_delivery_failures',
     'decide_follow_up',

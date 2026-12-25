@@ -20,6 +20,7 @@ import {
   renderTasks,
   renderToday,
   renderTodaySummary,
+  backlogGap,
   roleLabel,
   updateNowLine
 } from './modules/admin-view.js';
@@ -709,8 +710,9 @@ function weekNotes(today) {
     new Date(Date.now() - 7 * 86_400_000).toISOString()
   );
   return {
-    // 線上只載入「一週前到現在以後」的預約。
+    // 線上載入「一週前到之後」的預約，更早的只有還沒處理完的。
     early: state.online === true && weekStart < cutoff,
+    gap: backlogGap(state),
     truncated:
       state.appointmentsTruncated === true && addDays(weekStart, 6) >= today,
     slots:
@@ -990,8 +992,12 @@ const rowControl = (row) =>
     .flatMap((selector) => [...(row?.querySelectorAll(selector) ?? [])])
     .find((control) => !control.disabled);
 
+/** 送出過、但沒收到回答的備註：每一筆預約一份清單，用來認出「別人改的」其實是自己。 */
+const unsureNotes = new Map();
+
 /** 登出、換帳號：各頁填到一半的內容都不留給下一個人。 */
 function forgetDrafts() {
+  unsureNotes.clear();
   bookingModule?.forgetContact();
   booking?.resetBooking(bookingContext);
   cardModule?.forgetCards();
@@ -1033,7 +1039,7 @@ async function post(path, body = {}) {
       return assigned ? PERMISSIONS.REASSIGN_CASE : PERMISSIONS.ASSIGN_CASE;
     }
     if (path === '/bookings') return PERMISSIONS.CREATE_BOOKING;
-    if (/\/bookings\/.+\/(reschedule|notes)$/.test(path))
+    if (/\/bookings\/.+\/(reschedule|notes|identity-review)$/.test(path))
       return PERMISSIONS.CREATE_BOOKING;
     if (/\/bookings\/.+\/delete$/.test(path))
       return PERMISSIONS.DELETE_APPOINTMENT;
@@ -1623,6 +1629,12 @@ function todayState(now = Date.now()) {
   };
 }
 
+/** 更早還沒處理的這次沒讀到：件數會少算，要說出來，不能像是都處理好了。 */
+const overdueUnread = () =>
+  state.appointmentsBacklog?.overdue === 'unread'
+    ? `${backlogGap(state)}。`
+    : '';
+
 // 提醒膠囊每分鐘用現在時間重算，不用上次讀 /state 時存的值；要打電話的名單讀到後也會再算。
 function renderTaskPills(overdue = overdueAppointments(state)) {
   elements['task-list'].innerHTML = assertRenderable(
@@ -1640,7 +1652,8 @@ function renderTaskPills(overdue = overdueAppointments(state)) {
   );
   const openTasks = elements['task-list'].querySelectorAll('.task-card').length;
   elements['task-summary'].textContent =
-    openTasks === 0 ? '目前沒有待辦事項' : `${openTasks} 類待辦需要處理`;
+    overdueUnread() ||
+    (openTasks === 0 ? '目前沒有待辦事項' : `${openTasks} 類待辦需要處理`);
 }
 
 function renderSummary() {
@@ -1983,8 +1996,8 @@ function syncBell() {
   );
   elements['notification-summary'].textContent =
     rows.length === 0
-      ? '目前沒有待處理的通知。'
-      : `${rows.map(({ kind, text }) => `${groups[kind].length} 筆${text}`).join('；')}。`;
+      ? overdueUnread() || '目前沒有待處理的通知。'
+      : `${overdueUnread()}${rows.map(({ kind, text }) => `${groups[kind].length} 筆${text}`).join('；')}。`;
   const html = rows
     .map(
       ({ kind, tone, icon: name, text }) =>
@@ -2021,9 +2034,20 @@ async function startOnline() {
   extras = await import('./modules/consultant-ui.js');
   extras.mount(pickerContext);
   const { startWorkbenchSync } = await import('./modules/workbench-sync.js');
+  // 自己按的更新全部重讀；背景更新讀到一半時按，由那一次補讀。不能丟掉那一次重來：別的
+  // 主管發布了新版只會說一次，會跟著不見。要比 sync 先聽到。
+  let fresh = false;
+  const takeFresh = () => {
+    const asked = fresh;
+    fresh = false;
+    return asked;
+  };
+  elements['sync-refresh'].addEventListener('click', () => {
+    fresh = true;
+  });
   sync = startWorkbenchSync({
     elements,
-    read: () => client.request('/state'),
+    read: () => client.request('/state', { fresh: takeFresh }),
     apply: (next) => {
       state = next;
       enforceRoleDomBoundary();
@@ -2370,8 +2394,9 @@ function showAppointment(id) {
   openPanel('appointments-section');
   const card = revealAppointmentCard(id, { resetFiltersIfMissing: true });
   if (card === null) {
+    // 一週前的沒讀到或沒列完，就不能說它可能處理完了。
     message(
-      `這一筆打不開：${state.online === true ? '可能是一週前的，或' : ''}可能已經刪除了。`,
+      `這一筆打不開：${backlogGap(state, true) || `${state.online === true ? '可能是一週前已經處理完的，或' : ''}可能已經刪除了`}。`,
       'error'
     );
     return;
@@ -2482,18 +2507,29 @@ const CARD_ACTIONS = {
   }
 };
 function runCardAction(kind, id, payload, control) {
-  const plan = CARD_ACTIONS[kind];
+  const plan = CARD_ACTIONS[kind] ?? cardModule.IDENTITY_ACTIONS[kind];
   const who = appointmentTarget(state, id);
   return runUiAction({
     control,
     pendingLabel: plan.pending,
     pendingMessage: plan.working,
-    action: () => post(`/bookings/${id}/${plan.path}`, plan.body(payload)),
+    action: async () => {
+      try {
+        return await post(`/bookings/${id}/${plan.path}`, plan.body(payload));
+      } catch (error) {
+        // 收起原因那一格，最新的資料才會換上來。
+        const panel = control.closest('.appt-panel');
+        if (plan.conflict && error.code === 'CONFLICT' && panel !== null)
+          cardModule.closePanel(panel);
+        throw error;
+      }
+    },
     onSuccess: () => {
       message(plan.done(who), 'success');
       flashRows([id]);
     },
-    failureMessage: (error) => `${plan.failed}：${error.message}`
+    failureMessage: (error) =>
+      `${plan.failed}：${(error.code === 'CONFLICT' && plan.conflict) || error.message}`
   });
 }
 const cardDeps = {
@@ -2892,7 +2928,7 @@ onRows('click', async (event) => {
     message('請在「回診」頁依醫師指示登錄回診指示。', 'info');
     return;
   }
-  // 改期、取消、加上注意、到診改回：都在展開的卡片裡開一個面板，寫明原因再送出。
+  // 改期、取消、加上注意、到診改回、「待櫃台確認」：都在展開的卡片裡開一個面板，寫明原因再送出。
   if (action === 'reschedule') {
     // 選「繼續填」時開著的仍是別人的卡片，改期面板不能開在那裡。
     if (await openCardFor(id))
@@ -2902,10 +2938,11 @@ onRows('click', async (event) => {
   if (
     action === 'cancel' ||
     action === 'flag_set' ||
-    action === 'revert_arrival'
+    action === 'revert_arrival' ||
+    action.startsWith('identity_')
   ) {
     await cardModule?.showCardPanel(
-      { cancel: 'cancel', flag_set: 'flag', revert_arrival: 'revert' }[action],
+      { flag_set: 'flag', revert_arrival: 'revert' }[action] ?? action,
       button
     );
     return;
@@ -3097,20 +3134,73 @@ onRows('submit', async (event) => {
     event.preventDefault();
     const appointmentId = notesForm.dataset.notesForm;
     const data = new FormData(notesForm);
+    const note = {
+      noteTags: data.getAll('noteTags'),
+      noteText: data.get('noteText')
+    };
+    const seenNotes = cardModule.notesSeen(notesForm);
+    let said;
+    const save = async (basis, again = false) => {
+      try {
+        const saved = await post(`/bookings/${appointmentId}/notes`, {
+          ...note,
+          seenNotes: basis
+        });
+        unsureNotes.delete(appointmentId);
+        return saved;
+      } catch (error) {
+        const unsure = unsureNotes.get(appointmentId) ?? [];
+        if (error.retryable) unsureNotes.set(appointmentId, [...unsure, note]);
+        if (error.reason !== 'APPOINTMENT_NOTES_CHANGED') throw error;
+        // 打字時先讀好、還沒套用的那一份已經過時。
+        sync?.discard();
+        const fresh = await client.request('/state').then(
+          (next) => next.appointments.find(({ id }) => id === appointmentId),
+          () => undefined
+        );
+        // 上一次其實存進去了，只是沒收到回答：那是自己寫的，不用問。
+        if (
+          !again &&
+          fresh !== undefined &&
+          unsure.some((sent) => cardModule.sameNote(sent, fresh))
+        )
+          return save(
+            {
+              noteTags: fresh.noteTags ?? [],
+              noteText: fresh.noteText ?? ''
+            },
+            true
+          );
+        // 別人先改了：卡片換上他的備註、留著打的字，讓員工選。
+        said = cardModule.notesTaken(appointmentId, fresh);
+        keepNoteFocus();
+        throw error;
+      }
+    };
+    // 「照我打的存」按完就收掉了：焦點給「儲存」，不要掉到「到診」上。
+    const keepNoteFocus = () => {
+      if (
+        !event.submitter.isConnected &&
+        document.activeElement === document.body
+      )
+        notesForm
+          .querySelector('button[type="submit"]')
+          ?.focus({ preventScroll: true });
+    };
     await runUiAction({
       control: event.submitter,
       pendingLabel: '儲存中…',
       pendingMessage: '正在更新備註，請稍候。',
-      action: () =>
-        post(`/bookings/${appointmentId}/notes`, {
-          noteTags: data.getAll('noteTags'),
-          noteText: data.get('noteText')
-        }),
+      action: () => {
+        said = undefined;
+        return save(seenNotes);
+      },
       onSuccess: () => {
         message('備註已更新。', 'success');
         flashRows([appointmentId]);
+        keepNoteFocus();
       },
-      failureMessage: (error) => `未更新備註：${error.message}`
+      failureMessage: (error) => said ?? `未更新備註：${error.message}`
     });
     return;
   }

@@ -550,6 +550,14 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* 處理「待櫃台確認」的兩個按鈕，緊接在那一行字下面。 */
+.appt-identity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
+  margin-top: var(--space-2xs);
+}
 .appt-notes {
   align-items: center;
   display: flex;
@@ -582,6 +590,18 @@
   flex: 1 1 12rem;
   max-width: 28rem;
   min-width: 0;
+}
+/* 別人先改了備註：在備註欄下面選要留哪一份。 */
+.appt-notes-taken {
+  display: grid;
+  flex: 1 1 100%;
+  gap: var(--space-2xs);
+}
+.appt-notes-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
 }
 .appt-actions {
   display: flex;
@@ -988,6 +1008,7 @@
     justify-items: stretch;
   }
   .appt-facts,
+  .appt-identity,
   .appt-notes,
   .appt-actions,
   .appt-panel-actions {

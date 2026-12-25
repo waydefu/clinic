@@ -193,6 +193,31 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
     expect((await repository.list()).items).toEqual([]);
   });
 
+  it('keeps a failed move listed until a later move goes through', async () => {
+    const moved = { historyStartsAt: ['2026-12-21T02:00:00.000Z'] };
+    job('outbox_appt_a_rescheduled_r1', 'appt_a', moved);
+    // A newer failure of the same appointment that is made good must not take
+    // the older, still open one with it.
+    job('outbox_appt_a_arrived_r2', 'appt_a', {
+      appointmentStatus: 'arrived',
+      createdAt: AT(5),
+      settledAt: AT(40)
+    });
+    job('outbox_appt_a_completed_r3', 'appt_a', {
+      status: 'completed',
+      createdAt: AT(9)
+    });
+    expect((await repository.list()).items).toMatchObject([
+      { appointmentId: 'appt_a', action: 'update', lastAttemptAt: AT(30) }
+    ]);
+    job('outbox_appt_a_rescheduled_r4', 'appt_a', {
+      ...moved,
+      status: 'completed',
+      createdAt: AT(10)
+    });
+    expect((await repository.list()).items).toEqual([]);
+  });
+
   it('ignores pending jobs, a reminder job and a job it cannot read', async () => {
     job('outbox_appt_a_confirmed_r1', 'appt_a', { status: 'pending' });
     job('outbox_followup_a', 'appt_a', { followUpSourceId: 'appt_x' });

@@ -11,7 +11,11 @@ describe('identity-review request authority', () => {
     serviceId: 'service_identity_001',
     bookingKind: 'initial'
   };
-  it.each(['identityReviewRequired', 'pendingArchivedPatientIds'])(
+  it.each([
+    'identityReviewRequired',
+    'pendingArchivedPatientIds',
+    'rejectedArchivedPatientIds'
+  ])(
     'rejects a client-provided private flag or candidate list: %s',
     (field) => {
       expect(CreateAppointmentRequestSchema.safeParse(command).success).toBe(
@@ -62,15 +66,16 @@ describe('staff-only pending identity-review response flag', () => {
     }
   );
 
-  it.each(['pendingArchivedPatientIds', 'archivedPatientIds'])(
-    'rejects private archived candidate references: %s',
-    (field) => {
-      expect(
-        GetAppointmentResponseSchema.safeParse({
-          ...BASE,
-          [field]: ['patient_archived_synthetic']
-        }).success
-      ).toBe(false);
-    }
-  );
+  it.each([
+    'pendingArchivedPatientIds',
+    'rejectedArchivedPatientIds',
+    'archivedPatientIds'
+  ])('rejects private archived candidate references: %s', (field) => {
+    expect(
+      GetAppointmentResponseSchema.safeParse({
+        ...BASE,
+        [field]: ['patient_archived_synthetic']
+      }).success
+    ).toBe(false);
+  });
 });

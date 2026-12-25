@@ -203,9 +203,8 @@ export const AppointmentNoteTagSchema = z.enum([
   'long_distance'
 ]);
 
-export const UpdateAppointmentNotesRequestSchema = z
+const AppointmentNotesSchema = z
   .object({
-    idempotencyKey: IdempotencyKeySchema,
     noteTags: z
       .array(AppointmentNoteTagSchema)
       .max(3)
@@ -213,6 +212,19 @@ export const UpdateAppointmentNotesRequestSchema = z
     noteText: z.string().max(120)
   })
   .strict();
+
+/**
+ * `seenNotes` is the note the form was filled from. When the stored note is
+ * no longer that one, the save is refused (409 `APPOINTMENT_NOTES_CHANGED`)
+ * instead of replacing words the writer never saw. Only the note is compared,
+ * so an arrival or a reschedule in between does not refuse it. Optional: a
+ * page opened before this existed saves as it always did.
+ */
+export const UpdateAppointmentNotesRequestSchema =
+  AppointmentNotesSchema.extend({
+    idempotencyKey: IdempotencyKeySchema,
+    seenNotes: AppointmentNotesSchema.optional()
+  });
 
 export const UpdateAppointmentNotesResponseSchema = z
   .object({
@@ -284,6 +296,47 @@ export const SetPatientFlagResponseSchema = z
   .object({
     appointmentId: OpaqueIdentifierSchema,
     flagged: z.boolean()
+  })
+  .strict();
+
+/**
+ * Takes the "counter must confirm" flag off a customer
+ * (IDENTITY-REVIEW-EXITS-2026-12-23). `not_same_person`: none of the archived
+ * records is this customer. `old_record_deleted`: they were permanently
+ * deleted. The reason is a closed code, so no name or phone can reach the audit
+ * event through it.
+ */
+export const ResolveIdentityReviewRequestSchema = z.discriminatedUnion(
+  'outcome',
+  [
+    z
+      .object({
+        outcome: z.literal('not_same_person'),
+        idempotencyKey: IdempotencyKeySchema,
+        reasonCode: z.enum([
+          'identity_never_visited',
+          'identity_details_differ'
+        ])
+      })
+      .strict(),
+    z
+      .object({
+        outcome: z.literal('old_record_deleted'),
+        idempotencyKey: IdempotencyKeySchema,
+        reasonCode: z.enum([
+          'identity_deleted_on_request',
+          'identity_deleted_by_clinic'
+        ])
+      })
+      .strict()
+  ]
+);
+
+/** Names the appointment only: no patient id and no archived record. */
+export const ResolveIdentityReviewResponseSchema = z
+  .object({
+    appointmentId: OpaqueIdentifierSchema,
+    outcome: z.enum(['not_same_person', 'old_record_deleted'])
   })
   .strict();
 
@@ -379,8 +432,14 @@ export const GetAppointmentResponseSchema = z
 export const ListAppointmentsQuerySchema = z
   .object({
     scope: z.enum(['mine', 'clinic']).optional(),
-    /** `upcoming` = Taipei today onward, no upper bound; `past` = before today. Omitted = both. */
-    range: z.enum(['upcoming', 'past']).optional(),
+    /**
+     * `upcoming` = Taipei today onward, no upper bound; `past` = before today.
+     * Omitted = both. Staff only, and only visits older than the 7-day
+     * lookback: `overdue` = never given an outcome (oldest first), `undecided`
+     * = completed, and the doctor's follow-up instruction is missing or asks
+     * for a return visit that is not booked (latest first).
+     */
+    range: z.enum(['upcoming', 'past', 'overdue', 'undecided']).optional(),
     cursor: z
       .string()
       .max(256)
@@ -607,4 +666,10 @@ export type AppointmentNoteTag = z.infer<typeof AppointmentNoteTagSchema>;
 export type SetPatientFlagRequest = z.infer<typeof SetPatientFlagRequestSchema>;
 export type SetPatientFlagResponse = z.infer<
   typeof SetPatientFlagResponseSchema
+>;
+export type ResolveIdentityReviewRequest = z.infer<
+  typeof ResolveIdentityReviewRequestSchema
+>;
+export type ResolveIdentityReviewResponse = z.infer<
+  typeof ResolveIdentityReviewResponseSchema
 >;

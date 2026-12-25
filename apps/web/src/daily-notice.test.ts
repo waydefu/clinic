@@ -72,6 +72,14 @@ it('三項都是 0 時只說沒有待處理事項', () => {
   expect(text).toBe(`${DAILY_NOTICE_COPY.empty}\n\n${DAILY_NOTICE_COPY.note}`);
 });
 
+it('更早的沒讀到時不說沒有待處理事項', () => {
+  for (const overdue of [0, 2]) {
+    const text = dailyNoticeMessage({ today: 0, overdue, unread: true });
+    expect(text).toContain('這次沒有讀到');
+    expect(text).not.toContain(DAILY_NOTICE_COPY.empty);
+  }
+});
+
 it('標題帶台北日期與星期', () => {
   expect(DAILY_NOTICE_COPY.title(dailyNoticeDateLabel('2026-12-07'))).toBe(
     '今日提醒（12月7日 星期一）'

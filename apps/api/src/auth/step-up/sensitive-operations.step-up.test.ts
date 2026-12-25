@@ -94,6 +94,27 @@ const OPERATIONS: readonly Operation[] = [
       )
   },
   {
+    name: 'correct launch date',
+    roles: ['manager'],
+    method: 'correctLaunchDate',
+    run: (h, r, a) =>
+      new BusinessDeliveryApplicationService(
+        CONFIG,
+        r as never,
+        business(h),
+        () => NOW
+      ).correctLaunchDate(
+        {
+          idempotencyKey: idem('correction'),
+          expectedVersion: 1,
+          launchDate: '2031-02-27',
+          reasonCode: 'wrong_date'
+        },
+        undefined,
+        a
+      )
+  },
+  {
     name: 'create export',
     roles: ['manager', 'system_admin'],
     method: 'create',
@@ -192,6 +213,27 @@ const OPERATIONS: readonly Operation[] = [
       ).close(
         TERMINATION_ID,
         { idempotencyKey: idem('close'), expectedVersion: 2 },
+        undefined,
+        a
+      )
+  },
+  {
+    name: 'cancel termination',
+    roles: ['manager', 'system_admin'],
+    method: 'cancel',
+    run: (h, r, a) =>
+      new BusinessTerminationApplicationService(
+        CONFIG,
+        r as never,
+        business(h),
+        () => NOW
+      ).cancel(
+        TERMINATION_ID,
+        {
+          idempotencyKey: idem('cancel'),
+          expectedVersion: 1,
+          reasonCode: 'opened_by_mistake'
+        },
         undefined,
         a
       )
