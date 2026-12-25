@@ -4942,6 +4942,34 @@ test.describe('patient booking page failure and result states', () => {
       await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
     });
 
+    test('過了 5 分鐘沒有再送，重新整理就清掉送出記錄；那句說明還在', async ({
+      page
+    }) => {
+      await lostFirstAnswer(page);
+      const saved = () =>
+        page.evaluate(() => sessionStorage.getItem('bookingRetry'));
+      expect(await saved()).not.toBeNull();
+      // 把記錄改成 5 分鐘前送的，不必真的等。
+      await page.evaluate(() => {
+        const records = JSON.parse(sessionStorage.getItem('bookingRetry')!);
+        for (const record of records) record.at -= 300_000;
+        sessionStorage.setItem('bookingRetry', JSON.stringify(records));
+      });
+      await page.reload();
+      await expect(page.locator('.patient-body')).toContainText(EARLIER);
+      expect(await saved()).toBeNull();
+    });
+
+    test('重新開始就清掉送出記錄', async ({ page }) => {
+      await lostFirstAnswer(page);
+      await page.locator('#booking-restart').click();
+      await page.getByRole('button', { name: '清除並重新開始' }).click();
+      await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+      await expect
+        .poll(() => page.evaluate(() => sessionStorage.getItem('bookingRetry')))
+        .toBeNull();
+    });
+
     test('改了姓名再送出是另一把 key；被拒絕也說前一次可能已經建立', async ({
       page
     }) => {
