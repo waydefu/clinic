@@ -483,8 +483,8 @@ test.describe('批次選取與批次操作', () => {
     const firstBox = page.locator('[data-appointment-select]').first();
     await expect(firstBox).toHaveAttribute('aria-label', /選取 .+/);
 
-    // 未到只能在預約開始後記（VISIT-TRANSITION-TIMING-2026-12-02）：還沒開始時，
-    // 選了也不能批次標記未到。
+    // 爽約只能在預約開始後記（VISIT-TRANSITION-TIMING-2026-12-02）：還沒開始時，
+    // 選了也不能批次標記爽約。
     const batchNoShow = page.locator('#appointment-batch-no-show');
     await firstBox.check();
     await expect(batchNoShow).toBeDisabled();
@@ -504,12 +504,15 @@ test.describe('批次選取與批次操作', () => {
     await expect(page.locator('#appointment-batch-bar')).toBeHidden();
   });
 
-  test('批次標記未到只動選取的那幾筆，並照實回報筆數', async ({ page }) => {
+  test('批次標記爽約只動選取的那幾筆，並照實回報筆數', async ({ page }) => {
     await login(page);
-    await createBooking(page);
+    // 兩筆要在同一天：下面會撥過較晚那筆的開始時間，清單只列當天以後的。用最早的
+    // 時段，今天只剩一個時段時（平日 19:00–19:30）第二筆會落到下一個門診日，第一筆就不見。
+    await createBooking(page, { lastSlot: true });
     await createBooking(page, {
       name: '測試患者乙',
-      phone: '0922333444'
+      phone: '0922333444',
+      lastSlot: true
     });
     await showAllAppointments(page);
 
@@ -538,10 +541,10 @@ test.describe('批次選取與批次操作', () => {
     await expect(dialog.locator('.button-secondary')).toHaveText('返回');
     await page.locator('.confirm-dialog button.button-danger').click();
 
-    // 選到的那筆變成「未到」，另一筆完全沒被動到——批次不該波及沒勾的列。
-    await expect(page.locator('#status')).toContainText('1 筆已標記未到');
+    // 選到的那筆變成「爽約」，另一筆完全沒被動到——批次不該波及沒勾的列。
+    await expect(page.locator('#status')).toContainText('1 筆已標記爽約');
     const statuses = page.locator('#appointments .appt-status');
-    await expect(statuses.filter({ hasText: '未到' })).toHaveCount(1);
+    await expect(statuses.filter({ hasText: '爽約' })).toHaveCount(1);
     await expect(statuses.filter({ hasText: '已約' })).toHaveCount(1);
   });
 });
@@ -2118,7 +2121,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       const labels = await detail
         .locator('[data-card-actions] .appt-card-btn')
         .allTextContents();
-      expect(labels.slice(-3)).toEqual(['取消預約', '未到', '刪除紀錄']);
+      expect(labels.slice(-3)).toEqual(['取消預約', '爽約', '刪除紀錄']);
       // 展開時頁面不被撐出橫向捲動。
       expect(
         await page.evaluate(

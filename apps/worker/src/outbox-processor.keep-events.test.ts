@@ -201,13 +201,13 @@ describe('a cancelled or no-show booking keeps its event (rules 1 and 2)', () =>
     expect(event?.transparency).toBe('transparent');
   });
 
-  it('no-show writes 未到 and free; a correction brings the busy plain event back', async () => {
+  it('no-show writes 爽約 and free; a correction brings the busy plain event back', async () => {
     const { client, events } = fakeGoogle();
     await run(client, {
       job: { appointmentStatus: 'no_show' },
       appointment: booking({ status: 'no_show' })
     });
-    expect(events.get(MAIN_ID)?.summary).toBe(`未到｜${TITLE}`);
+    expect(events.get(MAIN_ID)?.summary).toBe(`爽約｜${TITLE}`);
     expect(events.get(MAIN_ID)?.transparency).toBe('transparent');
 
     await run(client, {

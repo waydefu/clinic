@@ -302,7 +302,7 @@ const row = (id: string, name: string, startsAt: string, status: string) =>
     patient: { name, phone: '0912345678' }
   });
 
-/** 第一筆過了時間還沒處理、第二筆已到診，其餘已約；明天 15:00 有兩筆長名字重疊。 */
+/** 第一筆未到、第二筆已到診，其餘已約；明天 15:00 有兩筆長名字重疊。 */
 async function openOnline(page: Page, panel: string, theme = 'light') {
   await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
   await page.addInitScript(

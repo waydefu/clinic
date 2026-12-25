@@ -59,7 +59,7 @@ it('提醒逐項列出待辦，0 筆的項目不列', () => {
   const text = dailyNoticeMessage({ today: 8, overdue: 2 });
   expect(dailyNoticeItems({ today: 8, overdue: 2 })).toEqual([
     '今天有 8 筆預約待處理',
-    '2 筆已過預約時間仍未處理'
+    '2 筆未到'
   ]);
   expect(text).not.toContain('・');
   // 「要求取消」已拿掉：就算資料裡還有舊的數字，也不會出現在提醒裡。

@@ -1,4 +1,5 @@
 import { datedLabel, followUpCount } from './admin-view.js';
+import { OVERDUE_MINUTES } from './case-management.js';
 import { BOOKABLE_ITEMS } from './constants.js';
 import { followUpDueTimes } from './schedule-engine.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
@@ -33,10 +34,19 @@ export const itemNames = (ids = []) =>
     .join('、');
 
 /**
+ * 「過了時間」的列裡，哪些和今天頁一樣叫「未到」。伺服器從預約開始就列進來，也列到了卻沒按
+ * 完成的（isOverdueAppointment）；那兩種寫「過了時間還沒處理」。
+ */
+export const isNotHere = (row, now = Date.now()) =>
+  row.reason === 'overdue' &&
+  row.status !== 'arrived' &&
+  Date.parse(row.startsAt) < now - OVERDUE_MINUTES * 60_000;
+
+/**
  * 為什麼要聯絡：分段資料，`strong` 的段落（日期時間）由畫面加粗。
  * 舊時間與新時間都寫明；沒有療程名稱的就不寫。
  */
-export function contactReasonParts(row) {
+export function contactReasonParts(row, now) {
   const day = (text) => ({ text, strong: true });
   const items = itemNames(row.serviceIds);
   const tail = (lead) => (items === '' ? [] : [{ text: `${lead}${items}` }]);
@@ -63,20 +73,18 @@ export function contactReasonParts(row) {
             day(dayText(taipeiDate(row.dueAt))),
             ...tail('，')
           ];
-    default:
+    default: {
+      const why = isNotHere(row, now) ? '未到' : '過了時間還沒處理';
       return row.startsAt === undefined
-        ? [{ text: '過了時間還沒處理' }, ...tail('：')]
-        : [
-            { text: '過了時間還沒處理：' },
-            day(whenText(row.startsAt)),
-            ...tail('，')
-          ];
+        ? [{ text: why }, ...tail('：')]
+        : [{ text: `${why}：` }, day(whenText(row.startsAt)), ...tail('，')];
+    }
   }
 }
 
 /** 同一句的純文字（給測試與朗讀）。 */
-export const contactReason = (row) =>
-  contactReasonParts(row)
+export const contactReason = (row, now) =>
+  contactReasonParts(row, now)
     .map((part) => part.text)
     .join('');
 
@@ -113,7 +121,7 @@ export function splitContacts(rows, today) {
 
 /**
  * 要打電話的件數：改期與取消、還沒延後的。需要回診還沒約的已在「還沒約」裡，過了時間的
- * 在今天頁的「還沒處理」裡，都不重複算。
+ * 在今天頁的「未到」裡，都不重複算。
  */
 export const callCount = (rows, today) =>
   rows.filter(

@@ -3154,29 +3154,62 @@ describe('staff list follows the continuation cursor', () => {
     }
   });
 
-  it('does not search the undecided visits again because the overdue ones could not be read', async () => {
-    const broken: Range[] = [];
-    const counts: Partial<Record<Range, number[]>> = {
-      upcoming: [1],
-      past: [1],
-      overdue: [1],
-      undecided: [1]
+  describe('while the overdue visits cannot be read', () => {
+    const start = async () => {
+      const broken: Range[] = [];
+      const counts: Partial<Record<Range, number[]>> = {
+        upcoming: [1],
+        past: [1],
+        overdue: [1],
+        undecided: [1]
+      };
+      const { state, transport, bookingUrls } = stateWithBookingPages(
+        counts,
+        [],
+        broken
+      );
+      await state;
+      broken.push('overdue');
+      return { broken, counts, transport, bookingUrls };
     };
-    const { state, transport, bookingUrls } = stateWithBookingPages(
-      counts,
-      [],
-      broken
-    );
-    await state;
-    broken.push('overdue');
-    counts.past = [0];
-    await transport('/state');
-    expect(reads(bookingUrls, 'undecided')).toBe(1);
+    const newlyUndecided = bookingRows(3000, 2)[1]!.appointmentId;
 
-    // The visit that left the past week meanwhile is still looked for.
-    broken.length = 0;
-    await transport('/state');
-    expect(reads(bookingUrls, 'undecided')).toBe(2);
+    it('does not search the undecided ones again for that', async () => {
+      const { transport, bookingUrls } = await start();
+      await transport('/state');
+      expect((await transport('/state')).appointmentsBacklog).toEqual({
+        overdue: 'unread'
+      });
+      expect(reads(bookingUrls, 'undecided')).toBe(1);
+    });
+
+    it('still finds a completed visit that turns a week old, asking for the overdue ones once', async () => {
+      const { counts, transport, bookingUrls } = await start();
+      counts.past = [0];
+      counts.undecided = [2];
+      const next = await transport('/state');
+      expect(kept(next)).toContain(newlyUndecided);
+      expect(next.appointmentsBacklog).toEqual({ overdue: 'unread' });
+      expect(reads(bookingUrls, 'undecided')).toBe(2);
+      expect(reads(bookingUrls, 'overdue')).toBe(2);
+
+      await transport('/state');
+      expect(reads(bookingUrls, 'undecided')).toBe(2);
+    });
+
+    it('looks again afterwards for one that was completed elsewhere meanwhile', async () => {
+      const { broken, counts, transport, bookingUrls } = await start();
+      // Without an outcome it turns a week old: neither list has it yet.
+      counts.past = [0];
+      await transport('/state');
+      await transport('/state');
+      expect(reads(bookingUrls, 'undecided')).toBe(2);
+
+      broken.length = 0;
+      counts.undecided = [2];
+      expect(kept(await transport('/state'))).toContain(newlyUndecided);
+      expect(reads(bookingUrls, 'undecided')).toBe(3);
+    });
   });
 
   describe('the kept undecided visits after a write', () => {

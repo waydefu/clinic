@@ -102,6 +102,81 @@ describe('booking retry store', () => {
     expect([...memory.values()].join()).not.toContain('key_a');
   });
 
+  it('drops an expired record as soon as the page loads, with no new send', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const first = await loadPage();
+    await first.rememberSend(request(), 'key_a');
+    now.mockReturnValue(1_000_000 + 299_999);
+    await loadPage();
+    expect(memory.has('bookingRetry')).toBe(true);
+    now.mockReturnValue(1_000_000 + 300_000);
+    await loadPage();
+    expect(memory.has('bookingRetry')).toBe(false);
+  });
+
+  it('marks what is left when only part of the records expired', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const first = await loadPage();
+    await first.rememberSend(request(), 'key_a');
+    now.mockReturnValue(1_000_000 + 240_000);
+    await first.rememberSend(request({ slotId: 'slot_retry_b' }), 'key_b');
+    now.mockReturnValue(1_000_000 + 330_000);
+    await loadPage();
+    expect(JSON.parse(memory.get('bookingRetry')!)).toEqual([
+      expect.objectContaining({ k: 'key_b', older: true })
+    ]);
+  });
+
+  // 記錄已經清掉，但畫面的進度（bookingProgress 第三欄）還記得前一次沒有結果。
+  it('still does not settle the earlier send after its record was dropped', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const first = await loadPage();
+    await first.rememberSend(request(), 'key_a');
+    memory.set('bookingProgress', 'service_snoring slot_retry_a 1000000');
+    now.mockReturnValue(1_000_000 + 300_000);
+    await loadPage();
+    const second = await loadPage();
+    const other = request({ slotId: 'slot_retry_b' });
+    await second.rememberSend(other, 'key_b');
+    const third = await loadPage();
+    expect(await third.rememberSend(other, 'key_c')).toEqual({
+      key: 'key_b',
+      settles: false
+    });
+  });
+
+  it('does not carry the mark past an earlier send that was settled', async () => {
+    const first = await loadPage();
+    await first.rememberSend(request(), 'key_a');
+    memory.set('bookingProgress', 'service_snoring slot_retry_a 1');
+    const second = await loadPage();
+    expect(await second.rememberSend(request(), 'key_b')).toEqual({
+      key: 'key_a',
+      settles: true
+    });
+    second.forgetSend('key_a');
+    const other = request({ slotId: 'slot_retry_b' });
+    await second.rememberSend(other, 'key_c');
+    const third = await loadPage();
+    expect(await third.rememberSend(other, 'key_d')).toEqual({
+      key: 'key_c',
+      settles: true
+    });
+  });
+
+  it('starting over clears every record and what was still open', async () => {
+    const first = await loadPage();
+    await first.rememberSend(request(), 'key_a');
+    memory.set('bookingProgress', 'service_snoring slot_retry_a 1');
+    const second = await loadPage();
+    second.forgetAllSends();
+    expect(memory.has('bookingRetry')).toBe(false);
+    const other = request({ slotId: 'slot_retry_b' });
+    await second.rememberSend(other, 'key_b');
+    const third = await loadPage();
+    expect((await third.rememberSend(other, 'key_c')).settles).toBe(true);
+  });
+
   it('forgets a key once it has a definite answer', async () => {
     const { rememberSend, forgetSend } = await loadPage();
     await rememberSend(request(), 'key_a');
@@ -157,11 +232,12 @@ describe('booking retry store', () => {
   ])('sends with its own key when %s', async (_name, globals) => {
     for (const [name, value] of Object.entries(globals))
       vi.stubGlobal(name, value);
-    const { rememberSend, forgetSend } = await loadPage();
+    const { rememberSend, forgetSend, forgetAllSends } = await loadPage();
     expect(await rememberSend(request(), 'key_a')).toEqual({
       key: 'key_a',
       settles: false
     });
     expect(() => forgetSend('key_a')).not.toThrow();
+    expect(() => forgetAllSends()).not.toThrow();
   });
 });
