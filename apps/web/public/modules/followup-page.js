@@ -41,6 +41,24 @@ export function loadFollowUpStyles(documentRef = globalThis.document) {
   return styles;
 }
 
+/**
+ * 這一位的登錄表單，等它的位置連續三格不動才回傳（最多等 30 格）。第一次打開時樣式剛
+ * 套上，減少動態的 0.01ms 過渡要再一兩格版面才到位；電腦忙的時候固定等兩格不夠，量到的
+ * 位置差 32px，捲過去後名字會被結果訊息蓋住。
+ */
+export async function settledForm(id) {
+  const find = () =>
+    document.querySelector(`[data-follow-up-form="${CSS.escape(id)}"]`);
+  let last;
+  for (let frame = 0, still = 0; frame < 30 && still < 3; frame += 1) {
+    await new Promise((done) => requestAnimationFrame(done));
+    const top = find()?.getBoundingClientRect().top;
+    still = top === last ? still + 1 : 0;
+    last = top;
+  }
+  return find();
+}
+
 function requestStyles(documentRef) {
   const stylesheet = documentRef.createElement('link');
   stylesheet.rel = 'stylesheet';

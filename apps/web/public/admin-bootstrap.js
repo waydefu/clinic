@@ -2576,13 +2576,7 @@ async function revealFollowUpForm(id) {
   await loadFollowUp();
   editingFollowUps.add(id);
   render();
-  // 第一次打開時樣式剛載入，減少動態的 0.01ms 過渡要下一格才讓版面到位：到位了再量。
-  await new Promise((done) =>
-    requestAnimationFrame(() => requestAnimationFrame(done))
-  );
-  const form = document.querySelector(
-    `[data-follow-up-form="${CSS.escape(id)}"]`
-  );
+  const form = await followupPage?.settledForm(id);
   // 捲到這一列的最上面：剛出現的結果訊息下面就是客人的名字，看得出在替誰登錄。
   scrollToElement(
     form?.closest('[data-followup-row]'),

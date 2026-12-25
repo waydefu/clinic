@@ -3601,8 +3601,13 @@ test.describe('W2 第二輪', () => {
   }
 
   // 結果訊息黏在頂端：捲到那一列之後才出現的話，名字會被推到訊息底下。
-  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
-    test(`從今天頁按「登錄回診」，看得到是在替誰登錄（${reducedMotion}）`, async ({
+  // 「版面還在動」：表單出現後，上面的內容又縮了幾格才到位（電腦忙的時候會這樣）。
+  for (const [reducedMotion, settling] of [
+    ['no-preference', false],
+    ['reduce', false],
+    ['reduce', true]
+  ] as const) {
+    test(`從今天頁按「登錄回診」，看得到是在替誰登錄（${reducedMotion}${settling ? '，版面還在動' : ''}）`, async ({
       page
     }) => {
       await page.emulateMedia({ reducedMotion });
@@ -3624,6 +3629,18 @@ test.describe('W2 第二輪', () => {
       }, STORAGE_KEY);
       await page.goto('/staff#overview');
       await page.reload();
+      if (settling)
+        await page.evaluate(() => {
+          const list = document.querySelector<HTMLElement>('#follow-up-list')!;
+          list.style.setProperty('transition', 'none', 'important');
+          let extra = 60;
+          const shrink = () => {
+            if (list.querySelector('[data-follow-up-form]')) extra -= 10;
+            list.style.paddingTop = `${extra}px`;
+            if (extra > 0) requestAnimationFrame(shrink);
+          };
+          shrink();
+        });
       await page.getByRole('button', { name: '登錄回診' }).nth(3).click();
       const row = page
         .locator('[data-followup-row]')
