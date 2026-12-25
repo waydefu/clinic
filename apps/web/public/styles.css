@@ -1518,6 +1518,12 @@ textarea {
 .patient-body :is(.form-status, .status-message):has(> strong)::before {
   content: none;
 }
+/* 只在標點後面換行：不拆開「直接」「診所」，最後一行也不會只剩「我們。」。 */
+:is(.form-status, .status-message, .patient-slot-list) > p,
+#booking-lookup-status {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
 :is(.form-status, .status-message, .patient-slot-list) > strong {
   display: block;
   font-size: var(--text-lg);
