@@ -17,7 +17,7 @@ import {
   displayTime,
   emptyListText,
   googleDayUrl,
-  mayHaveArrived,
+  needsBooking,
   outcomeMessage,
   patientLabel,
   rangeParts,
@@ -198,11 +198,11 @@ describe('calendar review per-field comparison', () => {
       expect(
         compareRows({ ...base, kind, appointmentId: 'apt_opaque_001' })[0]
           ?.clinic
-      ).toBe('診所預約時間無法讀取');
+      ).toBe('現在讀不到時間');
     expect(
       compareRows({ ...base, kind: 'conflict', appointmentId: 'apt_1' })[0]
         ?.clinic
-    ).toBe('診所預約時間無法讀取');
+    ).toBe('現在讀不到時間');
     // Only a new event, or an unmatched one without a link, has no clinic side.
     for (const kind of ['create_appointment', 'create_block', 'unmatched'])
       expect(
@@ -384,28 +384,58 @@ describe('candidate headline: one sentence for every kind', () => {
         endsAt: '2030-09-08T06:30:00.000Z'
       }
     };
-    expect(candidateDetail(shownCandidate(moved, 'completed'))).toBe(
-      '已經看完，時間不能再改'
-    );
-    expect(candidateDetail(shownCandidate(moved, 'arrived'))).toBe(
+    expect(
+      candidateDetail(shownCandidate(moved, { status: 'completed' }))
+    ).toBe('已經看完，時間不能再改');
+    expect(candidateDetail(shownCandidate(moved, { status: 'arrived' }))).toBe(
       '已經到診，時間不能再改'
     );
     // Still open, or not readable: the card stays as it was.
-    for (const visit of ['confirmed', undefined])
-      expect(shownCandidate(moved, visit)).toBe(moved);
-    expect(mayHaveArrived(moved, now)).toBe(true);
+    for (const booking of [{ status: 'confirmed' }, undefined])
+      expect(shownCandidate(moved, booking)).toBe(moved);
+    expect(needsBooking(moved, now)).toBe(true);
     const later = {
       ...moved.before,
       startsAt: '2030-09-12T06:00:00.000Z'
     };
     for (const other of [
       { ...moved, before: later },
-      { ...moved, before: null },
       { ...moved, kind: 'cancel_appointment' },
       { ...moved, status: 'conflict' },
       { ...moved, displayLabel: 'A17 初診 止鼾' }
     ])
-      expect(mayHaveArrived(other, now)).toBe(false);
+      expect(needsBooking(other, now)).toBe(false);
+  });
+
+  it('fills a clinic time the list left out, but never from a closed booking', () => {
+    const missing = {
+      ...named,
+      kind: 'update_appointment',
+      displayLabel: '診所預約',
+      appointmentId: 'apt_opaque_001',
+      before: null
+    };
+    const at = {
+      startsAt: '2030-09-08T06:00:00.000Z',
+      endsAt: '2030-09-08T06:30:00.000Z'
+    };
+    for (const kind of ['update_appointment', 'cancel_appointment', 'conflict'])
+      expect(needsBooking({ ...missing, kind })).toBe(true);
+    expect(needsBooking({ ...missing, appointmentId: null })).toBe(false);
+    const clinicTime = (booking: unknown, kind = 'update_appointment') =>
+      compareRows(shownCandidate({ ...missing, kind }, booking))[0]?.clinic;
+    for (const status of ['confirmed', 'arrived', 'completed'])
+      expect(clinicTime({ status, ...at })).toEqual(['9月8日（日）', '14:00']);
+    for (const status of ['cancelled', 'no_show'])
+      expect(clinicTime({ status, ...at })).toBe('現在讀不到時間');
+    expect(clinicTime(undefined)).toBe('現在讀不到時間');
+    // 「時間不能再改」 is only about a moved time, not about a deleted event.
+    expect(
+      shownCandidate(
+        { ...missing, kind: 'cancel_appointment' },
+        { status: 'completed', ...at }
+      )
+    ).not.toHaveProperty('visit');
   });
 
   it('opens Google Calendar on the Taipei day of the event', () => {
