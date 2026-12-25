@@ -149,6 +149,9 @@ export function filesFor(group, groups = E2E_GROUPS) {
 export function argsFor(name, groups = E2E_GROUPS) {
   const job = e2eJobs(groups).find((candidate) => candidate.name === name);
   if (job === undefined) return null;
+  // 拋棄式量測：WebKit 的工作只跑量測檔。
+  if (job.project === 'webkit')
+    return ['--project=webkit', `${SPEC_DIRECTORY}/zz-close-probe.spec.ts`];
   return [
     ...(job.project === null ? [] : [`--project=${job.project}`]),
     ...(job.shard === null ? [] : [`--shard=${job.shard}`]),
