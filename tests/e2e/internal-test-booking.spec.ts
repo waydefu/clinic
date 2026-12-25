@@ -12,6 +12,7 @@ import {
   pickRescheduleSlot,
   rescheduleTargets
 } from './support/patient';
+import { pulledDown } from './support/line-breaks';
 import { doubleText } from './support/text-size';
 import {
   clickDelete,
@@ -543,7 +544,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.reload();
 
     await openPatientSlotStep(page);
-    await expect(page.getByText('目前沒有可以約的時間，請來電')).toBeVisible();
+    const title = page.getByText('目前沒有可以約的時間，請來電');
+    await expect(title).toBeVisible();
+    // Safari：「沒有」的「有」不能跟著後面的詞換到下一行。
+    expect(await pulledDown(title, '可以約的時間')).toEqual([]);
     await expect(page.locator('[data-patient-slot]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '重試' })).toHaveCount(0);
     await expect(page.locator('#patient-env-boundary')).toHaveText(

@@ -483,7 +483,7 @@ async function prepareEligibleCancellation(page: Page): Promise<void> {
   await page.locator('[data-managed-cancel]').click();
   await expect(page.locator('.confirm-dialog')).toBeVisible();
   await expect(page.locator('.confirm-dialog-message')).toContainText(
-    '取消後時段會立即釋出'
+    '取消後，這個時間會開放給其他人約'
   );
 }
 

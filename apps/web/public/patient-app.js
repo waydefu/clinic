@@ -199,14 +199,17 @@ function syncStatusVisibility() {
   // 隱藏區就佔回 54px；用 CSSOM（CSP 允許）直接指定。
   status.style.position = hidden ? 'absolute' : '';
 }
-// 訊息裡的診所電話一律做成可撥的連結（年長者在手機上直接點）。
+// 訊息裡的診所電話一律做成可撥的連結（年長者在手機上直接點）。標點後面放 <wbr>：
+// WebKit 的 keep-all 連標點後面也不換行，會折成「…生日／。還是…」。
+const sentence = (text) =>
+  escapeHtml(text)
+    .replace(/[，。；]/g, '$&<wbr>')
+    .replaceAll(
+      CLINIC.phoneDisplay,
+      `<a href="${CLINIC.phoneHref}">${CLINIC.phoneDisplay}</a>`
+    );
 function setText(element, text) {
-  const [head, ...rest] = text.split(CLINIC.phoneDisplay);
-  if (rest.length === 0) return void (element.textContent = text);
-  const link = document.createElement('a');
-  link.href = CLINIC.phoneHref;
-  link.textContent = CLINIC.phoneDisplay;
-  element.replaceChildren(head, link, rest.join(CLINIC.phoneDisplay));
+  element.innerHTML = assertRenderable(sentence(text));
 }
 
 function message(text, tone = 'info', anchorId, retry) {
@@ -225,6 +228,11 @@ function message(text, tone = 'info', anchorId, retry) {
   inlineStatus = target;
   if (target !== undefined) {
     setText(target, text);
+    // 找不到預約：號碼做成按鈕，不用回頭找。
+    if (text === PATIENT_LOOKUP_ERROR)
+      target.innerHTML = assertRenderable(
+        sentence(text) + callButton('secondary')
+      );
     target.dataset.state = tone;
     target.hidden = false;
   }
@@ -255,7 +263,7 @@ const callButton = (tone) =>
 // 讀不到時段、沒有時段：一句標題、怎麼辦，再來是整行的按鈕（PATIENT-BOOKING-2026-12-25）。
 function notice(box, title, text = '', retry) {
   box.innerHTML = assertRenderable(
-    `<strong>${title}</strong>${text && `<p>${text}</p>`}${retry ? '<button class="button button-primary inline-retry" type="button">重試</button>' : ''}${callButton(retry ? 'secondary' : 'primary')}`
+    `<strong>${title}</strong>${text && `<p>${sentence(text)}</p>`}${retry ? '<button class="button button-primary inline-retry" type="button">重試</button>' : ''}${callButton(retry ? 'secondary' : 'primary')}`
   );
   box.querySelector('button')?.addEventListener('click', () => retry());
 }
@@ -919,11 +927,7 @@ function renderSlots() {
         .getElementById('slot-choice-heading')
         .focus({ preventScroll: true });
     });
-  else
-    notice(
-      calendar.list,
-      '目前沒有<span class="keep-phrase">可以約的時間，</span><span class="keep-phrase">請來電</span>'
-    );
+  else notice(calendar.list, '目前沒有<wbr>可以約的時間，<wbr>請來電');
 }
 
 // 「初診・止鼾」
@@ -1039,7 +1043,7 @@ function showFieldErrors(only = touched) {
     // 就算這個邏輯欄位已經被造訪。
     const seen = (FIELD_INPUTS[field] ?? [ui.input]).some((id) => only.has(id));
     if (!seen) continue;
-    elements[ui.error].textContent = message;
+    setText(elements[ui.error], message);
     elements[ui.error].hidden = false;
     // 生日月、日都空著就兩格都標；只空一格就標那一格（G5）。
     const blank = (FIELD_INPUTS[field] ?? []).filter(
@@ -1052,11 +1056,13 @@ function showFieldErrors(only = touched) {
   }
   // 填之前就說要哪種號碼；已經有紅字時不重複。放在這裡，按送出一次標出所有錯誤時
   // 也會跟著清掉（盲測 12/18：灰色提示和紅字同時出現）。
-  elements['patient-phone-hint'].textContent =
+  setText(
+    elements['patient-phone-hint'],
     phoneHint(input.nationality) ||
-    (elements['patient-phone-error'].hidden
-      ? '請填 09 開頭的手機，例如 0912345678。'
-      : '');
+      (elements['patient-phone-error'].hidden
+        ? '請填 09 開頭的手機，例如 0912345678。'
+        : '')
+  );
   // 照表單由上而下的順序交回：送出時焦點落在第一個有錯的欄位。電話的提醒是後補的，
   // 不重排會排到生日後面，焦點就跳過上面已經紅了的電話。
   return {
@@ -1487,9 +1493,12 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       return;
     }
     if (!elements['synthetic-confirmation'].checked) {
-      elements['synthetic-confirmation-error'].textContent = apiMode
-        ? API_STORAGE_NOTICE.confirmationError
-        : '請勾選此項才能送出：確認資料只保存在這台裝置的瀏覽器。';
+      setText(
+        elements['synthetic-confirmation-error'],
+        apiMode
+          ? API_STORAGE_NOTICE.confirmationError
+          : '請勾選此項才能送出：確認資料只保存在這台裝置的瀏覽器。'
+      );
       elements['synthetic-confirmation-error'].hidden = false;
       elements['synthetic-confirmation'].focus();
       message(
