@@ -149,7 +149,7 @@ const OPERATIONS: readonly Operation[] = [
   },
   {
     name: 'permanently delete patient',
-    roles: ['manager', 'system_admin'],
+    roles: ['manager'],
     method: 'permanentlyDelete',
     run: (h, r, a) =>
       new BusinessRetentionApplicationService(
@@ -260,7 +260,7 @@ const OPERATIONS: readonly Operation[] = [
   },
   {
     name: 'set legal hold',
-    roles: ['manager', 'system_admin'],
+    roles: ['manager'],
     method: 'setLegalHold',
     run: (h, r, a) =>
       new BusinessRetentionApplicationService(
@@ -272,7 +272,7 @@ const OPERATIONS: readonly Operation[] = [
   },
   {
     name: 'clear legal hold',
-    roles: ['manager', 'system_admin'],
+    roles: ['manager'],
     method: 'setLegalHold',
     run: (h, r, a) =>
       new BusinessRetentionApplicationService(
@@ -340,6 +340,22 @@ describe.each(OPERATIONS)('$name in server mode', (operation) => {
       );
     }
   );
+});
+
+describe('manager-only operations stay refused for system_admin after the code', () => {
+  it.each(
+    OPERATIONS.filter((operation) => !operation.roles.includes('system_admin'))
+  )('$name', async (operation) => {
+    const h = makeHarness();
+    await h.enroll();
+    await h.service.verify(ACTOR, await h.codeAt());
+    h.clock.ms += 1_000;
+    const { calls, repository } = recorder();
+    await expect(
+      operation.run(h, repository, context('system_admin', ACTOR.sessionId))
+    ).rejects.toMatchObject({ apiCode: 'AUTHORIZATION_DENIED' });
+    expect(calls).toEqual([]);
+  });
 });
 
 describe('the same operations in firebase mode (behaviour unchanged)', () => {

@@ -1414,6 +1414,57 @@ test.describe('商務與驗收工作區', () => {
     }
   });
 
+  test('維護者看得到封存、復原與待刪清單，看不到永久刪除與法律保全', async ({
+    page
+  }) => {
+    await enableServerSession(page, MILESTONE_READER_ROLE);
+    const writes: string[] = [];
+    await page.route('**/v1/business-delivery/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/pending-deletion'))
+        return json(route, {
+          patients: [
+            {
+              patientId: 'patient_test_archived_001',
+              archivedAt: '2026-09-01T00:00:00.000Z',
+              restorableUntil: '2026-10-01T00:00:00.000Z',
+              legalHold: true
+            }
+          ]
+        });
+      if (path.endsWith('/restore')) {
+        writes.push(path);
+        return json(route, {
+          patientId: 'patient_test_archived_001',
+          state: 'active'
+        });
+      }
+      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+    });
+    await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '封存與刪除', exact: true }).click();
+    const section = page.locator('#business-section');
+    await expect(section).toContainText('封存患者 第 1 位');
+    await expect(section).toContainText('法律保全：已設定');
+    await expect(
+      page.getByRole('button', { name: '重新登入並封存' })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: '更新法律保全' })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: '重新登入並永久刪除' })
+    ).toHaveCount(0);
+    await expect(page.getByLabel('我確認永久刪除此患者資料')).toHaveCount(0);
+    // 選人與復原照舊能用。
+    await section.getByRole('button', { name: '選這位' }).click();
+    await page.getByRole('button', { name: '復原封存患者' }).click();
+    await expect(section).toContainText('封存資料已復原：原清單第 1 位');
+    expect(writes).toHaveLength(1);
+  });
+
   test('pending-deletion selection: sends the chosen position, drops after reload, unticks on switch', async ({
     page
   }) => {
