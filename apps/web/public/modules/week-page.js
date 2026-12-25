@@ -268,6 +268,7 @@ export function weekModel(state, weekStart, todayDate, now = Date.now()) {
       extraOpen: exception?.kind === 'extra_open',
       events,
       off: { closed: [], fixed: [] },
+      past: 0,
       free: open && date >= todayDate ? freeSlots(state, date, now) : undefined
     };
   });
@@ -285,8 +286,17 @@ export function weekModel(state, weekStart, todayDate, now = Date.now()) {
   const from =
     marks.length === 0 ? 0 : Math.floor(Math.min(...marks) / 60) * 60;
   const to = marks.length === 0 ? 0 : Math.ceil(Math.max(...marks) / 60) * 60;
-  for (const day of shownDays)
+  const nowAt = nowMinutesOf(now) - from;
+  for (const day of shownDays) {
     day.off = offOf(schedule, day.date, day.intervals, day.events, from, to);
+    // 已經過了多少分鐘：過去的日子整天，今天到現在為止。
+    day.past =
+      day.date < todayDate
+        ? to - from
+        : day.today
+          ? Math.min(Math.max(nowAt, 0), to - from)
+          : 0;
+  }
 
   const rest = days.filter((day) => !shownDays.includes(day));
   const regular = rest.filter(
@@ -300,7 +310,6 @@ export function weekModel(state, weekStart, todayDate, now = Date.now()) {
       .filter((day) => !regular.includes(day))
       .map((day) => `${monthDay(day.date)}休診。`)
   ].join('');
-  const nowAt = nowMinutesOf(now) - from;
   return {
     days,
     shownDays,
@@ -343,6 +352,9 @@ export function moveNow(root, now = Date.now()) {
   if (at < 0 || at > Number(grid.dataset.span)) return false;
   line.dataset.at = String(at);
   line.style.setProperty('--wk-at', String(at));
+  root
+    .querySelector('.is-today > .wk-past')
+    ?.style.setProperty('--wk-len', String(at));
   return true;
 }
 
@@ -368,6 +380,8 @@ function keyHtml(model) {
     model.shownDays.some(({ off }) => off.closed.length + off.fixed.length > 0)
   )
     items.push('<li><span class="wk-off"></span>不開放</li>');
+  if (model.shownDays.some(({ past }) => past > 0))
+    items.push('<li><span class="wk-past"></span>已經過了</li>');
   return items.length === 0
     ? ''
     : `<ul class="wk-key" aria-label="圖示與底色的意思">${items.join('')}</ul>`;
@@ -431,7 +445,7 @@ function gridHtml(model, openId, cell) {
   const heads = shownDays
     .map((day, index) => {
       const sameMonth = day.date.slice(5, 7) === shownDays[0].date.slice(5, 7);
-      return `<div class="wk-headcell${day.today ? ' is-today' : ''}${afterRest(shownDays, index) ? ' is-after-rest' : ''}"><h3 class="wk-head" id="wk-head-${day.date}" aria-label="${monthDay(day.date)} 星期${day.weekday}${markOf(day) && `，${markOf(day)}`}"><span class="wk-num">${index > 0 && sameMonth ? '' : `<small>${Number(day.date.slice(5, 7))}月</small>`}${Number(day.date.slice(8))}</span><span>星期${day.weekday}</span>${markOf(day) && `<small class="wk-extra">${markOf(day)}</small>`}</h3><p class="wk-lane-heads" aria-hidden="true"><span>初診</span><span>回診</span></p></div>`;
+      return `<div class="wk-headcell${day.today ? ' is-today' : ''}${afterRest(shownDays, index) ? ' is-after-rest' : ''}"><h3 class="wk-head" id="wk-head-${day.date}" aria-label="${monthDay(day.date)} 星期${day.weekday}${day.today ? '，今天' : ''}${markOf(day) && `，${markOf(day)}`}"><span class="wk-num">${index > 0 && sameMonth ? '' : `<small>${Number(day.date.slice(5, 7))}月</small>`}${Number(day.date.slice(8))}</span><span>星期${day.weekday}</span>${day.today ? '<small class="wk-extra">今天</small>' : ''}${markOf(day) && `<small class="wk-extra">${markOf(day)}</small>`}</h3><p class="wk-lane-heads" aria-hidden="true"><span>初診</span><span>回診</span></p></div>`;
     })
     .join('');
   const hours = Array.from(
@@ -481,13 +495,13 @@ function gridHtml(model, openId, cell) {
         day.today && model.nowAt !== undefined
           ? `<div class="wk-now" data-now aria-hidden="true" data-at="${model.nowAt}"></div>`
           : '';
-      return `<section class="wk-body${day.today ? ' is-today' : ''}${rest ? ' is-after-rest' : ''}" aria-labelledby="wk-head-${day.date}">${rest ? '<div class="wk-rest" aria-hidden="true">休診</div>' : ''}${off}${lane('initial', '初診')}${lane('follow_up', '回診')}${line}</section>`;
+      return `<section class="wk-body${day.today ? ' is-today' : ''}${rest ? ' is-after-rest' : ''}" aria-labelledby="wk-head-${day.date}">${rest ? '<div class="wk-rest" aria-hidden="true">休診</div>' : ''}${day.past > 0 ? `<div class="wk-past" aria-hidden="true" data-at="0" data-len="${day.past}"></div>` : ''}${off}${lane('initial', '初診')}${lane('follow_up', '回診')}${line}</section>`;
     })
     .join('');
   return `<div class="wk wk-grid"><div class="wk-heads"><div></div>${heads}</div><div class="wk-bodies" data-origin="${from}" data-span="${span}"><div class="wk-axis" aria-hidden="true">${hours}</div>${bodies}</div>${host === '' ? '' : `<div class="wk-sheet">${host}</div>`}</div>`;
 }
 
-/** 「3 位，爽約 1」：和今天頁同一個算法，爽約不算進位數。 */
+/** 「3 位，另有爽約 1 位」：和今天頁同一個算法，爽約不算進位數。 */
 const countText = (day) => {
   const { total, noShow } = headcount(day.events.map(({ status }) => status));
   return `${total} 位${noShowText(noShow)}`;

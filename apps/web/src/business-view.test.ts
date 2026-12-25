@@ -8,11 +8,13 @@ import {
   clearBusinessWriteIdempotencyKey,
   clearBusinessWriteIdempotencyKeys,
   getBusinessWriteIdempotencyKey,
+  milestoneText,
   monthAfter,
   observeBusinessAccessChanges,
   requestBusinessApi,
   requestFreshIdToken,
-  requestPendingDeletionPage
+  requestPendingDeletionPage,
+  zhDates
 } from '../public/modules/business-view.js';
 import { calculateFormalOperationCheckpoint } from '../public/vendor/domain/business-delivery.js';
 import { resolveApprovedBusinessDeliveryPolicy } from '../public/vendor/domain/business-delivery-policy.js';
@@ -45,6 +47,27 @@ describe('formal launch preview', () => {
       );
     }
     expect(monthAfter('2030-01-31')).toBe('2030-02-28');
+  });
+
+  it('期間寫最後一天，日期都寫成年月日', () => {
+    expect(
+      zhDates(
+        milestoneText({
+          status: 'completed',
+          startDate: '2026-11-01',
+          endExclusiveDate: '2026-12-01'
+        })
+      )
+    ).toMatch(/2026年11月1日 至 2026年11月30日$/);
+    // 跨年、閏年也是前一天。
+    expect(
+      milestoneText({ startDate: '2027-12-01', endExclusiveDate: '2028-01-01' })
+    ).toContain('至 2027-12-31');
+    expect(
+      milestoneText({ startDate: '2028-02-01', endExclusiveDate: '2028-03-01' })
+    ).toContain('至 2028-02-29');
+    // 證據編號不是日期，不改寫。
+    expect(zhDates('證據 ACC-20261214')).toBe('證據 ACC-20261214');
   });
 });
 

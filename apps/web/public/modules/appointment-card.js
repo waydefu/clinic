@@ -161,8 +161,7 @@ export function cardActions(
     own.includes(PERMISSIONS.CORRECT_NO_SHOW)
   )
     add('correct_no_show', '更正爽約', 'refresh');
-  // 不可逆的紅字排最後。
-  if (open) add('cancel', '取消預約', 'can', { danger: true });
+  // 不可逆的紅字排最後，和一般動作分開（RISK_IDS）。
   // 已到診的，預約開始前先藏著：客人就在這裡，不用寫「開始後才能記」。
   if (unstarted || status === 'arrived')
     add('no_show', '爽約', 'noShow', {
@@ -170,6 +169,7 @@ export function cardActions(
       whenDue: !unstarted,
       hidden: !unstarted && Date.parse(appointment.startsAt) > now
     });
+  if (open) add('cancel', '取消預約', 'can', { danger: true });
   // 櫃台被委派時也能刪，按下去要出示授權碼（D-006；線上沒有委派）。
   if ([...own, ...delegated].includes(PERMISSIONS.DELETE_APPOINTMENT))
     add('delete', '刪除紀錄', 'bin', { danger: true });
@@ -283,6 +283,7 @@ const panelsHtml = (appointment) => {
 };
 
 const PRIMARY_IDS = new Set(['arrive', 'complete', 'follow_up_confirm']);
+const RISK_IDS = new Set(['no_show', 'cancel']);
 
 const moreHtml = (inner) =>
   inner === ''
@@ -298,6 +299,11 @@ function actionParts(state, appointment, options) {
   const html = (items) =>
     items.map((action) => actionHtml(state, appointment, action)).join('');
   const identity = html(list.filter(({ id }) => id in IDENTITY_ACTIONS));
+  // 「預約開始後才能記爽約」接在爽約按鈕後面，所以爽約自己一格。
+  const risk = list
+    .filter(({ id }) => RISK_IDS.has(id))
+    .map((action) => `<span>${actionHtml(state, appointment, action)}</span>`)
+    .join('');
   return {
     primary: html(list.filter(({ id }) => PRIMARY_IDS.has(id))),
     facts: `${factsHtml(state, appointment)}${identity === '' ? '' : `<div class="appt-identity">${identity}</div>`}`,
@@ -305,9 +311,12 @@ function actionParts(state, appointment, options) {
     rest: `${html(
       list.filter(
         ({ id }) =>
-          !PRIMARY_IDS.has(id) && !(id in IDENTITY_ACTIONS) && id !== 'delete'
+          !PRIMARY_IDS.has(id) &&
+          !RISK_IDS.has(id) &&
+          !(id in IDENTITY_ACTIONS) &&
+          id !== 'delete'
       )
-    )}${moreHtml(html(list.filter(({ id }) => id === 'delete')))}`
+    )}${risk === '' ? '' : `<div class="appt-risk">${risk}</div>`}${moreHtml(html(list.filter(({ id }) => id === 'delete')))}`
   };
 }
 

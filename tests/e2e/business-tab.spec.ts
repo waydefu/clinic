@@ -420,7 +420,7 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('#business-section')).not.toContainText('12,000');
     await expect(page.locator('#business-section')).toContainText('試營運');
     await expect(page.locator('#business-section')).toContainText(
-      '2026-08-01 至 2026-09-01'
+      '2026年8月1日 至 2026年8月31日'
     );
 
     // 載入完成後，admin-bootstrap 寫的「正在載入…」要真的清掉（不只是隱藏）。
@@ -438,7 +438,7 @@ test.describe('商務與驗收工作區', () => {
     const preview = page.locator('#business-section form', { has: launch });
     await launch.fill('2030-01-31');
     await expect(preview).toContainText(
-      '尾款最早 2030-02-28 可確認，維護費從確認尾款的隔天起算。'
+      '尾款最早 2030年2月28日 可確認，維護費從確認尾款的隔天起算。'
     );
     await expect(preview).not.toContainText('請再看一次年和月');
     // 年份選錯最常見：離今天太久就請他再看一次。
@@ -577,7 +577,7 @@ test.describe('商務與驗收工作區', () => {
       await expect(panel).toContainText('正式上線');
     };
     await open();
-    await expect(panel).toContainText('已確認 · 2026-09-10');
+    await expect(panel).toContainText('已確認 · 2026年9月10日');
     // 平常收著，不擋住里程碑；要更正才打開。
     const submit = page.getByRole('button', { name: '重新登入並更正' });
     await expect(submit).toBeHidden();
@@ -593,16 +593,18 @@ test.describe('商務與驗收工作區', () => {
     await page.getByLabel('更正原因').selectOption({ index: 0 });
     await date.fill('2026-09-01');
     await expect(panel).not.toContainText('和現在的日期相同。');
-    await expect(panel).toContainText('尾款最早 2026-10-01 可確認');
+    await expect(panel).toContainText('尾款最早 2026年10月1日 可確認');
     // 沒選原因就送不出去。
     await submit.click();
     expect(writes).toHaveLength(0);
     await page.getByLabel('更正原因').selectOption({ label: '日期填錯' });
     await submit.click();
     await expect(page.locator('#business-section')).toContainText(
-      '上線日已更正為 2026-09-01，原本的紀錄還在。'
+      '上線日已更正為 2026年9月1日，原本的紀錄還在。'
     );
-    await expect(panel).toContainText('已確認 · 2026-09-01（原本 2026-09-10）');
+    await expect(panel).toContainText(
+      '已確認 · 2026年9月1日（原本 2026年9月10日）'
+    );
     expect(writes).toEqual([
       {
         body: {
@@ -640,7 +642,7 @@ test.describe('商務與驗收工作區', () => {
       finalPayment: { status: 'acknowledged', acknowledgedDate: '2026-10-02' }
     };
     await page.reload();
-    await expect(panel).toContainText('已確認 · 2026-10-02');
+    await expect(panel).toContainText('已確認 · 2026年10月2日');
     await expect(submit).toHaveCount(0);
   });
 
@@ -657,7 +659,7 @@ test.describe('商務與驗收工作區', () => {
     );
     await page.goto('/staff?biz=ms#business-section');
     const panel = page.locator('[data-business-panel="ms"]');
-    await expect(panel).toContainText('已確認 · 2026-09-10');
+    await expect(panel).toContainText('已確認 · 2026年9月10日');
     await expect(panel.locator('form')).toHaveCount(0);
     await expect(panel).not.toContainText('更正');
   });
@@ -1729,7 +1731,7 @@ test.describe('商務與驗收工作區', () => {
     });
     await submit.click();
     await expect(section).toContainText(
-      '通知日已改成今天（2026-10-02），請再按一次。'
+      '通知日已改成今天（2026年10月2日），請再按一次。'
     );
     await expect(page.getByLabel('通知日期（台北）')).toHaveValue('2026-10-02');
     expect(notices).toEqual([]);
@@ -1983,7 +1985,7 @@ test.describe('商務與驗收工作區', () => {
     // 已有一張：不給開，直接說怎麼辦；還沒選個案時不出現登記表單。
     const open = page.getByRole('button', { name: '重新登入並開啟終止通知' });
     const blocked =
-      '已有進行中的終止通知（通知日 2026-10-01），處理完或取消才能再開。';
+      '已有進行中的終止通知（通知日 2026年10月1日），處理完或取消才能再開。';
     await expect(section).toContainText(blocked);
     await expect(open).toBeHidden();
     const cancel = page.getByRole('button', { name: '重新登入並取消通知' });
@@ -2133,7 +2135,9 @@ test.describe('商務與驗收工作區', () => {
     const section = page.locator('#business-section');
     await page.getByRole('button', { name: '合作終止', exact: true }).click();
     await page.getByRole('button', { name: '查看這一案' }).click();
-    await expect(section).toContainText('合計涵蓋：2025-01-01 至 2025-12-31');
+    await expect(section).toContainText(
+      '合計涵蓋：2025年1月1日 至 2025年12月31日'
+    );
     await expect(section).toContainText('匯出（期間沒有記錄，不在合計裡）');
     await expect(section).not.toContainText('中間缺');
 
@@ -2142,9 +2146,11 @@ test.describe('商務與驗收工作區', () => {
     await exportChoice.selectOption(newExport);
     await submit.click();
     await expect(section).toContainText(
-      '合計涵蓋：2025-01-01 至 2025-12-31、2026-02-01 至 2026-10-31'
+      '合計涵蓋：2025年1月1日 至 2025年12月31日、2026年2月1日 至 2026年10月31日'
     );
-    await expect(section).toContainText('中間缺：2026-01-01 至 2026-01-31');
+    await expect(section).toContainText(
+      '中間缺：2026年1月1日 至 2026年1月31日'
+    );
     // 最窄的手機上，長的檔案驗證碼要換行，不能把日期擠出畫面。
     await page.setViewportSize({ width: 320, height: 800 });
     const covered = section.getByText('合計涵蓋：');
@@ -2154,8 +2160,12 @@ test.describe('商務與驗收工作區', () => {
       await section.evaluate((node) => node.scrollWidth - node.clientWidth)
     ).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1280, height: 900 });
-    await expect(section).toContainText('匯出 2025-01-01 至 2025-12-31 480 筆');
-    await expect(section).toContainText('匯出 2026-02-01 至 2026-10-31 512 筆');
+    await expect(section).toContainText(
+      '匯出 2025年1月1日 至 2025年12月31日 480 筆'
+    );
+    await expect(section).toContainText(
+      '匯出 2026年2月1日 至 2026年10月31日 512 筆'
+    );
     await expect(section).toContainText('受控保存期限：2026/12/2 10:00');
     expect(writes).toEqual([
       {
@@ -2393,7 +2403,7 @@ test.describe('商務與驗收工作區', () => {
       '合作終止通知進行中'
     );
     await expect(page.locator('#business-section')).toContainText(
-      '（通知日 2026-10-01）'
+      '（通知日 2026年10月1日）'
     );
     await expect(page.locator('#business-section')).not.toContainText(
       /termination_synthetic_001|term_[0-9a-f]{8}|409：/
@@ -2425,7 +2435,9 @@ test.describe('商務與驗收工作區', () => {
     serverNow = record.noticeDueAt;
     // 送出的表單上面寫明是哪一案。
     await expect(
-      page.locator('#business-section').getByText('對象：通知日 2026-10-01（')
+      page
+        .locator('#business-section')
+        .getByText('對象：通知日 2026年10月1日（')
     ).toHaveCount(1);
     await page.getByLabel('確認項目').selectOption('data_return');
     await page
@@ -2438,7 +2450,7 @@ test.describe('商務與驗收工作區', () => {
     ).toBeHidden();
     // 收據只顯示期間與筆數，不顯示匯出代碼，也不顯示操作者代碼。
     await expect(page.locator('#business-section')).toContainText(
-      '匯出 2026-09-01 至 2026-09-30 12 筆'
+      '匯出 2026年9月1日 至 2026年9月30日 12 筆'
     );
     await expect(page.locator('#business-section')).not.toContainText(
       `exp_${'a'.repeat(40)}`

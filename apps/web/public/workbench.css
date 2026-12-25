@@ -327,6 +327,13 @@ a.button {
   overflow-wrap: anywhere;
   padding: 0 var(--space-xs);
 }
+#current-account-label > span {
+  display: block;
+}
+#current-account-label > span + span {
+  color: var(--ink-muted);
+  font-weight: var(--weight-regular);
+}
 /* 線上預覽／測試環境的標示：看得到，但只是一行小字。 */
 .environment-note {
   color: var(--ink-muted);

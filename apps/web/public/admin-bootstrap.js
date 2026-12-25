@@ -1245,8 +1245,16 @@ function renderSession() {
     );
     return;
   }
-  elements['current-account-label'].textContent =
-    `${state.session.account.label} · ${roleLabel(state.session.account.role)}`;
+  // 姓名、職稱各一行，不從字中間拆開。
+  elements['current-account-label'].replaceChildren(
+    ...[state.session.account.label, roleLabel(state.session.account.role)].map(
+      (text) => {
+        const part = document.createElement('span');
+        part.textContent = text;
+        return part;
+      }
+    )
+  );
   applyWorkspacePanel();
   window.dispatchEvent(
     new CustomEvent('beauessence:workbench-access-change', {
@@ -1255,13 +1263,20 @@ function renderSession() {
   );
 }
 
+// 依時間排的寫早晚；依客人、狀態排的沒有早晚。
+const SORT_DIRECTION_LABELS = {
+  time: { ascending: '由早到晚', descending: '由晚到早' },
+  other: { ascending: '由前到後', descending: '由後到前' }
+};
 function renderFilters() {
   elements['appointment-status-filter'].value = filters.status;
   elements['appointment-kind-filter'].value = filters.kind;
   elements['appointment-search'].value = filters.query;
   elements['appointment-sort'].value = appointmentSort.column;
   elements['appointment-sort-direction'].textContent =
-    appointmentSort.direction === 'ascending' ? '由前到後' : '由後到前';
+    SORT_DIRECTION_LABELS[appointmentSort.column === 'time' ? 'time' : 'other'][
+      appointmentSort.direction
+    ];
   elements['appointment-filter-reset'].hidden =
     filters.status === DEFAULT_FILTERS.status &&
     filters.kind === DEFAULT_FILTERS.kind &&
