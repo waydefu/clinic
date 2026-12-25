@@ -794,8 +794,8 @@ async function mockReview(page: Page, review: Review) {
 }
 
 const REVIEW_URL = '/staff?calendarPilot=1';
-const reviewHeading = (page: Page) =>
-  page.getByRole('heading', { name: '待確認的 Google 日曆變更' });
+// 清單空了只剩一個標題，文字也不同，所以認標記不認字。
+const reviewHeading = (page: Page) => page.locator('[data-candidates-heading]');
 
 function calendarSurface(review: Review): Surface {
   const show = async (page: Page, candidates: unknown[]) => {

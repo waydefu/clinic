@@ -26,6 +26,7 @@ export * from './calendar-event-id.js';
 export * from './contact-list.js';
 export * from './calendar-inbound-review.js';
 export * from './calendar-projection.js';
+export * from './calendar-slot-occupancy.js';
 export * from './calendar-sync.js';
 export * from './errors.js';
 export * from './follow-up.js';

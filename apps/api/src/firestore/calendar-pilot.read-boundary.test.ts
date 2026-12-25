@@ -477,6 +477,17 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     ok: false,
     errors: ['title_format_invalid']
   };
+  // A CAL-PILOT update, cancel or conflict always has a readable entry.
+  const pilotParsed = {
+    ok: true,
+    kind: 'appointment',
+    patientCode: 'A17',
+    bookingKind: 'initial',
+    serviceId: 'service_snoring',
+    displayLabel: 'A17，初診，止鼾',
+    startsAt: '2030-01-02T04:00:00.000Z',
+    endsAt: '2030-01-02T04:30:00.000Z'
+  };
   const candidate = (
     candidateId: string,
     kind: string,
@@ -645,7 +656,8 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
         candidate('cand_archived', 'cancel_appointment', 'appointment_kept'),
         // A CAL-PILOT event links into calendar_pilot_appointments, not here.
         candidate('cand_pilot', 'update_appointment', 'appointment_kept', {
-          displayLabel: '測試標題'
+          displayLabel: pilotParsed.displayLabel,
+          parsed: pilotParsed
         }),
         candidate('cand_block', 'create_block', null)
       ],
@@ -672,6 +684,35 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     expect(archived).not.toHaveProperty('appointmentPatientName');
     expect(block).toMatchObject({ before: null });
     expect(block).not.toHaveProperty('appointmentPatientName');
+  });
+
+  it('tells a clinic booking from a CAL-PILOT one by the stored entry, not by the label', async () => {
+    const { repository } = linkedStore(
+      [
+        candidate('cand_clinic', 'update_appointment', 'appointment_open', {
+          displayLabel: '門診預約'
+        }),
+        candidate('cand_pilot', 'update_appointment', 'appointment_open', {
+          displayLabel: '診所預約',
+          parsed: pilotParsed
+        })
+      ],
+      {
+        'appointments/appointment_open': {
+          status: 'confirmed',
+          startsAt: '2030-01-04T02:00:00.000Z',
+          patientId: 'patient_opaque_001'
+        },
+        'patients/patient_opaque_001': patient
+      }
+    );
+    const [clinic, pilot] = await repository.listCandidates();
+    expect(clinic).toMatchObject({
+      appointmentPatientName: '合成患者甲',
+      before: { startsAt: '2030-01-04T02:00:00.000Z' }
+    });
+    expect(pilot).toMatchObject({ before: null });
+    expect(pilot).not.toHaveProperty('appointmentPatientName');
   });
 
   it('leaves out a stored candidate that carries the read-time patient name', async () => {

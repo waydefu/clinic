@@ -275,6 +275,8 @@ async function minifyModules(files) {
       format: 'esm',
       target: 'es2022',
       minify: true,
+      // 中文照原樣輸出，不換成六個字元的跳脫碼。模組腳本依規格一律用 UTF-8 解碼。
+      charset: 'utf8',
       keepNames: true
     });
     files.set(path, result.code);
