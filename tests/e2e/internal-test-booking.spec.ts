@@ -2583,6 +2583,12 @@ test.describe('internal-test booking occupancy overlay', () => {
         await expect(page.locator('#booking-management-dialog')).toBeHidden();
       }
       await expect(page.locator('#patient-name')).toBeDisabled();
+      // web-patient-5：送出中按手機的返回，留在原地等結果。
+      await page.goBack();
+      await expect
+        .poll(() => page.evaluate(() => history.state?.bookingDepth))
+        .toBe(3);
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
     } finally {
       release();
     }
