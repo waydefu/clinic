@@ -1,6 +1,15 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { collectFiles, prepareSources } from './build-web.mjs';
 import { planHashedBuild } from './web-build-planner.mjs';
@@ -23,7 +32,6 @@ const publicFiles = (extra = {}) =>
       ].join('\n'),
       [PART]: [
         "import { text } from '../ui.js';",
-        "globalThis.order = ['part'];",
         "export function notice(value) { return text(value) + '部分'; }",
         "export const more = () => import('../admin-view.js');",
         ''
@@ -35,6 +43,23 @@ const merged = async (extra) => {
   const files = publicFiles(extra);
   await mergeListedFiles(files);
   return files;
+};
+const roots = [];
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true });
+});
+const write = (root, files) => {
+  for (const [path, content] of files) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+};
+const tempRoot = (files) => {
+  const root = mkdtempSync(join(tmpdir(), 'web-merge-'));
+  roots.push(root);
+  write(root, Object.entries(files));
+  return root;
 };
 const plan = (files) =>
   planHashedBuild(files, { inventory: { pages: [] }, registerText: '' });
@@ -110,25 +135,75 @@ describe('併檔的結果', () => {
     expect(text).toMatch(/export \{\s*today,\s*view\s*\}/);
   });
 
-  it('先後照匯入順序，和檔案的排列無關；重跑結果相同', async () => {
+  it('小檔照匯入順序排在前面，和檔案的排列無關；重跑結果相同', async () => {
     const extra = {
       'patient-app.js':
-        "import './modules/patient-app/z.js';\nimport './modules/patient-app/a.js';\nglobalThis.order.push('entry');\n",
-      [PART]: "globalThis.order.push('notices');\n",
+        "import { z } from './modules/patient-app/z.js';\nimport { a } from './modules/patient-app/a.js';\ndocument.title = z + a + '原檔';\n",
+      [PART]: "export const notice = '訊息';\n",
       'modules/patient-app/a.js':
-        "import './notices.js';\nglobalThis.order.push('a');\n",
-      'modules/patient-app/z.js': "globalThis.order = ['z'];\n"
+        "import { notice } from './notices.js';\nexport const a = notice;\nexport const mark = '甲';\n",
+      'modules/patient-app/z.js': "export const z = '最先';\n"
     };
     const text = (await merged(extra)).get('patient-app.js');
-    const at = ["['z']", "push('notices')", "push('a')", "push('entry')"].map(
-      (mark) => text.replaceAll('"', "'").indexOf(mark)
-    );
+    const at = ['最先', '訊息', '甲', '原檔'].map((mark) => text.indexOf(mark));
     expect(at).not.toContain(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
 
     const reversed = new Map([...publicFiles(extra)].reverse());
     await mergeListedFiles(reversed);
     expect(reversed.get('patient-app.js')).toBe(text);
+  });
+
+  it('含外部匯入時，真的執行一次：直接載入和併檔後做的事先後相同', async () => {
+    const log = (name) =>
+      `(globalThis.order ??= []).push('${name}');\nexport const ${name} = 1;\n`;
+    const extra = {
+      'modules/ui.js': log('ui'),
+      'modules/admin-view.js': log('view'),
+      'patient-app.js': [
+        "import { start } from './modules/patient-app/notices.js';",
+        "import { ui } from './modules/ui.js';",
+        "globalThis.order.push('entry' + ui);",
+        'start();',
+        'console.log(globalThis.order.join());',
+        ''
+      ].join('\n'),
+      [PART]:
+        "import { view } from '../admin-view.js';\nexport const start = () => globalThis.order.push('part' + view);\n"
+    };
+    const run = (files) => {
+      const root = tempRoot({ 'package.json': '{"type":"module"}' });
+      write(root, files);
+      const child = spawnSync(
+        process.execPath,
+        [join(root, 'patient-app.js')],
+        {
+          encoding: 'utf8',
+          timeout: 15000
+        }
+      );
+      expect(child.stderr).toBe('');
+      return child.stdout.trim();
+    };
+    const direct = run(publicFiles(extra));
+    expect(direct).toBe('view,ui,entry1,part1');
+    expect(run(await merged(extra))).toBe(direct);
+  });
+
+  it('在哪個資料夾執行都一樣，就算那裡有同名的檔', async () => {
+    const root = tempRoot({ 'patient-app.js': 'export {};\n' });
+    const script = `
+      const { mergeFile } = await import(${JSON.stringify(new URL('./web-merge.mjs', import.meta.url).href)});
+      const files = new Map(${JSON.stringify([...publicFiles()])});
+      process.stdout.write(await mergeFile(files, 'patient-app.js'));
+    `;
+    const child = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', script],
+      { cwd: root, encoding: 'utf8', timeout: 15000 }
+    );
+    expect(child.stderr).toBe('');
+    expect(child.stdout).toBe((await merged()).get('patient-app.js'));
   });
 
   it('沒用到的程式照樣保留', async () => {
@@ -162,19 +237,45 @@ describe('正式建置', () => {
       return plan(files);
     };
     const before = await build();
+    const probe = (name) => `併檔探針-${name}`;
     const after = await build((files) => {
-      files.set('modules/patient-app/probe.js', 'globalThis.__probe = 1;\n');
-      files.set(
-        'patient-app.js',
-        `import './modules/patient-app/probe.js';\n${files.get('patient-app.js')}`
-      );
+      for (const [entry, folder] of Object.entries(MERGED_FILES)) {
+        files.set(
+          `${folder}probe.js`,
+          `export const probe = () => '${probe(entry)}';\n`
+        );
+        const from = entry.startsWith('modules/') ? folder.slice(8) : folder;
+        files.set(
+          entry,
+          `import { probe } from './${from}probe.js';\nglobalThis.__probe = probe;\n${files.get(entry)}`
+        );
+      }
     });
     expect([...after.manifest.keys()].sort()).toEqual(
       [...before.manifest.keys()].sort()
     );
-    const text = after.outputs.get(after.manifest.get('patient-app.js'));
-    expect(text).toContain('__probe');
-    expect(text).not.toContain('modules/patient-app/');
+    for (const [entry, folder] of Object.entries(MERGED_FILES)) {
+      const text = after.outputs.get(after.manifest.get(entry));
+      expect(text).toContain(probe(entry));
+      expect(text).not.toContain(folder);
+    }
+  });
+
+  it('日曆審核打包時用到小檔就停，間接用到也一樣', async () => {
+    const calendar = (specifier) =>
+      tempRoot({
+        'apps/web/src/calendar-pilot-entry.js': `import { x } from '${specifier}';\nconsole.log(x);\n`,
+        'apps/web/public/modules/admin-view/today.js': 'export const x = 1;\n',
+        'apps/web/public/modules/admin-view.js':
+          "export { x } from './admin-view/today.js';\n",
+        'apps/web/public/modules/ui.js': 'export const x = 1;\n'
+      });
+    const public_ = '../public/modules';
+    for (const specifier of ['admin-view/today.js', 'admin-view.js'])
+      await expect(
+        prepareSources(publicFiles(), calendar(`${public_}/${specifier}`))
+      ).rejects.toThrow('日曆審核用到');
+    await prepareSources(publicFiles(), calendar(`${public_}/ui.js`));
   });
 });
 
@@ -237,11 +338,65 @@ describe('會讓線上壞掉的寫法一律擋下', () => {
       '用了 import.meta'
     ],
     [
+      '小檔匯回原檔，載入時就用到原檔的值',
+      {
+        'patient-app.js':
+          "import { twice } from './modules/patient-app/notices.js';\nexport const base = 2;\ndocument.title = twice;\n",
+        [PART]:
+          "import { base } from '../../patient-app.js';\nexport const twice = base * 2;\n"
+      },
+      'patient-app.js → modules/patient-app/notices.js → patient-app.js'
+    ],
+    [
+      '兩個小檔互相匯入',
+      {
+        [PART]: "import { a } from './a.js';\nexport const notice = () => a;\n",
+        'modules/patient-app/a.js':
+          "import { notice } from './notices.js';\nexport const a = notice;\n"
+      },
+      '匯入繞了一圈'
+    ],
+    [
+      '小檔忘了 export',
+      { [PART]: 'function notice(value) { return value; }\n' },
+      'will always be undefined'
+    ],
+    [
+      '小檔載入時就掛事件',
+      {
+        [PART]:
+          "export const notice = String;\naddEventListener('click', notice);\n"
+      },
+      'modules/patient-app/notices.js 載入時就會做事'
+    ],
+    [
+      '小檔載入時就讀別的檔的值',
+      {
+        [PART]:
+          "import { text } from '../ui.js';\nexport const notice = text;\nexport const label = text('甲');\n"
+      },
+      'var label = text("甲")'
+    ],
+    [
       '資料夾裡放了程式以外的檔',
       { 'modules/patient-app/notices.css': '.x{}' },
       '不是程式檔'
     ]
   ])('%s', async (_name, extra, message) => {
     await expect(merged(extra)).rejects.toThrow(message);
+  });
+
+  it('只宣告的寫法、標明只是讀取的呼叫都放行', async () => {
+    const files = await merged({
+      [PART]: [
+        "import { text } from '../ui.js';",
+        'let count = 0;',
+        "export const labels = { a: '甲', list: ['乙'], seen: new Set() };",
+        "export const wide = /* @__PURE__ */ matchMedia('(width > 1px)');",
+        'export const notice = (value) => text(value) + (count += 1);',
+        ''
+      ].join('\n')
+    });
+    expect(files.get('patient-app.js')).toContain('matchMedia');
   });
 });
