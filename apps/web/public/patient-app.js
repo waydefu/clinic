@@ -2270,6 +2270,10 @@ if (apiMode) {
   applyLocalStorageNotices();
 }
 
+// 換步驟時自己量、自己捲。Safari 27 起的捲動錨定（內容高度一變就跟著挪捲動位置）會在
+// 平滑捲動途中再挪一次：換到第二步時捲過頭好幾百 px，整張卡片跑到畫面外。
+document.documentElement.style.setProperty('overflow-anchor', 'none');
+
 // 頁首在窄寬會折成兩列（320 寬 108px）：捲動對齊與黏頂狀態列用實際高度，焦點才不被蓋住。
 // 寫成行內樣式：用固定高度的那兩條在 clinic-booking.css（官網凍結檔），不能改。
 // 頁首佔了畫面四分之一以上（字放大）就不黏、跟著內容捲走（styles.css），這時捲動

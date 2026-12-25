@@ -1230,6 +1230,45 @@ test.describe('患者線上預約', () => {
     });
   }
 
+  // 一般動態（客人的預設）下換到第二步：WebKit 的捲動錨定曾經讓它捲過頭好幾百 px，
+  // 標題與「返回」整個在畫面外。等捲動停了再量。
+  for (const [width, height] of [
+    [390, 664],
+    [600, 800]
+  ] as const) {
+    for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+      test(`換到第二步，卡片上緣停在畫面內（${width}px，${reducedMotion}）`, async ({
+        page
+      }) => {
+        await page.emulateMedia({ reducedMotion });
+        await page.setViewportSize({ width, height });
+        await page.locator('[data-booking-type="initial"]').click();
+        await page.locator('#patient-services [data-service]').first().click();
+        const panel = page.locator('[data-booking-step="2"]');
+        await expect(panel).toBeVisible();
+        const settledTop = () =>
+          panel.evaluate(
+            (element) =>
+              new Promise<number>((resolve) => {
+                let last = window.scrollY;
+                let still = 0;
+                const look = () => {
+                  still = window.scrollY === last ? still + 1 : 0;
+                  last = window.scrollY;
+                  if (still >= 20) resolve(element.getBoundingClientRect().top);
+                  else requestAnimationFrame(look);
+                };
+                requestAnimationFrame(look);
+              })
+          );
+        // 上緣是 1.25rem（20px）。
+        await expect
+          .poll(async () => Math.abs((await settledTop()) - 20))
+          .toBeLessThanOrEqual(1);
+      });
+    }
+  }
+
   // M 留給 E3：患者頁的程式捲動經過 modules/scroll-motion.js。鍵盤換步驟不做捲動動畫
   // （booking-19）；減少動態時送出漏填也瞬間到位（web-booking-1-5，先前寫死 smooth）。
   // 包住 window.scrollTo 記下每次的 behavior：helper 最後一次呼叫就是實際捲動。

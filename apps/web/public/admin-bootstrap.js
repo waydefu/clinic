@@ -2544,14 +2544,12 @@ const cardDeps = {
       form,
       id
     ),
-  // 換頁、換篩選讓那一列不見：畫完才說，不然會被換頁清掉。
+  // 換頁、換篩選讓那一列不見：換頁清掉舊訊息之後、捲動之前就說，捲完才說會蓋住標題。
   parked: (id) => {
     keptCards.add(id);
-    queueMicrotask(() =>
-      message(
-        `${appointmentTarget(state, id)}還有沒存的內容，先幫你留著；再打開這一筆就會接回來。`,
-        'info'
-      )
+    message(
+      `${appointmentTarget(state, id)}還有沒存的內容，先幫你留著；再打開這一筆就會接回來。`,
+      'info'
     );
   },
   run: runCardAction
@@ -2822,6 +2820,10 @@ async function revealFollowUpForm(id) {
   await loadFollowUp();
   editingFollowUps.add(id);
   render();
+  // 第一次打開時樣式剛載入，減少動態的 0.01ms 過渡要下一格才讓版面到位：到位了再量。
+  await new Promise((done) =>
+    requestAnimationFrame(() => requestAnimationFrame(done))
+  );
   const form = document.querySelector(
     `[data-follow-up-form="${CSS.escape(id)}"]`
   );
@@ -2924,8 +2926,9 @@ onRows('click', async (event) => {
 
   if (action === 'follow_up_confirm') {
     openPanel('follow-up-section');
-    await revealFollowUpForm(id);
+    // 先寫訊息再捲：訊息會把內容往下推，捲完才出現就會蓋住客人的名字。
     message('請在「回診」頁依醫師指示登錄回診指示。', 'info');
+    await revealFollowUpForm(id);
     return;
   }
   // 改期、取消、加上注意、到診改回、「待櫃台確認」：都在展開的卡片裡開一個面板，寫明原因再送出。
