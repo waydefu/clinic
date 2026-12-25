@@ -200,6 +200,7 @@ export function mountSlotCalendar(
     latest,
     selectedSlotId,
     from,
+    original = '',
     onSelect,
     optional = false
   }
@@ -236,12 +237,15 @@ export function mountSlotCalendar(
     if (date === null) return '<span class="sc-blank"></span>';
     const count = m.days.get(date)?.length ?? 0;
     const name = dayText(date, today);
-    const label =
-      count === 0
-        ? `${name}${unread(view.ym) ? '' : '，沒有時段'}`
-        : `${name}，${count} 個時段`;
-    const state = `${count === 0 ? ' is-empty' : ''}${date === view.selectedDay ? ' is-selected' : ''}${date === today ? ' is-today' : ''}`;
-    return `<button class="sc-day${state}" type="button" data-sc-key="d${date}" data-slot-day="${date}" aria-label="${escapeHtml(label)}" aria-pressed="${date === view.selectedDay}"${count === 0 ? ' aria-disabled="true"' : ''} tabindex="${date === view.focusDate ? 0 : -1}"><span aria-hidden="true">${Number(date.slice(8))}<span class="sc-listed">（${WEEKDAYS[weekdayIndex(date)]}）</span></span></button>`;
+    const marks = [
+      date === today ? '今天' : '',
+      date === original ? '原本' : ''
+    ].filter(Boolean);
+    const label = `${[name, ...marks].join('，')}${
+      count > 0 ? `，${count} 個時段` : unread(view.ym) ? '' : '，沒有時段'
+    }`;
+    const state = `${count === 0 ? ' is-empty' : ''}${date === view.selectedDay ? ' is-selected' : ''}`;
+    return `<button class="sc-day${state}" type="button" data-sc-key="d${date}" data-slot-day="${date}" aria-label="${escapeHtml(label)}" aria-pressed="${date === view.selectedDay}"${count === 0 ? ' aria-disabled="true"' : ''} tabindex="${date === view.focusDate ? 0 : -1}"><span aria-hidden="true">${Number(date.slice(8))}<span class="sc-listed">（${WEEKDAYS[weekdayIndex(date)]}）</span>${marks.map((mark) => `<small>${mark}</small>`).join('')}</span></button>`;
   };
 
   // 翻到別的月份就收起原本那天的時段：留著會讓人以為點的是眼前這個月。

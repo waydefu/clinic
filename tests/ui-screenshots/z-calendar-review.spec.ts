@@ -446,7 +446,7 @@ const STATES: State[] = [
     enter: async (page, review) => {
       review.decisionFails = true;
       await reviewCard(page, '忙碌：休假')
-        .getByRole('button', { name: '新增忙碌時段' })
+        .getByRole('button', { name: '新增忙碌時段', exact: true })
         .click();
       await expect(
         reviewCard(page, '忙碌：休假').getByRole('alert')

@@ -109,8 +109,10 @@ test.describe('followup page: customers to call', () => {
     );
     await expect(page.locator('#nav-follow-up-count')).toHaveText('5');
     await expect(
-      list.locator('.contact-row:visible [data-contact-outcome="reached"]')
-    ).toHaveCount(4); // 3 位現在要打的，加上剛展開的之後再打
+      page.locator(
+        '#follow-up-section .contact-row:visible [data-contact-outcome="reached"]'
+      )
+    ).toHaveCount(4); // 3 位現在要打的，加上最後面剛展開的之後再打
   });
 
   test('on a 390 wide phone the four results share one line and a row stays short', async ({
@@ -535,6 +537,95 @@ test.describe('followup page: customers to call', () => {
     await page.waitForTimeout(400);
     await expect(input).toHaveValue(day);
     await expect(input).toBeFocused();
+  });
+
+  // 讀到一半的名單這時才回來，而且「之後才要打的」已經沒有人了。
+  for (const how of ['填日期', '按著按鈕'] as const)
+    test(`「之後才要打的」${how}時名單變空：那一塊先留著，放開才收`, async ({
+      page
+    }) => {
+      const server = await serve(page, {
+        contacts: [contact('appointment_e', { nextCallOn: taipeiDay(10) })]
+      });
+      await open(page);
+      const later = page.locator('#contact-later');
+      await later.locator('summary').click();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/v1/contacts', async (route) => {
+        await held;
+        await route.fallback();
+      });
+      const reading = page.waitForRequest('**/v1/contacts');
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('contacts:changed'));
+        document.getElementById('sync-refresh')?.click();
+      });
+      await reading;
+      const item = row(page, 'appointment_e');
+      const button = item.getByRole('button', { name: '沒接' });
+      const input = item.locator('input[type="date"]');
+      if (how === '填日期') {
+        await button.click();
+        await input.fill(taipeiDay(4));
+      } else {
+        await button.hover();
+        await page.mouse.down();
+      }
+      server.contacts.length = 0;
+      const answered = page.waitForResponse('**/v1/contacts');
+      release();
+      await answered;
+      await page.waitForTimeout(400);
+      await expect(later).toBeVisible();
+      if (how === '填日期') {
+        await expect(input).toBeFocused();
+        await expect(input).toHaveValue(taipeiDay(4));
+        await input.blur();
+      } else {
+        await expect(button).toBeVisible();
+        await page.mouse.move(0, 0);
+        await page.mouse.up();
+      }
+      await expect(later).toBeHidden();
+      await expect(item).toHaveCount(0);
+      // 再讀一次，內容一樣：照樣是收起來的。
+      const again = page.waitForResponse('**/v1/contacts');
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('contacts:changed'));
+        document.getElementById('sync-refresh')?.click();
+      });
+      await again;
+      await page.waitForTimeout(200);
+      await expect(later).toBeHidden();
+    });
+
+  test('只有「之後再打」的客人：上面寫要打電話 0，下面那一句不說名單裡有人', async ({
+    page
+  }) => {
+    await serve(page, {
+      contacts: [
+        contact('appointment_v', {
+          target: { kind: 'follow_up', id: 'patient_appointment_v' },
+          reason: 'follow_up_unbooked',
+          status: 'completed',
+          nextCallOn: taipeiDay(3)
+        })
+      ],
+      rows: [
+        visit('appointment_v', {
+          followUp: { decision: 'required', dueAt: null, current: true }
+        }),
+        visit('appointment_w')
+      ]
+    });
+    await open(page);
+    await expect(page.locator('#follow-up-summary')).toContainText(
+      '要打電話\u00a00，還沒登錄\u00a01，還沒約\u00a00'
+    );
+    await expect(page.locator('[data-also-listed]')).toHaveText(
+      '還有 1 位也沒約回診，在「要聯絡的客人」或「之後再打」裡，不算進「還沒約」的件數。'
+    );
   });
 
   // #864 web-booking-modules-5

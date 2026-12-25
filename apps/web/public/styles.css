@@ -1311,13 +1311,16 @@ textarea {
 /* 頁尾電話：號碼本身不在中間斷行（「0800-000-／913」），只在號碼和「（免付費）」
    之間換行。畫面寬不到 12 個字寬（窄螢幕又放大字）時膠囊左右留白收到 0.1 個字寬，
    號碼才放得下；一般字級照舊。連自己一行都放不下時才在「-」後面折。
-   「隱私權政策」是同一種框，一起處理。 */
+   「隱私權政策」是同一種框，一起處理。折成兩行時上下也要留白，字不貼著框。
+   F-W12-16：a[href^='tel:'] 的 inline-block 在這裡改回 inline-flex，字才垂直置中。 */
 .patient-body
   .patient-footer
   > .booking-footer
   a:is([href^='tel:'], [href='/privacy']) {
+  display: inline-flex;
   flex-wrap: wrap;
   overflow-wrap: anywhere;
+  padding-block: var(--space-2xs);
   padding-inline: clamp(0.1rem, (100vw - 12rem) * 0.1, var(--space-xs));
   word-break: keep-all;
 }
@@ -2656,11 +2659,6 @@ dialog {
 }
 .patient-body .patient-header .patient-management-open {
   margin-inline-start: auto;
-}
-/* F-W12-16：電話按鈕的字垂直置中（a[href^='tel:'] 的 inline-block 蓋掉了 inline-flex）。 */
-.patient-body .patient-footer > .booking-footer a[href^='tel:']:not(.button) {
-  align-items: center;
-  display: inline-flex;
 }
 /* F-W12-14：國籍與電話並排（電話怎麼填看國籍）——每格至少 14rem，欄寬不夠就整列堆疊；
    姓名、生日各佔一整列。 */

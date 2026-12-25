@@ -112,7 +112,9 @@ function mountReschedule(ctx, form, appointmentId) {
       .querySelector('[data-reschedule-hint]')
       .replaceChildren(
         ...[
-          slot === undefined ? '還沒選時間' : slotWhen(slot.startsAt),
+          slot !== undefined
+            ? slotWhen(slot.startsAt)
+            : `還沒選${host.querySelector('[data-slot-day][aria-pressed="true"]') === null ? '日期' : '時間'}`,
           form.querySelector('input:checked') === null
             ? '，還沒選是誰要改的'
             : ''
@@ -123,12 +125,15 @@ function mountReschedule(ctx, form, appointmentId) {
   };
   mountSlotCalendar(host, {
     ...slotSource(ctx, appointment.bookingKind),
+    original: taipeiDate(appointment.startsAt),
     onSelect: (slotId) => {
       form.elements.slotId.value = slotId;
       hint();
     }
   });
   form.onchange = hint;
+  // 月曆先畫好選到的那一天，這裡才接到同一次點擊或按鍵。
+  host.onclick = host.onkeydown = hint;
   hint();
 }
 

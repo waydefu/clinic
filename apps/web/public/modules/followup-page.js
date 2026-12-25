@@ -167,7 +167,18 @@ export function contactRowHtml(row, state, today) {
 const line = (text, retry) =>
   `<p class="contact-line" role="status">${escapeHtml(text)}${retry ? ' <button class="button button-tertiary" type="button" data-contact-reload>重試</button>' : ''}</p>`;
 
-/** 整段內容（不含外框）。 */
+const listHtml = (rows, state, today) =>
+  `<ul class="contact-list">${rows.map((row) => contactRowHtml(row, state, today)).join('')}</ul>`;
+
+/** 之後才要打的：今天不用處理，放在整頁最後，在「還沒登錄」「還沒約」之後。 */
+export function laterHtml({ rows = [] }, state, today) {
+  const { later } = splitContacts(rows, today);
+  return later.length === 0
+    ? ''
+    : `<h3 class="subsection-title">之後才要打的（不算在上面的件數裡）</h3><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-tertiary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${listHtml(later, state, today)}</details>`;
+}
+
+/** 「要聯絡的客人」那一段的內容（不含外框）；之後才要打的在 laterHtml。 */
 export function contactsHtml({ rows, truncated }, state, today, status) {
   if (rows === undefined)
     return status === 'error'
@@ -182,8 +193,7 @@ export function contactsHtml({ rows, truncated }, state, today, status) {
   // 過了時間還沒處理的在今天頁處理，不算在件數裡：另外放一段，數字才對得起來。
   const overdue = listed.filter((row) => row.reason === 'overdue');
   const now = listed.filter((row) => row.reason !== 'overdue');
-  const list = (items) =>
-    `<ul class="contact-list">${items.map((row) => contactRowHtml(row, state, today)).join('')}</ul>`;
+  const list = (items) => listHtml(items, state, today);
   return [
     status === 'error' ? line('暫時更新不到，下面是先前讀到的。', true) : '',
     rows.length === 0 ? line('現在沒有要聯絡的客人。') : '',
@@ -192,12 +202,8 @@ export function contactsHtml({ rows, truncated }, state, today, status) {
       : later.length > 0 && !truncated && status !== 'error'
         ? line('今天的電話都打完了。')
         : '',
-    // 今天就能處理的先列，之後才要打的放最後。
     overdue.length > 0
       ? `<p class="contact-aside">過了時間還沒處理的（不算在上面的件數裡）</p>${list(overdue)}`
-      : '',
-    later.length > 0
-      ? `<p class="contact-aside">之後才要打的（不算在上面的件數裡）</p><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-tertiary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${list(later)}</details>`
       : '',
     truncated ? line(`只列出前面的 ${rows.length} 位，處理完再看後面的。`) : ''
   ].join('');
@@ -214,26 +220,33 @@ let host;
 function drawContacts(ctx) {
   const { state, elements } = ctx;
   host = elements['contact-list'];
+  const last = elements['contact-later'];
   const section = elements['contact-section'];
   section.hidden = !contactsShown(state);
+  if (section.hidden) last.hidden = true;
   // 樣式還沒載好就先不畫，免得閃一下沒有樣式的清單。
   if (section.hidden || !styled) return;
-  const html = contactsHtml(
-    contacts ?? { rows: undefined },
-    state,
-    taipeiTodayDate(),
-    phase
-  );
-  if (host.dataset.html === html) return;
-  if (editing(host) || pressing || writing.size > 0) {
-    pendingDraw = true;
-    return;
+  const listed = contacts ?? { rows: undefined };
+  const today = taipeiTodayDate();
+  const parts = [
+    contactsHtml(listed, state, today, phase),
+    laterHtml(listed, state, today)
+  ];
+  const html = parts.join('');
+  if (host.dataset.html !== html) {
+    if (editing(host) || editing(last) || pressing || writing.size > 0) {
+      pendingDraw = true;
+      return;
+    }
+    pendingDraw = false;
+    keepFocus(() => {
+      host.innerHTML = assertRenderable(parts[0]);
+      last.innerHTML = assertRenderable(parts[1]);
+    });
+    host.dataset.html = html;
   }
-  pendingDraw = false;
-  keepFocus(() => {
-    host.innerHTML = assertRenderable(html);
-  });
-  host.dataset.html = html;
+  // 和內容一起收：正在那一塊填或按著時名單變空，不能先把它藏起來。
+  last.hidden = parts[1] === '';
 }
 
 const REREAD_MS = 15_000;
@@ -365,11 +378,12 @@ function unregisteredHtml(state, editingIds, today) {
 function unbookedHtml(state) {
   const { unbooked } = followUpQueues(state);
   const older = olderText(state, '約');
+  // 還要打電話的那幾位怎麼算，由 drawAlso 填：名單可能比這一段晚到。
+  const also = '<p class="contact-line" data-also-listed hidden></p>';
   if (unbooked.length === 0)
-    return older || '<p class="contact-line">沒有要約回診的客人。</p>';
+    return `${also}${older || '<p class="contact-line" data-none>沒有要約回診的客人。</p>'}`;
   const manage = canManage(state);
-  // 同一位也在上面清單裡的那一句由 drawAlso 填：名單可能比這一段晚到。
-  return `<p class="contact-line" data-also-listed hidden></p><ul class="contact-list">${unbooked
+  return `${also}<ul class="contact-list">${unbooked
     .map(({ appointment, decision }) => {
       const id = escapeHtml(appointment.id);
       const item = appointment.itemLabel
@@ -420,7 +434,10 @@ export function summaryHtml(
   });
 }
 
-/** 同一位客人也在上面的清單裡：說清楚，數字才不會看起來對不上。名單到了、變了都重算。 */
+/**
+ * 要回診還沒約、也要打電話的客人算在「要打電話」（或等日期到）：說清楚，「還沒約」的
+ * 數字才不會看起來對不上。名單到了、變了都重算。
+ */
 function drawAlso({ state, elements }) {
   const box =
     elements['follow-up-pending-list'].querySelector('[data-also-listed]');
@@ -434,7 +451,9 @@ function drawAlso({ state, elements }) {
   box.textContent =
     alsoListed === 0
       ? ''
-      : `有 ${alsoListed} 位也在上面「要聯絡的客人」裡，件數只算一次。`;
+      : `還有 ${alsoListed} 位也沒約回診，在「要聯絡的客人」或「之後再打」裡，不算進「還沒約」的件數。`;
+  const none = box.parentElement.querySelector('[data-none]');
+  if (none !== null) none.hidden = alsoListed > 0;
 }
 
 let summary;
@@ -509,7 +528,7 @@ export function bindFollowUpPage(ctx) {
   };
   // 員工自己按的只換那一列，立刻有反應；別列送到一半的按鈕不會被換掉。
   const rowNode = (key) =>
-    host.querySelector(`[data-contact-row="${CSS.escape(key)}"]`);
+    section.querySelector(`[data-contact-row="${CSS.escape(key)}"]`);
   const redrawRow = (row) => {
     rowNode(keyOf(row)).outerHTML = assertRenderable(
       contactRowHtml(row, ctx.state, taipeiTodayDate())

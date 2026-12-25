@@ -240,6 +240,19 @@ describe('hasUnsentEdits with select elements', () => {
     );
   });
 
+  // 「之後才要打的」在另一塊：選了哪天再打、還沒送出，背景同步也要先等。
+  it('looks at the customers to call later too', () => {
+    const querySelectorAll = vi.fn(() => []);
+    hasUnsentEdits({
+      activeElement: null,
+      querySelector: () => null,
+      querySelectorAll
+    });
+    expect(querySelectorAll).toHaveBeenCalledWith(
+      expect.stringContaining('#contact-later')
+    );
+  });
+
   it('treats a changed choice as an unsent edit', () => {
     expect(
       hasUnsentEdits(
