@@ -4507,8 +4507,10 @@ test.describe('patient booking page failure and result states', () => {
     // S1：初診查不到，不能引導去查詢；改請按重試或來電，電話是可撥的連結。
     await expect(status).not.toContainText('查詢／取消回診');
     await expect(status.locator('a[href="tel:+886225771314"]')).toBeVisible();
-    // N6：焦點回到送出鈕，不放在 live region（避免同一則訊息唸兩次）。
-    await expect(page.locator('#confirm-patient-booking')).toBeFocused();
+    // N6：焦點在下一步要按的「重試」，不放在整則訊息上（避免唸兩次）；「送出預約」這時
+    // 收起來，不並排兩顆一樣的（第四輪看圖後）。
+    await expect(status.locator('.inline-retry')).toBeFocused();
+    await expect(page.locator('#confirm-patient-booking')).toBeHidden();
     // 捲到訊息是平滑捲動（scroll-motion，未要求減少動態）：等它停下再量，整則都在視窗內。
     await expect(status).toBeInViewport({ ratio: 1 });
   });
@@ -4789,8 +4791,8 @@ test.describe('patient booking page failure and result states', () => {
     await context.setOffline(true);
     await status.getByRole('button', { name: '重試' }).click();
     await expect(status).toContainText('無法確認預約是否已建立');
-    // 不按重試、改按送出也一樣：前一次可能已經建立。
-    await page.locator('#confirm-patient-booking').click();
+    // 不按重試、在欄位裡按 Enter 送出也一樣：前一次可能已經建立。
+    await page.locator('#patient-name').press('Enter');
     await expect(status).toContainText('無法確認預約是否已建立');
     await expect(status).not.toContainText('未送出');
 
@@ -4810,7 +4812,7 @@ test.describe('patient booking page failure and result states', () => {
     );
     await expect(status).not.toContainText('不會重複預約');
     await context.setOffline(true);
-    await submit.click();
+    await page.locator('#patient-name').press('Enter');
     await expect(status).toContainText('這次沒有送出：目前沒有網路連線');
     await expect(status).toContainText(
       '前一次送出的結果還不確定，可能已經建立'

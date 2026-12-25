@@ -315,7 +315,15 @@ async function runUiAction({
         'beforeend',
         assertRenderable(callButton('primary'))
       );
-    if (anchor !== undefined) reveal(anchor, control);
+    // 結果不明時只留「重試」一顆：送的是同一份，不會變成兩筆（樣式與改內容後的恢復在
+    // patient-brand.css、patient-history.js）。焦點也放在它上面。
+    const only =
+      retry &&
+      onSubmit &&
+      unsureSends.size > 0 &&
+      elements[anchor].lastElementChild;
+    if (only) only.toggleAttribute('data-only');
+    if (anchor !== undefined) reveal(anchor, only || control);
     return false;
   } finally {
     unlock?.();
@@ -623,8 +631,7 @@ function renderServices() {
 function bookingTypeAvailability() {
   if (state === undefined) return { initial: true, follow_up: true };
   if (apiMode) return { initial: !verifiedReturnBooking, follow_up: true };
-  const hasFollowUp =
-    latestFollowUp() !== undefined || verifiedReturnBooking === true;
+  const hasFollowUp = latestFollowUp() !== undefined || verifiedReturnBooking;
   return { initial: !hasFollowUp, follow_up: hasFollowUp };
 }
 
@@ -1011,7 +1018,7 @@ async function requestPatientState({ retry = false } = {}) {
       state = { ...state, slots: [], appointments: [] };
       renderAll();
     } else renderServices();
-    if (retry) message('正在重新載入診所預約資料。', 'info');
+    if (retry) message('正在重新載入診所預約資料。');
   }
 
   try {
@@ -1116,7 +1123,7 @@ elements['patient-services'].addEventListener('click', (event) => {
     .querySelector('.is-selected')
     .focus({ preventScroll: true });
   stopServiceWait();
-  message('時段讀取中，請稍候。', 'info');
+  message('時段讀取中，請稍候。');
   serviceWait = window.setTimeout(
     () => noticeWithRetry('時段讀取較久', UNREAD[1]),
     10_000
@@ -1496,13 +1503,7 @@ async function setCalendarExports(appointment, context) {
       await import('./modules/calendar-export.js');
     // 模組可能在成功畫面之後才到；只要畫面上還是同一筆預約就補上按鈕。
     if (completedAppointment !== appointment) return;
-    Object.assign(
-      google,
-      googleCalendarTarget(appointment, {
-        userAgent: navigator.userAgent,
-        pageUrl: location.href
-      })
-    );
+    Object.assign(google, googleCalendarTarget(appointment));
     google.hidden = false;
   } catch {
     if (completedAppointment !== appointment) return;
@@ -1616,7 +1617,7 @@ function restartBooking({ focusHeading = true } = {}) {
   syncSelectedBookingType();
   renderAll();
   showStep(1, { focusHeading });
-  message('已重新開始。', 'info');
+  message('已重新開始。');
 }
 
 for (const id of ['book-another', 'booking-initial-again'])
@@ -1989,8 +1990,7 @@ window.addEventListener('storage', async (event) => {
   if (event.key !== storageKey) return;
   const refreshed = await requestPatientState();
   if (refreshed === undefined) return;
-  if (refreshed.maintenanceActive)
-    message('預約系統已進入維護，請稍後再試。', 'info');
+  if (refreshed.maintenanceActive) message('預約系統已進入維護，請稍後再試。');
 });
 
 function applyLocalStorageNotices() {

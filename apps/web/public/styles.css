@@ -885,13 +885,11 @@ textarea {
   background: var(--surface-tint);
   border-radius: var(--radius-circle);
   display: inline-flex;
-  font-size: var(--text-body);
   height: 1.7rem;
   justify-content: center;
   width: 1.7rem;
 }
 .booking-stepper li strong {
-  font-size: var(--text-body);
   font-weight: var(--weight-bold);
 }
 .booking-stepper li.is-active {
@@ -909,9 +907,6 @@ textarea {
 .booking-step-progress {
   display: none;
 }
-.booking-panel {
-  min-height: 0;
-}
 .patient-hero,
 #patient-status,
 .booking-stepper,
@@ -919,6 +914,7 @@ textarea {
   grid-column: 1 / -1;
 }
 .booking-panel {
+  min-height: 0;
   min-width: 0;
 }
 .booking-panel-heading {
@@ -963,6 +959,7 @@ textarea {
    改成用 gap 撐開內容、不再硬撐高度；卡片仍遠大於 44px 觸控目標。
    圖示、名稱、說明橫排（介面規則書 R-5），排不下才換行。 */
 .service-choice {
+  align-content: start;
   align-items: center;
   border: 1px solid var(--line);
   color: var(--ink);
@@ -998,23 +995,26 @@ textarea {
   font-size: var(--text-body);
   line-height: 1.6;
 }
-/* 看診項目：右邊寫「選時段」加箭頭，看得出按下去會到下一步；字放大排不下才換到下一行。 */
+/* 看診項目：右邊寫「選時段」加箭頭，看得出按下去會到下一步。手機或字放大時換到下一行，
+   撐滿卡片寬；同一行時多出來的寬度幾乎都給文字。 */
 .service-text {
   display: grid;
-  flex: 1 1 10rem;
+  flex: 99 1 14rem;
   gap: var(--space-2xs);
 }
 /* 整張卡都能按；右邊做成按鈕的樣子才看得出來。還在載入時只有字，不像按鈕。 */
 #patient-services .service-go {
+  align-items: center;
   color: var(--forest-dark);
+  display: flex;
+  flex: 1 0 auto;
   font-weight: var(--weight-bold);
+  justify-content: center;
+  min-height: var(--control-height-lg);
 }
 .service-go:has(svg) {
-  align-items: center;
   border: 1px solid;
   border-radius: var(--radius-pill);
-  display: flex;
-  min-height: var(--control-height-md);
   padding-inline: var(--space-sm);
 }
 .service-go .icon {
@@ -1151,7 +1151,7 @@ textarea {
 }
 .patient-slot-list {
   display: grid;
-  gap: var(--space-xs);
+  gap: var(--space-xs) var(--space-xl);
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
 }
 .slot-period {
@@ -1159,8 +1159,10 @@ textarea {
   display: grid;
   gap: var(--space-2xs);
 }
+/* 分隔線和左邊的留白往空隙裡退，不佔寬度：上午、下午、晚上的按鈕才會一樣寬。 */
 .slot-period + .slot-period {
   border-inline-start: 1px solid var(--line);
+  margin-inline-start: calc(-1px - var(--space-sm));
   padding-inline-start: var(--space-sm);
 }
 .slot-period h4 {
@@ -1511,12 +1513,6 @@ textarea {
     .form-status > .button-secondary
   ) {
   min-height: var(--control-height-lg);
-}
-/* 送出沒成功、下一步是「重試」或打電話時，「送出預約」退成次要（G1）。 */
-.patient-body .booking-submit:has(+ .form-status .button-primary) {
-  background: none;
-  border-color: var(--forest);
-  color: var(--forest-dark);
 }
 /* 訊息裡的主要按鈕、讀不到或沒有時段的說明：文字在上，按鈕各佔一整行。 */
 .patient-body
@@ -2031,13 +2027,7 @@ label:has(> input[type='radio']) {
     text-align: center;
   }
   .booking-stepper li strong {
-    display: block;
     line-height: 1.25;
-    white-space: normal;
-  }
-  .booking-stepper li.is-active,
-  .booking-stepper li:not(.is-active) {
-    flex: 1 1 0;
   }
   .booking-stepper li span {
     height: 1.9rem;
@@ -2054,9 +2044,8 @@ label:has(> input[type='radio']) {
   .slot-period + .slot-period {
     border-inline-start: 0;
     border-top: 1px solid var(--line);
-    margin-top: var(--space-xs);
-    padding-inline-start: 0;
-    padding-top: var(--space-sm);
+    margin: var(--space-xs) 0 0;
+    padding: var(--space-sm) 0 0;
   }
   #patient-booking-app:not([hidden]) {
     grid-template-columns: 1fr;
