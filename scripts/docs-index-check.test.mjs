@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  HISTORY_INDEX,
   INDEX,
   missingIndexEntry
 } from '../.claude/hooks/docs-index-check.mjs';
@@ -26,7 +27,8 @@ describe('missingIndexEntry', () => {
   it.each([
     ['outside docs/', 'scripts/new.md'],
     ['not markdown', 'docs/plans/new.json'],
-    ['the index itself', INDEX]
+    ['the index itself', INDEX],
+    ['the history index', HISTORY_INDEX]
   ])('stays silent for a file that is %s', (_label, path) => {
     expect(missingIndexEntry(path, indexText)).toBe(false);
   });
@@ -52,6 +54,7 @@ describe('docs-index-check hook', () => {
     roots.push(root);
     mkdirSync(join(root, 'docs'));
     writeFileSync(join(root, INDEX), indexText);
+    writeFileSync(join(root, HISTORY_INDEX), '- [Old](reviews/old.md)\n');
     return root;
   }
 
@@ -67,21 +70,26 @@ describe('docs-index-check hook', () => {
     expect(result.status).toBe(0);
     expect(
       JSON.parse(result.stdout).hookSpecificOutput.additionalContext
-    ).toContain('docs/unlinked.md is not linked from docs/README.md');
+    ).toContain(
+      'docs/unlinked.md is not linked from docs/README.md or docs/HISTORY.md'
+    );
   });
 
-  it('says nothing when the doc is linked', () => {
-    const root = project();
-    const result = run(
-      JSON.stringify({
-        cwd: root,
-        tool_input: { file_path: join(root, 'docs/plans/linked.md') }
-      }),
-      root
-    );
-    expect(result.status).toBe(0);
-    expect(result.stdout).toBe('');
-  });
+  it.each(['docs/plans/linked.md', 'docs/reviews/old.md'])(
+    'says nothing when %s is linked from either index page',
+    (file) => {
+      const root = project();
+      const result = run(
+        JSON.stringify({
+          cwd: root,
+          tool_input: { file_path: join(root, file) }
+        }),
+        root
+      );
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe('');
+    }
+  );
 
   it('never breaks an edit on malformed input', () => {
     const result = run('not json', project());

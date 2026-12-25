@@ -9,6 +9,14 @@
 // This reporter can only turn a passing run into a failing one, never the
 // reverse, and it fails the run if it breaks itself.
 
+// CI splits one E2E group into several jobs, so the per-run cap alone would grow
+// with the number of shards. Each job therefore reports how many tests it ran
+// and how many stalls it allowed; `Verification evidence` applies the same cap
+// to the whole group and fails when any job reported nothing.
+
+import { appendFileSync } from 'node:fs';
+import process from 'node:process';
+
 export const ALLOWED_PROJECT = 'webkit';
 // More than this many allowed flakes in one Playwright run (one e2e job)
 // means something systemic.
@@ -77,6 +85,15 @@ export function classifyFlakyTests(tests, port) {
   return { allowed, rejected, fail: rejected.length > 0 || overCap, overCap };
 }
 
+// `E2E_JOB` is the verify.yml matrix value, which doubles as the output name.
+export function reportJobResult({ tests, allowed }, env = process.env) {
+  if (!env.E2E_JOB || !env.GITHUB_OUTPUT) return;
+  appendFileSync(
+    env.GITHUB_OUTPUT,
+    `${env.E2E_JOB}=${JSON.stringify({ tests, allowed })}\n`
+  );
+}
+
 export default class FlakyAllowanceReporter {
   constructor(options = {}) {
     this.port = options.port;
@@ -119,6 +136,10 @@ export default class FlakyAllowanceReporter {
         console.log(
           `[flaky-allowance] ${verdict.allowed.length} goto stalls exceed the per-run cap of ${MAX_ALLOWED_PER_RUN}`
         );
+      reportJobResult({
+        tests: tests.length,
+        allowed: verdict.allowed.length
+      });
       fail = verdict.fail;
     } catch (error) {
       console.log(`[flaky-allowance] failing the run closed: ${error}`);
