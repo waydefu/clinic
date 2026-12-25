@@ -676,7 +676,8 @@
 
 ### 程式寫法
 
-- **網頁不打包成單一檔案**：上線的檔案要能逐檔對回原始碼。載入速度用預先載入（`modulepreload`）處理，檔案數量由檢查把關。（[Web-standards audit directions -…](phase-1-decision-register.md#web-standards-audit-directions---2026-07-26)）
+- **網頁不打包成單一檔案**：上線的檔案要能逐檔對回原始碼。載入速度用預先載入（`modulepreload`）處理，檔案數量由檢查把關。（[Web-standards audit directions -…](phase-1-decision-register.md#web-standards-audit-directions---2026-07-26)、[PUBLISH-MERGE-2026-12-25](phase-1-decision-register.md#publish-merge-2026-12-25三個大的網頁程式檔分小檔寫發布時併回一個檔)）
+- **三個檔例外**：`patient-app.js`、`admin-bootstrap.js`、`modules/admin-view.js` 可以把原始碼分成小檔，發布時各自併回一個檔；出貨的檔數與下載量上限不變。其他檔要比照，須另立條目。（[PUBLISH-MERGE-2026-12-25](phase-1-decision-register.md#publish-merge-2026-12-25三個大的網頁程式檔分小檔寫發布時併回一個檔)）
 - **資料編號**：正式資料用資料庫自動產生的編號；診所需要的流水號另設欄位，不拿來當資料編號。（[D-013 Branch protection: require…](phase-1-decision-register.md#d-013-branch-protection-required-check-plus-an-admin-bypass---2026-07-26)）
 - **畫面的資料來源**：C1 測試環境交付的預約頁與工作臺以後端資料為準，不得用瀏覽器暫存或假資料充當；本機 127.0.0.1 的示範模式不在此限。（[IP-001 scope clarification — 202…](phase-1-decision-register.md#ip-001-scope-clarification--2026-09-15)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **寫進網頁的內容**：每個插入的值都要先轉義，`trusted-html.js` 是第二層結構檢查，不引入消毒套件。日後要把它當完整消毒器使用，須另立條目。（[SHORTCUT-LEDGER-2026-12-13](phase-1-decision-register.md#shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清)）
@@ -902,6 +903,7 @@ ff693dc0d06c phase2-backlog-2026-12-01-第二期未來規劃
 29a4605a330c postaccept-early-2026-12-09驗收後的工程提前開工驗收後才合併
 4ac5dc63dd18 privacy-test-url-wording-2026-12-23測試網址的例外句改成白話
 7d6d1762a788 product-direction-2026-12-15第一期的定位設計標準與文件瘦身
+0f3ec3c636c8 publish-merge-2026-12-25三個大的網頁程式檔分小檔寫發布時併回一個檔
 41a1548cebb5 ratify-727-2026-12-09追認-727-在凍結前合併
 67100de92a1e recorded-inputs
 82d1facecbd8 schedule-closure-2026-12-17某天某段不開放預約
@@ -925,7 +927,7 @@ f63f7273db11 synthetic-front-desk-capability-baseline---2026-07-25
 d57ae8d5ed3a visit-transition-timing-2026-12-02爽約到診的時間規則與月報維護費
 e373ba8c0d12 w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認
 1b9ac1786fea web-build-profile-2026-12-08網頁建置加-web_build_profileproduction-產物不得含合成模式
-a5ed21049b2b web-standards-audit-directions---2026-07-26
+bfcbabe663e0 web-standards-audit-directions---2026-07-26
 94172794f5c4 wp-b1-c1-api-deployment--2026-09-14-superseded-waiting-packet
 53ac02b56582 wp-b1b11-signed-internal-preproduction-decisions--2026-09-15
 3a16b9d6f676 wp-b2a-lookup-limiter-under-a-bypassable-proxy-chain--2026-09-26
