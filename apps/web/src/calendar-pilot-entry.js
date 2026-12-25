@@ -639,11 +639,8 @@ function candidateDecisions(candidate) {
   const google =
     candidate.startsAt === null ? '' : ` ${displayTime(candidate.startsAt)}`;
   // 結果訊息寫出是哪一天幾點：卡片這時已經不在清單上，看不到「這段時間」是哪段。
-  const span =
-    candidate.startsAt === null || candidate.endsAt === null
-      ? ''
-      : `：${rangeParts(candidate.startsAt, candidate.endsAt).join('')}`;
-  const handled = `已處理${google}這一筆`;
+  // 手機上要一行放得下：變兩行會把清單往下推，Safari 不會自己捲回來。
+  const handled = `已處理這一筆${google}。`;
   const clinic =
     candidate.before === null
       ? ''
@@ -658,19 +655,20 @@ function candidateDecisions(candidate) {
     `維持${google}`,
     `${name}將以 Google 日曆的版本取代診所資料。`
   );
+  const moved = `${name}已改到${google || ' Google 的時間'}。`;
   const deleted = candidate.kind === 'cancel_appointment';
   // 要選哪一邊的卡片，「保留診所」一律排在前面。
   const keepClinic = deleted
     ? decision(
         'reject',
         '保留診所預約',
-        `已保留${subject.booking}${clinic}，Google 日曆會重新建立。`,
+        `已保留${subject.booking}${clinic}。`,
         `${subject.booking}維持不變；Google 日曆會重新建立被刪除的事件。`
       )
     : decision(
         'reject',
         '保留診所的時間',
-        `${name}維持${clinic || '診所的時間'}，Google 日曆會改回。`,
+        `${name}維持${clinic || '診所的時間'}。`,
         sides(
           `維持${clinic}`,
           `從${google} 改回${clinic}`,
@@ -684,13 +682,13 @@ function candidateDecisions(candidate) {
         ? decision(
             'reject',
             '標記已處理',
-            `${handled}。`,
+            handled,
             `還沒幫${candidate.suggestedPatientName}建立預約的話，請先建立；這張卡片會移除，不再提醒。`
           )
         : decision(
             'reject',
             candidate.titlePrefill ? '不新增預約' : '標記已處理',
-            `${handled}。`,
+            handled,
             isGone(candidate)
               ? 'Google 上已經沒有這筆，診所這邊不會有變動。'
               : `Google 日曆上的${name}會留著，診所這邊不會多一筆預約，這裡也不再提醒。`
@@ -710,7 +708,7 @@ function candidateDecisions(candidate) {
         ...decision(
           'resolve',
           '採用 Google 的時間',
-          `${name}已改到${google}。`,
+          moved,
           useGoogle,
           candidate.startsAt
         ),
@@ -722,7 +720,7 @@ function candidateDecisions(candidate) {
     decision(
       'reject',
       label,
-      `${handled}，診所的資料沒有變。`,
+      handled,
       `Google 日曆上的${name}${google}不會寫入診所資料。`
     );
   if (candidate.kind === 'invalid_format') return [reject('不採用這筆事件')];
@@ -734,7 +732,7 @@ function candidateDecisions(candidate) {
       decision(
         'accept',
         '採用 Google 的時間',
-        `${name}已改到${google}。`,
+        moved,
         useGoogle,
         candidate.startsAt,
         '之後要再改，請到工作臺改期。'
@@ -756,7 +754,7 @@ function candidateDecisions(candidate) {
     update_block: ['採用 Google 的忙碌時間', '保留原忙碌時間'],
     release_block: ['解除忙碌時段', '保留忙碌時段']
   }[candidate.kind] ?? ['核准', '拒絕'];
-  const done = `已${candidate.kind === 'update_block' ? '改忙碌時段' : acceptLabel}${span}。`;
+  const done = `已${candidate.kind === 'update_block' ? '改忙碌時段' : acceptLabel}${google}。`;
   // 只有「照日曆新增預約」是單純往前走的一步，才用主要按鈕；改時間、刪除與忙碌
   // 兩顆一樣重，不替員工選邊（負責人選的樣稿）。
   const accept = {

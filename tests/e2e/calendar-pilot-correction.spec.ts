@@ -1033,6 +1033,10 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       const before = await decided.evaluate(
         (node) => node.getBoundingClientRect().top
       );
+      // The row the result takes over is one line high.
+      const row = await page
+        .getByRole('status')
+        .evaluate((node) => node.getBoundingClientRect().height);
       await page.keyboard.press('Enter');
       await expect(approve).toHaveText('正在核准…');
       await expect(approve).toHaveAttribute('aria-disabled', 'true');
@@ -1047,9 +1051,12 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       expect(state.decisions).toHaveLength(1);
       const status = page.getByRole('status');
       await expect(status).toBeVisible();
-      await expect(status).toHaveText(
-        '已新增忙碌時段：9月10日（二）11:00–11:30。'
-      );
+      await expect(status).toHaveText('已新增忙碌時段 9月10日（二）11:00。');
+      // A second line would push the whole list down under the finger; Safari
+      // does not scroll to make up for it.
+      expect(
+        await status.evaluate((node) => node.getBoundingClientRect().height)
+      ).toBeLessThanOrEqual(row + 1);
       const next = card(page, '忙碌：休假');
       await expect(
         next.getByRole('button', { name: '新增忙碌時段' })
@@ -2391,7 +2398,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     const clear = page.locator('[data-lead][data-clear]');
     // The result message and the all-clear block are both readable.
     await expect(page.getByRole('status')).toHaveText(
-      '已新增忙碌時段：9月10日（二）11:00–11:30。'
+      '已新增忙碌時段 9月10日（二）11:00。'
     );
     await expect(clear).toBeVisible();
     await expect(clear).toHaveText('目前沒有要確認的。');
@@ -2853,7 +2860,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       );
       await approve.click();
       await expect(page.getByRole('status')).toHaveText(
-        '已新增忙碌時段：9月10日（二）11:00–11:30。'
+        '已新增忙碌時段 9月10日（二）11:00。'
       );
       await expect(
         card(page, '忙碌：休假').getByRole('button', { name: '新增忙碌時段' })
@@ -2881,7 +2888,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     );
     await decided.getByRole('button', { name: '新增忙碌時段' }).click();
     await expect(page.getByRole('status')).toHaveText(
-      '已新增忙碌時段：9月10日（二）11:00–11:30。'
+      '已新增忙碌時段 9月10日（二）11:00。'
     );
     const next = card(page, '忙碌：休假');
     await expect(
@@ -3023,7 +3030,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(first).toBeVisible();
     await first.getByRole('button', { name: '新增忙碌時段' }).click();
     await expect(page.getByRole('status')).toHaveText(
-      '已新增忙碌時段：9月4日（三）09:00–09:30。'
+      '已新增忙碌時段 9月4日（三）09:00。'
     );
     // The next card's button sits partly below the fold: the page scrolls it
     // whole into view (the top bar may leave the screen; nothing sticky may
@@ -3063,7 +3070,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     // Click it where it is; Playwright would scroll it into view first.
     await approve.evaluate((node) => (node as HTMLButtonElement).click());
     await expect(page.getByRole('status')).toHaveText(
-      '已新增忙碌時段：9月10日（二）11:00–11:30。'
+      '已新增忙碌時段 9月10日（二）11:00。'
     );
     await expect(
       card(page, '忙碌：休假').getByRole('button', { name: '新增忙碌時段' })
@@ -3517,7 +3524,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         .getByRole('button', { name: '新增忙碌時段' })
         .click();
       await expect(page.getByRole('status')).toHaveText(
-        '已新增忙碌時段：9月4日（三）09:00–09:30。'
+        '已新增忙碌時段 9月4日（三）09:00。'
       );
       await check('result message', 14);
     });
