@@ -471,7 +471,8 @@ for (const [width, height] of [
             lockedAt: '2027-02-05T16:00:00.000Z',
             uniqueStaffUsers: 3,
             bookingCreatedCount: 41,
-            usageClassification: 'used',
+            // 伺服器只有資料完整時才判斷有沒有使用。
+            usageClassification: 'insufficient_evidence',
             maintenanceFeeTwd: null
           });
         if (p.endsWith('/milestones'))
@@ -642,6 +643,25 @@ for (const [width, height] of [
     test('日曆審核 沒有待審', async ({ page }) => {
       await review(page, []);
       await shot(page, '日曆審核-沒有待審');
+    });
+    // Google 上的忙碌還沒按「新增忙碌時段」就被刪掉：診所從來沒有擋過這一段。
+    test('日曆審核 沒加過的忙碌被刪', async ({ page }) => {
+      const gone = at('2027-01-08', '12:30');
+      await review(page, [
+        {
+          ...B,
+          candidateId: 'c4',
+          kind: 'release_block',
+          displayLabel: '忙碌：會議',
+          ...gone,
+          before: { kind: 'busy', displayLabel: '忙碌：會議', ...gone }
+        }
+      ]);
+      await expect(page.locator('[data-candidates] > li')).toHaveCount(1);
+      await shot(page, '日曆審核-沒加過的忙碌被刪');
+      await page.getByRole('button', { name: '標記已處理' }).click();
+      await expect(page.locator('dialog.cp-dialog[open]')).toBeVisible();
+      await shot(page, '日曆審核-沒加過的忙碌被刪按了標記已處理', DIALOG);
     });
     test('日曆審核 讀不到診所時間', async ({ page }) => {
       await review(page, [{ ...LIST()[0], before: null }]);
