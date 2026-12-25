@@ -677,7 +677,7 @@ h3 {
   font-size: var(--text-body);
   font-weight: var(--weight-bold);
   margin: var(--space-xs) 0 0;
-  padding: var(--space-xs) var(--space-xs);
+  padding: var(--space-xs);
 }
 .form-status[data-state='success'] {
   background: var(--success-soft);
@@ -1004,9 +1004,18 @@ textarea {
   flex: 1 1 10rem;
   gap: var(--space-2xs);
 }
+/* 整張卡都能按；右邊做成按鈕的樣子才看得出來。還在載入時只有字，不像按鈕。 */
 #patient-services .service-go {
   color: var(--forest-dark);
   font-weight: var(--weight-bold);
+}
+.service-go:has(svg) {
+  align-items: center;
+  border: 1px solid;
+  border-radius: var(--radius-pill);
+  display: flex;
+  min-height: var(--control-height-md);
+  padding-inline: var(--space-sm);
 }
 .service-go .icon {
   margin-inline-start: var(--space-3xs);
@@ -1180,7 +1189,7 @@ textarea {
 }
 .patient-form-section-fields {
   display: grid;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
   min-width: 0;
 }
 /* 同意條款是法律文字。用最小字級呈現要人同意的東西，形式上就不對。 */
@@ -2122,9 +2131,7 @@ label:has(> input[type='radio']) {
 
 /* ---- 表單：必填標示與逐欄位錯誤 ---- */
 .form-required-note {
-  margin: 0 0 var(--space-xs);
-  font-size: var(--text-body);
-  opacity: 0.8;
+  margin-top: 0;
 }
 .required-mark {
   color: var(--danger);
@@ -2166,7 +2173,7 @@ label:has(> input[type='radio']) {
   flex-wrap: wrap;
   gap: var(--space-xs);
   margin: var(--space-2xs) 0;
-  padding: var(--space-xs) var(--space-xs);
+  padding: var(--space-xs);
 }
 .tag-option {
   align-items: center;
@@ -2261,33 +2268,19 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
 .inline-policy-link:hover {
   color: var(--forest-dark);
 }
-/* 患者自述欄位的分組。<fieldset> 的預設邊框在這個介面裡太重，改用與其他欄位
-   一致的細線，legend 則維持原生位置——它是這一組的名稱，報讀器靠它說明
-   「接下來這些勾選框是在問什麼」。 */
-.patient-fieldset {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  margin: 0;
-  min-width: 0;
-  padding: var(--space-xs) var(--space-sm) var(--space-sm);
-}
-/* 分組名稱預設是淡色（它在說「接下來這幾個勾選是在問什麼」）。
-   帶 .field-legend 的那一種例外：那是一個**必填欄位**的名稱，要與其他欄位的
-   標籤長得一樣，所以不套這組樣式。 */
-.patient-fieldset > legend:not(.field-legend) {
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-  font-weight: var(--weight-bold);
-  padding-inline: var(--space-3xs);
-}
-.patient-fieldset > legend.field-legend {
-  padding-inline: var(--space-3xs);
-}
-/* 分組裡的標籤清單不需要再一層外框——fieldset 已經是那個框了。 */
+/* 一組選項（國籍、生日）：不加外框，名稱和其他欄位的標籤同一種字、同一條左緣。
+   間距只有兩種：欄位之間一種，名稱到輸入格之間一種（和 label 的 gap 相同）。 */
+.patient-fieldset,
 .patient-fieldset .tag-picker {
   border: 0;
   margin: 0;
+  min-width: 0;
   padding: 0;
+}
+.patient-fieldset > legend {
+  color: var(--ink-muted);
+  font-weight: var(--weight-bold);
+  padding: 0 0 var(--space-2xs);
 }
 /* 生日的月、日兩格（GOV.UK date input），欄寬跟著兩位數的內容走。 */
 .date-input {
@@ -2660,18 +2653,17 @@ dialog {
 .patient-body .patient-header .patient-management-open {
   margin-inline-start: auto;
 }
-/* F-W12-14：國籍與電話並排（電話怎麼填看國籍）——每格至少 14rem，欄寬不夠就整列堆疊；
+/* F-W12-14：國籍與電話並排（電話怎麼填看國籍）——每格至少 13rem，欄寬不夠就整列堆疊；
    姓名、生日各佔一整列。 */
-.patient-body #patient-identity-section .patient-form-section-fields {
+#patient-identity-section .patient-form-section-fields {
   grid-template-columns: repeat(
     auto-fit,
-    minmax(min(100%, max(14rem, calc((100% - var(--space-xs)) / 2))), 1fr)
+    minmax(min(100%, max(13rem, (100% - 1rem) / 2)), 1fr)
   );
 }
-.patient-body
-  #patient-identity-section
+#patient-identity-section
   .patient-form-section-fields
-  > :is(label:first-child, label ~ fieldset:nth-of-type(n + 2)) {
+  > :is(:first-child, :nth-child(n + 4)) {
   grid-column: 1 / -1;
 }
 /* 放大字時主題選單換到標籤下面，不伸出畫面。 */
@@ -2798,7 +2790,6 @@ dialog {
 }
 @container patient-form (width < 12rem) {
   .patient-body .patient-form-section,
-  .patient-body .patient-fieldset,
   .patient-body .patient-contact-options,
   .patient-body .consent-preview {
     border-inline: 0;
@@ -2811,9 +2802,6 @@ dialog {
   }
   .patient-body .patient-contact-options {
     border-bottom: 0;
-  }
-  .patient-body .patient-fieldset > legend {
-    padding-inline: 0;
   }
   .patient-body .patient-form-section .button {
     padding-inline: var(--space-2xs);

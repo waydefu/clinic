@@ -97,7 +97,11 @@ export async function createManagedCards(app) {
       );
     };
     draw();
-    app.bindCalendar(view, draw);
+    app.bindCalendar(view, () => {
+      draw();
+      // 小螢幕上時段在月曆下面：換一天就把它帶進畫面，不用自己往下捲。
+      host.lastElementChild.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   function render() {
@@ -110,6 +114,8 @@ export async function createManagedCards(app) {
             .map((appointment) =>
               managedCardHtml(appointment, {
                 code: codeLabel(appointment.id),
+                when: app.whenHtml(appointment.startsAt),
+                shortWhen: app.shortWhen(appointment.startsAt),
                 state: app.dataReady ? app.state : undefined,
                 canManage: !app.apiMode || Boolean(app.currentReturnSession()),
                 busy: app.managedOperationPending(appointment.id),

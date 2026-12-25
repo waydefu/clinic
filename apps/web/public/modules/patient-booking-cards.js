@@ -9,7 +9,7 @@ import {
   patientCancellationEligibility,
   patientRescheduleTargets
 } from './patient-booking-management.js';
-import { escapeHtml, formatFullDate, formatTime } from './ui-format.js';
+import { escapeHtml, formatFullDate } from './ui-format.js';
 
 // 給客人看的說法：不用工作臺的短字，也不說「取消待確認」，對客人而言是診所在處理。
 const PATIENT_STATUS_LABELS = {
@@ -21,9 +21,6 @@ const PATIENT_STATUS_LABELS = {
   no_show: '未到'
 };
 const statusLabel = (status) => PATIENT_STATUS_LABELS[status] ?? status;
-
-const fullWhen = (startsAt) =>
-  escapeHtml(`${formatFullDate(startsAt)} ${formatTime(startsAt)}`);
 
 // 姓名由伺服器遮罩；舊版 API 沒給就不寫姓名。日期是台北日期，例如「12月20日」。
 export function returnInviteHtml({ maskedName = '已確認身分', followUpDueAt }) {
@@ -37,9 +34,10 @@ export function returnInviteHtml({ maskedName = '已確認身分', followUpDueAt
 }
 
 // state 未給（資料還沒載入）時不列改期時段；canManage 為 false 表示沒有可用的線上身分。
+// `when` 是和第三步、完成頁同一種寫法的日期時間（已轉義的 HTML），`shortWhen` 是一行的文字。
 export function managedCardHtml(
   appointment,
-  { code, state, canManage, busy, picking = false, nowMs }
+  { code, when, shortWhen, state, canManage, busy, picking = false, nowMs }
 ) {
   const id = escapeHtml(appointment.id);
   const eligibility = patientCancellationEligibility(appointment, nowMs);
@@ -61,9 +59,11 @@ export function managedCardHtml(
   const choosing = picking && !busy && targets.length > 0;
   const toggle = (label) =>
     `<button class="button button-secondary" type="button" data-managed-reschedule="${id}" aria-expanded="${choosing}" ${pending}>${label}</button>`;
-  const rescheduleAction = choosing
-    ? `<div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼時候？</h3><p>原本：${fullWhen(appointment.startsAt).replace(/^\d+年/, '')}</p><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div>${toggle('返回')}</div>`
-    : targets.length > 0
+  // 挑選時整張卡只留一行原本的時間，時段才在畫面裡。
+  if (choosing)
+    return `<article class="booking-lookup-card"><div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼時候？</h3><p>${escapeHtml(appointment.maskedName ?? '')} 原本：${escapeHtml(shortWhen)}</p><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div>${toggle('返回')}</div></article>`;
+  const rescheduleAction =
+    targets.length > 0
       ? toggle('改期')
       : // 先說清楚，免得想改期的人先取消而失去名額。時段讀取失敗時清單是空的，
         // 不能說「沒有時段」；真的額滿時清單裡仍有已占用的時段。
@@ -79,5 +79,5 @@ export function managedCardHtml(
   ]
     .filter(Boolean)
     .join(' · ');
-  return `<article class="booking-lookup-card">${who}<div class="booking-lookup-card-heading"><strong>${fullWhen(appointment.startsAt)}</strong><span class="status-chip status-${escapeHtml(appointment.status)}">${escapeHtml(statusLabel(appointment.status))}</span></div><span>${escapeHtml(kindItem)}</span><span class="code">${escapeHtml(code)}</span>${rescheduleAction}${choosing ? '' : cancelAction}</article>`;
+  return `<article class="booking-lookup-card"><div class="booking-lookup-card-heading">${who}<span class="status-chip status-${escapeHtml(appointment.status)}">${escapeHtml(statusLabel(appointment.status))}</span></div><div class="booking-context"><strong>${when}</strong><span class="keep-phrase">${escapeHtml(kindItem)}</span> <span class="code keep-phrase">${escapeHtml(code)}</span></div>${rescheduleAction}${cancelAction}</article>`;
 }

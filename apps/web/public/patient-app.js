@@ -614,7 +614,7 @@ function renderServices() {
   elements['patient-services'].innerHTML = assertRenderable(
     PATIENT_SERVICES.map(
       (service) =>
-        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><span class="service-text"><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span></span><span class="service-go">選時段${spriteIcon('back')}</span>${service.id === selectedServiceId ? spriteIcon('check') : ''}</button>`
+        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><span class="service-text"><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span></span><span class="service-go">${dataReady ? `選時段${spriteIcon('back')}` : stateReadPending ? '載入中' : ''}</span>${service.id === selectedServiceId ? spriteIcon('check') : ''}</button>`
     ).join('')
   );
 }
@@ -882,8 +882,12 @@ function renderConfirmation() {
     return;
   }
   // 和完成頁同一種寫法：日期一行、時間最大；項目與診所名稱各是一塊，不留落單的「・」。
+  const kind = `<span class="keep-phrase">${escapeHtml(kindText(selectedBookingType, selectedServiceId))}</span>`;
   elements['booking-confirmation-summary'].innerHTML = assertRenderable(
-    `<strong>${whenHtml(slot.startsAt)}</strong><span class="keep-phrase">${escapeHtml(kindText(selectedBookingType, selectedServiceId))}</span> <span class="keep-phrase">${escapeHtml(CLINIC.name)}</span>`
+    `<strong>${whenHtml(slot.startsAt)}</strong>${kind} <span class="keep-phrase">${escapeHtml(CLINIC.name)}</span>`
+  );
+  elements['booking-summary'].innerHTML = assertRenderable(
+    `<strong>${escapeHtml(shortWhen(slot.startsAt))}</strong>${kind}`
   );
   updateSubmitState();
 }

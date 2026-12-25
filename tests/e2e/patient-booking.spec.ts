@@ -1691,7 +1691,7 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#booking-result')).not.toContainText('預約末碼');
     // 結果畫面顯示新時間（與查詢卡同一個格式）。
     const newWhen = await page
-      .locator('.booking-lookup-card-heading strong')
+      .locator('.booking-lookup-card .booking-context strong')
       .innerText();
     await expect.soft(page.locator('#booking-result')).toContainText(newWhen);
 

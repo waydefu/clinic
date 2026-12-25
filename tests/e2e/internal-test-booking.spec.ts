@@ -1875,7 +1875,9 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     await createVerifiedReturnBooking(page, 'slot_overlay_open');
     await openCreatedBookingManagement(page);
-    const cardTime = page.locator('.booking-lookup-card-heading strong');
+    const cardTime = page.locator(
+      '.booking-lookup-card .booking-context strong'
+    );
     const oldWhen = await cardTime.innerText();
     await pickRescheduleSlot(page, 'slot_overlay_alt');
     await page.getByRole('button', { name: '確認改期' }).click();
