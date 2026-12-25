@@ -18,6 +18,7 @@ WHAT = {
     '預約頁-第二步讀不到時段': '客人預約頁第二步，讀取時段失敗',
     '預約頁-第三步空白': '客人預約頁第三步，已選好時段，資料還沒填',
     '預約頁-第三步漏填': '客人預約頁第三步，資料沒填就按送出',
+    '預約頁-第三步電話填123按送出': '客人預約頁第三步，電話只填 123，游標還在電話格就直接按「送出預約」之後',
     '預約頁-第三步送出不確定': '客人預約頁第三步，按送出後不確定預約有沒有建立',
     '預約頁-完成頁': '客人預約頁，預約完成',
     '預約頁-查詢找不到': '客人預約頁的查詢視窗，查不到符合的預約',
@@ -88,7 +89,7 @@ def main(raw, out, version):
             part.save(out / name, quality=92, method=6)
             note = '' if count == 1 else f'；由上往下第 {index + 1} 段，共 {count} 段'
             lines.append(f'- {name}：{WHAT[state]}（{WIDTHS[width]}、{theme}）{note}')
-    head = f'# 畫面驗收截圖清單\n\n版本：`{version}`。資料都是假的。\n\n'
+    head = f'拍攝的 commit：{version}\n\n資料都是假的。\n\n'
     (out / '清單.md').write_text(head + '\n'.join(lines) + '\n', encoding='utf-8')
     print(len(lines), '張')
 

@@ -77,7 +77,11 @@ const P = [
   '姚麗華',
   '方冠廷',
   '丁曉雯',
-  '孟慶豐'
+  '孟慶豐',
+  '沈美雲',
+  '石家銘',
+  '龔淑娟',
+  '白冠霖'
 ];
 const T = '2027-01-06';
 export const person = (i: number) => ({
@@ -189,24 +193,28 @@ const contact = (i: number, reason: string, x: any = {}) => ({
   ...x
 });
 export const contacts = () => [
-  contact(13, 'rescheduled', {
+  // 改到的時間要和本週、找預約裡這位客人的預約同一筆。
+  contact(15, 'rescheduled', {
     status: 'confirmed',
+    startsAt: iso('2027-01-07', '15:30'),
+    previousStartsAt: iso('2027-01-06', '15:30'),
     consultant: { consultantId: 'consultant_alpha' }
   }),
-  contact(14, 'cancelled', {
+  contact(40, 'cancelled', {
     nextCallOn: '2027-01-06',
     lastOutcome: 'no_answer',
     lastOutcomeAt: iso('2027-01-05', '16:20')
   }),
   {
-    ...contact(15, 'follow_up_unbooked'),
-    target: { kind: 'follow_up', id: 'patient_15' }
+    ...contact(41, 'follow_up_unbooked'),
+    target: { kind: 'follow_up', id: 'patient_41' }
   },
-  contact(16, 'overdue', {
+  contact(42, 'overdue', {
     status: 'confirmed',
-    startsAt: iso('2027-01-02', '15:00')
+    startsAt: iso('2027-01-02', '16:00')
   }),
-  contact(17, 'cancelled', {
+  contact(43, 'cancelled', {
+    previousStartsAt: iso('2027-01-08', '14:30'),
     nextCallOn: '2027-01-14',
     lastOutcome: 'call_later',
     lastOutcomeAt: iso('2027-01-05', '17:00')

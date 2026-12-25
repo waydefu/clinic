@@ -30,11 +30,16 @@ const setTheme = (page, t) =>
       if ([...pick.options].some((o) => o.value === x)) pick.value = x;
   }, t);
 
-async function shot(page, name, { themes = ['light'], dialog = false } = {}) {
+async function shot(
+  page,
+  name,
+  { themes = ['light'], dialog = false, keepFocus = false } = {}
+) {
   await page.mouse.move(-10, -10);
-  await page.evaluate(() => {
-    document.activeElement?.blur?.();
-  });
+  if (!keepFocus)
+    await page.evaluate(() => {
+      document.activeElement?.blur?.();
+    });
   const base = page.viewportSize();
   if (!dialog)
     await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
@@ -193,6 +198,37 @@ for (const [width, height] of [
       await page.locator('#confirm-patient-booking').click();
       await expect(page.locator('#booking-result')).toContainText(/年/);
       await shot(page, '預約頁-完成頁');
+    });
+    test('預約頁 電話填 123', async ({ page }) => {
+      await booking(page);
+      await toForm(page);
+      await fill(page);
+      const phone = page.locator('#patient-phone');
+      await phone.click();
+      await phone.fill('');
+      await phone.pressSequentially('123');
+      await expect(phone).toBeFocused();
+      const submit = page.locator('#confirm-patient-booking');
+      // 照真人的按法：移過去、按下、放開，中間不替他重新瞄準。
+      await submit.scrollIntoViewIfNeeded();
+      await waitForScrollIdle(page);
+      await expect(phone).toBeFocused();
+      const box = await submit.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(80);
+      await page.mouse.up();
+      await page.waitForTimeout(1200);
+      console.log(
+        '電話填 123',
+        width,
+        await page.evaluate(() => [
+          document.activeElement?.id,
+          document.querySelector('#patient-phone-error')?.textContent.trim(),
+          document.querySelector('#patient-submit-status')?.textContent.trim()
+        ])
+      );
+      await shot(page, '預約頁-第三步電話填123按送出', { keepFocus: true });
     });
     test('預約頁 沒有時段', async ({ page }) => {
       await booking(page, { noSlots: true });
@@ -390,12 +426,13 @@ for (const [width, height] of [
             ...scope,
             month: u.searchParams.get('month') ?? '2026-12',
             timeZone: 'Asia/Taipei',
-            completeness: 'complete',
-            lockedAt: '2027-01-01T00:00:00.000Z',
+            // 這個月還沒過完：伺服器會回部分完整，月底後 5 天才定案。
+            completeness: 'partial',
+            lockedAt: '2027-02-05T16:00:00.000Z',
             uniqueStaffUsers: 3,
-            bookingCreatedCount: 118,
+            bookingCreatedCount: 41,
             usageClassification: 'used',
-            maintenanceFeeTwd: 0
+            maintenanceFeeTwd: null
           });
         if (p.endsWith('/milestones'))
           return j({
@@ -407,12 +444,10 @@ for (const [width, height] of [
               endExclusiveDate: '2026-12-01'
             },
             formalLaunch: { status: 'awaiting_acknowledgement' },
-            formalOperation: {
-              status: 'in_progress',
-              checkpointDate: '2027-01-25'
-            },
-            finalPayment: { status: 'awaiting_acknowledgement' },
-            maintenance: { status: 'scheduled', startDate: '2027-02-01' }
+            // 還沒確認上線時，伺服器後面三項只會回這樣。
+            formalOperation: { status: 'not_started' },
+            finalPayment: { status: 'blocked' },
+            maintenance: { status: 'not_started' }
           });
         if (p.endsWith('/pending-deletion')) return j({ patients: [] });
         if (p.endsWith('/exports')) return j({ exports: [] });
