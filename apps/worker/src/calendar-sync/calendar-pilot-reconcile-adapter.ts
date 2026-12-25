@@ -656,6 +656,14 @@ export class FirestoreCalendarPilotReconciliationAdapter implements CalendarPilo
     await this.options.recordConflict(snapshot, context.expected);
   }
 
+  /** The link stays unlike Firestore: recorded as a conflict, never as done. */
+  public async recordRefusedWrite(snapshot: ReconcileSnapshot): Promise<void> {
+    const context = this.contexts.get(snapshot);
+    if (context === undefined)
+      throw new Error('Calendar reconciliation snapshot is unavailable.');
+    await this.options.recordConflict(snapshot, context.expected);
+  }
+
   private remember(
     linkId: string,
     snapshot: ReconcileSnapshot,

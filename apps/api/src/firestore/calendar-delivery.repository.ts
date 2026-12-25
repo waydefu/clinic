@@ -7,6 +7,7 @@ import {
   type CalendarDeliveryFailuresResponse
 } from '@beauessence/contracts';
 import { isUtcIsoTimestamp, sanitizeStructuredLog } from '@beauessence/domain';
+import { unresolvedCalendarFailures } from '@beauessence/domain/calendar-invariants.node';
 import type { Firestore } from 'firebase-admin/firestore';
 
 import type { CalendarDeliveryRepositoryPort } from '../calendar/calendar-delivery.application-service.js';
@@ -20,9 +21,10 @@ import { COLLECTIONS } from './booking/collections.js';
 /**
  * Jobs read per answer of each kind (dead-lettered, and still retrying but
  * needing a person); one more is asked for to tell "exactly" from "more".
- * Read budget of one answer, worst case: 2 * (SCAN + 1) jobs + 2 * SCAN
- * "later success" lookups (limit 1 each) + 2 * SCAN appointments
- * + 50 patients = 1252 document reads; with none of either, 0.
+ * Read budget of one answer, worst case: 2 * (SCAN + 1) jobs + the later
+ * completed jobs of each of those events (a booking has a handful; one query
+ * per event, at least one read each) + 2 * SCAN appointments + 50 patients;
+ * with none of either, 0.
  * shortcut: dead letters are rare and are cleared by the operator; if more than
  * SCAN pile up the answer says `truncated`, and the way out is a query by
  * appointment instead of one scan.
@@ -31,7 +33,6 @@ const DEAD_LETTER_SCAN = 200;
 
 interface DeadJob {
   readonly appointmentId: string;
-  readonly idempotencyKey: string;
   readonly createdAt: string;
   readonly lastAttemptAt: string;
   readonly action: CalendarDeliveryFailure['action'];
@@ -84,26 +85,42 @@ export class FirestoreCalendarDeliveryRepository implements CalendarDeliveryRepo
     let truncated =
       dead.size > DEAD_LETTER_SCAN || stuck.size > DEAD_LETTER_SCAN;
 
-    // The newest failing job per appointment; a reminder's job is not the
-    // appointment's own event.
-    const newest = new Map<string, DeadJob>();
-    for (const document of [
+    // A reminder's job is not the appointment's own event, and this list has no
+    // way to say so; the worker's count and the nightly check do include it.
+    const jobs = [
       ...dead.docs.slice(0, DEAD_LETTER_SCAN),
       ...stuck.docs.slice(0, DEAD_LETTER_SCAN)
-    ]) {
+    ].flatMap((document) => {
       const data: Record<string, unknown> = {
         ...document.data(),
         id: document.id
       };
+      return data['followUpSourceId'] === undefined ? [data] : [];
+    });
+    const unresolved = await unresolvedCalendarFailures(
+      jobs,
+      (job) => job,
+      async (idempotencyKey, createdAt) => {
+        const later = await this.db
+          .collection(COLLECTIONS.outboxJobs)
+          .where('idempotencyKey', '==', idempotencyKey)
+          .where('status', '==', 'completed')
+          .where('createdAt', '>', createdAt)
+          .get();
+        return later.docs.map((document) => document.data());
+      }
+    );
+
+    // One row per appointment: its newest job that is still unresolved.
+    const newest = new Map<string, DeadJob>();
+    for (const data of unresolved) {
       const appointmentId = textOf(data['appointmentId']);
-      const idempotencyKey = textOf(data['idempotencyKey']);
       const createdAt = textOf(data['createdAt']);
       const lastAttemptAt = textOf(data['settledAt']) ?? createdAt;
-      if (data['followUpSourceId'] !== undefined) continue;
       if (
         appointmentId === undefined ||
         !OpaqueIdentifierSchema.safeParse(appointmentId).success ||
-        idempotencyKey === undefined ||
+        textOf(data['idempotencyKey']) === undefined ||
         createdAt === undefined ||
         !isUtcIsoTimestamp(createdAt) ||
         lastAttemptAt === undefined ||
@@ -116,28 +133,12 @@ export class FirestoreCalendarDeliveryRepository implements CalendarDeliveryRepo
       if (earlier === undefined || earlier.createdAt < createdAt)
         newest.set(appointmentId, {
           appointmentId,
-          idempotencyKey,
           createdAt,
           lastAttemptAt,
           action: actionOf(data)
         });
     }
-
-    // A later job for the same event that went through settles it.
-    const unsettled = (
-      await Promise.all(
-        [...newest.values()].map(async (job) => {
-          const later = await this.db
-            .collection(COLLECTIONS.outboxJobs)
-            .where('idempotencyKey', '==', job.idempotencyKey)
-            .where('status', '==', 'completed')
-            .where('createdAt', '>', job.createdAt)
-            .limit(1)
-            .get();
-          return later.empty ? [job] : [];
-        })
-      )
-    ).flat();
+    const unsettled = [...newest.values()];
 
     const appointments = new Map<
       string,
