@@ -329,10 +329,10 @@ export function candidateDetail(candidate, takeable = false) {
     : candidate.status === 'conflict' && candidate.kind !== 'conflict'
       ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
       : '';
-  if (['診所預約', '格式需修正'].includes(candidate.displayLabel))
-    return clinicOnly;
+  if (candidate.displayLabel === '格式需修正') return clinicOnly;
   const what = candidate.appointmentPatientName
-    ? label.replace(/^測試患者 \d+[，\s]*/, '').replaceAll('，', ' ')
+    ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。
+      label.split(/^測試患者 \d+[，\s]*/)[1]?.replaceAll('，', ' ')
     : // 標題已經寫了同一段字，不再寫一次。
       HEADLINES[headlineKey(candidate)]?.[0].includes('{}')
       ? ''

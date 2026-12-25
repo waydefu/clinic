@@ -390,6 +390,7 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
       (document) => !seen.has(document.id) && seen.add(document.id)
     );
     const detectedStarts = new Map<string, string>();
+    const readableEntries = new Set<string>();
     const readable = documents.flatMap((document) => {
       // One unreadable candidate is left out; it must not fail the list.
       const stored = CalendarPilotCandidateRecordSchema.strip().safeParse(
@@ -407,7 +408,7 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
       const {
         mirrorId: _mirrorId,
         expectedEtag: _expectedEtag,
-        parsed: _parsed,
+        parsed,
         previousParsed: _previousParsed,
         localRecordId: _local,
         appointmentStatusAtDetection: _statusAtDetection,
@@ -418,18 +419,19 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
       } = stored.data;
       if (startsAtAtDetection !== undefined)
         detectedStarts.set(publicRecord.candidateId, startsAtAtDetection);
+      if (parsed.ok) readableEntries.add(publicRecord.candidateId);
       return [publicRecord];
     });
     const candidates = readable.slice(0, CANDIDATE_LIST_LIMIT);
-    // Clinic-managed update/cancel/conflict candidates (the worker labels them
-    // 診所預約; CAL-PILOT events link into calendar_pilot_appointments, not
-    // appointments) read the clinic time and patient name from the linked
-    // appointment.
+    // Clinic-managed update/cancel/conflict candidates read the clinic time and
+    // patient name from the linked appointment. Their title is not a CAL-PILOT
+    // title, so their entry does not parse; a CAL-PILOT one of these kinds always
+    // does, and links into calendar_pilot_appointments, not appointments.
     const linkedAppointmentId = (
       candidate: (typeof candidates)[number]
     ): string | undefined =>
       LINKED_APPOINTMENT_KINDS.has(candidate.kind) &&
-      candidate.displayLabel === '診所預約' &&
+      !readableEntries.has(candidate.candidateId) &&
       typeof candidate.appointmentId === 'string'
         ? candidate.appointmentId
         : undefined;
