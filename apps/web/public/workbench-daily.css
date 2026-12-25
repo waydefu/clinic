@@ -691,6 +691,7 @@
   justify-content: flex-end;
 }
 .appt-actions {
+  align-items: flex-start;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs);
@@ -716,12 +717,10 @@
   order: 1;
   text-align: end;
 }
-/* 「更多」：刪除收在這裡，展開後自己一行，不和「取消預約」排在一起。 */
+/* 「更多」：刪除收在這裡，展開後自己一行，不和「取消預約」排在一起。
+   下面那顆不佔寬度、往左伸，「更多」和同一排的按鈕都留在原位。 */
 .appt-more {
   text-align: end;
-}
-.appt-more[open] {
-  flex-basis: 100%;
 }
 .appt-more > summary {
   cursor: pointer;
@@ -731,6 +730,8 @@
   display: flex;
   justify-content: flex-end;
   margin-block-start: var(--space-xs);
+  margin-inline-start: auto;
+  width: 0;
 }
 .appt-card-btn.is-phone-only {
   display: none;
@@ -833,6 +834,10 @@
 }
 .find-tools .find-search {
   flex: 1 1 16rem;
+}
+/* .text-button 自帶下邊距，會比同一排的按鈕高一截。 */
+.find-tools .text-button {
+  margin-bottom: 0;
 }
 .find-meta {
   align-items: center;
@@ -1146,6 +1151,7 @@
     flex: 1 1 calc(var(--space-3xl) * 2);
   }
   .appt-more > summary,
+  .appt-more-list,
   .appt-more-list > .appt-card-btn {
     width: 100%;
   }

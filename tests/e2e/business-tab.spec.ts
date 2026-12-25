@@ -1,4 +1,4 @@
-import { expect, test, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../../apps/api/src/platform/authorization/rbac.js';
@@ -448,6 +448,22 @@ test.describe('商務與驗收工作區', () => {
     );
     await launch.fill('');
     await expect(preview).not.toContainText('尾款最早');
+
+    // 兩欄的輸入框同一條線，手機和電腦都是；電腦上按鈕也在同一條線。
+    const size = page.viewportSize()!;
+    const top = async (target: Locator) =>
+      Math.round((await target.boundingBox())!.y);
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const line = await top(launch);
+      expect(
+        await top(preview.getByLabel('證據編號')),
+        `${width}px 證據編號`
+      ).toBe(line);
+      if (width === 1280)
+        expect(await top(preview.getByRole('button'))).toBe(line);
+    }
+    await page.setViewportSize(size);
 
     await page.getByLabel('尾款證據編號').fill('evidence_synthetic_007');
     await page.getByRole('button', { name: '重新登入並確認尾款' }).click();

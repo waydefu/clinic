@@ -636,6 +636,52 @@ test.describe('預約卡片', () => {
     ).toHaveText(/^刪了就不能復原。/);
   });
 
+  for (const width of [375, 1280])
+    test(`按「更多」：那顆和同一排的按鈕都留在原位，焦點不動（${width}px）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { role: 'admin', width });
+      const card = row(page, '陳小安');
+      await openCard(card);
+      const more = card.locator('[data-card-more] > summary');
+      const cancel = card.locator('[data-appointment-action="cancel"]').first();
+      await more.scrollIntoViewIfNeeded();
+      const place = async () => {
+        const [a, b] = [await box(more), await box(cancel)];
+        return [a.x - b.x, a.y - b.y, a.right - a.x, b.bottom - b.y].map(
+          Math.round
+        );
+      };
+      const before = await place();
+      await more.focus();
+      await page.keyboard.press('Enter');
+      const remove = card.locator('[data-appointment-action="delete"]');
+      await expect(remove).toBeVisible();
+      expect(await place()).toEqual(before);
+      await expect(more).toBeFocused();
+      const [button, below] = [await box(more), await box(remove)];
+      expect(below.y).toBeGreaterThan(button.bottom);
+      expect(below.x).toBeGreaterThanOrEqual(0);
+      expect(below.right).toBeLessThanOrEqual(width);
+      await page.keyboard.press('Tab');
+      await expect(remove).toBeFocused();
+    });
+
+  test('找預約：「清除條件」和同一排的按鈕同高、對齊', async ({ page }) => {
+    await openStaff(page, { rows: DAY() }, { width: 1280 });
+    await showPanel(page, 'appointments-section');
+    await page.locator('#appointment-search').fill('陳小安');
+    const clear = page.locator('#appointment-filter-reset');
+    await expect(clear).toBeVisible();
+    const [a, b] = [
+      await box(clear),
+      await box(page.locator('#appointment-sort-direction'))
+    ];
+    expect([a.y, a.bottom].map(Math.round)).toEqual(
+      [b.y, b.bottom].map(Math.round)
+    );
+  });
+
   test('有沒存的內容要收起來：危險的那顆寫明「不存」', async ({ page }) => {
     await openStaff(page, { rows: DAY() });
     const card = row(page, '陳小安');
