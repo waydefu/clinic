@@ -423,6 +423,7 @@ function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
   document.body.dataset.bookingFlowStep = String(step);
   followHistory();
   elements['patient-hero'].hidden = step !== 1;
+  elements['patient-step-title'].toggleAttribute('hidden', step === 1);
   elements['patient-preview-warning'].hidden = step !== 1;
   syncStatusVisibility();
   panels.forEach((panel) => {
@@ -477,6 +478,7 @@ function showBookingResult() {
   document.body.dataset.bookingFlowStep = 'result';
   followHistory();
   elements['patient-hero'].hidden = true;
+  elements['patient-step-title'].removeAttribute('hidden');
   panels.forEach((panel) => {
     panel.hidden = true;
   });

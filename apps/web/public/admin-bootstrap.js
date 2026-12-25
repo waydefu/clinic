@@ -34,6 +34,7 @@ import { upsertPatient } from './modules/patient-registry.js';
 import { latestTurn, runPendingAction } from './modules/async-action.js';
 import { icon } from './modules/icons.js';
 import {
+  APPOINTMENT_STATUS_LABELS,
   BOOKABLE_ITEMS,
   DELETE_APPOINTMENT_REASONS,
   PERMISSIONS
@@ -2497,9 +2498,10 @@ const CARD_ACTIONS = {
   revert: {
     path: 'arrival-correction',
     pending: '處理中…',
-    working: '正在把到診改回已約，請稍候。',
+    working: `正在把到診改回${APPOINTMENT_STATUS_LABELS.confirmed}，請稍候。`,
     // 到診會把「已改期、要打電話」那一件結掉，改回後不會自己回來。
-    done: (who) => `${who}已改回已約。如果還沒通知客人新時間，請記得打電話。`,
+    done: (who) =>
+      `${who}已改回${APPOINTMENT_STATUS_LABELS.confirmed}。如果還沒通知客人新時間，請記得打電話。`,
     failed: '未改回',
     body: ({ reasonCode }) => ({ reasonCode })
   }

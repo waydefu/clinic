@@ -87,7 +87,7 @@ describe('toBusinessExportRow', () => {
       startsAt: '2030-01-02 12:00',
       bookingKind: '初診',
       service: '止鼾',
-      status: '預約成立',
+      status: '已約',
       patientNote: '合成備註',
       staffNote: '當天到、國外客；合成櫃台註記'
     });
@@ -133,7 +133,7 @@ describe('renderBusinessExportCsvFile', () => {
       '﻿姓名,電話,生日（月-日）,國籍,預約時間（台北）,初診／回診,服務,狀態,患者備註,櫃台備註'
     );
     expect(lines[1]).toBe(
-      '合成患者甲,0912-000-001,05-20,本國,2030-01-02 12:00,初診,止鼾,預約成立,合成備註,當天到、國外客；合成櫃台註記'
+      '合成患者甲,0912-000-001,05-20,本國,2030-01-02 12:00,初診,止鼾,已約,合成備註,當天到、國外客；合成櫃台註記'
     );
     expect(lines).toHaveLength(3);
     expect(lines[2]).toBe('');

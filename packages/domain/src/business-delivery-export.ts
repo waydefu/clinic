@@ -272,16 +272,16 @@ function staffNoteCell(
 
 /**
  * Appointment status wording shared by the workbench, the CSV export and the
- * search detail. The web copy (apps/web/public/modules/constants.js) cannot
+ * search detail (short words, owner's answer on 2026-12-23, issue 927). The web copy (apps/web/public/modules/constants.js) cannot
  * import this because of the home-page size budget; a unit test compares them.
  */
 export const APPOINTMENT_STATUS_LABELS: Readonly<Record<string, string>> =
   Object.freeze({
-    confirmed: '預約成立',
+    confirmed: '已約',
     arrived: '已到診',
     cancellation_requested: '取消待確認',
-    follow_up_required: '待安排回診',
-    completed: '已完成到診',
+    follow_up_required: '要回診',
+    completed: '已完成',
     cancelled: '已取消',
     no_show: '未到'
   });

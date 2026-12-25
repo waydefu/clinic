@@ -11,11 +11,15 @@ import {
 } from './patient-booking-management.js';
 import { escapeHtml, formatFullDate, formatTime } from './ui-format.js';
 
-// 患者端不說工作臺的「取消待確認」：對患者而言是診所在處理。
-const statusLabel = (status) =>
-  status === 'cancellation_requested'
-    ? '取消處理中'
-    : (APPOINTMENT_STATUS_LABELS[status] ?? status);
+// 給客人看的說法：不用工作臺的短字，也不說「取消待確認」，對客人而言是診所在處理。
+const PATIENT_STATUS_LABELS = {
+  ...APPOINTMENT_STATUS_LABELS,
+  confirmed: '預約成立',
+  cancellation_requested: '取消處理中',
+  follow_up_required: '待安排回診',
+  completed: '已完成到診'
+};
+const statusLabel = (status) => PATIENT_STATUS_LABELS[status] ?? status;
 
 const fullWhen = (startsAt) =>
   escapeHtml(`${formatFullDate(startsAt)} ${formatTime(startsAt)}`);

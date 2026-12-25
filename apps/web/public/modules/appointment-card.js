@@ -10,6 +10,7 @@
 
 import {
   ACTIVE_BOOKING_STATUSES,
+  APPOINTMENT_STATUS_LABELS,
   BOOKING_NOTE_TAGS,
   PERMISSIONS
 } from './constants.js';
@@ -212,7 +213,7 @@ function factsHtml(state, appointment) {
       : '';
   const requested =
     appointment.status === 'cancellation_requested'
-      ? '<p class="appt-legacy">這筆原本寫著「取消待確認」，現在當成已約；要取消請按「取消預約」。</p>'
+      ? `<p class="appt-legacy">這筆原本寫著「取消待確認」，現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按「取消預約」。</p>`
       : '';
   const message = appointment.patientNote
     ? `<p class="appt-message"><span>客人留言</span>${escapeHtml(appointment.patientNote)}</p>`
@@ -271,7 +272,7 @@ const panelsHtml = (appointment) => {
       ([kind, { hint, ask, reasons, submit }]) =>
         `<div data-client-form class="appt-panel" data-appointment-form="${kind}" hidden><p class="appt-hint">${hint}</p><label class="appt-revert-field">${ask}${reasonSelect(reasons)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">${submit}</button>${close('先不處理')}</div></div>`
     ),
-    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？${reasonSelect(REVERT_REASONS)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">改回已約</button>${close('不改回')}</div></div>`
+    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？${reasonSelect(REVERT_REASONS)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">改回${APPOINTMENT_STATUS_LABELS.confirmed}</button>${close('不改回')}</div></div>`
   ].join('');
 };
 
