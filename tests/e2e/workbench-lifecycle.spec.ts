@@ -506,10 +506,13 @@ test.describe('批次選取與批次操作', () => {
 
   test('批次標記未到只動選取的那幾筆，並照實回報筆數', async ({ page }) => {
     await login(page);
-    await createBooking(page);
+    // 兩筆要在同一天：下面會撥過較晚那筆的開始時間，清單只列當天以後的。用最早的
+    // 時段，今天只剩一個時段時（平日 19:00–19:30）第二筆會落到下一個門診日，第一筆就不見。
+    await createBooking(page, { lastSlot: true });
     await createBooking(page, {
       name: '測試患者乙',
-      phone: '0922333444'
+      phone: '0922333444',
+      lastSlot: true
     });
     await showAllAppointments(page);
 
