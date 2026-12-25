@@ -3582,6 +3582,74 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     }
   });
 
+  // TEMPORARY: collects WebKit evidence for the lost click; removed before review.
+  for (const way of ['old', 'new'] as const)
+    for (const batch of way === 'old' ? [1, 2, 3, 4, 5, 6] : [1, 2, 3])
+      test(`PROBE ${way} ${batch}`, async ({ page }) => {
+        test.setTimeout(120_000);
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          await page.setViewportSize({ width: 320, height: 812 });
+          await mockReview(page);
+          await page.goto('/staff?calendarPilot=1');
+          await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
+          await page.evaluate(() => {
+            const button =
+              document.querySelector<HTMLElement>('[data-refresh]')!;
+            const start = performance.now();
+            const log: string[] = [];
+            (window as unknown as { probe: string[] }).probe = log;
+            const at = () => {
+              const box = button.getBoundingClientRect();
+              return `${Math.round(performance.now() - start)}ms root=${getComputedStyle(document.documentElement).fontSize} button=${getComputedStyle(button).fontSize} @${Math.round(box.x)},${Math.round(box.y)}`;
+            };
+            for (const type of ['mousedown', 'mouseup', 'click'])
+              window.addEventListener(
+                type,
+                (event) => {
+                  const target = event.target as HTMLElement;
+                  log.push(
+                    `${type} ${(event as MouseEvent).clientX},${(event as MouseEvent).clientY} on ${target.tagName}.${target.className} | ${at()}`
+                  );
+                },
+                true
+              );
+            let last = '';
+            const frame = () => {
+              const now = at();
+              const state = now.slice(now.indexOf('root'));
+              if (state !== last) log.push(now);
+              last = state;
+              if (performance.now() - start < 3_000)
+                requestAnimationFrame(frame);
+            };
+            frame();
+          });
+          if (way === 'old') {
+            await page.evaluate(() => {
+              document.documentElement.style.fontSize = '200%';
+            });
+            await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+          } else await doubleText(page);
+          await page.getByRole('button', { name: '登出' }).boundingBox();
+          await page.evaluate(cardOverflowProbe);
+          await page.evaluate(splitTextProbe);
+          await page.getByRole('button', { name: '重新讀取' }).click();
+          const reread = await page
+            .getByText('已讀取最新的清單。')
+            .waitFor({ timeout: 2_000 })
+            .then(
+              () => 'REREAD',
+              () => 'LOST'
+            );
+          const log = await page.evaluate(
+            () => (window as unknown as { probe: string[] }).probe
+          );
+          console.log(
+            `PROBE ${way} ${batch}.${attempt} ${reread} :: ${log.join(' ; ')}`
+          );
+        }
+      });
+
   // 日曆審核改版：一張卡的標題、時間與兩顆按鈕在一個畫面內看完；每一段文字的框
   // （不只整頁寬度）都留在卡片裡；忙碌卡片說的是現行行為，不是舊的「還沒接到」。
   test('a busy card says customers cannot book the time, and every text box stays inside its card at 390 and at 320 with 200% text', async ({
