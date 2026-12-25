@@ -23,6 +23,8 @@ import type {
   ConsultantAssignmentResult,
   DeletionResult,
   FollowUpResult,
+  IdentityReviewRequest,
+  IdentityReviewResult,
   IntakeBookableInput,
   NotesUpdateRequest,
   NotesUpdateResult,
@@ -47,6 +49,7 @@ import { correctArrival } from './booking/correct-arrival.js';
 import { correctNoShow } from './booking/correct-no-show.js';
 import { deleteAppointment } from './booking/delete-appointment.js';
 import { recordFollowUp } from './booking/follow-up-decision.js';
+import { resolveIdentityReview } from './booking/identity-review.js';
 import { rescheduleAppointment } from './booking/reschedule.js';
 import {
   assertIntakeBookable,
@@ -195,6 +198,12 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     request: PatientFlagRequest
   ): Promise<PatientFlagResult> {
     return setPatientFlag(this.booking, request);
+  }
+
+  public resolveIdentityReview(
+    request: IdentityReviewRequest
+  ): Promise<IdentityReviewResult> {
+    return resolveIdentityReview(this.booking, request);
   }
 
   public recordFollowUp(

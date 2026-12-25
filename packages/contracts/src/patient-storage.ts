@@ -18,6 +18,8 @@ export const PatientRecordSchema = z
     birthMonthDay: z.string().optional(),
     identityReviewRequired: z.boolean().optional(),
     pendingArchivedPatientIds: z.array(OpaqueIdentifierSchema).optional(),
+    /** Archived records staff said are another person; never flagged again. */
+    rejectedArchivedPatientIds: z.array(OpaqueIdentifierSchema).optional(),
     archivedAt: z.string().nullable().optional(),
     patientFlaggedAt: z.string().optional(),
     // Written and deleted with `patientFlaggedAt`; absent on a mark made before

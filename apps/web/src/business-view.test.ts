@@ -223,6 +223,23 @@ describe('pending keys after another write to the same target', () => {
     expect(key('termination-open', { noticeDate: '2026-12-11' })).toBe(open);
   });
 
+  it('treats a cancellation as touching its case and the next notice', () => {
+    const version = { expectedVersion: 1 };
+    const cancel = { ...version, reasonCode: 'opened_by_mistake' };
+    const notice = { noticeDate: '2026-12-11' };
+    const lostOpen = key('termination-open', notice);
+    const lostClose = key('termination-close-term-a', version);
+    const other = key('termination-close-term-b', version);
+    const cancelled = key('termination-cancel-term-a', cancel);
+    // 沒收到回應時，同一個取消沿用原鍵。
+    expect(key('termination-cancel-term-a', cancel)).toBe(cancelled);
+    succeed('termination-cancel-term-a', cancel);
+    // 同一天再開一張是新的操作；沿用舊鍵只會回放已取消的那一張。
+    expect(key('termination-open', notice)).not.toBe(lostOpen);
+    expect(key('termination-close-term-a', version)).not.toBe(lostClose);
+    expect(key('termination-close-term-b', version)).toBe(other);
+  });
+
   it('tells termination cases apart when their ids contain a hyphen', () => {
     const receipt = { receiptKind: 'data_return', exportId: 'exp_1' };
     const version = { expectedVersion: 1 };
@@ -588,7 +605,11 @@ describe('requestPendingDeletionPage', () => {
       );
     });
     const api = (path: string, options = {}) =>
-      requestBusinessApi(path, { ...options, storage: storage(), fetchImpl });
+      requestBusinessApi(`/v1/business-delivery/${path}`, {
+        ...options,
+        storage: storage(),
+        fetchImpl
+      });
     return { api, urls };
   }
 

@@ -57,6 +57,9 @@ export type AuditAction =
   /** 主管標記或解除標記這位病人；resource 是操作時的那筆預約，不記病人編號或原因。 */
   | 'patient_flag_set'
   | 'patient_flag_cleared'
+  /** 「待櫃台確認」拿掉：不是同一人，或舊資料已刪除；不記封存資料的編號。 */
+  | 'identity_review_not_same_person'
+  | 'identity_review_old_record_deleted'
   /** CONTACT-TASKS-2026-12-17：登記一通聯絡的結果，或轉交給別的諮詢師；只記代碼。 */
   | 'contact_outcome_recorded'
   | 'contact_owner_changed'
@@ -107,6 +110,11 @@ export interface AuditConsultantAssignmentState extends AuditAppointmentState {
 /** 病人標記的前後狀態；只記有沒有標記。 */
 export interface AuditPatientFlagState extends AuditAppointmentState {
   readonly patientFlagged: boolean;
+}
+
+/** 「待櫃台確認」的前後狀態；只記還有沒有標。 */
+export interface AuditIdentityReviewState extends AuditAppointmentState {
+  readonly identityReviewRequired: boolean;
 }
 
 /**
@@ -178,6 +186,7 @@ export type AuditResourceState =
   | AuditConsultantAssignmentState
   | AuditConsultantState
   | AuditPatientFlagState
+  | AuditIdentityReviewState
   | AuditContactState
   | AuditAnnouncementState;
 

@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuthenticationContext } from '../auth/authentication-context.js';
 import type {
   AcknowledgeTerminationCommand,
+  CancelTerminationCommand,
   CloseTerminationCommand,
   CreateTerminationCommand
 } from '../firestore/business-delivery-termination.repository.js';
@@ -81,7 +82,15 @@ function setup(
     list: { scope: string; limit: number }[];
     acknowledge: AcknowledgeTerminationCommand[];
     close: CloseTerminationCommand[];
-  } = { create: [], get: [], list: [], acknowledge: [], close: [] };
+    cancel: CancelTerminationCommand[];
+  } = {
+    create: [],
+    get: [],
+    list: [],
+    acknowledge: [],
+    close: [],
+    cancel: []
+  };
   const repository = {
     create: vi.fn((command: CreateTerminationCommand) => {
       calls.create.push(command);
@@ -110,6 +119,10 @@ function setup(
     }),
     close: vi.fn((command: CloseTerminationCommand) => {
       calls.close.push(command);
+      return Promise.resolve(TERMINATION);
+    }),
+    cancel: vi.fn((command: CancelTerminationCommand) => {
+      calls.cancel.push(command);
       return Promise.resolve(TERMINATION);
     })
   };
@@ -390,5 +403,90 @@ describe('BusinessTerminationApplicationService list', () => {
       NotFoundException
     );
     expect(repository.list).not.toHaveBeenCalled();
+  });
+});
+
+describe('BusinessTerminationApplicationService cancel', () => {
+  const cancelBody = {
+    idempotencyKey: 'termination-key-0005',
+    expectedVersion: 1,
+    reasonCode: 'opened_by_mistake'
+  };
+
+  it('passes the reason with server-derived actor and time', async () => {
+    const { service, calls, assertFresh } = setup();
+    await service.cancel(TERMINATION_ID, cancelBody, 'fresh', staff(MANAGER));
+    expect(assertFresh).toHaveBeenCalledOnce();
+    expect(calls.cancel).toEqual([
+      {
+        ...cancelBody,
+        terminationId: TERMINATION_ID,
+        actorRef: expect.stringMatching(/^[a-f0-9]{64}$/),
+        now: NOW,
+        scope: 'internal_synthetic',
+        policy: POLICY
+      }
+    ]);
+  });
+
+  it('is open to the same roles as opening a notice, and to no other', async () => {
+    for (const role of ROLES) {
+      const { service, repository } = setup();
+      const result = service.cancel(
+        TERMINATION_ID,
+        cancelBody,
+        'fresh',
+        staff(role)
+      );
+      if (managers.includes(role)) await expect(result).resolves.toBeDefined();
+      else {
+        await expect(result).rejects.toBeInstanceOf(AuthorizationDeniedError);
+        expect(repository.cancel).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('needs fresh re-authentication, a known id and the feature turned on', async () => {
+    const denied = setup(ENABLED, () =>
+      Promise.reject(new AuthenticationRequiredError())
+    );
+    await expect(
+      denied.service.cancel(
+        TERMINATION_ID,
+        cancelBody,
+        undefined,
+        staff(MANAGER)
+      )
+    ).rejects.toBeInstanceOf(AuthenticationRequiredError);
+    const off = setup({ enabled: false });
+    await expect(
+      off.service.cancel(TERMINATION_ID, cancelBody, 'fresh', staff(MANAGER))
+    ).rejects.toBeInstanceOf(NotFoundException);
+    const unknown = setup();
+    await expect(
+      unknown.service.cancel(undefined, cancelBody, 'fresh', staff(MANAGER))
+    ).rejects.toBeInstanceOf(NotFoundException);
+    for (const { repository } of [denied, off, unknown])
+      expect(repository.cancel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no reason', { reasonCode: undefined }],
+    ['an empty reason', { reasonCode: '' }],
+    ['a free-text reason', { reasonCode: '按錯了' }],
+    ['no version', { expectedVersion: undefined }],
+    ['a client-supplied time', { cancelledAt: NOW }]
+  ])('rejects %s before re-authentication', async (_case, patch) => {
+    const { service, repository, assertFresh } = setup();
+    await expect(
+      service.cancel(
+        TERMINATION_ID,
+        { ...cancelBody, ...patch },
+        'fresh',
+        staff(MANAGER)
+      )
+    ).rejects.toBeInstanceOf(ZodError);
+    expect(assertFresh).not.toHaveBeenCalled();
+    expect(repository.cancel).not.toHaveBeenCalled();
   });
 });

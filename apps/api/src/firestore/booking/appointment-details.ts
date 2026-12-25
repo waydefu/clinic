@@ -7,6 +7,7 @@ import {
 import { FieldValue } from 'firebase-admin/firestore';
 import {
   assertPatientNotArchived,
+  noteFieldsOf,
   PATIENT_COLLECTIONS,
   patientFlaggedAtOf
 } from '../../patients/patient-directory.js';
@@ -18,6 +19,7 @@ import type {
   PatientFlagRequest,
   PatientFlagResult
 } from '../../appointments/appointment.repository-port.js';
+import { ConflictError } from '../../platform/errors/api-error.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
 import {
@@ -27,11 +29,23 @@ import {
   writeConsultantAudit
 } from './booking-writes.js';
 
+/** Same tags in any order and the same words are the same note. */
+const noteKey = (note: {
+  readonly noteTags?: readonly string[];
+  readonly noteText?: string;
+}): string =>
+  JSON.stringify([[...(note.noteTags ?? [])].sort(), note.noteText ?? '']);
+
 /**
  * Counter operational note (STAFF-NOTE-2026-11-28). Replaces the tags and
  * text in one transaction with its audit event and idempotency record. The
  * audit event carries status and slot only, never the note. No outbox job:
  * the note is not projected to Calendar.
+ *
+ * A save made from an outdated note is refused. The note itself is the
+ * version: `updatedAt` also moves on an arrival, a reschedule or an assigned
+ * consultant, which must not refuse a note. A save whose words are already
+ * stored passes, so a retry after a lost answer is not refused by itself.
  */
 export async function updateNotes(
   booking: BookingContext,
@@ -75,6 +89,12 @@ export async function updateNotes(
         'TRANSITION_NOT_ALLOWED',
         'The appointment can no longer take a note.'
       );
+    }
+    if (request.seenNotes !== undefined) {
+      // Read the way the staff list reads it, which is what the writer saw.
+      const stored = noteKey(noteFieldsOf(document.data()));
+      if (stored !== noteKey(request.seenNotes) && stored !== noteKey(request))
+        throw new ConflictError(undefined, 'APPOINTMENT_NOTES_CHANGED');
     }
     const state = {
       status: appointment.status,

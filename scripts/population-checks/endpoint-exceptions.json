@@ -14,6 +14,13 @@
     "reason": "MilestoneAcknowledgementRequestSchema.parse(body) runs in business-delivery.application-service.ts:155."
   },
   {
+    "controller": "apps/api/src/business-delivery/business-delivery.controller.ts",
+    "method": "correctLaunchDate",
+    "rule": "body",
+    "param": "body",
+    "reason": "LaunchDateCorrectionRequestSchema.parse(body) runs in business-delivery.application-service.ts correctLaunchDate."
+  },
+  {
     "controller": "apps/api/src/business-delivery/business-export.controller.ts",
     "method": "create",
     "rule": "body",
@@ -94,20 +101,27 @@
     "method": "create",
     "rule": "body",
     "param": "body",
-    "reason": "CreateBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:70."
+    "reason": "CreateBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:72."
   },
   {
     "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
     "method": "acknowledge",
     "rule": "body",
     "param": "body",
-    "reason": "BusinessTerminationAcknowledgementRequestSchema.parse(body) runs in business-termination.application-service.ts:123."
+    "reason": "BusinessTerminationAcknowledgementRequestSchema.parse(body) runs in business-termination.application-service.ts:129."
   },
   {
     "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
     "method": "close",
     "rule": "body",
     "param": "body",
-    "reason": "CloseBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:157."
+    "reason": "CloseBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:167."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
+    "method": "cancel",
+    "rule": "body",
+    "param": "body",
+    "reason": "CancelBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:199."
   }
 ]

@@ -195,6 +195,8 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
     '這位測試患者已經有一筆有效預約，同時只能有一筆。請先取消那一筆，或改選其他測試患者。',
   CONSULTANT_UNAVAILABLE: '這位諮詢師已停用或不在名單上，請重新選擇。',
   CONSULTANT_LIST_FULL: '諮詢師名單已滿（最多 100 位），不能再新增。',
+  APPOINTMENT_NOTES_CHANGED:
+    '備註剛被別人改過，這次的沒有存。請先看最新的備註再決定。',
   CALENDAR_SCHEDULE_NOT_PUBLISHED:
     '還沒發布營業時間，先到「營業時間」發布再採用。',
   SCHEDULE_CLOSURES_FULL:
@@ -205,7 +207,11 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
     '這一格在日曆上剛被改過，請重新整理後再核准。',
   CALENDAR_TAKEOVER_EVENT_IN_USE:
     '這一格已經被用作其他用途（例如不開放時段），請先解除再接手。',
-  CALENDAR_TAKEOVER_NOT_AVAILABLE: '日曆上這一格已無法接手，請重新整理後再試。'
+  CALENDAR_TAKEOVER_NOT_AVAILABLE: '日曆上這一格已無法接手，請重新整理後再試。',
+  LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED:
+    '尾款已確認，上線日不能在這裡更正，請人工處理。',
+  TERMINATION_ALREADY_OPEN: '已有進行中的終止通知，請先處理或取消那一張。',
+  TERMINATION_NOT_CANCELLABLE: '資料返還已經開始，這張終止通知不能取消。'
 };
 
 /**
