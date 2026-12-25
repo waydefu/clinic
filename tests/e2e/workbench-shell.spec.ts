@@ -542,7 +542,7 @@ test.describe('線上資料', () => {
     );
     await page.locator(FIND).selectOption('all');
     await expect(summary).toHaveText(
-      '找到 2 筆。這裡只查得到一週前到之後的預約，更早的查不到。'
+      '找到 2 筆。這裡查得到一週前到之後的預約；更早的只列還沒處理完的。'
     );
   });
 
@@ -856,18 +856,18 @@ test.describe('線上資料', () => {
     let reads = 0;
     // 第一次更新回的是寫入前的清單；之後的更新都不回。
     await page.route('**/v1/bookings?*', async (route) => {
-      reads += 1;
-      if (reads > 2) return;
+      const upcoming = route.request().url().includes('range=upcoming');
+      if (upcoming) reads += 1;
+      if (reads > 1) return;
       await old;
-      const past = route.request().url().includes('range=past');
-      await route.fulfill({ json: { appointments: past ? [] : before } });
+      await route.fulfill({ json: { appointments: upcoming ? before : [] } });
     });
     await page.locator('#sync-refresh').dispatchEvent('click');
     await expect.poll(() => reads).toBeGreaterThan(0);
     const { a, release } = await markNoShowHoldingSlots(page, rows);
     answerOld();
     // 舊的那次讀完後一定會再讀一次清單，或把舊資料換上畫面；兩者都在這之前發生。
-    await expect.poll(() => reads).toBeGreaterThan(2);
+    await expect.poll(() => reads).toBeGreaterThan(1);
     release();
     await expect(page.locator('#status')).toContainText('已標記未到');
     await expect(a).toHaveClass(/st-no_show/);

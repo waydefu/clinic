@@ -62,6 +62,22 @@
       "rationale": "Clinic list is a bounded startsAt order; single-field index."
     },
     {
+      "id": "appointments-backlog-overdue",
+      "collection": "appointments",
+      "fields": ["status", "startsAt"],
+      "composite": true,
+      "owner": "apps/api/src/patients/patient-directory.ts",
+      "rationale": "Open statuses that started before the 7-day list window, oldest first; same index as contacts-overdue-appointments."
+    },
+    {
+      "id": "appointments-backlog-undecided",
+      "collection": "appointments",
+      "fields": ["startsAt"],
+      "composite": false,
+      "owner": "apps/api/src/patients/patient-directory.ts",
+      "rationale": "startsAt before the 7-day list window, latest first, on the automatic single-field index; completed visits without a follow-up instruction, or whose wanted return visit is not booked, are picked in memory within the list scan bound."
+    },
+    {
       "id": "appointments-open-occupancy",
       "collection": "appointments",
       "fields": ["status"],

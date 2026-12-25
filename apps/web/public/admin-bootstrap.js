@@ -20,6 +20,7 @@ import {
   renderTasks,
   renderToday,
   renderTodaySummary,
+  backlogGap,
   roleLabel,
   updateNowLine
 } from './modules/admin-view.js';
@@ -708,8 +709,9 @@ function weekNotes(today) {
     new Date(Date.now() - 7 * 86_400_000).toISOString()
   );
   return {
-    // 線上只載入「一週前到現在以後」的預約。
+    // 線上載入「一週前到之後」的預約，更早的只有還沒處理完的。
     early: state.online === true && weekStart < cutoff,
+    gap: backlogGap(state),
     truncated:
       state.appointmentsTruncated === true && addDays(weekStart, 6) >= today,
     slots:
@@ -1622,6 +1624,12 @@ function todayState(now = Date.now()) {
   };
 }
 
+/** 更早還沒處理的這次沒讀到：件數會少算，要說出來，不能像是都處理好了。 */
+const overdueUnread = () =>
+  state.appointmentsBacklog?.overdue === 'unread'
+    ? `${backlogGap(state)}。`
+    : '';
+
 // 提醒膠囊每分鐘用現在時間重算，不用上次讀 /state 時存的值；要打電話的名單讀到後也會再算。
 function renderTaskPills(overdue = overdueAppointments(state)) {
   elements['task-list'].innerHTML = assertRenderable(
@@ -1639,7 +1647,8 @@ function renderTaskPills(overdue = overdueAppointments(state)) {
   );
   const openTasks = elements['task-list'].querySelectorAll('.task-card').length;
   elements['task-summary'].textContent =
-    openTasks === 0 ? '目前沒有待辦事項' : `${openTasks} 類待辦需要處理`;
+    overdueUnread() ||
+    (openTasks === 0 ? '目前沒有待辦事項' : `${openTasks} 類待辦需要處理`);
 }
 
 function renderSummary() {
@@ -1982,8 +1991,8 @@ function syncBell() {
   );
   elements['notification-summary'].textContent =
     rows.length === 0
-      ? '目前沒有待處理的通知。'
-      : `${rows.map(({ kind, text }) => `${groups[kind].length} 筆${text}`).join('；')}。`;
+      ? overdueUnread() || '目前沒有待處理的通知。'
+      : `${overdueUnread()}${rows.map(({ kind, text }) => `${groups[kind].length} 筆${text}`).join('；')}。`;
   const html = rows
     .map(
       ({ kind, tone, icon: name, text }) =>
@@ -2020,9 +2029,20 @@ async function startOnline() {
   extras = await import('./modules/consultant-ui.js');
   extras.mount(pickerContext);
   const { startWorkbenchSync } = await import('./modules/workbench-sync.js');
+  // 自己按的更新全部重讀；背景更新讀到一半時按，由那一次補讀。不能丟掉那一次重來：別的
+  // 主管發布了新版只會說一次，會跟著不見。要比 sync 先聽到。
+  let fresh = false;
+  const takeFresh = () => {
+    const asked = fresh;
+    fresh = false;
+    return asked;
+  };
+  elements['sync-refresh'].addEventListener('click', () => {
+    fresh = true;
+  });
   sync = startWorkbenchSync({
     elements,
-    read: () => client.request('/state'),
+    read: () => client.request('/state', { fresh: takeFresh }),
     apply: (next) => {
       state = next;
       enforceRoleDomBoundary();
@@ -2369,8 +2389,9 @@ function showAppointment(id) {
   openPanel('appointments-section');
   const card = revealAppointmentCard(id, { resetFiltersIfMissing: true });
   if (card === null) {
+    // 一週前的沒讀到或沒列完，就不能說它可能處理完了。
     message(
-      `這一筆打不開：${state.online === true ? '可能是一週前的，或' : ''}可能已經刪除了。`,
+      `這一筆打不開：${backlogGap(state, true) || `${state.online === true ? '可能是一週前已經處理完的，或' : ''}可能已經刪除了`}。`,
       'error'
     );
     return;

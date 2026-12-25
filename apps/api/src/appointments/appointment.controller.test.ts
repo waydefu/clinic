@@ -404,6 +404,8 @@ describe('unrouted AppointmentController RBAC harness', () => {
   it.each([
     'limit=51',
     'limit=0',
+    'range=all',
+    'month=2027-03&range=overdue',
     'cursor=a%2Fb',
     'startAfter=2026-07-24T04%3A00%3A00.000Z'
   ])('rejects the list query %s with 400 before reading', async (query) => {

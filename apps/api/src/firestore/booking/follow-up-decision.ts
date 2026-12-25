@@ -2,6 +2,7 @@ import {
   assertIdempotencyContext,
   DomainError,
   followUpActivePointerId,
+  mayBecomeFollowUpSource,
   resolveEffectiveFollowUpState,
   parsePublishedScheduleSnapshot,
   planFollowUpDecision,
@@ -105,25 +106,7 @@ export async function recordFollowUp(
             booking.db.collection(COLLECTIONS.appointments).doc(currentSourceId)
           )
         );
-        const otherActive =
-          effectiveState?.activeFollowUpAppointmentId !== undefined &&
-          effectiveState.activeFollowUpAppointmentId !== appointment.id;
-        // A different source may advance the entitlement only from a later
-        // completed visit, never by revising a historical round. A live
-        // scheduled appointment from another round cannot be displaced.
-        // A deleted source row is not a later round (as in
-        // followUpSourceOwnerCompatible): refusing it locked the patient
-        // out of every new decision. Deliberate trade-off: with no row to
-        // date, any visit of this patient (even an older round) may decide
-        // and becomes the new source.
-        if (
-          otherActive ||
-          appointment.startsAt === undefined ||
-          (current !== undefined &&
-            (current.patientId !== appointment.patientId ||
-              current.startsAt === undefined ||
-              Date.parse(appointment.startsAt) <= Date.parse(current.startsAt)))
-        ) {
+        if (!mayBecomeFollowUpSource(appointment, effectiveState, current)) {
           throw new DomainError(
             'FOLLOW_UP_NOT_DECIDABLE',
             'The visit is not the current follow-up source.'

@@ -2,8 +2,10 @@ import {
   assertUtcTimestamp,
   DomainError,
   followUpActivePointerId,
+  mayBecomeFollowUpSource,
   OPEN_STATUSES,
   resolveEffectiveFollowUpState,
+  type EffectiveFollowUpState,
   type PatientFollowUpState,
   isUtcIsoTimestamp,
   normalisePatientIdentity,
@@ -95,6 +97,12 @@ function isUnexpiredReturnSession(expiresAt: unknown, nowUtc: string): boolean {
  * the list pages until it has `limit` active rows or runs out of rows.
  */
 const LIST_SCAN_LIMIT = 1000;
+/**
+ * Rows read at a time when most of them are expected to be dropped (visits
+ * whose instruction is already recorded), so the scan bound is not spent on
+ * one round trip per page of results.
+ */
+const FILTERED_SCAN_BATCH = 250;
 
 function ambiguousIdentity(): DomainError {
   return new DomainError(
@@ -139,6 +147,13 @@ export interface AppointmentListPosition {
   readonly startsAt: string;
   readonly appointmentId: string;
 }
+
+/**
+ * What staff still have to finish on a visit older than the list window:
+ * `overdue` was never given an outcome, `undecided` is completed without the
+ * doctor's follow-up instruction.
+ */
+export type AppointmentBacklog = 'overdue' | 'undecided';
 
 /**
  * Active rows of one list call. `resumeAfter` is set only when the scan bound
@@ -209,6 +224,16 @@ export interface PatientDirectoryPort {
   listClinic(
     limit: number,
     window?: AppointmentListWindow,
+    after?: AppointmentListPosition
+  ): Promise<AppointmentListResult>;
+  /**
+   * Staff list only: unfinished visits that started before `before`
+   * (exclusive). `overdue` is oldest first, `undecided` latest first.
+   */
+  listBacklog(
+    backlog: AppointmentBacklog,
+    before: string,
+    limit: number,
     after?: AppointmentListPosition
   ): Promise<AppointmentListResult>;
   /** Staff list only: one read per patient; absent ids are omitted. */
@@ -383,6 +408,68 @@ function isInsideWindow(
     startsAt !== undefined &&
     startsAt >= window.from &&
     (window.to === undefined || startsAt <= window.to)
+  );
+}
+
+interface FollowUpRound {
+  readonly effective: EffectiveFollowUpState;
+  readonly source: unknown;
+}
+
+/**
+ * A completed visit staff may still have to act on: the doctor's instruction
+ * is not on it, or it asks for a return visit (which may not be booked).
+ */
+function isUnfinishedVisit(record: AppointmentRecord): boolean {
+  return (
+    record.status === 'completed' &&
+    (record.followUp === undefined || record.followUp.decision === 'required')
+  );
+}
+
+/**
+ * The round decides. Without an instruction: `mayStillDecide`. With "required":
+ * only while this visit is the one the patient's round is about and no return
+ * visit is booked, so a booked or superseded one is not listed.
+ */
+function stillNeedsStaff(
+  record: AppointmentRecord,
+  round: FollowUpRound | undefined
+): boolean {
+  if (record.followUp === undefined) return mayStillDecide(record, round);
+  if (round?.effective.kind !== 'resolved') return false;
+  const { state } = round.effective;
+  return (
+    state.required &&
+    state.sourceAppointmentId === record.appointmentId &&
+    state.activeFollowUpAppointmentId === undefined
+  );
+}
+
+/**
+ * Leaves out a visit whose instruction the decision transaction would refuse:
+ * an older visit of a patient whose round has moved on needs nothing more, and
+ * listing it would leave staff with a row they can never finish.
+ */
+function mayStillDecide(
+  record: AppointmentRecord,
+  round: FollowUpRound | undefined
+): boolean {
+  if (round === undefined || round.effective.kind === 'invalid') return false;
+  const source = round.source as Record<string, unknown> | undefined;
+  return mayBecomeFollowUpSource(
+    {
+      id: record.appointmentId,
+      patientId: record.patientId,
+      startsAt: record.startsAt
+    },
+    round.effective.kind === 'resolved' ? round.effective.state : undefined,
+    source === undefined
+      ? undefined
+      : {
+          patientId: stringField(source, 'patientId') ?? '',
+          startsAt: stringField(source, 'startsAt')
+        }
   );
 }
 
@@ -851,6 +938,25 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     activeAppointment: Record<string, unknown> | undefined;
     source: Record<string, unknown> | undefined;
   }> {
+    const { effective, activeAppointment, source } =
+      await this.readFollowUpRound(patientId);
+    return {
+      state:
+        effective.kind === 'resolved' &&
+        followUpSourceOwnerCompatible(source, patientId)
+          ? effective.state
+          : undefined,
+      activeAppointment,
+      source
+    };
+  }
+
+  /** The stored round with the two visits it names, before any owner check. */
+  private async readFollowUpRound(patientId: string): Promise<{
+    effective: EffectiveFollowUpState;
+    activeAppointment: Record<string, unknown> | undefined;
+    source: Record<string, unknown> | undefined;
+  }> {
     const snapshot = await this.db
       .collection(PATIENT_COLLECTIONS.followUpState)
       .doc(patientId)
@@ -866,9 +972,11 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       patientId,
       activeAppointment
     );
-    const state = effective.kind === 'resolved' ? effective.state : undefined;
     // The resolver validates the source identifier before it becomes a path.
-    const sourceId = state?.sourceAppointmentId;
+    const sourceId =
+      effective.kind === 'resolved'
+        ? effective.state.sourceAppointmentId
+        : undefined;
     const source =
       sourceId === undefined
         ? undefined
@@ -877,13 +985,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
           : (
               await this.db.collection('appointments').doc(sourceId).get()
             ).data();
-    return {
-      state: followUpSourceOwnerCompatible(source, patientId)
-        ? state
-        : undefined,
-      activeAppointment,
-      source
-    };
+    return { effective, activeAppointment, source };
   }
 
   /**
@@ -958,6 +1060,102 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
   }
 
   /**
+   * No index is added. `overdue` is the query the contact list already runs,
+   * on the existing (status, startsAt) composite. "Has no instruction yet" is
+   * a missing field, which Firestore cannot query, and whether a wanted return
+   * visit is booked lives with the patient, so `undecided` walks back
+   * from `before` on the automatic single-field `startsAt` index and drops the
+   * other rows here, within the same scan bound as the other lists.
+   */
+  public async listBacklog(
+    backlog: AppointmentBacklog,
+    before: string,
+    limit: number,
+    after?: AppointmentListPosition
+  ): Promise<AppointmentListResult> {
+    const appointments = this.db.collection('appointments');
+    if (backlog === 'overdue')
+      return this.listActiveAppointments(
+        appointments
+          .where('status', 'in', [...OPEN_STATUSES])
+          .where('startsAt', '<', before)
+          .orderBy('startsAt', 'asc')
+          .orderBy('__name__', 'asc'),
+        limit,
+        after
+      );
+    return this.listActiveAppointments(
+      appointments
+        .where('startsAt', '<', before)
+        .orderBy('startsAt', 'desc')
+        .orderBy('__name__', 'desc'),
+      limit,
+      after,
+      {
+        batch: FILTERED_SCAN_BATCH,
+        keep: async (records) => {
+          const waiting = await this.followUpSources(
+            records.flatMap((record) =>
+              isUnfinishedVisit(record) && record.followUp !== undefined
+                ? [record.patientId]
+                : []
+            )
+          );
+          const unfinished = records.filter(
+            (record) =>
+              isUnfinishedVisit(record) &&
+              (record.followUp === undefined ||
+                waiting.has(record.appointmentId))
+          );
+          const rounds = new Map(
+            await Promise.all(
+              [...new Set(unfinished.map((record) => record.patientId))]
+                .filter((patientId) => OPAQUE_RETURN_ID.test(patientId))
+                .map(
+                  async (patientId) =>
+                    [
+                      patientId,
+                      await this.readFollowUpRound(patientId)
+                    ] as const
+                )
+            )
+          );
+          return unfinished.filter((record) =>
+            stillNeedsStaff(record, rounds.get(record.patientId))
+          );
+        }
+      }
+    );
+  }
+
+  /**
+   * The visits these patients' rounds name while a return visit is wanted. One
+   * read per patient drops the many old visits that were settled long ago
+   * before the full round is read for the few that are left.
+   */
+  private async followUpSources(
+    patientIds: readonly string[]
+  ): Promise<ReadonlySet<string>> {
+    const ids = [...new Set(patientIds)].filter((id) =>
+      OPAQUE_RETURN_ID.test(id)
+    );
+    if (ids.length === 0) return new Set();
+    const states = await this.db.getAll(
+      ...ids.map((id) =>
+        this.db.collection(PATIENT_COLLECTIONS.followUpState).doc(id)
+      )
+    );
+    return new Set(
+      states.flatMap((state) => {
+        const source = stringField(state.data(), 'sourceAppointmentId');
+        return source !== undefined && state.data()?.['required'] === true
+          ? [source]
+          : [];
+      })
+    );
+  }
+
+  /**
    * Archived rows must not consume the page. The query is paged with a cursor
    * (same ordering, so no new index) and archived rows are skipped until
    * `limit` active rows are collected, the rows run out, or the scan bound is
@@ -968,8 +1166,16 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
   private async listActiveAppointments(
     ordered: Query,
     limit: number,
-    after?: AppointmentListPosition
+    after?: AppointmentListPosition,
+    /** Drops further rows after each read; `batch` is how many to read. */
+    filter?: {
+      readonly batch: number;
+      readonly keep: (
+        records: AppointmentRecord[]
+      ) => Promise<AppointmentRecord[]>;
+    }
   ): Promise<AppointmentListResult> {
+    const batch = filter?.batch ?? limit;
     const records: AppointmentRecord[] = [];
     let scanned = 0;
     let cursor: QueryDocumentSnapshot | undefined;
@@ -983,16 +1189,22 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       const page = await (
         cursor === undefined ? first : ordered.startAfter(cursor)
       )
-        .limit(limit)
+        .limit(batch)
         .get();
-      for (const doc of page.docs) {
+      const active = page.docs.flatMap((doc) => {
         const data = doc.data() as Record<string, unknown>;
-        if (data['patientArchived'] === true) continue;
-        records.push(toListRecord(doc.id, data));
-        if (records.length === limit) break;
-      }
+        return data['patientArchived'] === true
+          ? []
+          : [toListRecord(doc.id, data)];
+      });
+      records.push(
+        ...(filter === undefined ? active : await filter.keep(active)).slice(
+          0,
+          limit - records.length
+        )
+      );
       scanned += page.size;
-      if (page.size < limit) {
+      if (page.size < batch) {
         ranOut = true;
         break;
       }
@@ -1198,6 +1410,24 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
     activeAppointment: AppointmentRecord | undefined;
     source: AppointmentRecord | undefined;
   } {
+    const { effective, activeAppointment, source } =
+      this.followUpRound(patientId);
+    return {
+      state:
+        effective.kind === 'resolved' &&
+        followUpSourceOwnerCompatible(source, patientId)
+          ? effective.state
+          : undefined,
+      activeAppointment,
+      source
+    };
+  }
+
+  private followUpRound(patientId: string): {
+    effective: EffectiveFollowUpState;
+    activeAppointment: AppointmentRecord | undefined;
+    source: AppointmentRecord | undefined;
+  } {
     const stored = this.followUp.get(patientId);
     const activeId = followUpActivePointerId(stored);
     const activeAppointment =
@@ -1209,21 +1439,17 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
       patientId,
       activeAppointment
     );
-    const state = effective.kind === 'resolved' ? effective.state : undefined;
-    const sourceId = state?.sourceAppointmentId;
+    const sourceId =
+      effective.kind === 'resolved'
+        ? effective.state.sourceAppointmentId
+        : undefined;
     const source =
       sourceId === undefined
         ? undefined
         : sourceId === activeId
           ? activeAppointment
           : this.appointments.find((item) => item.appointmentId === sourceId);
-    return {
-      state: followUpSourceOwnerCompatible(source, patientId)
-        ? state
-        : undefined,
-      activeAppointment,
-      source
-    };
+    return { effective, activeAppointment, source };
   }
 
   public async listByPatient(
@@ -1281,6 +1507,32 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
           isInsideWindow(item.startsAt, window) && isAfterPosition(item, after)
       )
       .sort(compareListOrder)
+      .slice(0, limit);
+    return { records };
+  }
+
+  public async listBacklog(
+    backlog: AppointmentBacklog,
+    before: string,
+    limit: number,
+    after?: AppointmentListPosition
+  ): Promise<AppointmentListResult> {
+    await Promise.resolve();
+    const overdue = backlog === 'overdue';
+    const direction = overdue ? 1 : -1;
+    const records = this.appointments
+      .filter(
+        (item) =>
+          item.startsAt !== undefined &&
+          item.startsAt < before &&
+          (after === undefined ||
+            compareListOrder(item, after) * direction > 0) &&
+          (overdue
+            ? OPEN_STATUSES.some((open) => open === item.status)
+            : isUnfinishedVisit(item) &&
+              stillNeedsStaff(item, this.followUpRound(item.patientId)))
+      )
+      .sort((left, right) => compareListOrder(left, right) * direction)
       .slice(0, limit);
     return { records };
   }

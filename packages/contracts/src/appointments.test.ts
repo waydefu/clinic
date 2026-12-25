@@ -61,9 +61,8 @@ describe('v1 API contracts', () => {
         CreateAppointmentRequestSchema.safeParse({ ...base, serviceIds })
           .success
       ).toBe(false);
-    expect(ListAppointmentsQuerySchema.parse({ range: 'upcoming' }).range).toBe(
-      'upcoming'
-    );
+    for (const range of ['upcoming', 'past', 'overdue', 'undecided'] as const)
+      expect(ListAppointmentsQuerySchema.parse({ range }).range).toBe(range);
     expect(
       ListAppointmentsQuerySchema.safeParse({ range: 'all' }).success
     ).toBe(false);

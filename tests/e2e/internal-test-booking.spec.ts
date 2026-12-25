@@ -201,16 +201,18 @@ async function stubV1(
         status: 401,
         json: { error: { code: 'UNAUTHENTICATED' } }
       });
-    // The workbench reads the past week as a second list; the stub keeps the
-    // rows and the injected failures on the upcoming one.
-    const pastRange =
-      new URL(route.request().url()).searchParams.get('range') === 'past';
+    // The workbench reads the past week and the unfinished older visits as
+    // separate lists; the stub keeps the rows and the injected failures on the
+    // upcoming one.
+    const olderRange = ['past', 'overdue', 'undecided'].includes(
+      new URL(route.request().url()).searchParams.get('range') ?? ''
+    );
     const readName: StateReadName | undefined =
       path === '/v1/slots'
         ? 'slots'
         : path === '/v1/schedule'
           ? 'schedule'
-          : path === '/v1/bookings' && method === 'GET' && !pastRange
+          : path === '/v1/bookings' && method === 'GET' && !olderRange
             ? 'bookings'
             : undefined;
     const readFailure =
@@ -256,7 +258,7 @@ async function stubV1(
     if (path === '/v1/bookings' && method === 'GET') {
       await route.fulfill({
         json: {
-          appointments: pastRange ? [] : (extras.listBookings?.() ?? server)
+          appointments: olderRange ? [] : (extras.listBookings?.() ?? server)
         }
       });
       return;
@@ -2847,9 +2849,18 @@ test.describe('internal-test booking occupancy overlay', () => {
           }
         });
       });
+      // 讀慢一點，讓下面的重按落在讀到一半的時候：那一次讀到的提示不能被丟掉。
+      await page.route('**/v1/bookings?*', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await route.fallback();
+      });
       // 存草稿後的背景重讀若還沒讀伺服器版本，就是它拿到新版；若已讀過舊版，
       // 重新整理會開新的一次。重按到讀到新版為止，之後的重讀都卡住不會套用。
       await expect(async () => {
+        await page.evaluate(() =>
+          document.getElementById('sync-refresh')?.click()
+        );
+        await page.waitForTimeout(150);
         await page.evaluate(() =>
           document.getElementById('sync-refresh')?.click()
         );
