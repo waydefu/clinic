@@ -384,7 +384,9 @@ test('完成頁寫出約的是什麼', async ({ page }) => {
 });
 
 test.describe('第二步的月曆', () => {
-  test('跨年的月份寫出年份；日期標題在 390px 是一行', async ({ page }) => {
+  test('跨年的月份寫出年份、每顆一行同寬；日期標題在 390px 是一行', async ({
+    page
+  }) => {
     await page.setViewportSize({ width: 390, height: 664 });
     await openBooking(page, {
       now: '2026-12-23T10:00:00+08:00',
@@ -396,6 +398,26 @@ test.describe('第二步的月曆', () => {
       '2027年1月',
       '2 月'
     ]);
+    // 每顆一樣寬、字都在一行，文字不超出按鈕。
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 664 });
+      const months = await page
+        .locator('#patient-slot-months button')
+        .evaluateAll((buttons) =>
+          buttons.map((button) => {
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            const text = range.getBoundingClientRect();
+            const box = button.getBoundingClientRect();
+            return {
+              width: Math.round(box.width),
+              fits: text.width <= box.width && text.height < 32
+            };
+          })
+        );
+      expect(new Set(months.map((month) => month.width)).size).toBe(1);
+      expect(months.every((month) => month.fits)).toBe(true);
+    }
     const label = page.locator('#active-slot-date-label');
     await expect(label).toHaveText('12月23日 星期三 · 3 個時段');
     expect(
