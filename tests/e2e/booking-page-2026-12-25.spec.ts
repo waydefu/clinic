@@ -4,6 +4,7 @@ import {
   initialState,
   storageKey
 } from '../../apps/web/public/modules/state-schema.js';
+import { linesOf } from './support/line-breaks';
 import {
   chooseNationality,
   expandReschedule,
@@ -353,6 +354,93 @@ for (const width of [320, 375, 1024, 1280])
     expect(await outside()).toEqual([]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   });
+
+for (const width of [1024, 1280])
+  test(`${width}px：頁尾電話與隱私權政策放大到 200% 也不拆行，「（免付費）」不拆行`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openBooking(page);
+    await expect(page.locator('#patient-status')).toContainText('已載入');
+    expect(await linesOf(page, '.booking-facts', '（免付費）')).toBe(1);
+    await doubleText(page);
+    for (const phrase of [
+      '02-2577-1314',
+      '0800-000-913',
+      '（免付費）',
+      '隱私權政策'
+    ])
+      expect(await linesOf(page, '.booking-footer__grid', phrase), phrase).toBe(
+        1
+      );
+    for (const phrase of [
+      '02-2577-1314',
+      '0800-000-913',
+      '（免付費）',
+      '10:00–18:00',
+      '12:00–20:00'
+    ])
+      expect(await linesOf(page, '.booking-facts', phrase), phrase).toBe(1);
+    // 字和框線之間還有留白。
+    const gaps = await page
+      .locator('.booking-footer__grid a')
+      .evaluateAll((links) =>
+        links.map((link) => {
+          const text = document.createRange();
+          text.selectNodeContents(link);
+          const [box, words] = [
+            link.getBoundingClientRect(),
+            text.getBoundingClientRect()
+          ];
+          return Math.min(words.left - box.left, box.right - words.right);
+        })
+      );
+    expect(gaps).toHaveLength(3);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
+  });
+
+test('手機 375 寬與電腦的查詢視窗：詞不從中間拆開', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openBooking(page);
+  await page.locator('#booking-management-open').click();
+  expect(
+    await linesOf(page, '#booking-lookup-guidance', '生日（月、日）。')
+  ).toBe(1);
+  await page.locator('#booking-management-close').click();
+  await page.locator('[data-booking-type="initial"]').click();
+  await expect(page.locator('.booking-service-hint')).toBeVisible();
+  for (const phrase of ['醫事服務機構', '門診看診', '自費項目'])
+    expect(await linesOf(page, '.booking-service-hint', phrase), phrase).toBe(
+      1
+    );
+  await page.locator('#patient-services [data-service]').first().click();
+  await page.locator('[data-patient-slot]').first().click();
+  await page.locator('#confirm-patient-booking').click();
+  for (const [scope, phrase] of [
+    ['#patient-note-hint', '當面告訴醫師'],
+    ['#patient-note-hint', '健康資料'],
+    ['#synthetic-confirmation-text', '填寫的資料'],
+    ['#synthetic-confirmation-text', '測試伺服器'],
+    ['#synthetic-confirmation-error', '測試伺服器'],
+    ['#patient-submit-status', '請看欄位下方的提示']
+  ] as const)
+    expect(await linesOf(page, scope, phrase), phrase).toBe(1);
+  // 沒勾的紅字在那一句下面自己一列，不跟它左右擠成兩條細柱。
+  const [text, error] = await Promise.all(
+    ['text', 'error'].map((part) =>
+      page.locator(`#synthetic-confirmation-${part}`).boundingBox()
+    )
+  );
+  expect(error!.y).toBeGreaterThanOrEqual(text!.y + text!.height);
+  expect(error!.width).toBeGreaterThan(180);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('#booking-management-open').click();
+  for (const phrase of ['取消', '改時間', '只查得到回診'])
+    expect(
+      await linesOf(page, '#booking-lookup-guidance', phrase),
+      phrase
+    ).toBe(1);
+});
 
 test.describe('送出沒有成功', () => {
   const status = '#patient-submit-status';

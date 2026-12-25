@@ -192,11 +192,12 @@ export function contactsHtml({ rows, truncated }, state, today, status) {
       : later.length > 0 && !truncated && status !== 'error'
         ? line('今天的電話都打完了。')
         : '',
-    later.length > 0
-      ? `<p class="contact-aside">之後才要打的（不算在上面的件數裡）</p><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-tertiary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${list(later)}</details>`
-      : '',
+    // 今天就能處理的先列，之後才要打的放最後。
     overdue.length > 0
       ? `<p class="contact-aside">過了時間還沒處理的（不算在上面的件數裡）</p>${list(overdue)}`
+      : '',
+    later.length > 0
+      ? `<p class="contact-aside">之後才要打的（不算在上面的件數裡）</p><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-tertiary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${list(later)}</details>`
       : '',
     truncated ? line(`只列出前面的 ${rows.length} 位，處理完再看後面的。`) : ''
   ].join('');

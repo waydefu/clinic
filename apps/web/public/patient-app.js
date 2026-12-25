@@ -211,6 +211,12 @@ const sentence = (text) =>
 function setText(element, text) {
   element.innerHTML = assertRenderable(sentence(text));
 }
+// 測試版本那一句只在詞與詞之間換行（曾折成「填／寫的資料」）；字一個都不改。
+const phrases = (element, text) => {
+  element.innerHTML = assertRenderable(
+    sentence(text).replace(/資料|會送到|保存在|診所的|我這台/g, '$&<wbr>')
+  );
+};
 
 function message(text, tone = 'info', anchorId, retry) {
   const dialog = elements['booking-management-dialog'];
@@ -576,35 +582,37 @@ function clinicHoursSummary() {
   return lines.length > 0 ? lines.join('\n') : '目前未開放門診時間';
 }
 
+// F-W12-22：每段時間自己一塊，放得下就不拆開；分隔的「、」和星期後面才換行。
+function hoursLine(line) {
+  const row = document.createElement('span');
+  const cut = line.lastIndexOf(' ') + 1;
+  row.append(line.slice(0, cut));
+  line
+    .slice(cut)
+    .split('、')
+    .forEach((range, index) => {
+      if (index > 0) row.append('、');
+      row.append(
+        Object.assign(document.createElement('span'), {
+          className: 'hours-range',
+          textContent: range
+        })
+      );
+    });
+  return row;
+}
+
 function renderHours() {
-  const summary = clinicHoursSummary();
+  const lines = clinicHoursSummary().split('\n');
   // 標題下方的資訊卡和頁尾用同一份已發布的時間（P31）；HTML 裡的字只是還沒載入時的後備。
   const card = document.querySelector('.booking-facts li');
   card.querySelectorAll('span').forEach((line) => line.remove());
-  for (const line of summary.split('\n'))
-    card.append(
-      Object.assign(document.createElement('span'), { textContent: line })
-    );
-  if (elements['patient-hours-footer'] !== undefined) {
-    // F-W12-22: each time range is a nowrap span; the separator stays breakable.
-    const footer = elements['patient-hours-footer'];
-    footer.replaceChildren();
-    summary.split('\n').forEach((line, index) => {
-      if (index > 0) footer.append('\n');
-      const cut = line.lastIndexOf(' ') + 1;
-      footer.append(line.slice(0, cut));
-      line
-        .slice(cut)
-        .split('、')
-        .forEach((range, i) => {
-          if (i > 0) footer.append('、');
-          const span = document.createElement('span');
-          span.className = 'hours-range';
-          span.textContent = range;
-          footer.append(span);
-        });
-    });
-  }
+  card.append(...lines.map(hoursLine));
+  elements['patient-hours-footer']?.replaceChildren(
+    ...lines.flatMap((line, index) =>
+      index > 0 ? ['\n', hoursLine(line)] : [hoursLine(line)]
+    )
+  );
 }
 
 function renderWorkspace() {
@@ -1082,9 +1090,9 @@ function updateSubmitState() {
   const notice = elements['patient-submit-status'].textContent;
   if (
     !problems &&
-    (notice.includes('：有欄位需要修正') ||
-      (notice.includes('：請先勾選') &&
-        document.querySelector('#synthetic-confirmation:checked')))
+    // 兩種可能同時標著：都改好了才收。
+    document.querySelector('#synthetic-confirmation-error[hidden]') &&
+    /：(有欄位需要修正|請先勾選)/.test(notice)
   ) {
     if (unsureSends.size === 0) clearMessage('patient-submit-status');
     else message(EARLIER_SEND, 'error', 'patient-submit-status');
@@ -1477,6 +1485,17 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     for (const field of formFields) touched.add(field);
     const errors = showFieldErrors();
     const [firstProblem] = Object.keys(errors);
+    // 測試版本沒勾也一起標出來，不等其他欄位都填完才說。
+    const unconfirmed = !elements['synthetic-confirmation'].checked;
+    if (unconfirmed) {
+      phrases(
+        elements['synthetic-confirmation-error'],
+        apiMode
+          ? API_STORAGE_NOTICE.confirmationError
+          : '請勾選此項才能送出：確認資料只保存在這台裝置的瀏覽器。'
+      );
+      elements['synthetic-confirmation-error'].hidden = false;
+    }
     if (firstProblem !== undefined) {
       const { input } = fieldUi(firstProblem);
       const target =
@@ -1492,14 +1511,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       );
       return;
     }
-    if (!elements['synthetic-confirmation'].checked) {
-      setText(
-        elements['synthetic-confirmation-error'],
-        apiMode
-          ? API_STORAGE_NOTICE.confirmationError
-          : '請勾選此項才能送出：確認資料只保存在這台裝置的瀏覽器。'
-      );
-      elements['synthetic-confirmation-error'].hidden = false;
+    if (unconfirmed) {
       elements['synthetic-confirmation'].focus();
       message(
         notSent('尚未送出', '請先勾選資料保存的確認項目。'),
@@ -2175,8 +2187,10 @@ window.addEventListener('storage', async (event) => {
 function applyLocalStorageNotices() {
   elements['patient-preview-warning'].textContent =
     LOCAL_STORAGE_NOTICE.warning;
-  elements['synthetic-confirmation-text'].textContent =
-    LOCAL_STORAGE_NOTICE.confirmation;
+  phrases(
+    elements['synthetic-confirmation-text'],
+    LOCAL_STORAGE_NOTICE.confirmation
+  );
 }
 
 const environmentBadge = document.querySelector('.environment-badge');
@@ -2184,8 +2198,10 @@ if (apiMode) {
   environmentBadge.lastChild.textContent = 'INTERNAL TEST';
   elements['patient-env-boundary'].textContent = '內部測試頁面 · 非正式上線';
   elements['patient-preview-warning'].textContent = API_STORAGE_NOTICE.warning;
-  elements['synthetic-confirmation-text'].textContent =
-    API_STORAGE_NOTICE.confirmation;
+  phrases(
+    elements['synthetic-confirmation-text'],
+    API_STORAGE_NOTICE.confirmation
+  );
 } else if (isOnline) {
   environmentBadge.lastChild.textContent = 'ONLINE PREVIEW';
   elements['patient-env-boundary'].textContent =

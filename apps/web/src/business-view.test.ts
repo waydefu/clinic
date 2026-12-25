@@ -10,6 +10,7 @@ import {
   getBusinessWriteIdempotencyKey,
   milestoneText,
   monthAfter,
+  monthNote,
   observeBusinessAccessChanges,
   requestBusinessApi,
   requestFreshIdToken,
@@ -17,7 +18,10 @@ import {
   zhDates
 } from '../public/modules/business-view.js';
 import { calculateFormalOperationCheckpoint } from '../public/vendor/domain/business-delivery.js';
-import { resolveApprovedBusinessDeliveryPolicy } from '../public/vendor/domain/business-delivery-policy.js';
+import {
+  assessMonthlyUsageCompleteness,
+  resolveApprovedBusinessDeliveryPolicy
+} from '../public/vendor/domain/business-delivery-policy.js';
 
 function storage(csrf: string | null = 'csrf_test') {
   return {
@@ -68,6 +72,60 @@ describe('formal launch preview', () => {
     ).toContain('至 2028-02-29');
     // 證據編號不是日期，不改寫。
     expect(zhDates('證據 ACC-20261214')).toBe('證據 ACC-20261214');
+  });
+});
+
+describe('月用量的數字算不算數', () => {
+  // 用伺服器自己的規則算，字才不會和規則不一致：月底後再等幾天才可能完整。
+  const note = (now: string, observedSince: string, hasCaptureGap = false) =>
+    monthNote(
+      {
+        month: '2027-01',
+        usageClassification: 'used',
+        ...assessMonthlyUsageCompleteness({
+          month: '2027-01',
+          observedSince,
+          now,
+          lateEventCutoffDays: 5,
+          hasCaptureGap
+        })
+      },
+      Date.parse(now)
+    );
+  const early = '2026-11-30T16:00:00.000Z';
+
+  it.each([
+    // 台北 1 月 20 日，這個月還沒過完。
+    [
+      '2027-01-20T04:00:00.000Z',
+      early,
+      false,
+      '數字還會增加，最快 2027年2月6日 00:00 之後才完整。'
+    ],
+    // 月底過了，還在等晚到的紀錄。
+    [
+      '2027-02-05T15:59:00.000Z',
+      early,
+      false,
+      '數字還會增加，最快 2027年2月6日 00:00 之後才完整。'
+    ],
+    ['2027-02-05T16:00:00.000Z', early, false, '這個月有使用，數字完整。'],
+    // 月中才開始記錄，或中間漏記：再等也不會完整。
+    [
+      '2027-03-01T04:00:00.000Z',
+      '2027-01-10T00:00:00.000Z',
+      false,
+      '有些沒有記錄到，數字可能少算。'
+    ],
+    ['2027-03-01T04:00:00.000Z', early, true, '有些沒有記錄到，數字可能少算。'],
+    [
+      '2027-03-01T04:00:00.000Z',
+      '2027-02-10T00:00:00.000Z',
+      false,
+      '這個月沒有記錄，數字不能用。'
+    ]
+  ])('%s（從 %s 開始記，漏記 %s）', (now, since, gap, sentence) => {
+    expect(note(now, since, gap)).toBe(sentence);
   });
 });
 
@@ -1342,11 +1400,11 @@ describe('exports made earlier', () => {
     expect(buttons('下載 CSV')[0]?.hidden).toBe(false);
     expect(buttons('撤銷匯出')[0]?.hidden).toBe(false);
     expect(buttons('開啟')).toHaveLength(0);
-    expect(line()).toContain('2026-09-01 至 2026-09-30');
+    expect(line()).toContain('2026年9月1日 至 2026年9月30日');
     // 開啟過的卡片在清單重讀後還在，內容不會退回只有名稱。
     readAgain.click();
     await settle();
     expect(buttons('下載 CSV')).toHaveLength(1);
-    expect(line()).toContain('2026-09-01 至 2026-09-30');
+    expect(line()).toContain('2026年9月1日 至 2026年9月30日');
   });
 });

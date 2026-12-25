@@ -823,11 +823,15 @@ test.describe('商務與驗收工作區', () => {
     await page.getByLabel('起始日期（台北）').fill('2026-09-01');
     await page.getByLabel('結束日期（台北）').fill('2026-09-30');
     await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
+    // 日期只有一種寫法：訊息、卡片都是年月日。
     await expect(page.locator('#business-section')).toContainText(
-      '匯出工作已建立'
+      '匯出工作已建立（2026年9月1日 至 2026年9月30日）。'
     );
     await expect(page.locator('#business-section')).toContainText(
-      '剩餘 3 次下載'
+      /2026年9月1日 至 2026年9月30日 · \d+ 列 · 剩餘 3 次下載/
+    );
+    await expect(page.locator('[data-business-panel="ex"]')).not.toContainText(
+      /\d{4}[-/]\d/
     );
     // F-1201-14：檔案驗證碼預設收合，不直接攤在畫面上。
     const verification = page.locator('details', {
@@ -2166,7 +2170,7 @@ test.describe('商務與驗收工作區', () => {
     await expect(section).toContainText(
       '匯出 2026年2月1日 至 2026年10月31日 512 筆'
     );
-    await expect(section).toContainText('受控保存期限：2026/12/2 10:00');
+    await expect(section).toContainText('受控保存期限：2026年12月2日 10:00');
     expect(writes).toEqual([
       {
         idempotencyKey: expect.stringMatching(/^[a-f0-9]{32}$/),
@@ -2396,6 +2400,16 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('details.manual-id')).toHaveCount(0);
     // 合作終止個案用清單選取（讀取合約：GET /terminations）。
     await expect(section).toContainText('目前沒有合作終止個案。');
+    // 月用量寫出從哪天到哪天；清單裡的匯出名稱也是同一種日期。
+    await expect(page.locator('[data-business-panel="use"]')).toContainText(
+      '測試資料，2026年9月1日 至 2026年9月30日'
+    );
+    await expect(page.locator('[data-business-panel="use"]')).toContainText(
+      '這個月有使用，數字完整。'
+    );
+    await expect(
+      page.getByLabel('已簽收的匯出（只列最近 10 筆）')
+    ).toContainText('2026年10月1日 至 2026年10月1日（已下載）');
     const noticeDate = await page.getByLabel('通知日期（台北）').inputValue();
     expect(noticeDate).toBe('2026-10-01');
     await page.getByRole('button', { name: '重新登入並開啟終止通知' }).click();

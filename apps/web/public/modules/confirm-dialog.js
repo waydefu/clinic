@@ -180,7 +180,7 @@ function open(
   itemsNode.hidden = items.length === 0;
   messageNode.textContent = '';
   // 預約頁的內文整段不拆字（keep-all）；WebKit 這時連標點後面也不換行，補上換行點。
-  for (const part of message.split(/(?<=[，。])/))
+  for (const part of message.match(/[^，。]*[，。]|[^，。]+/g) ?? [])
     messageNode.append(part, document.createElement('wbr'));
   // 打開時連內文一起讀（哪一位、哪個時段）；藏起來的清單被引用仍會被讀，不連。
   dialog.setAttribute(

@@ -301,7 +301,7 @@
                 <strong>地址</strong>
                 <span
                   >臺北市松山區<wbr /><span class="keep-phrase"
-                    >光復北路112號2樓</span
+                    >光復北路<wbr />112號2樓</span
                   ></span
                 >
               </li>
@@ -313,7 +313,12 @@
                 </svg>
                 <strong>電話</strong>
                 <span>02-2577-1314</span>
-                <span>0800-000-913（免付費）</span>
+                <span
+                  ><span class="phone">0800-000-913</span><wbr /><span
+                    class="keep-phrase"
+                    >（免付費）</span
+                  ></span
+                >
               </li>
               <li>
                 <span class="patient-credentials">
@@ -446,8 +451,8 @@
                   role="group"
                   aria-labelledby="service-choice-heading"
                 ></div>
-                <p class="field-hint booking-service-hint">
-                  本診所為全民健康保險特約醫事服務機構，門診看診依健保規定辦理；自費項目由醫師於門診時說明。
+                <p class="field-hint booking-service-hint keep-phrase">
+                  本診所為<wbr />全民健康保險<wbr />特約醫事服務機構，<wbr />門診看診<wbr />依健保規定辦理；<wbr />自費項目<wbr />由醫師於門診時說明。
                 </p>
               </div>
             </section>
@@ -734,11 +739,10 @@
                             autocomplete="off"
                             aria-describedby="patient-note-hint"
                           ></textarea>
-                          <span id="patient-note-hint" class="field-hint"
-                            >最多 120 字。請不要在這裡寫病情細節或<wbr /><span
-                              class="keep-phrase"
-                              >其他健康資料</span
-                            >，看診時再當面告訴醫師。</span
+                          <span
+                            id="patient-note-hint"
+                            class="field-hint keep-phrase"
+                            >最多 120 字。<wbr />請不要在這裡寫<wbr />病情細節或<wbr />其他健康資料，<wbr />看診時再<wbr />當面告訴醫師。</span
                           >
                         </label>
 
@@ -747,14 +751,18 @@
                             id="synthetic-confirmation"
                             type="checkbox"
                             aria-describedby="synthetic-confirmation-error"
-                          /><span id="synthetic-confirmation-text"
-                            >我了解此頁為測試版本，我不會填寫任何真實患者或健康資料。</span
-                          >
-                          <span
-                            id="synthetic-confirmation-error"
-                            class="field-error"
-                            role="alert"
-                            hidden
+                          /><span
+                            ><span
+                              id="synthetic-confirmation-text"
+                              class="keep-phrase"
+                              >我了解此頁為測試版本，我不會填寫任何真實患者或健康資料。</span
+                            >
+                            <span
+                              id="synthetic-confirmation-error"
+                              class="field-error"
+                              role="alert"
+                              hidden
+                            ></span
                           ></span>
                         </label>
                       </div>
@@ -878,8 +886,10 @@
           關閉
         </button>
       </div>
-      <p id="booking-lookup-guidance">
-        請輸入預約時留的電話與生日（月、日）。這裡只查得到回診；初診要改時間或取消，請來電
+      <p id="booking-lookup-guidance" class="keep-phrase">
+        請輸入<wbr />預約時留的<wbr />電話與<span class="whole"
+          >生日（月、日）。</span
+        ><wbr />這裡只查得到回診；<wbr />初診要改時間<wbr />或取消，<wbr />請來電
         <a class="phone" href="tel:+886225771314">02-2577-1314</a>。
       </p>
       <form id="booking-lookup-form" class="booking-lookup-form" novalidate>

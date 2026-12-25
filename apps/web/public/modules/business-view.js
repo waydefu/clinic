@@ -1,5 +1,4 @@
 import { taipeiTodayDate } from './taipei-time.js';
-import { formatDateTime } from './ui-format.js';
 
 const REAUTH_TIMEOUT_MS = 120_000;
 const RETENTION_REASONS = Object.freeze([
@@ -23,15 +22,6 @@ const CANCEL_REASONS = [
   ['other', '其他']
 ];
 
-const COMPLETENESS_LABELS = Object.freeze({
-  complete: '完整',
-  partial: '部分完整'
-});
-const USAGE_LABELS = Object.freeze({
-  used: '這個月有使用',
-  unused: '這個月沒有使用',
-  insufficient_evidence: '資料不足，需人工確認'
-});
 const EXPORT_STATUS_LABELS = Object.freeze({
   ready: '可下載',
   exhausted: '下載次數已用完',
@@ -51,6 +41,8 @@ const MILESTONE_STATUS_LABELS = Object.freeze({
   active: '進行中',
   reached: '已達成'
 });
+const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
+const dayBefore = (day) => isoDay(Date.parse(day) - 86400000);
 const NO_PATIENT = '尚未選擇患者，請先用上面的「找患者」。';
 const TARGET_CHANGED = '對象已變更，沒有送出，請重新選擇並確認。';
 const CONTENT_CHANGED = '欄位內容已變更，沒有送出，請核對後再按一次。';
@@ -283,7 +275,7 @@ export async function requestBusinessApi(
       try {
         parsed = JSON.parse(raw);
       } catch {
-        parsed = {};
+        // 不是 JSON：用下面的固定文字。
       }
     }
     const { message, code } = parsed?.error ?? {};
@@ -421,19 +413,21 @@ function reasonSelect(name, omit = [], reasons = RETENTION_REASONS) {
   return node;
 }
 
-function dateLabel(value) {
+// 台北固定比 UTC 早 8 小時；寫法和其他日期一樣（2027年2月6日 00:00）。
+function dateLabel(value, length = 16) {
   const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? '日期無法判讀' : formatDateTime(parsed);
+  return !parsed
+    ? '日期無法判讀'
+    : zhDates(
+        new Date(parsed + 8 * 3_600_000)
+          .toISOString()
+          .slice(0, length)
+          .replace('T', ' ')
+      );
 }
 
 // 封存時間到秒：清單改為「第 N 位」後，這是辨識同一分鐘封存兩人的唯一線索。
-function dateLabelSeconds(value) {
-  // 台北與 UTC 只差整數小時，秒數相同，不必另立一個格式化。
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed)
-    ? dateLabel(value)
-    : `${dateLabel(value)}:${new Date(parsed).toISOString().slice(17, 19)}`;
-}
+const dateLabelSeconds = (value) => dateLabel(value, 19);
 
 /** 同一份資料重疊讀取時只認最後一次：讀取前呼叫，回傳「這次仍是最新的嗎」。 */
 export function createLatestGuard() {
@@ -448,7 +442,20 @@ export function createLatestGuard() {
 const LIST_LIMIT = 20;
 const EXPORTS_FAILED = '最近的匯出讀不到，請再讀一次匯出清單';
 
-// 月用量：兩個大數字（預約建立數、員工人數），其餘一兩句話。不顯示任何金額。
+/**
+ * 數字算不算數（規則在 packages/domain 的 assessMonthlyUsageCompleteness）：月底後再等
+ * 幾天，到 lockedAt 才可能完整；那之後還是 partial，就是中間有沒記錄到的；unknown 是
+ * 過完那個月才開始記錄。
+ */
+export function monthNote(data, now = Date.now()) {
+  if (data.completeness === 'complete')
+    return `這個月${data.usageClassification === 'used' ? '有' : '沒有'}使用，數字完整。`;
+  if (data.completeness !== 'partial') return '這個月沒有記錄，數字不能用。';
+  if (now >= Date.parse(data.lockedAt)) return '有些沒有記錄到，數字可能少算。';
+  return `數字還會增加，最快 ${dateLabel(data.lockedAt)} 之後才完整。`;
+}
+
+// 月用量：哪天到哪天，兩個大數字（預約建立數、員工人數），其餘一兩句話。不顯示任何金額。
 function monthStatus(data) {
   const box = element('div', 'st-month');
   const figures = element('div', 'st-figures');
@@ -463,18 +470,15 @@ function monthStatus(data) {
     );
     figures.append(item);
   }
+  const first = `${data.month}-01`;
   box.append(
-    figures,
     element(
       'p',
       '',
-      `${String(data.month).replace('-', ' 年 ')} 月，${USAGE_LABELS[data.usageClassification] ?? '需人工確認'}。資料${COMPLETENESS_LABELS[data.completeness] ?? '未知'}。`
+      `${data.scope === 'internal_synthetic' ? '測試資料' : '正式資料'}，${first} 至 ${dayBefore(monthAfter(first))}`
     ),
-    element(
-      'p',
-      'st-mute',
-      `${data.scope === 'internal_synthetic' ? '測試資料' : '正式資料'}，${dateLabel(data.lockedAt)} 定案`
-    )
+    figures,
+    element('p', '', monthNote(data))
   );
   return box;
 }
@@ -484,14 +488,14 @@ export function monthAfter(day) {
   const [year, month, date] = day.split('-');
   const next = new Date(Date.UTC(year, month, date));
   if (next.getUTCDate() !== Number(date)) next.setUTCDate(0);
-  return next.toISOString().slice(0, 10);
+  return isoDay(next);
 }
 
 export function milestoneText(value) {
   const status = MILESTONE_STATUS_LABELS[value.status] ?? '狀態需人工確認';
   // 資料存的是結束的隔天；畫面寫最後一天。
   if (value.startDate && value.endExclusiveDate)
-    return `${status} · ${value.startDate} 至 ${new Date(Date.parse(value.endExclusiveDate) - 86400000).toISOString().slice(0, 10)}`;
+    return `${status} · ${value.startDate} 至 ${dayBefore(value.endExclusiveDate)}`;
   const date =
     value.startDate ??
     value.endExclusiveDate ??
@@ -705,11 +709,14 @@ export function initializeBusinessView({
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
 
-  const stopPending = () => {
+  const abortSends = () => {
     writeLock.controller?.abort();
     writeLock.controller = undefined;
     for (const controller of activeDownloadControllers) controller.abort();
     activeDownloadControllers.clear();
+  };
+  const stopPending = () => {
+    abortSends();
     viewController.abort();
   };
   const isCurrentSession = () => storage?.getItem('calPilotCsrf') === csrf;
@@ -719,7 +726,7 @@ export function initializeBusinessView({
     authorized() &&
     isCurrentSession();
   const setStatus = (message, state = 'info') => {
-    status.textContent = message;
+    status.textContent = zhDates(message);
     status.dataset.state = state;
   };
   // 這一頁只用商務交付這一組路徑，前綴寫在這一處。
@@ -1038,7 +1045,7 @@ export function initializeBusinessView({
               launchDate: launchDate.value
             }),
             (sent) =>
-              `正式上線日已確認：${zhDates(sent.launchDate)}（證據 ${sent.evidenceRef}）。`
+              `正式上線日已確認：${sent.launchDate}（證據 ${sent.evidenceRef}）。`
           )
         );
       } else if (finalPayment.status !== 'acknowledged') {
@@ -1061,8 +1068,7 @@ export function initializeBusinessView({
               launchDate: launchDate.value,
               reasonCode: reasonCode.value
             }),
-            (sent) =>
-              `上線日已更正為 ${zhDates(sent.launchDate)}，原本的紀錄還在。`
+            (sent) => `上線日已更正為 ${sent.launchDate}，原本的紀錄還在。`
           )
         );
         milestoneForms.append(fold);
@@ -1096,7 +1102,7 @@ export function initializeBusinessView({
     card.querySelector('[data-export-status]').textContent =
       EXPORT_STATUS_LABELS[job.status] ?? '狀態需人工確認';
     card.querySelector('[data-export-summary]').textContent =
-      `${job.from} 至 ${job.to} · ${job.rowCount} 列 · 剩餘 ${job.downloadsRemaining} 次下載 · 約 ${Math.max(1, Math.round(job.byteLength / 1024))} KB · 下載期限 ${dateLabel(job.downloadExpiresAt)} · 清除期限 ${dateLabel(job.purgeAt)}`;
+      `${zhDates(`${job.from} 至 ${job.to}`)} · ${job.rowCount} 列 · 剩餘 ${job.downloadsRemaining} 次下載 · 約 ${Math.max(1, Math.round(job.byteLength / 1024))} KB · 下載期限 ${dateLabel(job.downloadExpiresAt)} · 清除期限 ${dateLabel(job.purgeAt)}`;
     card.querySelector('[data-export-hash]').textContent = job.sha256;
     const download = card.querySelector('[data-export-download]');
     download.hidden = job.status !== 'ready' || job.downloadsRemaining === 0;
@@ -1692,7 +1698,6 @@ export function initializeBusinessView({
           );
     const receipts = element('div', 'card-list');
     for (const receipt of record.receipts) {
-      const item = element('p', 'section-description');
       const details = [
         TERMINATION_RECEIPT_LABELS[receipt.receiptKind],
         `時間 ${dateLabel(receipt.acknowledgedAt)}`
@@ -1701,14 +1706,11 @@ export function initializeBusinessView({
       if (receipt.exportId)
         details.push(
           receipt.from
-            ? zhDates(
-                `匯出 ${receipt.from} 至 ${receipt.to} ${receipt.rowCount} 筆`
-              )
+            ? `匯出 ${receipt.from} 至 ${receipt.to} ${receipt.rowCount} 筆`
             : '匯出（期間沒有記錄，不在合計裡）'
         );
       if (receipt.sha256) details.push(`檔案驗證碼 ${receipt.sha256}`);
-      item.textContent = details.join(' · ');
-      receipts.append(item);
+      receipts.append(element('p', 'section-description', details.join(' · ')));
     }
     if (receipts.childElementCount === 0)
       receipts.append(element('p', 'section-description', '尚無確認紀錄。'));
@@ -1724,14 +1726,12 @@ export function initializeBusinessView({
     terminationOutput.textContent = '正在載入合作個案…';
     try {
       const record = await api(`terminations/${encodeURIComponent(id)}`);
-      if (disposed || !isLatest()) return undefined;
+      if (disposed || !isLatest()) return;
       renderTerminationCase(record);
-      return record;
     } catch (error) {
-      if (disposed || !isLatest()) return undefined;
+      if (disposed || !isLatest()) return;
       terminationOutput.textContent = reportError(error);
       if (!preserveStatus) setStatus(reportError(error), 'error');
-      return undefined;
     }
   }
 
@@ -1805,7 +1805,9 @@ export function initializeBusinessView({
     if (disposed || !isLatest()) return;
     recentExports.replaceChildren(new Option('請選擇', ''));
     for (const job of jobs)
-      recentExports.append(new Option(job.label, job.exportId));
+      recentExports.append(
+        new Option((job.label = zhDates(job.label)), job.exportId)
+      );
     exportListStatus.textContent = '';
     const focused = document.activeElement;
     const listed = new Set(jobs.map((job) => job.exportId));
@@ -1841,7 +1843,7 @@ export function initializeBusinessView({
     const today = taipeiTodayDate();
     if (noticeDate.value !== today) {
       noticeDate.value = today;
-      return setStatus(`通知日已改成今天（${zhDates(today)}），請再按一次。`);
+      return setStatus(`通知日已改成今天（${today}），請再按一次。`);
     }
     const result = await runWrite(
       noticeSubmit,
@@ -1851,7 +1853,7 @@ export function initializeBusinessView({
       {
         reauthenticate: true,
         responseLabel: (record) =>
-          `${terminationState(record)}（通知日 ${zhDates(record.noticeDate)}）。`
+          `${terminationState(record)}（通知日 ${record.noticeDate}）。`
       }
     );
     if (result) renderTerminationCase(result);
@@ -1937,14 +1939,9 @@ export function initializeBusinessView({
     if (target.location.hash !== '#business-section') stopPending();
   };
   const onPageHide = (event) => {
-    if (event.persisted) {
-      writeLock.controller?.abort();
-      writeLock.controller = undefined;
-      for (const controller of activeDownloadControllers) controller.abort();
-      activeDownloadControllers.clear();
-      return;
-    }
-    stopPending();
+    // 之後可能回到這一頁（bfcache）：只停送出，讀取還能用。
+    if (event.persisted) abortSends();
+    else stopPending();
   };
   const disposeView = () => {
     target.removeEventListener(

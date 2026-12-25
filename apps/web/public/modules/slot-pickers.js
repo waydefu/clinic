@@ -103,12 +103,33 @@ function mountReschedule(ctx, form, appointmentId) {
   const appointment = ctx.state.appointments.find(
     (item) => item.id === appointmentId
   );
+  // 「確認改期」旁邊寫選了哪個時間、還缺什麼；按鈕照樣可以按。
+  const hint = () => {
+    const slot = ctx.state.slots.find(
+      ({ id }) => id === form.elements.slotId.value
+    );
+    form
+      .querySelector('[data-reschedule-hint]')
+      .replaceChildren(
+        ...[
+          slot === undefined ? '還沒選時間' : slotWhen(slot.startsAt),
+          form.querySelector('input:checked') === null
+            ? '，還沒選是誰要改的'
+            : ''
+        ].map((text) =>
+          Object.assign(document.createElement('span'), { textContent: text })
+        )
+      );
+  };
   mountSlotCalendar(host, {
     ...slotSource(ctx, appointment.bookingKind),
     onSelect: (slotId) => {
       form.elements.slotId.value = slotId;
+      hint();
     }
   });
+  form.onchange = hint;
+  hint();
 }
 
 // 回診決定存好、但時段沒約成的那幾張：重畫之後要還原選擇與說明。

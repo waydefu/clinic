@@ -508,8 +508,8 @@ test.describe('回診頁', () => {
     );
     const list = page.locator('#contact-list');
     await expect(list.locator('.contact-aside')).toHaveText([
-      '之後才要打的（不算在上面的件數裡）',
-      '過了時間還沒處理的（不算在上面的件數裡）'
+      '過了時間還沒處理的（不算在上面的件數裡）',
+      '之後才要打的（不算在上面的件數裡）'
     ]);
     // 「之後再打」是另一份名單：和上一位客人的按鈕拉開。
     const above = await box(
