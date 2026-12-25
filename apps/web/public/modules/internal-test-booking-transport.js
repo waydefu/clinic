@@ -269,7 +269,7 @@ async function keepAcrossReload(mapped, request) {
 }
 
 // 預約已經建好之後的補做步驟只能用剩下的時間：整件事超過 api-client.js 的 30 秒
-// 上限，畫面就會把已建好的說成失敗。
+// 上限，畫面就會把已建好的說成失敗。讀一週前的看診也一樣：不回應時不能拖垮今天的。
 const FOLLOW_ON_DEADLINE_MS = 27_000;
 const FOLLOW_ON_LIMIT_MS = 8_000;
 async function withinTimeLeft(startedAt, run) {
@@ -1047,8 +1047,22 @@ async function requestV1(
 const MAX_BOOKING_PAGES = { upcoming: 5, past: 3, overdue: 2, undecided: 2 };
 // 一週前沒登錄指示的看診，伺服器要往回翻很多筆才找得到；背景每兩分鐘更新一次不必每次都翻。
 const UNDECIDED_KEEP_MS = 5 * 60_000;
+// 不會改到那份清單的寫入：不動「完成」、醫師指示，也不動回診約了沒。沒列在這裡的一律當作會。
+const LEAVES_UNDECIDED =
+  /^\/v1\/(?:bookings\/[^/]+\/(?:arrive|arrival-correction|reschedule)|contacts\/.+|consultants|schedule\/publish)$/;
 
-async function listBookingPages(v1, range) {
+/** `kept` 是手上那份清單；沒有（或正在重讀）就不知道有誰，一律當作會改到。 */
+function changesUndecided(url, bookingKind, kept) {
+  if (url === '/v1/bookings') return bookingKind !== 'initial';
+  const row = /^\/v1\/bookings\/([^/]+)\/(?:notes|consultant)$/.exec(url);
+  if (row !== null && kept !== undefined)
+    return kept.pages.appointments.some(
+      (item) => item.appointmentId === row[1]
+    );
+  return !LEAVES_UNDECIDED.test(url);
+}
+
+async function listBookingPages(v1, range, signal) {
   const appointments = [];
   let cursor;
   for (let page = 0; page < MAX_BOOKING_PAGES[range]; page += 1) {
@@ -1063,7 +1077,9 @@ async function listBookingPages(v1, range) {
       (response) => {
         const header = response?.headers?.get?.('x-next-cursor');
         if (typeof header === 'string' && header !== '') next = header;
-      }
+      },
+      undefined,
+      signal
     );
     appointments.push(...(body?.appointments ?? []));
     if (next === undefined) return { appointments, truncated: false };
@@ -1091,11 +1107,13 @@ async function listBookingRanges(v1) {
  * 一週前還沒處理完的（只給員工）：沒標結果的，與看完診還沒登錄醫師指示的。
  * 讀不到不能拖垮整次更新，只記下來讓畫面說（unread）；沒列完的記 more。
  */
-async function withBacklog(ranges, readUndecided, v1) {
+async function withBacklog(ranges, readUndecided, v1, startedAt) {
   const kinds = ['overdue', 'undecided'];
   const pending = Promise.allSettled([
-    listBookingPages(v1, 'overdue'),
-    readUndecided()
+    withinTimeLeft(startedAt, (signal) =>
+      listBookingPages(v1, 'overdue', signal)
+    ),
+    readUndecided(startedAt)
   ]);
   const listed = await ranges;
   const reads = await pending;
@@ -1173,20 +1191,23 @@ export function createInternalTestBookingTransport({
   // 櫃台翻過的遠期月份（最近 3 個）：之後每次重讀都一起帶回來，月曆才不會在
   // 背景更新後少掉正在看的那個月。
   let farMonths = [];
-  // 上次讀到的「一週前看完還沒處理好」，只給背景更新重用。這台送出任何寫入就作廢，寫入
-  // 途中送出的讀取也不收；不成功也算，可能就是別人先改過了。
+  // 上次讀到的「一週前看完還沒處理好」，只給背景更新重用。這台送出會改到它的寫入就作廢，
+  // 寫入途中送出的讀取也不收；不成功也算，可能就是別人先改過了。
   let undecidedSeen;
   let staffWrites = 0;
   let listedIds = [];
-  const readUndecided = async () => {
+  const readUndecided = async (startedAt) => {
     if (
       undecidedSeen !== undefined &&
       Date.now() - undecidedSeen.at < UNDECIDED_KEEP_MS
     )
       return undecidedSeen.pages;
+    undecidedSeen = undefined;
     const at = Date.now();
     const writes = staffWrites;
-    const pages = await listBookingPages(v1, 'undecided');
+    const pages = await withinTimeLeft(startedAt, (signal) =>
+      listBookingPages(v1, 'undecided', signal)
+    );
     if (writes === staffWrites) undecidedSeen = { at, pages };
     return pages;
   };
@@ -1194,23 +1215,29 @@ export function createInternalTestBookingTransport({
     staffWrites += 1;
     undecidedSeen = undefined;
   };
-  const listForStaff = async (read, fresh) => {
+  const listForStaff = async (read, fresh, startedAt) => {
     // 自己按「重新整理資料」：全部重讀，不用舊的。
     if (fresh?.() === true) dropUndecided();
     const ranges = listBookingRanges(read);
     const reused = undecidedSeen;
-    let listed = await withBacklog(ranges, readUndecided, read);
+    const readAll = () => withBacklog(ranges, readUndecided, read, startedAt);
+    let listed = await readAll();
+    // 有一份沒讀到，少掉的多半就是它的；這次不比，留到下次讀齊了再比。
+    const complete = () => !Object.values(listed.backlog).includes('unread');
     const ids = () => listed.appointments.map((item) => item.appointmentId);
     // 讀的途中自己按了更新；或有一筆從清單上不見了：可能剛滿一週，或別台剛標了完成，
     // 而重用的那份還沒有它。
     if (reused !== undefined && reused === undecidedSeen) {
       const now = new Set(ids());
-      if (fresh?.() === true || listedIds.some((id) => !now.has(id))) {
+      if (
+        fresh?.() === true ||
+        (complete() && listedIds.some((id) => !now.has(id)))
+      ) {
         dropUndecided();
-        listed = await withBacklog(ranges, readUndecided, read);
+        listed = await readAll();
       }
     }
-    listedIds = ids();
+    if (complete()) listedIds = ids();
     return listed;
   };
   const readSlots = async () => {
@@ -1348,10 +1375,11 @@ export function createInternalTestBookingTransport({
         (context.session !== undefined && sameReturnContext(context))
       ) {
         try {
-          const read = (mapped, onResponse) => v1(mapped, onResponse, context);
+          const read = (mapped, onResponse, _context, signal) =>
+            v1(mapped, onResponse, context, signal);
           listed = await (patientRead
             ? listBookingRanges(read)
-            : listForStaff(read, options.fresh));
+            : listForStaff(read, options.fresh, startedAt));
         } catch (error) {
           if (!patientRead || sameReturnContext(context)) throw error;
           // Only this confirmed expiry may reset the current UI, not an older
@@ -1506,7 +1534,14 @@ export function createInternalTestBookingTransport({
     let payload;
     const isPublish = path === '/schedule/publish';
     if (isPublish) publishing += 1;
-    if (isPost) dropUndecided();
+    const dropIfChanged = () => {
+      if (
+        isPost &&
+        changesUndecided(mapped.url, body.bookingKind, undecidedSeen)
+      )
+        dropUndecided();
+    };
+    dropIfChanged();
     try {
       payload = await requestV1(fetchImpl, mapped, {
         signal: options.signal,
@@ -1534,7 +1569,7 @@ export function createInternalTestBookingTransport({
       if (isPublish) publishing -= 1;
       throw error;
     } finally {
-      if (isPost) dropUndecided();
+      dropIfChanged();
     }
     if (isPublish && payload === undefined) publishing -= 1;
     if (isReturnLookup) {
