@@ -293,6 +293,40 @@ test.describe('沒有時段、讀不到時段', () => {
   });
 });
 
+// 詞和電話號碼整個一起換行；放大到自己一行都放不下時才折開，不能伸到隔壁欄或畫面外。
+for (const width of [320, 375, 1024, 1280])
+  test(`${width}px 文字 200%：地址、電話與「可以約的時間，」不超出自己的框`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openBooking(page, { slots: [] });
+    await expect(page.locator('#patient-status')).toContainText('已載入');
+    await doubleText(page);
+    const outside = () =>
+      page
+        .locator('.keep-phrase:visible, .phone-number:visible')
+        .evaluateAll((nodes) =>
+          nodes
+            .map((node) => {
+              const box = node.closest('li, a, strong, p, label')!;
+              return [
+                node.textContent.trim(),
+                Math.round(
+                  node.getBoundingClientRect().right -
+                    box.getBoundingClientRect().right
+                )
+              ] as const;
+            })
+            .filter(([, over]) => over > 0)
+        );
+    expect(await outside()).toEqual([]);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await toSlots(page);
+    await expect(page.locator('#patient-slots')).toContainText('請來電');
+    expect(await outside()).toEqual([]);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  });
+
 test.describe('送出沒有成功', () => {
   const status = '#patient-submit-status';
 
