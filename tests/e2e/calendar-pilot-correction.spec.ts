@@ -3515,6 +3515,11 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       const slow = new CSSStyleSheet();
       slow.replaceSync('* { transition-duration: 600ms !important }');
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, slow];
+      // The styles inside a closed <details> are worked out only when something
+      // reads them. Reading before and after, as a Playwright trace does, starts
+      // the transitions that were left over there.
+      for (const node of document.querySelectorAll('*'))
+        void getComputedStyle(node).fontSize;
     });
     const sheets = () =>
       page.evaluate(() => document.adoptedStyleSheets.length);
@@ -3523,12 +3528,13 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     // The sheet that switched transitions off is gone again.
     expect(await sheets()).toBe(before);
     expect(
-      await page.evaluate(
-        () =>
-          document
-            .getAnimations()
-            .filter((animation) => animation instanceof CSSTransition).length
-      )
+      await page.evaluate(() => {
+        for (const node of document.querySelectorAll('*'))
+          void getComputedStyle(node).fontSize;
+        return document
+          .getAnimations()
+          .filter((animation) => animation instanceof CSSTransition).length;
+      })
     ).toBe(0);
   });
 
