@@ -18,8 +18,8 @@ const LISTED_STATUSES = ['pending', 'conflict', 'unmatched'];
 const SUPERSEDED_REASON = 'stale_source_generation';
 const AUDIT_ACTION = 'calendar_pilot_stale_candidates_superseded';
 // Rejecting these kinds queues a calendar_projection_restore (see the reject
-// transaction in calendar-pilot.repository.ts); superseding them here would
-// skip that restore and leave Calendar and the system permanently apart.
+// transaction in calendar-pilot/review-candidate.ts); superseding them here
+// would skip that restore and leave Calendar and the system permanently apart.
 const RESTORE_ON_REJECT_KINDS = ['cancel_appointment', 'update_appointment'];
 
 function assertNotExpired() {
