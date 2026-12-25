@@ -60,7 +60,6 @@ for (const worker of [1, 2])
             reducedMotion: 'reduce'
           })
         );
-        await context.tracing.start({ screenshots: true, snapshots: true });
         const page = await step('newPage', () => context.newPage());
         page.on('request', (r) => {
           pending.add(r);
@@ -96,6 +95,8 @@ for (const worker of [1, 2])
         const stalled = message?.includes('STALL') ?? false;
         if (stalled) count.stalls += 1;
         else count.errors += 1;
+        // 量測程式自己壞掉時馬上停，不要洗版。
+        if (count.errors > 30) throw error;
         console.warn(
           `PROBE-HIT ${job} w${worker} ${new Date().toISOString()} cycle=${count.cycles} prev=[${previous}] ${message}\n${state()}`
         );
