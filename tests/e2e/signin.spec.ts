@@ -41,6 +41,9 @@ const motions = (page: Page) =>
     () => (window as unknown as { signinMotions: number }).signinMotions
   );
 const curtain = (page: Page) => page.locator('.signin-motion');
+/** 動畫檔還沒到就登入，工作臺會直接打開、不播動畫；要看蓋板的先等標誌換成動畫版。 */
+const motionReady = (page: Page) => async () =>
+  expect(page.locator('#login-view svg.login-mark')).toBeVisible();
 
 /** 線上登入頁：伺服器設定讀得到、沒有登入中的人；Google 端只給合成設定。 */
 async function openOnlineSignin(
@@ -81,17 +84,24 @@ test.describe('登入成功後的展開動畫', () => {
     await page.goto('/staff');
     const mark = page.getByRole('img', { name: '一森渼 Beau Essence' });
     await expect(mark).toBeVisible();
+    // 動畫檔載入前是同名的靜態圖，也沒有遮罩：先等到真的開始畫，下面才不會白過。
+    const longestMotion = () =>
+      page.evaluate(
+        () => (window as unknown as { longestMotion: number }).longestMotion
+      );
+    await expect.poll(longestMotion).toBeGreaterThan(0);
     // 描繪完把遮罩拿掉，留下完整的標誌。
     await expect(page.locator('svg.login-mark mask')).toHaveCount(0);
     await expect(page.locator('svg.login-mark [mask]')).toHaveCount(0);
     // 壓縮後的樣式把 1500ms 寫成 1.5s；時長讀錯時動畫會短到看不見。
-    const longest = await page.evaluate(
-      () => (window as unknown as { longestMotion: number }).longestMotion
-    );
+    const longest = await longestMotion();
     expect(longest).toBeGreaterThan(1_000);
     expect(longest).toBeLessThanOrEqual(1_600);
 
-    await login(page, 'front', { fresh: false });
+    await login(page, 'front', {
+      fresh: false,
+      beforeSubmit: motionReady(page)
+    });
     await expect(curtain(page)).toHaveCount(1);
     await expect(page.locator('#main-content')).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
@@ -110,7 +120,10 @@ test.describe('登入成功後的展開動畫', () => {
       () => page.mouse.click(200, 200)
     ]) {
       await page.goto('/staff');
-      await login(page, 'front', { fresh: false });
+      await login(page, 'front', {
+        fresh: false,
+        beforeSubmit: motionReady(page)
+      });
       await expect(curtain(page)).toHaveCount(1);
       await skip();
       await expect(curtain(page)).toHaveCount(0, { timeout: 250 });
