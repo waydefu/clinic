@@ -8,16 +8,22 @@ import {
 } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, matchesGlob } from 'node:path';
 import process from 'node:process';
 import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import {
   E2E_GROUPS,
+  E2E_SPLITS,
   WEBKIT_SPECS,
+  argsFor,
   browsersFor,
+  e2eJobs,
   filesFor,
+  firestoreShards,
   matrixGroupsIn,
+  outputJobsIn,
+  reviewFirestoreShards,
   reviewGroups,
   SPEC_DIRECTORY
 } from './e2e-groups.mjs';
@@ -188,6 +194,181 @@ describe('the workflow and the list agreeing', () => {
   });
 });
 
+describe('splitting a group into shards', () => {
+  const specFiles = paths('one.spec.ts', 'two.spec.ts', 'three.spec.ts');
+  const splits = { beta: { chromium: 1, webkit: 2 } };
+  const webkitSpecs = ['two.spec.ts'];
+  const jobs = [
+    'alpha',
+    'beta-chromium',
+    'beta-webkit-1of2',
+    'beta-webkit-2of2'
+  ];
+  const split = (options) =>
+    reviewGroups({
+      groups,
+      splits,
+      webkitSpecs,
+      specFiles,
+      matrixGroups: jobs,
+      outputJobs: jobs,
+      ...options
+    });
+
+  it('expands each split into one job per engine and shard', () => {
+    expect(e2eJobs(groups, splits)).toEqual([
+      { name: 'alpha', group: 'alpha', project: null, shard: null },
+      {
+        name: 'beta-chromium',
+        group: 'beta',
+        project: 'chromium',
+        shard: null
+      },
+      {
+        name: 'beta-webkit-1of2',
+        group: 'beta',
+        project: 'webkit',
+        shard: '1/2'
+      },
+      {
+        name: 'beta-webkit-2of2',
+        group: 'beta',
+        project: 'webkit',
+        shard: '2/2'
+      }
+    ]);
+    expect(split()).toEqual([]);
+  });
+
+  it.each(jobs)('fails when the workflow leaves out %s', (left) => {
+    const rest = jobs.filter((job) => job !== left);
+    expect(split({ matrixGroups: rest })).toEqual([
+      `Group is defined here but .github/workflows/verify.yml never runs it: ${left}`
+    ]);
+    expect(split({ outputJobs: rest })).toEqual([
+      `.github/workflows/verify.yml never hands this job's result to the evidence job: ${left}`
+    ]);
+  });
+
+  it('fails when a shard runs twice or its count no longer matches', () => {
+    expect(split({ matrixGroups: [...jobs, 'beta-webkit-1of2'] })).toEqual([
+      '.github/workflows/verify.yml runs a group twice: beta-webkit-1of2'
+    ]);
+    expect(split({ splits: { beta: { chromium: 1, webkit: 3 } } })).toContain(
+      'Group is defined here but .github/workflows/verify.yml never runs it: beta-webkit-3of3'
+    );
+  });
+
+  it.each([
+    ['an engine is dropped', { beta: { chromium: 1 } }],
+    ['an engine is misspelt', { beta: { chromium: 1, webkti: 1 } }],
+    ['a group is unknown', { gamma: { chromium: 1 } }],
+    ['a count is zero', { beta: { chromium: 0, webkit: 1 } }]
+  ])('refuses a split where %s', (_label, bad) => {
+    expect(split({ splits: bad })).toHaveLength(1);
+  });
+
+  it('passes Playwright the engine, the shard and the whole group', () => {
+    expect(argsFor('appointments-webkit-2of4')).toEqual([
+      '--project=webkit',
+      '--shard=2/4',
+      ...filesFor('appointments')
+    ]);
+    expect(argsFor('ui')).toEqual(filesFor('ui'));
+    expect(argsFor('appointments')).toBeNull();
+    expect(browsersFor('appointments-webkit-2of4')).toEqual(['webkit']);
+    expect(browsersFor('appointments-chromium-1of2')).toEqual(['chromium']);
+  });
+});
+
+describe('Firestore shards', () => {
+  it('fails when any shard is missing, unknown, repeated or unreadable', () => {
+    expect(firestoreShards(2)).toEqual(['1of2', '2of2']);
+    expect(reviewFirestoreShards(['1of2', '2of2'], firestoreShards(2))).toEqual(
+      []
+    );
+    for (const bad of [
+      ['1of2'],
+      ['2of2'],
+      ['1of2', '2of2', '3of3'],
+      ['1of2', '2of2', '2of2'],
+      null
+    ])
+      expect(reviewFirestoreShards(bad, firestoreShards(2))).toHaveLength(1);
+  });
+});
+
+describe('the real workflow', () => {
+  const workflow = readFileSync('.github/workflows/verify.yml', 'utf8');
+  const specFiles = Object.keys(E2E_GROUPS).flatMap((group) => filesFor(group));
+  const failuresIn = (text) => [
+    ...reviewGroups({
+      specFiles,
+      matrixGroups: matrixGroupsIn(text),
+      outputJobs: outputJobsIn(text)
+    }),
+    ...reviewFirestoreShards(matrixGroupsIn(text, 'shard'))
+  ];
+  const lines = workflow.split('\n');
+  const names = [...e2eJobs().map(({ name }) => name), ...firestoreShards()];
+
+  it('runs and reports every job', () => {
+    expect(failuresIn(workflow)).toEqual([]);
+  });
+
+  it.each(names)('turns red when %s is deleted from the matrix', (name) => {
+    const kept = lines.filter((line) => line.trim() !== `- ${name}`);
+    expect(kept).toHaveLength(lines.length - 1);
+    expect(failuresIn(kept.join('\n')).join('\n')).toMatch(
+      new RegExp(`never runs it: ${name}$`, 'm')
+    );
+  });
+
+  it.each([
+    ['right after the list', '          - 2of2\n', '$&EXCLUDE'],
+    ['after a comment', '          - 2of2\n', '$&        # why\nEXCLUDE'],
+    ['after a blank line', '          - 2of2\n', '$&\nEXCLUDE'],
+    ['before the list', '        shard:\n', 'EXCLUDE$&']
+  ])('turns red when a shard is excluded %s', (_label, anchor, insert) => {
+    const excluded = workflow.replace(
+      anchor,
+      insert.replace('EXCLUDE', '        exclude:\n          - shard: 2of2\n')
+    );
+    expect(excluded).not.toBe(workflow);
+    expect(failuresIn(excluded)).toContain(
+      'Could not read the Firestore shard matrix from .github/workflows/verify.yml'
+    );
+  });
+
+  // `--project` only runs the engines a split names. A project added to the
+  // Playwright config later would otherwise skip every split group unnoticed.
+  it('names every Playwright project that would pick up a split group', async () => {
+    // Same environment as the CI-policy test below: the module is cached.
+    vi.stubEnv('CI', 'true');
+    const { default: config } = await import('../playwright.config.ts');
+    vi.unstubAllEnvs();
+    const picksUp = ({ testMatch }, path) =>
+      testMatch === undefined ||
+      [testMatch]
+        .flat()
+        .some((pattern) =>
+          pattern instanceof RegExp
+            ? pattern.test(path)
+            : matchesGlob(path, pattern)
+        );
+    for (const [group, split] of Object.entries(E2E_SPLITS))
+      expect(
+        config.projects
+          .filter((project) =>
+            filesFor(group).some((path) => picksUp(project, path))
+          )
+          .map(({ name }) => name)
+          .sort(),
+        group
+      ).toEqual(Object.keys(split).sort());
+  });
+});
+
 describe('the real group list', () => {
   it('never claims the same spec twice', () => {
     const all = Object.values(E2E_GROUPS).flat();
@@ -294,6 +475,11 @@ describe('critical workflow browser and retry policy', () => {
         config.projects.find((project) => project.name === 'webkit').testMatch
       ).toEqual(WEBKIT_SPECS.map((spec) => `**/${spec}`));
       expect(config.retries).toBe(1);
+      // Measured in CI: four workers help Chromium, not WebKit.
+      expect(config.workers).toBe(4);
+      expect(
+        config.projects.find((project) => project.name === 'webkit').workers
+      ).toBe(2);
       // E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08: flaky tests are failed by the
       // allowance reporter instead, which must stay the last CI reporter.
       expect(config.failOnFlakyTests).toBe(false);

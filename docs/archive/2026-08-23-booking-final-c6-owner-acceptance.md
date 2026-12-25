@@ -9,8 +9,8 @@
 | Preview | <https://beauessence-clinic-staging--synthetic-review-xvqa68cx.web.app> |
 | Expiry | 2026-08-30 13:31:16 Asia/Taipei (`2026-08-30T05:31:16.323719674Z`) |
 | Online verification | **PASS — 474/474**; evidence commit equals C6 |
-| Visual evidence | [17 C6 desktop/mobile scenarios](ui-visual-c6-2026-08-23.md), manually inspected |
-| Supersedes | The [C4 acceptance](2026-08-22-booking-final-c4-owner-acceptance.md), kept unchanged as history. C5 has no acceptance document of its own — it was rejected before acceptance and is recorded inside the [C6 deployment record](2026-08-23-booking-final-c6-synthetic-preview-deployment.md) |
+| Visual evidence | [17 C6 desktop/mobile scenarios](../reviews/ui-visual-c6-2026-08-23.md), manually inspected |
+| Supersedes | The [C4 acceptance](../reviews/2026-08-22-booking-final-c4-owner-acceptance.md), kept unchanged as history. C5 has no acceptance document of its own — it was rejected before acceptance and is recorded inside the [C6 deployment record](../reviews/2026-08-23-booking-final-c6-synthetic-preview-deployment.md) |
 | PR | [#24](https://github.com/waydefu/clinic/pull/24) open and not merged; owner acceptance hold remains |
 
 > This is a public, expiring, synthetic browser-local preview. Do not enter any
@@ -139,6 +139,6 @@ pending.
    be removed.
 
 Technical evidence is in the
-[C6 deployment record](2026-08-23-booking-final-c6-synthetic-preview-deployment.md),
+[C6 deployment record](../reviews/2026-08-23-booking-final-c6-synthetic-preview-deployment.md),
 [vendor package](../integration/booking-web-vendor-evaluation.md) and
 [execution log](../implementation/phase-1-booking-mvp-execution-log.md).
