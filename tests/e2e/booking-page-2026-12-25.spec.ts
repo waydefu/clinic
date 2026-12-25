@@ -1443,7 +1443,7 @@ test.describe('第四輪看圖後的修正', () => {
           star: getComputedStyle(
             one('#synthetic-confirmation-text'),
             '::after'
-          ).content.startsWith('"*"')
+          ).content.includes('*')
         };
       });
       expect(seen.star).toBe(true);
@@ -1518,5 +1518,24 @@ test.describe('第四輪看圖後的修正', () => {
         names.map((name) => name.getBoundingClientRect().top)
       );
     expect(Math.abs(tops[0]! - tops[1]!)).toBeLessThan(1);
+  });
+
+  // 曾經用螢幕寬的比例定死：客人把字放大，日期反而是整頁最小的字。
+  test('375 文字 200%：第三步的日期不比內文小，也不超出卡片', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openBooking(page);
+    await toForm(page);
+    await doubleText(page);
+    for (const summary of ['#booking-confirmation-summary', '#booking-summary'])
+      expect(
+        await page
+          .locator(`${summary} strong`)
+          .first()
+          .evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
+        summary
+      ).toBeGreaterThanOrEqual(32);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
   });
 });

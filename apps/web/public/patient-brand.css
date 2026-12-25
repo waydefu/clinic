@@ -130,10 +130,10 @@
   border-color: var(--danger);
   outline: 1px solid var(--danger);
 }
-/* 測試版本那一格也是必填。 */
+/* 測試版本那一格也是必填。前面的 2060 讓星號不會自己掉到下一行。 */
 #synthetic-confirmation-text::after {
   color: var(--danger);
-  content: '*' / '';
+  content: '\2060*' / '';
   margin-inline-start: var(--space-4xs);
 }
 /* 深色主題裡瀏覽器把沒選的圓圈和方框畫成灰底，像不能按：改用亮底。 */
@@ -179,4 +179,8 @@
   :root[data-theme='dark'] .patient-hero::before {
     display: none;
   }
+}
+/* 完成頁字放大時，「請來電」不拆成兩行，在空格換行。 */
+#booking-complete-phone .phone {
+  word-break: keep-all;
 }
