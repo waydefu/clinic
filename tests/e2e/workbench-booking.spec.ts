@@ -269,6 +269,52 @@ test.describe('填表', () => {
   });
 });
 
+test.describe('底部的條寫出還缺什麼', () => {
+  for (const width of [320, 375, 1280])
+    test(`多的時候寫幾項，剩一兩項寫名稱，條不變高（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 812 });
+      await openOnline(page);
+      const hint = page.locator('#booking-slot-hint');
+      const dock = page.locator('#booking-dock');
+      const button = submit(page);
+      // 條的高度由按鈕決定：說明再長也不比按鈕高。
+      const expectLow = async () => {
+        const [text, act] = [
+          await hint.boundingBox(),
+          await button.boundingBox()
+        ];
+        expect(text!.height).toBeLessThanOrEqual(act!.height);
+        expect((await dock.boundingBox())!.height).toBeLessThan(72);
+      };
+      await expect(hint).toHaveText('還缺時間和 6 項資料');
+      await expectLow();
+      await page.locator('#booking-name').fill('合成客人甲');
+      await expect(hint).toHaveText('還缺時間和 5 項資料');
+      await chooseCalendarSlot(page.locator('#slots'));
+      await expect(hint).toHaveText(/日（.）\d\d:\d\d，還缺 5 項資料$/);
+      await expectLow();
+      await fillIdentity(page);
+      await expect(hint).toHaveText(/\d\d:\d\d，還缺看什麼、告知方式$/);
+      await expectLow();
+      await fillVisit(page);
+      await expect(hint).toHaveText(/\d\d:\d\d 初診$/);
+      // 改掉一欄又缺了，馬上寫回來。
+      await page.locator('#booking-phone').fill('');
+      await expect(hint).toHaveText(/\d\d:\d\d，還缺電話$/);
+    });
+
+  test('選了名單上的客人：只算還要填的，不算已經有的資料', async ({ page }) => {
+    await openOnline(page, { rows: [due('appointment_due', '合成客人早', 5)] });
+    await chip(page, 'kind', 'follow_up').check();
+    await page.locator('.booking-rows > li button').click();
+    await expect(page.locator('#booking-slot-hint')).toHaveText(
+      '還沒選時間，還缺告知方式'
+    );
+  });
+});
+
 test.describe('回診', () => {
   test('從名單選一位：醫師希望的日期早的在前，只送患者編號', async ({
     page

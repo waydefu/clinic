@@ -746,8 +746,74 @@ test.describe('followup page: customers to call', () => {
       '要打電話\u00a00，還沒登錄\u00a01，還沒約\u00a00。之後才要打的另外列，不算在內。'
     );
     await expect(page.locator('[data-also-listed]')).toHaveText(
-      '還有 1 位也沒約回診，在「要聯絡的客人」或「之後再打」裡。'
+      '還有 1 位也沒約回診，在「之後再打」裡。'
     );
+  });
+
+  test('也沒約回診的客人兩段都有：寫清楚各幾位', async ({ page }) => {
+    const call = (id: string, more = {}) =>
+      contact(id, {
+        target: { kind: 'follow_up', id: `patient_${id}` },
+        reason: 'follow_up_unbooked',
+        status: 'completed',
+        ...more
+      });
+    const waiting = (id: string) =>
+      visit(id, {
+        followUp: { decision: 'required', dueAt: null, current: true }
+      });
+    await serve(page, {
+      contacts: [
+        call('appointment_v'),
+        call('appointment_w'),
+        call('appointment_x', { nextCallOn: taipeiDay(3) })
+      ],
+      rows: ['appointment_v', 'appointment_w', 'appointment_x'].map(waiting)
+    });
+    await open(page);
+    await expect(page.locator('[data-also-listed]')).toHaveText(
+      '還有 3 位也沒約回診：2 位在「要聯絡的客人」，1 位在「之後再打」。'
+    );
+  });
+
+  test('電腦上把字放大到 200%：姓名在同一行，按鈕排在資料下面', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await serve(page, {
+      contacts: [contact('appointment_a')],
+      rows: [visit('appointment_w')]
+    });
+    await open(page);
+    const rows = page.locator('#follow-up-section .contact-row');
+    await expect(rows).toHaveCount(2);
+    const lines = () =>
+      rows.evaluateAll((all) =>
+        all.map((row) => {
+          const name = row.querySelector('b')!;
+          const acts = row.querySelector('.contact-acts');
+          const range = document.createRange();
+          range.selectNodeContents(name);
+          return {
+            lines: new Set(
+              [...range.getClientRects()].map(({ top }) => Math.round(top))
+            ).size,
+            beside:
+              acts !== null &&
+              acts.getBoundingClientRect().left >=
+                name.parentElement!.getBoundingClientRect().right
+          };
+        })
+      );
+    // 一般字級照舊：按鈕在右邊。
+    expect((await lines())[0]).toEqual({ lines: 1, beside: true });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    // 減少動態時樣式晚一格才到位，等它排好再看。
+    await expect
+      .poll(lines)
+      .toEqual(Array(2).fill({ lines: 1, beside: false }));
   });
 
   // #864 web-booking-modules-5

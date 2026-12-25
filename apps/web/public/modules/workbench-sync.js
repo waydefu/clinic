@@ -164,13 +164,17 @@ export function startWorkbenchSync({
       elements['sync-line'].classList.toggle('is-failed', !status.ok);
       elements['sync-title'].hidden = status.ok;
       // 手機的今天頁只露出「更新於 14:05」：「資料」兩個字分開放，樣式才收得起來。
+      // 更新不了時收起「可能不是最新的」：標題已經說了，紅框才只有兩行。
       const text = syncText(status);
-      const cut = text.lastIndexOf('資料更新於');
+      const part = status.ok ? '資料' : '，可能不是最新的';
+      const cut = text.lastIndexOf(status.ok ? '資料更新於' : part);
       const word = document.createElement('span');
       word.className = 'sync-word';
-      word.textContent = '資料';
+      word.textContent = part;
       elements['sync-text'].replaceChildren(
-        ...(cut < 0 ? [text] : [text.slice(0, cut), word, text.slice(cut + 2)])
+        ...(cut < 0
+          ? [text]
+          : [text.slice(0, cut), word, text.slice(cut + part.length)])
       );
       onStatus();
     }

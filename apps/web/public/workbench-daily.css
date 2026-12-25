@@ -817,6 +817,10 @@
   gap: var(--space-2xs);
   justify-content: flex-end;
 }
+/* 選了是誰要取消，提示就收起來（改期的那一句由程式換字）。 */
+.appt-who:has(:checked) + .appt-panel-actions > [data-cancel-hint] {
+  display: none;
+}
 .appt-panel-actions > p {
   align-self: center;
   font-weight: var(--weight-bold);
@@ -1651,9 +1655,12 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
+    /* 和上面的「到診」拉開，手指才不會按錯。 */
+    padding-block-start: calc(var(--space-2xs) - var(--space-4xs));
   }
+  /* 箭頭靠到右邊，「還沒指派」不貼著它。 */
   .appt-row:not(.is-find) .consultant-select {
-    padding-inline-end: var(--space-3xs);
+    padding-inline: var(--space-2xs) 0;
     width: 6.5rem;
   }
   /* 人數一行；幾點更新、重新整理（只留圖示）、未到與回診接成一行。 */
@@ -1670,13 +1677,27 @@
   #next-up {
     margin-bottom: 0;
   }
+  /* 讓出「到診」和諮詢師選單之間多出來的高度，第一屏仍看得到兩位客人。 */
+  .appt-ended > details > summary {
+    margin-block: var(--space-3xs);
+  }
   .today-sub .sync-line {
     flex-wrap: nowrap;
   }
-  .today-sub .sync-line.is-failed {
-    flex-wrap: wrap;
+  /* 更新不了：標題一行、幾點的資料一行，按鈕在旁邊，客人才留在第一屏。 */
+  .sync-line.sync-line.is-failed {
+    column-gap: var(--space-2xs);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    line-height: var(--leading-tight);
+    padding: var(--space-3xs) var(--space-xs);
+    row-gap: 0;
   }
-  .today-sub .sync-line:not(.is-failed) .sync-word {
+  .is-failed > #sync-refresh {
+    grid-area: 1 / 2 / span 2;
+  }
+  .today-sub .sync-line:not(.is-failed) .sync-word,
+  .is-failed > #sync-text > .sync-word {
     clip-path: inset(50%);
     height: 1px;
     overflow: hidden;
@@ -1708,7 +1729,7 @@
   .next-up-open.is-leaf,
   .next-up-open.is-mist {
     column-gap: var(--space-sm);
-    padding: var(--space-2xs) var(--space-sm);
+    padding: calc(var(--space-2xs) - var(--space-4xs)) var(--space-sm);
     row-gap: var(--space-3xs);
   }
   .next-up-time,
@@ -1796,23 +1817,32 @@
   .find-tools .find-search {
     flex: 1 1 100%;
   }
+  /* 平常的說明只露出第一行，第一位客人才早點出現；報讀仍讀得到整段，沒找到時清單會寫
+     全文。開頭是「至少找到」或結尾另有提醒（沒讀完、沒列完）的，照樣整段寫出來。 */
+  .find-meta .result-summary[data-text^='找到'][data-text$='完的。'] {
+    flex: 1 0 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    width: 0;
+  }
   /* 狀態、掛號別、排序與方向一列；狀態的選項最長，讓它寬一點。放大文字時自己換行，
      選項的字才看得完整。 */
   .find-tools {
-    column-gap: var(--space-2xs);
+    column-gap: calc(var(--space-2xs) - var(--space-4xs));
   }
   .find-tools label {
     flex: 1 1 4rem;
   }
   .find-tools label:has(#appointment-status-filter) {
-    flex: 3 1 6rem;
+    flex-basis: 6rem;
   }
   /* 「客人自己改期」「客人自己取消」比較長：選了才讓出一整行的一半。 */
   .find-tools label:has(option:is([value='moved'], [value='self']):checked) {
     flex-basis: 9rem;
   }
   .find-tools select {
-    padding-inline: var(--space-2xs) var(--space-3xs);
+    padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
     width: 100%;
   }
   #appointment-sort-direction {
@@ -1895,6 +1925,61 @@
     }
     .appt-open {
       grid-area: open;
+    }
+  }
+}
+/* 電腦上把字放大到兩倍：清單只剩二十幾個字寬，一位客人改成疊著寫。 */
+@media (min-width: 48.0625rem) {
+  #next-up {
+    container-type: inline-size;
+  }
+  @container (max-width: 40rem) {
+    .next-up-open {
+      display: flex;
+      flex-wrap: wrap;
+    }
+    .next-up-body {
+      flex: 1 1 0;
+    }
+    .next-up-meta {
+      border-left: 0;
+      flex: 1 0 100%;
+      padding: 0;
+    }
+    #today-list .appt-head,
+    #appointments .appt-head {
+      display: none;
+    }
+    #today-list .appt-line,
+    #appointments .appt-line {
+      grid-template-areas:
+        'time name name'
+        'time what what'
+        'time phone phone'
+        'time stat cons'
+        'time move act';
+      grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+      row-gap: var(--space-4xs);
+    }
+    #appointments .appt-line {
+      grid-template-areas:
+        'sel when open'
+        'sel name open'
+        'sel phone open'
+        'sel what open'
+        'sel stat stat'
+        'sel cons cons';
+      grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+    }
+    #today-list :is(.appt-move, .appt-act) {
+      justify-self: end;
+      margin-block-start: var(--space-3xs);
+    }
+    #appointments .appt-consultant {
+      justify-self: start;
+    }
+    .appt-when {
+      white-space: normal;
     }
   }
 }

@@ -1287,7 +1287,11 @@ function renderAppointmentList() {
     state.appointmentsTruncated === true
   );
   const limit = page.totalCount === 0 ? '' : searchLimit(state, filters);
-  elements['appointment-result-summary'].textContent =
+  // 屬性給樣式看：手機上只有平常的說明才縮成一行（workbench-daily.css）。
+  const found = /** @type {HTMLElement} */ (
+    elements['appointment-result-summary']
+  );
+  found.dataset.text = found.textContent =
     limit === '' ? labels.summary : `${labels.summary}。${limit}`;
   elements['appointment-pagination'].hidden = page.totalCount === 0;
   elements['appointment-page-status'].textContent = labels.status;

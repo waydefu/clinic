@@ -368,6 +368,41 @@ const slotText = (slot) =>
     ? '還沒選時間'
     : `${slotWhen(slot.startsAt)} ${KIND_LABELS[kind]}`;
 
+/**
+ * 底部的條：選了哪個時間、還缺什麼（同改期）。兩項以內寫名稱，再多只寫幾項，條才不會變高。
+ */
+function drawHint(ctx) {
+  const { elements } = ctx;
+  const slot = chosenSlot(ctx.state);
+  const lacks = [
+    ...new Set(
+      Object.keys(CHECKS)
+        .filter(
+          (id) => id !== 'booking-slot-group' && issueOf(elements[id], ctx)
+        )
+        .map((id) => CHECKS[id][0])
+    )
+  ];
+  const many = lacks.length > 2;
+  const rest = `還缺${many ? ` ${lacks.length} 項資料` : lacks.join('、')}`;
+  // 都填好了才連初診、回診一起寫；還有缺的時候，時間一行、缺的一行。
+  const parts =
+    lacks.length === 0
+      ? [slotText(slot)]
+      : slot !== undefined
+        ? [`${slotWhen(slot.startsAt)}，`, rest]
+        : many
+          ? [`還缺時間和 ${lacks.length} 項資料`]
+          : ['還沒選時間，', rest];
+  const hint = elements['booking-slot-hint'];
+  hint.classList.toggle('is-chosen', slot !== undefined);
+  hint.replaceChildren(
+    ...parts.map((textContent) =>
+      Object.assign(document.createElement('span'), { textContent })
+    )
+  );
+}
+
 /** 接手時表單上方那句話：資料從哪來（時間寫在「什麼時候」那一欄）。 */
 const takeoverNote = ({ read }) =>
   `來自 Google 日曆。${
@@ -449,7 +484,7 @@ function draw(ctx) {
   syncPhone(ctx);
 
   const slot = chosenSlot(state);
-  elements['booking-slot-hint'].textContent = slotText(slot);
+  drawHint(ctx);
   elements['booking-suggestion'].hidden =
     suggestion === undefined && takeover === undefined;
   elements['booking-suggestion-label'].textContent =
@@ -1076,6 +1111,7 @@ export function bindBookingPage(ctx) {
       if (target.name === 'nationality' && phone.hasAttribute('aria-invalid'))
         ctx.showFieldError(phone, issueOf(phone, ctx));
       if (target === phone || target.name === 'nationality') syncPhone(ctx);
+      drawHint(ctx);
     });
   elements['booking-returning'].addEventListener(
     'click',

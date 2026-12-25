@@ -477,10 +477,24 @@ function drawAlso({ state, elements }) {
     taipeiTodayDate()
   );
   box.hidden = alsoListed === 0;
+  // 同一位只算一次；每一位寫在他真正在的那一段。
+  const inList = (rows) =>
+    new Set(
+      rows
+        .filter(({ target }) => target.kind === 'follow_up')
+        .map(({ target }) => target.id)
+    ).size;
+  const { later } = splitContacts(contacts?.rows ?? [], taipeiTodayDate());
+  const waiting = inList(later);
+  const calling = alsoListed - waiting;
+  const where =
+    waiting === 0
+      ? '，在「要聯絡的客人」裡'
+      : calling === 0
+        ? '，在「之後再打」裡'
+        : `：${calling} 位在「要聯絡的客人」，${waiting} 位在「之後再打」`;
   box.textContent =
-    alsoListed === 0
-      ? ''
-      : `還有 ${alsoListed} 位也沒約回診，在「要聯絡的客人」或「之後再打」裡。`;
+    alsoListed === 0 ? '' : `還有 ${alsoListed} 位也沒約回診${where}。`;
   const none = box.parentElement.querySelector('[data-none]');
   if (none !== null) none.hidden = alsoListed > 0;
 }
