@@ -636,6 +636,11 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   align-items: start;
 }
 
+/* 行高寫定：字型要另外找中文字時，標題那行會變高，1lh 就對不到輸入框。 */
+.st-biz .filter-bar:has(> label > .section-description) > :is(label, .button) {
+  line-height: var(--leading-body);
+}
+
 .st-biz .filter-bar:has(> label > .section-description) > .button {
   margin-top: calc(1lh + var(--space-2xs));
 }
