@@ -110,6 +110,51 @@ describe('readOutboxQueueSnapshot UTC admission', () => {
   });
 });
 
+describe('readOutboxQueueSnapshot failure count', () => {
+  it('counts every failure when it cannot tell which were made good', async () => {
+    const job = (data: Record<string, unknown>) => ({
+      id: 'synthetic_job',
+      data: () => ({
+        idempotencyKey: 'synthetic_key',
+        createdAt: VALID_UTC[0],
+        ...data
+      })
+    });
+    const byStatus: Record<string, ReturnType<typeof job>[]> = {
+      dead_letter: [job({ status: 'dead_letter' })],
+      pending: [
+        job({ status: 'pending', needsOperator: true }),
+        job({ status: 'pending' })
+      ]
+    };
+    const query = (status?: string) => ({
+      where: (field: string, _op: string, value: string) =>
+        query(field === 'status' ? value : status),
+      orderBy: () => query(),
+      limit: () => query(),
+      get: () => {
+        if (status === 'completed')
+          return Promise.reject(new Error('synthetic lookup failure'));
+        const docs = byStatus[status ?? ''] ?? [];
+        return Promise.resolve({ size: docs.length, docs });
+      }
+    });
+    const db = { collection: () => query() } as unknown as Firestore;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      await expect(
+        readOutboxQueueSnapshot(db, VALID_UTC[0]!)
+      ).resolves.toMatchObject({ pending: 2, deadLettered: 2 });
+      expect(warn).toHaveBeenCalledOnce();
+      const line = String(warn.mock.calls[0]?.[0]);
+      expect(line).toContain('later_success_lookup_failed');
+      expect(line).not.toContain('synthetic');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe.each(['inspect', 'run'] as const)(
   'internal outbox %s UTC admission',
   (method) => {

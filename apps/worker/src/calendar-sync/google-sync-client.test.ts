@@ -4,7 +4,8 @@ import {
   GoogleCalendarEventReader,
   GoogleCalendarEventWriter,
   GoogleCalendarSyncError,
-  GoogleCalendarWatchClient
+  GoogleCalendarWatchClient,
+  isRefusedCalendarWrite
 } from './google-sync-client.js';
 import {
   CalendarSyncEngine,
@@ -1075,5 +1076,43 @@ describe('GoogleCalendarWatchClient (unwired)', () => {
     await expect(
       client.stop({ channelId: 'chan-1', resourceId: 'res-9' })
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('a refused Calendar request', () => {
+  const failure = async (status: number, body: unknown): Promise<unknown> =>
+    new GoogleCalendarEventWriter(
+      'synthetic',
+      () => Promise.resolve('synthetic-token'),
+      () =>
+        Promise.resolve(
+          new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+            status
+          })
+        )
+    )
+      .removeWithEtag('synthetic_event', '"synthetic-etag"')
+      .catch((error: unknown) => error);
+  const withReason = (reason: string) => ({
+    error: { errors: [{ reason, message: 'synthetic private detail' }] }
+  });
+
+  it.each([
+    [403, withReason('rateLimitExceeded'), true],
+    [403, withReason('userRateLimitExceeded'), true],
+    [403, withReason('quotaExceeded'), true],
+    [429, {}, true],
+    [403, withReason('forbiddenForNonOrganizer'), false],
+    [403, 'not json', false],
+    [400, withReason('rateLimitExceeded'), false]
+  ])('%i %j is a usage limit: %s', async (status, body, usageLimited) => {
+    const error = await failure(status, body);
+    expect(error).toMatchObject({
+      message: `Google Calendar write failed (${status}).`,
+      retryable: status === 429,
+      usageLimited
+    });
+    // Google does not say that a usage limit left the calendar unchanged.
+    expect(isRefusedCalendarWrite(error)).toBe(!usageLimited);
   });
 });

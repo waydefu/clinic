@@ -3,6 +3,11 @@ async function clearCalendarPilotClientAuthState(storage) {
   const session = await import('./pilot-google-totp-session.js');
   session.clearCalendarPilotClientAuthState(storage);
 }
+import {
+  forgetSend,
+  rememberSend,
+  RETRY_WINDOW_MS
+} from './booking-retry-store.js';
 import { BOOKABLE_ITEMS } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { schedulesEqual, validateSchedule } from './schedule-engine.js';
@@ -180,7 +185,8 @@ function staffChange(path, body) {
 }
 
 // 逾時後重送要沿用同一把 key，伺服器才會回放原結果，而不是當成新請求撞到自己。
-// shortcut: 只記在本頁記憶體，距上一次重送 5 分鐘內有效；重新整理頁面後就是新請求。
+// 記在本頁記憶體，距上一次重送 5 分鐘內有效。客人自己約的初診另外由
+// booking-retry-store.js 接住重新整理；其他寫入重新整理後就是新請求。
 const heldKeys = new Map();
 
 function heldKeysFor(returnSession) {
@@ -228,7 +234,7 @@ function stickyKey({ method, url, body }, returnSession) {
   const fp = JSON.stringify([url, { ...body, idempotencyKey: 0 }]);
   forgetHeldKeys(keys, url, fp);
   let held = keys.get(fp);
-  if (held && Date.now() - held.at < 3e5) {
+  if (held && Date.now() - held.at < RETRY_WINDOW_MS) {
     body.idempotencyKey = held.key;
     // 從上一次重送起算：連續重送超過 5 分鐘也不換 key，否則前一次若其實成功會重複預約。
     held.at = Date.now();
@@ -242,8 +248,24 @@ function stickyKey({ method, url, body }, returnSession) {
 function releaseStickyKey(request) {
   // A definitive response releases only its own entry, not a newer key that
   // replaced the old one after five minutes (nor another identity's map).
-  if (request !== undefined && request.keys.get(request.fp) === request.held)
+  if (request === undefined) return;
+  if (request.keys.get(request.fp) === request.held)
     request.keys.delete(request.fp);
+  if (request.stored) forgetSend(request.held.key);
+}
+
+// 客人自己約、沒有回診身分的那一種才跨重新整理；回診要重新確認身分，照舊是新請求。
+const outlivesReload = ({ method, url }, returnSession) =>
+  method === 'POST' &&
+  url === '/v1/bookings' &&
+  returnSession === undefined &&
+  publicBookingLocation();
+
+async function keepAcrossReload(mapped, request) {
+  const { key, settles } = await rememberSend(mapped, request.held.key);
+  request.held.key = key;
+  mapped.body.idempotencyKey = key;
+  Object.assign(request, { stored: true, settles });
 }
 
 // 預約已經建好之後的補做步驟只能用剩下的時間：整件事超過 api-client.js 的 30 秒
@@ -1480,6 +1502,7 @@ export function createInternalTestBookingTransport({
     }
     const session = returnSessionForRequest(mapped, context);
     const held = stickyKey(mapped, session);
+    if (outlivesReload(mapped, session)) await keepAcrossReload(mapped, held);
     let payload;
     const isPublish = path === '/schedule/publish';
     if (isPublish) publishing += 1;
@@ -1503,7 +1526,11 @@ export function createInternalTestBookingTransport({
         throw new DOMException('Booking context changed.', 'AbortError');
     } catch (error) {
       // 逾時、斷線、5xx、429 結果不明，保留 key；其餘 4xx 是明確答覆，換新 key。
-      if (error?.retryable === false) releaseStickyKey(held);
+      if (error?.retryable === false) {
+        releaseStickyKey(held);
+        // 重新整理前那一次也跟著有結果了，畫面不必再說「還不確定」。
+        if (held?.settles) error.settlesEarlier = true;
+      }
       if (isPublish) publishing -= 1;
       throw error;
     } finally {
