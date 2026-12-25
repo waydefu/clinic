@@ -1,9 +1,11 @@
 import { z } from 'zod';
 
 import {
+  BusinessTerminationCancelReasonSchema,
   BusinessTerminationChecklistItemSchema,
   BusinessTerminationResponseSchema,
   BusinessTerminationStateSchema,
+  LaunchDateCorrectionReasonSchema,
   RetentionReasonCodeSchema
 } from './business-delivery.js';
 import {
@@ -32,12 +34,30 @@ const MilestoneEntrySchema = z
   })
   .passthrough();
 
-/** `bd_milestones/acknowledgements`. */
+const LaunchCorrectionEntrySchema = z
+  .object({
+    launchDate: LocalDateSchema,
+    previousLaunchDate: LocalDateSchema,
+    reasonCode: LaunchDateCorrectionReasonSchema,
+    correctedAt: UtcIsoTimestampSchema,
+    actorRef: text,
+    idempotencyKey: text,
+    requestHash: sha256,
+    policyVersion: text
+  })
+  .passthrough();
+
+/**
+ * `bd_milestones/acknowledgements`. `formal_launch` stays exactly as first
+ * confirmed; the last `launch_corrections` entry is the date in force. The
+ * array is absent until the first correction.
+ */
 export const BusinessMilestoneRecordSchema = z
   .object({
     ...versioned,
     revision: z.number().int().min(0),
     formal_launch: MilestoneEntrySchema.optional(),
+    launch_corrections: z.array(LaunchCorrectionEntrySchema).optional(),
     final_payment: MilestoneEntrySchema.optional()
   })
   .passthrough();
@@ -116,6 +136,14 @@ export const BusinessTerminationRecordSchema = z
     createdByRef: text,
     updatedAt: UtcIsoTimestampSchema,
     closeReviewRequestedAt: UtcIsoTimestampSchema.nullable(),
+    cancellation: z
+      .object({
+        cancelledAt: UtcIsoTimestampSchema,
+        cancelledByRef: text,
+        reasonCode: BusinessTerminationCancelReasonSchema
+      })
+      .passthrough()
+      .optional(),
     policyVersion: text,
     scope: z.enum(['internal_synthetic', 'production'])
   })
@@ -126,7 +154,12 @@ export const BusinessTerminationOperationLogRecordSchema = z
   .object({
     ...versioned,
     terminationId: OpaqueIdentifierSchema,
-    action: z.enum(['created', 'acknowledged', 'close_review_requested']),
+    action: z.enum([
+      'created',
+      'acknowledged',
+      'close_review_requested',
+      'cancelled'
+    ]),
     actorRef: text,
     at: UtcIsoTimestampSchema,
     idempotencyKeyHash: sha256,

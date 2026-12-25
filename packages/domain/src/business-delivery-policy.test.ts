@@ -6,7 +6,8 @@ import {
   evaluateBusinessMilestones,
   monthlyMaintenanceFeeTwd,
   resolveApprovedBusinessDeliveryPolicy,
-  taipeiMonthRange
+  taipeiMonthRange,
+  launchDateCorrectionRefusal
 } from './business-delivery-policy.js';
 import { calculateBusinessDeliveryMilestones } from './business-delivery.js';
 import { DomainError } from './errors.js';
@@ -493,5 +494,70 @@ describe('BD-POLICY-2026-11-24 contract alignment (A-10)', () => {
       calculateBusinessDeliveryMilestones({ ...input, adjustmentDays: 30 })
         .adjustmentDays
     ).toBe(30);
+  });
+});
+
+describe('launchDateCorrectionRefusal', () => {
+  const now = '2030-10-19T16:00:00.000Z'; // 2030-10-20 00:00 in Taipei
+  const formalLaunch = { launchDate: '2030-10-15' };
+
+  it.each([
+    ['2030-10-12', { formalLaunch }, undefined],
+    ['2030-10-20', { formalLaunch }, undefined],
+    ['2030-10-21', { formalLaunch }, 'date_in_future'],
+    ['2030-10-15', { formalLaunch }, 'date_unchanged'],
+    // Undoing a correction is a correction too: only the date in force counts.
+    [
+      '2030-10-10',
+      { formalLaunch: { ...formalLaunch, originalLaunchDate: '2030-10-10' } },
+      undefined
+    ],
+    ['2030-10-12', {}, 'launch_not_acknowledged'],
+    [
+      '2030-10-12',
+      {
+        formalLaunch,
+        finalPayment: { acknowledgedAt: '2030-11-20T00:00:00.000Z' }
+      },
+      'final_payment_acknowledged'
+    ]
+  ])('%s with %o is %s', (launchDate, acknowledgements, expected) => {
+    expect(
+      launchDateCorrectionRefusal({ now, launchDate, acknowledgements })
+    ).toBe(expected);
+  });
+
+  it('rejects a date that does not exist', () => {
+    expect(() =>
+      launchDateCorrectionRefusal({
+        now,
+        launchDate: '2030-02-30',
+        acknowledgements: { formalLaunch }
+      })
+    ).toThrow(DomainError);
+  });
+
+  it('moves the checkpoint and the 11-24 maintenance start with the date', () => {
+    const status = evaluateBusinessMilestones({
+      policy: resolveApprovedBusinessDeliveryPolicy(
+        'BD-POLICY-2026-11-24',
+        'internal_synthetic'
+      ),
+      now,
+      acknowledgements: {
+        formalLaunch: {
+          launchDate: '2030-10-12',
+          originalLaunchDate: '2030-10-15'
+        }
+      }
+    });
+    expect(status.formalOperation).toEqual({
+      status: 'in_progress',
+      checkpointDate: '2030-11-12'
+    });
+    expect(status.maintenance).toEqual({
+      status: 'active',
+      startDate: '2030-10-12'
+    });
   });
 });

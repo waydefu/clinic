@@ -130,4 +130,5 @@
 | BOOKING-SOCIAL-ICONS-2026-12-01 預約頁社群連結只留官方圖示 | 2026-12-01 | approved |
 | C1-WINDOW-FOLLOWUP-2026-12-01 匯出櫃台備註、國定假日休診、合成終止案 | 2026-12-01 | approved |
 | C1-W12-FOLLOWUP-2026-12-06 12/6 窗口後的介面決定 | 2026-12-06 | approved |
+| BUSINESS-CORRECTIONS-2026-12-23 上線日可更正、終止通知可取消、返還收據可登記多份 | 2026-12-23 | approved |
 | Approval record template | — | （未標 Status） |

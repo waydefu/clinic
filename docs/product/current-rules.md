@@ -81,6 +81,7 @@
 - **試用與調整期**：試用 30 天，調整期最多 30 天，兩者都不綁付款。（[2026-11-24 商務交付政策對齊外部合約](phase-1-decision-register.md#2026-11-24-商務交付政策對齊外部合約a-10)、[PHASE1-PRICE-TWO-PAYMENTS-2026-12-07](phase-1-decision-register.md#phase1-price-two-payments-2026-12-07第一期不含官網總價-75000-元改兩期)）
 - **以哪份文件為準**：外部合約優先於程式庫裡的商務政策；商務文件以雲端硬碟上的現行原檔為準，不看本機檔案。（[2026-11-24 商務交付政策對齊外部合約](phase-1-decision-register.md#2026-11-24-商務交付政策對齊外部合約a-10)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **誰能確認**：正式上線與尾款只有主管能在系統裡確認，維護者不行。工程驗收通過不等於尾款條件成立。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
+- **上線日填錯**：只有主管能更正，要從固定選項選原因、填正確日期並重新驗證。第一次確認的紀錄保留，另加一筆更正紀錄。尾款確認後不能在系統裡更正，要人工處理。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
 
 ### 維護費與每月用量
 
@@ -92,8 +93,11 @@
 
 ### 合作終止
 
+- **終止通知一次一張**：已有進行中的個案就不能再開。通知已開啟、或資料返還後的受控保留期，都算進行中；送交人工結案審查或取消以後就不算，可以再開新的一張。以前同時開著好幾張的照樣看得到，系統不自動取消或結案。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
+- **取消終止通知**：要從固定選項選原因並留下紀錄；已經開始返還資料的不能取消。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
 - **資料返還期間的權限**：終止後最長 30 日內，診所負責人帳號只保留查閱、下載、簽收與交接的權限，簽收完成或 30 日期滿才撤銷。其他員工與開發者的權限在終止時就撤銷。（[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)）
 - **簽收**：診所負責人在系統內重新驗證身分後按「已收到」，系統記錄簽收人、時間與檔案指紋。簽收完才進下一步，失敗就延後，費用結清由人處理。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
+- **返還收據可以登記多份**：資料多時分幾份返還，每份匯出只能用在一個個案，受控保留期從最後一份收據起算。結案畫面列出合計涵蓋與中間缺的日期；中間有缺只列出來，不擋結案。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
 - **結案要做完五件事**：資料返還、受控副本保存、備份處置、稽核紀錄處置、帳號權限撤銷。沒有實際做完，不得先記錄為完成。（[C1-WINDOW-FOLLOWUP-2026-12-01](phase-1-decision-register.md#c1-window-followup-2026-12-01-匯出櫃台備註國定假日休診合成終止案)）
 - **C1 的合成終止案**：不提前結案，2026-12-28 通知期滿。期滿時系統不會自動結案、停用服務或刪資料；之後另開窗口實際走一次返還，前提是上面的權限規則已先做進系統（延後）。（[C1-WINDOW-FOLLOWUP-2026-12-01](phase-1-decision-register.md#c1-window-followup-2026-12-01-匯出櫃台備註國定假日休診合成終止案)）
 
@@ -800,6 +804,7 @@ fbe509e8b2eb approval-rc-2026-11-14rc-第一批-9-項決定
 8b93836665a2 backup-b-2026-11-15備份保留層級
 e5e2ef15137f booking-horizon-2026-12-17客人自己約最遠-3-個月櫃台不限
 f8a0c4d1f80f booking-social-icons-2026-12-01-預約頁社群連結只留官方圖示
+1e2dae845e7b business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份
 e0cb30e80454 c0-dir-2026-09-11-architecture-direction
 f2d667886604 c0-eng-accept-2026-09-11-engineering-c0-acceptance
 50fe78600523 c0-eng-rec-2026-09-11-engineering-recommendations

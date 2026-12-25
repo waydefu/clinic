@@ -18,7 +18,7 @@
 
 ## 第一步部署後會是什麼狀態
 
-- 現有登入與敏感操作行為不變（`firebase` 模式）：七個既有操作照舊看重新登入憑證；刪除預約、法律保全、下載匯出檔照舊不問。
+- 現有登入與敏感操作行為不變（`firebase` 模式）：既有要重新登入的操作照舊看重新登入憑證；刪除預約、法律保全、下載匯出檔照舊不問。
 - 新增一個查狀態端點與四個驗證碼端點：`GET /staff-step-up`、`POST /staff-step-up/enrollment/start`、
   `/enrollment/confirm`、`/verify`、`/end`。`firebase` 模式下 `verify`、`end` 回 409；綁定關閉。
 - 新增的伺服器專用集合：`staff_step_up_factors`、`staff_step_up_pending`、`staff_step_up_permits`、
@@ -45,7 +45,7 @@
 `stepUpSetup=1`）才由工作臺載入驗證碼模組並改流程；`firebase` 模式或查不到（舊版 API、斷線）
 一律照舊，不下載模組、不顯示任何新東西。模組的大小另有一桶預算（`PERF-STAFF-STEP-UP-2026-12-21`）。
 
-- **新模式的敏感操作**（`apps/web/public/modules/staff-step-up.js`）：商務頁原本要重新登入的七個操作、
+- **新模式的敏感操作**（`apps/web/public/modules/staff-step-up.js`）：商務頁原本要重新登入的操作、
   下載匯出檔與法律保全，送出前跳出 6 位數驗證碼框（單一欄位，可貼上「123 456」），驗證完回到原來那一步，
   用同一個冪等鍵送出；伺服器回 `STEP_UP_REQUIRED`（剛好到期）時問一次再送一次。工作臺的刪除預約先照常送出，
   伺服器回 `STEP_UP_REQUIRED` 才跳框，驗證後換一個新的冪等鍵重送（第一次在寫入前就被擋下，不會刪兩次）。

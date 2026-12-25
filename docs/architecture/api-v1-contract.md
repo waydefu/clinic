@@ -52,6 +52,7 @@ Routes being mounted is not production, real-data or deployment authority.
 - `GET /v1/business-delivery/monthly-usage`
 - `GET /v1/business-delivery/milestones`
 - `POST /v1/business-delivery/milestones/:milestoneId/acknowledgements`
+- `POST /v1/business-delivery/milestones/formal_launch/corrections`
 - `GET /v1/business-delivery/exports`
 - `POST /v1/business-delivery/exports`
 - `GET /v1/business-delivery/exports/:exportId`
@@ -71,10 +72,24 @@ Routes being mounted is not production, real-data or deployment authority.
 - `GET /v1/business-delivery/terminations/:terminationId`
 - `POST /v1/business-delivery/terminations/:terminationId/acknowledgements`
 - `POST /v1/business-delivery/terminations/:terminationId/close`
+- `POST /v1/business-delivery/terminations/:terminationId/cancel`
 
 Roles (MAINTAINER-ROLE-2026-12-15): `manager` and `system_admin` read usage
 and milestones and run exports, retention and termination; only `manager`
-acknowledges a milestone (launch confirmation and final payment).
+acknowledges a milestone (launch confirmation and final payment) or corrects
+the launch date. A correction needs the version read, a reason and fresh
+re-authentication, keeps the first confirmation, and is refused with
+`LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED` once the final payment is confirmed
+(BUSINESS-CORRECTIONS-2026-12-23).
+
+One termination case is in progress per scope: opening another is refused with
+`TERMINATION_ALREADY_OPEN`. A notice can be cancelled, with the version read, a
+reason and fresh re-authentication, until its first receipt; after that the
+refusal is `TERMINATION_NOT_CANCELLABLE` (BUSINESS-CORRECTIONS-2026-12-23).
+During controlled retention further `data_return` acknowledgements with other
+exports are accepted, and retention restarts from the last one. The single
+`GET` then carries `returnCoverage`: the returned dates, the dates missing
+between them, and how many receipts have no recorded period.
 
 Contracts and per-operation validation are owned by the corresponding
 business-delivery application services and `@beauessence/contracts` schemas;
