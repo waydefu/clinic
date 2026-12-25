@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| IDENTITY-REVIEW-EXITS-2026-12-23：「待櫃台確認」加「不是同一人」「舊資料已刪除」 | 2026-12-23 | approved |
 | CALENDAR-EXPIRY-2026-12-23：C1 日曆同步的使用期限延到 2027-03-31 | 2026-12-23 | approved |
 | FOLLOW-UP-ENDS-WITH-VISIT-2026-12-23：刪掉「醫師說要回診」的就診，回診資格一起取消 | 2026-12-23 | approved |
 | OWNER-CONFIRM-2026-12-23：現行規則頁同步檢查，與五項確認 | 2026-12-23 | approved（標「待確認」的一項是代理補的理解） |
@@ -129,4 +130,5 @@
 | BOOKING-SOCIAL-ICONS-2026-12-01 預約頁社群連結只留官方圖示 | 2026-12-01 | approved |
 | C1-WINDOW-FOLLOWUP-2026-12-01 匯出櫃台備註、國定假日休診、合成終止案 | 2026-12-01 | approved |
 | C1-W12-FOLLOWUP-2026-12-06 12/6 窗口後的介面決定 | 2026-12-06 | approved |
+| BUSINESS-CORRECTIONS-2026-12-23 上線日可更正、終止通知可取消、返還收據可登記多份 | 2026-12-23 | approved |
 | Approval record template | — | （未標 Status） |

@@ -216,7 +216,12 @@ export type BusinessMilestoneId = 'formal_launch' | 'final_payment';
 
 export interface BusinessMilestoneAcknowledgements {
   /** Taipei date the owner confirmed as the first real-data booking day. */
-  readonly formalLaunch?: { readonly launchDate: string };
+  readonly formalLaunch?: {
+    /** The date in force: the last correction, or the first confirmation. */
+    readonly launchDate: string;
+    /** The first confirmed date; present only after a correction. */
+    readonly originalLaunchDate?: string;
+  };
   /** Server time of the owner's final-payment confirmation. */
   readonly finalPayment?: { readonly acknowledgedAt: string };
 }
@@ -231,7 +236,11 @@ export interface BusinessMilestoneStatus {
       };
   readonly formalLaunch:
     | { readonly status: 'awaiting_acknowledgement' }
-    | { readonly status: 'acknowledged'; readonly launchDate: string };
+    | {
+        readonly status: 'acknowledged';
+        readonly launchDate: string;
+        readonly originalLaunchDate?: string;
+      };
   readonly formalOperation:
     | { readonly status: 'not_started' }
     | {
@@ -306,6 +315,10 @@ export function evaluateBusinessMilestones(input: {
     checkpointDate: checkpoint.checkpointDate
   };
 
+  const formalLaunch: BusinessMilestoneStatus['formalLaunch'] = {
+    status: 'acknowledged',
+    ...launch
+  };
   const payment = input.acknowledgements.finalPayment;
   // 11-24: maintenance runs from the launch date whether or not the final
   // payment is acknowledged; the final-payment gate is unchanged.
@@ -317,7 +330,7 @@ export function evaluateBusinessMilestones(input: {
   if (payment === undefined) {
     return {
       trial,
-      formalLaunch: { status: 'acknowledged', launchDate: launch.launchDate },
+      formalLaunch,
       formalOperation,
       finalPayment: {
         status: reached ? 'awaiting_acknowledgement' : 'blocked'
@@ -329,7 +342,7 @@ export function evaluateBusinessMilestones(input: {
   if (fromLaunch) startDate = launch.launchDate;
   return {
     trial,
-    formalLaunch: { status: 'acknowledged', launchDate: launch.launchDate },
+    formalLaunch,
     formalOperation,
     finalPayment: {
       status: 'acknowledged',
@@ -407,6 +420,33 @@ export function assertMilestoneAcknowledgementAllowed(input: {
       'final payment cannot be confirmed before one formal operation month.'
     );
   }
+}
+
+export type LaunchDateCorrectionRefusal =
+  | 'launch_not_acknowledged'
+  | 'final_payment_acknowledged'
+  | 'date_unchanged'
+  | 'date_in_future';
+
+/**
+ * Why the confirmed launch date may not be corrected, or `undefined` when it
+ * may. Once the final payment is confirmed the launch date is settled and only
+ * a person outside the system may resolve a mistake.
+ */
+export function launchDateCorrectionRefusal(input: {
+  readonly now: string;
+  readonly launchDate: string;
+  readonly acknowledgements: BusinessMilestoneAcknowledgements;
+}): LaunchDateCorrectionRefusal | undefined {
+  assertUtcTimestamp(input.now, 'now');
+  assertTaipeiCalendarDate(input.launchDate);
+  const { formalLaunch, finalPayment } = input.acknowledgements;
+  if (formalLaunch === undefined) return 'launch_not_acknowledged';
+  if (finalPayment !== undefined) return 'final_payment_acknowledged';
+  if (input.launchDate === formalLaunch.launchDate) return 'date_unchanged';
+  if (input.launchDate > taipeiCalendarDateOf(input.now))
+    return 'date_in_future';
+  return undefined;
 }
 
 /**

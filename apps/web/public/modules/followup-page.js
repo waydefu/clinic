@@ -314,6 +314,15 @@ function decisionForm(state, appointment, editingIds, today) {
   );
 }
 
+/** 一週前的沒有列完，或這次沒讀到：說出來，不能看起來像都處理好了。what：登錄、約。 */
+function olderText(state, what) {
+  const text = {
+    more: `太久以前的看診只找了一部分，可能還有沒${what}的。`,
+    unread: `一週前還沒${what}的這次沒有讀到，請按「重新整理資料」。`
+  }[state.appointmentsBacklog?.undecided];
+  return text === undefined ? '' : `<p class="contact-line">${text}</p>`;
+}
+
 function unregisteredHtml(state, editingIds, today) {
   const { unregistered } = followUpQueues(state);
   const rows = [
@@ -326,20 +335,23 @@ function unregisteredHtml(state, editingIds, today) {
         !unregistered.includes(item)
     )
   ];
-  if (rows.length === 0) return '<p class="contact-line">都登錄了。</p>';
+  const older = olderText(state, '登錄');
+  if (rows.length === 0)
+    return older || '<p class="contact-line">都登錄了。</p>';
   return `<ul class="contact-list">${rows
     .map((appointment) => {
       const open = editingIds.has(appointment.id);
       const when = `${dayText(taipeiDate(appointment.startsAt))}${formatTime(appointment.startsAt)} 看完`;
       return `<li class="contact-row" data-followup-row="${escapeHtml(appointment.id)}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('completed')}${escapeHtml(when)}${appointment.itemLabel ? `，${escapeHtml(appointment.itemLabel)}` : ''}</p>${canManage(state) ? `<div class="contact-acts">${open ? '' : `<button class="button button-primary" type="button" data-followup-toggle="${escapeHtml(appointment.id)}" aria-expanded="false">登錄回診</button>`}</div>` : ''}${open ? `<div class="followup-form">${decisionForm(state, appointment, editingIds, today)}</div>` : ''}</li>`;
     })
-    .join('')}</ul>`;
+    .join('')}</ul>${older}`;
 }
 
 function unbookedHtml(state) {
   const { unbooked } = followUpQueues(state);
+  const older = olderText(state, '約');
   if (unbooked.length === 0)
-    return '<p class="contact-line">沒有要約回診的客人。</p>';
+    return older || '<p class="contact-line">沒有要約回診的客人。</p>';
   const manage = canManage(state);
   return `<ul class="contact-list">${unbooked
     .map(({ appointment, decision }) => {
@@ -353,7 +365,7 @@ function unbookedHtml(state) {
           : `醫師希望 <b>${escapeHtml(dayText(decision.dueDate))}</b>${item}`;
       return `<li class="contact-row" data-followup-pending-row="${id}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('followup')}${why}</p>${manage ? `<div class="contact-acts"><button class="button button-tertiary" type="button" data-follow-up-cancel="${id}">不用回診</button><button class="button button-tertiary" type="button" data-follow-up-edit="${id}">調整</button><button class="button button-primary" type="button" data-follow-up-book="${id}">約回診</button></div>` : ''}</li>`;
     })
-    .join('')}</ul>`;
+    .join('')}</ul>${older}`;
 }
 
 /** 件數與口徑：和側欄的數字加起來一樣。 */

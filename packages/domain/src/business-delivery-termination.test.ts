@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { DomainError } from './errors.js';
-import { planBusinessTerminationOperation } from './business-delivery-termination.js';
+import {
+  BUSINESS_TERMINATION_IN_PROGRESS_STATES,
+  planBusinessTerminationOperation,
+  summarizeBusinessReturnCoverage
+} from './business-delivery-termination.js';
 
 const policy = {
   minimumNoticeDays: 30,
@@ -258,5 +262,156 @@ describe('planBusinessTerminationOperation', () => {
         proof: { ...proof, requestId: 'request_011' }
       })
     ).toThrow(/opaque/);
+  });
+});
+
+describe('cancelling a termination notice', () => {
+  const step = (
+    operation: Parameters<
+      typeof planBusinessTerminationOperation
+    >[0]['operation'],
+    state: Parameters<typeof planBusinessTerminationOperation>[0]['state']
+  ) =>
+    planBusinessTerminationOperation({
+      operation,
+      terminationId: 'termination_001',
+      requestId: 'request_001',
+      state,
+      nowAt: '2030-01-05T00:00:00.000Z',
+      noticeStartedAt: '2030-01-01T00:00:00.000Z',
+      noticeDueAt: '2030-01-31T00:00:00.000Z',
+      policy,
+      proof
+    });
+
+  it('cancels a pending notice and keeps its original boundaries', () => {
+    expect(step('cancel_notice', 'termination_pending')).toMatchObject({
+      operation: 'cancel_notice',
+      resultingState: 'cancelled',
+      noticeStartedAt: '2030-01-01T00:00:00.000Z',
+      noticeDueAt: '2030-01-31T00:00:00.000Z',
+      idempotency: 'new_operation'
+    });
+  });
+
+  it.each([
+    'active',
+    'returned',
+    'controlled_retention',
+    'manual_close_review',
+    'cancelled'
+  ] as const)('cannot cancel from %s', (state) => {
+    expect(() => step('cancel_notice', state)).toThrow(DomainError);
+  });
+
+  it.each([
+    'open_notice',
+    'record_return',
+    'start_controlled_retention',
+    'request_manual_close_review'
+  ] as const)('%s cannot follow a cancellation', (operation) => {
+    expect(() => step(operation, 'cancelled')).toThrow(DomainError);
+  });
+
+  it('counts only unfinished cases as in progress', () => {
+    expect(BUSINESS_TERMINATION_IN_PROGRESS_STATES).toEqual([
+      'termination_pending',
+      'returned',
+      'controlled_retention'
+    ]);
+  });
+});
+
+describe('returning data in several exports', () => {
+  const further = (
+    overrides: Partial<
+      Parameters<typeof planBusinessTerminationOperation>[0]
+    > = {}
+  ) =>
+    planBusinessTerminationOperation({
+      operation: 'record_additional_return',
+      terminationId: 'termination_001',
+      requestId: 'request_001',
+      state: 'controlled_retention',
+      nowAt: '2030-02-10T00:00:00.000Z',
+      noticeStartedAt: '2030-01-01T00:00:00.000Z',
+      noticeDueAt: '2030-01-31T00:00:00.000Z',
+      returnManifestReference: 'export_002',
+      recipientConfirmationReference: 'receipt_002',
+      returnCompletedAt: '2030-01-31T00:00:00.000Z',
+      controlledRetentionUntil: '2030-03-02T00:00:00.000Z',
+      policy,
+      proof,
+      ...overrides
+    });
+
+  it('counts controlled retention from the latest return', () => {
+    expect(further()).toMatchObject({
+      resultingState: 'controlled_retention',
+      returnManifestReference: 'export_002',
+      returnCompletedAt: '2030-02-10T00:00:00.000Z',
+      controlledRetentionUntil: '2030-03-12T00:00:00.000Z',
+      idempotency: 'new_operation'
+    });
+  });
+
+  it.each([
+    'active',
+    'termination_pending',
+    'returned',
+    'manual_close_review',
+    'cancelled'
+  ] as const)('refuses a further return from %s', (state) => {
+    expect(() => further({ state })).toThrow(DomainError);
+  });
+
+  it('refuses a clock that runs backwards or a tampered boundary', () => {
+    expect(() => further({ nowAt: '2030-01-30T00:00:00.000Z' })).toThrow(
+      DomainError
+    );
+    expect(() =>
+      further({ controlledRetentionUntil: '2030-03-01T00:00:00.000Z' })
+    ).toThrow(DomainError);
+  });
+
+  it('merges touching and overlapping periods and names the dates between', () => {
+    expect(
+      summarizeBusinessReturnCoverage([
+        { from: '2030-03-10', to: '2030-03-31' },
+        { from: '2029-01-01', to: '2029-12-31' },
+        { from: '2030-01-01', to: '2030-02-27' },
+        { from: '2030-02-01', to: '2030-02-10' },
+        { from: '2030-04-02', to: '2030-04-02' }
+      ])
+    ).toEqual({
+      ranges: [
+        { from: '2029-01-01', to: '2030-02-27' },
+        { from: '2030-03-10', to: '2030-03-31' },
+        { from: '2030-04-02', to: '2030-04-02' }
+      ],
+      gaps: [
+        { from: '2030-02-28', to: '2030-03-09' },
+        { from: '2030-04-01', to: '2030-04-01' }
+      ],
+      unknownCount: 0
+    });
+  });
+
+  it('counts receipts without a period instead of guessing', () => {
+    expect(
+      summarizeBusinessReturnCoverage([
+        {},
+        { from: '2030-01-01', to: '2030-01-31' }
+      ])
+    ).toEqual({
+      ranges: [{ from: '2030-01-01', to: '2030-01-31' }],
+      gaps: [],
+      unknownCount: 1
+    });
+    expect(summarizeBusinessReturnCoverage([])).toEqual({
+      ranges: [],
+      gaps: [],
+      unknownCount: 0
+    });
   });
 });

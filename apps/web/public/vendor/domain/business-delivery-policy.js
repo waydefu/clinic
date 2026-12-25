@@ -164,6 +164,10 @@ export function evaluateBusinessMilestones(input) {
         status: reached ? 'reached' : 'in_progress',
         checkpointDate: checkpoint.checkpointDate
     };
+    const formalLaunch = {
+        status: 'acknowledged',
+        ...launch
+    };
     const payment = input.acknowledgements.finalPayment;
     // 11-24: maintenance runs from the launch date whether or not the final
     // payment is acknowledged; the final-payment gate is unchanged.
@@ -175,7 +179,7 @@ export function evaluateBusinessMilestones(input) {
     if (payment === undefined) {
         return {
             trial,
-            formalLaunch: { status: 'acknowledged', launchDate: launch.launchDate },
+            formalLaunch,
             formalOperation,
             finalPayment: {
                 status: reached ? 'awaiting_acknowledgement' : 'blocked'
@@ -188,7 +192,7 @@ export function evaluateBusinessMilestones(input) {
         startDate = launch.launchDate;
     return {
         trial,
-        formalLaunch: { status: 'acknowledged', launchDate: launch.launchDate },
+        formalLaunch,
         formalOperation,
         finalPayment: {
             status: 'acknowledged',
@@ -248,6 +252,25 @@ export function assertMilestoneAcknowledgementAllowed(input) {
     if (status.finalPayment.status !== 'awaiting_acknowledgement') {
         throw new DomainError('INVALID_VALUE', 'final payment cannot be confirmed before one formal operation month.');
     }
+}
+/**
+ * Why the confirmed launch date may not be corrected, or `undefined` when it
+ * may. Once the final payment is confirmed the launch date is settled and only
+ * a person outside the system may resolve a mistake.
+ */
+export function launchDateCorrectionRefusal(input) {
+    assertUtcTimestamp(input.now, 'now');
+    assertTaipeiCalendarDate(input.launchDate);
+    const { formalLaunch, finalPayment } = input.acknowledgements;
+    if (formalLaunch === undefined)
+        return 'launch_not_acknowledged';
+    if (finalPayment !== undefined)
+        return 'final_payment_acknowledged';
+    if (input.launchDate === formalLaunch.launchDate)
+        return 'date_unchanged';
+    if (input.launchDate > taipeiCalendarDateOf(input.now))
+        return 'date_in_future';
+    return undefined;
 }
 /**
  * Half-open UTC range `[startAt, endAt)` covering the inclusive Taipei dates
