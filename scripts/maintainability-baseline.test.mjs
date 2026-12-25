@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   buildReport,
@@ -44,6 +45,15 @@ describe('maintainability baseline', () => {
     expect(report).toContain('| sample.js | 1 | 0.0% | 1 / 1.0 / 1 |');
     expect(report).toContain('| sample.css | 0 | 0.0% | N/A (CSS) |');
     expect(report).toContain('not merge thresholds');
-    expect(TARGETS).toHaveLength(6);
+    expect(TARGETS).toHaveLength(16);
+  });
+
+  it('measures every file the calendar pilot repository was split into', () => {
+    const folder = 'apps/api/src/firestore/calendar-pilot/';
+    expect(TARGETS.filter((path) => path.startsWith(folder))).toEqual(
+      readdirSync(folder)
+        .sort()
+        .map((name) => `${folder}${name}`)
+    );
   });
 });
