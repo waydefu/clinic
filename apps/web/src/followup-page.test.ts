@@ -185,9 +185,7 @@ describe('最上面那一塊', () => {
     const html = contactsHtml(listed, state, TODAY);
     expect(html).toContain('過了時間還沒處理的');
     expect(html).not.toContain('之後才要打的');
-    expect(laterHtml(listed, state, TODAY)).toContain(
-      '之後才要打的（不算在上面的件數裡）</h3>'
-    );
+    expect(laterHtml(listed, state, TODAY)).toContain('之後才要打的</h3>');
     expect(laterHtml({ rows: [row()] }, state, TODAY)).toBe('');
     const page = readFileSync(
       new URL('../public/index.html', import.meta.url),

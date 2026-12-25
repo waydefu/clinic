@@ -6,6 +6,7 @@ import {
   entrypointPaths,
   validateCoverageResult
 } from './test-sast-coverage.mjs';
+import { isPart, withParts } from './web-merge.mjs';
 
 const read = (path) =>
   readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -117,9 +118,12 @@ describe('SAST expression-level HTML boundary', () => {
     'keeps checked sinks and the actual policy import in %s',
     (path) => {
       const source = read(path);
+      const part = isPart(path.replace('apps/web/public/', ''));
       const modulePath = path.endsWith('calendar-pilot-entry.js')
         ? '../public/modules/trusted-html.js'
-        : './modules/trusted-html.js';
+        : part
+          ? '../trusted-html.js'
+          : './modules/trusted-html.js';
       const parsed = ts.createSourceFile(
         path,
         source,
@@ -127,16 +131,31 @@ describe('SAST expression-level HTML boundary', () => {
         true,
         ts.ScriptKind.JS
       );
-      expect(parsed.statements[0].getText(parsed)).toBe(
-        `import { assertRenderable } from '${modulePath}';`
+      // 小檔的匯入排在其他匯入之前（web-merge.mjs），其餘的第一個必須是它。
+      const [first] = parsed.statements.filter(
+        (statement) =>
+          !/ from '\.\/(modules\/patient-app|modules\/admin-bootstrap)\//.test(
+            statement.getText(parsed)
+          ) && !(part && / from '\.\//.test(statement.getText(parsed)))
       );
-      expect(source).toContain('innerHTML = assertRenderable(');
+      // 小檔可以完全不寫 HTML；有寫的就要用同一道檢查。
+      if (!part || source.includes('innerHTML')) {
+        expect(first.getText(parsed)).toBe(
+          `import { assertRenderable } from '${modulePath}';`
+        );
+        expect(source).toContain('innerHTML = assertRenderable(');
+      }
       expect(unguardedSinks(source, path)).toEqual([]);
       expect(
         unguardedSinks(`${source}\nnode.innerHTML = untrustedInput;`, path)
       ).toHaveLength(1);
     }
   );
+});
+
+it('scans the parts of the merged web files too', () => {
+  for (const entry of ['admin-bootstrap.js', 'patient-app.js'])
+    expect(entrypointPaths).toEqual(expect.arrayContaining(withParts(entry)));
 });
 
 describe('SAST workflow acceptance contract', () => {

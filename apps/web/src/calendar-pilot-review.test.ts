@@ -8,6 +8,7 @@ import {
 } from '../../../scripts/check-design-tokens.mjs';
 import {
   allClear,
+  byDate,
   candidateCategory,
   candidateDetail,
   candidateGroup,
@@ -483,7 +484,7 @@ describe('candidate headline: one sentence for every kind', () => {
         displayLabel: '格式需修正'
       })
     ).toBe(
-      '請按「在 Google 日曆打開」看原本的標題。是預約或忙碌，按「補上資料」；都不是，按「不採用這筆事件」'
+      '請先看 Google 日曆上的標題。是預約或忙碌就補上資料，都不是就不採用'
     );
     const moved = { ...named, kind: 'update_appointment' };
     expect(candidateDetail({ ...moved, before })).toBe('初診 止鼾');
@@ -1003,6 +1004,53 @@ describe('takeoverNoticeLines', () => {
     // 封存也會走到這裡，那時預約還在：不能只說預約刪除了。
     expect(takeoverNoticeLines({ reason: 'delete_blocked' })[1]).toBe(
       '預約已經刪除或封存，但日曆上那一格沒有刪成，請到 Google 日曆自己刪掉。'
+    );
+  });
+});
+
+describe('order of the review list', () => {
+  const at = (id: string, startsAt: string | null, clinic?: string) => ({
+    ...base,
+    candidateId: id,
+    startsAt,
+    before: clinic
+      ? { displayLabel: base.displayLabel, startsAt: clinic, endsAt: clinic }
+      : null
+  });
+
+  it('puts the nearest date first and what has no readable time last, in the order it came', () => {
+    const order = byDate([
+      at('none-1', null),
+      at('late', '2030-09-20T02:00:00.000Z'),
+      at('unreadable', 'not a time'),
+      at('deleted', null, '2030-09-10T02:00:00.000Z'),
+      at('early', '2030-09-04T02:00:00.000Z'),
+      // Moved away from the 3rd: the clinic still expects the customer then.
+      at('moved', '2030-09-30T02:00:00.000Z', '2030-09-03T02:00:00.000Z')
+    ]).map((item: { candidateId: string }) => item.candidateId);
+    expect(order).toEqual([
+      'moved',
+      'early',
+      'deleted',
+      'late',
+      'none-1',
+      'unreadable'
+    ]);
+  });
+});
+
+describe('card text matches what the card shows', () => {
+  it('never points at a time when the card may say the time cannot be read', () => {
+    const lost = {
+      ...base,
+      kind: 'unmatched',
+      status: 'conflict',
+      displayLabel: '未對應事件',
+      startsAt: null,
+      endsAt: null
+    };
+    expect(candidateDetail(lost)).toBe(
+      '請打開 Google 日曆，看這一筆寫的是誰，再到工作臺幫客人約'
     );
   });
 });

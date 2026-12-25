@@ -1,0 +1,86 @@
+/* 第二、三步與完成頁看得出是這間診所：卡片上緣一層淡淡的葉蔭，右上角站著診所標誌的
+   那棵樹。兩者都取自第一步標題帶用的同一張圖，純裝飾，不加動畫。
+   由 modules/patient-history.js 載入，不佔第一步的下載量；沒下載到只是少了裝飾。 */
+:root {
+  --brand-tree: 90rem;
+  --leaf-filter: opacity(0.7);
+}
+.patient-body .booking-panel:not([data-booking-step='1']) {
+  container: brand-panel / inline-size;
+  isolation: isolate;
+  position: relative;
+}
+.booking-panel:not([data-booking-step='1'])::before,
+.booking-panel:not([data-booking-step='1'])::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+}
+/* 葉蔭：到標題之前就淡掉；樹站的地方讓開。遮罩只看透明度，用哪個顏色都一樣。 */
+.booking-panel:not([data-booking-step='1'])::before {
+  background: url('/assets/booking-band.svg') right 4.5rem top / 46rem;
+  border-radius: inherit;
+  filter: var(--leaf-filter);
+  height: 6rem;
+  inset: 0 0 auto;
+  mask:
+    linear-gradient(var(--ink) 45%, transparent),
+    radial-gradient(
+      5rem 5rem at calc(100% - 3.2rem) 3.6rem,
+      rgb(0 0 0 / 25%) 50%,
+      var(--ink)
+    );
+  mask-composite: intersect;
+}
+/* 樹：圖的右下角，寬高剛好框住它。 */
+.booking-panel:not([data-booking-step='1'])::after {
+  background: url('/assets/booking-band.svg') right bottom / var(--brand-tree);
+  height: calc(var(--brand-tree) * 0.079);
+  right: var(--space-xs);
+  top: var(--space-2xs);
+  width: calc(var(--brand-tree) * 0.0615);
+}
+/* 淺色用原圖的灰綠，只調淡。深色底上把明暗反過來：底是暗的、葉子稍亮，看得見、不刺眼。
+   暖色主題只留葉子的明暗，和標題帶一樣；底和葉子一樣淺，稍微拉開才看得出形狀。 */
+:root[data-theme='dark'] {
+  --leaf-filter: invert(1) hue-rotate(180deg) brightness(1.45);
+}
+:root[data-theme='warm'] {
+  --leaf-filter: brightness(0.985) contrast(1.35) saturate(0.8);
+}
+:root[data-theme='dark'] .booking-panel:not([data-booking-step='1'])::after {
+  opacity: 0.8;
+}
+:root[data-theme='warm'] .booking-panel:not([data-booking-step='1'])::before {
+  background-blend-mode: luminosity;
+  background-color: var(--canvas);
+}
+/* 桌機與橫放：第三步的日期時間和標題並排，右邊讓出樹的位置。 */
+@container brand-panel (width >= 44rem) {
+  .patient-body [data-booking-step='3'] .booking-panel-heading {
+    margin-inline-end: 6rem;
+  }
+}
+/* 位置不夠時（320 寬、字放大）先縮小、再不顯示；第三步上面兩顆按鈕佔滿一列，直接不放。 */
+@container brand-panel (width < 20rem) {
+  .patient-body .booking-panel::after {
+    height: 4.8rem;
+    background-size: 60rem;
+    width: 3.7rem;
+  }
+  .patient-body [data-booking-step='3']::after {
+    display: none;
+  }
+}
+@container brand-panel (width < 14rem) {
+  .patient-body .booking-panel::after {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .patient-body .booking-panel::before,
+  .patient-body .booking-panel::after {
+    display: none;
+  }
+}

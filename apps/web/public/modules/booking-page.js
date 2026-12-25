@@ -14,6 +14,7 @@ import {
 } from './contact-view-model.js';
 import { phoneError, phoneHint, upsertPatient } from './patient-registry.js';
 import { hasPermission } from './permissions.js';
+import { scrollToElement } from './scroll-motion.js';
 import { dayText, slotWhen } from './slot-calendar.js';
 import { renderTagOptions } from './tag-picker.js';
 import { taipeiDate } from './taipei-time.js';
@@ -244,11 +245,21 @@ const CHECKS = {
 const issueOf = (field, ctx) =>
   !field.matches(':disabled') && CHECKS[field.id][1](field, ctx);
 
-const focusField = (field) =>
-  (field.matches('fieldset')
+// 焦點到要補的那一欄，整塊（欄名、輸入欄、紅字）捲進畫面：只靠瀏覽器的聚焦捲動，月曆會停在
+// 日期那一排，上面的紅字看不到。瞬間到位，聚焦後「讓開底部的條」才量得準。
+const focusField = (field, cover) => {
+  const group = field.matches('fieldset');
+  scrollToElement(
+    field.closest('.booking-field') ?? field,
+    group ? 'start' : 'center',
+    cover,
+    'instant'
+  );
+  (group
     ? field.querySelector('[data-slot-day][tabindex="0"], input:checked, input')
     : field
-  )?.focus();
+  )?.focus({ preventScroll: true });
+};
 
 // 伺服器拒絕的原因落在哪一欄；其他原因只寫在底部的條。
 const FIELD_OF_REASON = {
@@ -902,7 +913,7 @@ function failed(ctx, error) {
       draw(ctx);
     }
     ctx.showFieldError(field, `${reason}。${next}`);
-    focusField(field);
+    focusField(field, elements.status);
   }
   return unsure
     ? `不確定有沒有建立：${reason}。請按「重試」，不會重複建立。`
@@ -918,7 +929,6 @@ async function submit(ctx, event) {
     ctx.showFieldError(elements[id], issueOf(elements[id], ctx))
   );
   if (issues.length > 0) {
-    focusField(elements[issues[0]]);
     // 生日的月、日各自標紅字，也各算一處：寫的數字要和畫面上的紅字一樣多。
     const names = [...new Set(issues.map((id) => CHECKS[id][0]))];
     // 很多處時不逐一列：手機上會占掉三行，蓋住正要補的欄位。
@@ -929,6 +939,8 @@ async function submit(ctx, event) {
       'error',
       'booking-form-status'
     );
+    // 底部的條寫上原因後會變高，寫好才量得準。
+    focusField(elements[issues[0]], elements.status);
     return;
   }
   const bookedSlot = ctx.state.slots.find(({ id }) => id === slotId);

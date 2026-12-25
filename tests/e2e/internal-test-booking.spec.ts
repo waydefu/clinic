@@ -1875,7 +1875,9 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     await createVerifiedReturnBooking(page, 'slot_overlay_open');
     await openCreatedBookingManagement(page);
-    const cardTime = page.locator('.booking-lookup-card-heading strong');
+    const cardTime = page.locator(
+      '.booking-lookup-card .booking-context strong'
+    );
     const oldWhen = await cardTime.innerText();
     await pickRescheduleSlot(page, 'slot_overlay_alt');
     await page.getByRole('button', { name: '確認改期' }).click();
@@ -2229,6 +2231,26 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('#patient-phone')).toBeVisible();
     await expect(page.locator('#patient-phone')).toHaveValue('');
     await expect(page.locator('#patient-birth-month')).toHaveValue('');
+  });
+
+  test('初診沒勾確認就送出，再改走回診：紅字和「請先勾選」都收掉', async ({
+    page
+  }) => {
+    await openReturnInvite(page, {});
+    await page.locator('#booking-management-close').click();
+    await openPatientSlotStep(page);
+    await page.locator('[data-patient-slot="slot_invite_initial"]').click();
+    await page.locator('#confirm-patient-booking').click();
+    const unconfirmed = page.locator('#synthetic-confirmation-error');
+    await expect(unconfirmed).toBeVisible();
+
+    await page.locator('#booking-management-open').click();
+    await page.locator('[data-return-book]').click();
+    await page.locator('[data-patient-slot="slot_invite_follow_up"]').click();
+    await expect(page.locator('#booking-contact-summary')).toBeVisible();
+    await expect(unconfirmed).toHaveAttribute('hidden', '');
+    await expect(unconfirmed).toHaveText('');
+    await expect(page.locator('#patient-submit-status')).toHaveText('');
   });
 
   test('the follow-up button asks to verify again once the session is gone', async ({

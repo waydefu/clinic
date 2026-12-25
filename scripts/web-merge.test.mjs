@@ -9,11 +9,19 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ESLint } from 'eslint';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { collectFiles, prepareSources } from './build-web.mjs';
 import { planHashedBuild } from './web-build-planner.mjs';
-import { MERGED_FILES, mergeFile, mergeListedFiles } from './web-merge.mjs';
+import {
+  MERGED_FILES,
+  isPart,
+  mergeFile,
+  mergeListedFiles,
+  sourceWithParts,
+  withParts
+} from './web-merge.mjs';
 
 const PART = 'modules/patient-app/notices.js';
 /** 三個檔都在，只有預約頁分了小檔。 */
@@ -24,8 +32,8 @@ const publicFiles = (extra = {}) =>
       'modules/admin-view.js': 'export const view = 1;\n',
       'modules/ui.js': 'export const text = (value) => String(value);\n',
       'patient-app.js': [
-        "import { text } from './modules/ui.js';",
         "import { notice } from './modules/patient-app/notices.js';",
+        "import { text } from './modules/ui.js';",
         "document.title = text(notice('entry'));",
         "export const lazy = () => import('./modules/admin-view.js');",
         ''
@@ -279,22 +287,78 @@ describe('正式建置', () => {
   });
 });
 
+describe('檢查要連小檔一起看', () => {
+  it('列出原檔和資料夾裡每一個小檔，全文也都在', () => {
+    const root = tempRoot({
+      'apps/web/public/patient-app.js': '// 原檔\n',
+      'apps/web/public/modules/patient-app/notices.js': '// 訊息\n',
+      'apps/web/public/modules/patient-app/deep/form.js': '// 表單\n',
+      'apps/web/public/modules/admin-view.js': '// 清單\n'
+    });
+    expect(withParts('patient-app.js', root)).toEqual([
+      'apps/web/public/patient-app.js',
+      'apps/web/public/modules/patient-app/deep/form.js',
+      'apps/web/public/modules/patient-app/notices.js'
+    ]);
+    for (const text of ['// 原檔', '// 訊息', '// 表單'])
+      expect(sourceWithParts('patient-app.js', root)).toContain(text);
+    expect(withParts('modules/admin-view.js', root)).toEqual([
+      'apps/web/public/modules/admin-view.js'
+    ]);
+    expect(() => withParts('store.js', root)).toThrow('不在名單上');
+  });
+});
+
+describe('Trusted Types 的檔最先執行', () => {
+  const files = new Map(
+    Object.keys(MERGED_FILES)
+      .flatMap((entry) => withParts(entry))
+      .map((path) => [
+        path.replace('apps/web/public/', ''),
+        readFileSync(path, 'utf8')
+      ])
+  );
+  /** 直接載入時，第一個碰到的「不是小檔」的檔；沒有匯入的小檔跳過。 */
+  const firstOutside = (path) => {
+    for (const [, target] of files
+      .get(path)
+      .matchAll(
+        /^(?:import\s*|(?:import|export)\b[^;='"]*?\bfrom\s*)['"](\.[^'"]+)['"]/gm
+      )) {
+      const next = join(dirname(path), target);
+      const found = isPart(next) ? firstOutside(next) : next;
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+
+  it.each(['admin-bootstrap.js', 'patient-app.js'])(
+    '%s 直接載入和併檔後都是',
+    async (entry) => {
+      expect(firstOutside(entry)).toBe('modules/trusted-html.js');
+      const [, first] = /\bfrom "([^"]+)"/.exec(await mergeFile(files, entry));
+      expect(first).toBe('./modules/trusted-html.js');
+    }
+  );
+});
+
 describe('會讓線上壞掉的寫法一律擋下', () => {
   it.each([
     [
       '別的檔用到小檔',
       {
-        'modules/ui.js': "import { notice } from './patient-app/notices.js';\n"
+        'modules/other.js':
+          "import { notice } from './patient-app/notices.js';\n"
       },
-      'modules/ui.js 用到別的檔的小檔'
+      'modules/other.js 用到別的檔的小檔'
     ],
     [
       '別的檔用 import() 載入小檔',
       {
-        'modules/ui.js':
+        'modules/other.js':
           'export const x = import(`./patient-app/notices.js`);\n'
       },
-      'modules/ui.js 用到別的檔的小檔'
+      'modules/other.js 用到別的檔的小檔'
     ],
     [
       '小檔用到另一個檔的小檔',
@@ -359,7 +423,55 @@ describe('會讓線上壞掉的寫法一律擋下', () => {
     [
       '小檔忘了 export',
       { [PART]: 'function notice(value) { return value; }\n' },
-      'will always be undefined'
+      'modules/patient-app/notices.js 沒有 import 也沒有 export'
+    ],
+    [
+      '小檔忘了 export，原檔用預設匯入',
+      {
+        'patient-app.js':
+          "import notice from './modules/patient-app/notices.js';\ndocument.title = notice;\n",
+        [PART]: "const notice = '訊息';\n"
+      },
+      'modules/patient-app/notices.js 沒有 import 也沒有 export'
+    ],
+    [
+      '打包時有警告',
+      {
+        [PART]:
+          "export const notice = (value) => typeof value === 'strin' && value;\n"
+      },
+      'will never evaluate to "strin"'
+    ],
+    [
+      '小檔經過不併的檔繞回原檔',
+      {
+        'modules/ui.js':
+          "import { base } from './middle.js';\nexport const text = (value) => value + base;\n",
+        'modules/middle.js':
+          "import { base } from '../patient-app.js';\nexport { base };\n",
+        'patient-app.js':
+          "import { notice } from './modules/patient-app/notices.js';\nexport const base = 2;\ndocument.title = notice(1);\n",
+        [PART]:
+          "import { text } from '../ui.js';\nexport const notice = (value) => text(value);\n"
+      },
+      'patient-app.js → modules/patient-app/notices.js → modules/ui.js → modules/middle.js → patient-app.js'
+    ],
+    [
+      '原檔先匯入別的檔才匯入小檔',
+      {
+        'patient-app.js':
+          "import { text } from './modules/ui.js';\nimport { notice } from './modules/patient-app/notices.js';\ndocument.title = text(notice(1));\n"
+      },
+      'patient-app.js 先匯入 modules/ui.js 才匯入小檔 modules/patient-app/notices.js'
+    ],
+    [
+      '小檔先匯入別的檔才匯入另一個小檔',
+      {
+        [PART]:
+          "import { text } from '../ui.js';\nimport { a } from './a.js';\nexport const notice = () => text(a);\n",
+        'modules/patient-app/a.js': 'export const a = 1;\n'
+      },
+      'modules/patient-app/notices.js 先匯入 modules/ui.js 才匯入小檔 modules/patient-app/a.js'
     ],
     [
       '小檔載入時就掛事件',
@@ -390,13 +502,66 @@ describe('會讓線上壞掉的寫法一律擋下', () => {
     const files = await merged({
       [PART]: [
         "import { text } from '../ui.js';",
+        'export const POLL = /* @__PURE__ */ (() => 60 * 1000)();',
+        "const PLACE = '診所';",
+        'export const title = /* @__PURE__ */ (() => `${PLACE}公告`)();',
         'let count = 0;',
         "export const labels = { a: '甲', list: ['乙'], seen: new Set() };",
         "export const wide = /* @__PURE__ */ matchMedia('(width > 1px)');",
+        'export const table = /* @__PURE__ */ (() => Object.freeze([...labels.list, text.name]))();',
         'export const notice = (value) => text(value) + (count += 1);',
         ''
       ].join('\n')
     });
     expect(files.get('patient-app.js')).toContain('matchMedia');
+
+    await merged({
+      [PART]:
+        "const PLACE = '診所';\nexport const POLL = 60 * 1000;\nexport const notice = `${PLACE}公告`;\n"
+    });
+  });
+
+  it('擋下組合常數的寫法時，說明可行的寫法', async () => {
+    for (const value of [
+      '[...text.name]',
+      'Object.freeze({ a: 1 })',
+      '`${text.name}公告`',
+      '60 * 1000'
+    ])
+      await expect(
+        merged({
+          [PART]: `import { text } from '../ui.js';\nexport const notice = () => text;\nexport const table = ${value};\n`
+        })
+      ).rejects.toThrow('/* @__PURE__ */ (() => 原本的值)()');
+  });
+
+  it('用到才下載的檔再匯入原檔，不算繞一圈', async () => {
+    await merged({
+      'modules/admin-view.js':
+        "import { base } from '../patient-app.js';\nexport const view = base;\n",
+      'patient-app.js':
+        "import { more } from './modules/patient-app/notices.js';\nexport const base = 2;\nmore();\n"
+    });
+  });
+
+  it('三個原檔和它們的小檔，載入時先用後宣告都算錯', async () => {
+    const eslint = new ESLint({
+      cwd: fileURLToPath(new URL('..', import.meta.url))
+    });
+    const rule = async (path, text) => {
+      const [{ messages }] = await eslint.lintText(text, {
+        filePath: `apps/web/public/${path}`
+      });
+      return messages.filter(({ ruleId }) => ruleId === 'no-use-before-define')
+        .length;
+    };
+    const early = 'export const twice = base * 2;\nexport const base = 2;\n';
+    const later = 'export const twice = () => base * 2;\nconst base = 2;\n';
+    for (const [entry, folder] of Object.entries(MERGED_FILES))
+      for (const path of [entry, `${folder}part.js`]) {
+        expect(await rule(path, early), path).toBe(1);
+        expect(await rule(path, later), path).toBe(0);
+      }
+    expect(await rule('modules/ui.js', early)).toBe(0);
   });
 });

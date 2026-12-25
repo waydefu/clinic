@@ -830,7 +830,7 @@ test.describe('查詢改期視窗', () => {
 
       await expandReschedule(page);
       const picker = page.locator('[data-managed-reschedule-slot]');
-      await expect(picker).toContainText('原本：1月14日 星期四 15:00');
+      await expect(picker).toContainText('原本：1月14日（四） 15:00');
       const day = picker.locator('[data-slot-date="2027-01-14"]');
       await expect(day).toContainText('原本');
       await expect(day).toHaveAccessibleName(/原本約的那天$/);
@@ -994,6 +994,208 @@ test.describe('查詢改期視窗', () => {
     });
 });
 
+// 第四輪（2026-12-25 評分）：預約頁扣分最多的幾件事。
+test.describe('第四輪：看得清楚、按得準', () => {
+  /** 走到第三步，選第一個時段。 */
+  async function toForm(page: Page) {
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('#patient-name')).toBeVisible();
+  }
+
+  for (const theme of ['light', 'warm', 'dark'] as const)
+    test(`${theme} 主題：每一個必填的紅色 * 對比都有 4.5`, async ({ page }) => {
+      await page.addInitScript(
+        (value) => localStorage.setItem('beauessence_theme', value),
+        theme
+      );
+      await openBooking(page);
+      await toForm(page);
+      const ratios = await page
+        .locator('.required-mark:visible')
+        .evaluateAll((marks) => {
+          type Colour = [number, number, number, number];
+          const parse = (value: string): Colour => {
+            const [r = 0, g = 0, b = 0, a = 1] = (
+              value.match(/[\d.]+/g) ?? []
+            ).map(Number);
+            return [r, g, b, a];
+          };
+          const over = (top: Colour, under: Colour): Colour => [
+            top[0] * top[3] + under[0] * (1 - top[3]),
+            top[1] * top[3] + under[1] * (1 - top[3]),
+            top[2] * top[3] + under[2] * (1 - top[3]),
+            1
+          ];
+          const light = ([r, g, b]: Colour) => {
+            const [x, y, z] = [r, g, b].map((raw) => {
+              const v = raw / 255;
+              return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+            }) as [number, number, number];
+            return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+          };
+          return marks.map((mark) => {
+            // 淡化（opacity）和半透明底色都算進去，才是眼睛看到的顏色。
+            const layers: Colour[] = [];
+            let opacity = 1;
+            for (
+              let node: Element | null = mark;
+              node !== null;
+              node = node.parentElement
+            ) {
+              const style = getComputedStyle(node);
+              layers.unshift(parse(style.backgroundColor));
+              opacity *= Number(style.opacity);
+            }
+            const under = layers.reduce((below, layer) => over(layer, below), [
+              255, 255, 255, 1
+            ] as Colour);
+            const ink = parse(getComputedStyle(mark).color);
+            const seen = over(
+              [ink[0], ink[1], ink[2], ink[3] * opacity],
+              under
+            );
+            const [a, b] = [light(seen), light(under)];
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          });
+        });
+      expect(ratios.length).toBeGreaterThanOrEqual(5);
+      for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+    });
+
+  for (const [width, height] of [
+    [375, 812],
+    [390, 844]
+  ] as const)
+    test(`${width}px 按「改期」：不用捲就看得到時段，原本的時間只寫一次`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page);
+      await lookup(page);
+      const card = page.locator('.booking-lookup-card');
+      // 約的時間和第三步、完成頁同一種大字。
+      const time = card.locator('.when').last().locator('span').first();
+      await expect(time).toHaveText('15:00');
+      expect(
+        await time.evaluate((node) =>
+          parseFloat(getComputedStyle(node).fontSize)
+        )
+      ).toBeGreaterThanOrEqual(32);
+
+      await card.getByRole('button', { name: '改期' }).click();
+      await expect(
+        page.getByRole('heading', { name: '改到什麼時候？' })
+      ).toBeInViewport();
+      await expect(card.locator('[data-target-slot]').first()).toBeInViewport({
+        ratio: 1
+      });
+      expect((await card.innerText()).match(/1月14日/g)).toHaveLength(1);
+      await expect(card).toContainText('原本：1月14日（四） 15:00');
+
+      // 收起來就回到原本的卡片。
+      await card.getByRole('button', { name: '返回' }).click();
+      await expect(time).toBeVisible();
+      await expect(page.locator('#booking-lookup-status')).toBeVisible();
+    });
+
+  test('320px 改期換一天：新的時段自己進到畫面裡', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openBooking(page);
+    await lookup(page);
+    await expandReschedule(page);
+    const picker = page.locator('[data-managed-reschedule-slot]');
+    await picker.locator('[data-slot-date]').nth(1).click();
+    await expect(picker.locator('[data-target-slot]').first()).toBeInViewport({
+      ratio: 1
+    });
+  });
+
+  test('「查詢其他預約」比「改期」「取消」輕一級', async ({ page }) => {
+    await openBooking(page);
+    await lookup(page);
+    const look = (name: string) =>
+      page.getByRole('button', { name, exact: true }).evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          fill: style.backgroundColor,
+          height: node.getBoundingClientRect().height,
+          weight: Number(style.fontWeight)
+        };
+      });
+    const [other, move] = [await look('查詢其他預約'), await look('改期')];
+    expect(other.fill).toBe('rgba(0, 0, 0, 0)');
+    expect(other.height).toBeLessThan(move.height);
+    expect(other.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test('國籍、生日沒有外框，左緣和姓名、電話對齊', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBooking(page);
+    await toForm(page);
+    const fields = await page
+      .locator('#patient-identity-section .patient-form-section-fields')
+      .evaluate((box) =>
+        [...box.children]
+          .filter((field) => field.getClientRects().length > 0)
+          .map((field) => ({
+            border: getComputedStyle(field).borderTopWidth,
+            left: Math.round(
+              field.querySelector('.field-label')!.getBoundingClientRect().left
+            ),
+            weight: getComputedStyle(field.querySelector('.field-label')!)
+              .fontWeight,
+            color: getComputedStyle(field.querySelector('.field-label')!).color
+          }))
+      );
+    expect(fields).toHaveLength(4);
+    for (const field of fields) expect(field).toEqual(fields[0]);
+    expect(fields[0]!.border).toBe('0px');
+  });
+
+  test('「選時段」是一顆看得出來的按鈕；還在載入時不是', async ({ page }) => {
+    await openBooking(page);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/v1/slots**', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.reload();
+    const service = page.locator('#patient-services [data-service]').first();
+    const go = service.locator('.service-go');
+    const border = () =>
+      go.evaluate((node) => getComputedStyle(node).borderTopWidth);
+    await expect(service).toContainText('載入中');
+    await expect(service).not.toContainText('選時段');
+    expect(await border()).toBe('0px');
+    release();
+    await expect(go).toHaveText('選時段');
+    expect(await border()).toBe('1px');
+    expect((await go.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test('送出按鈕上方看得到約的日期時間，換了時段跟著換', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBooking(page);
+    await toForm(page);
+    const when = page.locator('#booking-summary');
+    await expect(when).toContainText('1月6日（三） 15:00');
+    const submit = page.locator('#confirm-patient-booking');
+    await submit.scrollIntoViewIfNeeded();
+    await expect(when).toBeInViewport({ ratio: 1 });
+    // 告知要緊貼送出鈕，日期時間就在告知上面，和按鈕同時看得到。
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    expect((await when.boundingBox())!.y).toBeLessThan(
+      (await submit.boundingBox())!.y
+    );
+
+    await page.locator('[data-booking-back="2"]').click();
+    await page.locator('[data-patient-slot]').last().click();
+    await expect(when).toContainText('1月6日（三） 17:00');
+  });
+});
+
 test('時段按鈕放大只在客人預約頁，員工工作臺不變', async ({ page }) => {
   const height = async (path: string) => {
     await page.goto(path);
@@ -1009,4 +1211,74 @@ test('時段按鈕放大只在客人預約頁，員工工作臺不變', async ({
   };
   expect(await height('/booking')).toBe('56px');
   expect(await height('/staff')).toBe('44px');
+});
+
+test.describe('看得出是這間診所：卡片上緣的葉蔭與小樹', () => {
+  /** 目前這張卡的樹：沒有放是 'none'，有放就回答有沒有壓到字或按鈕。 */
+  const tree = (page: Page) =>
+    page
+      .locator('.booking-panel:visible')
+      .first()
+      .evaluate((panel) => {
+        const style = getComputedStyle(panel, '::after');
+        if (style.display === 'none' || style.backgroundImage === 'none')
+          return 'none';
+        const box = panel.getBoundingClientRect();
+        const right = box.right - parseFloat(style.right);
+        const left = right - parseFloat(style.width);
+        const top = box.top + parseFloat(style.top);
+        const bottom = top + parseFloat(style.height);
+        const words = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        while (words.nextNode() !== null) {
+          range.selectNodeContents(words.currentNode);
+          for (const at of range.getClientRects())
+            if (
+              at.width > 1 &&
+              at.right > left &&
+              at.left < right &&
+              at.bottom > top &&
+              at.top < bottom
+            )
+              return `壓到「${words.currentNode.textContent?.trim()}」`;
+        }
+        return 'clear';
+      });
+  const leaves = (page: Page) =>
+    page
+      .locator('.booking-panel:visible')
+      .first()
+      .evaluate((panel) => getComputedStyle(panel, '::before').backgroundImage);
+
+  for (const [width, height, form] of [
+    [320, 640, 'none'],
+    [390, 844, 'clear'],
+    [844, 390, 'clear'],
+    [1280, 800, 'clear']
+  ] as const)
+    test(`${width}×${height}：第二、三步有葉蔭，樹不壓到字`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page);
+      expect(await leaves(page)).toBe('none');
+      await page.locator('#patient-services [data-service]').first().click();
+      await expect(page.locator('[data-patient-slot]').first()).toBeVisible();
+      await expect.poll(() => tree(page)).toBe('clear');
+      expect(await leaves(page)).toContain('booking-band');
+      await page.locator('[data-patient-slot]').first().click();
+      await expect(page.locator('#patient-name')).toBeVisible();
+      // 320 寬：第三步上面兩顆按鈕佔滿一列，只留葉蔭。
+      await expect.poll(() => tree(page)).toBe(form);
+      expect(await leaves(page)).toContain('booking-band');
+    });
+
+  test('文字放大 200%：位置不夠，不放樹', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBooking(page);
+    await page.locator('#patient-services [data-service]').first().click();
+    await expect.poll(() => tree(page)).toBe('clear');
+    await doubleText(page);
+    await expect.poll(() => tree(page)).toBe('none');
+  });
 });

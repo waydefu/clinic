@@ -903,7 +903,7 @@ ff693dc0d06c phase2-backlog-2026-12-01-第二期未來規劃
 29a4605a330c postaccept-early-2026-12-09驗收後的工程提前開工驗收後才合併
 4ac5dc63dd18 privacy-test-url-wording-2026-12-23測試網址的例外句改成白話
 7d6d1762a788 product-direction-2026-12-15第一期的定位設計標準與文件瘦身
-0f3ec3c636c8 publish-merge-2026-12-25三個大的網頁程式檔分小檔寫發布時併回一個檔
+b64bdcdd5819 publish-merge-2026-12-25三個大的網頁程式檔分小檔寫發布時併回一個檔
 41a1548cebb5 ratify-727-2026-12-09追認-727-在凍結前合併
 67100de92a1e recorded-inputs
 82d1facecbd8 schedule-closure-2026-12-17某天某段不開放預約

@@ -592,7 +592,7 @@
                           class="patient-fieldset"
                           aria-describedby="patient-nationality-error"
                         >
-                          <legend class="field-legend">
+                          <legend>
                             <span class="field-label"
                               >國籍<span
                                 class="required-mark"
@@ -659,7 +659,7 @@
                      月日兩格比照 GOV.UK 的 date input——`<fieldset>`＋`<legend>`
                      分組、逐格 label、`bday-month/day` 標準 autocomplete token。 -->
                         <fieldset class="patient-fieldset">
-                          <legend class="field-legend">
+                          <legend>
                             <span class="field-label"
                               >生日<span
                                 class="required-mark"
@@ -772,6 +772,8 @@
                 <p id="booking-contact-summary" class="field-hint" hidden>
                   已確認回診身分，沿用原聯絡資料。
                 </p>
+                <!-- 按送出的那一刻看得到約的是哪天幾點，不用捲回最上面核對；告知要緊貼送出鈕，所以放在告知上面。 -->
+                <p id="booking-summary" class="booking-context"></p>
                 <!-- OWNER-ANSWERS-2026-12-17：告知不是同意（LEGAL-BASIS-2026-12-08），
                      不再要人勾選；送出前看得到這一行就好。連結是真的
                      <a href="/privacy">：沒有 JavaScript 也讀得到全文，
@@ -907,7 +909,7 @@
           >
         </label>
         <fieldset class="patient-fieldset">
-          <legend class="field-legend">生日</legend>
+          <legend>生日</legend>
           <div class="date-input">
             <label
               ><span>月</span>

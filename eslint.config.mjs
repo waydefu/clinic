@@ -2,6 +2,8 @@ import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+import { MERGED_FILES } from './scripts/web-merge.mjs';
+
 /**
  * Lint 的職責是正確性，不是排版——排版由 Prettier 負責，因此這裡不啟用任何
  * 樣式規則，避免兩個工具互相打架。
@@ -117,6 +119,19 @@ export default tseslint.config(
       // TypeScript 那側由 recommendedTypeChecked 的型別感知版本負責，
       // 這裡是沒有型別資訊的原生 ESM。
       'no-implied-eval': 'error'
+    }
+  },
+
+  // --- 分成小檔、建置時併回一個的檔（PUBLISH-MERGE-2026-12-25）-----------
+  {
+    files: Object.entries(MERGED_FILES).flatMap(([entry, folder]) => [
+      `apps/web/public/${entry}`,
+      `apps/web/public/${folder}**/*.js`
+    ]),
+    rules: {
+      // 載入時先用到後面才宣告的 const：直接載入會報錯，併檔後 const 變成 var，值
+      // 是 undefined 卻不報錯。函式裡面用到的不算，那要等呼叫才執行。
+      'no-use-before-define': ['error', { functions: false, variables: false }]
     }
   },
 

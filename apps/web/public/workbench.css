@@ -418,6 +418,20 @@ a.button {
 .sync-line .text-button {
   margin: 0;
 }
+/* 今天頁上面幾行的間距先寫好（和 workbench-daily.css 同值）：等那一份載入才改，
+   減少動態時清單會多跳一格。 */
+#today-summary,
+#today-sync-slot > .sync-line {
+  margin: 0;
+}
+@media (max-width: 48rem) {
+  .today-head {
+    margin-bottom: var(--space-3xs);
+  }
+  .today-sub {
+    margin-bottom: var(--space-2xs);
+  }
+}
 /* 主要按鈕：淡彩底、看得見的邊框（預約頁同一組 token）。 */
 .button-primary {
   background: var(--action-face);
@@ -846,6 +860,11 @@ a.button {
   gap: var(--space-3xs) var(--space-xs);
   margin-block: var(--space-sm);
   padding: var(--space-xs) var(--space-sm);
+}
+@media (max-width: 48rem) {
+  .operations-announcement {
+    margin-block: 0 var(--space-xs);
+  }
 }
 .operations-announcement[hidden] {
   display: none;

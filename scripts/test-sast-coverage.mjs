@@ -6,10 +6,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isDirectRun } from './direct-run.mjs';
+import { withParts } from './web-merge.mjs';
 
 export const entrypointPaths = [
-  'apps/web/public/admin-bootstrap.js',
-  'apps/web/public/patient-app.js',
+  ...withParts('admin-bootstrap.js'),
+  ...withParts('patient-app.js'),
   'apps/web/src/calendar-pilot-entry.js'
 ];
 const ruleSuffix = 'clinic.javascript.html-sink-outside-trusted-entrypoint';

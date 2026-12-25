@@ -291,6 +291,10 @@
 .booking-dock > .form-status {
   grid-column: 1 / -1;
 }
+/* 漏填時捲到第一個錯處：上緣留一點空，不貼齊畫面頂端。 */
+#booking-form :is(fieldset, .booking-field) {
+  scroll-margin-top: var(--space-md);
+}
 /* 焦點移到欄位時，瀏覽器把它停在條的上方，不被蓋住。 */
 html:has(#booking-dock):has(#booking-section:not([hidden])) {
   scroll-padding-bottom: calc(var(--space-3xl) * 2.5);

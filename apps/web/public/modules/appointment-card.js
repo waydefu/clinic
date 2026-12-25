@@ -810,9 +810,13 @@ export async function openAppointmentCard(row, appointment, deps) {
     seen: signature(state, appointment)
   };
   document.addEventListener('keydown', onKey);
-  // 標題列（上半那一列）留在畫面內；卡片比畫面高時對齊上緣。
-  const tall = row.getBoundingClientRect().height > window.innerHeight * 0.8;
-  scrollToElement(row, tall ? 'start' : 'nearest', deps.cover);
+  // 標題列（上半那一列）留在畫面內；卡片比畫面高時對齊上緣。手機的卡片比較長，底下又有
+  // 導覽列：沒有整張看得到就對齊上緣，打開的就是眼前這一筆。
+  const { top, bottom, height } = row.getBoundingClientRect();
+  const phone = window.matchMedia('(max-width: 48rem)').matches;
+  const room = window.innerHeight * 0.8;
+  const start = height > room || (phone && (top < 0 || bottom > room));
+  scrollToElement(row, start ? 'start' : 'nearest', deps.cover);
   return true;
 }
 

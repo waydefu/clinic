@@ -1,0 +1,71 @@
+/* 沒有事情要處理的橫幅：工作臺「今天沒有預約」「回診都追完了」與日曆審核「目前沒有
+   要確認的」同一個樣子。由 admin-bootstrap.js 與 calendar-pilot-entry.js 跟著各自的
+   樣式一起載入，不佔首屏；沒下載到只是少了裝飾。右邊是診所標誌的那棵樹（預約頁標題
+   帶同一張圖的右下角），純裝飾；約好了的橫幅字比較多，不放。 */
+:root {
+  --clear-tree: 75rem;
+}
+.is-banner:not(#booking-done-text > *),
+.cp-lead[data-clear] {
+  container: clear-banner / inline-size;
+  min-height: 6.25rem;
+  padding-right: min(var(--clear-tree) * 0.07, 25vw);
+  position: relative;
+}
+.is-banner:not(#booking-done-text > *)::after,
+.cp-lead[data-clear]::after {
+  background: url('/assets/booking-band.svg') right bottom / var(--clear-tree);
+  content: '';
+  height: calc(var(--clear-tree) * 0.079);
+  pointer-events: none;
+  position: absolute;
+  right: var(--space-2xs);
+  top: calc(50% - var(--clear-tree) * 0.0395);
+  width: calc(var(--clear-tree) * 0.0615);
+}
+.cp-lead[data-clear] {
+  align-items: center;
+  background: linear-gradient(
+    105deg,
+    var(--tint-honey-1),
+    var(--tint-leaf-1) 50%,
+    var(--tint-mist-2)
+  );
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  gap: var(--space-2xs) var(--space-md);
+  margin-top: var(--space-sm);
+  overflow-wrap: anywhere;
+  padding-block: var(--space-sm);
+  padding-left: var(--space-md);
+  word-break: keep-all;
+}
+/* 放大文字時整句換到數字下面，不擠成一字一行。 */
+.cp-lead[data-clear] > span {
+  flex: 1 1 5em;
+}
+/* 旁邊那句已經說沒有了，數字不再唸一次。 */
+.cp-lead[data-clear]::before {
+  content: '0 筆';
+  content: '0 筆' / '';
+  flex: none;
+  font: var(--weight-regular) var(--text-3xl) / 1 var(--font-figure);
+}
+/* 位置不夠（窄螢幕又放大文字）時不放樹。 */
+@container clear-banner (width < 9rem) {
+  .is-banner::after,
+  .cp-lead[data-clear]::after {
+    display: none;
+  }
+}
+/* 320 寬：小一級，「要確認的」才不會多拆一行。 */
+@container clear-banner (width < 14rem) {
+  .cp-lead[data-clear] > span {
+    font-size: var(--text-md);
+  }
+}

@@ -7,7 +7,7 @@ import { dayLabel, formatTime } from './ui-format.js';
 // 預約卡片裡打開的面板（改期、取消、注意、改回）也算：重畫會把它收掉。
 const OPEN_FORM = '[data-appointment-card] .appt-panel:not([hidden])';
 const FIELDS =
-  '#today-list, #appointments, #week-view, #follow-up-list, #contact-list';
+  '#today-list, #appointments, #week-view, #follow-up-list, #contact-list, #contact-later';
 
 export function hasUnsentEdits(doc = document) {
   if (doc.activeElement?.matches?.('input, textarea, select')) return true;
@@ -163,7 +163,15 @@ export function startWorkbenchSync({
       elements['sync-line'].hidden = false;
       elements['sync-line'].classList.toggle('is-failed', !status.ok);
       elements['sync-title'].hidden = status.ok;
-      elements['sync-text'].textContent = syncText(status);
+      // 手機的今天頁只露出「更新於 14:05」：「資料」兩個字分開放，樣式才收得起來。
+      const text = syncText(status);
+      const cut = text.lastIndexOf('資料更新於');
+      const word = document.createElement('span');
+      word.className = 'sync-word';
+      word.textContent = '資料';
+      elements['sync-text'].replaceChildren(
+        ...(cut < 0 ? [text] : [text.slice(0, cut), word, text.slice(cut + 2)])
+      );
       onStatus();
     }
   });

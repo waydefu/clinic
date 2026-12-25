@@ -715,7 +715,7 @@ test.describe('線上資料', () => {
     );
     await page.locator(FIND).selectOption('all');
     await expect(summary).toHaveText(
-      '找到 2 筆。找得到最近一週和之後的預約；更早的只列還沒處理完的。'
+      '找到 2 筆。找了最近一週和之後的；更早的只找還沒處理完的。'
     );
   });
 

@@ -863,7 +863,9 @@ async function main() {
     slotCalendar,
     consultantUi,
     intakePrint,
-    patientManaged
+    patientManaged,
+    patientBrand,
+    clearBanner
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -881,7 +883,9 @@ async function main() {
     read('slot-calendar.css'),
     read('consultant-ui.css'),
     read('intake-print.css'),
-    read('patient-managed.css')
+    read('patient-managed.css'),
+    read('patient-brand.css'),
+    read('clear-banner.css')
   ]);
 
   const base = definedTokens(styles);
@@ -1000,6 +1004,29 @@ async function main() {
       {
         source: patientManaged,
         scope: new Set([...withBase(clinicBooking), ...brand]),
+        full: true
+      }
+    ],
+    // patient-brand.css（第二步起的葉蔭與樹）同樣在 clinic-booking.css 之後才載入。
+    [
+      'patient-brand.css',
+      {
+        source: patientBrand,
+        scope: new Set([
+          ...withBase(clinicBooking),
+          ...brand,
+          ...definedTokens(patientBrand)
+        ]),
+        full: true
+      }
+    ],
+    // clear-banner.css（沒有事情要處理的橫幅）工作臺與日曆審核都會載入，兩邊都在
+    // workbench.css 之後。
+    [
+      'clear-banner.css',
+      {
+        source: clearBanner,
+        scope: new Set([...withBase(workbench), ...definedTokens(clearBanner)]),
         full: true
       }
     ],

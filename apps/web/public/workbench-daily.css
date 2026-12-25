@@ -7,7 +7,7 @@
   --tone-2: var(--tint-leaf-2);
   --appt-cols: auto;
   --text-figure: 4rem;
-  --text-figure-sm: 3.5rem;
+  --text-figure-sm: 2.75rem;
 }
 
 /* ---- 頁首：今天 12月17日（四） ---- */
@@ -131,6 +131,10 @@
   margin-inline-start: auto;
   padding-inline: var(--space-sm);
   text-decoration: none;
+}
+/* 重新整理的圖示只在手機的今天頁露出（字收起來，名稱仍讀得到）。 */
+.sync-icon {
+  display: none;
 }
 .today-sub > span:has(> .is-failed) {
   flex-basis: 100%;
@@ -604,16 +608,32 @@
 .appt-row.is-open.is-find {
   border-bottom: 0;
 }
+/* 展開的內容是靠右的一整塊，接在剛按的按鈕下面：每一段左右都對齊，不排成階梯。
+   第一行是資料與留言，右邊是主要動作；沒有資料時，主要動作和備註同一行。 */
 .appt-detail {
   border-top: 1px solid var(--line-strong);
   display: grid;
-  gap: var(--space-xs);
-  justify-items: end;
+  gap: var(--space-xs) var(--space-sm);
+  grid-auto-flow: row dense;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-inline-start: auto;
   margin-top: var(--space-xs);
+  max-width: min(48rem, 80%);
   padding-top: var(--space-xs);
 }
-.appt-detail {
-  grid-template-columns: minmax(0, 1fr);
+.appt-detail > * {
+  grid-column: 1 / -1;
+}
+@media (min-width: 48.0625rem) {
+  .appt-detail > .appt-primary {
+    align-self: start;
+    grid-column: 2;
+  }
+  .appt-detail:has(> .appt-primary:not(:empty)) > .appt-facts-host,
+  .appt-detail:has(> .appt-primary:not(:empty)):has(> .appt-facts-host:empty)
+    > .appt-notes {
+    grid-column: 1;
+  }
 }
 .appt-detail > * {
   max-width: 100%;
@@ -643,7 +663,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs) var(--space-lg);
-  justify-content: flex-end;
   margin: 0;
 }
 .appt-facts dt {
@@ -660,7 +679,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs);
-  justify-content: flex-end;
   margin-top: var(--space-2xs);
 }
 .appt-notes {
@@ -668,7 +686,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs);
-  justify-content: flex-end;
   width: 100%;
 }
 .appt-notes-label {
@@ -692,8 +709,7 @@
   padding: 0 calc(var(--space-sm) * 1.5);
 }
 .appt-note-input {
-  flex: 1 1 12rem;
-  max-width: 28rem;
+  flex: 1 1 10rem;
   min-width: 0;
 }
 /* 提示字比打進去的字淡，對白底仍有 4.5 以上。 */
@@ -718,7 +734,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs);
-  justify-content: flex-end;
 }
 .appt-card-btn {
   white-space: nowrap;
@@ -742,7 +757,7 @@
   flex-wrap: wrap;
   gap: var(--space-2xs);
   justify-content: flex-end;
-  margin-inline-start: var(--space-3xs);
+  margin-inline-start: auto;
   padding-inline-start: var(--space-xs);
 }
 .appt-risk > span {
@@ -888,6 +903,15 @@
 .find-tools .find-search {
   flex: 1 1 16rem;
 }
+/* 找不到的時候，清單的位置下面直接有「建立預約」。 */
+.find-create {
+  display: none;
+  gap: var(--space-2xs);
+  margin-top: var(--space-xs);
+}
+#appointments:has(.empty-state) + .find-create {
+  display: inline-flex;
+}
 /* .text-button 自帶下邊距，會比同一排的按鈕高一截。 */
 .find-tools .text-button {
   margin-bottom: 0;
@@ -1012,33 +1036,23 @@
   }
   .next-up-meta {
     border-left: 0;
-    border-top: 1px solid var(--line-strong);
     flex: 1 0 100%;
-    padding: var(--space-2xs) 0 0;
+    padding: 0;
   }
   .appt-list:not(.is-find)::before {
     left: 2rem;
   }
+  .appt-now {
+    line-height: 1.4;
+    margin: 0;
+  }
   .appt-now span {
-    line-height: 1.2;
-    white-space: normal;
-    width: 4rem;
+    min-width: 4rem;
+    width: auto;
   }
   .appt-line {
     align-items: start;
-    grid-template-areas:
-      'time name act'
-      'time stat act'
-      'time what cons'
-      'time phone cons'
-      'time . cons'
-      'time tags tags';
-    grid-template-columns: 4rem minmax(6.5rem, 1fr) minmax(0, 7rem);
     row-gap: var(--space-4xs);
-  }
-  /* 諮詢師那一格比旁邊兩行字高：多出來的留在電話下面，兩行字的行距才不會被撐開。 */
-  .appt-row:not(.is-find):is(:not(.is-ended), .is-open) .appt-line {
-    grid-template-rows: repeat(4, auto) 1fr auto;
   }
   .appt-time {
     align-self: start;
@@ -1132,16 +1146,13 @@
     grid-template-areas: 'time name stat act';
     grid-template-columns: 4rem minmax(0, 1fr) auto auto;
   }
-  .appt-row.is-open:not(.is-find) .appt-line,
   .appt-row.is-open.is-ended:not(.is-find) .appt-line {
     grid-template-areas:
-      'time name act'
-      'time stat act'
-      'time what cons'
-      'time phone cons'
-      'time . cons'
-      'time tags tags';
-    grid-template-columns: 4rem minmax(6.5rem, 1fr) minmax(0, 7rem);
+      'time name stat act'
+      'time what cons cons'
+      'time phone cons cons'
+      'time tags tags tags';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
   }
   .appt-row.is-open.is-ended
     :is(.appt-what, .appt-kindline, .appt-tags, .appt-phone, .appt-consultant) {
@@ -1203,12 +1214,9 @@
     padding-inline: var(--space-xs);
   }
   .appt-detail {
-    justify-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+    max-width: none;
   }
-  .appt-facts,
-  .appt-identity,
-  .appt-notes,
-  .appt-actions,
   .appt-panel-actions {
     justify-content: flex-start;
   }
@@ -1248,7 +1256,6 @@
   }
   .appt-note-input {
     flex: 1 1 0;
-    max-width: none;
   }
   .appt-row {
     scroll-margin-bottom: calc(
@@ -1283,13 +1290,22 @@
     padding-bottom: 0;
   }
 }
-/* 320px 的手機：欄距與時間欄縮小，三欄還放得下，按鈕留在同一側。 */
-@container (max-width: 20rem) {
+/* 比 375px 窄的手機：狀態排到姓名下面，諮詢師寫在下拉上面，按鈕留在同一側。 */
+@container (max-width: 21rem) {
   .appt-row.appt-row.appt-row.appt-row:not(.is-find):not(.is-ended) .appt-line,
   .appt-row.appt-row.appt-row.appt-row.is-open:not(.is-find) .appt-line {
     column-gap: var(--space-2xs);
+    grid-template-areas:
+      'time name act'
+      'time stat cons'
+      'time what cons'
+      'time phone cons'
+      'time tags tags';
     grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 7rem);
   }
+}
+/* 320px 的手機：欄距與時間欄縮小，三欄還放得下。 */
+@container (max-width: 20rem) {
   /* 五個字的名字也排得進一行。 */
   .appt-row.appt-row.appt-row.appt-row:not(.is-find) .appt-name {
     font-size: var(--text-body);
@@ -1605,22 +1621,85 @@
   .task-pill .status-icon {
     display: none;
   }
+  /* 今天頁一位兩三行：姓名、狀態與主要動作一行；初診或回診、電話各一行，旁邊是諮詢師；
+     有提醒才多一行。最寬的一行是姓名那行，量得下「完成看診」。 */
   .appt-row:not(.is-find) .appt-line {
+    column-gap: var(--space-2xs);
     grid-template-areas:
-      'time name act'
-      'time stat act'
-      'time what cons'
-      'time phone cons'
-      'time . cons'
-      'time tags tags';
-    grid-template-columns: 4rem minmax(6.5rem, 1fr) minmax(0, 7rem);
+      'time name stat act'
+      'time what cons cons'
+      'time phone cons cons'
+      'time tags tags tags';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+  }
+  .appt-row:not(.is-find):is(:not(.is-ended), .is-open) {
+    padding-block: var(--space-3xs);
+  }
+  .appt-row:not(.is-find) :is(.appt-kindline, .appt-phone) {
+    line-height: var(--leading-tight);
+  }
+  .appt-row:not(.is-find) .appt-status {
+    align-self: center;
+  }
+  .appt-row:not(.is-find) .appt-act {
+    min-width: 5.5rem;
+  }
+  .appt-row:not(.is-find) .appt-consultant {
+    align-items: center;
+    align-self: center;
+    column-gap: var(--space-2xs);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .appt-row:not(.is-find) .consultant-select {
+    padding-inline-end: var(--space-3xs);
+    width: 6.5rem;
+  }
+  /* 人數一行；幾點更新、重新整理（只留圖示）、未到與回診接成一行。 */
+  .today-head {
+    margin-bottom: var(--space-3xs);
+  }
+  .today-sub {
+    gap: var(--space-3xs) var(--space-2xs);
+    margin-bottom: var(--space-2xs);
+  }
+  .today-sub > p {
+    flex-basis: 100%;
+  }
+  #next-up {
+    margin-bottom: 0;
+  }
+  .today-sub .sync-line {
+    flex-wrap: nowrap;
+  }
+  .today-sub .sync-line.is-failed {
+    flex-wrap: wrap;
+  }
+  .today-sub .sync-line:not(.is-failed) .sync-word {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+  .today-sub .sync-line:not(.is-failed) > .text-button {
+    flex: none;
+    min-width: var(--control-height-md);
+    padding: 0;
+  }
+  .today-sub .sync-line:not(.is-failed) .sync-icon {
+    display: inline-flex;
   }
   #task-list {
-    width: 100%;
+    flex: 1 1 auto;
+    justify-content: flex-end;
   }
   .task-pill {
-    flex: 1 1 28%;
     justify-content: center;
+    margin-inline-start: 0;
+    min-height: var(--control-height-md);
     white-space: nowrap;
     padding: 0 var(--space-2xs);
   }
@@ -1629,11 +1708,18 @@
   .next-up-open.is-leaf,
   .next-up-open.is-mist {
     column-gap: var(--space-sm);
-    padding: var(--space-sm) var(--space-md);
+    padding: var(--space-2xs) var(--space-sm);
+    row-gap: var(--space-3xs);
   }
   .next-up-time,
   .next-up-time strong {
     font-size: min(var(--text-figure-sm), 16vw);
+  }
+  .next-up-body {
+    gap: 0;
+  }
+  .next-up-name {
+    line-height: var(--leading-tight);
   }
   /* 時間和姓名並排；放不下（窄螢幕、放大文字）時姓名換到下一行，不跑出框外。 */
   .next-up-body {
@@ -1661,9 +1747,44 @@
   .appt-row.is-find.is-open .appt-what {
     display: none;
   }
+  .appt-row.is-find.is-open .appt-line {
+    grid-template-areas:
+      'sel name phone stat'
+      'sel when when open'
+      'sel cons cons cons';
+  }
   .appt-row.is-find.is-open .appt-consultant {
-    display: block;
+    align-items: center;
+    column-gap: var(--space-2xs);
+    display: flex;
+    flex-wrap: wrap;
     justify-self: start;
+  }
+  .appt-row.is-find.is-open .consultant-label {
+    flex: none;
+  }
+  /* 放大文字時選單整個換到下一行，不縮到看不見字。 */
+  .appt-row.is-find.is-open .consultant-select {
+    flex: 0 0 auto;
+    max-width: 100%;
+  }
+  /* 打開時對齊畫面上緣：訊息沒出現時不留那一段空白，出現時由程式讓開。 */
+  .appt-row.is-open {
+    scroll-margin-top: calc(
+      var(--space-2xs) -
+        max(
+          var(--scroll-anchor-offset),
+          calc(var(--status-height) + var(--space-xs))
+        )
+    );
+  }
+  /* 主要動作整列寬；其他動作不上底色、字細一階。 */
+  .appt-primary > .appt-card-btn {
+    flex: 1 1 100%;
+  }
+  .appt-actions .appt-card-btn {
+    background: none;
+    font-weight: var(--weight-regular);
   }
   .appt-row.is-find .appt-open {
     padding: 0 var(--space-sm);
@@ -1672,16 +1793,32 @@
   .appt-row.is-find.is-open .appt-what-line {
     display: block;
   }
-  .appt-row.is-find .appt-detail .appt-what-line {
-    display: block;
-    margin-bottom: var(--space-2xs);
-  }
   .find-tools .find-search {
     flex: 1 1 100%;
   }
+  /* 狀態、掛號別、排序與方向一列；狀態的選項最長，讓它寬一點。放大文字時自己換行，
+     選項的字才看得完整。 */
+  .find-tools {
+    column-gap: var(--space-2xs);
+  }
   .find-tools label {
-    /* 放大文字時一排一個，選項的字才看得完整。 */
-    flex: 1 1 max(40%, 8rem);
+    flex: 1 1 4rem;
+  }
+  .find-tools label:has(#appointment-status-filter) {
+    flex: 3 1 6rem;
+  }
+  /* 「客人自己改期」「客人自己取消」比較長：選了才讓出一整行的一半。 */
+  .find-tools label:has(option:is([value='moved'], [value='self']):checked) {
+    flex-basis: 9rem;
+  }
+  .find-tools select {
+    padding-inline: var(--space-2xs) var(--space-3xs);
+    width: 100%;
+  }
+  #appointment-sort-direction {
+    min-width: 0;
+    padding-inline: var(--space-3xs);
+    white-space: nowrap;
   }
   .appt-row.is-find .appt-when,
   .appt-row.is-find .phone-tail {
@@ -1693,12 +1830,6 @@
   }
   .appt-row.is-find .phone-tail {
     white-space: normal;
-  }
-  .find-tools label:has(#appointment-sort) {
-    flex: 1 1 55%;
-  }
-  .find-tools #appointment-sort {
-    width: 100%;
   }
 }
 @media (min-width: 48.0625rem) {

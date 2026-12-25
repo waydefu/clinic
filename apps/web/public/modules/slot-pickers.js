@@ -132,8 +132,8 @@ function mountReschedule(ctx, form, appointmentId) {
     }
   });
   form.onchange = hint;
-  // 月曆先畫好選到的那一天，這裡才接到同一次點擊。
-  host.onclick = hint;
+  // 月曆先畫好選到的那一天，這裡才接到同一次點擊或按鍵。
+  host.onclick = host.onkeydown = hint;
   hint();
 }
 

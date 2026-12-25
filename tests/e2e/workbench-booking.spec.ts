@@ -134,6 +134,81 @@ test.describe('填表', () => {
       );
     });
 
+  for (const { width, height } of [
+    { width: 375, height: 812 },
+    { width: 1280, height: 800 }
+  ])
+    test(`漏填送出：最前面那一欄連同紅字整塊看得到，底部的條與導覽列不蓋住（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openOnline(page);
+      await expect(page.locator('#slots [data-sc-month]')).toBeVisible();
+      // 第一個錯處整塊的上緣不高過畫面，下緣不低過底部的條（或導覽列）。
+      const expectClear = async (selector: string) => {
+        const box = await page.locator(selector).evaluate((node) => {
+          const dock = document.querySelector('#booking-dock')!;
+          const tabs = document.querySelector('#workspace-navigation')!;
+          const fixed = [dock, tabs].filter((bar) =>
+            ['sticky', 'fixed'].includes(getComputedStyle(bar).position)
+          );
+          const { top, bottom } = node.getBoundingClientRect();
+          return {
+            top,
+            bottom,
+            floor: Math.min(
+              innerHeight,
+              ...fixed
+                .map((bar) => bar.getBoundingClientRect())
+                .filter((bar) => bar.top > innerHeight / 2)
+                .map((bar) => bar.top)
+            )
+          };
+        });
+        expect(box.top, selector).toBeGreaterThanOrEqual(0);
+        expect(box.bottom, selector).toBeLessThanOrEqual(box.floor);
+      };
+      const toEnd = () =>
+        page.evaluate(() =>
+          window.scrollTo({
+            top: document.documentElement.scrollHeight,
+            behavior: 'instant'
+          })
+        );
+      const miss = async () => {
+        await toEnd();
+        await submit(page).click();
+        await expect(page.locator('#booking-form-status')).toContainText(
+          '要補上或修正'
+        );
+      };
+
+      await miss();
+      await expect(
+        page.locator('#slots [data-slot-day][tabindex="0"]')
+      ).toBeFocused();
+      await expectClear('#booking-slot-group-error');
+      await expectClear('#slots [data-sc-month]');
+
+      await chooseCalendarSlot(page.locator('#slots'));
+      await miss();
+      await expect(page.locator('#booking-name')).toBeFocused();
+      await expectClear('.booking-field:has(#booking-name)');
+
+      await fillIdentity(page);
+      await page.locator('#booking-birth-day').fill('');
+      await miss();
+      await expect(page.locator('#booking-birth-day')).toBeFocused();
+      await expectClear('.booking-field:has(#booking-birth-day)');
+
+      await page.locator('#booking-birth-day').fill('20');
+      await miss();
+      await expect(
+        page.locator('#booking-items [data-booking-item]').first()
+      ).toBeFocused();
+      await expectClear('#booking-items');
+    });
+
   test('填到一半去別頁，回來內容還在並說是誰的；清掉重填就全空', async ({
     page
   }) => {
