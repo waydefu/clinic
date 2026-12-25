@@ -9,6 +9,7 @@ import {
   isBookingRebuiltOnRestore,
   isReminderRebuiltOnRestore
 } from './business-delivery-retention.js';
+import { isUtcIsoTimestamp } from './timestamp.js';
 
 /**
  * The conditions that must always hold between bookings, follow-up reminders,
@@ -93,7 +94,8 @@ export interface InvariantJob {
   /**
    * A `completed` job is passed in only when it is as young as the limit. The
    * calendar is read before the jobs, so work delivered in between would show
-   * as a difference; it explains one and is never judged itself.
+   * as a difference; it explains one and is never judged itself. A failure that
+   * {@link unresolvedCalendarFailures} calls resolved is left out.
    */
   readonly status: 'pending' | 'in_progress' | 'dead_letter' | 'completed';
   readonly createdAt?: string;
@@ -122,6 +124,88 @@ export interface CalendarInvariantResult {
 export interface CalendarInvariantReport {
   readonly results: readonly CalendarInvariantResult[];
   readonly incomplete: boolean;
+}
+
+/** An `outbox_jobs` document as stored; nothing about it is trusted. */
+export type StoredCalendarJob = Readonly<Record<string, unknown>>;
+
+/** Gave up, or still retries but has asked for a person. */
+export function isCalendarDeliveryFailure(job: StoredCalendarJob): boolean {
+  return (
+    job['status'] === 'dead_letter' ||
+    (job['needsOperator'] === true && job['status'] !== 'completed')
+  );
+}
+
+function writesMovedEvents(job: StoredCalendarJob): boolean {
+  const starts = job['historyStartsAt'];
+  return Array.isArray(starts) && starts.length > 0;
+}
+
+/**
+ * The failures that still need a person. The worker's queue snapshot, the
+ * nightly check and the manager's list all ask this one question.
+ *
+ * A failure is resolved by a job for the same event (`idempotencyKey`, so a
+ * reminder and its visit never answer for each other) that was created later
+ * and completed. A job that also carried "改期" events is resolved only by one
+ * that carried them too: any other job writes the main event alone. A failure
+ * whose key or creation time cannot be read stays unresolved.
+ *
+ * `completedAfter` returns every completed job of `idempotencyKey` created
+ * after `createdAt`; it is asked once per key.
+ */
+export async function unresolvedCalendarFailures<T>(
+  failures: readonly T[],
+  jobOf: (failure: T) => StoredCalendarJob,
+  completedAfter: (
+    idempotencyKey: string,
+    createdAt: string
+  ) => Promise<readonly StoredCalendarJob[]>
+): Promise<T[]> {
+  const identified = failures.map((failure) => {
+    const job = jobOf(failure);
+    const key = job['idempotencyKey'];
+    const createdAt = job['createdAt'];
+    return {
+      failure,
+      moved: writesMovedEvents(job),
+      ...(typeof key === 'string' &&
+      key !== '' &&
+      typeof createdAt === 'string' &&
+      isUtcIsoTimestamp(createdAt)
+        ? { event: { key, createdAt } }
+        : {})
+    };
+  });
+  const oldest = new Map<string, string>();
+  for (const { event } of identified) {
+    if (event === undefined) continue;
+    const known = oldest.get(event.key);
+    if (known === undefined || event.createdAt < known)
+      oldest.set(event.key, event.createdAt);
+  }
+  const completed = new Map(
+    await Promise.all(
+      [...oldest].map(
+        async ([key, createdAt]) =>
+          [key, await completedAfter(key, createdAt)] as const
+      )
+    )
+  );
+  return identified.flatMap(({ failure, event, moved }) => {
+    const resolved =
+      event !== undefined &&
+      (completed.get(event.key) ?? []).some((job) => {
+        const createdAt = job['createdAt'];
+        return (
+          typeof createdAt === 'string' &&
+          createdAt > event.createdAt &&
+          (!moved || writesMovedEvents(job))
+        );
+      });
+    return resolved ? [] : [failure];
+  });
 }
 
 /** True only when the whole range was read and nothing differs. */
@@ -418,7 +502,7 @@ export function checkCalendarInvariants(
     judge('no_orphan_events', belongs, c.ownerId);
   }
 
-  // 6: nothing waits longer than the limit, and nothing is dead.
+  // 6: nothing waits longer than the limit, and no failure is left unresolved.
   for (const job of input.jobs) {
     if (job.status === 'completed') continue;
     if (job.status === 'dead_letter') count('delivery_in_time', 'violation');

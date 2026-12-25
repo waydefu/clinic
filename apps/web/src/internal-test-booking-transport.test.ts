@@ -39,6 +39,10 @@ import {
 
 const UPCOMING = '/v1/bookings?range=upcoming';
 const PAST = '/v1/bookings?range=past';
+/** Staff only: unfinished visits older than the past week. */
+const BACKLOG = ['overdue', 'undecided'].map(
+  (range) => `/v1/bookings?range=${range}`
+);
 const emptyBookings = () =>
   Promise.resolve({
     ok: true,
@@ -665,6 +669,23 @@ describe('mapInternalTestBookingRequest', () => {
         noteTags: ['same_day']
       })?.body
     ).not.toHaveProperty('patientId');
+    // The seen note is compared with the stored one, so it is not tidied.
+    const seenNotes = {
+      noteTags: ['overseas', 'same_day'],
+      noteText: ' 舊備註 '
+    };
+    expect(
+      mapInternalTestBookingRequest('/bookings/appointment_001/notes', 'POST', {
+        noteTags: ['same_day'],
+        noteText: '請提早到',
+        seenNotes
+      })?.body
+    ).toMatchObject({ seenNotes });
+    expect(
+      mapInternalTestBookingRequest('/bookings/appointment_001/notes', 'POST', {
+        noteTags: ['same_day']
+      })?.body
+    ).not.toHaveProperty('seenNotes');
     expect(
       mapInternalTestBookingRequest(
         '/bookings/appointment_001/complete-without-card',
@@ -875,7 +896,8 @@ describe('createInternalTestBookingTransport', () => {
     expect(noteUrl).toBe('/v1/bookings/appointment_api_001/notes');
     expect(JSON.parse(String(noteInit?.body))).toMatchObject({
       noteTags: ['same_day'],
-      noteText: '請提早到'
+      noteText: '請提早到',
+      seenNotes: { noteTags: [], noteText: '' }
     });
     // 補存失敗不丟錯、不重複建立預約，但要留下旗標讓畫面提示櫃台補備註。
     expect(fetchImpl).toHaveBeenCalledTimes(2);
@@ -1278,10 +1300,10 @@ describe('createInternalTestBookingTransport', () => {
       });
       expect(local).toHaveBeenCalledOnce();
       const orderedReads = ['/v1/slots', '/v1/schedule', UPCOMING];
-      // The past range is read in parallel with the upcoming one.
+      // The past range and the backlog are read in parallel with the upcoming one.
       expect(reads).toEqual([
         ...orderedReads.slice(0, orderedReads.indexOf(endpoint) + 1),
-        ...(endpoint === UPCOMING ? [PAST] : [])
+        ...(endpoint === UPCOMING ? [PAST, ...BACKLOG] : [])
       ]);
     }
   );
@@ -1454,8 +1476,8 @@ describe('createInternalTestBookingTransport', () => {
       schedule: initialState().schedule,
       scheduleMeta: { publishedVersion: 1 }
     });
-    // slots, schedule, the upcoming and past booking lists, then the staff roster.
-    expect(fetchImpl).toHaveBeenCalledTimes(5);
+    // slots, schedule, the upcoming, past and two backlog lists, then the staff roster.
+    expect(fetchImpl).toHaveBeenCalledTimes(7);
   });
 
   it('lets the server list replace inconsistent local appointments, and a timeout never looks like an empty list', async () => {
@@ -2892,15 +2914,23 @@ describe('staff list follows the continuation cursor', () => {
       ...(index === 3 ? { serviceId: 'service_snoring' } : {})
     }));
 
-  type Range = 'upcoming' | 'past';
+  type Range = 'upcoming' | 'past' | 'overdue' | 'undecided';
+  const FIRST_ID: Record<Range, number> = {
+    upcoming: 0,
+    past: 1000,
+    overdue: 2000,
+    undecided: 3000
+  };
 
   /**
    * Rows per page for each range; every page except a range's last carries a
-   * cursor, and a range in `endless` never runs out. Past rows get ids from 1000.
+   * cursor, and a range in `endless` never runs out. Ids start at FIRST_ID; a
+   * range in `broken` answers 503.
    */
   function stateWithBookingPages(
-    sizes: { upcoming?: number[]; past?: number[] },
-    endless: Range[] = []
+    sizes: Partial<Record<Range, number[]>>,
+    endless: Range[] = [],
+    broken: Range[] = []
   ) {
     vi.stubGlobal('location', { pathname: '/clinic' });
     vi.stubGlobal('sessionStorage', {
@@ -2909,7 +2939,6 @@ describe('staff list follows the continuation cursor', () => {
       removeItem: () => undefined
     });
     const bookingUrls: string[] = [];
-    const seen: Record<Range, number> = { upcoming: 0, past: 0 };
     const fetchImpl = vi.fn((url: string) => {
       if (url === '/v1/slots')
         return Promise.resolve(Response.json({ slots: [] }));
@@ -2923,18 +2952,28 @@ describe('staff list follows the continuation cursor', () => {
         );
       if (url.startsWith('/v1/bookings')) {
         bookingUrls.push(url);
-        const range: Range = url.includes('range=past') ? 'past' : 'upcoming';
+        const query = new URL(url, 'https://clinic.invalid').searchParams;
+        const range = query.get('range') as Range;
+        if (url.includes('/v1/bookings/'))
+          return Promise.resolve(
+            Response.json({ appointmentId: 'written', status: 'no_show' })
+          );
+        if (broken.includes(range))
+          return Promise.resolve(
+            Response.json(
+              { error: { code: 'SERVICE_UNAVAILABLE' } },
+              { status: 503 }
+            )
+          );
         const pages = sizes[range] ?? [];
-        const index = seen[range]++;
+        const index =
+          Number(query.get('cursor')?.replace('cursor_', '') ?? -1) + 1;
         const size = pages[Math.min(index, pages.length - 1)] ?? 0;
         const more = endless.includes(range) || index < pages.length - 1;
         return Promise.resolve(
           Response.json(
             {
-              appointments: bookingRows(
-                (range === 'past' ? 1000 : 0) + index * 50,
-                size
-              )
+              appointments: bookingRows(FIRST_ID[range] + index * 50, size)
             },
             more ? { headers: { 'x-next-cursor': `cursor_${index}` } } : {}
           )
@@ -2944,12 +2983,13 @@ describe('staff list follows the continuation cursor', () => {
         Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 })
       );
     });
-    const state = createInternalTestBookingTransport({
+    const transport = createInternalTestBookingTransport({
       local: vi.fn(() => Promise.resolve({ version: 8, slots: [] })),
       toError: httpTransportError,
       fetchImpl
-    })('/state');
-    return { state: state as Promise<any>, bookingUrls };
+    });
+    const state = transport('/state') as Promise<any>;
+    return { state, transport, bookingUrls };
   }
 
   it('merges every page of both ranges without omissions or repeats and does not flag a complete list', async () => {
@@ -2961,7 +3001,9 @@ describe('staff list follows the continuation cursor', () => {
     const loaded = await state;
 
     expect([...bookingUrls].sort()).toEqual([
+      '/v1/bookings?range=overdue',
       '/v1/bookings?range=past',
+      '/v1/bookings?range=undecided',
       '/v1/bookings?range=upcoming',
       '/v1/bookings?range=upcoming&cursor=cursor_0',
       '/v1/bookings?range=upcoming&cursor=cursor_1'
@@ -2987,6 +3029,120 @@ describe('staff list follows the continuation cursor', () => {
     expect(loaded.appointments).toHaveLength(250);
     expect(loaded.appointmentsTruncated).toBe(true);
     expect(loaded.appointmentsTruncatedRanges).toEqual(['upcoming']);
+  });
+
+  const kept = (loaded: any) => loaded.appointments.map((item: any) => item.id);
+  const reads = (urls: string[], range: Range) =>
+    urls.filter((url) => url.includes(`range=${range}`)).length;
+
+  it('adds the unfinished older visits once each, and says nothing when they are complete', async () => {
+    const { state } = stateWithBookingPages({
+      upcoming: [2],
+      past: [1],
+      overdue: [2],
+      undecided: [1]
+    });
+    const loaded = await state;
+    expect(kept(loaded)).toEqual(
+      [
+        ...bookingRows(2000, 2),
+        ...bookingRows(3000, 1),
+        ...bookingRows(1000, 1),
+        ...bookingRows(0, 2)
+      ].map((row) => row.appointmentId)
+    );
+    expect(new Set(kept(loaded)).size).toBe(6);
+    expect(loaded.appointmentsBacklog).toEqual({});
+    expect(loaded).not.toHaveProperty('appointmentsTruncated');
+  });
+
+  it('caps the older visits at two pages each and says so', async () => {
+    const { state, bookingUrls } = stateWithBookingPages(
+      { upcoming: [1], overdue: [50], undecided: [50] },
+      ['overdue', 'undecided']
+    );
+    const loaded = await state;
+    expect(reads(bookingUrls, 'overdue')).toBe(2);
+    expect(reads(bookingUrls, 'undecided')).toBe(2);
+    expect(loaded.appointments).toHaveLength(1 + 100 + 100);
+    expect(loaded.appointmentsBacklog).toEqual({
+      overdue: 'more',
+      undecided: 'more'
+    });
+    // The current list itself is complete.
+    expect(loaded).not.toHaveProperty('appointmentsTruncated');
+  });
+
+  it('keeps the current list when the older visits cannot be read, and says so', async () => {
+    const { state } = stateWithBookingPages(
+      { upcoming: [3], undecided: [1] },
+      [],
+      ['overdue']
+    );
+    const loaded = await state;
+    expect(kept(loaded)).toHaveLength(4);
+    expect(loaded.appointmentsBacklog).toEqual({ overdue: 'unread' });
+  });
+
+  it('reuses the undecided visits for five minutes in the background only', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { state, transport, bookingUrls } = stateWithBookingPages({
+        upcoming: [1],
+        overdue: [1],
+        undecided: [1]
+      });
+      const first = await state;
+      await transport('/state');
+      expect(kept(await transport('/state'))).toEqual(kept(first));
+      expect(reads(bookingUrls, 'undecided')).toBe(1);
+      expect(reads(bookingUrls, 'overdue')).toBe(3);
+
+      // The refresh button reads everything again.
+      await transport('/state', { fresh: () => true });
+      expect(reads(bookingUrls, 'undecided')).toBe(2);
+      // Pressed while a background read is on its way: that read catches up.
+      const presses = [false, true];
+      await transport('/state', { fresh: () => presses.shift() });
+      expect(reads(bookingUrls, 'undecided')).toBe(3);
+
+      // So does any write: a new booking can settle an older visit.
+      await transport(`/bookings/${kept(first)[2]}/arrive`, {
+        method: 'POST',
+        body: '{}'
+      });
+      await transport('/state');
+      expect(reads(bookingUrls, 'undecided')).toBe(4);
+
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      await transport('/state');
+      expect(reads(bookingUrls, 'undecided')).toBe(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not lose a visit that turns a week old between two refreshes', async () => {
+    const counts: Partial<Record<Range, number[]>> = {
+      upcoming: [1],
+      past: [1],
+      undecided: [1]
+    };
+    const { state, transport, bookingUrls } = stateWithBookingPages(counts);
+    const first = await state;
+    const crossed = kept(first)[1];
+    expect(crossed).toBe(bookingRows(1000, 1)[0]!.appointmentId);
+
+    // It left the past week; the server now has it among the older ones.
+    counts.past = [0];
+    counts.undecided = [2];
+    const next = await transport('/state');
+    expect(reads(bookingUrls, 'undecided')).toBe(2);
+    expect(kept(next)).toHaveLength(3);
+
+    // Nothing is missing any more, so the next refresh reuses the answer.
+    await transport('/state');
+    expect(reads(bookingUrls, 'undecided')).toBe(2);
   });
 
   it('restores Chinese item labels from the listed ids and never shows a raw code', async () => {
@@ -4151,7 +4307,14 @@ describe('idempotency key reuse after an unknown outcome', () => {
     it.each([
       ['notes', { noteText: '請提早到' }],
       ['consultant', { consultantId: 'consultant_001' }],
-      ['patient-flag', { flagged: true, reason: '走路不穩' }]
+      ['patient-flag', { flagged: true, reason: '走路不穩' }],
+      [
+        'identity-review',
+        {
+          outcome: 'not_same_person',
+          reasonCode: 'identity_never_visited'
+        }
+      ]
     ])(
       'keeps the key of an unanswered 到診 when %s is saved on the same booking',
       async (action, body) => {
@@ -4468,6 +4631,18 @@ describe('consultants and the attention flag online (DEMO-FOLLOWUP-2026-12-15)',
         (item: any) => item.patientFlagged || 'patientFlagReason' in item
       )
     ).toBe(false);
+    // 「待櫃台確認」也屬於客人：同一位的預約一起拿掉，別人的不動。
+    for (const item of state.appointments) item.identityReviewRequired = true;
+    applyEditWrite(
+      state,
+      '/bookings/a2/identity-review',
+      {},
+      { appointmentId: 'a2', outcome: 'not_same_person' },
+      'now'
+    );
+    expect(
+      state.appointments.map((item: any) => item.identityReviewRequired)
+    ).toEqual([undefined, undefined, true]);
     expect(
       applyEditWrite(
         state,

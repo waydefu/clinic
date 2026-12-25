@@ -47,6 +47,13 @@ const BUSINESS_EXPORT_ROLE = ROLES.find((role) =>
 if (BUSINESS_EXPORT_ROLE === undefined)
   throw new Error('No candidate role is authorized for business data export.');
 
+// 看得到驗收頁、但不能確認或更正里程碑的角色。
+const MILESTONE_READER_ROLE = ROLES.find(
+  (role) =>
+    CANDIDATE_ROLE_PERMISSIONS[role].includes('read_business_delivery') &&
+    !CANDIDATE_ROLE_PERMISSIONS[role].includes('acknowledge_business_milestone')
+);
+
 // Same ceilings as scripts/check-performance-budget.mjs. Playwright loads this
 // spec as CommonJS and cannot import that script (it uses import.meta), so
 // check-performance-budget.test.mjs pins these two lines to its constants.
@@ -426,7 +433,7 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('#business-section')).toContainText('月用量');
     await expect(page.locator('#business-availability')).toHaveText('');
 
-    // 上線日確認後不能更正：一選日期就寫出會算成哪一天。
+    // 確認尾款後上線日就不能更正：一選日期就寫出會算成哪一天。
     const launch = page.getByLabel('正式上線日');
     const preview = page.locator('#business-section form', { has: launch });
     await launch.fill('2030-01-31');
@@ -494,6 +501,141 @@ test.describe('商務與驗收工作區', () => {
     await expect(
       page.getByRole('button', { name: '合作終止', exact: true })
     ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('manager corrects a wrong launch date with a reason until the final payment is confirmed', async ({
+    page
+  }) => {
+    const launched = {
+      ...INITIAL_MILESTONES,
+      formalLaunch: {
+        status: 'acknowledged',
+        launchDate: '2026-09-10'
+      } as Record<string, string>,
+      finalPayment: { status: 'blocked' } as Record<string, string>
+    };
+    let milestones = launched;
+    const writes: { body: unknown; token: string | undefined }[] = [];
+    await enableServerSession(page);
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, milestones);
+      if (path.endsWith('/milestones/formal_launch/corrections')) {
+        writes.push({
+          body: request.postDataJSON(),
+          token: request.headers()['x-reauth-id-token']
+        });
+        if (writes.length > 1)
+          return json(
+            route,
+            {
+              error: {
+                code: 'CONFLICT',
+                reason: 'LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED',
+                message: '尾款已確認，上線日不能在這裡更正，請人工處理。'
+              }
+            },
+            409
+          );
+        milestones = {
+          ...milestones,
+          revision: 8,
+          formalLaunch: {
+            status: 'acknowledged',
+            launchDate: '2026-09-01',
+            originalLaunchDate: '2026-09-10'
+          }
+        };
+        return json(route, {
+          milestoneId: 'formal_launch',
+          revision: 8,
+          replayed: false
+        });
+      }
+      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+    });
+    const panel = page.locator('[data-business-panel="ms"]');
+    const open = async () => {
+      await page.goto('/staff?biz=ms#business-section');
+      await expect(panel).toContainText('正式上線');
+    };
+    await open();
+    await expect(panel).toContainText('已確認 · 2026-09-10');
+    // 平常收著，不擋住里程碑；要更正才打開。
+    const submit = page.getByRole('button', { name: '重新登入並更正' });
+    await expect(submit).toBeHidden();
+    await panel.getByText('更正上線日', { exact: true }).click();
+    const date = page.getByLabel('正確的上線日');
+    await date.fill('2026-09-01');
+    await expect(panel).toContainText('尾款最早 2026-10-01 可確認');
+    // 沒選原因就送不出去。
+    await submit.click();
+    expect(writes).toHaveLength(0);
+    await page.getByLabel('更正原因').selectOption({ label: '日期填錯' });
+    await submit.click();
+    await expect(page.locator('#business-section')).toContainText(
+      '上線日已更正為 2026-09-01，原本的紀錄還在。'
+    );
+    await expect(panel).toContainText('已確認 · 2026-09-01（原本 2026-09-10）');
+    expect(writes).toEqual([
+      {
+        body: {
+          idempotencyKey: expect.stringMatching(/^[a-f0-9]{32}$/),
+          expectedVersion: 7,
+          launchDate: '2026-09-01',
+          reasonCode: 'wrong_date'
+        },
+        token: 'synthetic-fresh-token'
+      }
+    ]);
+
+    // 畫面開著的時候尾款被確認了：伺服器擋下，原因照樣寫出來。
+    await panel.getByText('更正上線日', { exact: true }).click();
+    await date.fill('2026-09-02');
+    await page.getByLabel('更正原因').selectOption({ label: '其他' });
+    for (const width of [320, 375, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(submit).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+    }
+    await submit.click();
+    await expect(page.locator('#business-section')).toContainText(
+      '尾款已確認，上線日不能在這裡更正，請人工處理。'
+    );
+    expect(writes).toHaveLength(2);
+
+    // 尾款確認後就沒有更正的表單。
+    milestones = {
+      ...milestones,
+      finalPayment: { status: 'acknowledged', acknowledgedDate: '2026-10-02' }
+    };
+    await page.reload();
+    await expect(panel).toContainText('已確認 · 2026-10-02');
+    await expect(submit).toHaveCount(0);
+  });
+
+  test('only the manager gets the launch date correction', async ({ page }) => {
+    await enableServerSession(page, MILESTONE_READER_ROLE);
+    await page.route('**/v1/business-delivery/**', (route) =>
+      new URL(route.request().url()).pathname.endsWith('/milestones')
+        ? json(route, {
+            ...INITIAL_MILESTONES,
+            formalLaunch: { status: 'acknowledged', launchDate: '2026-09-10' },
+            finalPayment: { status: 'blocked' }
+          })
+        : json(route, MONTHLY_USAGE)
+    );
+    await page.goto('/staff?biz=ms#business-section');
+    const panel = page.locator('[data-business-panel="ms"]');
+    await expect(panel).toContainText('已確認 · 2026-09-10');
+    await expect(panel.locator('form')).toHaveCount(0);
+    await expect(panel).not.toContainText('更正');
   });
 
   test('synthetic manager sees the closed mode message and sends no business request', async ({
@@ -1477,8 +1619,8 @@ test.describe('商務與驗收工作區', () => {
               noticeDueAt: '2026-08-31T00:00:00.000Z'
             },
             {
-              terminationId: 'term_synthetic_open',
-              state: 'termination_pending',
+              terminationId: 'term_synthetic_cancelled',
+              state: 'cancelled',
               noticeDate: '2026-09-20',
               noticeDueAt: '2026-10-20T00:00:00.000Z'
             }
@@ -1503,9 +1645,9 @@ test.describe('商務與驗收工作區', () => {
     await expect(section).not.toContainText('最多顯示 20 位');
 
     await page.getByRole('button', { name: '合作終止', exact: true }).click();
-    await expect(section).toContainText(
-      '已有進行中的終止通知（通知日 2026-09-20）。'
-    );
+    // 送審與取消的都不算進行中，可以再開一張。
+    await expect(section.getByText('已取消', { exact: true })).toBeVisible();
+    await expect(section).not.toContainText('已有進行中的終止通知');
     await page.clock.setFixedTime(new Date('2026-10-01T17:00:00.000Z'));
     const submit = page.getByRole('button', {
       name: '重新登入並開啟終止通知'
@@ -1661,6 +1803,299 @@ test.describe('商務與驗收工作區', () => {
     expect(writes[0].headers['x-reauth-id-token']).toBeUndefined();
   });
 
+  test('一次只能有一張終止通知：要選原因才能取消，取消後才能再開', async ({
+    page
+  }) => {
+    await enableServerSession(page);
+    type Case = {
+      terminationId: string;
+      state: string;
+      noticeDate: string;
+      version: number;
+      cancellation?: { cancelledAt: string; reasonCode: string };
+    };
+    const cases: Case[] = [
+      {
+        terminationId: 'term_synthetic_first',
+        state: 'termination_pending',
+        noticeDate: '2026-10-01',
+        version: 1
+      }
+    ];
+    const view = (item: Case) => ({
+      ...item,
+      noticeStartedAt: `${item.noticeDate}T02:00:00.000Z`,
+      noticeDueAt: '2026-10-31T02:00:00.000Z',
+      controlledRetentionUntil: null,
+      receipts: [],
+      closeReadiness: { ready: false, missingSteps: ['data_return'] }
+    });
+    const writes: Array<{
+      path: string;
+      body: Record<string, unknown>;
+      token: string | undefined;
+    }> = [];
+    let refuseCancel = true;
+    let loseCancel = true;
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (request.method() === 'POST') {
+        const body = request.postDataJSON() as Record<string, unknown>;
+        writes.push({
+          path,
+          body,
+          token: request.headers()['x-reauth-id-token']
+        });
+        if (path.endsWith('/cancel')) {
+          if (refuseCancel) {
+            refuseCancel = false;
+            return json(
+              route,
+              {
+                error: { message: '資料返還已經開始，這張終止通知不能取消。' }
+              },
+              409
+            );
+          }
+          Object.assign(cases[0]!, {
+            state: 'cancelled',
+            version: 2,
+            cancellation: {
+              cancelledAt: '2026-10-01T04:00:00.000Z',
+              reasonCode: body.reasonCode
+            }
+          });
+          // 伺服器其實已經取消，只是回應沒收到。
+          if (loseCancel) {
+            loseCancel = false;
+            return route.abort('connectionfailed');
+          }
+          return json(route, view(cases[0]!));
+        }
+        // 別的分頁同時先開了一張：這一次被擋。
+        if (writes.filter((write) => write.path === path).length === 1) {
+          cases.unshift({
+            terminationId: 'term_synthetic_second',
+            state: 'termination_pending',
+            noticeDate: '2026-10-01',
+            version: 1
+          });
+          return json(
+            route,
+            {
+              error: {
+                message: '已有進行中的終止通知，請先處理或取消那一張。'
+              }
+            },
+            409
+          );
+        }
+      }
+      if (path.endsWith('/terminations'))
+        return json(route, { terminations: cases.map(view) });
+      const one = cases.find((item) => path.endsWith(item.terminationId));
+      if (one) return json(route, view(one));
+      return json(route, { patients: [], exports: [] });
+    });
+    await page.clock.setFixedTime(new Date('2026-10-01T04:00:00.000Z'));
+    await page.goto('/staff#business-section');
+    const section = page.locator('#business-section');
+    await page.getByRole('button', { name: '合作終止', exact: true }).click();
+
+    // 已有一張：不給開，直接說怎麼辦；還沒選個案時不出現登記表單。
+    const open = page.getByRole('button', { name: '重新登入並開啟終止通知' });
+    const blocked =
+      '已有進行中的終止通知（通知日 2026-10-01），處理完或取消才能再開。';
+    await expect(section).toContainText(blocked);
+    await expect(open).toBeHidden();
+    const cancel = page.getByRole('button', { name: '重新登入並取消通知' });
+    await expect(cancel).toBeHidden();
+    await expect(
+      page.getByRole('button', { name: '重新登入並記錄確認' })
+    ).toBeHidden();
+
+    await page.getByRole('button', { name: '查看這一案' }).click();
+    await expect(cancel).toBeVisible();
+    // 沒選原因送不出去。
+    await cancel.click();
+    await expect(page.getByLabel('取消原因')).toBeFocused();
+    expect(writes).toEqual([]);
+
+    // 伺服器不肯：說原因，個案照舊。
+    await page.getByLabel('取消原因').selectOption({ label: '開錯了' });
+    await cancel.click();
+    await expect(section).toContainText(
+      '資料返還已經開始，這張終止通知不能取消。'
+    );
+    await expect(cancel).toBeVisible();
+
+    // 回應掉了：重讀以後個案與開案表單都照伺服器的實際狀態。
+    await cancel.click();
+    await expect(section).toContainText('取消原因：開錯了（');
+    await expect(cancel).toBeHidden();
+    await expect(
+      page.getByRole('button', { name: '重新登入並送交結案審查' })
+    ).toBeHidden();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toEqual({
+      path: '/v1/business-delivery/terminations/term_synthetic_first/cancel',
+      body: {
+        idempotencyKey: expect.stringMatching(/^[a-f0-9]{32}$/),
+        expectedVersion: 1,
+        reasonCode: 'opened_by_mistake'
+      },
+      token: 'synthetic-fresh-token'
+    });
+
+    // 取消後可以再開；別人剛好先開了一張，就說明並換成那一張。
+    await expect(open).toBeVisible();
+    await expect(section).not.toContainText(blocked);
+    await open.click();
+    await expect(section).toContainText(
+      '已有進行中的終止通知，請先處理或取消那一張。'
+    );
+    await expect(section).toContainText(blocked);
+    await expect(open).toBeHidden();
+    await expect(section).not.toContainText(/term_synthetic|opened_by_mistake/);
+  });
+
+  test('資料多時分幾份返還：再登記一份，看得到合計涵蓋與中間缺的日期', async ({
+    page
+  }) => {
+    await enableServerSession(page);
+    const oldExport = `exp_${'a'.repeat(40)}`;
+    const newExport = `exp_${'b'.repeat(40)}`;
+    const firstReturn = {
+      receiptKind: 'data_return',
+      exportId: oldExport,
+      sha256: 'a'.repeat(64),
+      actorRef: 'actor_synthetic_001',
+      acknowledgedAt: '2026-10-31T02:00:00.000Z',
+      from: '2025-01-01',
+      to: '2025-12-31',
+      rowCount: 480
+    };
+    let record: Record<string, unknown> = {
+      terminationId: 'term_synthetic_returning',
+      state: 'controlled_retention',
+      noticeDate: '2026-10-01',
+      noticeStartedAt: '2026-10-01T02:00:00.000Z',
+      noticeDueAt: '2026-10-31T02:00:00.000Z',
+      controlledRetentionUntil: '2026-11-30T02:00:00.000Z',
+      version: 2,
+      receipts: [
+        // 期間欄位出現以前登記的舊收據。
+        {
+          receiptKind: 'data_return',
+          exportId: `exp_${'c'.repeat(40)}`,
+          sha256: 'c'.repeat(64),
+          actorRef: 'actor_synthetic_001',
+          acknowledgedAt: '2026-10-31T01:00:00.000Z'
+        },
+        firstReturn
+      ],
+      closeReadiness: {
+        ready: false,
+        missingSteps: ['controlled_copy_retention']
+      },
+      returnCoverage: {
+        ranges: [{ from: '2025-01-01', to: '2025-12-31' }],
+        gaps: [],
+        unknownCount: 1
+      }
+    };
+    const writes: Array<Record<string, unknown>> = [];
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/exports'))
+        return json(route, {
+          exports: [
+            { exportId: newExport, label: '2026-02-01 至 2026-10-31' },
+            { exportId: oldExport, label: '2025-01-01 至 2025-12-31' }
+          ]
+        });
+      if (path.endsWith('/acknowledgements')) {
+        writes.push(request.postDataJSON());
+        record = {
+          ...record,
+          version: 3,
+          controlledRetentionUntil: '2026-12-02T02:00:00.000Z',
+          receipts: [
+            ...(record['receipts'] as unknown[]),
+            {
+              ...firstReturn,
+              exportId: newExport,
+              acknowledgedAt: '2026-11-02T02:00:00.000Z',
+              from: '2026-02-01',
+              to: '2026-10-31',
+              rowCount: 512
+            }
+          ],
+          returnCoverage: {
+            ranges: [
+              { from: '2025-01-01', to: '2025-12-31' },
+              { from: '2026-02-01', to: '2026-10-31' }
+            ],
+            gaps: [{ from: '2026-01-01', to: '2026-01-31' }],
+            unknownCount: 1
+          }
+        };
+        return json(route, record);
+      }
+      if (path.endsWith('/terminations'))
+        return json(route, { terminations: [record] });
+      if (path.includes('/terminations/')) return json(route, record);
+      return json(route, { patients: [] });
+    });
+    await page.clock.setFixedTime(new Date('2026-11-02T02:00:00.000Z'));
+    await page.goto('/staff#business-section');
+    const section = page.locator('#business-section');
+    await page.getByRole('button', { name: '合作終止', exact: true }).click();
+    await page.getByRole('button', { name: '查看這一案' }).click();
+    await expect(section).toContainText('合計涵蓋：2025-01-01 至 2025-12-31');
+    await expect(section).toContainText('匯出（期間沒有記錄，不在合計裡）');
+    await expect(section).not.toContainText('中間缺');
+
+    const exportChoice = page.getByLabel('已簽收的匯出（只列最近 10 筆）');
+    const submit = page.getByRole('button', { name: '重新登入並記錄確認' });
+    await exportChoice.selectOption(newExport);
+    await submit.click();
+    await expect(section).toContainText(
+      '合計涵蓋：2025-01-01 至 2025-12-31、2026-02-01 至 2026-10-31'
+    );
+    await expect(section).toContainText('中間缺：2026-01-01 至 2026-01-31');
+    // 最窄的手機上，長的檔案驗證碼要換行，不能把日期擠出畫面。
+    await page.setViewportSize({ width: 320, height: 800 });
+    const covered = section.getByText('合計涵蓋：');
+    const box = await covered.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    expect(
+      await section.evaluate((node) => node.scrollWidth - node.clientWidth)
+    ).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(section).toContainText('匯出 2025-01-01 至 2025-12-31 480 筆');
+    await expect(section).toContainText('匯出 2026-02-01 至 2026-10-31 512 筆');
+    await expect(section).toContainText('受控保存期限：2026/12/2 10:00');
+    expect(writes).toEqual([
+      {
+        idempotencyKey: expect.stringMatching(/^[a-f0-9]{32}$/),
+        receiptKind: 'data_return',
+        exportId: newExport
+      }
+    ]);
+    // 登記好就清掉選擇：再按一次不會把同一份又送出去。
+    await expect(exportChoice).toHaveValue('');
+    await submit.click();
+    await expect(section).toContainText('請先選一筆已簽收的匯出。');
+    expect(writes).toHaveLength(1);
+  });
+
   test('records attributed termination receipts and sends close to manual review', async ({
     page
   }) => {
@@ -1694,6 +2129,7 @@ test.describe('商務與驗收工作區', () => {
       };
     };
     let serverNow = '2026-10-01T00:00:00.000Z';
+    let opened = false;
     let record: TerminationRecord = {
       terminationId: 'termination_synthetic_001',
       state: 'termination_pending',
@@ -1753,6 +2189,7 @@ test.describe('商務與驗收工作區', () => {
         const noticeDate = String(body.noticeDate);
         const noticeStartedAt = `${noticeDate}T00:00:00.000Z`;
         serverNow = noticeStartedAt;
+        opened = true;
         record = {
           ...record,
           noticeDate,
@@ -1836,14 +2273,16 @@ test.describe('商務與驗收工作區', () => {
         request.method() === 'GET'
       )
         return json(route, {
-          terminations: [
-            {
-              terminationId: record.terminationId,
-              state: record.state,
-              noticeDate: record.noticeDate,
-              noticeDueAt: record.noticeDueAt
-            }
-          ]
+          terminations: opened
+            ? [
+                {
+                  terminationId: record.terminationId,
+                  state: record.state,
+                  noticeDate: record.noticeDate,
+                  noticeDueAt: record.noticeDueAt
+                }
+              ]
+            : []
         });
       if (path.endsWith('/exports') && request.method() === 'GET')
         return json(route, {
@@ -1871,9 +2310,7 @@ test.describe('商務與驗收工作區', () => {
     await expect(section).not.toContainText('識別碼');
     await expect(page.locator('details.manual-id')).toHaveCount(0);
     // 合作終止個案用清單選取（讀取合約：GET /terminations）。
-    await expect(page.getByRole('button', { name: '查看這一案' })).toHaveCount(
-      1
-    );
+    await expect(section).toContainText('目前沒有合作終止個案。');
     const noticeDate = await page.getByLabel('通知日期（台北）').inputValue();
     expect(noticeDate).toBe('2026-10-01');
     await page.getByRole('button', { name: '重新登入並開啟終止通知' }).click();
@@ -1911,15 +2348,19 @@ test.describe('商務與驗收工作區', () => {
     expect(record.state).not.toBe('manual_close_review');
 
     serverNow = record.noticeDueAt;
-    // 兩個送出表單都寫明是哪一案。
+    // 送出的表單上面寫明是哪一案。
     await expect(
       page.locator('#business-section').getByText('對象：通知日 2026-10-01（')
-    ).toHaveCount(2);
+    ).toHaveCount(1);
     await page.getByLabel('確認項目').selectOption('data_return');
     await page
       .getByLabel('已簽收的匯出（只列最近 10 筆）')
       .selectOption({ index: 1 });
     await page.getByRole('button', { name: '重新登入並記錄確認' }).click();
+    // 開始返還以後不能再取消。
+    await expect(
+      page.getByRole('button', { name: '重新登入並取消通知' })
+    ).toBeHidden();
     // 收據只顯示期間與筆數，不顯示匯出代碼，也不顯示操作者代碼。
     await expect(page.locator('#business-section')).toContainText(
       '匯出 2026-09-01 至 2026-09-30 12 筆'
@@ -1957,7 +2398,7 @@ test.describe('商務與驗收工作區', () => {
     );
     await page.getByRole('button', { name: '重新登入並送交結案審查' }).click();
     await expect(page.locator('#business-section')).toContainText(
-      '已提交人工結案審查；服務仍待人員確認，系統沒有停用服務或刪除資料。'
+      '等待人員確認；系統沒有停用服務或刪除資料。'
     );
     expect(record.state).toBe('manual_close_review');
     expect(writes.some((write) => /terminate|delete/.test(write.path))).toBe(

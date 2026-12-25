@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { AuthenticationContext } from '../auth/authentication-context.js';
 import type {
   AcknowledgeMilestoneCommand,
+  CorrectLaunchDateCommand,
   MilestoneState
 } from '../firestore/business-delivery.repository.js';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../platform/authorization/rbac.js';
@@ -55,10 +56,12 @@ function fakeRepository(
   const ranges: Array<[string, string]> = [];
   const captureGapMonths: string[] = [];
   const acknowledged: AcknowledgeMilestoneCommand[] = [];
+  const corrected: CorrectLaunchDateCommand[] = [];
   return {
     ranges,
     captureGapMonths,
     acknowledged,
+    corrected,
     repository: {
       usageEventsBetween(startAt: string, endAt: string) {
         ranges.push([startAt, endAt]);
@@ -76,6 +79,10 @@ function fakeRepository(
       acknowledge(command: AcknowledgeMilestoneCommand) {
         acknowledged.push(command);
         return Promise.resolve({ revision: 1, replayed: false });
+      },
+      correctLaunchDate(command: CorrectLaunchDateCommand) {
+        corrected.push(command);
+        return Promise.resolve({ revision: 2, replayed: false });
       }
     }
   };
@@ -125,6 +132,9 @@ describe('BusinessDeliveryApplicationService permissions', () => {
       await expect(
         instance.acknowledge(milestone, {}, 'token', maintainer)
       ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    await expect(
+      instance.correctLaunchDate({}, 'token', maintainer)
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
   });
 
   it.each(ROLES.filter((role) => !readers.includes(role)))(
@@ -139,6 +149,9 @@ describe('BusinessDeliveryApplicationService permissions', () => {
       );
       await expect(
         instance.acknowledge('formal_launch', {}, 'token', staff(role))
+      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+      await expect(
+        instance.correctLaunchDate({}, 'token', staff(role))
       ).rejects.toBeInstanceOf(AuthorizationDeniedError);
     }
   );
@@ -427,5 +440,94 @@ describe('acknowledge', () => {
         staff(OWNER_ROLE)
       )
     ).rejects.toBeInstanceOf(ZodError);
+  });
+});
+
+describe('correctLaunchDate', () => {
+  const NOW = '2030-10-20T00:00:00.000Z';
+  const body = {
+    idempotencyKey: 'fix-key-0000000001',
+    expectedVersion: 1,
+    launchDate: '2030-10-12',
+    reasonCode: 'wrong_date'
+  };
+
+  it('passes server-derived actor and time with the reason', async () => {
+    const fake = fakeRepository();
+    await expect(
+      service(NOW, fake.repository).correctLaunchDate(
+        body,
+        'fresh',
+        staff(OWNER_ROLE)
+      )
+    ).resolves.toEqual({
+      milestoneId: 'formal_launch',
+      revision: 2,
+      replayed: false
+    });
+    expect(fake.corrected).toEqual([
+      {
+        ...body,
+        actorRef: actorRefForUid('staff_uid_01'),
+        now: NOW,
+        policy: POLICY
+      }
+    ]);
+  });
+
+  it('requires fresh re-authentication before writing anything', async () => {
+    const fake = fakeRepository();
+    await expect(
+      service(NOW, fake.repository, {
+        assertFresh: () => Promise.reject(new AuthenticationRequiredError())
+      }).correctLaunchDate(body, undefined, staff(OWNER_ROLE))
+    ).rejects.toBeInstanceOf(AuthenticationRequiredError);
+    expect(fake.corrected).toEqual([]);
+  });
+
+  const { reasonCode: _reason, ...withoutReason } = body;
+  const { expectedVersion: _version, ...withoutVersion } = body;
+  it.each([
+    ['no reason', withoutReason],
+    ['an empty reason', { ...body, reasonCode: '' }],
+    ['a free-text reason', { ...body, reasonCode: '日期打錯了' }],
+    ['no version', withoutVersion],
+    ['a client-supplied time', { ...body, correctedAt: NOW }]
+  ])('rejects %s without writing', async (_case, invalid) => {
+    const fake = fakeRepository();
+    await expect(
+      service(NOW, fake.repository).correctLaunchDate(
+        invalid,
+        'fresh',
+        staff(OWNER_ROLE)
+      )
+    ).rejects.toBeInstanceOf(ZodError);
+    expect(fake.corrected).toEqual([]);
+  });
+
+  it('shows the date in force beside the first confirmed one', async () => {
+    const view = await service(
+      NOW,
+      fakeRepository({
+        state: {
+          revision: 2,
+          acknowledgements: {
+            formalLaunch: {
+              launchDate: '2030-10-12',
+              originalLaunchDate: '2030-10-15'
+            }
+          }
+        }
+      }).repository
+    ).milestones(staff(OWNER_ROLE));
+    expect(view.formalLaunch).toEqual({
+      status: 'acknowledged',
+      launchDate: '2030-10-12',
+      originalLaunchDate: '2030-10-15'
+    });
+    expect(view.formalOperation).toEqual({
+      status: 'in_progress',
+      checkpointDate: '2030-11-12'
+    });
   });
 });

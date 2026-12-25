@@ -14,11 +14,13 @@ import {
 import {
   FirestoreBusinessDeliveryRepository,
   MILESTONE_ACKNOWLEDGEMENT_LOG,
-  type AcknowledgeMilestoneCommand
+  type AcknowledgeMilestoneCommand,
+  type CorrectLaunchDateCommand
 } from '../../apps/api/src/firestore/business-delivery.repository.js';
 import {
   BUSINESS_DELIVERY_COLLECTIONS,
   FIRST_ELIGIBLE_USE_DOC,
+  MILESTONE_ACKNOWLEDGEMENTS_DOC,
   staffUsageCaptureGapDocumentId
 } from '../../apps/api/src/business-delivery/usage-events.js';
 import { CalendarPilotSessionService } from '../../apps/api/src/auth/calendar-pilot-session.js';
@@ -407,5 +409,225 @@ describe('milestone acknowledgements', () => {
     expect(
       (await db.collection(MILESTONE_ACKNOWLEDGEMENT_LOG).get()).size
     ).toBe(1);
+  });
+});
+
+describe('launch date correction', () => {
+  function correction(
+    overrides: Partial<CorrectLaunchDateCommand> = {}
+  ): CorrectLaunchDateCommand {
+    return {
+      idempotencyKey: 'fix-key-0000000001',
+      expectedVersion: 1,
+      launchDate: '2030-10-12',
+      reasonCode: 'wrong_date',
+      actorRef: 'b'.repeat(64),
+      now: '2030-10-21T00:00:00.000Z',
+      policy: POLICY,
+      ...overrides
+    };
+  }
+  const recordRef = () =>
+    db
+      .collection(BUSINESS_DELIVERY_COLLECTIONS.milestones)
+      .doc(MILESTONE_ACKNOWLEDGEMENTS_DOC);
+  // Whole documents: a refused correction must leave nothing behind.
+  const stored = async () => ({
+    record: (await recordRef().get()).data(),
+    log: (await db.collection(MILESTONE_ACKNOWLEDGEMENT_LOG).get()).docs.map(
+      (document) => [document.id, document.data()]
+    )
+  });
+  const finalPayment = (expectedVersion: number) => {
+    const { launchDate: _unused, ...withoutLaunch } = command();
+    return {
+      ...withoutLaunch,
+      milestoneId: 'final_payment' as const,
+      idempotencyKey: 'ack-key-payment-0001',
+      expectedVersion,
+      evidenceRef: 'evidence_ref_03',
+      now: '2030-11-20T00:00:00.000Z'
+    };
+  };
+
+  it('keeps the first confirmation and appends the correction', async () => {
+    // Also the legacy case: a record written before corrections existed.
+    await repository.acknowledge(command());
+    const before = await stored();
+    expect(before.record).not.toHaveProperty('launch_corrections');
+
+    expect(await repository.correctLaunchDate(correction())).toEqual({
+      revision: 2,
+      replayed: false
+    });
+    const after = await stored();
+    expect(after.record?.['formal_launch']).toEqual(
+      before.record?.['formal_launch']
+    );
+    const entry = {
+      launchDate: '2030-10-12',
+      previousLaunchDate: '2030-10-15',
+      reasonCode: 'wrong_date',
+      correctedAt: '2030-10-21T00:00:00.000Z',
+      actorRef: 'b'.repeat(64),
+      idempotencyKey: 'fix-key-0000000001',
+      requestHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      policyVersion: 'BD-POLICY-2026-09-29'
+    };
+    expect(after.record).toEqual({
+      ...before.record,
+      revision: 2,
+      launch_corrections: [entry]
+    });
+    expect(after.log).toHaveLength(2);
+    expect(after.log).toEqual(
+      expect.arrayContaining([
+        ...before.log,
+        [
+          'launch_correction_fix-key-0000000001',
+          {
+            schemaVersion: 1,
+            milestoneId: 'formal_launch',
+            action: 'launch_date_corrected',
+            revision: 2,
+            ...entry
+          }
+        ]
+      ])
+    );
+    expect(await repository.milestoneState()).toEqual({
+      revision: 2,
+      acknowledgements: {
+        formalLaunch: {
+          launchDate: '2030-10-12',
+          originalLaunchDate: '2030-10-15'
+        }
+      }
+    });
+  });
+
+  it('replays an earlier correction, and keeps every one of them', async () => {
+    await repository.acknowledge(command());
+    await repository.correctLaunchDate(correction());
+    await repository.correctLaunchDate(
+      correction({
+        idempotencyKey: 'fix-key-0000000002',
+        expectedVersion: 2,
+        launchDate: '2030-10-13',
+        reasonCode: 'launch_moved'
+      })
+    );
+    const before = await stored();
+    expect(await repository.correctLaunchDate(correction())).toEqual({
+      revision: 3,
+      replayed: true
+    });
+    await expect(
+      repository.correctLaunchDate(correction({ reasonCode: 'other' }))
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await stored()).toEqual(before);
+    expect(
+      (
+        before.record?.['launch_corrections'] as {
+          previousLaunchDate: string;
+        }[]
+      ).map((entry) => entry.previousLaunchDate)
+    ).toEqual(['2030-10-15', '2030-10-12']);
+    expect(
+      (await repository.milestoneState()).acknowledgements.formalLaunch
+    ).toEqual({
+      launchDate: '2030-10-13',
+      originalLaunchDate: '2030-10-15'
+    });
+  });
+
+  it('refuses before a launch is confirmed, a stale version, the same date and a future date', async () => {
+    await expect(
+      repository.correctLaunchDate(correction({ expectedVersion: 0 }))
+    ).rejects.toBeInstanceOf(ConflictError);
+    await repository.acknowledge(command());
+    const before = await stored();
+    await expect(
+      repository.correctLaunchDate(correction({ expectedVersion: 2 }))
+    ).rejects.toBeInstanceOf(ConflictError);
+    for (const launchDate of ['2030-10-15', '2030-10-22'])
+      await expect(
+        repository.correctLaunchDate(correction({ launchDate }))
+      ).rejects.toBeInstanceOf(DomainError);
+    expect(await stored()).toEqual(before);
+  });
+
+  it('refuses once the final payment is confirmed, whatever version was read', async () => {
+    await repository.acknowledge(command());
+    await repository.acknowledge(finalPayment(1));
+    const before = await stored();
+    for (const expectedVersion of [1, 2])
+      await expect(
+        repository.correctLaunchDate(correction({ expectedVersion }))
+      ).rejects.toMatchObject({
+        apiCode: 'CONFLICT',
+        reason: 'LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED'
+      });
+    expect(await stored()).toEqual(before);
+  });
+
+  it('judges the final payment by the corrected date and keeps the correction', async () => {
+    await repository.acknowledge(command());
+    await repository.correctLaunchDate(
+      correction({
+        launchDate: '2030-10-21',
+        reasonCode: 'launch_moved'
+      })
+    );
+    // One month after the first date, but not after the corrected one.
+    await expect(
+      repository.acknowledge(finalPayment(2))
+    ).rejects.toBeInstanceOf(DomainError);
+    await repository.acknowledge({
+      ...finalPayment(2),
+      now: '2030-11-20T16:00:00.000Z'
+    });
+    expect((await stored()).record).toHaveProperty('launch_corrections');
+    expect(
+      (await repository.milestoneState()).acknowledgements.formalLaunch
+    ).toEqual({ launchDate: '2030-10-21', originalLaunchDate: '2030-10-15' });
+  });
+
+  it('lets only one of two concurrent corrections win', async () => {
+    await repository.acknowledge(command());
+    const results = await Promise.allSettled([
+      repository.correctLaunchDate(
+        correction({ idempotencyKey: 'fix-key-race-000001' })
+      ),
+      repository.correctLaunchDate(
+        correction({
+          idempotencyKey: 'fix-key-race-000002',
+          launchDate: '2030-10-13'
+        })
+      )
+    ]);
+    expect(
+      results.filter((result) => result.status === 'fulfilled')
+    ).toHaveLength(1);
+    expect(
+      results.find((result) => result.status === 'rejected')?.reason
+    ).toBeInstanceOf(ConflictError);
+    expect(
+      (await db.collection(MILESTONE_ACKNOWLEDGEMENT_LOG).get()).size
+    ).toBe(2);
+  });
+
+  it('never applies both a correction and a final payment read at one version', async () => {
+    await repository.acknowledge(command());
+    const results = await Promise.allSettled([
+      repository.correctLaunchDate(
+        correction({ now: '2030-11-20T00:00:00.000Z' })
+      ),
+      repository.acknowledge(finalPayment(1))
+    ]);
+    expect(
+      results.filter((result) => result.status === 'fulfilled')
+    ).toHaveLength(1);
+    expect((await repository.milestoneState()).revision).toBe(2);
   });
 });

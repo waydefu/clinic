@@ -413,11 +413,15 @@ function recoverExpiredReturnSession(anchorId) {
   }
 }
 
+// 手機返回鍵跟著步驟走（modules/patient-history.js，用到才載入）。
+let followHistory = () => {};
+
 function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
   // 回診 session 有效時第 3 步不要身分欄位（送出時本來就略過）。
   elements['patient-identity-section'].hidden = hasReturnSession();
   bookingResultPanel.hidden = true;
   document.body.dataset.bookingFlowStep = String(step);
+  followHistory();
   elements['patient-hero'].hidden = step !== 1;
   elements['patient-preview-warning'].hidden = step !== 1;
   syncStatusVisibility();
@@ -471,6 +475,7 @@ function showBookingResult() {
   // 標記，於是頁首連同「查詢／取消回診」在 375px 一起消失，患者剛訂完就找不到
   // 取消入口，只能重新整理。改成獨立的結果標記，讓那三條規則不再命中。
   document.body.dataset.bookingFlowStep = 'result';
+  followHistory();
   elements['patient-hero'].hidden = true;
   panels.forEach((panel) => {
     panel.hidden = true;
@@ -714,12 +719,12 @@ function checkedTagIds(containerId, attribute) {
   ].map((input) => input.getAttribute(attribute));
 }
 
-function availableSlots() {
+function availableSlots(all) {
   if (!dataReady) return [];
   return state.slots
     .filter(
       (slot) =>
-        slot.reservationId === undefined &&
+        (all || slot.reservationId === undefined) &&
         slot.kind === selectedBookingType &&
         isUpcomingSlot(slot)
     )
@@ -1134,6 +1139,8 @@ async function requestPatientState({ retry = false } = {}) {
     renderAll();
     if (waiting !== undefined && !state.maintenanceActive) goToSlots();
     else if (apiMode && retry) message('已重新載入診所預約資料。', 'success');
+    if (retry && !state.maintenanceActive)
+      void restoreProgress().catch(() => {});
     return state;
   } catch (error) {
     if (generation !== stateReadGeneration) return undefined;
@@ -1245,11 +1252,7 @@ elements['patient-slots'].addEventListener('click', (event) => {
   if (button === null) return;
   selectedSlotId = button.dataset.patientSlot;
   clearMessage('patient-read-status');
-  keepProgress(
-    selectedBookingType === 'initial'
-      ? `${selectedServiceId} ${selectedSlotId}`
-      : ''
-  );
+  keepProgress(unsureSends.size ? 0 : '');
   renderSlots();
   renderConfirmation();
   showStep(3, { behavior: instantIfKeyboard(event) });
@@ -1490,25 +1493,31 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       ) {
         throw new Error(CONTENT_CHANGED);
       }
-      keepProgress('');
+      // 送出後結果不明時，重新整理要接得回同一格（自己佔住的也算）。
       const startedAt = Date.now();
+      keepProgress(startedAt);
       const key = JSON.stringify([context.session, request.body]);
       return client.request('/bookings', request).catch((error) => {
         const same = sameSend(key, startedAt);
         earlierOpen = unsureSends.size > (same ? 1 : 0);
         if (!error.retryable) {
           if (same) unsureSends.delete(key);
+          if (error.settlesEarlier) unsureSends.delete('');
         } else if (error.reason !== 'OFFLINE')
           // 隔太久的重送是另一個請求：更早那一筆永遠不明，不能再歸零。
           unsureSends.set(
             key,
             same || !unsureSends.has(key) ? startedAt : -Infinity
           );
+        // 明確約不到的這一格不必接回；更早那一筆不明的話還是要說。
+        if (!error.retryable || !unsureSends.size)
+          keepProgress(unsureSends.size ? 0 : undefined);
         throw error;
       });
     },
     onSuccess: async (result) => {
       unsureSends.clear();
+      keepProgress();
       if (isContractBooking(result) && result.startsAt !== undefined) {
         const itemLabel =
           PATIENT_SERVICES.find((item) => item.id === snapshot.serviceId)
@@ -1641,10 +1650,16 @@ function clearVisitRequest() {
 }
 
 // 離開本頁（社群連結、政策頁）再回來時，手機可能已經把這個分頁收掉重載（U1e）。
-// 只記看診項目與時段，留在這個分頁；姓名、電話、生日與備註不存。送出或重新開始就清掉。
-function keepProgress(value) {
+// 只記看診項目、時段與送出時間，留在這個分頁；姓名、電話、生日與備註不存。
+// 有明確結果或重新開始就清掉（不給 sentAt）；''＝還沒送過，0＝結果不明的是別的時段。
+function keepProgress(sentAt) {
   try {
-    window.sessionStorage.setItem('bookingProgress', value);
+    window.sessionStorage.setItem(
+      'bookingProgress',
+      sentAt === undefined || selectedBookingType !== 'initial'
+        ? ''
+        : `${selectedServiceId} ${selectedSlotId} ${sentAt}`
+    );
   } catch {
     // 瀏覽器不給存時照舊從第一步開始。
   }
@@ -1654,9 +1669,18 @@ async function restoreProgress() {
   const saved = readSession('bookingProgress');
   if (!saved) return;
   const { resumeProgress } = await import('./modules/patient-progress.js');
-  const found = resumeProgress(saved, groupSlotsByDate(availableSlots()));
-  // 載入期間使用者已經自己選了，就以他選的為準。
-  if (!found || selectedServiceId !== undefined) return;
+  const found = resumeProgress(
+    saved,
+    (all) => groupSlotsByDate(availableSlots(all)),
+    EARLIER_SEND
+  );
+  // 載入期間使用者已經自己選了，就以他選的為準；同一個項目、前一次又結果不明，
+  // 還是接回那一格並說明。
+  if (
+    !found ||
+    ![undefined, found.unsure && found.serviceId].includes(selectedServiceId)
+  )
+    return;
   selectedServiceId = found.serviceId;
   selectedSlotId = found.slotId;
   activeSlotDate = found.date;
@@ -1664,12 +1688,12 @@ async function restoreProgress() {
   renderConfirmation();
   showStep(found.date ? 3 : 2, { focusHeading: false });
   // 接不回時段就停在第二步：說明放在看得到的地方。
-  if (found.date) message(found.text, 'info');
-  else message(found.text, 'error', 'patient-read-status');
+  message(...found.message);
+  if (found.unsure) reveal(found.message[2]);
 }
 
 function restartBooking({ focusHeading = true } = {}) {
-  keepProgress('');
+  keepProgress();
   unsureSends.clear();
   if (apiMode) client?.clearPatientContext?.();
   resetManagedContext();
@@ -2008,7 +2032,7 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
   }
   const { typedContact } = returnInvite;
   // 改走回診了：先前留下的初診進度不再帶回。
-  keepProgress('');
+  keepProgress();
   returnInvite = undefined;
   button.disabled = true;
   const context = capturePatientContext(true);
@@ -2275,6 +2299,9 @@ renderPatientTags();
 
 // 初始載入不搶焦點；失敗時也要讓狀態與重試按鈕留在可見的第一步。
 showStep(1, { focusHeading: false, scroll: false });
+// 重新整理前有一次結果不明：不管時段讀不讀得到，之後的說明都要帶著。
+if (readSession('bookingProgress')?.split(' ')[2])
+  unsureSends.set('', -Infinity);
 try {
   client = await resolveApiClient();
   const loadedState = await requestPatientState();
@@ -2298,3 +2325,14 @@ try {
     requestPatientState({ retry: true })
   );
 }
+// 接回進度之後才接上：重新整理時瀏覽紀錄還停在原本那一步，剛好對得上。
+import('./modules/patient-history.js')
+  .then(({ followSteps }) => {
+    followHistory = followSteps({
+      allow: (step) =>
+        !bookingSubmissionPending &&
+        [true, selectedServiceId, selectedSlotId][step - 1] !== undefined,
+      show: showStep
+    });
+  })
+  .catch(() => {});

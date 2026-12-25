@@ -213,6 +213,12 @@ const ROUTES = [
     url: '/v1/business-delivery/terminations/:id/close',
     valid: `term_${HEX}`,
     malformed: MALFORMED_TERMINATION_IDS
+  },
+  {
+    method: 'POST',
+    url: '/v1/business-delivery/terminations/:id/cancel',
+    valid: `term_${HEX}`,
+    malformed: MALFORMED_TERMINATION_IDS
   }
 ] as const;
 

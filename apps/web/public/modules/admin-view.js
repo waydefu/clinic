@@ -315,13 +315,35 @@ const byStart = (left, right) =>
     Date.parse(right.entry.appointment.startsAt) ||
   left.entry.appointment.id.localeCompare(right.entry.appointment.id);
 
-// 線上只載入「一週前到之後」的預約（同本週頁）。
+// 線上載入「一週前到之後」的預約，更早的只有還沒處理完的（同本週頁）。
 const loadedSince = (now) =>
   taipeiDate(new Date(now - 7 * 86_400_000).toISOString());
 
+/**
+ * 一週前還沒處理完的，這次有沒有缺：沒讀到、太多沒列完、只找了一部分。沒有缺是空字串。
+ * `overdueOnly`：只看過了時間還沒標結果的。
+ * @param {{ appointmentsBacklog?: { overdue?: string, undecided?: string } }} state
+ */
+export function backlogGap(state, overdueOnly = false) {
+  const { overdue, undecided: older } = state.appointmentsBacklog ?? {};
+  const undecided = overdueOnly ? undefined : older;
+  if (overdue === 'unread' || undecided === 'unread')
+    return '更早還沒處理完的這次沒有讀到，請按「重新整理資料」';
+  return [
+    overdue === 'more' ? '過了時間還沒處理的太多，沒有列完' : '',
+    undecided === 'more' ? '太久以前看完還沒登錄的只找了一部分' : ''
+  ]
+    .filter(Boolean)
+    .join('；');
+}
+const sentence = (text) => (text === '' ? '' : `${text}。`);
+
 function dayMessage(state, day, now) {
   if (state.online === true && day <= loadedSince(now))
-    return ['一週前的預約沒有載入', '這裡看不到這一天的預約。'];
+    return [
+      '一週前的預約只列還沒處理完的',
+      `${backlogGap(state) || '這一天沒有還沒處理完的'}。`
+    ];
   // 現在的營業時間不一定是那天的，過去的日子不說有沒有開。
   if (day < taipeiDate(new Date(now).toISOString()))
     return ['這天沒有預約', '這一天已經過了。'];
@@ -438,9 +460,11 @@ export function renderTodaySummary(
       ? ''
       : `<span class="today-updated">${escapeHtml(formatTime(new Date(now).toISOString()))} 更新</span>`;
   const counts = todaySummary(state, day);
-  // 沒有載入的那天不寫「0 位」。
-  if (state.online === true && counts.total === 0 && day <= loadedSince(now))
-    return '';
+  // 只載入一部分的那天不寫成全天的人數。
+  if (state.online === true && day <= loadedSince(now))
+    return counts.total === 0
+      ? ''
+      : `列出 <span id="confirmed-count">${counts.total}</span> 筆（一週前的只列還沒處理完的）${sentence(backlogGap(state))}`;
   const open =
     day === taipeiTodayDate() && counts.available > 0
       ? `，還可約 <span id="available-count">${counts.available}</span> 個時段`
@@ -857,7 +881,7 @@ export const searchLimit = (state, filters) =>
   (filters.upcoming !== true ||
     filters.status !== 'all' ||
     filters.query.trim() !== '')
-    ? '這裡只查得到一週前到之後的預約，更早的查不到。'
+    ? `這裡查得到一週前到之後的預約；更早的只列還沒處理完的。${sentence(backlogGap(state, filters.status === 'overdue'))}`
     : '');
 
 export function appointmentPageLabels(page, truncated = false) {

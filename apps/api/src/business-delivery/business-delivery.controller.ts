@@ -83,4 +83,20 @@ export class BusinessDeliveryController {
       )
     );
   }
+
+  @Post('milestones/formal_launch/corrections')
+  public async correctLaunchDate(
+    @Body() body: unknown,
+    @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
+    @Req() request: CalendarPilotAuthenticatedRequest
+  ) {
+    return admitResponse(
+      MilestoneAcknowledgementResponseSchema,
+      await this.application.correctLaunchDate(
+        body,
+        reauthenticationToken,
+        request.calendarPilotAuthentication
+      )
+    );
+  }
 }

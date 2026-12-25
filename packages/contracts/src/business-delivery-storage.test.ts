@@ -256,3 +256,88 @@ describe('field details', () => {
     ).toBe(false);
   });
 });
+
+describe('launch date corrections', () => {
+  const correction = {
+    launchDate: '2030-10-12',
+    previousLaunchDate: '2030-10-15',
+    reasonCode: 'wrong_date',
+    correctedAt: NOW,
+    actorRef: ACTOR,
+    idempotencyKey: 'synthetic_key_000002',
+    requestHash: HASH,
+    policyVersion: 'BD-POLICY-2026-11-24'
+  };
+  const record = { schemaVersion: 1, revision: 2, formal_launch: entry };
+
+  it('reads a record with and without corrections', () => {
+    for (const value of [
+      record,
+      { ...record, launch_corrections: [correction] }
+    ])
+      expect(BusinessMilestoneRecordSchema.safeParse(value).success).toBe(true);
+  });
+
+  it('refuses a correction without its reason or previous date', () => {
+    for (const patch of [
+      { reasonCode: undefined },
+      { previousLaunchDate: undefined }
+    ])
+      expect(
+        BusinessMilestoneRecordSchema.safeParse({
+          ...record,
+          launch_corrections: [{ ...correction, ...patch }]
+        }).success
+      ).toBe(false);
+  });
+});
+
+describe('cancelled termination', () => {
+  const cancellation = {
+    cancelledAt: NOW,
+    cancelledByRef: ACTOR,
+    reasonCode: 'opened_by_mistake'
+  };
+
+  it('reads a cancelled case and refuses one without its reason', () => {
+    const cancelled = { ...termination, state: 'cancelled', cancellation };
+    expect(BusinessTerminationRecordSchema.safeParse(cancelled).success).toBe(
+      true
+    );
+    expect(
+      BusinessTerminationRecordSchema.safeParse({
+        ...cancelled,
+        cancellation: { ...cancellation, reasonCode: undefined }
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe('several data-return receipts', () => {
+  it('reads old receipts without a period beside new ones', () => {
+    const receipt = {
+      receiptKind: 'data_return',
+      actorRef: ACTOR,
+      acknowledgedAt: NOW,
+      exportId: 'export_001',
+      sha256: 'c'.repeat(64)
+    };
+    expect(
+      BusinessTerminationRecordSchema.safeParse({
+        ...termination,
+        state: 'controlled_retention',
+        receipts: [
+          receipt,
+          {
+            ...receipt,
+            exportId: 'export_002',
+            from: '2030-01-01',
+            to: '2030-12-31',
+            rowCount: 3,
+            byteLength: 120
+          }
+        ]
+      }).success
+    ).toBe(true);
+  });
+});

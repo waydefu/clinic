@@ -280,6 +280,11 @@ function calendarErrorReason(raw: string): string | undefined {
   return firstReason;
 }
 
+/** Whether the body of a 403 names a usage limit instead of a missing right. */
+export function isCalendarUsageLimitBody(raw: string): boolean {
+  return RETRYABLE_CALENDAR_403_REASONS.has(calendarErrorReason(raw) ?? '');
+}
+
 interface CalendarEventStatus {
   readonly present: boolean;
   readonly status?: string;

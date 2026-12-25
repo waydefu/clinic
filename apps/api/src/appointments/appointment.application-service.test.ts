@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type {
   CancelAppointmentRequest,
   CreateAppointmentRequest,
@@ -41,6 +43,7 @@ import {
 import { AuthorizationDeniedError } from '../platform/errors/api-error.js';
 import {
   createAppointmentIdempotency,
+  notesAppointmentIdempotency,
   rescheduleAppointmentIdempotency,
   transitionAppointmentIdempotency
 } from '../idempotency/appointment-idempotency.js';
@@ -338,6 +341,17 @@ function createBoundService(
   const assertCanSetPatientFlag = vi.fn<
     AppointmentAuthorizationPolicy['assertCanSetPatientFlag']
   >(() => Promise.resolve());
+  const resolveIdentityReview = vi.fn<
+    AppointmentRepositoryPort['resolveIdentityReview']
+  >((request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false
+    })
+  );
+  const assertCanResolveIdentityReview = vi.fn<
+    AppointmentAuthorizationPolicy['assertCanResolveIdentityReview']
+  >(() => Promise.resolve());
   const readConsultantNames = vi.fn((ids: readonly string[]) =>
     Promise.resolve(
       new Map(
@@ -389,6 +403,7 @@ function createBoundService(
     updateNotes,
     assignConsultant,
     setPatientFlag,
+    resolveIdentityReview,
     deleteAppointment
   };
   const authorization: AppointmentAuthorizationPolicy = {
@@ -403,7 +418,8 @@ function createBoundService(
     assertCanDelete,
     assertCanUpdateNotes,
     assertCanAssignConsultant,
-    assertCanSetPatientFlag
+    assertCanSetPatientFlag,
+    assertCanResolveIdentityReview
   };
   const service = new AppointmentApplicationService(
     repository,
@@ -425,6 +441,8 @@ function createBoundService(
     assertCanAssignConsultant,
     setPatientFlag,
     assertCanSetPatientFlag,
+    resolveIdentityReview,
+    assertCanResolveIdentityReview,
     readConsultantNames,
     assertCanCorrectArrival,
     correctArrival,
@@ -1178,6 +1196,82 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
       noteTags: ['same_day'],
       noteText: '請提早到'
     });
+    expect(updateNotes.mock.calls[0]?.[0]).not.toHaveProperty('seenNotes');
+  });
+
+  it('passes the seen note through and binds it to the key', async () => {
+    const { updateNotes, service } = createBoundary();
+    const command = {
+      idempotencyKey: 'notes_request_0001',
+      noteTags: ['same_day' as const],
+      noteText: '請提早到'
+    };
+    const seen = {
+      noteTags: ['same_day' as const, 'overseas' as const],
+      noteText: '舊備註'
+    };
+    const reordered = {
+      noteTags: ['overseas' as const, 'same_day' as const],
+      noteText: '舊備註'
+    };
+
+    for (const seenNotes of [
+      seen,
+      reordered,
+      { ...seen, noteText: '另一則備註' }
+    ]) {
+      await service.updateNotes(
+        'appointment_server_001',
+        { ...command, seenNotes },
+        STAFF
+      );
+    }
+    await service.updateNotes('appointment_server_001', command, STAFF);
+
+    const requests = updateNotes.mock.calls.map(
+      (call) =>
+        (
+          call as unknown as [
+            {
+              seenNotes?: unknown;
+              idempotency: { recordId: string; requestHash: string };
+            }
+          ]
+        )[0]
+    );
+    expect(requests[0]?.seenNotes).toEqual(seen);
+    expect(requests[1]?.seenNotes).toEqual(reordered);
+    expect(requests[3]).not.toHaveProperty('seenNotes');
+    const [first, sameTags, otherText, without] = requests.map(
+      (request) => request.idempotency
+    );
+    expect(sameTags?.requestHash).toBe(first?.requestHash);
+    expect(otherText?.recordId).toBe(first?.recordId);
+    expect(otherText?.requestHash).not.toBe(first?.requestHash);
+    // A request without the seen note keeps the three-part hash it always had.
+    const scope = 'appointment:appointment_server_001:notes';
+    const threePartHash = createHash('sha256')
+      .update(
+        JSON.stringify([
+          'appointment-request-v1',
+          scope,
+          'appointment_server_001',
+          'same_day',
+          '請提早到'
+        ])
+      )
+      .digest('hex');
+    expect(without?.requestHash).toBe(threePartHash);
+    expect(without).toEqual(
+      notesAppointmentIdempotency({
+        key: command.idempotencyKey,
+        actorId: STAFF.actorId,
+        appointmentId: 'appointment_server_001',
+        noteTags: command.noteTags,
+        noteText: command.noteText
+      })
+    );
+    expect(first?.requestHash).not.toBe(without?.requestHash);
   });
 
   it('assigns and clears a consultant after role authorization, without reading the appointment', async () => {
@@ -1386,6 +1480,93 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
       )
     ).rejects.toThrow('denied');
     expect(setPatientFlag).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('settles an identity review after role authorization, returning no private field', async () => {
+    const {
+      assertCanResolveIdentityReview,
+      read,
+      resolveIdentityReview,
+      service
+    } = createBoundary();
+    await expect(
+      service.resolveIdentityReview(
+        'appointment_server_001',
+        {
+          outcome: 'not_same_person',
+          reasonCode: 'identity_never_visited',
+          idempotencyKey: 'identity_review_0001'
+        },
+        STAFF
+      )
+    ).resolves.toStrictEqual({
+      appointmentId: 'appointment_server_001',
+      outcome: 'not_same_person'
+    });
+    expect(assertCanResolveIdentityReview).toHaveBeenCalledWith(STAFF);
+    expect(read).not.toHaveBeenCalled();
+    expect(resolveIdentityReview.mock.calls[0]?.[0]).toMatchObject({
+      appointmentId: 'appointment_server_001',
+      outcome: 'not_same_person',
+      audit: { reasonCode: 'identity_never_visited' }
+    });
+  });
+
+  it('gives the same identity review key another fingerprint for another outcome or reason', async () => {
+    const { resolveIdentityReview, service } = createBoundary();
+    const key = { idempotencyKey: 'identity_review_0001' };
+    for (const command of [
+      {
+        ...key,
+        outcome: 'not_same_person' as const,
+        reasonCode: 'identity_never_visited' as const
+      },
+      {
+        ...key,
+        outcome: 'not_same_person' as const,
+        reasonCode: 'identity_details_differ' as const
+      },
+      {
+        ...key,
+        outcome: 'old_record_deleted' as const,
+        reasonCode: 'identity_deleted_on_request' as const
+      }
+    ])
+      await service.resolveIdentityReview(
+        'appointment_server_001',
+        command,
+        STAFF
+      );
+    const contexts = resolveIdentityReview.mock.calls.map(
+      ([request]) => request.idempotency
+    );
+    expect(new Set(contexts.map((context) => context.recordId)).size).toBe(1);
+    expect(new Set(contexts.map((context) => context.requestHash)).size).toBe(
+      3
+    );
+  });
+
+  it('does not touch storage when identity review authorization denies', async () => {
+    const {
+      assertCanResolveIdentityReview,
+      read,
+      resolveIdentityReview,
+      service
+    } = createBoundary();
+    assertCanResolveIdentityReview.mockRejectedValueOnce(new Error('denied'));
+    await expect(
+      service.resolveIdentityReview(
+        'appointment_server_001',
+        {
+          outcome: 'not_same_person',
+          reasonCode: 'identity_never_visited',
+          idempotencyKey: 'identity_review_0001'
+        },
+        STAFF
+      )
+    ).rejects.toThrow('denied');
+    expect(resolveIdentityReview).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
   });
 
@@ -3327,6 +3508,116 @@ describe('AppointmentApplicationService list ranges', () => {
       { from: '2026-07-16T14:30:00.000Z', to: '2026-07-22T15:59:59.999Z' },
       undefined
     );
+  });
+
+  describe('unfinished visits older than the week', () => {
+    const old = (
+      appointmentId: string,
+      startsAt: string,
+      extra: Partial<AppointmentRecord> = {}
+    ): AppointmentRecord => ({
+      appointmentId,
+      patientId: `patient_${appointmentId}`,
+      slotId: `slot_${appointmentId}`,
+      bookingKind: 'initial',
+      status: 'confirmed',
+      startsAt,
+      ...extra
+    });
+    // The lookback starts at 2026-07-16T14:30:00.000Z.
+    const eightDaysAgo = '2026-07-15T04:00:00.000Z';
+    const twoWeeksAgo = '2026-07-09T04:00:00.000Z';
+
+    function backlog() {
+      const patients = new InMemoryPatientDirectory();
+      patients.appointments.push(
+        old('overdue_a', twoWeeksAgo, { noteText: 'synthetic note' }),
+        old('overdue_b', eightDaysAgo, { status: 'arrived' }),
+        old('edge', '2026-07-16T14:30:00.000Z'),
+        old('undecided_a', twoWeeksAgo, { status: 'completed' }),
+        old('undecided_b', eightDaysAgo, { status: 'completed' }),
+        old('decided', eightDaysAgo, {
+          status: 'completed',
+          followUp: { decision: 'not_required', dueAt: null }
+        }),
+        old('no_show', eightDaysAgo, { status: 'no_show' }),
+        old('cancelled', eightDaysAgo, { status: 'cancelled' })
+      );
+      return { patients, ...createBoundService(patients) };
+    }
+
+    it('lists the ones without an outcome, oldest first and whole', async () => {
+      const { service } = backlog();
+      const page = await service.listPage('clinic', STAFF, {
+        range: 'overdue'
+      });
+      expect(
+        page.response.appointments.map((item) => item.appointmentId)
+      ).toEqual(['overdue_a', 'overdue_b']);
+      // The card saves notes back, so the row must carry the stored ones.
+      expect(page.response.appointments[0]?.noteText).toBe('synthetic note');
+      expect(page.nextCursor).toBeUndefined();
+    });
+
+    it('lists completed visits without an instruction, latest first, in pages', async () => {
+      const { service } = backlog();
+      const first = await service.listPage('clinic', STAFF, {
+        range: 'undecided',
+        limit: 1
+      });
+      expect(
+        first.response.appointments.map((item) => item.appointmentId)
+      ).toEqual(['undecided_b']);
+      const second = await service.listPage('clinic', STAFF, {
+        range: 'undecided',
+        limit: 1,
+        cursor: first.nextCursor
+      });
+      expect(
+        second.response.appointments.map((item) => item.appointmentId)
+      ).toEqual(['undecided_a']);
+      expect(second.nextCursor).toBeUndefined();
+    });
+
+    it('leaves out a visit whose instruction the server would refuse', async () => {
+      const { patients, service } = backlog();
+      patients.appointments.push(
+        old('later_visit', '2026-07-20T04:00:00.000Z', {
+          patientId: 'patient_undecided_a',
+          status: 'completed',
+          followUp: { decision: 'required', dueAt: null }
+        })
+      );
+      patients.followUp.set('patient_undecided_a', {
+        required: true,
+        sourceAppointmentId: 'later_visit'
+      });
+      const page = await service.listPage('clinic', STAFF, {
+        range: 'undecided'
+      });
+      expect(
+        page.response.appointments.map((item) => item.appointmentId)
+      ).toEqual(['undecided_b']);
+    });
+
+    it('is refused on a patient list and to a role that cannot read bookings', async () => {
+      const { patients, service } = backlog();
+      const listBacklog = vi.spyOn(patients, 'listBacklog');
+      for (const range of ['overdue', 'undecided'] as const) {
+        await expect(
+          service.listPage(
+            'mine',
+            {
+              actorId: 'actor_verified_001',
+              actorRole: 'patient',
+              verifiedPatientId: 'patient_overdue_a'
+            },
+            { range }
+          )
+        ).rejects.toMatchObject({ code: 'INVALID_VALUE' });
+      }
+      expect(listBacklog).not.toHaveBeenCalled();
+    });
   });
 
   it('shows a patient her own booking 80 days ahead', async () => {

@@ -49,6 +49,8 @@ describe('AuditEventV2Schema', () => {
       'consultant_updated',
       'patient_flag_set',
       'patient_flag_cleared',
+      'identity_review_not_same_person',
+      'identity_review_old_record_deleted',
       'contact_outcome_recorded',
       'contact_owner_changed',
       'announcement_saved'
@@ -133,6 +135,28 @@ describe('AuditEventV2Schema', () => {
       { ...set, before: null },
       { ...set, resourceType: 'case' },
       { ...set, after: { ...on, name: '合成患者甲' } }
+    ])
+      expect(AuditEventV2Schema.safeParse(broken).success).toBe(false);
+  });
+
+  it.each([
+    'identity_review_not_same_person',
+    'identity_review_old_record_deleted'
+  ])('records %s as the flag coming off, with a reason', (action) => {
+    const state = { status: 'confirmed', slotId: 'slot_001' } as const;
+    const event = {
+      ...EVENT,
+      action,
+      before: { ...state, identityReviewRequired: true },
+      after: { ...state, identityReviewRequired: false },
+      reasonCode: 'identity_never_visited'
+    };
+    expect(AuditEventV2Schema.parse(event)).toEqual(event);
+    for (const broken of [
+      { ...event, reasonCode: null },
+      { ...event, after: { ...state, identityReviewRequired: true } },
+      { ...event, before: state },
+      { ...event, after: { ...event.after, patientId: 'patient_001' } }
     ])
       expect(AuditEventV2Schema.safeParse(broken).success).toBe(false);
   });

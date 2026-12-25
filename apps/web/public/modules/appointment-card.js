@@ -35,6 +35,44 @@ export const REVERT_REASONS = Object.freeze([
   { id: 'arrival_not_yet_here', label: '客人其實還沒到' }
 ]);
 
+// 「待櫃台確認」的兩個出口（IDENTITY-REVIEW-EXITS-2026-12-23）。代碼與 packages/contracts
+// 的 ResolveIdentityReviewRequestSchema 相同；標示屬於客人，同一位客人的預約一起拿掉。
+const identityAction = (outcome, view) => ({
+  path: 'identity-review',
+  pending: '處理中…',
+  working: '正在拿掉「待櫃台確認」，請稍候。',
+  done: (who) =>
+    `已拿掉${who}的「待櫃台確認」，同一位客人的其他預約也一起拿掉了。`,
+  failed: '沒有拿掉「待櫃台確認」',
+  body: ({ reasonCode }) => ({ outcome, reasonCode }),
+  ...view
+});
+export const IDENTITY_ACTIONS = Object.freeze({
+  identity_other: identityAction('not_same_person', {
+    label: '不是同一人',
+    conflict: '可能已經有人處理過。如果「待櫃台確認」還在，請找主管。',
+    hint: '以前封存的資料裡，沒有一份是這位客人。如果有一份是同一個人，請找主管處理，不要按這個。送出後不能復原。',
+    ask: '怎麼確認的？',
+    reasons: [
+      { id: 'identity_never_visited', label: '客人說以前沒來過' },
+      { id: 'identity_details_differ', label: '核對過資料，不是同一人' }
+    ],
+    submit: '確定不是同一人'
+  }),
+  identity_deleted: identityAction('old_record_deleted', {
+    label: '舊資料已刪除',
+    conflict:
+      '以前的資料可能還在，或已經有人處理過。如果「待櫃台確認」還在，請找主管。',
+    hint: '以前封存的資料已經永久刪除，沒有可以核對的了。',
+    ask: '為什麼刪除？',
+    reasons: [
+      { id: 'identity_deleted_on_request', label: '客人要求刪除' },
+      { id: 'identity_deleted_by_clinic', label: '診所整理資料時刪除' }
+    ],
+    submit: '確定已刪除'
+  })
+});
+
 const NATIONALITY = { domestic: '本國', foreign: '外國' };
 const segmenter =
   typeof Intl.Segmenter === 'function'
@@ -106,6 +144,14 @@ export function cardActions(
     );
   if (online && status === 'arrived' && isToday && supervisor)
     add('revert_arrival', '到診改回', 'refresh');
+  // 櫃台、主管與維護者（與改備註同一組）。
+  if (
+    online &&
+    appointment.identityReviewRequired === true &&
+    own.includes(PERMISSIONS.CREATE_BOOKING)
+  )
+    for (const [id, { label }] of Object.entries(IDENTITY_ACTIONS))
+      add(id, label, id === 'identity_other' ? 'x' : 'check');
   if (
     online &&
     status === 'no_show' &&
@@ -210,6 +256,9 @@ const countText = (left) => `還可以寫 ${left} 個字`;
 const whoHtml = (name, verb) =>
   `<fieldset class="appt-who"><legend>是誰要${verb}的？</legend><label><input type="radio" name="${name}" value="patient">客人要${verb}的</label><label><input type="radio" name="${name}" value="clinic">診所要${verb}的</label><span class="appt-error" data-card-error role="alert"></span></fieldset>`;
 
+const reasonSelect = (reasons) =>
+  `<select name="reason"><option value="">請選擇原因</option>${reasons.map((reason) => `<option value="${reason.id}">${reason.label}</option>`).join('')}</select>`;
+
 const panelsHtml = (appointment) => {
   const id = escapeHtml(appointment.id);
   const close = (label) =>
@@ -218,28 +267,43 @@ const panelsHtml = (appointment) => {
     `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><div class="appt-panel-actions"><button class="button button-primary" type="submit">確認改期</button>${close('不改期')}</div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><button class="button is-danger" type="submit">取消預約</button>${close('不要取消')}</div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>${countText(FLAG_REASON_MAX)}</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">加上注意</button>${close('先不加')}</div></div>`,
-    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？<select name="reason"><option value="">請選擇原因</option>${REVERT_REASONS.map((reason) => `<option value="${reason.id}">${reason.label}</option>`).join('')}</select></label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">改回已約</button>${close('不改回')}</div></div>`
+    ...Object.entries(IDENTITY_ACTIONS).map(
+      ([kind, { hint, ask, reasons, submit }]) =>
+        `<div data-client-form class="appt-panel" data-appointment-form="${kind}" hidden><p class="appt-hint">${hint}</p><label class="appt-revert-field">${ask}${reasonSelect(reasons)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">${submit}</button>${close('先不處理')}</div></div>`
+    ),
+    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？${reasonSelect(REVERT_REASONS)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">改回已約</button>${close('不改回')}</div></div>`
   ].join('');
 };
 
 const PRIMARY_IDS = new Set(['arrive', 'complete', 'follow_up_confirm']);
 
-/** 主要動作（到診、完成看診、登錄回診）放卡片上緣右側，其餘在下面一排。 */
+/**
+ * 主要動作（到診、完成看診、登錄回診）放卡片上緣右側；處理「待櫃台確認」的放在那一行
+ * 字的下面；其餘在下面一排。
+ */
 function actionParts(state, appointment, options) {
   const list = cardActions(state, appointment, options);
   const html = (items) =>
     items.map((action) => actionHtml(state, appointment, action)).join('');
+  const identity = html(list.filter(({ id }) => id in IDENTITY_ACTIONS));
   return {
-    primary: html(list.filter((action) => PRIMARY_IDS.has(action.id))),
-    rest: html(list.filter((action) => !PRIMARY_IDS.has(action.id)))
+    primary: html(list.filter(({ id }) => PRIMARY_IDS.has(id))),
+    facts: `${factsHtml(state, appointment)}${identity === '' ? '' : `<div class="appt-identity">${identity}</div>`}`,
+    rest: html(
+      list.filter(({ id }) => !PRIMARY_IDS.has(id) && !(id in IDENTITY_ACTIONS))
+    )
   };
 }
 
 /** 卡片下半的內容。 */
 export function renderCardBody(state, appointment, options = {}) {
-  const { primary, rest: actions } = actionParts(state, appointment, options);
+  const {
+    primary,
+    facts,
+    rest: actions
+  } = actionParts(state, appointment, options);
   const id = escapeHtml(appointment.id);
-  return `<div class="appt-detail" id="appt-detail-${id}" role="group" aria-label="預約內容"><p class="appt-updated" data-card-updated role="status" hidden></p><div class="appt-primary" data-card-primary>${primary}</div><p class="appt-what-line">${escapeHtml([whatLine(appointment), patientOf(state, appointment)?.phone].filter(Boolean).join('　'))}</p><div class="appt-facts-host" data-card-facts>${factsHtml(state, appointment)}</div>${notesHtml(appointment)}<div class="appt-actions" data-card-actions>${actions}</div>${panelsHtml(appointment)}</div>`;
+  return `<div class="appt-detail" id="appt-detail-${id}" role="group" aria-label="預約內容"><p class="appt-updated" data-card-updated role="status" hidden></p><div class="appt-primary" data-card-primary>${primary}</div><p class="appt-what-line">${escapeHtml([whatLine(appointment), patientOf(state, appointment)?.phone].filter(Boolean).join('　'))}</p><div class="appt-facts-host" data-card-facts>${facts}</div>${notesHtml(appointment)}<div class="appt-actions" data-card-actions>${actions}</div>${panelsHtml(appointment)}</div>`;
 }
 
 // 被別人改過要看得出來：只比這幾個會讓卡片內容不同的欄位。第一行是預約本身，
@@ -255,7 +319,8 @@ const signature = (state, appointment) => {
     appointment.noteText,
     appointment.patientFlagged === true,
     appointment.patientFlagReason,
-    appointment.consultant?.consultantId
+    appointment.consultant?.consultantId,
+    appointment.identityReviewRequired === true
   ])}\n${JSON.stringify([
     decision?.status,
     decision?.scheduledAppointmentId,
@@ -356,8 +421,25 @@ function noteSync(detail, appointment) {
       if (!touched || field.value.trim() === text.trim()) field.value = text;
     }
   }
-  return notesTyped(detail);
+  const typed = notesTyped(detail);
+  // 沒有要選的了（存好了，或跟現在的一樣）：那一段收掉。
+  if (!typed) detail.querySelector('.appt-notes-taken')?.remove();
+  return typed;
 }
+/** 這張備註表單是照哪一份填的：欄位的「原狀」（見 noteSync）。 */
+export const notesSeen = (form) => ({
+  noteTags: [...form.querySelectorAll('input[type="checkbox"]')]
+    .filter((field) => field.defaultChecked)
+    .map((field) => field.value),
+  noteText: form.querySelector('.appt-note-input').defaultValue
+});
+/** 兩份備註一樣不一樣：標籤不分先後，前後空白不算。 */
+export const sameNote = (a, b) =>
+  JSON.stringify([
+    [...(a.noteTags ?? [])].sort(),
+    (a.noteText ?? '').trim()
+  ]) ===
+  JSON.stringify([[...(b.noteTags ?? [])].sort(), (b.noteText ?? '').trim()]);
 /** 換上現在的備註，並回傳這筆預約現在的樣子。 */
 function noteSettled(detail, state, appointment) {
   noteSync(detail, appointment);
@@ -372,6 +454,56 @@ const noteWords = ({ noteTags = [], noteText = '' }) =>
   ]
     .filter(Boolean)
     .join('、');
+/**
+ * 儲存被退回，因為別人先改了備註：把別人的備註（重讀到的 `fresh`）換成表單的「原
+ * 狀」，自己送出的整份留著，問員工要留哪一份。不換原狀的話，再按幾次都會被退回。只換
+ * 備註，其他欄位等背景更新。回傳要寫在結果訊息的那一句。
+ */
+export function notesTaken(id, fresh) {
+  if (fresh === undefined)
+    return '備註還沒存：別人剛改過，但現在讀不到最新的內容。請稍後再按一次「儲存」。';
+  // 等的時候卡片收起來了：再打開時 catchUp 會說。
+  const card = live();
+  if (card?.id !== id) return undefined;
+  const state = card.deps.getState();
+  const appointment = state.appointments.find((item) => item.id === id);
+  const form = card.detail.querySelector('.appt-notes');
+  if (appointment === undefined || form === null) return undefined;
+  appointment.noteTags = fresh.noteTags;
+  appointment.noteText = fresh.noteText;
+  const mine = [...form.querySelectorAll('input')].map((field) => [
+    field,
+    field.checked,
+    field.value
+  ]);
+  const typed = noteSync(card.detail, appointment);
+  // 兩份擇一：沒動過的標籤也照自己送出的，不混進別人的。
+  if (typed)
+    for (const [field, checked, value] of mine)
+      if (field.type === 'checkbox') field.checked = checked;
+      else field.value = value;
+  card.seen = signature(state, appointment);
+  // 上面那句說的是更早的一次，留著會互相矛盾。
+  card.detail.querySelector('[data-card-updated]').hidden = true;
+  const words = noteWords(appointment);
+  const changed = `別人剛把備註${words === '' ? '清空了' : `改成「${words}」`}`;
+  form.querySelector('.appt-notes-taken')?.remove();
+  // 標記是固定的，別人寫的內容只用 textContent 放進去。
+  form.insertAdjacentHTML(
+    'beforeend',
+    assertRenderable(
+      '<div class="appt-notes-taken"><p class="appt-updated"></p><div class="appt-notes-choice"><button class="button button-secondary" type="submit">照我打的存</button><button class="button button-tertiary" type="button" data-notes-theirs>用別人改的</button></div></div>'
+    )
+  );
+  const taken = form.querySelector('.appt-notes-taken');
+  taken.querySelector('p').textContent =
+    `${changed}。${typed ? '你打的還在，還沒存，要留哪一份？' : '已經換成他的。'}`;
+  if (!typed) taken.querySelector('.appt-notes-choice').remove();
+  taken.scrollIntoView({ block: 'nearest' });
+  return typed
+    ? `備註還沒存：${changed}。請在卡片上選要留哪一份。`
+    : `備註沒有存：${changed}，已經換成他的。`;
+}
 const notePart = (seen) =>
   JSON.stringify(JSON.parse(bookingPart(seen)).slice(2, 4));
 
@@ -405,6 +537,8 @@ function catchUp(detail, row, state, appointment, seen, said) {
     text = '這筆預約已取消或未到，備註不能再改；剛才打的備註沒有存。';
   } else if (typed && notePart(now) !== notePart(seen)) {
     const words = noteWords(appointment);
+    // 先前問「要留哪一份」說的是更早的內容，收掉，改用這一句。
+    notes?.querySelector('.appt-notes-taken')?.remove();
     text = `備註${words === '' ? '剛被清空' : `剛被改成「${words}」`}。你打的還沒存，按「儲存」會換掉它。`;
   }
   if (text !== '') {
@@ -493,25 +627,39 @@ const clearError = (panel) => {
     error.textContent = '';
 };
 
+/** 收起面板並清掉填過的內容：沒清掉會算成還沒存，擋住背景更新。 */
+function resetPanel(panel) {
+  panel.hidden = true;
+  clearError(panel);
+  for (const field of panel.querySelectorAll('input, select'))
+    if (field.type === 'radio') field.checked = false;
+    else if (field.localName !== 'input' || field.type !== 'hidden')
+      field.value = '';
+  const count = panel.querySelector('[data-card-count]');
+  if (count !== null) count.textContent = countText(FLAG_REASON_MAX);
+}
+
+/** 收起面板，焦點還給打開卡片的按鈕。 */
+export function closePanel(panel) {
+  resetPanel(panel);
+  const opener = current?.opener;
+  (opener?.isConnected ? opener : current?.row.querySelector('button'))?.focus({
+    preventScroll: true
+  });
+}
+
 function wire(detail, deps) {
   detail.addEventListener('click', (event) => {
+    if (event.target.closest('[data-notes-theirs]') !== null) {
+      for (const field of detail.querySelectorAll('.notes-form input'))
+        if (field.type === 'checkbox') field.checked = field.defaultChecked;
+        else field.value = field.defaultValue;
+      detail.querySelector('.appt-notes-taken').remove();
+      detail.querySelector('.appt-note-input').focus({ preventScroll: true });
+      return;
+    }
     if (event.target.closest('[data-card-panel-close]') === null) return;
-    const panel = event.target.closest('.appt-panel');
-    panel.hidden = true;
-    clearError(panel);
-    for (const field of panel.querySelectorAll('input, select'))
-      if (field.type === 'radio') field.checked = false;
-      else if (field.localName !== 'input' || field.type !== 'hidden')
-        field.value = '';
-    const count = panel.querySelector('[data-card-count]');
-    if (count !== null) count.textContent = countText(FLAG_REASON_MAX);
-    const opener = current?.opener;
-    (opener?.isConnected
-      ? opener
-      : current?.row.querySelector('button')
-    )?.focus({
-      preventScroll: true
-    });
+    closePanel(event.target.closest('.appt-panel'));
   });
   detail.addEventListener('input', (event) => {
     if (event.target.name !== 'reason' || event.target.localName !== 'input')
@@ -569,7 +717,7 @@ function drawActions(detail, row, state, appointment) {
     find: row.classList.contains('is-find')
   });
   detail.querySelector('[data-card-facts]').innerHTML = assertRenderable(
-    factsHtml(state, appointment)
+    parts.facts
   );
   detail.querySelector('[data-card-actions]').innerHTML = assertRenderable(
     parts.rest
@@ -577,6 +725,10 @@ function drawActions(detail, row, state, appointment) {
   detail.querySelector('[data-card-primary]').innerHTML = assertRenderable(
     parts.primary
   );
+  // 標示已經拿掉（重試成功，或從同一位客人的另一筆處理好了）：面板不能再送出。
+  if (appointment.identityReviewRequired !== true)
+    for (const kind of Object.keys(IDENTITY_ACTIONS))
+      resetPanel(detail.querySelector(`[data-appointment-form="${kind}"]`));
   const from = detail.querySelector('.slot-host-title');
   if (from !== null) from.textContent = rescheduleFrom(appointment);
 }

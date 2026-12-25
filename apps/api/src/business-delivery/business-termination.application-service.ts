@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import {
   BusinessTerminationAcknowledgementRequestSchema,
+  CancelBusinessTerminationRequestSchema,
   CloseBusinessTerminationRequestSchema,
   CreateBusinessTerminationRequestSchema,
   type BusinessTerminationListResponse,
@@ -11,6 +12,7 @@ import { isRole } from '@beauessence/domain';
 import type { AuthenticationContext } from '../auth/authentication-context.js';
 import type {
   AcknowledgeTerminationCommand,
+  CancelTerminationCommand,
   CloseTerminationCommand,
   CreateTerminationCommand,
   FirestoreBusinessTerminationRepository
@@ -29,7 +31,7 @@ import { actorRefForUid } from './usage-events.js';
 
 export type BusinessTerminationRepositoryPort = Pick<
   FirestoreBusinessTerminationRepository,
-  'create' | 'get' | 'list' | 'acknowledge' | 'close'
+  'create' | 'get' | 'list' | 'acknowledge' | 'close' | 'cancel'
 >;
 
 const EXPORT_ID = /^exp_[a-f0-9]{40}$/;
@@ -182,5 +184,37 @@ export class BusinessTerminationApplicationService {
       policy: config.policy
     };
     return this.repository.close(command);
+  }
+
+  public async cancel(
+    terminationId: string | undefined,
+    body: unknown,
+    reauthenticationToken: string | undefined,
+    authentication: AuthenticationContext
+  ): Promise<BusinessTerminationResponse> {
+    const config = this.enabledConfig();
+    authorizeTermination(authentication);
+    if (terminationId === undefined) throw new NotFoundException();
+    const request = CancelBusinessTerminationRequestSchema.parse(body);
+    const now = this.nowUtc();
+    const stepUp = await assertSensitive(
+      this.reauthentication,
+      {
+        idToken: reauthenticationToken,
+        now,
+        maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
+      },
+      authentication
+    );
+    const command: CancelTerminationCommand = {
+      terminationId,
+      ...request,
+      actorRef: actorRefForUid(authentication.actorId),
+      ...(stepUp === undefined ? {} : { stepUp }),
+      now,
+      scope: config.scope,
+      policy: config.policy
+    };
+    return this.repository.cancel(command);
   }
 }

@@ -3,6 +3,7 @@ import {
   isUtcIsoTimestamp,
   parseOutboxSnapshot
 } from '@beauessence/domain';
+import { isCalendarDeliveryFailure } from '@beauessence/domain/calendar-invariants.node';
 import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 import type { Firestore } from 'firebase-admin/firestore';
 
@@ -10,6 +11,7 @@ import {
   invariantStore,
   latestInvariantAlerts,
   runCalendarInvariants,
+  unresolvedFailedJobs,
   type CalendarInvariantRun,
   type InvariantTrigger
 } from './calendar-invariants.js';
@@ -215,6 +217,27 @@ export async function readOutboxQueueSnapshot(
       .limit(1)
       .get()
   ]);
+  const failed = [
+    ...deadLettered.docs,
+    ...pending.docs,
+    ...inProgress.docs
+  ].filter((document) => isCalendarDeliveryFailure(document.data()));
+  // Not knowing which were made good counts them all: too loud, never silent,
+  // and the queue line the alerts read still goes out.
+  const unresolved = await unresolvedFailedJobs(
+    invariantStore(db),
+    failed
+  ).catch(() => {
+    console.warn(
+      JSON.stringify({
+        severity: 'WARNING',
+        service: 'internal-test-outbox-worker',
+        event: 'later_success_lookup_failed',
+        errorCode: 'later_success_lookup_failed'
+      })
+    );
+    return failed;
+  });
   // A job that does not decode is not counted as the oldest; the claim
   // isolates it as a dead letter.
   const oldestDoc = oldestDue.docs[0];
@@ -234,12 +257,9 @@ export async function readOutboxQueueSnapshot(
   return {
     pending: pending.size,
     inProgress: inProgress.size,
-    // Jobs still retrying that need a person count too, so the same alert fires.
-    deadLettered:
-      deadLettered.size +
-      [...pending.docs, ...inProgress.docs].filter(
-        (document) => document.data()['needsOperator'] === true
-      ).length,
+    // Jobs still retrying that need a person count too, so the same alert
+    // fires; a failure a later job made good does not, so it can go out again.
+    deadLettered: unresolved.length,
     oldestPendingAgeSeconds
   };
 }

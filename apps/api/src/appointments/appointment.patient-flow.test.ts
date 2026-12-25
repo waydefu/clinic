@@ -265,6 +265,11 @@ describe('accountless booking and return lookup HTTP', () => {
           replayed: false,
           flagged: request.flagged
         }),
+      resolveIdentityReview: (request) =>
+        Promise.resolve({
+          appointmentId: request.appointmentId,
+          replayed: false
+        }),
       updateNotes: () =>
         Promise.resolve({
           appointmentId: 'appointment_unused',

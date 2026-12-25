@@ -39,6 +39,7 @@ import {
 } from './calendar-port.js';
 import { CalendarTakeoverProjector } from './calendar-takeover.js';
 import {
+  CalendarTitleReadError,
   NO_CALENDAR_TITLE,
   type CalendarTitleSource
 } from './calendar-title-source.js';
@@ -49,6 +50,7 @@ import {
   type WorkerMetricsPort
 } from './worker-observability.js';
 import {
+  CALENDAR_TITLE_READ_TIMEOUT_MS,
   OUTBOX_LEASE_SECONDS,
   OUTBOX_SETTLE_SAFETY_MARGIN_MS
 } from './worker-timing.js';
@@ -258,8 +260,29 @@ export const LEASE_SECONDS = OUTBOX_LEASE_SECONDS;
 const CANDIDATE_LIMIT = 20;
 /** gRPC codes of a Firestore fault that passes: worth retrying without limit. */
 const TRANSIENT_STORE_CODES: ReadonlySet<unknown> = new Set([4, 8, 10, 13, 14]);
+/**
+ * gRPC codes with which the same read would fail again: invalid argument, not
+ * found, permission denied, failed precondition, out of range, unimplemented
+ * and data loss.
+ */
+const LASTING_READ_CODES: ReadonlySet<unknown> = new Set([
+  3, 5, 7, 9, 11, 12, 15
+]);
 /** A batch claims no new job once it has been running this long. */
 const BATCH_CLAIM_WINDOW_MS = 100_000;
+
+/** The event was written without its name because the title was not readable. */
+function warnTitleUnavailable(appointmentId: string): void {
+  console.warn(
+    JSON.stringify({
+      severity: 'WARNING',
+      service: 'internal-test-outbox-worker',
+      event: 'calendar_title_unavailable',
+      errorCode: 'calendar_title_unavailable',
+      appointmentId
+    })
+  );
+}
 
 export interface ProcessSummary {
   readonly claimed: number;
@@ -778,9 +801,8 @@ export class OutboxProcessor {
           timeoutMs: projectionTimeoutMs,
           signal: projectionSignal
         };
-        // Title reads are best-effort and bounded by the same lease deadline.
         // Only the dedicated C1 appointment calendar receives the approved
-        // title fields; source errors preserve the existing minimal summary.
+        // title fields.
         if (
           action !== undefined &&
           shouldProjectFollowUpReminder({
@@ -799,7 +821,16 @@ export class OutboxProcessor {
             ? 'follow_up'
             : ((appointment.data()?.['bookingKind'] as string) ?? '');
           let title: string | undefined;
+          let titleUnavailable = false;
           if (action === 'upsert') {
+            // Half the window at most, so a read that hangs on every attempt
+            // still leaves the last one time to write the event.
+            const titleDeadline = AbortSignal.timeout(
+              Math.min(
+                CALENDAR_TITLE_READ_TIMEOUT_MS,
+                Math.ceil(projectionTimeoutMs / 2)
+              )
+            );
             try {
               title = await awaitWithAbort(
                 () =>
@@ -807,12 +838,24 @@ export class OutboxProcessor {
                     job.appointmentId,
                     bookingKind
                   ),
-                projectionSignal
+                titleDeadline
               );
-            } catch {
-              // Never expose source errors or let optional enrichment block
-              // the ordinary projection.
-              title = undefined;
+            } catch (error) {
+              const passing =
+                titleDeadline.aborted ||
+                (error instanceof CalendarTitleReadError &&
+                  !LASTING_READ_CODES.has(error.code));
+              // A short title would replace the client's name on an event that
+              // already shows it, so wait for the next attempt. The last one
+              // writes what it has: a booking is never left off the calendar
+              // because of its title.
+              if (passing && job.attempts + 1 < OUTBOX_MAX_ATTEMPTS)
+                throw new CalendarError(
+                  'Calendar title could not be read.',
+                  true
+                );
+              titleUnavailable =
+                passing || error instanceof CalendarTitleReadError;
             }
           }
           let takeoverFailure = await this.projectMain(
@@ -834,6 +877,7 @@ export class OutboxProcessor {
             isFollowUpProjection,
             projectionStartedAt
           );
+          if (titleUnavailable) warnTitleUnavailable(job.appointmentId);
           // The free "改期" events of this booking: one per listed start
           // except its current one, and none at all once the booking is
           // deleted or archived. Read from the record as it is now, so a late
