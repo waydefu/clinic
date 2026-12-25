@@ -190,6 +190,22 @@ describe('併檔的結果', () => {
     expect(run(await merged(extra))).toBe(direct);
   });
 
+  it('在哪個資料夾執行都一樣，就算那裡有同名的檔', async () => {
+    const root = tempRoot({ 'patient-app.js': 'export {};\n' });
+    const script = `
+      const { mergeFile } = await import(${JSON.stringify(new URL('./web-merge.mjs', import.meta.url).href)});
+      const files = new Map(${JSON.stringify([...publicFiles()])});
+      process.stdout.write(await mergeFile(files, 'patient-app.js'));
+    `;
+    const child = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', script],
+      { cwd: root, encoding: 'utf8', timeout: 15000 }
+    );
+    expect(child.stderr).toBe('');
+    expect(child.stdout).toBe((await merged()).get('patient-app.js'));
+  });
+
   it('沒用到的程式照樣保留', async () => {
     const text = (
       await merged({

@@ -119,7 +119,9 @@ export async function mergeFile(files, entry) {
         name: 'own-parts-only',
         setup(plugin) {
           plugin.onResolve({ filter: /.*/ }, ({ path, importer, kind }) => {
-            if (kind === 'entry-point') return { path, namespace: 'public' };
+            // 不用收到的 path：執行的資料夾剛好有同名檔時，esbuild 會在前面加 `./`。
+            if (kind === 'entry-point')
+              return { path: entry, namespace: 'public' };
             const target = resolveFrom(importer, path);
             if (target !== entry && !target.startsWith(folder)) {
               const relative = posix.relative(posix.dirname(entry), target);
