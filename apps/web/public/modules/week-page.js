@@ -323,15 +323,16 @@ export function weekModel(state, weekStart, todayDate, now = Date.now()) {
   };
 }
 
-/** 重畫的依據：今天是哪天、哪些預約未到、現在線在不在時間軸內、有沒有「已經過了」。 */
+/** 重畫的依據：今天是哪天、哪些預約未到、現在線在不在時間軸內、今天有沒有「已經過了」。 */
 export function weekSignature(state, weekStart, todayDate, now = Date.now()) {
   const model = weekModel(state, weekStart, todayDate, now);
   const late = model.days
     .flatMap((day) => day.events)
     .filter((event) => event.tone === 'late')
     .map((event) => event.id);
-  // 開門前打開的頁面還沒有淡化區塊；過了開門時間要重畫一次才會有，之後只移線。
-  const past = model.shownDays.some((day) => day.past > 0);
+  // 開門前打開的頁面，今天那一欄還沒有淡化區塊；過了開門時間要重畫一次才會有，之後
+  // 只移線。只看今天：前幾天的早就過了，週四以後看整週永遠是「有」。
+  const past = model.shownDays.some((day) => day.today && day.past > 0);
   return `${todayDate}|${late.join(',')}|${model.nowAt !== undefined}|${past}`;
 }
 

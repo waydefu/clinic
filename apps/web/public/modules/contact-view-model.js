@@ -166,6 +166,7 @@ export function followUpQueues(state) {
  * 回診頁各區的件數。同一位客人又在「要聯絡的客人」（含之後再打）、又在「還沒約」時只算
  * 前者，加起來才等於畫面上看得到的件數。離線或沒有那份清單（rows 為 undefined）時，
  * calls 是 undefined。
+ * alsoListed：需要回診還沒約、列在打電話名單裡的人數（不管「還沒約」有沒有列到他）。
  */
 export function followUpCounts(state, rows, today) {
   const { unregistered, unbooked } = followUpQueues(state);
@@ -182,7 +183,7 @@ export function followUpCounts(state, rows, today) {
     calls,
     unregistered: unregistered.length,
     unbooked: rest,
-    alsoListed: unbooked.length - rest,
+    alsoListed: listed.size,
     total: (calls ?? 0) + unregistered.length + rest
   };
 }

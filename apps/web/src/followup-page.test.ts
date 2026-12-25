@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS } from '../public/modules/constants.js';
@@ -73,6 +75,7 @@ describe('who sees the list', () => {
       elements: {
         'contact-section': { hidden: false },
         'contact-list': { dataset: {}, contains: () => false },
+        'contact-later': { hidden: true, contains: () => false },
         ...summaryBox()
       }
     };
@@ -109,6 +112,7 @@ describe('存好之後重讀清單', () => {
       elements: {
         'contact-section': { hidden: false },
         'contact-list': { dataset: {}, contains: () => false },
+        'contact-later': { hidden: true, contains: () => false },
         ...summaryBox()
       }
     };
@@ -168,24 +172,30 @@ describe('最上面那一塊', () => {
     ])
       expect(html).toBe('');
   });
-  it('過了時間還沒處理的排在「之後才要打的」前面', async () => {
-    const { contactsHtml } = await load();
-    const html = contactsHtml(
-      {
-        rows: [
-          row({ nextCallOn: '2099-12-23' }),
-          row({ reason: 'overdue' }),
-          row()
-        ],
-        truncated: false
-      },
-      state,
-      TODAY
+  it('「之後才要打的」不和今天要打的放一起，另外一段放在整頁最後', async () => {
+    const { contactsHtml, laterHtml } = await load();
+    const listed = {
+      rows: [
+        row({ nextCallOn: '2099-12-23' }),
+        row({ reason: 'overdue' }),
+        row()
+      ],
+      truncated: false
+    };
+    const html = contactsHtml(listed, state, TODAY);
+    expect(html).toContain('過了時間還沒處理的');
+    expect(html).not.toContain('之後才要打的');
+    expect(laterHtml(listed, state, TODAY)).toContain(
+      '之後才要打的（不算在上面的件數裡）</h3>'
     );
-    expect(html.match(/contact-aside">[^（<]+/g)).toEqual([
-      'contact-aside">過了時間還沒處理的',
-      'contact-aside">之後才要打的'
-    ]);
+    expect(laterHtml({ rows: [row()] }, state, TODAY)).toBe('');
+    const page = readFileSync(
+      new URL('../public/index.html', import.meta.url),
+      'utf8'
+    );
+    expect(page.indexOf('id="follow-up-pending-list"')).toBeLessThan(
+      page.indexOf('id="contact-later"')
+    );
   });
   it('名單沒列完或更新不到時，不說「今天的電話都打完了」', async () => {
     const { contactsHtml } = await load();
@@ -213,6 +223,7 @@ describe('最上面那一塊', () => {
       elements: {
         'contact-section': { hidden: false },
         'contact-list': { dataset: {}, contains: () => false },
+        'contact-later': { hidden: true, contains: () => false },
         ...summaryBox(),
         'follow-up-summary': box
       }
@@ -341,8 +352,8 @@ describe('the block around the rows', () => {
   });
 
   it('folds the postponed ones into 之後再打 N', async () => {
-    const { contactsHtml } = await load();
-    const html = contactsHtml(
+    const { laterHtml } = await load();
+    const html = laterHtml(
       {
         rows: [
           row(),
@@ -354,8 +365,7 @@ describe('the block around the rows', () => {
         truncated: false
       },
       stateFor(FRONT),
-      TODAY,
-      'ready'
+      TODAY
     );
     expect(html).toMatch(/<summary class="button button-tertiary">之後再打 1</);
   });

@@ -109,8 +109,10 @@ test.describe('followup page: customers to call', () => {
     );
     await expect(page.locator('#nav-follow-up-count')).toHaveText('5');
     await expect(
-      list.locator('.contact-row:visible [data-contact-outcome="reached"]')
-    ).toHaveCount(4); // 3 位現在要打的，加上剛展開的之後再打
+      page.locator(
+        '#follow-up-section .contact-row:visible [data-contact-outcome="reached"]'
+      )
+    ).toHaveCount(4); // 3 位現在要打的，加上最後面剛展開的之後再打
   });
 
   test('on a 390 wide phone the four results share one line and a row stays short', async ({

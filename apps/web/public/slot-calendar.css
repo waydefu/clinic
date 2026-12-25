@@ -84,10 +84,15 @@
   font-weight: var(--weight-regular);
   opacity: 1;
 }
-.sc-day.is-today {
-  color: var(--forest);
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
+/* 「今天」「原本」寫在數字下面，不用另外猜底線的意思。 */
+.sc-day small {
+  display: block;
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: 1.2;
+}
+.sc-day:has(small) {
+  padding-block: var(--space-3xs);
 }
 .sc .sc-day.is-selected,
 .sc .slot-chip.is-selected {
@@ -135,6 +140,8 @@
 .sc-picked {
   font-size: var(--text-body);
   margin: 0;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
 }
 .sc-note {
   color: var(--ink-muted);
@@ -165,8 +172,6 @@
 }
 .sc-picked {
   margin-top: var(--space-xs);
-  overflow-wrap: anywhere;
-  word-break: keep-all;
   font-weight: var(--weight-bold);
 }
 .sc-picked:empty {
