@@ -52,6 +52,7 @@ async function runAction({
   button,
   wording,
   confirmAction,
+  onSend = undefined,
   send,
   onDone,
   onFailed
@@ -65,6 +66,7 @@ async function runAction({
     return;
   const release = lockButton(button, wording.pending);
   if (release === undefined) return;
+  onSend?.();
   let response;
   try {
     response = await send();
@@ -108,6 +110,7 @@ export function createCandidateReview({
   request,
   idempotency,
   confirmAction,
+  onSend,
   onDecided,
   onFailed
 }) {
@@ -117,6 +120,7 @@ export function createCandidateReview({
       button,
       wording,
       confirmAction,
+      onSend,
       send: () =>
         send(
           `candidate_${action}`,
