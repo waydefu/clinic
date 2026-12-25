@@ -195,17 +195,17 @@ for (const [width, height] of [
       await ready(page);
       await shot(page, '預約頁-第一步', ALL);
       await toSlots(page);
-      await shot(page, '預約頁-第二步有時段');
+      await shot(page, '預約頁-第二步有時段', ALL);
       await page.locator('[data-patient-slot]:not([disabled])').nth(1).click();
       await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
-      await shot(page, '預約頁-第三步空白');
+      await shot(page, '預約頁-第三步空白', ALL);
       await page.locator('#confirm-patient-booking').click();
       await expect(page.locator('#patient-name-error')).toBeVisible();
       await shot(page, '預約頁-第三步漏填');
       await fill(page);
       await page.locator('#confirm-patient-booking').click();
       await expect(page.locator('#booking-result')).toContainText(/年/);
-      await shot(page, '預約頁-完成頁');
+      await shot(page, '預約頁-完成頁', ALL);
     });
     test('預約頁 電話填 123', async ({ page }) => {
       await booking(page);
@@ -319,7 +319,7 @@ for (const [width, height] of [
     });
     test('工作臺 沒有預約', async ({ page }) => {
       await staff(page, 'front', { empty: true });
-      await shot(page, '工作臺今天頁-沒有預約');
+      await shot(page, '工作臺今天頁-沒有預約', ALL);
     });
     test('工作臺 卡片', async ({ page }) => {
       await staff(page, 'admin', { noShow: true });
@@ -642,7 +642,7 @@ for (const [width, height] of [
     });
     test('日曆審核 沒有待審', async ({ page }) => {
       await review(page, []);
-      await shot(page, '日曆審核-沒有待審');
+      await shot(page, '日曆審核-沒有待審', ALL);
     });
     // Google 上的忙碌還沒按「新增忙碌時段」就被刪掉：診所從來沒有擋過這一段。
     test('日曆審核 沒加過的忙碌被刪', async ({ page }) => {
