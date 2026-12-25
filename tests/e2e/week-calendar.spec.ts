@@ -115,6 +115,66 @@ test.describe('桌機日期欄週曆', () => {
     await expect(page.locator('.wk-open')).toContainText('林淑惠');
   });
 
+  test('格子夠寬時姓名旁有時間；放不下就收起時間，名字留著；圖例寫出底色', async ({
+    page
+  }) => {
+    await page.evaluate((key) => {
+      const state = JSON.parse(localStorage.getItem(key)!);
+      for (const [id, name, at] of [
+        ['noon', '林淑惠', '2030-10-17T06:00:00.000Z'],
+        ['night', '張家豪', '2030-10-17T10:30:00.000Z'],
+        ['long', '歐陽志明先生', '2030-10-18T06:00:00.000Z']
+      ]) {
+        state.patients.push({ id: `patient_${id}`, name, phone: '' });
+        state.appointments.push({
+          id: `appointment_${id}`,
+          patientId: `patient_${id}`,
+          startsAt: at,
+          bookingKind: 'initial',
+          status: 'confirmed',
+          itemLabel: '',
+          version: 1
+        });
+      }
+      localStorage.setItem(key, JSON.stringify(state));
+    }, STORAGE_KEY);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.reload();
+    await openCalendarPanel(page);
+    await expect(page.locator('.wk-key > li')).toHaveText([
+      '已約',
+      '下午',
+      '晚上',
+      '不開放',
+      '已經過了'
+    ]);
+    const seen = (id: string) =>
+      page
+        .locator(`[data-week-event="appointment_${id}"]`)
+        .evaluate((button) => {
+          const inside = (part: string) => {
+            const own = button.querySelector(part)!.getBoundingClientRect();
+            const frame = button.getBoundingClientRect();
+            return (
+              own.height > 0 &&
+              own.top >= frame.top &&
+              own.bottom <= frame.bottom &&
+              own.right <= frame.right
+            );
+          };
+          return {
+            name: inside('.wk-ev-name'),
+            time: inside('.wk-ev-time')
+          };
+        });
+    await expect(
+      page.locator('[data-week-event="appointment_noon"] .wk-ev-time')
+    ).toHaveText('14:00');
+    expect(await seen('noon')).toEqual({ name: true, time: true });
+    expect(await seen('night')).toEqual({ name: true, time: true });
+    expect(await seen('long')).toEqual({ name: true, time: false });
+  });
+
   test('空週沒有假事件；斜線只畫在不開放的地方', async ({ page }) => {
     await expect(page.locator('#week-view [data-week-event]')).toHaveCount(0);
     await expect(page.locator('.wk-ev')).toHaveCount(0);

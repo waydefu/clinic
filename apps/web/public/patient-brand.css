@@ -1,6 +1,7 @@
 /* 第二、三步與完成頁看得出是這間診所：卡片上緣一層淡淡的葉蔭，右上角站著診所標誌的
    那棵樹。兩者都取自第一步標題帶用的同一張圖，純裝飾，不加動畫。
-   由 modules/patient-history.js 載入，不佔第一步的下載量；沒下載到只是少了裝飾。 */
+   由 modules/patient-history.js 載入，不佔第一步的下載量；沒下載到只是少了裝飾。
+   檔尾另有幾條第三步與深色主題的小修飾，同樣少了也能用。 */
 :root {
   --brand-tree: 90rem;
   --leaf-filter: opacity(0.7);
@@ -85,4 +86,101 @@
   .patient-body .booking-panel::after {
     display: none;
   }
+}
+
+/* 送出沒成功、下一步是「重試」或打電話時，「送出預約」退成次要（G1）；結果不明時
+   只留「重試」，客人改了內容才再出現。 */
+.patient-body .booking-submit:has(+ .form-status .button-primary) {
+  background: none;
+  border-color: var(--forest);
+  color: var(--forest-dark);
+}
+.patient-body .booking-submit:has(+ .form-status [data-only]) {
+  display: none;
+}
+
+/* 步驟列還沒到的數字：頁面底有深有淺，加一圈細線才看得出是圓圈。 */
+.booking-stepper li:not(.is-active, .is-complete) span {
+  box-shadow: 0 0 0 1px var(--field-border);
+}
+/* 「1月6日 星期三・3 個時段」說的是下面的時段，離上面的月曆遠一點。 */
+.active-slot-date-heading {
+  margin-top: var(--space-md);
+}
+/* 錯誤文字離欄位都是同一段距離；驚嘆號自成一欄，第二行對齊第一行的字。 */
+.patient-body .field-error:not([hidden]) {
+  margin-top: 0;
+  padding-inline-start: 0.6em;
+  position: relative;
+}
+:is(.choice-row, .date-input) + .field-error:not([hidden]) {
+  margin-top: var(--space-2xs);
+}
+/* 說明清空時不佔位置（留著給報讀器，不能整個拿掉），電話的錯誤才不會比別欄遠。 */
+#patient-phone-hint:empty {
+  position: absolute;
+}
+.patient-body .field-error::before {
+  left: 0;
+  position: absolute;
+  top: 0.45em;
+}
+/* 國籍漏選：兩格和其他欄位一樣用紅框。 */
+.choice-row:has(+ .field-error:not([hidden])) .consent-preview {
+  border-color: var(--danger);
+  outline: 1px solid var(--danger);
+}
+/* 測試版本那一格也是必填。前面的 2060 讓星號不會自己掉到下一行。 */
+#synthetic-confirmation-text::after {
+  color: var(--danger);
+  content: '\2060*' / '';
+  margin-inline-start: var(--space-4xs);
+}
+/* 深色主題裡瀏覽器把沒選的圓圈和方框畫成灰底，像不能按：改用亮底。 */
+:root[data-theme='dark']
+  #patient-booking-form
+  :is([type='radio'], [type='checkbox']) {
+  color-scheme: light;
+}
+/* 深色主題的第一步：淺色由標題帶的底圖帶出葉子（手機是樹），深色原本只有底色。同一張圖
+   反過來用，位置和淺色一樣；標題帶收起來時跟著不見。 */
+@media not (forced-colors: active) {
+  :root[data-theme='dark'] .patient-hero {
+    /* 葉子鋪滿整個畫面寬，不是只有標題這一欄。 */
+    position: static;
+  }
+  :root[data-theme='dark'] .patient-hero::before {
+    background: url('/assets/booking-band.svg') right top / max(100%, 120rem);
+    content: '';
+    filter: var(--leaf-filter);
+    height: 26rem;
+    inset: 0 0 auto;
+    mask: linear-gradient(var(--ink) 45%, transparent);
+    pointer-events: none;
+    position: absolute;
+    z-index: -1;
+  }
+}
+@media (max-width: 48rem) {
+  :root[data-theme='dark'] .patient-hero {
+    container: brand-hero / inline-size;
+    position: relative;
+  }
+  :root[data-theme='dark'] .patient-hero::before {
+    background: url('/assets/booking-band.svg') right bottom;
+    height: auto;
+    inset: 0;
+    mask: none;
+    opacity: 0.8;
+  }
+}
+/* 和淺色一樣：標題右側放不下時不放。 */
+@container brand-hero (width < 20rem) {
+  :root[data-theme='dark'] .patient-hero::before {
+    display: none;
+  }
+}
+/* 完成頁字放大時，「請來電」不拆成兩行，在空格換行。 */
+#booking-complete-phone .phone {
+  word-break: keep-all;
 }

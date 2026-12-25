@@ -7,6 +7,7 @@
 import { mkdirSync } from 'node:fs';
 import process from 'node:process';
 import { expect, test } from '../e2e/support/test';
+import { doubleText } from '../e2e/support/text-size';
 import { reviewCard } from '../e2e/support/calendar-review';
 import {
   chooseCalendarSlot,
@@ -312,6 +313,12 @@ for (const [width, height] of [
       await page.locator('[data-ended] > summary').click();
       await shot(page, '工作臺今天頁-已結束展開');
     });
+    test('工作臺 到診確認', async ({ page }) => {
+      await staff(page, 'front');
+      await page.getByRole('button', { name: /^到診/ }).first().click();
+      await expect(page.locator('.confirm-dialog')).toBeVisible();
+      await shot(page, '工作臺今天頁-按了到診', DIALOG);
+    });
     test('工作臺 爽約', async ({ page }) => {
       await staff(page, 'front', { noShow: true });
       await page.locator('[data-ended] > summary').click();
@@ -324,7 +331,7 @@ for (const [width, height] of [
     test('工作臺 卡片', async ({ page }) => {
       await staff(page, 'admin', { noShow: true });
       await go(page, 'appointments-section');
-      await shot(page, '工作臺找預約-清單');
+      await shot(page, '工作臺找預約-清單', ALL);
       await page.locator('#appointment-search').fill('陳小安');
       await page.waitForTimeout(600);
       const c = page
@@ -363,7 +370,7 @@ for (const [width, height] of [
       await expect(
         page.locator('#contact-list .contact-row').first()
       ).toBeVisible();
-      await shot(page, '工作臺回診頁-有名單');
+      await shot(page, '工作臺回診頁-有名單', ALL);
       const later = page.locator('[data-contact-later]');
       await later.locator('summary').first().click();
       await expect(later.locator('.contact-row').first()).toBeVisible();
@@ -378,7 +385,7 @@ for (const [width, height] of [
     test('工作臺 本週', async ({ page }) => {
       await staff(page, 'front');
       await go(page, 'week-section');
-      await shot(page, '工作臺本週頁-本週');
+      await shot(page, '工作臺本週頁-本週', ALL);
     });
     test('工作臺 建立選日期', async ({ page }) => {
       await staff(page, 'front');
@@ -401,6 +408,17 @@ for (const [width, height] of [
         await waitForScrollIdle(page);
         await shot(page, `工作臺建立預約-${name}`);
       }
+    });
+    // 選了時間，其他都還沒填：下面那一列要說還缺什麼。
+    test('工作臺 建立只選時間', async ({ page }) => {
+      await staff(page, 'front');
+      await go(page, 'booking-section');
+      await expect(page.locator('#slots [data-sc-month]')).toBeVisible();
+      await shot(page, '工作臺建立預約-什麼都沒填');
+      await page.locator('#booking-kind [value="initial"]').check();
+      await chooseCalendarSlot(page.locator('#slots'));
+      await waitForScrollIdle(page);
+      await shot(page, '工作臺建立預約-只選了時間');
     });
     test('工作臺 建立', async ({ page }) => {
       await staff(page, 'front');
@@ -619,6 +637,7 @@ for (const [width, height] of [
       for (const [card, button] of [
         [moved.patient.name, '保留診所的時間'],
         [moved.patient.name, '採用 Google 的時間'],
+        ['忙碌：會議', '不新增忙碌時段'],
         ['格式需修正', '不採用這筆事件']
       ]) {
         await reviewCard(page, card)
@@ -632,6 +651,15 @@ for (const [width, height] of [
         await page.getByRole('button', { name: '返回，不處理' }).click();
         await expect(page.locator('dialog.cp-dialog[open]')).toHaveCount(0);
       }
+      await reviewCard(page, '格式需修正')
+        .getByRole('button', { name: '補上資料' })
+        .click();
+      await expect(
+        page.locator('dialog.cp-dialog[open] select')
+      ).not.toHaveCount(0);
+      await shot(page, '日曆審核-按了補上資料', DIALOG);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog.cp-dialog[open]')).toHaveCount(0);
       // 「新增忙碌時段」沒有確認視窗，按了就直接新增：拍按完之後的樣子。
       await reviewCard(page, '忙碌：會議')
         .getByRole('button', { name: '新增忙碌時段', exact: true })
@@ -639,6 +667,17 @@ for (const [width, height] of [
       await expect(page.locator('[data-candidates] > li')).toHaveCount(2);
       await page.waitForTimeout(300);
       await shot(page, '日曆審核-處理一筆之後');
+    });
+    // 最後一筆處理完：綠色提示和「0 筆」橫幅同時在。
+    test('日曆審核 處理完最後一筆', async ({ page }) => {
+      await review(page, LIST().slice(1, 2));
+      await reviewCard(page, '忙碌：會議')
+        .getByRole('button', { name: '新增忙碌時段', exact: true })
+        .click();
+      await expect(page.locator('[data-candidates] > li')).toHaveCount(0);
+      await expect(page.locator('[data-clear]')).toBeVisible();
+      await page.waitForTimeout(300);
+      await shot(page, '日曆審核-處理完最後一筆');
     });
     test('日曆審核 沒有待審', async ({ page }) => {
       await review(page, []);
@@ -694,3 +733,35 @@ for (const width of [1280, 1024])
     await page.waitForTimeout(400);
     await shot(page, '預約頁-第一步文字放大200%');
   });
+
+// 手機把字放大兩倍：第二、三步與完成頁。
+test('預約頁 放大 375', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await booking(page);
+  await ready(page);
+  await doubleText(page);
+  await toSlots(page);
+  await shot(page, '預約頁-第二步文字放大200%');
+  await page.locator('[data-patient-slot]:not([disabled])').nth(1).click();
+  await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+  await shot(page, '預約頁-第三步文字放大200%');
+  await fill(page);
+  await page.locator('#confirm-patient-booking').click();
+  await expect(page.locator('#booking-result')).toContainText(/年/);
+  await shot(page, '預約頁-完成頁文字放大200%');
+});
+
+// 電腦把字放大兩倍：回診頁與找預約。
+test('工作臺 放大 1280', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await staff(page, 'front');
+  await doubleText(page);
+  await shot(page, '工作臺今天頁-文字放大200%');
+  await go(page, 'follow-up-section');
+  await expect(
+    page.locator('#contact-list .contact-row').first()
+  ).toBeVisible();
+  await shot(page, '工作臺回診頁-文字放大200%');
+  await go(page, 'appointments-section');
+  await shot(page, '工作臺找預約-文字放大200%');
+});

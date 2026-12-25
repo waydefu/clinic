@@ -55,7 +55,10 @@ const IN_APP_BROWSER = /; wv\)|Line\/|FBAN|FBAV|Instagram/;
  * （DEMO-FOLLOWUP-2026-12-15）。fallback 只有本頁網址，不帶任何個資。
  * 其他情況（iPhone、電腦、Android 內建瀏覽器）維持 https 連結、另開分頁。
  */
-export function googleCalendarTarget(appointment, { userAgent, pageUrl }) {
+export function googleCalendarTarget(
+  appointment,
+  { userAgent = navigator.userAgent, pageUrl = location.href } = {}
+) {
   const href = buildGoogleCalendarUrl(appointment);
   if (!/Android/.test(userAgent) || IN_APP_BROWSER.test(userAgent))
     return { href, target: '_blank' };

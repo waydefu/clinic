@@ -158,7 +158,7 @@ function eventOf(state, appointment, now) {
   );
   const name = record?.name ?? '（未留姓名）';
   const [statusText] = STATUS_ROW[status];
-  const [, tint] = periodOf(appointment.startsAt);
+  const [, tint, period] = periodOf(appointment.startsAt);
   const time = clockOf(start);
   const kindLabel = BOOKING_KIND_LABELS[kind];
   const item = itemText(appointment.itemLabel);
@@ -174,6 +174,7 @@ function eventOf(state, appointment, now) {
     item,
     tone,
     tint,
+    period,
     status,
     label: [name, time, kindLabel, item, statusText].filter(Boolean).join('，')
   };
@@ -381,6 +382,18 @@ function keyHtml(model) {
       (key) =>
         `<li class="is-${tones.get(key)}">${statusIcon(key)}${STATUS_ROW[key][0]}</li>`
     );
+  // 底色是上午、下午還是晚上；未到與已結束另有自己的底色。
+  const periods = new Map(
+    model.shownDays
+      .flatMap((day) => day.events)
+      .filter(({ tone }) => tone === 'live')
+      .map((event) => [event.tint, event.period])
+  );
+  for (const tint of ['honey', 'leaf', 'mist'])
+    if (periods.has(tint))
+      items.push(
+        `<li><span class="wk-tone tint-${tint}"></span>${periods.get(tint)}</li>`
+      );
   if (
     model.noSlots ||
     model.shownDays.some(({ off }) => off.closed.length + off.fixed.length > 0)
@@ -494,7 +507,7 @@ function gridHtml(model, openId, cell) {
           .map(({ appointment: event, lane: index, laneCount }) => {
             const open = event.id === openId;
             if (open) host = openHost(event, day.date, cell);
-            return `<button type="button" class="wk-ev ${eventClass(event, open)}" ${controls(event, open)} title="${escapeHtml(event.label)}" data-at="${event.start - from}" data-len="${SLOT_DURATION_MINUTES}" data-lane="${index}" data-lanes="${laneCount}">${statusIcon(event.status)}<span class="wk-ev-name">${escapeHtml(event.name)}</span></button>`;
+            return `<button type="button" class="wk-ev ${eventClass(event, open)}" ${controls(event, open)} title="${escapeHtml(event.label)}" data-at="${event.start - from}" data-len="${SLOT_DURATION_MINUTES}" data-lane="${index}" data-lanes="${laneCount}">${statusIcon(event.status)}<span class="wk-ev-name">${escapeHtml(event.name)}</span><span class="wk-ev-time">${event.time}</span></button>`;
           })
           .join('');
         return `<div class="wk-lane" role="group" aria-label="${label}">${fixed}${buttons}</div>`;

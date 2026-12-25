@@ -471,6 +471,8 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     // 還沒約好就移除卡片，那位客人會漏掉：先問。
     const handled = page.getByRole('dialog', { name: '標記已處理？' });
     await expect(handled).toContainText('建立預約的話，請先建立');
+    // 電腦上確認框蓋住卡片：寫出是哪一筆。
+    await expect(handled).toContainText(/這個事件 \d+月\d+日/u);
     expect(handledCandidate).toBeUndefined();
     await handled.getByRole('button', { name: '標記已處理' }).click();
     await expect
@@ -1482,12 +1484,16 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     const never = card(page, '忙碌：會議');
     await expect(never).toContainText('診所本來就沒有這段忙碌');
     await expect(never).not.toContainText(/客人約(不)?得到|兩邊相同/);
+    // 事件已經刪掉了：寫的是它原本的時間，不像還在日曆上。
+    await expect(never.locator('.cp-diff dd')).toHaveText(
+      'Google 日曆原本 9月18日（三）10:00–10:30'
+    );
     // 「解除忙碌時段」伺服器一定拒絕：不給。
     await expect(never.getByRole('button')).toHaveText(['標記已處理']);
     await never.getByRole('button').click();
     const dialog = page.getByRole('dialog', { name: '標記已處理？' });
     await expect(dialog.locator('p')).toHaveText(
-      '兩邊都不會變，只是把這筆從清單拿掉。送出後無法復原。'
+      '「忙碌：會議」 9月18日（三）10:00–10:30\n兩邊都不會變，只是把這筆從清單拿掉。送出後無法復原。'
     );
     // 沒有東西會變：不用紅色的危險樣式。
     const go = dialog.getByRole('button', { name: '標記已處理' });
@@ -1502,7 +1508,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     ]);
   });
 
-  test('讀不到診所的時間：兩顆決定一樣重，確認視窗寫出兩邊各會怎樣', async ({
+  test('讀不到診所的時間：兩個選項一樣重、比「重新讀取」輕，確認視窗主要的是返回', async ({
     page
   }) => {
     await page.setViewportSize({ width: 375, height: 812 });
@@ -1528,6 +1534,31 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     });
     await page.goto('/staff?calendarPilot=1');
     const target = card(page, '合成患者甲');
+    const look = (name: string) =>
+      target.getByRole('button', { name }).evaluate((node) => {
+        const action = getComputedStyle(node.lastElementChild ?? node);
+        return {
+          face: `${getComputedStyle(node).backgroundColor} ${getComputedStyle(node).backgroundImage}`,
+          weight: Number(action.fontWeight),
+          sizes: [...node.querySelectorAll('*')].map((part) =>
+            parseFloat(getComputedStyle(part).fontSize)
+          )
+        };
+      });
+    const reread = await look('重新讀取');
+    const keep = await look('保留診所的時間');
+    const take = await look('採用 Google 的時間');
+    expect({ ...take, sizes: [] }).toEqual({ ...keep, sizes: [] });
+    expect(keep.face).toBe('rgba(0, 0, 0, 0) none');
+    expect(reread.face).not.toBe(keep.face);
+    expect(keep.weight).toBeLessThan(reread.weight);
+    // 時間不放大，但字仍然至少 16px。
+    expect(new Set([...keep.sizes, ...take.sizes])).toEqual(new Set([16]));
+    const readable = await new AxeBuilder({ page })
+      .include('[data-candidates]')
+      .withRules(['color-contrast', 'target-size'])
+      .analyze();
+    expect(readable.violations).toEqual([]);
     for (const [label, clinic, google] of [
       [
         '保留診所的時間',
@@ -1546,9 +1577,14 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       await expect(dialog).toContainText(google);
       await expect(dialog).toContainText('可以先返回，按「重新讀取」');
       await expect(dialog).not.toContainText('取代');
+      // 建議先返回去讀時間：主要的是「返回」，照樣做的降一級但仍按得下去。
+      await expect(
+        dialog.getByRole('button', { name: '返回，不處理' })
+      ).toHaveClass('cp-button cp-button-primary');
       await expect(dialog.getByRole('button', { name: label })).toHaveClass(
-        'cp-button cp-button-primary'
+        'cp-button'
       );
+      await expect(dialog.getByRole('button', { name: label })).toBeEnabled();
       // 日期時間與「Google 日曆」各自在同一行。
       const heights = await dialog
         .locator('#cp-confirm-detail .cp-when')
@@ -2640,6 +2676,45 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     ]);
     await expect(page.getByRole('heading')).toBeFocused();
     await expect(page).toHaveTitle('日曆的變更都處理完了｜一森渼診所');
+  });
+
+  test('都處理完時，橫幅緊接在「重新讀取」下面，中間不空一行', async ({
+    page
+  }) => {
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({ json: [] });
+        return true;
+      },
+      statusGet: async (_count, route) => {
+        await route.fulfill({
+          json: {
+            health: 'healthy',
+            activeSource: null,
+            lastSuccessfulSyncAt: '2030-09-04T01:00:00.000Z',
+            nextScheduledSyncAt: '2030-09-04T01:05:00.000Z',
+            pendingCandidateCount: 0,
+            conflictCount: 0,
+            expiresAt: '2030-09-30T00:00:00.000Z'
+          }
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const clear = page.locator('[data-lead][data-clear]');
+    await expect(clear).toBeVisible();
+    for (const width of [320, 375, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const gap = async () =>
+        (await clear.boundingBox())!.y -
+        (await page
+          .locator('.cp-head')
+          .boundingBox()
+          .then((box) => box!.y + box!.height));
+      await expect.poll(gap, `${width}`).toBeGreaterThanOrEqual(8);
+      expect(await gap(), `${width}`).toBeLessThanOrEqual(24);
+    }
   });
 
   for (const [unsent, title] of [
@@ -6268,6 +6343,53 @@ test.describe('CAL-PILOT time blocks', () => {
     ]);
     await expect(page.locator('[data-lead]')).toContainText(
       '照日期排，讀不到時間的在最後'
+    );
+  });
+
+  test('只有一筆時說明不寫排序；手機上說明不把一個詞拆成兩行', async ({
+    page
+  }) => {
+    const lead = page.locator('[data-lead]');
+    // 每一行的字：同一個 top 的算一行。
+    const lines = () =>
+      lead.evaluate((node) => {
+        const found: { top: number; text: string }[] = [];
+        const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        for (let text = texts.nextNode(); text; text = texts.nextNode())
+          for (let at = 0; at < text.textContent!.length; at += 1) {
+            const range = document.createRange();
+            range.setStart(text, at);
+            range.setEnd(text, at + 1);
+            const { top } = range.getBoundingClientRect();
+            const line = found.at(-1);
+            if (line && Math.abs(line.top - top) < 8)
+              line.text += text.textContent![at];
+            else found.push({ top, text: text.textContent![at]! });
+          }
+        return found.map(({ text }) => text.trim());
+      });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    await expect(lead).toHaveText(
+      '9 筆要確認，照日期排，讀不到時間的在最後。確認前，診所的預約不變，Google 已是新的。'
+    );
+    for (const width of [320, 375, 390]) {
+      await page.setViewportSize({ width, height: 812 });
+      const shown = await lines();
+      expect(shown.length, `${width}`).toBeGreaterThan(1);
+      // 換行只在標點後面。
+      for (const line of shown) expect(line, `${width}`).toMatch(/[，。]$/u);
+    }
+
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({ json: reviewCandidates().slice(0, 1) });
+        return true;
+      }
+    });
+    await page.reload();
+    await expect(lead).toHaveText(
+      '1 筆要確認。確認前，診所的預約不變，Google 已是新的。'
     );
   });
 

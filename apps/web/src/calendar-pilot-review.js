@@ -111,11 +111,17 @@ export function compareRows(candidate) {
   const sameTime = (left, right) =>
     Date.parse(left.startsAt) === Date.parse(right.startsAt) &&
     Date.parse(left.endsAt) === Date.parse(right.endsAt);
+  /** @type {{ field: string, clinic: string | string[], google: string | string[], source?: string, same: boolean }[]} */
   const rows = [
     {
       field: TIME_FIELD,
       clinic,
       google,
+      // 事件已經刪掉了：寫的是它原本的時間。
+      source:
+        neverClosed(candidate) && candidate.startsAt
+          ? `${GOOGLE_SOURCE}原本`
+          : undefined,
       same:
         Array.isArray(clinic) && Array.isArray(google)
           ? sameTime(candidate.before, candidate)
@@ -195,14 +201,21 @@ export function candidateGroup(candidate) {
  * 伺服器的候選換成畫面要說的樣子（送出的編號與版本不變）。
  * - 還沒採用過的忙碌事件在 Google 上又改了一次，伺服器記成 update_block，before 是
  *   上一次的 Google 時間。診所從來沒有這一段，所以照新的忙碌時段說。
- *   還沒採用就在 Google 上刪掉的（neverClosed）也一樣，診所那一欄不寫時間。
+ *   還沒採用就在 Google 上刪掉的（neverClosed）也一樣，診所那一欄不寫時間；
+ *   刪掉的事件常常不帶時間，寫的是 before 那個它原本的時間。
  * - 清單沒帶診所的時間：用單筆預約讀到的補上；已取消、爽約的不補，那不是現在的時間。
  * - visit：診所這筆已到診或看完，時間不能再改（伺服器一定拒絕採用）。
  */
 export function shownCandidate(candidate, booking) {
   if (candidate.kind === 'update_block' && !candidate.appointmentId)
     return { ...candidate, kind: 'create_block', before: null };
-  if (neverClosed(candidate)) return { ...candidate, before: null };
+  if (neverClosed(candidate))
+    return {
+      ...candidate,
+      ...candidate.before,
+      kind: candidate.kind,
+      before: null
+    };
   if (
     lacksClinicTime(candidate) &&
     booking?.startsAt &&
@@ -464,7 +477,8 @@ export function whenChunks(piece) {
   return piece.split(/(?=（)|(?=–.)/);
 }
 
-const withBreaks = (nodes) =>
+/** 每一段之間可以換行。 */
+export const withBreaks = (nodes) =>
   nodes.flatMap((node, index) =>
     index === 0 ? [node] : [document.createElement('wbr'), node]
   );
@@ -503,7 +517,7 @@ export function renderComparison(list, rows, choices = []) {
       ? [['兩邊相同', row.google]]
       : [
           [CLINIC_SOURCE, row.clinic],
-          [GOOGLE_SOURCE, row.google]
+          [row.source ?? GOOGLE_SOURCE, row.google]
         ];
     for (const [index, [source, text]] of sides.entries()) {
       if (text === NO_CLINIC) continue;

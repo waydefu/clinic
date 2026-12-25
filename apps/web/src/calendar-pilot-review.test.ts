@@ -212,6 +212,53 @@ describe('calendar review per-field comparison', () => {
   });
 });
 
+describe('沒加進診所就在 Google 上刪掉的忙碌', () => {
+  const before = {
+    displayLabel: '忙碌：會議',
+    startsAt: '2030-09-08T06:00:00.000Z',
+    endsAt: '2030-09-08T06:30:00.000Z'
+  };
+  const released = {
+    ...base,
+    kind: 'release_block',
+    displayLabel: '忙碌：會議',
+    appointmentId: null,
+    before
+  };
+  const google = ['9月8日（日）', '14:00–14:30'];
+
+  it('時間寫明是 Google 日曆「原本」的；事件自己不帶時間時，用刪掉前的時間', () => {
+    for (const gone of [
+      released,
+      // 刪掉的事件常常只剩編號：讀不出標題與時間。
+      { ...released, displayLabel: '診所預約', startsAt: null, endsAt: null }
+    ]) {
+      const shown = shownCandidate(
+        gone.startsAt === null ? gone : { ...gone, ...before },
+        undefined
+      );
+      expect(shown).toMatchObject({ kind: 'release_block', before: null });
+      expect(shown.displayLabel).toBe('忙碌：會議');
+      expect(compareRows(shown)).toMatchObject([
+        { source: 'Google 日曆原本', clinic: '診所沒有這筆', google }
+      ]);
+    }
+  });
+
+  it('兩邊的時間都讀不到時只寫已刪除，不說「原本已刪除」；診所有的那一種不變', () => {
+    const unknown = { ...released, startsAt: null, endsAt: null, before: null };
+    expect(compareRows(shownCandidate(unknown, undefined))[0]).toMatchObject({
+      google: '已刪除'
+    });
+    expect(
+      compareRows(shownCandidate(unknown, undefined))[0]?.source
+    ).toBeUndefined();
+    expect(
+      compareRows({ ...released, appointmentId: 'block_1' })[0]?.source
+    ).toBeUndefined();
+  });
+});
+
 describe('candidate headline: one sentence for every kind', () => {
   const named = { ...base, appointmentPatientName: '許雅慧' };
   // 清單帶得到診所那筆的時間（平常的樣子）。

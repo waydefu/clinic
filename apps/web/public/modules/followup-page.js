@@ -41,6 +41,24 @@ export function loadFollowUpStyles(documentRef = globalThis.document) {
   return styles;
 }
 
+/**
+ * 這一位的登錄表單，等它的位置連續三格不動才回傳（最多等 30 格）。第一次打開時樣式剛
+ * 套上，減少動態的 0.01ms 過渡要再一兩格版面才到位；電腦忙的時候固定等兩格不夠，量到的
+ * 位置差 32px，捲過去後名字會被結果訊息蓋住。
+ */
+export async function settledForm(id) {
+  const find = () =>
+    document.querySelector(`[data-follow-up-form="${CSS.escape(id)}"]`);
+  let last;
+  for (let frame = 0, still = 0; frame < 30 && still < 3; frame += 1) {
+    await new Promise((done) => requestAnimationFrame(done));
+    const top = find()?.getBoundingClientRect().top;
+    still = top === last ? still + 1 : 0;
+    last = top;
+  }
+  return find();
+}
+
 function requestStyles(documentRef) {
   const stylesheet = documentRef.createElement('link');
   stylesheet.rel = 'stylesheet';
@@ -459,10 +477,24 @@ function drawAlso({ state, elements }) {
     taipeiTodayDate()
   );
   box.hidden = alsoListed === 0;
+  // 同一位只算一次；每一位寫在他真正在的那一段。
+  const inList = (rows) =>
+    new Set(
+      rows
+        .filter(({ target }) => target.kind === 'follow_up')
+        .map(({ target }) => target.id)
+    ).size;
+  const { later } = splitContacts(contacts?.rows ?? [], taipeiTodayDate());
+  const waiting = inList(later);
+  const calling = alsoListed - waiting;
+  const where =
+    waiting === 0
+      ? '，在「要聯絡的客人」裡'
+      : calling === 0
+        ? '，在「之後再打」裡'
+        : `：${calling} 位在「要聯絡的客人」，${waiting} 位在「之後再打」`;
   box.textContent =
-    alsoListed === 0
-      ? ''
-      : `還有 ${alsoListed} 位也沒約回診，在「要聯絡的客人」或「之後再打」裡。`;
+    alsoListed === 0 ? '' : `還有 ${alsoListed} 位也沒約回診${where}。`;
   const none = box.parentElement.querySelector('[data-none]');
   if (none !== null) none.hidden = alsoListed > 0;
 }

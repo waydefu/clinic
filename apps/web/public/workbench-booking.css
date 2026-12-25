@@ -283,10 +283,15 @@
 .booking-dock > p {
   margin: 0;
 }
+/* 時間、還缺的那一句各自整段換行；兩行仍比按鈕矮，條不會變高。 */
 #booking-slot-hint {
   font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
   overflow-wrap: anywhere;
   word-break: keep-all;
+}
+#booking-slot-hint > span {
+  display: inline-block;
 }
 .booking-dock > .form-status {
   grid-column: 1 / -1;
@@ -372,6 +377,12 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
     scroll-padding-bottom: calc(
       var(--tabs-height) + var(--space-sm) + env(safe-area-inset-bottom)
     );
+  }
+}
+/* 320px 的手機：還有缺的先寫缺的，填好了再寫時間（月曆上也看得到選了哪一格）。 */
+@container (max-width: 19rem) {
+  #booking-slot-hint > :first-child:not(:last-child) {
+    display: none;
   }
 }
 /* 字放大到 200% 的手機：送出鍵自己一行，條跟著內容走。 */

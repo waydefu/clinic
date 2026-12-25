@@ -1,5 +1,5 @@
 {
-  "apps/web/public/admin-bootstrap.js": 141,
+  "apps/web/public/admin-bootstrap.js": 139,
   "apps/web/public/clinic-site.js": 3,
   "apps/web/public/modules/admin-bootstrap/bell.js": 4,
   "apps/web/public/modules/admin-bootstrap/week.js": 3,
@@ -23,5 +23,5 @@
   "apps/web/public/patient-app.js": 102,
   "apps/web/public/theme.js": 3,
   "apps/web/src/calendar-pilot-boot.js": 4,
-  "apps/web/src/calendar-pilot-entry.js": 7
+  "apps/web/src/calendar-pilot-entry.js": 5
 }

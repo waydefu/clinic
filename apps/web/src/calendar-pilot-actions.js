@@ -23,16 +23,13 @@ export const actionText = (button) => button.lastElementChild ?? button;
  */
 export function lockButton(button, pendingLabel) {
   const card = button.closest('li');
-  if (
-    button.getAttribute('aria-disabled') === 'true' ||
-    card?.getAttribute('aria-busy') === 'true'
-  )
-    return undefined;
+  if (isLocked(button)) return undefined;
   const label = actionText(button);
   const text = label.textContent;
-  const others = [...(card?.querySelectorAll('button') ?? [])]
-    .filter((other) => other !== button)
-    .filter((other) => other.getAttribute('aria-disabled') !== 'true');
+  const others = [...(card?.querySelectorAll('button') ?? [])].filter(
+    (other) =>
+      other !== button && other.getAttribute('aria-disabled') !== 'true'
+  );
   button.setAttribute('aria-disabled', 'true');
   button.setAttribute('data-pending', '');
   label.textContent = pendingLabel;
