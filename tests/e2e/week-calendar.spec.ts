@@ -251,8 +251,10 @@ test.describe('行動版週檢視', () => {
       )
     );
     const middle = (box: typeof time) => box!.y + box!.height / 2;
-    expect(Math.abs(middle(time) - middle(name))).toBeLessThan(6);
-    expect(Math.abs(middle(time) - middle(kind))).toBeLessThan(6);
+    // 時間是一塊有底色的方塊，比名字高：名字要落在它的上下範圍裡。
+    expect(middle(name)).toBeGreaterThan(time!.y);
+    expect(middle(name)).toBeLessThan(time!.y + time!.height);
+    expect(Math.abs(middle(name) - middle(kind))).toBeLessThan(6);
     await expect(lastEvent.locator('.appt-caret')).toBeVisible();
 
     // 打開後「初診、項目、電話」只寫一次。

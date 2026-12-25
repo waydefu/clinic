@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { expect, test } from './support/test';
@@ -105,7 +105,7 @@ test.describe('followup page: customers to call', () => {
     // 件數和畫面上一位一位數得到的一樣：要打電話 3（今天要打的、改期或取消的、要約回診的）、
     // 還沒登錄 1、還沒約 1；過了時間的與之後再打的不算。側欄與這行同一個數字
     await expect(page.locator('#follow-up-summary')).toHaveText(
-      '共 5 件要處理：要打電話\u00a03，還沒登錄\u00a01，還沒約\u00a01。'
+      '共 5 件要處理：要打電話\u00a03，還沒登錄\u00a01，還沒約\u00a01。過了時間還沒處理的、之後才要打的另外列，不算在內。'
     );
     await expect(page.locator('#nav-follow-up-count')).toHaveText('5');
     await expect(
@@ -539,6 +539,128 @@ test.describe('followup page: customers to call', () => {
     await expect(input).toBeFocused();
   });
 
+  // 收起來後看不到的欄位，不能讓整個工作臺一直當成「正在填」。
+  test('「之後再打」選了日期沒送出就收起來：其他頁照樣更新；再打開日期還在，送的是那一位那一天', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      contacts: [
+        contact('appointment_e', { nextCallOn: taipeiDay(10) }),
+        contact('appointment_f', { nextCallOn: taipeiDay(11) })
+      ]
+    });
+    await open(page);
+    const fold = page.locator('[data-contact-later] > summary');
+    await fold.click();
+    const item = row(page, 'appointment_f');
+    const input = item.locator('input[type="date"]');
+    const day = taipeiDay(4);
+    await item.getByRole('button', { name: '沒接' }).click();
+    await input.fill(day);
+    await fold.click();
+    await expect(item).toBeHidden();
+
+    // 另一臺多了一筆：今天頁按「重新整理資料」要看得到。
+    server.rows.push(
+      visit('appointment_new', {
+        status: 'arrived',
+        startsAt: `${taipeiDay()}T10:00:00.000+08:00`,
+        endsAt: `${taipeiDay()}T10:30:00.000+08:00`,
+        patient: { name: '合成客人新來', phone: '0912000333' }
+      })
+    );
+    await showPanel(page, 'overview');
+    await page.locator('#sync-refresh').click();
+    await expect(page.locator('#today-list')).toContainText('合成客人新來');
+
+    // 名單也換過一份（前面那一位同事剛改過）：再打開時，日期還在原本那一位。
+    server.contacts[0].revision = 3;
+    server.contacts[0].nextCallOn = taipeiDay(12);
+    await showPanel(page, 'follow-up-section');
+    const reread = page.waitForResponse('**/v1/contacts');
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('contacts:changed'));
+      document.getElementById('sync-refresh')?.click();
+    });
+    await reread;
+    await fold.click();
+    await expect(page.locator('#contact-later input[type="date"]')).toHaveCount(
+      1
+    );
+    await expect(input).toHaveValue(day);
+    await item.getByRole('button', { name: '記下沒接' }).click();
+    await expect(page.locator('#status')).toContainText('合成客人f：沒接');
+    expect(server.posted).toEqual([
+      {
+        path: '/v1/contacts/outcome',
+        body: expect.objectContaining({
+          target: { kind: 'appointment', id: 'appointment_f' },
+          outcome: 'no_answer',
+          nextCallOn: day
+        })
+      }
+    ]);
+  });
+
+  for (const width of [390, 1280])
+    test(`每一列只有一顆主要動作在最右邊；「不要再聯絡」最淡，不和「沒接」同重（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await serve(page, {
+        contacts: MANY,
+        rows: [
+          visit('appointment_v', {
+            followUp: { decision: 'required', dueAt: null, current: true }
+          })
+        ]
+      });
+      await open(page);
+      const main = async (item: Locator, name: string) => {
+        const primary = item.locator('.contact-acts > .button-primary');
+        await expect(primary).toHaveText(name);
+        // 主要的在最後一行的最右邊。
+        const edge = await item.locator('.contact-acts').evaluate((acts) => {
+          const boxes = [...acts.querySelectorAll('button')].map((button) =>
+            button.getBoundingClientRect()
+          );
+          const last = acts
+            .querySelector('.button-primary')!
+            .getBoundingClientRect();
+          return (
+            Math.max(...boxes.map((one) => one.right)) - last.right < 1 &&
+            Math.max(...boxes.map((one) => one.bottom)) - last.bottom < 1
+          );
+        });
+        expect(edge, name).toBe(true);
+      };
+      await main(row(page, 'appointment_a'), '聯絡到了');
+      await main(followRow(page, 'patient_c'), '約回診');
+      await main(row(page, 'appointment_d'), '去處理這一筆');
+      const pending = page.locator('[data-followup-pending-row]');
+      await main(pending, '約回診');
+      const weight = (button: Locator) =>
+        button.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return {
+            filled: style.backgroundColor !== 'rgba(0, 0, 0, 0)',
+            bold: Number(style.fontWeight) >= 500
+          };
+        });
+      const quiet = { filled: false, bold: false };
+      const item = row(page, 'appointment_a');
+      expect(
+        await weight(item.getByRole('button', { name: '不要再聯絡' }))
+      ).toEqual(quiet);
+      expect(
+        await weight(pending.getByRole('button', { name: '不用回診' }))
+      ).toEqual(quiet);
+      expect(await weight(item.getByRole('button', { name: '沒接' }))).toEqual({
+        filled: true,
+        bold: true
+      });
+    });
+
   // 讀到一半的名單這時才回來，而且「之後才要打的」已經沒有人了。
   for (const how of ['填日期', '按著按鈕'] as const)
     test(`「之後才要打的」${how}時名單變空：那一塊先留著，放開才收`, async ({
@@ -621,10 +743,10 @@ test.describe('followup page: customers to call', () => {
     });
     await open(page);
     await expect(page.locator('#follow-up-summary')).toContainText(
-      '要打電話\u00a00，還沒登錄\u00a01，還沒約\u00a00'
+      '要打電話\u00a00，還沒登錄\u00a01，還沒約\u00a00。之後才要打的另外列，不算在內。'
     );
     await expect(page.locator('[data-also-listed]')).toHaveText(
-      '還有 1 位也沒約回診，在「要聯絡的客人」或「之後再打」裡，不算進「還沒約」的件數。'
+      '還有 1 位也沒約回診，在「要聯絡的客人」或「之後再打」裡。'
     );
   });
 
@@ -1814,7 +1936,7 @@ test.describe('visits older than a week that nobody finished', () => {
     await showAllAppointments(page);
     await page.locator('#appointment-search').fill('林雅婷');
     await expect(page.locator('#appointment-result-summary')).toContainText(
-      '更早的只列還沒處理完的'
+      '更早的只找還沒處理完的'
     );
     const old = card(page, 'appointment_old');
     await openCard(old);

@@ -175,7 +175,7 @@ const PERIODS = [
   [1020, 'leaf', '下午'],
   [1440, 'mist', '晚上']
 ];
-const periodOf = (iso) => {
+export const periodOf = (iso) => {
   const minutes = taipeiMinutes(iso);
   return PERIODS.find(([end]) => minutes < end);
 };
@@ -491,13 +491,11 @@ export function headcount(statuses) {
     noShow
   };
 }
-/** 「，另有爽約 1 位」：不在前面的位數裡；沒有就不寫。 */
+/** 「，另有爽約 1」：不在前面的位數裡；沒有就不寫。 */
 export const noShowText = (count) =>
-  count > 0
-    ? `，另有${APPOINTMENT_STATUS_LABELS.no_show}\u00a0${count}\u00a0位`
-    : '';
+  count > 0 ? `，另有${APPOINTMENT_STATUS_LABELS.no_show}\u00a0${count}` : '';
 
-/** 「10 位，看完 2，到了在等 1，另有爽約 1 位」。 */
+/** 「10 位，看完 2，在等 1，另有爽約 1，可約 17」：手機上一行放得下。 */
 export function todaySummary(state, day = taipeiTodayDate()) {
   const statuses = state.appointments
     .filter((item) => taipeiDate(item.startsAt) === day)
@@ -533,9 +531,9 @@ export function renderTodaySummary(
   if (nothingToday(state, day)) return updated;
   const open =
     day === taipeiTodayDate() && counts.available > 0
-      ? `，還可約\u00a0<span id="available-count">${counts.available}</span>\u00a0個時段`
+      ? `，可約\u00a0<span id="available-count">${counts.available}</span>`
       : '';
-  return `<span id="confirmed-count">${counts.total}</span> 位，看完 <span id="completed-count">${counts.done}</span>，到了在等 ${counts.waiting}${noShowText(counts.noShow)}${open}${updated}`;
+  return `<span id="confirmed-count">${counts.total}</span> 位，看完 <span id="completed-count">${counts.done}</span>，在等 ${counts.waiting}${noShowText(counts.noShow)}${open}${updated}`;
 }
 
 // 今天頁的提醒膠囊（#task-list）。每一項都有去處；數量是 0 的不顯示（紅只給過時）。
@@ -958,7 +956,7 @@ const RECENT_ONLY = {
 
 /** 沒選狀態、沒打字時只列今天以後的：寫出來，才知道以前的怎麼找。 */
 const FROM_TODAY =
-  '這裡先列今天和之後的。要找以前的，請輸入姓名或電話，或選狀態。';
+  '先列今天和之後的；打字或選狀態，也找最近一週的。更早的只找還沒處理完的。';
 
 /** 清單只列得出一部分時，說清楚是哪些；選了「今天」的不用說。 */
 export const searchLimit = (state, filters) =>
@@ -968,7 +966,7 @@ export const searchLimit = (state, filters) =>
   filters.query.trim() === ''
     ? FROM_TODAY
     : state.online === true && filters.status !== 'today'
-      ? `找得到最近一週和之後的預約；更早的只列還沒處理完的。${sentence(backlogGap(state, filters.status === 'overdue'))}`
+      ? `找了最近一週和之後的；更早的只找還沒處理完的。${sentence(backlogGap(state, filters.status === 'overdue'))}`
       : '');
 
 export function appointmentPageLabels(page, truncated = false) {
@@ -1007,10 +1005,7 @@ export function renderAppointments(
       '資料還沒全部讀到，只找了讀到的這些。'
     );
   if (page.totalCount === 0)
-    return emptyState(
-      '沒有符合條件的預約',
-      `可以改搜尋字或狀態，或按「建立預約」新增。${searchLimit(state, filters)}`
-    );
+    return emptyState('沒有符合條件的預約', searchLimit(state, filters));
 
   // session 可能還沒建立（測試夾具、登入前的初始畫面）：缺 session 一律視為沒有任何權限。
   const canManageFollowUp = canManageFollowUpOf(state);

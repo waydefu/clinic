@@ -167,6 +167,20 @@
   justify-content: flex-end;
 }
 
+/* 會結束這一件的（不要再聯絡、不用回診）：不上底色、只有一條淡框，字細一階，靠左和
+   其他幾顆分開。 */
+.contact-acts > .contact-quiet {
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--ink-muted);
+  font-weight: var(--weight-regular);
+  margin-inline-end: auto;
+}
+.contact-acts > .contact-quiet:hover {
+  background: var(--tint-quiet-1);
+  color: var(--ink);
+}
+
 .contact-acts .button {
   min-block-size: var(--control-height-md);
   padding-inline: var(--space-2xs);

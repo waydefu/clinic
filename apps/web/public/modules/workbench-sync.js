@@ -163,7 +163,15 @@ export function startWorkbenchSync({
       elements['sync-line'].hidden = false;
       elements['sync-line'].classList.toggle('is-failed', !status.ok);
       elements['sync-title'].hidden = status.ok;
-      elements['sync-text'].textContent = syncText(status);
+      // 手機的今天頁只露出「更新於 14:05」：「資料」兩個字分開放，樣式才收得起來。
+      const text = syncText(status);
+      const cut = text.lastIndexOf('資料更新於');
+      const word = document.createElement('span');
+      word.className = 'sync-word';
+      word.textContent = '資料';
+      elements['sync-text'].replaceChildren(
+        ...(cut < 0 ? [text] : [text.slice(0, cut), word, text.slice(cut + 2)])
+      );
       onStatus();
     }
   });

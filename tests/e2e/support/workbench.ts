@@ -326,6 +326,8 @@ export async function openCard(card: Locator): Promise<void> {
   if ((await card.getAttribute('class'))?.includes('is-open')) return;
   await card.locator('[data-appointment-open]').first().click();
   await expect(card).toHaveClass(/is-open/);
+  // 打開時會捲到這一筆：停下來再量位置、再按下一顆。
+  await waitForScrollIdle(card.page());
 }
 
 /** 展開卡片裡的「更多」（刪除收在這裡；已展開就不動）。 */

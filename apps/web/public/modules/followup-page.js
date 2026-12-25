@@ -151,10 +151,12 @@ export function contactRowHtml(row, state, today) {
     row.reason === 'follow_up_unbooked' &&
     permissionsOf(state).includes(PERMISSIONS.CREATE_BOOKING);
   const outcomeButton = (outcome) =>
-    `<button class="button${outcome === 'reached' && !bookable ? ' button-primary' : ' button-tertiary'}" type="button" data-contact-outcome="${outcome}"${open?.kind === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
-  // 主要的在最右邊（拇指側）；畫面順序就是標記順序。
+    `<button class="button ${outcome === 'do_not_contact' ? 'contact-quiet' : outcome === 'reached' && !bookable ? 'button-primary' : 'button-tertiary'}" type="button" data-contact-outcome="${outcome}"${open?.kind === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
+  // 一列一顆主要的，在最右邊（拇指側）：能約的是「約回診」，過了時間的是「去處理這一筆」，
+  // 其餘是「聯絡到了」。會結束這一件的「不要再聯絡」最淡，靠左和「沒接」分開。
+  // 畫面順序就是標記順序。
   const acts = overdue
-    ? `<button class="button button-tertiary" type="button" data-contact-go="${escapeHtml(row.appointmentId ?? row.target.id)}">去處理這一筆</button>`
+    ? `<button class="button button-primary" type="button" data-contact-go="${escapeHtml(row.appointmentId ?? row.target.id)}">去處理這一筆</button>`
     : ['do_not_contact', 'call_later', 'no_answer', 'reached']
         .map(outcomeButton)
         .join('') +
@@ -175,7 +177,7 @@ export function laterHtml({ rows = [] }, state, today) {
   const { later } = splitContacts(rows, today);
   return later.length === 0
     ? ''
-    : `<h3 class="subsection-title">之後才要打的（不算在上面的件數裡）</h3><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-tertiary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${listHtml(later, state, today)}</details>`;
+    : `<h3 class="subsection-title">之後才要打的</h3><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-tertiary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${listHtml(later, state, today)}</details>`;
 }
 
 /** 「要聯絡的客人」那一段的內容（不含外框）；之後才要打的在 laterHtml。 */
@@ -190,7 +192,7 @@ export function contactsHtml({ rows, truncated }, state, today, status) {
         )
       : line('讀取中…');
   const { now: listed, later } = splitContacts(rows, today);
-  // 過了時間還沒處理的在今天頁處理，不算在件數裡：另外放一段，數字才對得起來。
+  // 過了時間還沒處理的在今天頁處理，不算在件數裡（summaryHtml 寫明）：另外放一段。
   const overdue = listed.filter((row) => row.reason === 'overdue');
   const now = listed.filter((row) => row.reason !== 'overdue');
   const list = (items) => listHtml(items, state, today);
@@ -203,7 +205,7 @@ export function contactsHtml({ rows, truncated }, state, today, status) {
         ? line('今天的電話都打完了。')
         : '',
     overdue.length > 0
-      ? `<p class="contact-aside">過了時間還沒處理的（不算在上面的件數裡）</p>${list(overdue)}`
+      ? `<p class="contact-aside">過了時間還沒處理的</p>${list(overdue)}`
       : '',
     truncated ? line(`只列出前面的 ${rows.length} 位，處理完再看後面的。`) : ''
   ].join('');
@@ -394,7 +396,7 @@ function unbookedHtml(state) {
         decision.dueDate === undefined
           ? `${item}醫師沒有指定日期`
           : `${item}醫師希望 <b>${escapeHtml(dayText(decision.dueDate))}</b>`;
-      return `<li class="contact-row" data-followup-pending-row="${id}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('followup')}${why}</p>${manage ? `<div class="contact-acts"><button class="button button-tertiary" type="button" data-follow-up-cancel="${id}">不用回診</button><button class="button button-tertiary" type="button" data-follow-up-edit="${id}">調整</button><button class="button button-primary" type="button" data-follow-up-book="${id}">約回診</button></div>` : ''}</li>`;
+      return `<li class="contact-row" data-followup-pending-row="${id}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('followup')}${why}</p>${manage ? `<div class="contact-acts"><button class="button contact-quiet" type="button" data-follow-up-cancel="${id}">不用回診</button><button class="button button-tertiary" type="button" data-follow-up-edit="${id}">調整</button><button class="button button-primary" type="button" data-follow-up-book="${id}">約回診</button></div>` : ''}</li>`;
     })
     .join('')}</ul>${older}`;
 }
@@ -410,8 +412,17 @@ export function summaryHtml(
     list?.rows,
     today
   );
-  if (total > 0)
-    return `<p>共 ${total} 件要處理：${calls === undefined ? '' : `要打電話\u00a0${calls}，`}還沒登錄\u00a0${unregistered}，還沒約\u00a0${unbooked}。</p>`;
+  if (total > 0) {
+    // 下面另外列的兩段不在這個數字裡：整頁只在這裡說一次。
+    const rows = list?.rows ?? [];
+    const aside = [
+      rows.some((row) => row.reason === 'overdue') && '過了時間還沒處理的',
+      splitContacts(rows, today).later.length > 0 && '之後才要打的'
+    ]
+      .filter(Boolean)
+      .join('、');
+    return `<p>共 ${total} 件要處理：${calls === undefined ? '' : `要打電話\u00a0${calls}，`}還沒登錄\u00a0${unregistered}，還沒約\u00a0${unbooked}。${aside && `${aside}另外列，不算在內。`}</p>`;
+  }
   // 名單和預約都是最新、完整的，三段都沒有了，也沒有過了時間還沒處理的，才說「都追完了」。
   if (
     !ready ||
@@ -436,7 +447,7 @@ export function summaryHtml(
 
 /**
  * 要回診還沒約、也要打電話的客人算在「要打電話」（或等日期到）：說清楚，「還沒約」的
- * 數字才不會看起來對不上。名單到了、變了都重算。
+ * 數字才不會看起來對不上。算不算進件數只在最上面說（summaryHtml）。名單到了、變了都重算。
  */
 function drawAlso({ state, elements }) {
   const box =
@@ -451,7 +462,7 @@ function drawAlso({ state, elements }) {
   box.textContent =
     alsoListed === 0
       ? ''
-      : `還有 ${alsoListed} 位也沒約回診，在「要聯絡的客人」或「之後再打」裡，不算進「還沒約」的件數。`;
+      : `還有 ${alsoListed} 位也沒約回診，在「要聯絡的客人」或「之後再打」裡。`;
   const none = box.parentElement.querySelector('[data-none]');
   if (none !== null) none.hidden = alsoListed > 0;
 }
@@ -731,8 +742,16 @@ export function bindFollowUpPage(ctx) {
   section.addEventListener(
     'toggle',
     (event) => {
-      if (event.target.matches('[data-contact-later]'))
-        laterOpen = event.target.open;
+      if (!event.target.matches('[data-contact-later]')) return;
+      laterOpen = event.target.open;
+      // 收起來後選到一半的日期看不到了，不能再算「正在填」：整個工作臺的更新會一直等它
+      // （workbench-sync.js 的 hasUnsentEdits 比的是 defaultValue）。日期已經記在 forms，
+      // 重畫、再打開都還在。
+      if (!laterOpen)
+        for (const input of event.target.querySelectorAll(
+          '[name="nextCallOn"]'
+        ))
+          input.defaultValue = input.value;
     },
     true
   );
