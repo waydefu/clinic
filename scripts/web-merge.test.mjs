@@ -14,7 +14,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { collectFiles, prepareSources } from './build-web.mjs';
 import { planHashedBuild } from './web-build-planner.mjs';
-import { MERGED_FILES, mergeFile, mergeListedFiles } from './web-merge.mjs';
+import {
+  MERGED_FILES,
+  isPart,
+  mergeFile,
+  mergeListedFiles,
+  sourceWithParts,
+  withParts
+} from './web-merge.mjs';
 
 const PART = 'modules/patient-app/notices.js';
 /** 三個檔都在，只有預約頁分了小檔。 */
@@ -278,6 +285,61 @@ describe('正式建置', () => {
       ).rejects.toThrow('日曆審核用到');
     await prepareSources(publicFiles(), calendar(`${public_}/ui.js`));
   });
+});
+
+describe('檢查要連小檔一起看', () => {
+  it('列出原檔和資料夾裡每一個小檔，全文也都在', () => {
+    const root = tempRoot({
+      'apps/web/public/patient-app.js': '// 原檔\n',
+      'apps/web/public/modules/patient-app/notices.js': '// 訊息\n',
+      'apps/web/public/modules/patient-app/deep/form.js': '// 表單\n',
+      'apps/web/public/modules/admin-view.js': '// 清單\n'
+    });
+    expect(withParts('patient-app.js', root)).toEqual([
+      'apps/web/public/patient-app.js',
+      'apps/web/public/modules/patient-app/deep/form.js',
+      'apps/web/public/modules/patient-app/notices.js'
+    ]);
+    for (const text of ['// 原檔', '// 訊息', '// 表單'])
+      expect(sourceWithParts('patient-app.js', root)).toContain(text);
+    expect(withParts('modules/admin-view.js', root)).toEqual([
+      'apps/web/public/modules/admin-view.js'
+    ]);
+    expect(() => withParts('store.js', root)).toThrow('不在名單上');
+  });
+});
+
+describe('Trusted Types 的檔最先執行', () => {
+  const files = new Map(
+    Object.keys(MERGED_FILES)
+      .flatMap((entry) => withParts(entry))
+      .map((path) => [
+        path.replace('apps/web/public/', ''),
+        readFileSync(path, 'utf8')
+      ])
+  );
+  /** 直接載入時，第一個碰到的「不是小檔」的檔；沒有匯入的小檔跳過。 */
+  const firstOutside = (path) => {
+    for (const [, target] of files
+      .get(path)
+      .matchAll(
+        /^(?:import\s*|(?:import|export)\b[^;='"]*?\bfrom\s*)['"](\.[^'"]+)['"]/gm
+      )) {
+      const next = join(dirname(path), target);
+      const found = isPart(next) ? firstOutside(next) : next;
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+
+  it.each(['admin-bootstrap.js', 'patient-app.js'])(
+    '%s 直接載入和併檔後都是',
+    async (entry) => {
+      expect(firstOutside(entry)).toBe('modules/trusted-html.js');
+      const [, first] = /\bfrom "([^"]+)"/.exec(await mergeFile(files, entry));
+      expect(first).toBe('./modules/trusted-html.js');
+    }
+  );
 });
 
 describe('會讓線上壞掉的寫法一律擋下', () => {

@@ -2,6 +2,7 @@ import { readFile, appendFile } from 'node:fs/promises';
 import ts from 'typescript';
 
 import { isDirectRun } from './direct-run.mjs';
+import { withParts } from './web-merge.mjs';
 
 export const TARGETS = [
   'apps/api/src/firestore/calendar-pilot.repository.ts',
@@ -15,8 +16,8 @@ export const TARGETS = [
   'apps/api/src/firestore/calendar-pilot/review-candidate.ts',
   'apps/api/src/firestore/calendar-pilot/sources.ts',
   'apps/api/src/firestore/calendar-pilot/synthetic-appointments.ts',
-  'apps/web/public/admin-bootstrap.js',
-  'apps/web/public/patient-app.js',
+  ...withParts('admin-bootstrap.js'),
+  ...withParts('patient-app.js'),
   'apps/web/public/clinic-site.css',
   'apps/web/public/styles.css',
   'apps/web/public/workbench.css'

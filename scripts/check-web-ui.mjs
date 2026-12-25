@@ -17,6 +17,7 @@ import {
   PUBLIC_PAGE_INVENTORY,
   publishDecisionsForInventory
 } from './build-web.mjs';
+import { sourceWithParts } from './web-merge.mjs';
 
 // 工作臺的標記自 2026-07-21 起直接寫在 index.html，不再有獨立的 shell 檔。
 const paths = {
@@ -60,6 +61,9 @@ const entries = await Promise.all(
   ])
 );
 const files = Object.fromEntries(entries);
+// 這三個檔分成小檔寫、發布時併回一個（PUBLISH-MERGE-2026-12-25），要連小檔一起看。
+for (const key of ['adminClient', 'patientClient', 'adminView'])
+  files[key] = sourceWithParts(paths[key].replace('apps/web/public/', ''));
 const failures = [];
 // Compare with whitespace removed. These assertions describe which construct
 // must exist, not how it is laid out; matching raw text would pin the sources

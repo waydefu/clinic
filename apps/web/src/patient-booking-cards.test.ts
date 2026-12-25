@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,6 +5,8 @@ import {
   returnInviteHtml
 } from '../public/modules/patient-booking-cards.js';
 import { patientRescheduleTargets } from '../public/modules/patient-booking-management.js';
+// @ts-expect-error — the repository gate is plain ESM with no type declarations.
+import { sourceWithParts } from '../../../scripts/web-merge.mjs';
 
 const NOW = Date.parse('2026-12-11T02:00:00Z');
 const appointment = {
@@ -144,14 +145,11 @@ describe('managed booking card', () => {
 
 // 卡片只在查詢或建立預約後才需要；靜態匯入會讓首屏多下載約 0.5 KiB。
 it('the booking page loads the cards on demand only', () => {
-  const source = readFileSync(
-    new URL('../public/patient-app.js', import.meta.url),
-    'utf8'
-  );
+  const source = sourceWithParts('patient-app.js');
   expect(source).toContain(
     "await import('./modules/patient-managed-actions.js')"
   );
   expect(source).not.toMatch(
-    /from '\.\/modules\/patient-(booking-cards|managed-actions)\.js'/
+    /from '\.(\/modules|\.)\/patient-(booking-cards|managed-actions)\.js'/
   );
 });

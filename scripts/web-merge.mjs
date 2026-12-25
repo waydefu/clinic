@@ -1,4 +1,6 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // 原始碼分成小檔、發布時併回一個檔（PUBLISH-MERGE-2026-12-25）。
 //
@@ -32,6 +34,36 @@ function partsOf(files, folder) {
 /** 這個路徑是不是名單上某個檔的小檔。 */
 export function isPart(path) {
   return Object.values(MERGED_FILES).some((folder) => path.startsWith(folder));
+}
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+
+/**
+ * 名單上的檔和它現有的小檔，從 repo 根目錄算的路徑，原檔在前。檢查「這一頁的程式」要
+ * 用這個列，只讀原檔的話，搬進小檔的那一段就沒有人看。
+ *
+ * @param {string} entry 名單上的檔，例如 `patient-app.js`
+ */
+export function withParts(entry, root = ROOT) {
+  const folder = MERGED_FILES[entry];
+  if (folder === undefined) fail(`${entry} 不在名單上。`);
+  const directory = `${root}/apps/web/public/${folder}`;
+  const parts = existsSync(directory)
+    ? readdirSync(directory, { recursive: true })
+        .map((name) => String(name).replaceAll('\\', '/'))
+        .filter((name) => name.endsWith('.js'))
+        .sort()
+    : [];
+  return [entry, ...parts.map((name) => folder + name)].map(
+    (path) => `apps/web/public/${path}`
+  );
+}
+
+/** 名單上的檔和它的小檔的全文，接成一段。 */
+export function sourceWithParts(entry, root = ROOT) {
+  return withParts(entry, root)
+    .map((path) => readFileSync(`${root}/${path}`, 'utf8'))
+    .join('\n');
 }
 
 /** esbuild 的錯誤換成一句話；自己丟的錯也從這裡出來。 */
