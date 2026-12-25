@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 
 import FlakyAllowanceReporter, {
   MAX_ALLOWED_PER_RUN,
@@ -181,5 +184,31 @@ describe('FlakyAllowanceReporter', () => {
     const reporter = new FlakyAllowanceReporter({ port: PORT });
     reporter.onTestEnd(testCase('webkit', 'flaky'), null);
     expect(reporter.onEnd({ status: 'passed' })).toEqual({ status: 'failed' });
+  });
+
+  it('hands the evidence job its test and stall counts under its own name', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'e2e-result-'));
+    const output = join(directory, 'output');
+    try {
+      vi.stubEnv('GITHUB_OUTPUT', output);
+      vi.stubEnv('E2E_JOB', '');
+      run('webkit').onEnd({ status: 'passed' });
+      expect(existsSync(output)).toBe(false);
+
+      vi.stubEnv('E2E_JOB', 'appointments-webkit-1of4');
+      run('webkit').onEnd({ status: 'passed' });
+      run('webkit', {}).onEnd({ status: 'passed' });
+      expect(readFileSync(output, 'utf8')).toBe(
+        'appointments-webkit-1of4={"tests":1,"allowed":1}\n'
+      );
+
+      vi.stubEnv('GITHUB_OUTPUT', join(directory, 'missing', 'output'));
+      expect(run('webkit').onEnd({ status: 'passed' })).toEqual({
+        status: 'failed'
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
