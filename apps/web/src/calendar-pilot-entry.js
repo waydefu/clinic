@@ -275,6 +275,8 @@ function confirmAction(
 let statusMessage = null;
 let filterSummary = '';
 let statusPaint = 0;
+/** @type {ResizeObserver | undefined} */
+let settling;
 const statusLine = (scope = root) => scope.querySelector('[data-status-line]');
 
 /** 隔一個畫面再做：先前的改變（例如清空）已經畫出來、報讀器也看得到之後。 */
@@ -282,17 +284,39 @@ function afterNextFrame(callback) {
   requestAnimationFrame(() => requestAnimationFrame(callback));
 }
 
+const listTop = () =>
+  root.querySelector('[data-candidates]')?.getBoundingClientRect().top ?? 0;
 /**
  * 字放大又遇到長的一句，結果會比說明句多好幾行、把清單往下推：看得到卡片時，頁面跟著捲
  * 一樣多，手指下的卡不動。
  */
 function holdList(change) {
-  const top = () =>
-    root.querySelector('[data-candidates]')?.getBoundingClientRect().top ?? 0;
-  const was = top();
+  const was = listTop();
   change();
   if (was < window.innerHeight)
-    window.scrollBy({ top: top() - was, behavior: 'instant' });
+    window.scrollBy({ top: listTop() - was, behavior: 'instant' });
+}
+/**
+ * WebKit 偶爾文字已經寫上去、樣式隔一兩個畫面才套上，那時候才變高：一秒內照樣跟著捲。
+ */
+function holdWhileSettling(line) {
+  // 人已經去工作臺（整頁不在畫面上）、或這一頁沒有清單：量不到位置。
+  if (!line.isConnected || !root.querySelector('[data-candidates]')) return;
+  // 手機轉向、字放大也會讓它變高，那是人自己動的，不跟。
+  const page = () =>
+    window.innerWidth + getComputedStyle(document.documentElement).fontSize;
+  const was = page();
+  let at = listTop() + window.scrollY;
+  const own = new ResizeObserver(() => {
+    if (!line.isConnected || page() !== was) return own.disconnect();
+    const now = listTop() + window.scrollY;
+    if (at - window.scrollY < window.innerHeight)
+      window.scrollBy({ top: now - at, behavior: 'instant' });
+    at = now;
+  });
+  settling = own;
+  own.observe(line);
+  setTimeout(() => own.disconnect(), 1_000);
 }
 
 /**
@@ -301,6 +325,7 @@ function holdList(change) {
  */
 function paintStatus() {
   const line = statusLine();
+  settling?.disconnect();
   if (!line) return;
   holdList(() => {
     if (statusMessage) line.dataset.tone = statusMessage.tone;
@@ -310,12 +335,13 @@ function paintStatus() {
   // 同一段時間內連續更新只寫最後一次，同一則訊息不會被寫入兩遍。
   const paint = ++statusPaint;
   afterNextFrame(() => {
-    if (paint === statusPaint)
-      holdList(() =>
-        line.append(
-          ...textNode('p', '', statusMessage?.text ?? filterSummary).childNodes
-        )
-      );
+    if (paint !== statusPaint) return;
+    holdList(() =>
+      line.append(
+        ...textNode('p', '', statusMessage?.text ?? filterSummary).childNodes
+      )
+    );
+    holdWhileSettling(line);
   });
 }
 

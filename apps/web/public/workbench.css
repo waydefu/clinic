@@ -2088,8 +2088,9 @@ select {
       background-image: var(--ink-tint), var(--face) !important;
       -webkit-text-fill-color: transparent !important;
     }
-    /* 標題與按鈕裡的小字維持原色。 */
+    /* 標題與按鈕裡的小字，和有自己底色的小標，維持原色。 */
     .heading-date,
+    .wk-today-mark,
     :is(h2, h3, button) small {
       -webkit-text-fill-color: currentcolor;
     }

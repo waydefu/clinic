@@ -94,6 +94,7 @@ export async function expectInk(
     await setTheme(page, theme);
     expect(await changedByInk(page), `${theme}：漸層動到別的`).toEqual([]);
     expect(await paintedGhosts(page), `${theme}：藏起來的字`).toEqual([]);
+    expect(await blankLabels(page), `${theme}：空白的標籤`).toEqual([]);
   }
   await setTheme(page, 'light');
 }
@@ -125,6 +126,33 @@ const paintedGhosts = (page: Page): Promise<string[]> =>
             return true;
         }
         return false;
+      })
+      .map((node) => node.textContent.trim())
+  );
+
+/**
+ * 漸層字裡面有自己底色的標籤：透明是繼承來的，自己的底又蓋住外層的漸層，字就整個不見。
+ */
+const blankLabels = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('body *')]
+      .filter((node) => {
+        const words = [...node.childNodes].some(
+          (part) => part.nodeType === 3 && part.textContent!.trim() !== ''
+        );
+        if (!words || !node.checkVisibility()) return false;
+        if (!/^rgba\(.*, 0\)$/.test(getComputedStyle(node).webkitTextFillColor))
+          return false;
+        for (let up: Element | null = node; up; up = up.parentElement) {
+          const look = getComputedStyle(up);
+          if (look.backgroundClip.includes('text')) return false;
+          if (
+            look.backgroundImage !== 'none' ||
+            !/^rgba\(.*, 0\)$/.test(look.backgroundColor)
+          )
+            return true;
+        }
+        return true;
       })
       .map((node) => node.textContent.trim())
   );

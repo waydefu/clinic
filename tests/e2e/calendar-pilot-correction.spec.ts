@@ -8321,11 +8321,13 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
 
   // 字放大兩倍時，這一句比說明句多好幾行：頁面跟著捲一樣多，手指下的卡不動。有的瀏覽器
   // 上方變高時會自己捲回來，有的不會（iPhone）：關掉它，量的才是我們自己做的。
-  for (const [width, height] of [
-    [320, 1300],
-    [560, 900]
+  // late：WebKit 偶爾文字已經寫上去，「有訊息」的樣式隔一兩個畫面才套上，那時候才變高。
+  for (const [width, height, late] of [
+    [320, 1300, false],
+    [560, 900, false],
+    [560, 900, true]
   ] as const)
-    test(`a long result after booking keeps the card where it was, at ${width}px with doubled text`, async ({
+    test(`a long result after booking keeps the card where it was, at ${width}px with doubled text${late ? ', when its style lands late' : ''}`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height });
@@ -8359,20 +8361,31 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
         route.fulfill({ status: 503, json: {} })
       );
       // 訊息寫上去的前後，卡片在畫面上的位置。
-      await page.evaluate(() => {
+      await page.evaluate((late) => {
         const at: number[] = [];
         (window as unknown as { at: number[] }).at = at;
+        const plain = new CSSStyleSheet();
+        if (late) {
+          plain.replaceSync(
+            '.cp-status-line { height: 2lh; overflow: hidden; }'
+          );
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, plain];
+        }
         new MutationObserver(() => {
           const list = document.querySelector('[data-candidates]');
           const line = document.querySelector('[data-status-line]');
           if (!list || !line?.hasAttribute('data-tone')) return;
           at.push(list.getBoundingClientRect().top);
+          if (line.textContent)
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => plain.replaceSync(''))
+            );
         }).observe(document, {
           childList: true,
           subtree: true,
           attributes: true
         });
-      });
+      }, late);
       await page.locator('#booking-form button[type="submit"]').click();
       const line = page.locator('[data-status-line]');
       await expect(line).toContainText('預約已建立，但清單暫時無法重新讀取。');
@@ -8390,6 +8403,76 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
       expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
       await expect(line).toBeInViewport();
     });
+
+  // 清單剛畫好、說明還在寫就離開：回來時不能拿離開時量的位置去捲。
+  test('going to the workbench right after the list appears and coming back does not scroll the page', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 560, height: 900 });
+    const card = takeCandidate({
+      kind: 'invalid_format',
+      status: 'pending',
+      titlePrefill: undefined,
+      suggestedPatientId: 'patient_opaque_001',
+      suggestedPatientName: TAKE_NAME
+    });
+    // 夠長才捲得動。
+    const more = [2, 3, 4, 5].map((n) => ({
+      ...card,
+      candidateId: `cand_more_${n}`
+    }));
+    const state = await mockTakeover(page, { candidates: [card, ...more] });
+    // 回來那一次讀得慢：畫面先放回來，隔一會兒才有新的說明。
+    await page.route('**/v1/calendar/candidates', async (route) => {
+      if (state.candidateReads >= 2)
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.fallback();
+    });
+    await page.addInitScript(
+      ([label, id]) => {
+        // 慢的手機：離開之前排好的下一個畫面，離開之後才輪到。
+        const frame = window.requestAnimationFrame.bind(window);
+        const late: FrameRequestCallback[] = [];
+        window.requestAnimationFrame = (run) => late.push(run);
+        const moved: number[] = [];
+        Object.assign(window, { moved });
+        window.addEventListener('scroll', () => moved.push(window.scrollY));
+        const go = new MutationObserver(() => {
+          const button = [
+            ...document.querySelectorAll<HTMLElement>(
+              '[data-candidates] button'
+            )
+          ].find((node) => node.textContent === label);
+          if (!button) return;
+          go.disconnect();
+          button.click();
+          const away = setInterval(() => {
+            if (document.querySelector('.cp-shell')) return;
+            clearInterval(away);
+            for (const run of late) run(performance.now());
+            window.requestAnimationFrame = frame;
+            window.dispatchEvent(
+              new CustomEvent('beauessence:calendar-booking-created', {
+                detail: { candidateId: id }
+              })
+            );
+          }, 5);
+        });
+        go.observe(document, { childList: true, subtree: true });
+      },
+      [`為${TAKE_NAME}建立預約`, card['candidateId']]
+    );
+    await page.goto(TAKE_REVIEW);
+    await expect(page.locator('[data-status-line]')).toContainText(
+      '預約已建立'
+    );
+    await settledScroll(page);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { moved: number[] }).moved
+      )
+    ).toEqual([]);
+  });
 
   test('leaving the booking half way: the menu works in the workbench and 日曆 goes back', async ({
     page

@@ -2634,7 +2634,8 @@ dialog {
       -webkit-text-fill-color: transparent !important;
     }
     /* 還不能按的維持實色，看得出和按得下去的不一樣；三個畫面都算。 */
-    :is(:disabled, [aria-disabled='true']) {
+    /* 下拉選單除外：它的箭頭是背景圖。 */
+    :is(:disabled, [aria-disabled='true']):not(select) {
       background-clip: border-box !important;
       background-image: var(--face) !important;
       -webkit-text-fill-color: currentcolor !important;
