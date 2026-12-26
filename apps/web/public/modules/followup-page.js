@@ -163,6 +163,8 @@ const REASON_STATUS = {
 export function contactRowHtml(row, state, today) {
   const patient = row.patient ?? {};
   const call = isCallToday(row, today);
+  // 淡彩只給今天要打的那幾位的主要動作，其餘都是白底：一眼看得出先打誰。
+  const lead = call ? 'button-primary' : 'button-secondary';
   const open = forms.get(keyOf(row));
   const overdue = row.reason === 'overdue';
   // 要回診還沒約的：在這裡就能約，不管那次看診多久以前。
@@ -170,17 +172,17 @@ export function contactRowHtml(row, state, today) {
     row.reason === 'follow_up_unbooked' &&
     permissionsOf(state).includes(PERMISSIONS.CREATE_BOOKING);
   const outcomeButton = (outcome) =>
-    `<button class="button ${outcome === 'do_not_contact' ? 'contact-quiet' : outcome === 'reached' && !bookable ? 'button-primary' : 'button-tertiary'}" type="button" data-contact-outcome="${outcome}"${open?.kind === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
+    `<button class="button ${outcome === 'do_not_contact' ? 'contact-quiet' : outcome === 'reached' && !bookable ? lead : 'button-secondary'}" type="button" data-contact-outcome="${outcome}"${open?.kind === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
   // 一列一顆主要的，在最右邊（拇指側）：能約的是下一行的「約回診」，過了時間的是「去處理
   // 這一筆」，其餘是「聯絡到了」。會結束這一件的「不要再聯絡」最淡，靠左和「沒接」分開。
   // 畫面順序就是標記順序。
   const acts = overdue
-    ? `<button class="button button-primary" type="button" data-contact-go="${escapeHtml(row.appointmentId ?? row.target.id)}">去處理這一筆</button>`
+    ? `<button class="button ${lead}" type="button" data-contact-go="${escapeHtml(row.appointmentId ?? row.target.id)}">去處理這一筆</button>`
     : ['do_not_contact', 'call_later', 'no_answer', 'reached']
         .map(outcomeButton)
         .join('') +
       (bookable
-        ? `<button class="button button-primary" type="button" data-contact-outcome="book" aria-label="幫${escapeHtml(patient.name ?? '這位客人')}約回診">約回診</button>`
+        ? `<button class="button ${lead}" type="button" data-contact-outcome="book" aria-label="幫${escapeHtml(patient.name ?? '這位客人')}約回診">約回診</button>`
         : '');
   return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(patient.name ?? '這位客人')}</b>${call ? '<span class="contact-today">今天要打</span>' : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>上次：${escapeHtml(lastResultText(row))}</span>${row.nextCallOn ? `<span>下次：${escapeHtml(dayText(row.nextCallOn))}</span>` : ''}${ownerHtml(row, state)}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
 }
@@ -196,7 +198,7 @@ export function laterHtml({ rows = [] }, state, today) {
   const { later } = splitContacts(rows, today);
   return later.length === 0
     ? ''
-    : `<h3 class="subsection-title">之後才要打的</h3><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-tertiary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${listHtml(later, state, today)}</details>`;
+    : `<h3 class="subsection-title">之後才要打的</h3><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-secondary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${listHtml(later, state, today)}</details>`;
 }
 
 /** 「要聯絡的客人」那一段的內容（不含外框）；之後才要打的在 laterHtml。 */
@@ -391,7 +393,7 @@ function unregisteredHtml(state, editingIds, today) {
     .map((appointment) => {
       const open = editingIds.has(appointment.id);
       const when = `${dayText(taipeiDate(appointment.startsAt))}${formatTime(appointment.startsAt)} 看完`;
-      return `<li class="contact-row" data-followup-row="${escapeHtml(appointment.id)}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('completed')}${escapeHtml(when)}${appointment.itemLabel ? `，${escapeHtml(appointment.itemLabel)}` : ''}</p>${canManage(state) ? `<div class="contact-acts">${open ? '' : `<button class="button button-primary" type="button" data-followup-toggle="${escapeHtml(appointment.id)}" aria-expanded="false">登錄回診</button>`}</div>` : ''}${open ? `<div class="followup-form">${decisionForm(state, appointment, editingIds, today)}</div>` : ''}</li>`;
+      return `<li class="contact-row" data-followup-row="${escapeHtml(appointment.id)}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('completed')}${escapeHtml(when)}${appointment.itemLabel ? `，${escapeHtml(appointment.itemLabel)}` : ''}</p>${canManage(state) ? `<div class="contact-acts">${open ? '' : `<button class="button button-secondary" type="button" data-followup-toggle="${escapeHtml(appointment.id)}" aria-expanded="false">登錄回診</button>`}</div>` : ''}${open ? `<div class="followup-form">${decisionForm(state, appointment, editingIds, today)}</div>` : ''}</li>`;
     })
     .join('')}</ul>${older}`;
 }
@@ -415,7 +417,7 @@ function unbookedHtml(state) {
         decision.dueDate === undefined
           ? `${item}醫師沒有指定日期`
           : `${item}醫師希望 <b>${escapeHtml(dayText(decision.dueDate))}</b>`;
-      return `<li class="contact-row" data-followup-pending-row="${id}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('followup')}${why}</p>${manage ? `<div class="contact-acts"><button class="button contact-quiet" type="button" data-follow-up-cancel="${id}">不用回診</button><button class="button button-tertiary" type="button" data-follow-up-edit="${id}">調整</button><button class="button button-primary" type="button" data-follow-up-book="${id}">約回診</button></div>` : ''}</li>`;
+      return `<li class="contact-row" data-followup-pending-row="${id}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('followup')}${why}</p>${manage ? `<div class="contact-acts"><button class="button contact-quiet" type="button" data-follow-up-cancel="${id}">不用回診</button><button class="button button-secondary" type="button" data-follow-up-edit="${id}">調整</button><button class="button button-secondary" type="button" data-follow-up-book="${id}">約回診</button></div>` : ''}</li>`;
     })
     .join('')}</ul>${older}`;
 }

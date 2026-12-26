@@ -745,6 +745,13 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 
 /* ---------- 窄螢幕 ---------- */
 @media (max-width: 48rem) {
+  /* 四段設定之間一條粗的淡色帶：每一段裡已經有細線，光靠細線分不出段落。 */
+  #draft-schedule > .st-block + .st-block {
+    border-top: var(--space-2xs) solid var(--tint-quiet-2);
+    margin-top: var(--space-lg);
+    padding-top: var(--space-lg);
+  }
+
   .st-split {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -797,6 +804,41 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   min-width: 0;
   overflow-wrap: anywhere;
   word-break: normal;
+}
+
+/* 文字放大到兩倍：橫條換到第二行，整行寬度都給時間字，不碰到刪除鍵。 */
+#schedule-weekly {
+  container-type: inline-size;
+}
+
+@container (width < 14rem) {
+  .st-week {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .st-day > .st-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .st-hours {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 320px 的手機：五個字的標題和更新時間剛好排滿一行，時間靠右，不掉到下一行。 */
+#accounts-section {
+  container-type: inline-size;
+}
+
+@container (max-width: 19rem) {
+  #accounts-section .section-heading {
+    column-gap: var(--space-4xs);
+  }
+
+  #accounts-section .sync-line:not(.is-failed, .is-waiting) {
+    margin-inline-start: auto;
+  }
 }
 
 /* 手機放大字級或橫放時，畫面太矮，固定列會蓋住正在填的欄位：改成跟著內容走。 */

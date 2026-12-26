@@ -665,7 +665,7 @@ test.describe('followup page: customers to call', () => {
   });
 
   for (const width of [390, 1280])
-    test(`每一列只有一顆主要動作在最右邊；「不要再聯絡」最淡，不和「沒接」同重（${width}px）`, async ({
+    test(`漸層只有今天要打的那一筆有；每一列主要動作在最右邊，「不要再聯絡」最淡（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 844 });
@@ -678,17 +678,17 @@ test.describe('followup page: customers to call', () => {
         ]
       });
       await open(page);
-      const main = async (item: Locator, name: string) => {
-        const primary = item.locator('.contact-acts > .button-primary');
+      const main = async (item: Locator, name: string, face: RegExp) => {
+        const buttons = item.locator('.contact-acts > button:visible');
+        const primary = buttons.last();
         await expect(primary).toHaveText(name);
+        await expect(primary).toHaveCSS('background-image', face);
         // 主要的在最後一行的最右邊。
         const edge = await item.locator('.contact-acts').evaluate((acts) => {
-          const boxes = [...acts.querySelectorAll('button')].map((button) =>
-            button.getBoundingClientRect()
+          const boxes = [...acts.querySelectorAll(':scope > button')].map(
+            (button) => button.getBoundingClientRect()
           );
-          const last = acts
-            .querySelector('.button-primary')!
-            .getBoundingClientRect();
+          const last = boxes.at(-1)!;
           return (
             Math.max(...boxes.map((one) => one.right)) - last.right < 1 &&
             Math.max(...boxes.map((one) => one.bottom)) - last.bottom < 1
@@ -696,11 +696,37 @@ test.describe('followup page: customers to call', () => {
         });
         expect(edge, name).toBe(true);
       };
-      await main(row(page, 'appointment_a'), '聯絡到了');
-      await main(followRow(page, 'patient_c'), '約回診');
-      await main(row(page, 'appointment_d'), '去處理這一筆');
+      await main(row(page, 'appointment_b'), '聯絡到了', /gradient/);
+      await main(row(page, 'appointment_a'), '聯絡到了', /^none$/);
+      await main(followRow(page, 'patient_c'), '約回診', /^none$/);
+      await main(row(page, 'appointment_d'), '去處理這一筆', /^none$/);
       const pending = page.locator('[data-followup-pending-row]');
-      await main(pending, '約回診');
+      await main(pending, '約回診', /^none$/);
+      // 整頁只有今天要打的那一筆的那一顆有漸層；其他有框的按鈕底色都一樣（白）。
+      const faces = await page
+        .locator('#follow-up-section button:visible, summary.button:visible')
+        .evaluateAll((all) =>
+          all
+            .filter((node) => !node.closest('#sync-line'))
+            .map((node) => {
+              const style = getComputedStyle(node);
+              return {
+                text: node.textContent?.trim(),
+                tinted: style.backgroundImage !== 'none',
+                due: node.closest('.is-today') !== null,
+                fill: style.backgroundColor
+              };
+            })
+        );
+      expect(faces.filter(({ tinted }) => tinted)).toEqual([
+        expect.objectContaining({ text: '聯絡到了', due: true })
+      ]);
+      const white = await page
+        .locator('.followup-tel:visible')
+        .first()
+        .evaluate((node) => getComputedStyle(node).backgroundColor);
+      for (const { text, tinted, fill } of faces)
+        if (!tinted) expect([white, 'rgba(0, 0, 0, 0)'], text).toContain(fill);
       const weight = (button: Locator) =>
         button.evaluate((node) => {
           const style = getComputedStyle(node);
@@ -721,6 +747,54 @@ test.describe('followup page: customers to call', () => {
         filled: true,
         bold: true
       });
+    });
+
+  for (const width of [320, 375, 390])
+    test(`「登錄回診」和名字同一行、靠右，不另外佔一行（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await serve(page, {
+        rows: [
+          visit('appointment_v'),
+          visit('appointment_w', {
+            patient: { name: '歐陽雅婷雅婷', phone: '0912000223' }
+          })
+        ]
+      });
+      await open(page);
+      const rows = page.locator('[data-followup-row]');
+      await expect(rows).toHaveCount(2);
+      for (const item of await rows.all()) {
+        const at = await item.evaluate((node) => {
+          const of = (selector: string) =>
+            node.querySelector(selector)!.getBoundingClientRect();
+          const [name, record, why] = [
+            of('.contact-who > b'),
+            of('[data-followup-toggle]'),
+            of('.contact-why')
+          ];
+          return {
+            middle: (name.top + name.bottom) / 2,
+            top: record.top,
+            bottom: record.bottom,
+            gap: record.left - name.right,
+            edge: node.getBoundingClientRect().right - record.right,
+            why: why.top
+          };
+        });
+        expect(at.middle).toBeGreaterThan(at.top);
+        expect(at.middle).toBeLessThan(at.bottom);
+        expect(at.gap).toBeGreaterThanOrEqual(8);
+        expect(at.edge).toBeLessThanOrEqual(1);
+        // 按鈕底下沒有再多一行：說明接在名字那一塊的下面，也是最後一行。
+        expect(at.why).toBeGreaterThanOrEqual(at.bottom - 1);
+      }
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
     });
 
   // 讀到一半的名單這時才回來，而且「之後才要打的」已經沒有人了。
@@ -2082,7 +2156,7 @@ test.describe('visits older than a week that nobody finished', () => {
     await showAllAppointments(page);
     await page.locator('#appointment-search').fill('林雅婷');
     await expect(page.locator('#appointment-result-summary')).toContainText(
-      '更早的只找還沒處理完的'
+      '一週前的只列還沒處理完的'
     );
     const old = card(page, 'appointment_old');
     await openCard(old);

@@ -135,7 +135,7 @@ test.describe('登入成功後的展開動畫', () => {
   test('減少動態時沒有描繪也沒有展開', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/staff');
-    await expect(page.locator('img.login-mark')).toBeVisible();
+    await expect(page.locator('#login-view img.login-mark')).toBeVisible();
     await login(page, 'front', { fresh: false });
     await expect(page.locator('.app-shell')).toBeVisible();
     expect(await motions(page)).toBe(0);

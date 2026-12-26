@@ -65,8 +65,6 @@ export function notRequiredPrompt(state, sourceId, dateOf = dayLabel) {
   return `${base}這位患者還有一筆回診預約：${when}，請另外取消。`;
 }
 
-const SETTLED_BY_ADMIN = '線上版由系統管理者設定。';
-
 export function limitOnlinePanels(doc = document) {
   doc.documentElement.dataset.online = '';
   const hide = (selector) =>
@@ -82,7 +80,7 @@ export function limitOnlinePanels(doc = document) {
   hide('#accounts-section .governance-grid');
   describe(
     '#accounts-section .section-description',
-    `員工帳號停用：${SETTLED_BY_ADMIN}`
+    '在這裡新增、改名或停用諮詢師。要停用員工帳號，請找系統管理者。'
   );
   // 公告線上由主管自己存（announcement-transport）；維護時間線上仍由系統管理者設定。
   // 更新紀錄與清除測試資料只動這台瀏覽器，線上沒有用處。
@@ -91,7 +89,7 @@ export function limitOnlinePanels(doc = document) {
   );
   describe(
     '#communications-section .section-description',
-    `維護時間：${SETTLED_BY_ADMIN}`
+    '維護時間：線上版由系統管理者設定。'
   );
   hide('#audit-filter, #audit-events');
   describe(
