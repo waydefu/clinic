@@ -2090,6 +2090,7 @@ select {
     }
     /* 標題與按鈕裡的小字維持原色。 */
     .heading-date,
+    .wk-today-mark,
     :is(h2, h3, button) small {
       -webkit-text-fill-color: currentcolor;
     }

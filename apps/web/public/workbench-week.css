@@ -240,7 +240,9 @@
   height: calc(var(--wk-len, 0) * var(--wk-px) - var(--space-3xs));
   left: calc(100% * var(--wk-lane, 0) / var(--wk-lanes, 1) + var(--space-4xs));
   line-height: var(--leading-tight);
-  overflow: hidden;
+  /* 上下留給按的範圍（::after）不裁掉。 */
+  overflow: clip;
+  overflow-clip-margin: 0.4375rem;
   /* 一週多出一天（加開、休診日有預約）時，三個字的名字仍要放得下。 */
   padding: 0 var(--space-4xs);
   position: absolute;
@@ -248,6 +250,12 @@
   top: calc(var(--wk-at, 0) * var(--wk-px));
   width: calc(100% / var(--wk-lanes, 1) - var(--space-3xs));
   z-index: 1;
+}
+/* 格子 32px 高，上下多給 6px 可以按；緊接著別的預約時不多給，才不會按到隔壁那一位。 */
+.wk-ev:not(.is-tight)::after {
+  content: '';
+  inset: -0.4375rem 0;
+  position: absolute;
 }
 .wk-ev-name {
   min-width: 0;
@@ -263,6 +271,8 @@
   .wk-heads:not(:has(> :nth-child(7))) ~ .wk-bodies .wk-ev[data-lanes='1'] {
     align-content: flex-start;
     flex-wrap: wrap;
+    /* 換到第二行的時間要落在裁切範圍外。 */
+    row-gap: var(--space-2xs);
   }
   .wk-ev[data-lanes='1']::before {
     content: '';
@@ -475,6 +485,26 @@
 /* 一段話整段換行；太長時裡面才斷。 */
 .wk-chunk {
   display: inline-block;
+}
+/* 還可約幾格，按了展開是哪些時間、哪些不開放。 */
+.wk-free > summary {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-3xs);
+  list-style: none;
+  margin: 0;
+  min-height: var(--control-height-md);
+}
+.wk-free > summary::-webkit-details-marker {
+  display: none;
+}
+.wk-free[open] > summary .appt-caret svg {
+  transform: rotate(180deg);
+}
+.wk-free > p {
+  color: var(--ink-muted);
+  margin: 0 0 var(--space-3xs);
 }
 .wk-none {
   color: var(--ink-muted);

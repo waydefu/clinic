@@ -4,6 +4,7 @@ import {
   headcount,
   itemText,
   periodOf,
+  toneKey,
   noShowText,
   statusIcon,
   statusKey
@@ -189,7 +190,8 @@ const freeSlots = (state, date, now) => {
   );
   return {
     initial: open.filter((slot) => slot.kind === 'initial').length,
-    follow_up: open.filter((slot) => slot.kind === 'follow_up').length
+    follow_up: open.filter((slot) => slot.kind === 'follow_up').length,
+    slots: open
   };
 };
 
@@ -309,7 +311,7 @@ export function weekModel(state, weekStart, todayDate, now = Date.now()) {
   const closedText = [
     regular.length === 0
       ? ''
-      : `星期${regular.map((day) => day.weekday).join('、')}休診。`,
+      : `週${regular.map((day) => day.weekday).join('、')}休診。`,
     ...rest
       .filter((day) => !regular.includes(day))
       .map((day) => `${monthDay(day.date)}休診。`)
@@ -341,8 +343,17 @@ export function weekSignature(state, weekStart, todayDate, now = Date.now()) {
 }
 
 const VARS = ['at', 'len', 'span', 'lane', 'lanes'];
+// 手機展開看時間的那幾天：重畫時照舊打開。
+const freeOpen = new Set();
 /** 把 data-at 等位置寫成 --wk-at 等自訂屬性（style 屬性會被 CSP 擋掉）。 */
 export function hydrateWeek(root) {
+  for (const box of root.querySelectorAll('[data-free-day]')) {
+    const { freeDay } = box.dataset;
+    box.open = freeOpen.has(freeDay);
+    box.addEventListener('toggle', () =>
+      box.open ? freeOpen.add(freeDay) : freeOpen.delete(freeDay)
+    );
+  }
   for (const element of root.querySelectorAll('[data-at], [data-span]'))
     for (const key of VARS)
       if (element.dataset[key] !== undefined)
@@ -446,12 +457,10 @@ function notesHtml(notes) {
       '<p class="wk-note" role="status">預約太多，只載入了前面一部分，這一週可能還沒列完。</p>'
     );
   if (notes.slots === 'loading')
-    out.push(
-      '<p class="wk-note" role="status">正在讀取這一週還能約的時段…</p>'
-    );
+    out.push('<p class="wk-note" role="status">正在讀取這一週可約的時段…</p>');
   if (notes.slots === 'failed')
     out.push(
-      '<p class="wk-note is-error" role="status">這一週還能約的時段讀不到。 <button class="button button-tertiary inline-retry" type="button" data-week-retry>重試</button></p>'
+      '<p class="wk-note is-error" role="status">這一週可約的時段讀不到。 <button class="button button-tertiary inline-retry" type="button" data-week-retry>重試</button></p>'
     );
   return out.join('');
 }
@@ -466,7 +475,7 @@ function gridHtml(model, openId, cell) {
   const heads = shownDays
     .map((day, index) => {
       const sameMonth = day.date.slice(5, 7) === shownDays[0].date.slice(5, 7);
-      return `<div class="wk-headcell${day.today ? ' is-today' : ''}${afterRest(shownDays, index) ? ' is-after-rest' : ''}"><h3 class="wk-head" id="wk-head-${day.date}" aria-label="${monthDay(day.date)} 星期${day.weekday}${day.today ? '，今天' : ''}${markOf(day) && `，${markOf(day)}`}"><span class="wk-num">${index > 0 && sameMonth ? '' : `<small>${Number(day.date.slice(5, 7))}月</small>`}${Number(day.date.slice(8))}</span><span>星期${day.weekday}</span>${day.today ? '<small class="wk-extra">今天</small>' : ''}${markOf(day) && `<small class="wk-extra">${markOf(day)}</small>`}</h3><p class="wk-lane-heads" aria-hidden="true"><span>初診</span><span>回診</span></p></div>`;
+      return `<div class="wk-headcell${day.today ? ' is-today' : ''}${afterRest(shownDays, index) ? ' is-after-rest' : ''}"><h3 class="wk-head" id="wk-head-${day.date}" aria-label="${monthDay(day.date)}（${day.weekday}）${day.today ? '，今天' : ''}${markOf(day) && `，${markOf(day)}`}"><span class="wk-num">${index > 0 && sameMonth ? '' : `<small>${Number(day.date.slice(5, 7))}月</small>`}${Number(day.date.slice(8))}</span><span>週${day.weekday}</span>${day.today ? '<small class="wk-extra">今天</small>' : ''}${markOf(day) && `<small class="wk-extra">${markOf(day)}</small>`}</h3><p class="wk-lane-heads" aria-hidden="true"><span>初診</span><span>回診</span></p></div>`;
     })
     .join('');
   const hours = Array.from(
@@ -507,7 +516,14 @@ function gridHtml(model, openId, cell) {
           .map(({ appointment: event, lane: index, laneCount }) => {
             const open = event.id === openId;
             if (open) host = openHost(event, day.date, cell);
-            return `<button type="button" class="wk-ev ${eventClass(event, open)}" ${controls(event, open)} title="${escapeHtml(event.label)}" data-at="${event.start - from}" data-len="${SLOT_DURATION_MINUTES}" data-lane="${index}" data-lanes="${laneCount}">${statusIcon(event.status)}<span class="wk-ev-name">${escapeHtml(event.name)}</span><span class="wk-ev-time">${event.time}</span></button>`;
+            // 前後半小時內還有別人：上下不多給可以按的範圍。
+            const tight = day.events.some(
+              (other) =>
+                other !== event &&
+                other.kind === kind &&
+                Math.abs(other.start - event.start) <= SLOT_DURATION_MINUTES
+            );
+            return `<button type="button" class="wk-ev ${eventClass(event, open)}${tight ? ' is-tight' : ''}" ${controls(event, open)} title="${escapeHtml(event.label)}" data-at="${event.start - from}" data-len="${SLOT_DURATION_MINUTES}" data-lane="${index}" data-lanes="${laneCount}">${statusIcon(event.status)}<span class="wk-ev-name">${escapeHtml(event.name)}</span><span class="wk-ev-time">${event.time}</span></button>`;
           })
           .join('');
         return `<div class="wk-lane" role="group" aria-label="${label}">${fixed}${buttons}</div>`;
@@ -527,6 +543,38 @@ const countText = (day) => {
   const { total, noShow } = headcount(day.events.map(({ status }) => status));
   return `${total} 位${noShowText(noShow)}`;
 };
+
+/** 初診、回診各一行時間：「可約初診：14:00、14:30」。 */
+const timesHtml = (label, minutes) =>
+  minutes.length === 0
+    ? ''
+    : `<p>${label}：${minutes
+        .sort((left, right) => left - right)
+        .map((at) => `<span class="nowrap">${clockOf(at)}</span>`)
+        .join('、')}</p>`;
+
+/** 手機沒有時間表可以看：按了展開那天哪些時間可約、哪些固定不開放。 */
+function freeHtml(day, text) {
+  const { slots } = day.free;
+  const of = (kind) =>
+    slots
+      .filter((slot) => slot.kind === kind)
+      .map((slot) => taipeiMinutes(slot.startsAt));
+  const fixed = (kind) =>
+    day.off.fixed
+      .filter((block) => block.kind === kind)
+      .map(({ start }) => start);
+  const body = [
+    timesHtml('可約初診', of('initial')),
+    timesHtml('可約回診', of('follow_up')),
+    timesHtml('初診不開放', fixed('initial')),
+    timesHtml('回診不開放', fixed('follow_up'))
+  ].join('');
+  // 一格都不能約的那天不必展開。
+  return slots.length === 0
+    ? `<p class="wk-meta">${text}</p>`
+    : `<details class="wk-free" data-free-day="${day.date}"><summary class="wk-meta"><span>${text}</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary>${body}</details>`;
+}
 
 function listHtml(model, openId, cell) {
   const days = model.shownDays
@@ -552,11 +600,14 @@ function listHtml(model, openId, cell) {
           ? ''
           : model.noSlots
             ? closures && `<p class="wk-meta">${closures.slice(1)}</p>`
-            : `<p class="wk-meta">還能約：初診 ${free.initial} 格、回診 ${free.follow_up} 格${closures}</p>`;
-      // 沒有預約的日子縮成一行：日期、還能約幾格；加開的那天才寫時間，平常的看營業時間。
+            : freeHtml(
+                day,
+                `可約初診 ${free.initial}、回診 ${free.follow_up}${closures}`
+              );
+      // 沒有預約的日子縮成一行：日期、可約幾格；加開的那天才寫時間，平常的看營業時間。
       if (rows === '') {
         const line = model.noSlots
-          ? ['沒有可以約的時段']
+          ? ['沒有可約的時段']
           : [
               '沒有預約',
               left === ''
@@ -564,12 +615,19 @@ function listHtml(model, openId, cell) {
                 : `可約初診 ${free.initial}、回診 ${free.follow_up}`
             ];
         if (day.extraOpen) line.splice(1, 0, hoursHtml(day.intervals));
-        return `<section class="wk-daysec is-none${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}">${head}<p class="wk-meta">${line.filter(Boolean).join('，')}${closures}</p></section>`;
+        const text = `${line.filter(Boolean).join('，')}${closures}`;
+        return `<section class="wk-daysec is-none${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}">${head}${left === '' || model.noSlots ? `<p class="wk-meta">${text}</p>` : freeHtml(day, text)}</section>`;
       }
       return `<section class="wk-daysec${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}">${head}<p class="wk-meta">${[hoursHtml(day.intervals), countText(day)].filter(Boolean).join('，')}</p>${left}<ul class="wk-rows">${rows}</ul></section>`;
     })
     .join('');
-  return `<div class="wk wk-list">${days}</div>`;
+  const tints = new Set(
+    model.shownDays
+      .flatMap((day) => day.events)
+      .filter(({ tone }) => tone === 'live')
+      .map(({ tint }) => tint)
+  );
+  return `<div class="wk wk-list">${days}</div>${toneKey(tints)}`;
 }
 
 /**
@@ -599,6 +657,6 @@ export function renderWeek(state, weekStart, options) {
         free !== undefined &&
         free.initial + free.follow_up + events.length === 0
     );
-  const sub = `${model.closedText === '' ? '' : `<p class="wk-sub">${escapeHtml(model.closedText)}</p>`}${model.noSlots ? '<p class="wk-note" role="status">這一週還沒開放，沒有可以約的時段。</p>' : ''}`;
+  const sub = `${model.closedText === '' ? '' : `<p class="wk-sub">${escapeHtml(model.closedText)}</p>`}${model.noSlots ? '<p class="wk-note" role="status">這一週還沒開放，沒有可約的時段。</p>' : ''}`;
   return `${sub}${notesHtml(notes)}${compact ? listHtml(model, openId, cell) : `${keyHtml(model)}${gridHtml(model, openId, cell)}`}`;
 }

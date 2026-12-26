@@ -73,7 +73,7 @@ test.describe('followup page: customers to call', () => {
       'appointment:appointment_b'
     );
     const first = row(page, 'appointment_b');
-    await expect(first).toContainText('今天要打');
+    await expect(first).toContainText('約好今天打');
     await expect(first).toContainText(
       `診所取消：${said('2026-12-18T06:00:00.000Z')}`
     );
@@ -100,11 +100,11 @@ test.describe('followup page: customers to call', () => {
     expect(new Set(shapes).size).toBe(4);
     // 之後再打：收起來，展開才看得到
     const later = page.locator('[data-contact-later]');
-    await expect(later.locator('summary')).toHaveText('之後再打 1');
+    await expect(later.locator('summary')).toHaveText('看這 1 位');
     await expect(row(page, 'appointment_e')).toBeHidden();
     await later.locator('summary').click();
     await expect(row(page, 'appointment_e')).toBeVisible();
-    await expect(row(page, 'appointment_e')).toContainText('下次：');
+    await expect(row(page, 'appointment_e')).toContainText('下次打電話：');
     // 件數和畫面上一位一位數得到的一樣：要打電話 3（今天要打的、改期或取消的、要約回診的）、
     // 還沒登錄 1、還沒約 1，加起來是側欄的數字；過了時間的不算在裡面，自己一個標籤。
     await expect(page.locator('#follow-up-summary button')).toHaveText([
@@ -278,7 +278,7 @@ test.describe('followup page: customers to call', () => {
     });
     // 排在三天後：收進「之後再打」
     await expect(page.locator('[data-contact-later] summary')).toHaveText(
-      '之後再打 1'
+      '看這 1 位'
     );
   });
 
@@ -797,9 +797,9 @@ test.describe('followup page: customers to call', () => {
       ).toBeLessThanOrEqual(0);
     });
 
-  // 讀到一半的名單這時才回來，而且「之後才要打的」已經沒有人了。
+  // 讀到一半的名單這時才回來，而且「之後再打」已經沒有人了。
   for (const how of ['填日期', '按著按鈕'] as const)
-    test(`「之後才要打的」${how}時名單變空：那一塊先留著，放開才收`, async ({
+    test(`「之後再打」${how}時名單變空：那一塊先留著，放開才收`, async ({
       page
     }) => {
       const server = await serve(page, {
@@ -878,7 +878,7 @@ test.describe('followup page: customers to call', () => {
       ]
     });
     await open(page);
-    // 0 件的不列；之後才要打的今天不用處理，也不列。
+    // 0 件的不列；之後再打今天不用處理，也不列。
     await expect(page.locator('#follow-up-summary')).toHaveText('沒登錄 1');
     await expect(page.locator('[data-also-listed]')).toHaveText(
       '還有 1 位也沒約回診，在「之後再打」裡。'

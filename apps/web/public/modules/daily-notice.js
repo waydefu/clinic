@@ -13,7 +13,7 @@ import { taipeiTodayDate } from './taipei-time.js';
 // 2026-12-23 改「未到」，見登記簿 NO-SHOW-SPLIT）。
 // 0 筆的項目不列；都是 0 時只說沒有待處理事項。
 export const DAILY_NOTICE_COPY = Object.freeze({
-  title: (dateLabel) => `今日提醒（${dateLabel}）`,
+  title: (dateLabel) => `今日提醒 ${dateLabel}`,
   confirmLabel: '我知道了',
   items: Object.freeze([
     ['today', (n) => `今天有 ${n} 筆預約待處理`],
@@ -43,8 +43,8 @@ export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {
   return lead === undefined ? copy.note : `${lead}\n\n${copy.note}`;
 }
 
-// 「12月7日 星期一」：today 是台北日期字串 YYYY-MM-DD。日期與星期分開格式化再以空格
-// 接起來：各版本 ICU 對兩者之間的空白不一致。放在這個延遲載入的模組而不是
+// 「12月7日（一）」：today 是台北日期字串 YYYY-MM-DD。日期與星期分開格式化再接起來：
+// 各版本 ICU 對兩者之間的空白不一致。放在這個延遲載入的模組而不是
 // taipei-time.js：後者在預約頁的傳輸預算裡，只有工作臺用得到這個格式。
 export function dailyNoticeDateLabel(today) {
   const date = new Date(`${today}T00:00:00+08:00`);
@@ -53,7 +53,7 @@ export function dailyNoticeDateLabel(today) {
       timeZone: TIME_ZONE,
       ...options
     }).format(date);
-  return `${part({ month: 'long', day: 'numeric' })} ${part({ weekday: 'long' })}`;
+  return `${part({ month: 'long', day: 'numeric' })}（${part({ weekday: 'narrow' })}）`;
 }
 
 // 以「帳號代號＋台北日期」為單位記一次；代號是不透明的，不含個人資料。

@@ -198,7 +198,7 @@ export function contactRowHtml(row, state, today) {
     : folded
       ? `<div class="contact-often">${often}</div>${mores.has(keyOf(row)) ? more.replace('<details', '<details open') : more}`
       : rare + often;
-  return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(name)}</b>${call ? '<span class="contact-today">今天要打</span>' : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>上次：${escapeHtml(lastResultText(row))}</span>${row.nextCallOn ? `<span>下次：${escapeHtml(dayText(row.nextCallOn))}</span>` : ''}${folded ? owner.text : owner.field || owner.text}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
+  return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(name)}</b>${call ? '<span class="contact-today">約好今天打</span>' : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>上次：${escapeHtml(lastResultText(row))}</span>${row.nextCallOn ? `<span>下次打電話：${escapeHtml(dayText(row.nextCallOn))}</span>` : ''}${folded ? owner.text : owner.field || owner.text}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
 }
 
 const line = (text, retry) =>
@@ -207,15 +207,15 @@ const line = (text, retry) =>
 const listHtml = (rows, state, today) =>
   `<ul class="contact-list">${rows.map((row) => contactRowHtml(row, state, today)).join('')}</ul>`;
 
-/** 之後才要打的：今天不用處理，放在整頁最後，在「還沒登錄」「還沒約」之後。 */
+/** 之後再打的：今天不用處理，放在整頁最後，在「還沒登錄」「還沒約」之後。 */
 export function laterHtml({ rows = [] }, state, today) {
   const { later } = splitContacts(rows, today);
   return later.length === 0
     ? ''
-    : `<h3 class="subsection-title">之後才要打的</h3><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-secondary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${listHtml(later, state, today)}</details>`;
+    : `<h3 class="subsection-title">之後再打</h3><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-secondary">看這 ${later.length} 位<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${listHtml(later, state, today)}</details>`;
 }
 
-/** 「要聯絡的客人」那一段的內容（不含外框）；之後才要打的在 laterHtml。 */
+/** 「要聯絡的客人」那一段的內容（不含外框）；之後再打的在 laterHtml。 */
 export function contactsHtml({ rows, truncated }, state, today, status) {
   if (rows === undefined)
     return status === 'error'
@@ -468,7 +468,7 @@ export function summaryHtml(
       )
       .join('');
   }
-  // 名單和預約都是最新、完整的，三段都沒有了，也沒有過了時間還沒處理的，才說「都追完了」。
+  // 名單和預約都是最新、完整的，三段都沒有了，也沒有過了時間還沒處理的，才說「都處理完了」。
   if (
     !ready ||
     stale ||
@@ -483,7 +483,7 @@ export function summaryHtml(
     return '';
   const next = nextCallDay(list.rows, today);
   return clearHtml(
-    '回診<wbr>都追完了',
+    '要追的回診<wbr>都處理完了',
     `要打電話的 0 位${next === undefined ? '' : '，'}`,
     next === undefined ? '' : `下一位要追的：${dayText(next)}`
   );
@@ -541,7 +541,7 @@ export function drawSummary(ctx) {
     box.dataset.ready = 'true';
     summary = html;
   }
-  // 上面已經說都追完了：下面每一段不再各說一次「沒有」。
+  // 上面已經說都處理完了：下面每一段不再各說一次「沒有」。
   const done = html.includes('data-clear');
   elements['follow-up-workflow'].hidden = done;
   elements['follow-up-pending'].hidden = done;

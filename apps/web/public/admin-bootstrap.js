@@ -2204,9 +2204,12 @@ elements['week-view'].addEventListener('click', async (event) => {
   let opened = await openCardFor(id);
   if (opened && module.openCardId() !== id) opened = await openCardFor(id);
   if (opened) {
-    elements['week-view']
-      .querySelector('.wk-close')
-      ?.focus({ preventScroll: true });
+    // 載得慢時，人可能已經按到別處：焦點還在剛按的那一格才移過去。
+    const now = document.activeElement;
+    if (now === document.body || now?.dataset.weekEvent === id)
+      elements['week-view']
+        .querySelector('.wk-close')
+        ?.focus({ preventScroll: true });
   } else {
     setWeekOpenId(undefined);
     renderWeek();

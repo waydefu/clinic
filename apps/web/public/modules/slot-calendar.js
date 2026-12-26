@@ -275,7 +275,7 @@ export function mountSlotCalendar(
       return `<p class="sc-note">${
         m.keys.some((key) => key.startsWith(view.ym))
           ? `${optional ? '不約可以直接儲存；要約，先選日期。' : '先選日期。'}有底色的日期才能約，其他是休診、約滿，或還沒開放。`
-          : `${Number(view.ym.slice(5))}月沒有可以約的時段，請看別的月份。`
+          : `${Number(view.ym.slice(5))}月沒有可約的時段，請看別的月份。`
       }</p>`;
     return `<h4 class="sc-times-title">${escapeHtml(dayText(view.selectedDay, today))}</h4>${dayParts(
       list
@@ -335,7 +335,7 @@ export function mountSlotCalendar(
       : undefined;
     if (m === undefined) {
       body.innerHTML = assertRenderable(
-        '<p class="sc-note">目前沒有可以約的時段。</p>'
+        '<p class="sc-note">目前沒有可約的時段。</p>'
       );
       picked.textContent = '';
       return;

@@ -86,10 +86,16 @@ export async function bookingPicker(ctx, { kind, selectedSlotId, from }) {
 
 /** 改期：打開那一張的表單時才畫，選到的時段放進隱藏欄位交給原本的送出流程。 */
 export async function reschedulePicker(ctx, form, appointmentId) {
+  const before = document.activeElement;
   if (!(await stylesReady(form.querySelector('[data-slot-host]')))) return;
   mountReschedule(ctx, form, appointmentId);
-  // 載得慢時，人可能已經在選是誰要改的：不搶走焦點。
-  if (!form.contains(document.activeElement))
+  // 載得慢時，人可能已經在選是誰要改的、或去寫備註：焦點移過了就不搶走。
+  const now = document.activeElement;
+  if (
+    !form.contains(now) &&
+    (now === before || now === document.body) &&
+    !now.matches('input, select, textarea')
+  )
     form.querySelector('[data-slot-host] [tabindex="0"]')?.focus();
 }
 

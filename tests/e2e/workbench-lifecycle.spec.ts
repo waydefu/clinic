@@ -127,7 +127,7 @@ test.describe('營運首頁指揮中心', () => {
     const pills = page.locator('#task-list .task-pill');
     // 膠囊用短標；完整的說法在無障礙名稱裡。
     await expect(pills.first()).toContainText('回診');
-    await expect(pills.first()).toHaveAttribute('aria-label', /回診要安排 1/);
+    await expect(pills.first()).toHaveAttribute('aria-label', /回診待辦 1/);
     await expect(
       page.locator('#task-list .task-pill', { hasText: '個管' })
     ).toHaveCount(1);

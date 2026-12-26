@@ -203,7 +203,8 @@ describe('週曆事件排版', () => {
     const grid = week(state);
     const list = week(state, '2029-12-31', true);
     // 桌機表頭與手機日期標題寫「1月2日」，不寫「01-02」；掛號別與營業時間都看得到。
-    expect(grid).toContain('1月2日 星期三');
+    expect(grid).toContain('aria-label="1月2日（三）"');
+    expect(grid).toContain('<span>週三</span>');
     expect(list).toContain('1月2日（三）');
     for (const html of [grid, list]) {
       expect(html.replace(/<[^>]+>/g, '')).not.toContain('01-02');
@@ -256,10 +257,10 @@ describe('週曆事件排版', () => {
     expect(day('2030-01-02')).toContain('，1 位，另有爽約\u00a01<');
     expect(day('2030-01-02')).not.toContain('沒有預約');
     expect(day('2030-01-03')).toContain('，2 位<');
-    // 沒有預約的日子只有日期加一行，不重複平常的看診時間。
+    // 沒有預約的日子只有日期加一行（按了才列時間），不重複平常的看診時間。
     expect(day('2030-01-04')).toContain('沒有預約');
-    expect(day('2030-01-04').match(/<p/g)).toHaveLength(1);
-    expect(day('2030-01-04')).not.toContain('12:00');
+    expect(day('2030-01-04').match(/class="wk-meta"/g)).toHaveLength(1);
+    expect(day('2030-01-04')).not.toContain('12:00–20:00');
     expect(grid).toContain('，已完成"');
   });
 
@@ -267,7 +268,7 @@ describe('週曆事件排版', () => {
     const html = week(initialState());
 
     expect(html.match(/class="wk-headcell/g)).toHaveLength(4);
-    expect(html).toContain('星期一、二、日休診。');
+    expect(html).toContain('週一、二、日休診。');
     expect(html).toContain('<span class="wk-off"></span>不開放');
     // 時間軸涵蓋 10:00（週六開診）到 20:00。
     expect(html).toContain('<span data-at="0">10:00</span>');

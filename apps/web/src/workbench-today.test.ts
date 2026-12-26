@@ -126,7 +126,7 @@ describe('已結束的收成一行', () => {
 });
 
 describe('今天沒有預約', () => {
-  it('大字寫今天沒有預約，小字寫日期與還可約幾個時段，摘要和清單不再說一次', () => {
+  it('大字寫今天沒有預約，小字寫日期與可約幾個時段，摘要和清單不再說一次', () => {
     const state = stateWith(['11:00', 'cancelled']);
     state.slots = [
       { id: 'slot_a', kind: 'initial', startsAt: at('14:00') },
@@ -135,7 +135,7 @@ describe('今天沒有預約', () => {
     const html = renderNextUp(state, NOW);
     expect(html).toContain('<strong>今天<wbr>沒有預約</strong>');
     expect(html).toContain('<span>1月2日（三）</span>');
-    expect(html).toContain('<span>還可約 2 個時段</span>');
+    expect(html).toContain('<span>可約 2 個時段</span>');
     expect(html).not.toContain('is-banner');
     expect(renderTodaySummary(state)).not.toContain('位');
   });

@@ -868,7 +868,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       window.location.hash = 'appointments-section';
     });
     await showPanel(page, 'booking-section');
-    await expect(page.locator('#slots')).toContainText('目前沒有可以約的時段');
+    await expect(page.locator('#slots')).toContainText('目前沒有可約的時段');
     await expect(page.locator('#slots [data-select-slot]')).toHaveCount(0);
     await expect(page.locator('#environment-label')).toHaveText('內部測試');
   });

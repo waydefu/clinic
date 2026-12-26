@@ -102,8 +102,8 @@ for (const width of [320, 390, 1280])
     }
 
     // 橫條真正畫出來的顏色，和三個時段的淡彩比：最接近哪一種。
-    const wed = week.getByRole('img', { name: '週三 12:00–20:00' });
-    const sat = week.getByRole('img', { name: '週六 10:00–18:00' });
+    const wed = week.getByRole('button', { name: '改週三 12:00–20:00' });
+    const sat = week.getByRole('button', { name: '改週六 10:00–18:00' });
     await wed.scrollIntoViewIfNeeded();
     const paints = async (bar: Locator, from: number, to: number) => {
       const area = (await bar.boundingBox())!;
@@ -228,18 +228,18 @@ test.describe('設定頁既有操作都還在', () => {
     await expect(page.locator('#weekly-form input:checked')).toHaveCount(0);
     const status = page.locator('#weekly-form-status');
     const submit = page.locator('#weekly-form button[type="submit"]');
-    // 和已經有的時段重疊：說是星期幾，不只說「不可重疊」。
+    // 和已經有的時段重疊：說是週幾，不只說「不可重疊」。
     await page.locator('label:has(#weekday-3)').click();
     await submit.click();
     await expect(status).toContainText(
-      '還沒加入：星期三已經有和 12:00–20:00 重疊的時段。'
+      '還沒加入：週三已經有和 12:00–20:00 重疊的時段。'
     );
     await page.locator('label:has(#weekday-3)').click();
     await page.locator('label:has(#weekday-1)').click();
     await page.locator('#weekly-start').fill('09:00');
     await page.locator('#weekly-end').fill('11:00');
     await submit.click();
-    await expect(status).toContainText('星期一 09:00–11:00 加好了，還沒發布。');
+    await expect(status).toContainText('週一 09:00–11:00 加好了，還沒發布。');
     await expect(page.locator('#weekly-form input:checked')).toHaveCount(0);
     await expect(page.locator('#schedule-dock')).toBeVisible();
     await page.locator('#discard-schedule').click();
@@ -249,6 +249,48 @@ test.describe('設定頁既有操作都還在', () => {
       .click();
     await expect(page.locator('#schedule-dock')).toBeHidden();
   });
+
+  for (const width of [320, 1280])
+    test(`按已經有的時段就能改時間，不用刪掉再加（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await login(page);
+      await page.goto('/staff#schedule-section');
+      await settingsReady(page);
+      const bar = (hours: string) =>
+        page.getByRole('button', { name: `改週三 ${hours}`, exact: true });
+      const start = page.locator('#weekly-start');
+      const status = page.locator('#weekly-form-status');
+      const save = page.getByRole('button', { name: '改成這個時間' });
+      expect((await bar('12:00–20:00').boundingBox())!.height).toBeGreaterThan(
+        43.9
+      );
+      // 先不改：什麼都沒動，表單變回「加入」。
+      await bar('12:00–20:00').click();
+      await expect(start).toBeFocused();
+      await expect(start).toHaveValue('12:00');
+      await expect(page.locator('#weekly-end')).toHaveValue('20:00');
+      await expect(page.locator('#weekday-3')).toBeHidden();
+      await page.getByRole('button', { name: '先不改' }).click();
+      await expect(bar('12:00–20:00')).toBeFocused();
+      await expect(page.locator('#weekday-3')).toBeVisible();
+      await expect(page.locator('#schedule-dock')).toBeHidden();
+      // 結束比開始早：說清楚，不送。
+      await bar('12:00–20:00').click();
+      await page.locator('#weekly-end').fill('11:00');
+      await save.click();
+      await expect(status).toContainText('還沒改：結束時間要晚於開始時間。');
+      await page.locator('#weekly-end').fill('19:00');
+      await save.click();
+      await expect(status).toContainText('週三改成 12:00–19:00 了，還沒發布。');
+      await expect(bar('12:00–19:00')).toBeFocused();
+      await expect(bar('12:00–20:00')).toHaveCount(0);
+      await expect(page.locator('#schedule-dock')).toBeVisible();
+      await expect(
+        page.locator('#weekly-form button[type="submit"]')
+      ).toHaveText('加入');
+    });
 
   // #864 web-booking-modules-11、web-other-modules-11
   test('同一天換掉原本的安排會說出來；只改不開放的原因也列在差異裡', async ({

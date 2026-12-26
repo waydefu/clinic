@@ -180,6 +180,16 @@ export const periodOf = (iso) => {
   return PERIODS.find(([end]) => minutes < end);
 };
 
+/** 時間牌底色的意思，寫在清單下面；今天頁與本週頁共用。只列畫面上有的時段。 */
+export const toneKey = (tints) => {
+  const items = PERIODS.filter(([, tint]) => tints.has(tint)).map(
+    ([, tint, label]) => `<li><span class="is-${tint}"></span>${label}</li>`
+  );
+  return items.length === 0
+    ? ''
+    : `<ul class="tone-key"><li>時間的底色</li>${items.join('')}</ul>`;
+};
+
 function noteChips(state, entry) {
   const { appointment, decision, mode } = entry;
   const notes = tagLabels(appointment.noteTags, BOOKING_NOTE_TAGS);
@@ -445,6 +455,12 @@ export function renderToday(
     );
     activeHtml.splice(index, 0, nowLineHtml(now));
   }
+  // 有底色的時間牌只有「已約」；未到是紅的、已到診是白的，旁邊都寫著字。
+  const tints = new Set(
+    active
+      .filter(({ key }) => key === 'confirmed')
+      .map(({ entry }) => periodOf(entry.appointment.startsAt)[1])
+  );
   const heads = [
     '時間',
     '客人',
@@ -456,7 +472,7 @@ export function renderToday(
   ]
     .map((name) => `<span>${name}</span>`)
     .join('');
-  return `<div class="appt-head${cell === undefined ? '' : ' has-consultant'}" aria-hidden="true">${heads}</div><ul class="appt-list${cell === undefined ? '' : ' has-consultant'}">${fold}${activeHtml.join('')}</ul>`;
+  return `<div class="appt-head${cell === undefined ? '' : ' has-consultant'}" aria-hidden="true">${heads}</div><ul class="appt-list${cell === undefined ? '' : ' has-consultant'}">${fold}${activeHtml.join('')}</ul>${toneKey(tints)}`;
 }
 
 const nowLineHtml = (now) =>
@@ -569,8 +585,10 @@ const OPERATIONAL_TASKS = [
   },
   {
     key: 'pendingFollowUps',
-    title: '回診要安排',
-    short: '回診',
+    title: '回診待辦',
+    // 「回診」兩個字在 320px 的手機上收起來，才和人數同一行。
+    lead: '回診',
+    short: '待辦',
     href: '#follow-up-section',
     mark: 'refresh',
     tone: 'mist'
@@ -610,7 +628,7 @@ export function renderTasks(state) {
     )
     .map(
       (task) =>
-        `<a class="task-card task-pill is-${task.tone}" data-task-key="${task.key}" href="${task.href}" aria-label="${escapeHtml(`${task.title} ${task.count}`)}"><span class="status-icon" aria-hidden="true">${icon(task.mark)}</span>${escapeHtml(task.short)}<b>${task.count}</b></a>`
+        `<a class="task-card task-pill is-${task.tone}" data-task-key="${task.key}" href="${task.href}" aria-label="${escapeHtml(`${task.title} ${task.count}`)}"><span class="status-icon" aria-hidden="true">${icon(task.mark)}</span><span class="task-word">${task.lead ? `<span>${task.lead}</span>` : ''}${escapeHtml(task.short)}</span><b>${task.count}</b></a>`
     )
     .join('');
 }
@@ -655,7 +673,7 @@ export function renderNextUp(state, now = Date.now()) {
     return clearHtml(
       `今天<wbr>沒有${hasClinic(state, today) ? '預約' : '門診'}`,
       dayLabel(new Date(now).toISOString()),
-      available > 0 ? `還可約 ${available} 個時段` : ''
+      available > 0 ? `可約 ${available} 個時段` : ''
     );
   }
   const record = patient(state, next.patientId);

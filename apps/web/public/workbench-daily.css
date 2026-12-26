@@ -245,7 +245,7 @@
     6.5rem;
 }
 #today-list:has(.has-consultant) {
-  --appt-cols: 5.5rem minmax(6rem, 1fr) 6.75rem minmax(0, 2fr) 6.25rem 7.5rem
+  --appt-cols: 5.5rem minmax(6rem, 1fr) 6.75rem minmax(0, 2fr) 6.25rem 8.5rem
     3.5rem 6.5rem;
 }
 #appointments {
@@ -254,7 +254,7 @@
 }
 #appointments:has(.has-consultant) {
   --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 5.5rem
-    7.5rem 4.5rem;
+    8.5rem 4.5rem;
 }
 .appt-head,
 .appt-line {
@@ -317,6 +317,36 @@
 .appt-row.is-find {
   border-bottom: 1px solid var(--line);
   padding: var(--space-2xs) 0;
+}
+/* 時間牌底色的意思：接在清單下面，不佔第一屏。 */
+.tone-key {
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4xs) var(--space-sm);
+  list-style: none;
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+}
+.tone-key > li {
+  align-items: center;
+  display: flex;
+  gap: var(--space-3xs);
+}
+.tone-key span {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  height: 1.25rem;
+  width: 2rem;
+}
+.tone-key .is-honey {
+  background: linear-gradient(112deg, var(--tint-honey-1), var(--tint-honey-2));
+}
+.tone-key .is-leaf {
+  background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
+}
+.tone-key .is-mist {
+  background: linear-gradient(112deg, var(--tint-mist-1), var(--tint-mist-2));
 }
 /* 已結束的收成一行，按了才展開。 */
 .appt-ended {
@@ -528,6 +558,10 @@
   text-overflow: ellipsis;
 }
 /* 底色與框只給能按的下拉；不能再指派的「還沒指派」是灰字（consultant-ui.css）。 */
+/* 箭頭畫在選單右邊：左邊少留一點，六個字的名字才看得完整。 */
+.appt-consultant .consultant-select {
+  padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
+}
 .appt-consultant .consultant-select[data-current=''] {
   background-color: var(--tint-honey-1);
   border-color: var(--field-border);
@@ -764,15 +798,14 @@
   border: 1px solid var(--danger);
   color: var(--danger);
 }
-/* 爽約、取消預約：畫一條線和一般動作分開；不能按的原因寫在爽約左邊（手機在上面）。 */
+/* 爽約、取消預約：靠右和一般動作分開，不畫直線（換到下一列時會只剩一條線）；不能按的
+   原因寫在爽約左邊（手機在上面）。 */
 .appt-risk {
-  border-inline-start: 1px solid var(--line-strong);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs);
   justify-content: flex-end;
   margin-inline-start: auto;
-  padding-inline-start: var(--space-xs);
 }
 .appt-risk > span {
   align-items: center;
@@ -1266,7 +1299,6 @@
   .appt-risk {
     align-items: flex-start;
     border-block-start: 1px solid var(--line-strong);
-    border-inline-start: 0;
     flex: 1 0 100%;
     margin: var(--space-3xs) 0 0;
     padding: var(--space-xs) 0 0;
@@ -1338,6 +1370,30 @@
       'time phone cons'
       'time tags tags';
     grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 7rem);
+  }
+}
+/* 指派了諮詢師的，名字自己一行：擠在右邊那一欄會被裁掉。 */
+@container (max-width: 21rem) {
+  .appt-row.appt-row.appt-row.appt-row:not(.is-find):not(.is-ended):has(
+      .consultant-select:not([data-current=''])
+    )
+    .appt-line {
+    grid-template-areas:
+      'time name act'
+      'time stat act'
+      'time what what'
+      'time phone phone'
+      'time cons cons'
+      'time tags tags';
+  }
+  .appt-row.appt-row:not(.is-find):not(.is-ended)
+    .appt-consultant:has(.consultant-select:not([data-current=''])) {
+    justify-self: start;
+    max-width: 100%;
+  }
+  .appt-row.appt-row:not(.is-find):not(.is-ended)
+    .consultant-select:not([data-current='']) {
+    width: 9rem;
   }
 }
 /* 320px 的手機：欄距與時間欄縮小，三欄還放得下。 */
@@ -1675,6 +1731,14 @@
     padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
     width: 6.5rem;
   }
+  /* 指派了的寫名字：六個字加箭頭放得下；標題換到上面，不擠到電話。 */
+  .appt-row:not(.is-find) .consultant-select:not([data-current='']) {
+    width: 8rem;
+  }
+  .appt-row:not(.is-find)
+    .appt-consultant:has(.consultant-select:not([data-current=''])) {
+    max-width: 8rem;
+  }
   /* 人數在左、未到與回診在右，同一行；人數寫不下就在自己那一邊折行。日期與動作一組、
      狀況一組：組內貼緊，組和組之間拉開。 */
   .today-head {
@@ -1864,6 +1928,9 @@
     gap: var(--space-3xs);
     padding: 0 var(--space-2xs);
   }
+  .task-word > span {
+    display: none;
+  }
 }
 @media (min-width: 48.0625rem) {
   .appt-what-line {
@@ -1888,6 +1955,11 @@
       grid-template-columns:
         2.75rem 10.75rem minmax(6.75rem, 1fr) minmax(0, 1.2fr)
         7.5rem 4.5rem;
+    }
+    /* 諮詢師排在狀態下面，欄名也跟過去。 */
+    .appt-head.has-consultant > :nth-child(5)::after,
+    .appt-head.is-find > :nth-child(6):not(:nth-last-child(2))::after {
+      content: '、諮詢師';
     }
     .appt-head:not(.is-find) > :nth-child(3),
     .appt-head.has-consultant > :nth-child(6),
@@ -1952,6 +2024,13 @@
     #today-list .appt-head,
     #appointments .appt-head {
       display: none;
+    }
+    /* 欄名列收起來了：諮詢師的標題寫在選單上面。 */
+    .appt-line .consultant-label {
+      display: block;
+    }
+    .appt-line .consultant-select {
+      min-width: 8rem;
     }
     #today-list .appt-line,
     #appointments .appt-line {
