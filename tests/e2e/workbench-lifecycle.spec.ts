@@ -99,8 +99,7 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
 });
 
-const FROM_TODAY =
-  '先列今天和之後的；打字或選狀態，也找最近一週的。更早的只找還沒處理完的。';
+const FROM_TODAY = '從今天列起，打字可找過去一週的。';
 
 test.describe('營運首頁指揮中心', () => {
   test('沒有待辦時保持安靜，不顯示一排零', async ({ page }) => {
@@ -1971,7 +1970,7 @@ test.describe('C1 線上登出', () => {
     await expect(bootFailed(page)).toHaveCount(0);
     await expect(explanations(page)).toHaveCount(1);
     await expect(page.locator('#cal-pilot-boot-status')).toHaveText(
-      '正在開啟診所工作臺…'
+      '正在讀取工作臺資料…'
     );
     release();
     await expect(googleLogin(page)).toBeVisible();
@@ -3229,7 +3228,9 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await expect(
         page.locator('#booking-nationality')
       ).toHaveAccessibleDescription('請選擇國籍。');
-      await expect(page.locator('#status')).toContainText('還缺 6 項資料');
+      await expect(page.locator('#status')).toHaveText(
+        '還缺姓名、電話、生日、國籍、看什麼、告知方式'
+      );
       await expect(page.locator('#booking-name-error')).toBeVisible();
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
       // 補上之後說明與 aria-invalid 一起拿掉。
@@ -3523,7 +3524,9 @@ test.describe('W2 第二輪', () => {
       await expect(
         page.locator('#slots [data-slot-day][tabindex="0"]')
       ).toBeFocused();
-      await expect(page.locator('#status')).toHaveText('還缺時間和 6 項資料');
+      await expect(page.locator('#status')).toHaveText(
+        '還缺時間、姓名、電話、生日、國籍、看什麼、告知方式'
+      );
       expectUnder(await placement(), [
         'booking-slot-group',
         'booking-name',

@@ -419,3 +419,108 @@ test.describe('設定頁既有操作都還在', () => {
     await reloaded;
   });
 });
+
+test('營業時間：刪除是垃圾桶，說得出刪哪一天；版本號不顯示', async ({
+  page
+}) => {
+  await login(page);
+  await page.goto('/staff#schedule-section');
+  await settingsReady(page);
+  const remove = page.locator('.st-day .st-x');
+  expect(await remove.count()).toBeGreaterThan(0);
+  for (const button of await remove.all()) {
+    // 垃圾桶有蓋子（橫的一劃）和桶身；叉叉只有兩條斜線。
+    expect(await button.locator('svg path').first().getAttribute('d')).toMatch(
+      /^M5 7h14/
+    );
+    await expect(button).toHaveAccessibleName(/^刪除/);
+  }
+  await expect(page.locator('#schedule-version-chip')).toHaveText('已發布');
+  expect(await page.locator('#schedule-section').innerText()).not.toMatch(
+    /第\s*\d+\s*版/
+  );
+});
+
+test('營業時間手機：四段設定之間有一條粗的分隔', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.goto('/staff#schedule-section');
+  await settingsReady(page);
+  const blocks = page.locator('#draft-schedule > .st-block');
+  await expect(blocks).toHaveCount(4);
+  const edges = await blocks.evaluateAll((all) =>
+    all.map((node) => {
+      const { borderTopWidth, paddingTop, marginTop } = getComputedStyle(node);
+      return [borderTopWidth, paddingTop, marginTop].map(parseFloat);
+    })
+  );
+  for (const [line, inside, outside] of edges.slice(1)) {
+    expect(line).toBeGreaterThanOrEqual(6);
+    expect(inside).toBeGreaterThanOrEqual(16);
+    expect(outside).toBeGreaterThanOrEqual(16);
+  }
+});
+
+for (const width of [320, 390])
+  test(`營業時間放大到兩倍：時間完整、不碰到刪除鍵（${width}px）`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    await doubleText(page);
+    const days = page.locator('.st-day:has(.st-x)');
+    expect(await days.count()).toBeGreaterThan(0);
+    const bad = await days.evaluateAll((all) =>
+      all.flatMap((day) => {
+        const [x, track] = ['.st-x', '.st-track'].map((selector) =>
+          day.querySelector(selector)!.getBoundingClientRect()
+        );
+        return [...day.querySelectorAll('.st-track > *')].flatMap((bar) => {
+          const range = document.createRange();
+          range.selectNodeContents(bar);
+          const text = range.getBoundingClientRect();
+          const hits =
+            text.right > x!.left - 4 &&
+            text.left < x!.right &&
+            text.bottom > x!.top &&
+            text.top < x!.bottom;
+          return hits || text.right > track!.right + 1 ? [bar.textContent] : [];
+        });
+      })
+    );
+    expect(bad).toEqual([]);
+  });
+
+for (const width of [390, 1280])
+  test(`諮詢師：第一句說能做什麼；「停用」是紅字白底，和「改名」分得出來（${width}px）`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await serve(page);
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'accounts-section');
+    await settingsReady(page);
+    await expect(
+      page.locator('#accounts-section .section-description').first()
+    ).toHaveText(/^在這裡新增、改名或停用諮詢師。/);
+    const person = page.locator('#accounts-section .consultant-row').first();
+    const look = (name: string) =>
+      person.getByRole('button', { name }).evaluate((node) => {
+        const { backgroundColor, backgroundImage, color } =
+          getComputedStyle(node);
+        return { backgroundColor, backgroundImage, color };
+      });
+    const [rename, stop] = [await look('改名'), await look('停用')];
+    expect(stop.color).not.toBe(rename.color);
+    const [red, green, blue] = stop.color.match(/[\d.]+/g)!.map(Number);
+    expect(red).toBeGreaterThan(green! + 60);
+    expect(red).toBeGreaterThan(blue! + 60);
+    // 不是一塊紅色：底和「改名」一樣。
+    expect(stop.backgroundColor).toBe(rename.backgroundColor);
+    expect(stop.backgroundImage).toBe('none');
+  });

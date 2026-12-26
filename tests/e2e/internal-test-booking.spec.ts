@@ -3209,7 +3209,9 @@ test.describe('internal-test booking occupancy overlay', () => {
       await expect(page.locator(id)).toBeHidden();
     await expect(
       page.locator('#accounts-section .section-description').first()
-    ).toContainText('線上版由系統管理者設定');
+    ).toHaveText(
+      '在這裡新增、改名或停用諮詢師。要停用員工帳號，請找系統管理者。'
+    );
     await expect(
       page.locator('#communications-section .section-description').first()
     ).toContainText('線上版由系統管理者設定');

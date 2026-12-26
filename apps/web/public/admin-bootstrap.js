@@ -480,6 +480,15 @@ const loadSignin = () =>
     (module) => (signin.module = module),
     () => {}
   );
+// 開機畫面的標誌不描：登入畫面接手時會再描一次。借沒掛上畫面的圖取得檔名，就停在靜態圖。
+if (document.querySelector('.cp-boot-status').clientHeight)
+  void loadSignin().then((module) => {
+    const still = new Image();
+    module?.showLockup(still);
+    document
+      .querySelector('.cp-boot-status img')
+      .setAttribute('src', still.src);
+  });
 let opening;
 let openingFrom =
   sessionStorage.getItem('signinMotion') === 'play' ? {} : undefined;
@@ -1284,13 +1293,8 @@ function renderAppointmentList() {
   );
   const none = page.totalCount === 0;
   const limit = searchLimit(state, filters);
-  // 手機上只露出「；」前面那一句（workbench-daily.css）；沒讀完、沒列完的提醒照樣
-  // 整段寫出來。字都是固定的句子加件數。
-  elements['appointment-result-summary'].innerHTML = assertRenderable(
-    none || !limit
-      ? summary
-      : `${summary}。${limit.replace(/；.+完的。$/, '<span>$&</span>')}`
-  );
+  elements['appointment-result-summary'].textContent =
+    none || !limit ? summary : `${summary}。${limit}`;
   elements['appointment-pagination'].hidden = none;
   elements['appointment-page-status'].textContent = status;
   elements['appointment-page-prev'].disabled = page.page <= 1;
@@ -1657,11 +1661,7 @@ const PANEL_DRAW = {
   },
   'booking-section': drawBooking,
   'case-section': renderCasePanel,
-  'schedule-section': () => {
-    elements['schedule-version-chip'].textContent =
-      `已發布（第 ${state.scheduleMeta.publishedVersion} 版）`;
-    syncSettings();
-  },
+  'schedule-section': syncSettings,
   'accounts-section': () => {
     syncSettings();
     extras?.sync(state);

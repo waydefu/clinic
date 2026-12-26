@@ -65,8 +65,9 @@ export const sameClosure = (a, b) =>
   a.startLocalTime === b.startLocalTime &&
   a.endLocalTime === b.endLocalTime;
 
+// 垃圾桶：叉叉看起來像「關掉」。
 const removeButton = (attribute, value, label) =>
-  `<button class="st-x" type="button" ${attribute}="${escapeHtml(value)}" aria-label="${escapeHtml(label)}">${icon('x')}</button>`;
+  `<button class="st-x" type="button" ${attribute}="${escapeHtml(value)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon('bin')}</button>`;
 
 const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 // 一週橫條的時間軸：至少 9:00–21:00，有更早或更晚的時段就往外擴到整點。
@@ -201,7 +202,7 @@ export function renderAccounts(workspace) {
       return row(
         `data-account-row="${escapeHtml(account.id)}"`,
         `<b>${escapeHtml(account.label)}</b> <span class="st-mute">${escapeHtml(roleLabel(account.role))}${active ? '' : '，已停用'}</span>`,
-        `<button class="button button-tertiary" type="button" data-account-toggle="${escapeHtml(account.id)}">${active ? '停用' : '恢復'}</button>`
+        `<button class="button button-${active ? 'danger-outline' : 'secondary'}" type="button" data-account-toggle="${escapeHtml(account.id)}">${active ? '停用' : '恢復'}</button>`
       );
     })
     .join('');
@@ -230,7 +231,7 @@ export function renderDelegations(workspace) {
                 return row(
                   `data-authorization-row="${escapeHtml(authorization.id)}"`,
                   `<b>${escapeHtml(authorization.label)}</b> <span class="st-mute">${enabled ? '啟用中' : '已停用'}</span>`,
-                  `<button class="button button-tertiary" type="button" data-authorization-toggle="${escapeHtml(authorization.id)}" data-delegation="${escapeHtml(delegation.permission)}">${enabled ? '停用' : '啟用'}</button>`
+                  `<button class="button button-${enabled ? 'danger-outline' : 'secondary'}" type="button" data-authorization-toggle="${escapeHtml(authorization.id)}" data-delegation="${escapeHtml(delegation.permission)}">${enabled ? '停用' : '啟用'}</button>`
                 );
               })
               .join('');
