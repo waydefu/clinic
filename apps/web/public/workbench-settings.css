@@ -22,6 +22,19 @@
   syntax: '<number>';
 }
 
+/* 上午、下午、晚上在橫條軸上的分界。 */
+@property --noon {
+  inherits: true;
+  initial-value: 25;
+  syntax: '<number>';
+}
+
+@property --dusk {
+  inherits: true;
+  initial-value: 66.67;
+  syntax: '<number>';
+}
+
 /* ---------- 共用 ---------- */
 .st-block {
   margin-top: var(--space-xl);
@@ -241,22 +254,48 @@
 }
 
 /* ---------- 營業時間 ---------- */
+/* 七天共用同一組欄寬：有的日子刪除鍵比較多，鐘點仍對得到每一條的格線。 */
 .st-week {
-  --hours: 12;
+  column-gap: var(--space-xs);
+  display: grid;
+  grid-template-columns: var(--space-lg) minmax(0, 1fr) auto;
 }
 
 .st-day {
   align-items: center;
   border-bottom: 1px solid var(--line);
   display: grid;
-  gap: var(--space-xs);
-  grid-template-columns: var(--space-lg) minmax(0, 1fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   min-height: 3.5rem;
   padding: var(--space-3xs) 0;
+  row-gap: var(--space-2xs);
 }
 
 .st-day > b {
   font-size: var(--text-md);
+}
+
+/* 鐘點寫在格線的正上方；放不下（窄螢幕、放大文字）就隔一個標一個。 */
+.st-hours {
+  color: var(--ink-muted);
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+  grid-column: 2;
+  height: 1lh;
+  position: relative;
+}
+
+.st-hours > span {
+  left: calc(var(--from) * 1%);
+  position: absolute;
+  translate: -50%;
+}
+
+@container (width < 12em) {
+  .st-hours > :nth-child(odd) {
+    display: none;
+  }
 }
 
 /* 一格是一個小時；橫條只是顯示。 */
@@ -277,9 +316,16 @@
 .st-seg {
   align-items: center;
   background: linear-gradient(
-    112deg,
-    var(--tint-honey-2),
-    var(--tint-leaf-1) 50%,
+    90deg,
+    var(--tint-honey-1),
+    var(--tint-honey-2)
+      calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
+    var(--tint-leaf-1)
+      calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
+    var(--tint-leaf-2)
+      calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
+    var(--tint-mist-1)
+      calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
     var(--tint-mist-2)
   );
   border-radius: var(--radius-xs);
@@ -715,8 +761,8 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
     scroll-padding-bottom: calc(var(--space-3xl) * 4);
   }
 
-  .st-day {
-    gap: var(--space-2xs);
+  .st-week {
+    column-gap: var(--space-2xs);
     grid-template-columns: var(--space-md) minmax(0, 1fr) auto;
   }
 
@@ -756,13 +802,17 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   }
 
   /* 橫條換到第二行，整行寬度都給時間字。 */
-  .st-day {
+  .st-week {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .st-day > .st-track {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+
+  .st-hours {
+    grid-column: 1 / -1;
   }
 
   .st-row > .st-fields {

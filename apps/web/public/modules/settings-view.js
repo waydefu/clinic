@@ -3,7 +3,7 @@ import {
   DELETE_APPOINTMENT_REASONS,
   WEEKDAY_LABELS
 } from './constants.js';
-import { appointmentTarget, roleLabel } from './admin-view.js';
+import { appointmentTarget, PERIODS, roleLabel } from './admin-view.js';
 import { icon } from './icons.js';
 import { CLOSURE_REASON_LABELS, chineseDate } from './schedule-draft-diff.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
@@ -87,8 +87,16 @@ export function renderWeekly(schedule) {
     AXIS_TO,
     ...all.map((item) => Math.ceil(minutes(item.endLocalTime) / 60) * 60)
   );
-  const percent = (time) => ((minutes(time) - from) / (to - from)) * 100;
-  return `<div class="st-week" data-hours="${(to - from) / 60}">${[
+  const place = (minute) => (((minute - from) / (to - from)) * 100).toFixed(2);
+  const percent = (time) => place(minutes(time));
+  // 橫條照鐘點上色：上午、下午、晚上從哪裡換色，和今天頁、本週頁同一套分界。
+  const [[noon], [dusk]] = PERIODS;
+  // 雙數的鐘點標在格線上；時間寫在每一段的名稱裡，報讀不用再唸一次。
+  const hours = [];
+  const step = to - from > 900 ? 240 : 120;
+  for (let at = Math.ceil(from / step) * step; at <= to; at += step)
+    hours.push(`<span data-from="${place(at)}">${at / 60}</span>`);
+  return `<div class="st-week" data-hours="${(to - from) / 60}" data-noon="${place(noon)}" data-dusk="${place(dusk)}"><div class="st-hours" aria-hidden="true">${hours.join('')}</div>${[
     1, 2, 3, 4, 5, 6, 0
   ]
     .map((weekday) => {
@@ -101,7 +109,7 @@ export function renderWeekly(schedule) {
           : intervals
               .map((item, index) => {
                 const span = `${item.startLocalTime}–${item.endLocalTime}`;
-                return `<span class="st-seg" role="img" aria-label="${day} ${span}" data-weekly-row="${weekday}:${index}" data-from="${percent(item.startLocalTime).toFixed(2)}" data-to="${percent(item.endLocalTime).toFixed(2)}">${span}</span>`;
+                return `<span class="st-seg" role="img" aria-label="${day} ${span}" data-weekly-row="${weekday}:${index}" data-from="${percent(item.startLocalTime)}" data-to="${percent(item.endLocalTime)}">${span}</span>`;
               })
               .join('');
       const removes = intervals

@@ -69,11 +69,10 @@ function paint(element, html, after) {
 // 橫條的位置寫成 CSS 變數（CSP 不允許 style 屬性）。
 function placeBars(root) {
   const track = root.querySelector('.st-week');
-  track?.style.setProperty('--hours', track.dataset.hours);
-  for (const segment of root.querySelectorAll('[data-from]')) {
-    segment.style.setProperty('--from', segment.dataset.from);
-    segment.style.setProperty('--to', segment.dataset.to);
-  }
+  for (const element of [track, ...root.querySelectorAll('[data-from]')])
+    for (const name of ['hours', 'noon', 'dusk', 'from', 'to'])
+      if (element?.dataset[name])
+        element.style.setProperty(`--${name}`, element.dataset[name]);
 }
 
 // 發布被擋時伺服器回的說明（含哪幾個時間有客人）；下一次改草稿或發布成功就清掉。

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
 import { serve } from './support/followup.js';
 import {
@@ -34,6 +34,119 @@ test.describe('營業時間的膠囊', () => {
     await expect(chip).toHaveCount(0);
   });
 });
+
+// 上午蜜黃、下午葉綠、晚上霧藍，和本週頁、今天頁同一套分界（12:00、17:00）。
+for (const width of [320, 390, 1280])
+  test(`每週橫條照實際鐘點上色，鐘點對齊格線（${width}px）`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    const week = page.locator('#schedule-weekly .st-week');
+    const hours = await week.locator('.st-hours').evaluate((row) => {
+      const track = row
+        .closest('.st-week')!
+        .querySelector('.st-track')!
+        .getBoundingClientRect();
+      const shown = [...row.querySelectorAll('span')].filter(
+        (label) => label.getClientRects().length > 0
+      );
+      return shown.map((label) => {
+        const { left, right, width: wide } = label.getBoundingClientRect();
+        return {
+          hour: Number(label.textContent),
+          left,
+          right,
+          // 這個鐘點在 9:00–21:00 的軸上該在哪裡。
+          off:
+            left +
+            wide / 2 -
+            (track.left + ((Number(label.textContent) - 9) / 12) * track.width)
+        };
+      });
+    });
+    expect(hours.length).toBeGreaterThanOrEqual(3);
+    expect(hours.map(({ hour }) => hour)).toContain(12);
+    for (const [index, label] of hours.entries()) {
+      expect(Math.abs(label.off)).toBeLessThanOrEqual(1.5);
+      if (index > 0)
+        expect(label.left - hours[index - 1]!.right).toBeGreaterThanOrEqual(8);
+    }
+
+    // 橫條真正畫出來的顏色，和三個時段的淡彩比：最接近哪一種。
+    const wed = week.getByRole('img', { name: '週三 12:00–20:00' });
+    const sat = week.getByRole('img', { name: '週六 10:00–18:00' });
+    await wed.scrollIntoViewIfNeeded();
+    const paints = async (bar: Locator, from: number, to: number) => {
+      const area = (await bar.boundingBox())!;
+      const shot = await page.screenshot({ clip: area });
+      return page.evaluate(
+        async ([source, start, end]) => {
+          const image = await createImageBitmap(
+            new Blob([Uint8Array.from(atob(source), (c) => c.charCodeAt(0))])
+          );
+          const context = new OffscreenCanvas(
+            image.width,
+            image.height
+          ).getContext('2d')!;
+          context.drawImage(image, 0, 0);
+          const root = getComputedStyle(document.documentElement);
+          const tints = ['honey', 'leaf', 'mist'].flatMap((name) =>
+            ['1', '2'].map((step) => {
+              // 淡彩是十六進位色：在另一塊畫布上畫一點，再讀回來。
+              const dot = new OffscreenCanvas(1, 1).getContext('2d')!;
+              dot.fillStyle = root
+                .getPropertyValue(`--tint-${name}-${step}`)
+                .trim();
+              dot.fillRect(0, 0, 1, 1);
+              const rgb = [...dot.getImageData(0, 0, 1, 1).data];
+              return { name, rgb };
+            })
+          );
+          const at = (hour: number) => {
+            const x = Math.min(
+              image.width - 3,
+              Math.max(2, ((hour - start) / (end - start)) * image.width)
+            );
+            // 條的下緣：避開中間的時間字。
+            const [r, g, b] = context.getImageData(
+              x,
+              image.height - 4,
+              1,
+              1
+            ).data;
+            return tints
+              .map(({ name, rgb }) => ({
+                name,
+                far: Math.hypot(rgb[0]! - r!, rgb[1]! - g!, rgb[2]! - b!)
+              }))
+              .sort((one, two) => one.far - two.far)[0]!.name;
+          };
+          return [10.5, 11.5, 12.2, 13, 16.5, 17.5, 19.5]
+            .filter((hour) => hour > start && hour < end)
+            .map((hour) => `${hour} ${at(hour)}`);
+        },
+        [shot.toString('base64'), from, to] as const
+      );
+    };
+    expect(await paints(wed, 12, 20)).toEqual([
+      '12.2 leaf',
+      '13 leaf',
+      '16.5 leaf',
+      '17.5 mist',
+      '19.5 mist'
+    ]);
+    expect(await paints(sat, 10, 18)).toEqual([
+      '10.5 honey',
+      '11.5 honey',
+      '12.2 leaf',
+      '13 leaf',
+      '16.5 leaf',
+      '17.5 mist'
+    ]);
+  });
 
 for (const [label, width, height, zoom] of [
   ['390', 390, 844, false],
