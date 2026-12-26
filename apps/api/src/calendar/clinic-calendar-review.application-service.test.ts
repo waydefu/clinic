@@ -628,6 +628,16 @@ describe('ClinicCalendarReviewApplicationService', () => {
     );
   });
 
+  it('does not take a failed read for an unreadable booking', async () => {
+    const { service, committed, readAppointment } = harness({
+      candidate: { ...pending, kind: 'unmatched', status: 'unmatched' }
+    });
+    const timeout = new Error('Synthetic deadline.');
+    readAppointment.mockRejectedValue(timeout);
+    await expect(service.tryReview(reject)).rejects.toBe(timeout);
+    expect(committed).not.toHaveBeenCalled();
+  });
+
   it('still refuses to judge a time change on a booking it cannot read', async () => {
     const { service, committed, readAppointment } = harness();
     readAppointment.mockImplementation(unreadable);

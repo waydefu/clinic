@@ -29,7 +29,7 @@
     linear-gradient(var(--ink) 45%, transparent),
     radial-gradient(
       5rem 5rem at calc(100% - 3.2rem) 3.6rem,
-      rgb(0 0 0 / 25%) 50%,
+      color-mix(in srgb, var(--ink) 25%, transparent) 50%,
       var(--ink)
     );
   mask-composite: intersect;

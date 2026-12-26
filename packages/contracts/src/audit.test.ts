@@ -37,6 +37,8 @@ describe('AuditEventV2Schema', () => {
       'follow_up_decided',
       'appointment_completed_without_nhi_card',
       'appointment_notes_updated',
+      'appointment_nhi_card_missing_recorded',
+      'appointment_nhi_card_missing_cleared',
       'schedule_published',
       'case_manager_assigned',
       'case_manager_reassigned',
@@ -456,7 +458,9 @@ describe('AuditEventV2Schema', () => {
 
   it.each([
     'appointment_completed_without_nhi_card',
-    'appointment_notes_updated'
+    'appointment_notes_updated',
+    'appointment_nhi_card_missing_recorded',
+    'appointment_nhi_card_missing_cleared'
   ] as const)('requires the appointment and both states of %s', (action) => {
     const event = {
       ...EVENT,
