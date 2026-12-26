@@ -800,6 +800,10 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
     grid-column: 1 / -1;
     margin-top: 0;
   }
+  /* 要填單據編號的表單一欄一行：半個手機寬放不下範例字。 */
+  .st-biz .filter-bar:has([name='evidenceRef']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* 還沒選日期時沒有試算，不留一列空白。 */

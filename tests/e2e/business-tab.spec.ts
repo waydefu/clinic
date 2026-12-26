@@ -449,18 +449,46 @@ test.describe('用量與匯出工作區', () => {
     await launch.fill('');
     await expect(preview).not.toContainText('尾款最早');
 
-    // 兩欄的輸入框同一條線，手機和電腦都是；電腦上按鈕也在同一條線。
+    // 電腦：兩個輸入框和按鈕在同一條線。手機：「單據編號」自己占一行，範例字完整看得到。
     const size = page.viewportSize()!;
-    for (const width of [375, 1280]) {
+    for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       // 改寬度後整頁還會移動，所以同一瞬間一起量。
-      const [date, evidence, button] = await preview.evaluate((form) =>
-        ['input[type="date"]', '[name="evidenceRef"]', 'button'].map((name) =>
-          Math.round(form.querySelector(name)!.getBoundingClientRect().top)
-        )
-      );
-      expect(evidence, `${width}px 單據編號`).toBe(date);
-      if (width === 1280) expect(button, '1280px 按鈕').toBe(date);
+      const at = await preview.evaluate((form) => {
+        const [date, evidence, button] = [
+          'input[type="date"]',
+          '[name="evidenceRef"]',
+          'button'
+        ].map((name) => form.querySelector(name)!.getBoundingClientRect());
+        const box = form.querySelector<HTMLInputElement>(
+          '[name="evidenceRef"]'
+        )!;
+        const style = getComputedStyle(box);
+        const pen = document.createElement('canvas').getContext('2d')!;
+        pen.font = style.font;
+        return {
+          date: Math.round(date!.top),
+          dateBottom: date!.bottom,
+          evidence: Math.round(evidence!.top),
+          button: Math.round(button!.top),
+          wide: evidence!.width / form.getBoundingClientRect().width,
+          spare:
+            box.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight) -
+            pen.measureText(box.placeholder).width
+        };
+      });
+      expect(at.spare, `${width}px 範例字`).toBeGreaterThanOrEqual(0);
+      if (width === 1280) {
+        expect(at.evidence, '1280px 單據編號').toBe(at.date);
+        expect(at.button, '1280px 按鈕').toBe(at.date);
+      } else {
+        expect(at.evidence, `${width}px 單據編號`).toBeGreaterThan(
+          at.dateBottom
+        );
+        expect(at.wide, `${width}px 單據編號的寬度`).toBeGreaterThan(0.95);
+      }
     }
     await page.setViewportSize(size);
 
