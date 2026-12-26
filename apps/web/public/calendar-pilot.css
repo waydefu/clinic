@@ -79,16 +79,9 @@
   align-items: center;
   margin-inline-start: auto;
 }
-.cp-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
+/* 標誌與診所名沿用工作臺的 .brand，電腦版的標誌小一號。 */
 .cp-brand img {
-  width: auto;
   height: 36px;
-  filter: var(--brand-mark-filter);
 }
 .cp-brand :is(strong, span) {
   display: block;
@@ -365,31 +358,20 @@
   color: var(--ink-muted);
   text-align: center;
 }
-.cp-subtle,
-.cp-read {
+.cp-subtle {
   color: var(--ink-muted);
 }
-/* 頁首：標題、讀取時間與重新讀取同一列；下面一句話說有幾筆要確認。 */
+/* 頁首：標題後面接更新時間與重新整理（工作臺的 .sync-line，樣式在 workbench.css）；
+ * 下面一句話說有幾筆要確認。 */
 .cp-head h1,
 .cp-row > .cp-alert {
   margin: 0;
 }
-.cp-card h1,
-.cp-head h1 {
+.cp-card h1 {
   font-size: var(--text-xl);
 }
 .cp-head .cp-row {
-  gap: var(--space-2xs) var(--space-sm);
-}
-.cp-reread {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2xs) var(--space-sm);
-}
-.cp-reread > .cp-alert {
-  flex-basis: 100%;
-  margin: 0;
+  gap: var(--space-2xs);
 }
 .cp-head > .cp-alert,
 .cp-head > .cp-syncbox > .cp-alert {
@@ -511,7 +493,8 @@
 }
 .cp-event[data-candidate-group] > .cp-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
   gap: var(--space-xs) var(--space-2xs);
 }
 /* 320 寬略小一點，引號裡的整筆預約才放得進一行。 */
@@ -546,28 +529,43 @@
 .cp-main > .cp-button {
   margin-top: var(--space-2xs);
 }
-/* 兩邊都有的占兩份；這時還有別的按鈕就排到下一列。 */
-.cp-diff:has(.cp-time dd + dd) {
-  grid-column: span 2;
+.cp-main,
+.cp-headline {
+  align-self: center;
 }
-/* 「要看一下」的時間在標題與說明之間：占到按鈕那一欄為止，欄線和別張卡對齊。 */
+/* 「要看一下」的時間在標題與說明之間：標題、時間、按鈕同一排，說明在下面一整列。 */
 .cp-main:has(.cp-diff) {
-  display: grid;
-  grid: auto / subgrid;
-  gap: var(--space-2xs);
-  grid-column: 1 / -2;
-  align-items: center;
+  display: contents;
 }
 .cp-main > :is(p, ul) {
   grid-column: 1 / -1;
 }
-@media (max-width: 64rem) {
-  /* 中寬：文字一整列，下面兩等份。 */
+/* 中寬：文字一整列，下面兩等份；兩邊都有時間的占兩份。 */
+@media (min-width: 48.01rem) {
   .cp-event[data-candidate-group] > .cp-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .cp-main {
+  .cp-main,
+  .cp-headline {
     grid-column: 1 / -1;
+  }
+  .cp-diff:has(.cp-time dd + dd) {
+    grid-column: span 2;
+  }
+  .cp-main:has(.cp-diff) ~ .cp-actions {
+    grid-area: 2 / 2;
+  }
+}
+@media (min-width: 64.01rem) {
+  .cp-event[data-candidate-group] > .cp-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cp-main,
+  .cp-headline {
+    grid-column: auto;
+  }
+  .cp-main:has(.cp-diff) ~ .cp-actions {
+    grid-area: 1 / 3;
   }
 }
 
@@ -581,7 +579,10 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* 時間和按鈕上下切齊：矮的那一邊跟著高的長高。 */
 .cp-diff {
+  display: grid;
+  grid: 1fr / minmax(0, 1fr);
   position: relative;
   margin: 0;
 }
@@ -846,7 +847,7 @@ button.cp-side > :last-child {
   min-height: var(--status-row);
   margin: calc(-1 * var(--status-row)) 0 0;
   padding: var(--space-3xs) 0;
-  color: var(--ink-muted);
+  color: var(--ink);
 }
 .cp-status-line[data-tone] + .cp-lead:not([data-clear]) {
   visibility: hidden;
@@ -876,10 +877,31 @@ button.cp-side > :last-child {
    * 320 寬、200% 字級時文字欄從約 150px 回到約 230px；100% 字級時數值不變。 */
   .cp-shell {
     width: calc(100% - min(1.5rem, 7.5vw));
-    padding-top: var(--space-2xs);
+    padding-top: 0;
   }
+  /* 和工作臺的手機頁首同一條：滿版淡彩、同樣大小的標誌與字。 */
   .cp-topbar {
-    padding: var(--space-2xs);
+    margin-inline: calc(min(1.5rem, 7.5vw) / -2);
+    padding: var(--space-2xs) var(--space-sm);
+    border: 0;
+    border-radius: 0;
+    background: linear-gradient(
+      100deg,
+      var(--tint-honey-1),
+      var(--tint-leaf-1) 52%,
+      var(--tint-mist-1)
+    );
+    box-shadow: none;
+  }
+  .cp-brand img {
+    height: 2.75rem;
+  }
+  .cp-brand strong {
+    color: var(--ink);
+    font-size: var(--text-md);
+  }
+  .cp-topbar .cp-badge {
+    background: var(--surface);
   }
   /* 標題與「不得輸入真實資料」同一列；第一張待審卡才進得了第一屏。 */
   .cp-overview .cp-row > div:first-child {
@@ -894,19 +916,12 @@ button.cp-side > :last-child {
   .cp-list-item {
     padding-inline: min(var(--space-xs), 3.75vw);
   }
-  .cp-card h1,
-  .cp-head h1 {
+  .cp-card h1 {
     font-size: var(--text-lg);
   }
   /* 卡片單欄：標題、時間、動作由上而下。 */
   .cp-event[data-candidate-group] {
     padding: var(--space-xs) min(var(--space-xs), 4vw);
-  }
-  .cp-event[data-candidate-group] > .cp-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .cp-diff:has(.cp-time dd + dd) {
-    grid-column: auto;
   }
   .cp-chip {
     padding-inline: var(--space-xs);
@@ -945,12 +960,6 @@ button.cp-side > :last-child {
    * 也不會推動清單。 */
   .cp-review:has([data-tone] + .cp-lead:not([data-clear])) {
     --status-row: calc(2lh + 2 * var(--space-3xs));
-  }
-  /* 頂列只留標誌圖、頁名、「返回工作臺」與登出，320 寬也維持一列；
-   * 「不得輸入真實資料」仍在標題卡。 */
-  .cp-topbar .cp-badge,
-  .cp-brand strong {
-    display: none;
   }
 }
 

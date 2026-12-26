@@ -850,9 +850,16 @@ for (const theme of THEMES) {
           ),
           `${width} 篩選膠囊字級`
         ).toBeGreaterThanOrEqual(16);
-        // CAL-UI-2 A10：審核頁跟著主題，膠囊底色就是該主題的頂列底色。
+        // CAL-UI-2 A10：審核頁跟著主題，膠囊底色就是該主題的卡片底色（手機頁首是漸層，不能拿來比）。
         expect(field.background).toBe(
-          (await measure(page, '.cp-topbar')).background
+          await page.evaluate(() => {
+            const probe = document.createElement('i');
+            probe.style.background = 'var(--surface)';
+            document.body.append(probe);
+            const { backgroundColor } = getComputedStyle(probe);
+            probe.remove();
+            return backgroundColor;
+          })
         );
         if (theme === 'dark')
           expect(field.background).not.toBe('rgb(255, 255, 255)');
