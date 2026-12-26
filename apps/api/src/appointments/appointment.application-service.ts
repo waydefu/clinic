@@ -27,6 +27,8 @@ import {
   type ResolveIdentityReviewRequest,
   type ResolveIdentityReviewResponse,
   type TransitionAppointmentResponse,
+  type SetNhiCardMissingRequest,
+  type SetNhiCardMissingResponse,
   type UpdateAppointmentNotesRequest,
   type UpdateAppointmentNotesResponse
 } from '@beauessence/contracts';
@@ -67,6 +69,7 @@ import {
   correctArrivalIdempotency,
   correctNoShowIdempotency,
   followUpAppointmentIdempotency,
+  nhiCardAppointmentIdempotency,
   notesAppointmentIdempotency,
   patientFlagIdempotency,
   identityReviewIdempotency,
@@ -1244,6 +1247,43 @@ export class AppointmentApplicationService {
       'no_show',
       'no_show'
     );
+  }
+
+  /** Completion authority; the status is judged inside the transaction. */
+  public async setNhiCardMissing(
+    appointmentId: string,
+    command: SetNhiCardMissingRequest,
+    authentication: AuthenticationContext
+  ): Promise<SetNhiCardMissingResponse> {
+    await this.authorization.assertCanComplete(authentication, {});
+    const record = await this.repository.read(appointmentId);
+    await this.authorization.assertCanComplete(
+      authentication,
+      record === undefined ? {} : { appointmentPatientId: record.patientId }
+    );
+    const result = await this.repository.setNhiCardMissing({
+      appointmentId,
+      nhiCardMissing: command.nhiCardMissing,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: authentication.actorId,
+        actorRole: authentication.actorRole,
+        correlationId: this.correlations.next(),
+        source: 'api',
+        reasonCode: null,
+        policyVersion: null
+      },
+      idempotency: nhiCardAppointmentIdempotency({
+        key: command.idempotencyKey,
+        actorId: authentication.actorId,
+        appointmentId,
+        nhiCardMissing: command.nhiCardMissing
+      })
+    });
+    return {
+      appointmentId: result.appointmentId,
+      nhiCardMissing: result.nhiCardMissing
+    };
   }
 
   public async updateNotes(

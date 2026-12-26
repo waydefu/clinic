@@ -114,13 +114,28 @@ corepack pnpm --filter @beauessence/contracts --filter @beauessence/domain --fil
 回診提醒寫入 Google 失敗時，**不會**出現在主管的「還沒送到 Google 日曆的預約」清單。
 由維護者看夜間日曆比對（見下方「夜間日曆比對」）：
 
-- `follow_up_events` 有差異：到期的回診提醒在日曆上沒有事件。
+- `follow_up_events` 有差異：到期的回診提醒在日曆上沒有事件；或事件還在，但仍是忙碌。
+  仍是忙碌的，先看這筆提醒是什麼時候寫的：2026-12-27 改版前寫的是已知的資料狀態，不是新故障，
+  處理方式見[改版前寫的回診提醒](../architecture/calendar-invariants.md#改版前寫的回診提醒)；
+  改版後才寫的，多半是有人在 Google 日曆上改成忙碌，重存那筆回診決定就會改回來。
 - `delivery_in_time` 有差異，審核頁的清單卻是空的：可能就是回診提醒。工作在 `outbox_jobs`，
   `status` 是 `dead_letter`，而且帶 `followUpSourceId`。也可能是工作還在重試，`status` 是
   `pending`；移除事件的工作會一直重試，第 12 次失敗起 `needsOperator` 為 `true`，也會觸發
   `dead_letter_present` 告警。
 
 補上提醒前，請櫃台直接用工作臺的回診清單聯絡客人，不要只看日曆。
+
+### 預約紀錄讀不懂
+
+紀錄檔有 `calendar_sync_clinic_appointment_unreadable`：那筆預約存的內容格式不對，同步沒辦法拿它和
+Google 比對。同一批的其他事件照常同步。
+
+- 事件還是診所寫出去的樣子：只記警告，日曆審核頁沒有卡片。
+- 事件被改過時間或刪掉：審核頁開一張卡片請人處理。這筆預約診所已經有了，**不要照卡片再新增一筆**；
+  把卡片標成已處理只是拿掉它，不動 Google。
+- **修好紀錄後，如果那段期間有開過卡片，要讓那筆預約再變更一次**（做法見上方操作步驟第 4 步），
+  或在 Google 上再動一次那個事件。事件沒有再變時，同步不會回頭重比，兩邊的時間會一直不一樣；夜間日曆
+  比對會抓到這種差異。
 
 ### 告警什麼時候會停
 
@@ -270,7 +285,7 @@ upsert 工作重試時會重讀預約狀態：`confirmed` 與 `cancelled` 都寫
   減 5 分鐘，再不行用設定的 `createdAt`；三者都讀不到時直接告警。
 - **排程暫停（Scheduler PAUSED）或維護期間，若 `inboundEnabled`／`outboundEnabled` 仍為
   true，出現 `sync_stale` 屬預期**，不代表新故障：判斷只看這兩個開關為 true 且最後一次成功
-  同步已超過 10 分鐘（`calendar-pilot-health.ts:29`、`:143-149`），不看排程是否開著。
+  同步已超過 10 分鐘（`calendar-pilot-health.ts` 的 `SYNC_STALE_AFTER_MS`），不看排程是否開著。
   要確認是不是真故障，先確認排程狀態；排程恢復後下一輪成功同步，告警自然消失。
   兩個開關為 false 時不判 `sync_stale`。
 

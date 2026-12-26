@@ -14,6 +14,8 @@ import {
 import type {
   ConsultantAssignmentRequest,
   ConsultantAssignmentResult,
+  NhiCardMissingRequest,
+  NhiCardMissingResult,
   NotesUpdateRequest,
   NotesUpdateResult,
   PatientFlagRequest,
@@ -133,6 +135,95 @@ export async function updateNotes(
       replayed: false,
       noteTags: [...request.noteTags],
       noteText: request.noteText
+    };
+  });
+}
+
+/**
+ * The missing-card mark of a completed visit (NHI-CARD-CORRECTION-2026-12-27).
+ * Taking it off removes the field: an ordinary completion never claims the card
+ * was shown. Asking for what is already stored writes only the idempotency
+ * record, since nothing changed. No outbox job: not projected to Calendar.
+ */
+export async function setNhiCardMissing(
+  booking: BookingContext,
+  request: NhiCardMissingRequest
+): Promise<NhiCardMissingResult> {
+  assertIdempotencyContext(request.idempotency, request.audit.actorId);
+  const idempotencyRef = booking.db
+    .collection(COLLECTIONS.idempotencyKeys)
+    .doc(request.idempotency.recordId);
+  const appointmentRef = booking.db
+    .collection(COLLECTIONS.appointments)
+    .doc(request.appointmentId);
+
+  return booking.db.runTransaction(async (transaction) => {
+    const replay = replayOf(
+      await transaction.get(idempotencyRef),
+      request.idempotency
+    );
+    if (replay !== undefined) {
+      return {
+        appointmentId: replay.appointmentId,
+        replayed: true,
+        nhiCardMissing: request.nhiCardMissing
+      };
+    }
+    const document = await transaction.get(appointmentRef);
+    const appointment = snapshotOf(document);
+    if (appointment === undefined) {
+      throw new DomainError(
+        'APPOINTMENT_NOT_FOUND',
+        'The appointment does not exist.'
+      );
+    }
+    if (appointment.status !== 'completed') {
+      throw new DomainError(
+        'TRANSITION_NOT_ALLOWED',
+        'The missing NHI card is corrected only on a completed visit.'
+      );
+    }
+    if (
+      (document.data()?.['nhiCardMissing'] === true) !==
+      request.nhiCardMissing
+    ) {
+      const state = {
+        status: appointment.status,
+        slotId: appointment.slotId
+      };
+      const auditEvent = planAuditEvent({
+        eventId: `audit_${appointment.id}_nhi_card_${request.idempotency.recordId}`,
+        occurredAt: request.requestedAt,
+        action: request.nhiCardMissing
+          ? 'appointment_nhi_card_missing_recorded'
+          : 'appointment_nhi_card_missing_cleared',
+        resourceType: 'appointment',
+        resourceId: appointment.id,
+        before: state,
+        after: state,
+        context: request.audit
+      });
+      transaction.update(appointmentRef, {
+        nhiCardMissing: request.nhiCardMissing ? true : FieldValue.delete(),
+        updatedAt: request.requestedAt
+      });
+      transaction.create(
+        booking.db.collection(COLLECTIONS.auditEvents).doc(auditEvent.eventId),
+        auditEvent
+      );
+    }
+    transaction.create(
+      idempotencyRef,
+      planIdempotencyRecord(
+        request.idempotency,
+        appointment.id,
+        request.requestedAt
+      )
+    );
+    return {
+      appointmentId: appointment.id,
+      replayed: false,
+      nhiCardMissing: request.nhiCardMissing
     };
   });
 }

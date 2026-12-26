@@ -39,7 +39,8 @@ import type {
   CalendarSyncCommit,
   CalendarSyncConfiguration,
   CalendarSyncRepository,
-  CalendarSyncState
+  CalendarSyncState,
+  UnreadableAppointment
 } from './sync-engine.js';
 import {
   assertCalendarPilotWorkerLease,
@@ -400,25 +401,25 @@ export class FirestoreCalendarSyncRepository
 
   public async loadAuthoritativeAppointment(
     appointmentId: string
-  ): Promise<AuthoritativeAppointmentProjection | undefined> {
+  ): Promise<
+    AuthoritativeAppointmentProjection | UnreadableAppointment | undefined
+  > {
     const document = await this.db
       .collection(CLINIC_COLLECTIONS.appointments)
       .doc(appointmentId)
       .get();
     if (!document.exists) return undefined;
     const fields = authoritativeFields(document.data());
-    if (fields === undefined) return undefined;
     const version = document.updateTime;
     if (version === undefined)
       throw new Error('Calendar appointment read version is missing.');
-    return {
-      appointmentId,
-      ...fields,
-      readVersion: {
-        seconds: version.seconds,
-        nanoseconds: version.nanoseconds
-      }
+    const readVersion = {
+      seconds: version.seconds,
+      nanoseconds: version.nanoseconds
     };
+    return fields === undefined
+      ? { unreadable: true, readVersion }
+      : { appointmentId, ...fields, readVersion };
   }
 
   public async loadTakeover(
@@ -499,28 +500,21 @@ export class FirestoreCalendarSyncRepository
         const live = liveAppointments.get(guard.appointmentId);
         const data: Record<string, unknown> | undefined = live?.data();
         const expected = guard.expected;
-        // An unreadable record was read as absent, so this commit can never
-        // pass. Say which one to repair instead of blaming a race.
-        if (
-          expected === undefined &&
+        const version = expected?.readVersion ?? guard.unreadableVersion;
+        const sameVersion =
           live?.exists === true &&
-          authoritativeFields(data) === undefined
-        ) {
-          warnUnreadableRecord('calendar_sync_clinic_appointment_unreadable', {
-            appointmentId: guard.appointmentId
-          });
-          throw new Error('Calendar appointment record is unreadable.');
-        }
+          live.updateTime?.seconds === version?.seconds &&
+          live.updateTime?.nanoseconds === version?.nanoseconds;
+        // An unreadable record has no fields to compare, only its version.
         const unchanged =
-          expected === undefined
-            ? live?.exists === false
-            : live?.exists === true &&
+          expected !== undefined
+            ? sameVersion &&
               data?.['status'] === expected.status &&
               data['startsAt'] === expected.startsAt &&
-              data['bookingKind'] === expected.bookingKind &&
-              live.updateTime?.seconds === expected.readVersion?.seconds &&
-              live.updateTime?.nanoseconds ===
-                expected.readVersion?.nanoseconds;
+              data['bookingKind'] === expected.bookingKind
+            : guard.unreadableVersion !== undefined
+              ? sameVersion
+              : live?.exists === false;
         if (!unchanged)
           throw new Error('Calendar appointment changed before sync commit.');
       }

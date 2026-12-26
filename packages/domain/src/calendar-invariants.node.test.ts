@@ -82,7 +82,7 @@ function reminderEvent(
     id: calendarEventIdForFollowUp('appt_src'),
     startsAt: start,
     endsAt: minutes(start, 30),
-    transparency: 'opaque',
+    transparency: 'transparent',
     ours: true,
     linkId: 'appt_src',
     statusMarker: 'follow_up_required',
@@ -488,7 +488,7 @@ describe('calendar invariants', () => {
       for (const patch of [
         { startsAt: minutes(START, 60), endsAt: minutes(START, 90) },
         { endsAt: minutes(START, 60) },
-        { transparency: 'transparent' as const }
+        { transparency: 'opaque' as const }
       ])
         expect(
           run({ reminders: [due], events: [reminderEvent(START, patch)] }).get(

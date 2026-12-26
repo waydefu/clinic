@@ -105,7 +105,8 @@ async function start(
             authenticateAttempt: (
               _input: unknown,
               verify: () => Promise<unknown>
-            ) => verify()
+            ) => verify(),
+            assertRequest: () => Promise.resolve()
           }
         },
         application(

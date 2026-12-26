@@ -114,7 +114,8 @@ describe('both login checks carry the session id', () => {
     }) as unknown as Sessions;
   const limiter = {
     authenticateAttempt: (_id: unknown, verify: () => Promise<unknown>) =>
-      verify()
+      verify(),
+    assertRequest: () => Promise.resolve()
   };
   const request = () => ({
     method: 'POST',

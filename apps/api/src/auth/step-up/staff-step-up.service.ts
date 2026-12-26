@@ -98,6 +98,8 @@ type VerifyOutcome =
   | { readonly kind: 'ok' }
   | { readonly kind: 'invalid' }
   | { readonly kind: 'locked' }
+  /** This miss ended the session. */
+  | { readonly kind: 'revoked' }
   | { readonly kind: 'stale' };
 
 /**
@@ -584,7 +586,8 @@ export class StaffStepUpService {
                 now,
                 version
               );
-            return { kind: isStepUpLocked(next, nowMs) ? 'locked' : 'invalid' };
+            if (isStepUpLocked(next, nowMs)) return { kind: 'locked' };
+            return { kind: revoke ? 'revoked' : 'invalid' };
           }
           const expiresAt = new Date(
             nowMs + STEP_UP_VALIDITY_SECONDS * 1000
@@ -617,6 +620,7 @@ export class StaffStepUpService {
     });
     if (outcome.kind === 'ok') return this.status(actor);
     if (outcome.kind === 'locked') throw new StepUpError('STEP_UP_LOCKED');
+    if (outcome.kind === 'revoked') throw new AuthenticationRequiredError();
     if (outcome.kind === 'stale') throw new ConflictError();
     throw new StepUpError('STEP_UP_INVALID');
   }

@@ -364,6 +364,15 @@ function createBoundService(
   const assertCanUpdateNotes = vi.fn<
     AppointmentAuthorizationPolicy['assertCanUpdateNotes']
   >(() => Promise.resolve());
+  const setNhiCardMissing = vi.fn<
+    AppointmentRepositoryPort['setNhiCardMissing']
+  >((request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false,
+      nhiCardMissing: request.nhiCardMissing
+    })
+  );
   const assertCanDelete = vi.fn<
     AppointmentAuthorizationPolicy['assertCanDelete']
   >(() => Promise.resolve());
@@ -401,6 +410,7 @@ function createBoundService(
     transition,
     recordFollowUp,
     updateNotes,
+    setNhiCardMissing,
     assignConsultant,
     setPatientFlag,
     resolveIdentityReview,
@@ -461,6 +471,7 @@ function createBoundService(
     reschedule,
     transition,
     recordFollowUp,
+    setNhiCardMissing,
     updateNotes,
     assertCanUpdateNotes,
     deleteAppointment,
@@ -1674,6 +1685,42 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
     ];
     expect(answers[0]).toMatchObject({ status: 'confirmed' });
     expect(JSON.stringify(answers)).not.toMatch(/flag|合成原因甲/i);
+  });
+
+  it('records a missing card under the completion authority', async () => {
+    const { assertCanComplete, setNhiCardMissing, service } = createBoundary();
+
+    await expect(
+      service.setNhiCardMissing(
+        'appointment_server_001',
+        { idempotencyKey: 'nhi_card_request_0001', nhiCardMissing: false },
+        STAFF
+      )
+    ).resolves.toEqual({
+      appointmentId: 'appointment_server_001',
+      nhiCardMissing: false
+    });
+    expect(assertCanComplete).toHaveBeenCalled();
+    expect(setNhiCardMissing.mock.calls[0]?.[0]).toMatchObject({
+      appointmentId: 'appointment_server_001',
+      nhiCardMissing: false
+    });
+  });
+
+  it('does not touch storage when completion authority is denied', async () => {
+    const { assertCanComplete, read, setNhiCardMissing, service } =
+      createBoundary();
+    assertCanComplete.mockRejectedValueOnce(new Error('denied'));
+
+    await expect(
+      service.setNhiCardMissing(
+        'appointment_server_001',
+        { idempotencyKey: 'nhi_card_request_0001', nhiCardMissing: true },
+        STAFF
+      )
+    ).rejects.toThrow('denied');
+    expect(read).not.toHaveBeenCalled();
+    expect(setNhiCardMissing).not.toHaveBeenCalled();
   });
 
   it('does not touch storage when note authorization denies', async () => {

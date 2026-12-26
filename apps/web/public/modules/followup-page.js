@@ -182,7 +182,7 @@ export function contactRowHtml(row, state, today) {
     `<button class="button ${outcome === 'do_not_contact' ? 'contact-quiet' : outcome === 'reached' && !bookable ? lead : 'button-secondary'}" type="button" data-contact-outcome="${outcome}"${open?.kind === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
   // 一列一顆主要的，在最右邊（拇指側）：能約的是下一行的「約回診」，過了時間的是「去處理
   // 這一筆」，其餘是「聯絡到了」。會結束這一件的「不要再聯絡」最淡，靠左和「沒接」分開。
-  // 畫面順序就是標記順序；手機是「更多」、沒接、聯絡到了，「約回診」在它們下面一行。
+  // 畫面順序就是標記順序；手機是「更多」、沒接、聯絡到了，「約回診」在它們下面一行，打開「更多」也不動。
   const name = patient.name ?? '這位客人';
   const owner = ownerParts(row, state);
   const rare = ['do_not_contact', 'call_later'].map(outcomeButton).join('');
@@ -916,15 +916,22 @@ export function bindFollowUpPage(ctx) {
     const owner = select.value;
     const chosen = select.selectedOptions[0].textContent;
     const note = select.nextElementSibling;
+    // 存的時候選單停用，焦點會掉：掉了才放回去，已經去做別的就不搶。
+    const refocus = (part) =>
+      (document.activeElement === document.body ||
+        document.activeElement === rowNode(key)?.querySelector('select')) &&
+      rowNode(key)?.querySelector(part)?.focus({ preventScroll: true });
     select.disabled = true;
     note.textContent = '儲存中…';
-    await ctx.runUiAction({
+    const saved = await ctx.runUiAction({
       pendingMessage: '正在記下是誰在追，請稍候。',
       action: guarded(() => reassignContact(ctx.request, row, owner)),
       onSuccess: async () => {
         // 「更多」照樣開著：這時候收起來，下面的人會整排往上跳，正要按的那一顆就跑掉了。
         await refreshContacts(ctx, { force: true });
         showOwner(key);
+        // 存好回到「更多」：留在選單上會被當成正在填，背景更新一直等它。
+        refocus('.appt-more > summary');
         ctx.message(
           owner === ''
             ? `${row.patient?.name ?? '這位客人'}現在沒人在追。`
@@ -935,11 +942,8 @@ export function bindFollowUpPage(ctx) {
       failureMessage: (error) => `沒有記下：${error.message}`
     });
     showOwner(key);
-    // 存的時候選單停用，焦點會掉：存好回到「更多」，沒存成回到選單。
-    if (document.activeElement === document.body)
-      rowNode(key)
-        ?.querySelector('.appt-more[open] select, .appt-more:not([open]) > *')
-        ?.focus({ preventScroll: true });
+    if (!saved) refocus('.appt-more[open] select, .appt-more:not([open]) > *');
+    if (pendingDraw) redraw();
   };
   section.addEventListener('keydown', (event) => {
     const select = event.target.closest('[data-contact-owner]');
@@ -954,6 +958,8 @@ export function bindFollowUpPage(ctx) {
   });
   section.addEventListener('focusout', (event) => {
     const select = event.target.closest('[data-contact-owner]');
+    // 送出時停用選單也會走到這裡：不能再送一次。
+    if (select?.disabled) return;
     if (select && select.value !== select.dataset.current) void save(select);
     else if (pendingDraw) window.setTimeout(redraw, 0);
   });

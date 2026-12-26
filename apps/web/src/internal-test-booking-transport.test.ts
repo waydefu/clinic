@@ -4466,7 +4466,8 @@ describe('idempotency key reuse after an unknown outcome', () => {
           outcome: 'not_same_person',
           reasonCode: 'identity_never_visited'
         }
-      ]
+      ],
+      ['nhi-card', { nhiCardMissing: true }]
     ])(
       'keeps the key of an unanswered 到診 when %s is saved on the same booking',
       async (action, body) => {
@@ -4485,6 +4486,16 @@ describe('idempotency key reuse after an unknown outcome', () => {
       await expect(send(notes, first)).rejects.toBeDefined();
       await send(notes, post({ noteText: '改約下午' }));
       await send(notes, first);
+      expect(sent[2]!.key).not.toBe(sent[0]!.key);
+    });
+
+    it('uses a new key to add the no-card mark again after it was removed', async () => {
+      const { send, sent } = staff([timeout, ok, ok]);
+      const card = '/bookings/appointment_key_001/nhi-card';
+      const on = post({ nhiCardMissing: true });
+      await expect(send(card, on)).rejects.toBeDefined();
+      await send(card, post({ nhiCardMissing: false }));
+      await send(card, on);
       expect(sent[2]!.key).not.toBe(sent[0]!.key);
     });
 

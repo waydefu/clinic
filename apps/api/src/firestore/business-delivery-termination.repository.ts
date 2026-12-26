@@ -12,6 +12,7 @@ import {
   type BusinessTerminationState
 } from '@beauessence/domain';
 import {
+  BusinessExportIdSchema,
   BusinessTerminationOperationLogRecordSchema,
   BusinessTerminationRecordSchema
 } from '@beauessence/contracts';
@@ -59,8 +60,6 @@ import {
   type StepUpReceipt
 } from '../auth/step-up/sensitive-operation-gate.js';
 const TERMINATION_ID = /^term_[a-f0-9]{40}$/;
-const EXPORT_ID = /^exp_[a-f0-9]{40}$/;
-
 export interface CreateTerminationCommand {
   /** What the sensitive-operation check recorded; absent in `firebase` mode. */
   readonly stepUp?: StepUpReceipt;
@@ -679,11 +678,13 @@ export class FirestoreBusinessTerminationRepository {
         operationLogId('ack', command.terminationId, request.idempotencyKey)
       );
     const exportRef =
-      request.receiptKind === 'data_return' && EXPORT_ID.test(request.exportId)
+      request.receiptKind === 'data_return' &&
+      BusinessExportIdSchema.safeParse(request.exportId).success
         ? this.db.collection(EXPORT_COLLECTIONS.jobs).doc(request.exportId)
         : undefined;
     const exportReceiptRef =
-      request.receiptKind === 'data_return' && EXPORT_ID.test(request.exportId)
+      request.receiptKind === 'data_return' &&
+      BusinessExportIdSchema.safeParse(request.exportId).success
         ? this.db
             .collection(TERMINATION_COLLECTIONS.exportReceipts)
             .doc(request.exportId)

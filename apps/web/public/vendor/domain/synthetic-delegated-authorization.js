@@ -3,7 +3,7 @@ const MINIMUM_SECRET_LENGTH = 6;
 const MAXIMUM_LABEL_LENGTH = 30;
 /**
  * Synthetic browser input validation. The returned secret stays in the
- * current browser state only; production code must use the server adapter.
+ * current browser state only; it is not a production credential.
  */
 export function assertSyntheticAuthorizationShape(label, secret) {
     const trimmedLabel = typeof label === 'string' ? label.trim() : '';

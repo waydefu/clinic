@@ -5,7 +5,7 @@ import {
   FastifyAdapter,
   type NestFastifyApplication
 } from '@nestjs/platform-fastify';
-import { OPERATIONAL_ROLES } from '@beauessence/domain';
+import { IDENTIFIED_WRITE_LIMIT, OPERATIONAL_ROLES } from '@beauessence/domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
@@ -205,6 +205,43 @@ describe('business routes require an authenticated session', () => {
     expect(invalid.statusCode).toBe(401);
     expect(assertCsrf).toHaveBeenCalledWith('opaque_session', 'invalid-csrf');
     expect(action).not.toHaveBeenCalled();
+  });
+
+  it('refuses the 31st write by one account within a minute, and still reads', async () => {
+    const writer = { actorId: 'opaque_writer', actorRole: actor.actorRole };
+    const url = '/v1/business-delivery/milestones/synthetic/acknowledgements';
+    const send = (method: 'GET' | 'POST', target: string) => {
+      authenticate.mockResolvedValueOnce({
+        ...writer,
+        sessionId: 'opaque_session'
+      });
+      return app.inject({
+        method,
+        url: target,
+        headers: {
+          cookie: '__session=synthetic-writer-session',
+          'x-csrf-token': 'synthetic-csrf'
+        },
+        ...(method === 'POST' ? { payload: {} } : {})
+      });
+    };
+    action.mockClear();
+    for (let i = 0; i < IDENTIFIED_WRITE_LIMIT; i += 1) {
+      action.mockResolvedValueOnce({
+        milestoneId: 'formal_launch',
+        revision: 1,
+        replayed: false
+      });
+      expect((await send('POST', url)).statusCode).toBe(201);
+    }
+    const refused = await send('POST', url);
+    expect(refused.statusCode).toBe(429);
+    expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
+    expect(action).toHaveBeenCalledTimes(IDENTIFIED_WRITE_LIMIT);
+
+    action.mockResolvedValueOnce(MILESTONES);
+    const read = await send('GET', '/v1/business-delivery/milestones');
+    expect(read.statusCode).toBe(200);
   });
 
   it('preserves the verified actor for the denial audit while invalid credentials remain anonymous', async () => {

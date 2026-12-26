@@ -57,6 +57,9 @@ calendar_appointment_001
 >
 > **2026-12-23 修訂**（`NO-SHOW-SPLIT-2026-12-23`）：`no_show` 的標題開頭改寫「爽約」，
 > 上文的「未到」都指它；已經寫成「未到」的事件不批次改寫。
+>
+> **2026-12-27 修訂**（`CALENDAR-REMINDER-TITLE-2026-12-27`）：回診提醒的標題開頭寫
+> 「待約」，事件設為空閒；建立與刪除提醒的時機不變。已在日曆上的提醒不批次改寫。
 
 可讀性未因編碼而喪失：`outbox_jobs` 保留 `appointmentId` 與
 `appointmentStatus` 明文欄位（人工追查優先看這裡），且 `fromCalendarEventId`

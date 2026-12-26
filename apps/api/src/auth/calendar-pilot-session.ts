@@ -17,6 +17,7 @@ import {
 
 import type { AuthenticationContext } from './authentication-context.js';
 import { readStepUpMode, type StepUpMode } from './step-up/step-up-config.js';
+import { STEP_UP_COLLECTIONS } from './step-up/step-up-records.js';
 import {
   CALENDAR_SESSION_GATE_ERROR,
   CALENDAR_SESSION_GATE_OPERATION,
@@ -505,7 +506,7 @@ export class CalendarPilotSessionService {
     };
     try {
       const sessionRef = this.db
-        .collection('calendar_pilot_sessions')
+        .collection(STEP_UP_COLLECTIONS.sessions)
         .doc(sessionId);
       if (this.recordBusinessDeliveryUsage) {
         if (event !== undefined) {
@@ -601,7 +602,7 @@ export class CalendarPilotSessionService {
       const previousId = digest(previousCookieValue);
       if (previous.uid !== actorId || previousId === newSessionId) return;
       await this.db
-        .collection('calendar_pilot_sessions')
+        .collection(STEP_UP_COLLECTIONS.sessions)
         .doc(previousId)
         .update({ revokedAt: now });
     } catch {
@@ -645,7 +646,7 @@ export class CalendarPilotSessionService {
     if (user.disabled) throw new DisabledAccountError();
 
     const sessionId = digest(cookieValue);
-    const ref = this.db.collection('calendar_pilot_sessions').doc(sessionId);
+    const ref = this.db.collection(STEP_UP_COLLECTIONS.sessions).doc(sessionId);
     const usageClass = await this.db.runTransaction(async (transaction) => {
       const document = await transaction.get(ref);
       if (!document.exists) throw new AuthenticationRequiredError();
@@ -681,7 +682,7 @@ export class CalendarPilotSessionService {
 
   public async assertCsrf(sessionId: string, csrfToken: string): Promise<void> {
     const document = await this.db
-      .collection('calendar_pilot_sessions')
+      .collection(STEP_UP_COLLECTIONS.sessions)
       .doc(sessionId)
       .get();
     if (!document.exists || csrfToken.trim() === '')
@@ -717,7 +718,7 @@ export class CalendarPilotSessionService {
     });
     const sessionId = digest(cookieValue);
     const firestoreRevoke = this.db
-      .collection('calendar_pilot_sessions')
+      .collection(STEP_UP_COLLECTIONS.sessions)
       .doc(sessionId)
       .update({ revokedAt: now })
       .catch(alreadyGone(SESSION_RECORD_GONE))

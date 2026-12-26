@@ -1008,7 +1008,9 @@ export class OutboxProcessor {
                       ? ''
                       : clinicEventEnd(latest.startsAt),
                   colorId: CLINIC_EVENT_COLOR_ID,
-                  transparency: 'opaque',
+                  transparency: calendarTransparencyForStatus(
+                    latest.projectionStatus
+                  ),
                   bookingKind,
                   ...(title === undefined ? {} : { title })
                 },
