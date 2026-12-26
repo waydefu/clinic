@@ -8,7 +8,8 @@ import { CLINIC } from './constants.js';
  * 沒有後端、沒有憑證、沒有外部請求。
  *
  * 內容刻意最小化：很多人的行事曆是與家人共用的，因此只放診所名稱、掛號別、
- * 時間與地址，不放身分證、手術種類或備註——與日曆投影同一套原則。
+ * 時間、地址，以及每位客人都一樣的帶健保卡與來電說明（COMPLETE-PAGE-2026-12-26）；
+ * 不放姓名、電話、看診項目、預約編號或備註。
  */
 
 /** iCalendar 的 UTC 時間格式：20300102T040000Z */
@@ -28,7 +29,7 @@ export function buildSummary(appointment) {
  *
  * 患者端的事件只標記「開始時間」，不佔用區間（2026-07-22 專案負責人指定）：
  * `dates` 是必填且必須成對，因此起訖都給同一個時間點，Google 會建立零長度事件。
- * 這條路徑沒有顏色與提醒參數可帶，使用者會拿到自己日曆的預設值。
+ * 這條路徑沒有顏色與提醒參數可帶，提醒時間照客人自己日曆的預設值。
  */
 export function buildGoogleCalendarUrl(appointment) {
   const at = stamp(appointment.startsAt);
@@ -36,7 +37,8 @@ export function buildGoogleCalendarUrl(appointment) {
     action: 'TEMPLATE',
     text: buildSummary(appointment),
     dates: `${at}/${at}`,
-    location: CLINIC.address
+    location: CLINIC.address,
+    details: `看診請攜帶健保卡；未攜帶者本次看診須全額自費。要更改或取消，請來電 ${CLINIC.phoneDisplay}。`
   });
   return `https://calendar.google.com/calendar/render?${parameters.toString()}`;
 }

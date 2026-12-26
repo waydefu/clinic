@@ -271,14 +271,10 @@ export async function createManagedCards(app) {
             app.setCalendarExports({ ...app.completed, startsAt }, context)
           );
           if (!app.currentPatientContext(context)) return;
-          app.setComplete('預約已改期', '改期已完成，請以新時段為準。');
-          // 項目、地址與健保卡提醒改期後一樣要看，留著。
-          const card = elements['booking-result'];
-          const kept = card.querySelectorAll('dl, p');
-          card.innerHTML = assertRenderable(
-            `<strong>${app.whenHtml(startsAt)}</strong><span>已改期</span>`
+          app.setComplete('預約已改期');
+          elements['booking-result'].innerHTML = assertRenderable(
+            `<strong>${app.whenHtml(startsAt)}</strong>`
           );
-          card.append(...kept);
         }
         app.renderSlots();
         message('預約已改期，請以新的時間為準。', 'success', STATUS);

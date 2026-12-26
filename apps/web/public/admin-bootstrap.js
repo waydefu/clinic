@@ -1124,7 +1124,7 @@ function loadDailyStyles() {
       },
       { once: true }
     );
-    // 沒有事情要處理的橫幅：不等它，沒下載到只是少了裝飾。
+    // 沒有事情要處理的畫面：不等它，沒下載到只是少了裝飾。
     const banner = document.createElement('link');
     banner.rel = 'stylesheet';
     banner.href = './clear-banner.css';

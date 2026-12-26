@@ -141,7 +141,7 @@ describe('最上面那一塊', () => {
     });
   it('都做完了才說「回診都追完了」，並寫下一位哪天要追', async () => {
     const none = { rows: [], truncated: false };
-    expect(await show(none)).toContain('回診都追完了');
+    expect(await show(none)).toContain('回診<wbr>都追完了');
     expect(await show(none)).not.toContain('下一位要追的');
     expect(
       await show({
@@ -227,12 +227,12 @@ describe('最上面那一塊', () => {
       }
     };
     await refreshContacts(ctx, { force: true });
-    expect(box.innerHTML).toContain('回診都追完了');
+    expect(box.innerHTML).toContain('回診<wbr>都追完了');
     // admin-bootstrap 在頁面模組載入前會先寫上這一句。
     box.innerHTML = '';
     delete box.dataset.ready;
     await refreshContacts(ctx, { force: true });
-    expect(box.innerHTML).toContain('回診都追完了');
+    expect(box.innerHTML).toContain('回診<wbr>都追完了');
   });
 });
 

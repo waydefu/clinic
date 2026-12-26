@@ -44,7 +44,7 @@ if (
     document.head.append(stylesheet);
     try {
       await stylesheetLoaded;
-      // 都確認完了的橫幅：不等它，沒下載到只是少了裝飾。
+      // 都確認完了的畫面：不等它，沒下載到只是少了裝飾。
       const banner = document.createElement('link');
       banner.rel = 'stylesheet';
       banner.href = './clear-banner.css';

@@ -1,5 +1,5 @@
 import { SLOT_MINUTE_MARKS } from '../vendor/domain/schedule.js';
-import { bannerHtml, datedLabel, renderTagPicker } from './admin-view.js';
+import { datedLabel, renderTagPicker } from './admin-view.js';
 import {
   BOOKABLE_ITEMS,
   BOOKING_KIND_LABELS,
@@ -892,16 +892,11 @@ function doneDetail(state, appointment) {
 function showDone(ctx, { created, name, startsAt, noteLost, takenOver }) {
   const { elements } = ctx;
   const done = elements['booking-done'];
+  const detail = doneDetail(ctx.state, created);
   // 接手：下一步是回審核頁（那一格已經交給系統），所以那顆是主要按鈕。
   const seeClass = takenOver === undefined ? 'primary' : 'secondary';
   done.innerHTML = assertRenderable(
-    `<div id="booking-done-text">${bannerHtml({
-      figure: formatTime(startsAt),
-      lead: '約好了，',
-      day: datedLabel(startsAt),
-      title: name || '這位客人',
-      more: doneDetail(ctx.state, created)
-    })}</div>${takenOver === undefined ? '' : '<p class="booking-done-takeover">Google 日曆上那一格會跟著更新，不會變成兩筆。</p>'}${noteLost ? '<p class="booking-done-note">備註可能沒有存到，請打開這一筆確認。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
+    `<div id="booking-done-text"><div class="next-up-open is-banner"><span class="next-up-time"><strong>${formatTime(startsAt)}</strong></span><span class="next-up-body"><span class="next-up-lead">約好了，<wbr><span class="nowrap">${datedLabel(startsAt)}</span></span><span class="next-up-name">${escapeHtml(name || '這位客人')}</span></span>${detail && `<span class="next-up-meta"><span>${escapeHtml(detail)}</span></span>`}</div></div>${takenOver === undefined ? '' : '<p class="booking-done-takeover">Google 日曆上那一格會跟著更新，不會變成兩筆。</p>'}${noteLost ? '<p class="booking-done-note">備註可能沒有存到，請打開這一筆確認。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
   );
   elements['booking-workflow'].hidden = true;
   // 已經建好了，沒有東西可以「先不要」。

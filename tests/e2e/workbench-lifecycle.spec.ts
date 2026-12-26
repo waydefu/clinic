@@ -110,9 +110,8 @@ test.describe('營運首頁指揮中心', () => {
     // 零筆的待辦不出現：沒有一排零，也沒有空殼。
     await expect(page.locator('#task-list .task-pill')).toHaveCount(0);
     await expect(page.locator('#task-summary')).toHaveText('目前沒有待辦事項');
-    // 今天一位都沒有：同一塊橫幅寫 0 位，不能按；清單不再說一次。
+    // 今天一位都沒有：寫一句大字，不能按；清單不再說一次。
     const next = page.locator('#next-up');
-    await expect(next).toContainText('0 位');
     await expect(next).toContainText(/今天沒有(預約|門診)/);
     await expect(next.locator('a, button')).toHaveCount(0);
     await expect(page.locator('#today-list')).toHaveText('');
@@ -1427,7 +1426,7 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await expect(empty).toBeVisible();
     await expect(empty).toContainText('沒有符合條件的預約');
     await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
-    // 今天頁沒有預約時由橫幅說；看別天時清單用同一種空狀態，說明是沒預約還是沒開門診。
+    // 今天頁沒有預約時由上面那句大字說；看別天時清單用同一種空狀態，說明是沒預約還是沒開門診。
     await page.goto('/staff#overview');
     await expect(page.locator('#next-up')).toContainText(/今天沒有(預約|門診)/);
     await page.locator('#today-next').click();

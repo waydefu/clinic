@@ -12,6 +12,7 @@ import {
 import { reviewCard as card } from './support/calendar-review.js';
 import { doubleText } from './support/text-size.js';
 import { linesOf } from './support/line-breaks.js';
+import { CLEAR_LOOK, clearLook } from './support/clear-screen.js';
 
 test('TOTP help is keyboard accessible', async ({ page }) => {
   await page.setContent(totpHelp);
@@ -1224,7 +1225,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(
       page.getByRole('dialog', { name: '不採用這筆事件？' }).locator('p')
     ).toHaveText(
-      '這個事件 9月19日（四）14:00\n診所：不會新增預約或忙碌，工作臺建好的預約不受影響\nGoogle 日曆：系統不會動它\n送出後無法復原。',
+      '這個事件 9月19日（四）14:00\n診所：不會新增預約或忙碌，工作臺建好的預約不受影響\nGoogle 日曆：系統不會動它，要刪請自己刪\n送出後無法復原。',
       { useInnerText: true }
     );
     await page.keyboard.press('Escape');
@@ -1907,7 +1908,8 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       expect(await said()).toEqual([
         '請先看 Google 日曆上的標題。',
         '是忙碌：按「設成忙碌時段」',
-        '是客人的預約：到工作臺建立，刪掉 Google 日曆那一格，再按「不採用這筆事件」',
+        // 先刪的話，同步之後這張卡片可能自己消失，就按不到了。
+        '是客人的預約：到工作臺建立，再按「不採用這筆事件」，最後刪掉 Google 日曆那一格',
         '都不是：按「不採用這筆事件」'
       ]);
       // 手機要折行時不把詞拆開。
@@ -2725,35 +2727,28 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       '已新增忙碌時段 9月10日（二）11:00–11:30。'
     );
     await expect(clear).toBeVisible();
-    await expect(clear).toHaveText('目前沒有要確認的');
-    // Same banner as the workbench's 「今天沒有預約」: a big count, the clinic's tree
-    // on the right, and a gap between it and the result message.
-    const look = () =>
-      clear.evaluate((node) => {
-        const banner = node.getBoundingClientRect();
-        const range = document.createRange();
-        range.selectNodeContents(node.querySelector('span')!);
-        const text = range.getBoundingClientRect();
-        const tree = getComputedStyle(node, '::after');
-        const status = document
-          .querySelector('[data-status-line]')!
-          .getBoundingClientRect();
-        return {
-          count: getComputedStyle(node, '::before').content,
-          gap: banner.top - status.bottom,
-          tree: tree.display !== 'none' && tree.backgroundImage !== 'none',
-          clearOfText:
-            banner.right - parseFloat(tree.right) - parseFloat(tree.width) >=
-            text.right
-        };
-      });
-    for (const width of [320, 390, 1280]) {
-      await page.setViewportSize({ width, height: 844 });
+    await expect(clear.locator('strong')).toHaveText('目前沒有要確認的');
+    await expect(clear.locator('span')).toHaveText(/^上次同步 .*09:00$/);
+    // Same screen as the workbench's 「今天沒有預約」, clearly apart from the result
+    // message above it.
+    const gap = () =>
+      clear.evaluate(
+        (node) =>
+          node.getBoundingClientRect().top -
+          document.querySelector('[data-status-line]')!.getBoundingClientRect()
+            .bottom
+      );
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [844, 390],
+      [1280, 800]
+    ] as const) {
+      await page.setViewportSize({ width, height });
       await expect
-        .poll(look, `${width}`)
-        .toMatchObject({ tree: true, clearOfText: true });
-      expect((await look()).count).toContain('0 筆');
-      expect((await look()).gap).toBeGreaterThanOrEqual(8);
+        .poll(() => clearLook(clear), `${width}×${height}`)
+        .toEqual(CLEAR_LOOK);
+      expect(await gap()).toBeGreaterThanOrEqual(8);
     }
     // One heading, and it says the result instead of 「不一樣的」. The front desk
     // cannot read the unsent bookings, so it does not say everything matches.
@@ -2764,7 +2759,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(page).toHaveTitle('日曆的變更都處理完了｜一森渼診所');
   });
 
-  test('都處理完時，橫幅緊接在「重新讀取」下面，中間不空一行', async ({
+  test('都處理完時，樹與字緊接在「重新讀取」下面，中間不空一行', async ({
     page
   }) => {
     await mockReview(page, {
@@ -2800,7 +2795,11 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
           .then((box) => box!.y + box!.height));
       await expect.poll(gap, `${width}`).toBeGreaterThanOrEqual(8);
       expect(await gap(), `${width}`).toBeLessThanOrEqual(24);
+      await expect.poll(() => clearLook(clear), `${width}`).toEqual(CLEAR_LOOK);
     }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await doubleText(page);
+    await expect.poll(() => clearLook(clear), '200%').toEqual(CLEAR_LOOK);
   });
 
   for (const [unsent, title] of [

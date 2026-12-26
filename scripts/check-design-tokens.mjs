@@ -1021,7 +1021,7 @@ async function main() {
         full: true
       }
     ],
-    // clear-banner.css（沒有事情要處理的橫幅）工作臺與日曆審核都會載入，兩邊都在
+    // clear-banner.css（沒有事情要處理的畫面）工作臺與日曆審核都會載入，兩邊都在
     // workbench.css 之後。
     [
       'clear-banner.css',
