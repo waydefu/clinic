@@ -343,9 +343,6 @@ a.cp-button {
   background: var(--amber-light);
   color: var(--amber);
 }
-.cp-row > .cp-alert {
-  margin: 0;
-}
 /* 審核頁的狀態列有結果時和提示框同一組顏色。 */
 :is(.cp-alert, .cp-status-line)[data-tone='info'] {
   border-color: var(--line-strong);
@@ -376,7 +373,8 @@ a.cp-button {
   color: var(--ink-muted);
 }
 /* 頁首：標題、讀取時間與重新讀取同一列；下面一句話說有幾筆要確認。 */
-.cp-head h1 {
+.cp-head h1,
+.cp-row > .cp-alert {
   margin: 0;
 }
 .cp-card h1,
@@ -456,7 +454,8 @@ a.cp-button {
   border: 0;
   background: none;
 }
-.cp-undelivered .cp-list-item p {
+.cp-undelivered .cp-list-item p,
+[data-takeover-notices] > p {
   margin: 0;
 }
 /* 接手後要人看一下的預約：同一區，每筆右邊（窄的時候在下面）一顆「知道了」。
@@ -464,9 +463,6 @@ a.cp-button {
    20 個字寬時按鈕換到下面靠右，和字之間空一點（盲測 12/17 第 11 項）。 */
 [data-takeover-notices] {
   margin-top: var(--space-2xs);
-}
-[data-takeover-notices] > p {
-  margin: 0;
 }
 /* 每筆有一顆按鈕：兩顆之間留空，不貼在一起。 */
 [data-takeover-notices] .cp-list {
@@ -656,6 +652,10 @@ button.cp-side > :last-child {
   justify-content: center;
   gap: 0 var(--space-2xs);
   font-weight: var(--weight-medium);
+}
+/* 視窗裡的字靠左，放不下折行時日期與時間也靠左。 */
+.cp-dialog .cp-value {
+  justify-content: start;
 }
 /* 換了一天才加重日期；其他時候日期是一般字，眼睛先看到不一樣的那個。 */
 .cp-value > .cp-when:nth-of-type(odd) {

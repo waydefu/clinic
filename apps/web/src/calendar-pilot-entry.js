@@ -445,13 +445,6 @@ async function completeGoogleSignIn() {
   });
 }
 
-function showLogin(statusMessage) {
-  loginView();
-  if (!statusMessage) return;
-  const node = root.querySelector('[data-login-status]');
-  if (node !== null) node.textContent = statusMessage;
-}
-
 // 標誌與描繪動畫用到才載入；讀不到時留著替代文字。
 const LOGIN_MARK =
   '<img class="login-mark" alt="一森渼 Beau Essence" width="760" height="1480" />';
@@ -479,13 +472,13 @@ const onReviewPage = () =>
   new URLSearchParams(location.search).get('calendarPilot') === '1';
 const BACK_TO_WORKBENCH = '<a class="cp-button" href="/staff">返回工作臺</a>';
 
-function loginView() {
+function showLogin(statusMessage = '') {
   root.innerHTML = assertRenderable(`
     <main class="login-view" aria-labelledby="cp-login-heading">
       <section class="login-card">
         ${LOGIN_MARK}
         <h1 id="cp-login-heading" class="visually-hidden">${onReviewPage() ? '日曆審核登入' : '員工登入'}</h1>
-        <p class="login-note" data-login-status role="status" aria-live="polite"></p>
+        <p class="login-note" data-login-status role="status" aria-live="polite">${escapeHtml(statusMessage)}</p>
         <button class="cp-button cp-button-primary" data-google-login type="button">用 Google 帳號登入</button>
         <p class="login-lead">只有診所員工可以登入。</p>
         <p class="login-lead">這是測試網站，只放測試資料：請不要輸入真實客人的姓名、電話或病歷。</p>
