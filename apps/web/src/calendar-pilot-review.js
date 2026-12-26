@@ -525,13 +525,20 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
 const WORDS =
   /(寫什麼|寫的是誰|這段時間|(?:不給)?客人約(?:不到|得到)?|工作臺|改時間|改期|取消|(?:已)?(?:到診|完成)|不能改?|這個標題|設定)/;
 
+/**
+ * 一段話切成一句一句，每一句連著自己的「。」；最後一句沒有「。」也留著。不用 `(?<=`：
+ * Safari 16.4 以前讀到就是語法錯誤，整頁打不開。
+ */
+export const sentencesOf = (text) =>
+  String(text).match(/[^。]*。|[^。]+$/g) ?? [''];
+
 export function textNode(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
   // 「Google 日曆」、「1月9日（六）14:30」（含到幾點）與引號裡的字，連後面的逗號、句號，
   // 整塊換行，不從中間拆開；一塊比整行還寬時才在塊內換行。
   // 好幾句的：一句一塊，放不下就在句號後面換行。
-  const sentences = String(text).split(/(?<=。)(?=.)/);
+  const sentences = sentencesOf(text);
   if (tag !== 'p') node.textContent = text;
   else if (sentences.length > 1)
     for (const sentence of sentences) {
