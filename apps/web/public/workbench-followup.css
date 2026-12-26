@@ -462,24 +462,32 @@
     flex: 1 0 100%;
   }
 
-  /* 看完了還沒登錄：「登錄回診」在名字同一行的右邊；放不下時電話換到名字下面。 */
+  /* 看完了還沒登錄：「登錄回診」在名字同一行的右邊；放不下時電話換到名字下面，連電話都
+     擋到了（字放大）才換到下一行，不會疊在一起。 */
   .contact-row[data-followup-row]:has(> .contact-acts > button) {
     align-items: start;
     column-gap: var(--space-2xs);
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .contact-row[data-followup-row] > .contact-who {
+    flex: 1 1 0;
+    min-inline-size: min-content;
   }
 
   .contact-row[data-followup-row] > .contact-acts {
-    grid-area: 1 / 2;
     margin-block-start: 0;
+    margin-inline-start: auto;
   }
 
   .contact-row[data-followup-row] > .contact-acts:empty {
     display: none;
   }
 
-  .contact-row[data-followup-row] > :is(.contact-why, .followup-form) {
-    grid-column: 1 / -1;
+  .contact-row[data-followup-row] > .contact-why {
+    flex: 1 0 100%;
+    order: 1;
   }
 }
 

@@ -1820,9 +1820,71 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
       }
     });
 
+  /** 看完還沒登錄的一位、醫師要他回診還沒約的一位。 */
+  const WAITING = () => [
+    visit('appointment_visit_one'),
+    visit('appointment_visit_two', {
+      followUp: { decision: 'required', dueAt: null, current: true }
+    })
+  ];
+
   /**
-   * 兩種卡片、收起與打開，每一顆按鈕：中心與四角點下去都是自己、彼此不重疊；打開「更多」時
-   * 外面的按鈕不動。每次換寬度都量，回傳哪裡不對。
+   * 每一顆按鈕：中心與四角點下去都是自己、彼此不重疊、字沒切掉、沒伸出畫面。固定在底部的選單
+   * 不算在這裡：只放大文字到 200%、寬 340 以下時它會變兩行，蓋到整頁最後 14px，是全工作臺
+   * 共用的另一件事。
+   */
+  const misplaced = (item: Locator) => {
+    return item.evaluate((node) => {
+      const parts = [
+        ...node.querySelectorAll<HTMLElement>('button, select, a')
+      ].filter((part) => part.checkVisibility());
+      const name = (part: Element) =>
+        part.matches('select') ? '誰在追' : part.textContent.trim();
+      const out: string[] = [];
+      for (const part of parts) {
+        part.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const box = part.getBoundingClientRect();
+        // 往內一點：避開圓角外面那一小塊（半徑的三成）。
+        const inset = 2 + 0.3 * parseFloat(getComputedStyle(part).borderRadius);
+        const [left, right] = [box.left + inset, box.right - inset];
+        const [top, bottom] = [box.top + inset, box.bottom - inset];
+        const spots = [
+          [(left + right) / 2, (top + bottom) / 2],
+          [left, top],
+          [right, top],
+          [left, bottom],
+          [right, bottom]
+        ] as const;
+        if (
+          spots.some(([x, y]) => {
+            const hit = document.elementFromPoint(x, y);
+            return !(
+              part.contains(hit) || hit?.closest('#workspace-navigation')
+            );
+          })
+        )
+          out.push(`「${name(part)}」有地方點不到`);
+        if (part.scrollWidth > part.clientWidth + 1)
+          out.push(`「${name(part)}」的字被切掉`);
+        for (const other of parts.slice(parts.indexOf(part) + 1)) {
+          const next = other.getBoundingClientRect();
+          if (
+            Math.min(box.right, next.right) - Math.max(box.left, next.left) >
+              1 &&
+            Math.min(box.bottom, next.bottom) - Math.max(box.top, next.top) > 1
+          )
+            out.push(`「${name(part)}」和「${name(other)}」重疊`);
+        }
+        if (box.left < 0 || box.right > document.documentElement.clientWidth)
+          out.push(`「${name(part)}」伸出畫面`);
+      }
+      return out;
+    });
+  };
+
+  /**
+   * 每次換寬度都量：兩種卡片的「更多」收起與打開（打開時外面的按鈕不動），再加整頁其他的
+   * 按鈕（還沒登錄、還沒約的客人）。回傳哪裡不對。
    */
   const pressable = async (page: Page, widths: readonly number[]) => {
     const wrong: string[] = [];
@@ -1832,6 +1894,11 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
       const folded = width <= 768;
       for (const item of people)
         await expect(summary(item)).toHaveCount(folded ? 1 : 0);
+      wrong.push(
+        ...(await misplaced(page.locator('#follow-up-section'))).map(
+          (text) => `${width}px 整頁：${text}`
+        )
+      );
       for (const [index, item] of people.entries())
         for (const open of folded ? [false, true] : [false]) {
           const where = `${width}px 第 ${index + 1} 種卡片${open ? '打開' : '收起'}`;
@@ -1864,56 +1931,7 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
             if (String(await outside()) !== String(before))
               wrong.push(`${where}：外面的按鈕移動了`);
           }
-          const found = await item.evaluate((node) => {
-            const parts = [
-              ...node.querySelectorAll<HTMLElement>('button, select, a')
-            ].filter((part) => part.checkVisibility());
-            const name = (part: Element) =>
-              part.matches('select') ? '誰在追' : part.textContent.trim();
-            const out: string[] = [];
-            for (const part of parts) {
-              part.scrollIntoView({ block: 'center', behavior: 'instant' });
-              const box = part.getBoundingClientRect();
-              // 往內一點：避開圓角外面那一小塊（半徑的三成）。
-              const inset =
-                2 + 0.3 * parseFloat(getComputedStyle(part).borderRadius);
-              const [left, right] = [box.left + inset, box.right - inset];
-              const [top, bottom] = [box.top + inset, box.bottom - inset];
-              const spots = [
-                [(left + right) / 2, (top + bottom) / 2],
-                [left, top],
-                [right, top],
-                [left, bottom],
-                [right, bottom]
-              ] as const;
-              if (
-                spots.some(
-                  ([x, y]) => !part.contains(document.elementFromPoint(x, y))
-                )
-              )
-                out.push(`「${name(part)}」有地方點不到`);
-              if (part.scrollWidth > part.clientWidth + 1)
-                out.push(`「${name(part)}」的字被切掉`);
-              for (const other of parts.slice(parts.indexOf(part) + 1)) {
-                const next = other.getBoundingClientRect();
-                if (
-                  Math.min(box.right, next.right) -
-                    Math.max(box.left, next.left) >
-                    1 &&
-                  Math.min(box.bottom, next.bottom) -
-                    Math.max(box.top, next.top) >
-                    1
-                )
-                  out.push(`「${name(part)}」和「${name(other)}」重疊`);
-              }
-              if (
-                box.left < 0 ||
-                box.right > document.documentElement.clientWidth
-              )
-                out.push(`「${name(part)}」伸出畫面`);
-            }
-            return out;
-          });
+          const found = await misplaced(item);
           wrong.push(...found.map((text) => `${where}：${text}`));
           if (open) {
             await page.keyboard.press('Escape');
@@ -1931,7 +1949,7 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
     test(`每一種寬度，每一顆按鈕都點得到、不重疊；打開「更多」外面的不動（文字 ${text}%）`, async ({
       page
     }) => {
-      await serve(page, { contacts: PEOPLE() });
+      await serve(page, { contacts: PEOPLE(), rows: WAITING() });
       await open(page);
       if (text !== 100) await doubleText(page, text);
       expect(
@@ -1949,7 +1967,7 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
       test(`每一種手機寬度，每一顆按鈕都點得到、不重疊（只放大文字 ${text}%）`, async ({
         page
       }) => {
-        await serve(page, { contacts: PEOPLE() });
+        await serve(page, { contacts: PEOPLE(), rows: WAITING() });
         await phone(page, 390);
         await open(page);
         await onlyText(page, text);
