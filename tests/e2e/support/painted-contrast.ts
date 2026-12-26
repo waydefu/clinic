@@ -46,9 +46,10 @@ export async function paintedWords(
     while (words.nextNode()) {
       const part = words.currentNode;
       const owner = part.parentElement!;
-      // 只給報讀器的字縮成一個點，畫面上沒有。
+      // 只給報讀器的字縮成一個點或一條線，畫面上沒有。
+      const space = owner.getBoundingClientRect();
       const seen =
-        owner.checkVisibility() && owner.getBoundingClientRect().width > 1;
+        owner.checkVisibility() && space.width > 1 && space.height > 1;
       if (part.textContent!.trim() === '' || !seen) continue;
       const { color, fontSize, fontWeight } = getComputedStyle(owner);
       let colors = [color];
