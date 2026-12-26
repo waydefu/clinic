@@ -4100,9 +4100,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     const day = dialog.locator('label > select[data-slot-day]');
     const time = dialog.locator('label > select[name="startsAt"]');
     await expect(day.locator('xpath=..')).toContainText('日期');
-    await expect(time.locator('xpath=..')).toContainText(
-      '時間（只列還能約的）'
-    );
+    await expect(time.locator('xpath=..')).toContainText('時間（只列可約的）');
     const shape = (select: typeof day) =>
       select.evaluate((node) => ({
         options: node.querySelectorAll('option').length,
@@ -7616,10 +7614,14 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     await page.goto('/staff?calendarPilot=1');
     const decided = card(page, '忙碌：教育訓練');
     await centre(page, decided);
-    const point = await press(page, add(decided));
-    await expect(place(page)).toHaveCount(1);
-    // 停住時間，一小步一小步走到剛收起的那一刻。
-    await page.clock.pauseAt(new Date('2030-09-01T02:00:03.000Z'));
+    // 按之前就停住時間，之後只由測試往前撥：機器慢的時候，留的位置也不會自己先收起來。
+    await page.clock.pauseAt(new Date('2030-09-01T02:00:30.000Z'));
+    const pressing = press(page, add(decided));
+    await expect(async () => {
+      await page.clock.runFor(50);
+      expect(await place(page).count()).toBe(1);
+    }).toPass();
+    const point = await pressing;
     for (let step = 0; (await place(page).count()) > 0; step += 1) {
       expect(step).toBeLessThan(100);
       await page.clock.runFor(100);
@@ -7984,7 +7986,7 @@ test.describe('CAL-PILOT nothing is mistaken for something else', () => {
       ]);
       await expect(item.locator('.cp-diff')).toContainText('讀不到時間');
       await expect(item.locator('.cp-detail')).toHaveText(
-        'Google 上沒有寫幾點。要改時間請到工作臺改期'
+        'Google 上沒有寫幾點。要改時間請到工作臺改期。'
       );
       await item.getByRole('button').click();
       await page
