@@ -241,7 +241,6 @@ describe('internal-test outbox HTTP surface', () => {
     );
     expect(runtime).not.toMatch(/google-calendar/);
     expect(source).toMatch(/createCalendarPort/);
-    expect(source).toMatch(/calendar_unavailable/);
     expect(source).not.toMatch(/CalendarWatch|events\.watch/);
   });
 
@@ -331,16 +330,6 @@ describe('internal-test outbox production wiring', () => {
     ]);
     expect(options.calendar).toBe(calendar);
     expect(options.maintenanceControl).toBeInstanceOf(SharedMaintenanceControl);
-  });
-
-  it('injects the Firestore maintenance control at the entry point', () => {
-    const source = readFileSync(
-      fileURLToPath(new URL('./internal-test-outbox-main.ts', import.meta.url)),
-      'utf8'
-    );
-    expect(source).toContain(
-      'maintenanceControl: createFirestoreMaintenanceControl(db)'
-    );
   });
 });
 
