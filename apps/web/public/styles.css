@@ -1509,7 +1509,8 @@ textarea {
   > .button:not(.button-tertiary) {
   display: flex;
   justify-content: center;
-  margin: var(--space-xs) 0 0;
+  /* 電腦版靠右（負責人 2026-12-26：「比較方便按」）；手機一樣撐滿。 */
+  margin: var(--space-xs) 0 0 auto;
   width: min(100%, 24.5rem);
 }
 .patient-body :is(.form-status, .status-message):has(> strong) {

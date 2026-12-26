@@ -282,8 +282,30 @@ button.patient-slot-date {
     grid-row: 2;
     margin-top: 0;
   }
-  .booking-restart {
+  /* 「送出預約」在右欄、和右欄同寬（負責人 2026-12-26：「那些按鍵盡量放到右側」）；
+     「重新開始」會清掉填好的，同一排的最左邊，離它最遠。 */
+  #booking-contact-summary {
+    grid-row: 4;
+  }
+  #booking-summary {
+    grid-row: 5;
+  }
+  .privacy-line {
+    grid-row: 6;
+  }
+  .patient-body #confirm-patient-booking {
+    grid-column: 2;
+    grid-row: 7;
+    width: auto;
+  }
+  .patient-body .booking-restart {
+    align-self: end;
+    grid-row: 7;
     justify-self: start;
+    margin-top: 0;
+  }
+  #patient-submit-status {
+    grid-row: 8;
   }
 }
 /* 右欄夠寬時，電話和社群圖示排成一列，這張卡和左欄差不多高。 */

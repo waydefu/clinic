@@ -2078,15 +2078,13 @@ test.describe('第五輪：改期的退路、還差幾項、對齊', () => {
       const back = page.getByRole('button', { name: '上一步' });
       const title = page.getByRole('heading', { name: '填寫基本資料' });
       const summary = page.locator('#booking-confirmation-summary');
-      const section = page.locator('#patient-booking-form .patient-form-grid');
-      const edge = await leftOf(section);
+      const edge = await leftOf(page.locator('#patient-identity-section'));
       for (const target of [
         back,
         title,
         summary,
         page.locator('.form-required-note'),
-        page.locator('#booking-summary'),
-        page.locator('#confirm-patient-booking')
+        page.locator('#booking-summary')
       ])
         expect(await leftOf(target)).toBe(edge);
       const [above, below] = [
@@ -2099,7 +2097,17 @@ test.describe('第五輪：改期的退路、還差幾項、對齊', () => {
         const box = (await target.boundingBox())!;
         return Math.round(box.x + box.width);
       };
-      expect(await right(summary)).toBe(await right(section));
+      const end = await right(
+        page.getByRole('region', { name: '本次門診補充' })
+      );
+      expect(await right(summary)).toBe(
+        width === 768
+          ? await right(page.locator('#patient-identity-section'))
+          : end
+      );
+      // 負責人 2026-12-26：「送出預約鍵啊，那些按鍵盡量放到右側，比較方便按」。
+      if (width > 768)
+        expect(await right(page.locator('#confirm-patient-booking'))).toBe(end);
     });
 
   for (const width of [390, 768, 1280])
@@ -2422,4 +2430,53 @@ test.describe('第三步：「需要其他協助？」放在右欄的空位', ()
       (await page.locator('#booking-summary').boundingBox())!.y
     );
   });
+});
+
+// 負責人 2026-12-26：「送出預約鍵啊，那些按鍵盡量放到右側，比較方便按」。
+test.describe('大按鍵：電腦靠右，手機撐滿', () => {
+  /** 按鍵到所在卡片內容左右兩邊的距離。 */
+  const sides = async (button: Locator, card: Locator) =>
+    card.evaluate(
+      (node, target) => {
+        const style = getComputedStyle(node);
+        const box = node.getBoundingClientRect();
+        const { left, right } = target.getBoundingClientRect();
+        return {
+          before: Math.round(left - box.left - parseFloat(style.paddingLeft)),
+          after: Math.round(box.right - parseFloat(style.paddingRight) - right)
+        };
+      },
+      (await button.elementHandle())!
+    );
+
+  for (const [width, height] of [...PHONES, [1280, 800]] as const) {
+    const expected = (spot: { before: number; after: number }) => {
+      expect(Math.abs(spot.after)).toBeLessThanOrEqual(1);
+      if (width === 1280) expect(spot.before).toBeGreaterThan(200);
+      else expect(Math.abs(spot.before)).toBeLessThanOrEqual(1);
+    };
+    test(`${width}px「送出預約」`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page);
+      await toForm(page);
+      expected(
+        await sides(
+          page.getByRole('button', { name: '送出預約' }),
+          page.locator('[data-booking-step="3"]')
+        )
+      );
+    });
+    test(`${width}px 讀不到時段的「重試」和「打電話」`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page, { failReads: true });
+      const status = page.locator('#patient-status');
+      for (const button of [
+        status.getByRole('button', { name: '重試' }),
+        status.getByRole('link', { name: /打電話/ })
+      ]) {
+        await expect(button).toBeVisible();
+        expected(await sides(button, status));
+      }
+    });
+  }
 });
