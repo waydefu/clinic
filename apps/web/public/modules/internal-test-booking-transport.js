@@ -3,99 +3,48 @@ async function clearCalendarPilotClientAuthState(storage) {
   const session = await import('./pilot-google-totp-session.js');
   session.clearCalendarPilotClientAuthState(storage);
 }
-import {
-  forgetSend,
-  rememberSend,
-  RETRY_WINDOW_MS
-} from './booking-retry-store.js';
 export { forgetAllSends } from './booking-retry-store.js';
-import { BOOKABLE_ITEMS } from './constants.js';
-import { taipeiDate, taipeiMinutes } from './taipei-time.js';
-import { schedulesEqual, validateSchedule } from './schedule-engine.js';
+import { schedulesEqual } from './schedule-engine.js';
 import { overdueAppointments } from './case-management.js';
 import { applyOnlineStateLimits } from './online-panels.js';
-
-let returnContextGeneration = 0;
-// Return-session retry keys are memory-only and exist only for the current
-// identity context. Do not put the credential itself into fingerprints.
-let returnHeldKeys = new Map();
-let returnHeldKeySession;
-
-function resetReturnHeldKeys() {
-  returnHeldKeys.clear();
-  returnHeldKeys = new Map();
-  returnHeldKeySession = undefined;
-}
-
-export function clearInternalTestReturnSession() {
-  returnContextGeneration += 1;
-  resetReturnHeldKeys();
-  globalThis.sessionStorage?.removeItem('itrs');
-}
-
-function publicBookingLocation() {
-  const path = String(globalThis.location?.pathname ?? '');
-  return path === '/booking' || path.endsWith('/patient.html');
-}
-
-function storedReturnSession() {
-  return globalThis.sessionStorage?.getItem('itrs') ?? undefined;
-}
-
-function rememberReturnSession(sessionId) {
-  if (typeof sessionId === 'string' && sessionId !== '')
-    globalThis.sessionStorage?.setItem('itrs', sessionId);
-}
-
-function returnContext() {
-  return {
-    generation: returnContextGeneration,
-    session: storedReturnSession()
-  };
-}
-
-function sameReturnContext(context) {
-  return (
-    publicBookingLocation() &&
-    context.generation === returnContextGeneration &&
-    context.session === storedReturnSession()
-  );
-}
-
-function returnSessionForRequest(mapped, context) {
-  if (!publicBookingLocation()) return undefined;
-  const patientRead =
-    mapped.method === 'GET' &&
-    /^\/v1\/bookings(?:\/[A-Za-z0-9_-]+|\?(?:cursor=[A-Za-z0-9_-]+|range=(?:upcoming|past)(?:&cursor=[A-Za-z0-9_%=-]+)?))?$/.test(
-      mapped.url
-    );
-  const patientWrite =
-    mapped.method === 'POST' &&
-    /^\/v1\/bookings\/[A-Za-z0-9_-]+\/(cancel|reschedule)$/.test(mapped.url);
-  const returnBooking =
-    mapped.url === '/v1/bookings' &&
-    mapped.method === 'POST' &&
-    mapped.body?.bookingKind === 'follow_up' &&
-    mapped.body?.intake === undefined;
-  return patientRead || patientWrite || returnBooking
-    ? context.session
-    : undefined;
-}
-
-function overlayListedSlots(state, listed) {
-  const listedSlots = Array.isArray(listed?.slots) ? listed.slots : [];
-  return {
-    ...state,
-    // 這個角色沒有預約上限時，記下已讀到哪幾個月，月曆翻到其他月份才去讀。
-    ...(listed?.lastMonth === null ? { slotMonths: listed.months } : {}),
-    slots: listedSlots.map((slot) => ({
-      id: slot.slotId,
-      kind: slot.kind,
-      startsAt: slot.startsAt,
-      ...(slot.available === true ? {} : { reservationId: 'reserved' })
-    }))
-  };
-}
+import {
+  idempotencyKey,
+  mapInternalTestBookingRequest
+} from './booking-request-map.js';
+import {
+  clearInternalTestReturnSession,
+  forgetSettledKeys,
+  keepAcrossReload,
+  outlivesReload,
+  publicBookingLocation,
+  releaseStickyKey,
+  rememberReturnSession,
+  returnContext,
+  returnGeneration,
+  returnSessionForRequest,
+  sameReturnContext,
+  stickyKey,
+  storedReturnSession
+} from './booking-send-keys.js';
+import {
+  applyDeleteContractWrite,
+  applyFollowUpContractWrite
+} from './booking-local-writes.js';
+import {
+  listedAppointment,
+  mergeServerFollowUps,
+  overlayListedSlots,
+  overlayPublishedSchedule,
+  withSlots
+} from './booking-listed-state.js';
+export { mapInternalTestBookingRequest } from './booking-request-map.js';
+export { clearInternalTestReturnSession } from './booking-send-keys.js';
+export {
+  applyDeleteContractWrite,
+  applyEditWrite,
+  applyFollowUpContractWrite
+} from './booking-local-writes.js';
+export { mergeServerFollowUps } from './booking-listed-state.js';
 
 /**
  * Re-apply published occupancy onto the in-memory snapshot after a contract
@@ -112,57 +61,6 @@ export async function refreshPublishedOccupancy(request, currentState) {
   }
 }
 
-// 只把剛讀到的時段（和跟著它的兩個記號）併進目前的資料。
-function withSlots(current, { slots, slotsUnread, slotMonths }) {
-  const next = { ...current, slots };
-  if (slotMonths !== undefined) next.slotMonths = slotMonths;
-  if (slotsUnread === true) next.slotsUnread = true;
-  else delete next.slotsUnread;
-  return next;
-}
-
-function overlayPublishedSchedule(state, published, ownPublishPending) {
-  if (typeof published?.publishedVersion !== 'number') return state;
-  const meta = state.scheduleMeta ?? {};
-  const hasSchedule =
-    published.schedule !== null && published.schedule !== undefined;
-  if (hasSchedule) validateSchedule(published.schedule);
-  // 本機的 draftDirty 是跟瀏覽器預設比的：刪掉最後一個日期例外時草稿恰好等於
-  // 預設，會被誤判成沒改而讓伺服器版本蓋回來（F-1201-17）。線上改看「編輯過」
-  // 且「與已發布版本不同」。舊資料沒有 draftEdited 時沿用 draftDirty。
-  const edited = meta.draftEdited ?? meta.draftDirty === true;
-  // 草稿根據的版本已被別人的發布取代：以新版本為準，不可拿新版本號送出舊草稿。
-  // 自己的發布還在路上時，伺服器版本前進可能就是它，先不判衝突。
-  const draftConflict =
-    !ownPublishPending &&
-    hasSchedule &&
-    edited &&
-    // 修補前存下、沒有根據版本的舊草稿，以本機記錄的版本為根據（主代理決定）。
-    published.publishedVersion >
-      (meta.draftBaseVersion ?? meta.publishedVersion);
-  const draftDirty = hasSchedule
-    ? edited &&
-      !draftConflict &&
-      !schedulesEqual(published.schedule, state.scheduleDraft)
-    : meta.draftDirty === true;
-  const next = {
-    ...state,
-    scheduleMeta: {
-      ...meta,
-      publishedVersion: published.publishedVersion,
-      publishedAt: published.publishedAt,
-      draftDirty,
-      // 晶片直接顯示這句（工作臺首屏預算很緊，文案放在延後載入的這裡）。
-      ...(draftConflict ? { draftConflict: '已改為其他主管發布的新版' } : {})
-    }
-  };
-  if (hasSchedule) {
-    next.schedule = published.schedule;
-    if (!draftDirty) next.scheduleDraft = published.schedule;
-  }
-  return next;
-}
-
 function parseBody(options) {
   if (typeof options.body !== 'string') return {};
   try {
@@ -171,102 +69,6 @@ function parseBody(options) {
   } catch {
     return {};
   }
-}
-
-function idempotencyKey() {
-  return `idem_${crypto.randomUUID().replaceAll('-', '')}`;
-}
-
-// 櫃台取消、改期要寫明是誰要改的（客人或診所）；客人自己改的路徑不帶這一欄。
-function staffChange(path, body) {
-  return path.startsWith('/bookings/') &&
-    /^(?:patient|clinic)$/.test(body.changeRequestedBy)
-    ? { changeRequestedBy: body.changeRequestedBy }
-    : {};
-}
-
-// 逾時後重送要沿用同一把 key，伺服器才會回放原結果，而不是當成新請求撞到自己。
-// 記在本頁記憶體，距上一次重送 5 分鐘內有效。客人自己約的初診另外由
-// booking-retry-store.js 接住重新整理；其他寫入重新整理後就是新請求。
-const heldKeys = new Map();
-
-function heldKeysFor(returnSession) {
-  if (typeof returnSession !== 'string' || returnSession === '')
-    return heldKeys;
-  if (returnHeldKeySession !== returnSession) {
-    resetReturnHeldKeys();
-    returnHeldKeySession = returnSession;
-  }
-  return returnHeldKeys;
-}
-
-// 同一筆預約（或同一位諮詢師）的網址；建立預約沒有對象，回 undefined。
-const writeTarget = (url) =>
-  /^\/v1\/(?:bookings|consultants)\/[^/?]+/.exec(url)?.[0];
-
-// 對同一個對象做了別的動作，之前那次就過去了：再做一次是新的動作，沿用舊 key
-// 伺服器只會回放舊結果，畫面說成功但實際沒有做（#863 web-other-modules-1）。
-// 例外：備註、諮詢師、健保卡註記、「注意」、「待櫃台確認」不改預約狀態，只讓同一種的舊 key 過去；還沒有結果的
-// 到診要沿用原本的 key，否則伺服器會當成重複到診而拒絕。「注意」屬於客人，不分是從
-// 哪一筆預約改的。
-const sideAction = (url) =>
-  /^\/v1\/bookings\/[^/]+\/(notes|consultant|patient-flag|identity-review|nhi-card)$/.exec(
-    url
-  )?.[1];
-function forgetHeldKeys(keys, url, keep) {
-  const target = writeTarget(url);
-  if (target === undefined) return;
-  const side = sideAction(url);
-  const past = (heldUrl) =>
-    side === 'patient-flag'
-      ? sideAction(heldUrl) === side
-      : writeTarget(heldUrl) === target &&
-        (side === undefined || sideAction(heldUrl) === side);
-  for (const [fp, { url: heldUrl }] of keys)
-    if (fp !== keep && past(heldUrl)) keys.delete(fp);
-}
-
-function stickyKey({ method, url, body }, returnSession) {
-  const key = body?.idempotencyKey;
-  if (!['POST', 'PATCH'].includes(method) || !key) return;
-  // Scope only actual return-authenticated requests. Anonymous intake clears
-  // the previous return context on every attempt; its retry key must survive.
-  const keys = heldKeysFor(returnSession);
-  const fp = JSON.stringify([url, { ...body, idempotencyKey: 0 }]);
-  forgetHeldKeys(keys, url, fp);
-  let held = keys.get(fp);
-  if (held && Date.now() - held.at < RETRY_WINDOW_MS) {
-    body.idempotencyKey = held.key;
-    // 從上一次重送起算：連續重送超過 5 分鐘也不換 key，否則前一次若其實成功會重複預約。
-    held.at = Date.now();
-  } else {
-    held = { key, url, at: Date.now() };
-    keys.set(fp, held);
-  }
-  return { keys, fp, held };
-}
-
-function releaseStickyKey(request) {
-  // A definitive response releases only its own entry, not a newer key that
-  // replaced the old one after five minutes (nor another identity's map).
-  if (request === undefined) return;
-  if (request.keys.get(request.fp) === request.held)
-    request.keys.delete(request.fp);
-  if (request.stored) forgetSend(request.held.key);
-}
-
-// 客人自己約、沒有回診身分的那一種才跨重新整理；回診要重新確認身分，照舊是新請求。
-const outlivesReload = ({ method, url }, returnSession) =>
-  method === 'POST' &&
-  url === '/v1/bookings' &&
-  returnSession === undefined &&
-  publicBookingLocation();
-
-async function keepAcrossReload(mapped, request) {
-  const { key, settles } = await rememberSend(mapped, request.held.key);
-  request.held.key = key;
-  mapped.body.idempotencyKey = key;
-  Object.assign(request, { stored: true, settles });
 }
 
 // 預約已經建好之後的補做步驟只能用剩下的時間：整件事超過 api-client.js 的 30 秒
@@ -295,301 +97,6 @@ async function withinTimeLeft(startedAt, run) {
   }
 }
 
-function firstServiceId(body) {
-  if (typeof body.serviceId === 'string') return body.serviceId;
-  if (Array.isArray(body.itemIds) && typeof body.itemIds[0] === 'string') {
-    return body.itemIds[0];
-  }
-  return undefined;
-}
-
-// 工作台代建新病患：不能把瀏覽器本機產生的 id 當 onBehalfPatientId 送出
-// （伺服器的 patients 沒有那筆）。改送 intake，由伺服器建立或對應病患並回傳 id。
-// 告知方式另由 noticeChannel 送出，伺服器記錄；這裡不再送 privacyConsent。
-function staffIntake(body) {
-  if (body.intake !== undefined && body.intake !== null)
-    return { intake: body.intake };
-  const patient = body.patient;
-  // 回診身分只認伺服器患者 id，送 intake 會被拒絕；只有系統上線前來過、要補登的
-  // 客人才帶基本資料（OWNER-ANSWERS-2026-12-17）。
-  if (body.bookingKind === 'follow_up' && body.preLaunchPatient !== true)
-    return undefined;
-  if (body.origin !== 'staff' || patient === undefined || patient === null)
-    return undefined;
-  if (typeof patient !== 'object') return undefined;
-  return {
-    intake: {
-      name: patient.name,
-      phone: patient.phone,
-      birthDate: patient.birthDate,
-      nationality: patient.nationality
-    }
-  };
-}
-
-export function mapInternalTestBookingRequest(path, method, body = {}) {
-  const verb = String(method ?? 'GET').toUpperCase();
-  if (verb === 'POST' && path === '/bookings') {
-    return {
-      url: '/v1/bookings',
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        slotId: body.slotId,
-        serviceId: firstServiceId(body),
-        ...(Array.isArray(body.itemIds) && body.itemIds.length > 1
-          ? { serviceIds: body.itemIds }
-          : {}),
-        bookingKind: body.bookingKind,
-        ...(staffIntake(body) ?? {}),
-        ...(body.preLaunchPatient === true ? { preLaunchPatient: true } : {}),
-        ...(body.intake === undefined &&
-        staffIntake(body) === undefined &&
-        typeof body.onBehalfPatientId === 'string'
-          ? { onBehalfPatientId: body.onBehalfPatientId }
-          : {}),
-        ...(typeof body.patientNote === 'string' &&
-        body.patientNote.trim() !== ''
-          ? { patientNote: body.patientNote.trim() }
-          : {}),
-        ...(typeof body.consultantId === 'string' && body.consultantId !== ''
-          ? { consultantId: body.consultantId }
-          : {}),
-        ...(typeof body.noticeChannel === 'string' && body.noticeChannel !== ''
-          ? { noticeChannel: body.noticeChannel }
-          : {}),
-        // 接手日曆上手打的事件：只送候選編號，事件編號與版本由伺服器自己讀。
-        ...(typeof body.calendarCandidateId === 'string' &&
-        body.calendarCandidateId !== ''
-          ? { calendarCandidateId: body.calendarCandidateId }
-          : {})
-      }
-    };
-  }
-  // 諮詢師與注意標記（DEMO-FOLLOWUP-2026-12-15）：名單另有一條，指派與標記掛在預約下。
-  const consultant = /^\/bookings\/([A-Za-z0-9_-]+)\/consultant$/.exec(path);
-  if (verb === 'POST' && consultant !== null) {
-    return {
-      url: `/v1/bookings/${consultant[1]}/consultant`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        consultantId: body.consultantId ?? null
-      }
-    };
-  }
-  // 到診改回已約（按錯人）：只有主管與維護者、預約當天。
-  const revert = /^\/bookings\/([A-Za-z0-9_-]+)\/arrival-correction$/.exec(
-    path
-  );
-  if (verb === 'POST' && revert !== null) {
-    return {
-      url: `/v1/bookings/${revert[1]}/arrival-correction`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        reasonCode: body.reasonCode
-      }
-    };
-  }
-  // 「待櫃台確認」：不是同一人，或舊資料已刪除。
-  const review = /^\/bookings\/([A-Za-z0-9_-]+)\/identity-review$/.exec(path);
-  if (verb === 'POST' && review !== null) {
-    return {
-      url: `/v1/bookings/${review[1]}/identity-review`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        outcome: body.outcome,
-        reasonCode: body.reasonCode
-      }
-    };
-  }
-  const flag = /^\/bookings\/([A-Za-z0-9_-]+)\/patient-flag$/.exec(path);
-  if (verb === 'POST' && flag !== null) {
-    return {
-      url: `/v1/bookings/${flag[1]}/patient-flag`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        flagged: body.flagged === true,
-        ...(body.flagged === true ? { reason: body.reason } : {})
-      }
-    };
-  }
-  if (verb === 'POST' && path === '/consultants') {
-    return {
-      url: '/v1/consultants',
-      method: 'POST',
-      body: { idempotencyKey: idempotencyKey(), displayName: body.displayName }
-    };
-  }
-  const roster = /^\/consultants\/([A-Za-z0-9_-]+)$/.exec(path);
-  if (verb === 'POST' && roster !== null) {
-    return {
-      url: `/v1/consultants/${roster[1]}`,
-      method: 'PATCH',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        ...(typeof body.displayName === 'string'
-          ? { displayName: body.displayName }
-          : {}),
-        ...(typeof body.active === 'boolean' ? { active: body.active } : {})
-      }
-    };
-  }
-  // 要聯絡的客人（CONTACT-TASKS-2026-12-17）：清單與兩個寫入。
-  if (verb === 'GET' && path === '/contacts')
-    return { url: '/v1/contacts', method: 'GET' };
-  if (verb === 'POST' && /^\/contacts\/(outcome|owner)$/.test(path))
-    return {
-      url: `/v1${path}`,
-      method: 'POST',
-      body: { idempotencyKey: idempotencyKey(), ...body }
-    };
-  if (verb === 'POST' && path === '/patient/bookings/lookup') {
-    if (typeof body.phone !== 'string' || typeof body.birthDate !== 'string') {
-      return undefined;
-    }
-    return {
-      url: '/v1/return-lookup',
-      method: 'POST',
-      body: {
-        phone: body.phone,
-        birthDate: body.birthDate
-      }
-    };
-  }
-  const cancel =
-    /^\/patient\/bookings\/([A-Za-z0-9_-]+)\/self-cancel$/.exec(path) ??
-    /^\/bookings\/([A-Za-z0-9_-]+)\/cancel$/.exec(path);
-  if (verb === 'POST' && cancel !== null) {
-    return {
-      url: `/v1/bookings/${cancel[1]}/cancel`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        ...staffChange(path, body)
-      }
-    };
-  }
-  const reschedule =
-    /^\/patient\/bookings\/([A-Za-z0-9_-]+)\/self-reschedule$/.exec(path) ??
-    /^\/bookings\/([A-Za-z0-9_-]+)\/reschedule$/.exec(path);
-  if (verb === 'POST' && reschedule !== null) {
-    const targetSlotId =
-      typeof body.targetSlotId === 'string' ? body.targetSlotId : body.slotId;
-    return {
-      url: `/v1/bookings/${reschedule[1]}/reschedule`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        targetSlotId,
-        ...staffChange(path, body)
-      }
-    };
-  }
-  const step =
-    /^\/bookings\/([A-Za-z0-9_-]+)\/(complete|complete-without-card|arrive|no-show|correct-no-show)$/.exec(
-      path
-    );
-  if (verb === 'POST' && step !== null) {
-    return {
-      url: `/v1/bookings/${step[1]}/${step[2]}`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        ...(step[2] === 'correct-no-show' && {
-          restoreTo: body.restoreTo,
-          reasonCode: body.reasonCode
-        })
-      }
-    };
-  }
-  const notes = /^\/bookings\/([A-Za-z0-9_-]+)\/notes$/.exec(path);
-  if (verb === 'POST' && notes !== null) {
-    return {
-      url: `/v1/bookings/${notes[1]}/notes`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        noteTags: [...new Set(body.noteTags ?? [])],
-        noteText: String(body.noteText ?? '').trim(),
-        // 填的時候看到的備註，原樣送：伺服器拿它看有沒有人先改過。
-        ...(body.seenNotes === undefined ? {} : { seenNotes: body.seenNotes })
-      }
-    };
-  }
-  const card = /^\/bookings\/([A-Za-z0-9_-]+)\/nhi-card$/.exec(path);
-  if (verb === 'POST' && card !== null) {
-    return {
-      url: `/v1/bookings/${card[1]}/nhi-card`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        nhiCardMissing: body.nhiCardMissing === true
-      }
-    };
-  }
-  const deletion = /^\/bookings\/([A-Za-z0-9_-]+)\/delete$/.exec(path);
-  if (verb === 'POST' && deletion !== null) {
-    return {
-      url: `/v1/bookings/${deletion[1]}/delete`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        reasonCode: body.reasonCode
-      }
-    };
-  }
-  const query = /^\/bookings\/([A-Za-z0-9_-]+)$/.exec(path);
-  if (verb === 'GET' && query !== null) {
-    return { url: `/v1/bookings/${query[1]}`, method: 'GET' };
-  }
-  if (verb === 'GET' && path === '/slots') {
-    const kind =
-      typeof body.kind === 'string' && body.kind !== ''
-        ? `?kind=${encodeURIComponent(body.kind)}`
-        : '';
-    return { url: `/v1/slots${kind}`, method: 'GET' };
-  }
-  if (verb === 'GET' && path === '/schedule') {
-    return { url: '/v1/schedule', method: 'GET' };
-  }
-  if (verb === 'POST' && path === '/schedule/publish') {
-    return {
-      url: '/v1/schedule/publish',
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        expectedVersion: body.expectedVersion,
-        schedule: body.schedule
-      }
-    };
-  }
-  const followUp = /^\/follow-ups\/([A-Za-z0-9_-]+)$/.exec(path);
-  if (verb === 'POST' && followUp !== null) {
-    const decision =
-      typeof body.decision === 'string' ? body.decision : body.status;
-    return {
-      url: `/v1/bookings/${followUp[1]}/follow-up`,
-      method: 'POST',
-      body: {
-        idempotencyKey: idempotencyKey(),
-        decision,
-        ...(decision === 'required' &&
-        typeof body.dueDate === 'string' &&
-        body.dueDate !== '' &&
-        typeof body.dueTime === 'string' &&
-        body.dueTime !== ''
-          ? { dueDate: body.dueDate, dueTime: body.dueTime }
-          : {})
-      }
-    };
-  }
-  return undefined;
-}
-
 let noteSaveFailed = false;
 
 /** 取走並清除「建立預約後備註補存失敗」旗標，給畫面接在成功訊息後提示。 */
@@ -597,111 +104,6 @@ export function consumeNoteSaveFailure() {
   const failed = noteSaveFailed;
   noteSaveFailed = false;
   return failed;
-}
-
-function taipeiClock(iso) {
-  const minutes = taipeiMinutes(iso);
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
-}
-
-// 線上回診決定及現役來源一律由伺服器清單提供；不疊加本機臨床資料。
-export function mergeServerFollowUps(_local, listed) {
-  return listed.flatMap((item) => {
-    const decision = item.followUp;
-    if (decision === undefined) return [];
-    return [
-      {
-        appointmentId: item.appointmentId,
-        ...(item.patientId === undefined ? {} : { patientId: item.patientId }),
-        status: decision.decision,
-        current: decision.current === true,
-        ...(typeof decision.scheduledAppointmentId === 'string'
-          ? { scheduledAppointmentId: decision.scheduledAppointmentId }
-          : {}),
-        followUpDecisionBy: 'doctor_instruction',
-        ...(decision.recordedByRole === undefined
-          ? {}
-          : { followUpRecordedByRole: decision.recordedByRole }),
-        ...(decision.decision === 'required' && decision.dueAt != null
-          ? {
-              dueDate: taipeiDate(decision.dueAt),
-              dueTime: taipeiClock(decision.dueAt)
-            }
-          : {})
-      }
-    ];
-  });
-}
-
-export function applyFollowUpContractWrite(state, path, body, result) {
-  const followUp = /^\/follow-ups\/([^/]+)$/.exec(path);
-  if (followUp === null) return state;
-  const decision = result?.decision;
-  if (decision !== 'required' && decision !== 'not_required') return state;
-  const appointmentId = followUp[1];
-  const appointment = Array.isArray(state?.appointments)
-    ? state.appointments.find((item) => item.id === appointmentId)
-    : undefined;
-  const now = new Date().toISOString();
-  const next = {
-    appointmentId,
-    ...(appointment === undefined ? {} : { patientId: appointment.patientId }),
-    status: decision,
-    followUpDecisionBy: 'doctor_instruction',
-    decidedAt: now,
-    followUpRecordedAt: now,
-    ...(decision === 'required' &&
-    typeof body?.dueDate === 'string' &&
-    body.dueDate !== '' &&
-    typeof body?.dueTime === 'string' &&
-    body.dueTime !== ''
-      ? { dueDate: body.dueDate, dueTime: body.dueTime }
-      : {})
-  };
-  const followUps = Array.isArray(state.followUps) ? state.followUps : [];
-  const existing = followUps.find(
-    (item) => item.appointmentId === appointmentId
-  );
-  if (state.online) {
-    // The mutation response has no current source/active pointer. Keep the
-    // affected patient's historical decisions, but do not offer a guessed
-    // entitlement while the authoritative list refresh is pending.
-    for (const entry of followUps) {
-      if (
-        entry.appointmentId === appointmentId ||
-        (appointment?.patientId !== undefined &&
-          entry.patientId === appointment.patientId)
-      ) {
-        entry.current = false;
-        delete entry.scheduledAppointmentId;
-      }
-    }
-    next.current = false;
-  }
-
-  if (existing === undefined) followUps.push(next);
-  else {
-    Object.assign(existing, next);
-    if (decision === 'not_required' || next.dueDate === undefined) {
-      delete existing.dueDate;
-      delete existing.dueTime;
-    }
-  }
-  state.followUps = followUps;
-  return state;
-}
-
-export function applyDeleteContractWrite(state, path, result) {
-  const deletion = /^\/bookings\/([^/]+)\/delete$/.exec(path);
-  if (deletion === null || result?.deleted !== true) return state;
-  const appointmentId = deletion[1];
-  if (Array.isArray(state?.appointments)) {
-    state.appointments = state.appointments.filter(
-      (item) => item.id !== appointmentId
-    );
-  }
-  return state;
 }
 
 const RECOVERABLE_BOOKING_TRANSITION =
@@ -835,8 +237,7 @@ export async function commitInternalTestBookingWrite({
     if (recovered === undefined) throw error;
     result = recovered;
     // 已經確認寫入，這一次結束了；下次同樣的動作要用新的 key。
-    for (const keys of [heldKeys, returnHeldKeys])
-      forgetHeldKeys(keys, `/v1${path}`);
+    forgetSettledKeys(`/v1${path}`);
   }
 
   if (Array.isArray(result?.appointments)) {
@@ -922,61 +323,6 @@ export async function commitInternalTestBookingWrite({
   } finally {
     if (applied) onCommitted?.(nextState);
   }
-}
-
-// 線上寫入成功後，本機只套用能從回應推得出的欄位：備註、未帶健保卡。
-export function applyEditWrite(state, path, body, result, now) {
-  // 名單由 /state 帶回；指派只改這一筆，標記與「待櫃台確認」是整個人，同一位患者的預約一起改。
-  if (/^\/consultants(\/|$)/.test(path)) return true;
-  const mark =
-    /^\/bookings\/([^/]+)\/(consultant|patient-flag|identity-review)$/.exec(
-      path
-    );
-  if (mark !== null) {
-    const row = state.appointments.find((item) => item.id === mark[1]);
-    if (mark[2] === 'consultant') {
-      if (row === undefined) return true;
-      if (result.consultantId === null) delete row.consultant;
-      else row.consultant = { consultantId: result.consultantId };
-    } else if (mark[2] === 'identity-review') {
-      for (const item of state.appointments)
-        if (item.patientId === row?.patientId)
-          delete item.identityReviewRequired;
-    } else {
-      for (const item of state.appointments)
-        if (item.patientId === row?.patientId) {
-          if (result.flagged) item.patientFlagged = true;
-          else delete item.patientFlagged;
-          if (result.flagged) item.patientFlagReason = body.reason;
-          else delete item.patientFlagReason;
-        }
-    }
-    return true;
-  }
-  const edit =
-    /^\/bookings\/([^/]+)\/(notes|complete-without-card|arrival-correction|nhi-card)$/.exec(
-      path
-    );
-  if (edit === null) return false;
-  const appointment = state.appointments.find((item) => item.id === edit[1]);
-  if (appointment === undefined) return true;
-  if (edit[2] === 'arrival-correction') {
-    appointment.status = 'confirmed';
-    appointment.updatedAt = now;
-    return true;
-  }
-  if (edit[2] === 'nhi-card') {
-    if (result.nhiCardMissing) appointment.nhiCardMissing = true;
-    else delete appointment.nhiCardMissing;
-  } else if (edit[2] === 'notes') {
-    appointment.noteTags = result.noteTags ?? body.noteTags ?? [];
-    appointment.noteText = result.noteText ?? String(body.noteText ?? '');
-  } else {
-    appointment.status = result.status ?? 'completed';
-    appointment.nhiCardMissing = true;
-  }
-  appointment.updatedAt = now;
-  return true;
 }
 
 async function requestV1(
@@ -1148,20 +494,6 @@ async function withBacklog(ranges, overdue, undecided) {
     ...listed,
     appointments: [...older, ...listed.appointments],
     backlog
-  };
-}
-
-// 清單只回療程 id；中文標籤由病患服務表與工作台療程表還原，不認得的顯示「其他項目」。
-function listedItems(item) {
-  const ids = item.serviceIds ?? (item.serviceId ? [item.serviceId] : []);
-  return {
-    itemIds: ids,
-    itemLabel: ids
-      .map(
-        (id) =>
-          BOOKABLE_ITEMS.find((item) => item.id === id)?.label ?? '其他項目'
-      )
-      .join('、')
   };
 }
 
@@ -1412,7 +744,7 @@ export function createInternalTestBookingTransport({
           // request that was superseded by a new lookup.
           returnSessionExpired =
             error?.returnSessionExpired === true &&
-            returnContextGeneration === context.generation + 1 &&
+            returnGeneration() === context.generation + 1 &&
             storedReturnSession() === undefined;
         }
         if (patientRead && !sameReturnContext(context))
@@ -1510,48 +842,9 @@ export function createInternalTestBookingTransport({
         ...(listed.backlog === undefined
           ? {}
           : { appointmentsBacklog: listed.backlog }),
-        appointments: listed.appointments.map((item) => ({
-          id: item.appointmentId,
-          slotId: item.slotId ?? item.appointmentId,
-          startsAt: item.startsAt,
-          ...listedItems(item),
-          patientId: item.patientId,
-          bookingKind: item.bookingKind,
-          status: item.status,
-          intakeNationality: item.intakeNationality,
-          ...(item.identityReviewRequired === true
-            ? { identityReviewRequired: true }
-            : {}),
-          // 患者在預約表單自填的備註（BOOKING-NOTE-STORAGE-2026-09-29）：
-          // 伺服器只在櫃台清單回傳；這裡不帶，工作臺就永遠看不到它。
-          ...(typeof item.patientNote === 'string' && item.patientNote !== ''
-            ? { patientNote: item.patientNote }
-            : {}),
-          // 櫃台營運備註（STAFF-NOTE-2026-11-28）：同樣只在櫃台清單回傳。
-          ...(Array.isArray(item.noteTags) ? { noteTags: item.noteTags } : {}),
-          ...(item.nhiCardMissing === true ? { nhiCardMissing: true } : {}),
-          // 只在櫃台清單；病人端清單不會帶，這裡也不收。
-          ...(item.bookedOnline === true ? { bookedOnline: true } : {}),
-          ...(!patientRead && item.consultant !== undefined
-            ? { consultant: item.consultant }
-            : {}),
-          ...(!patientRead && item.patientFlagged === true
-            ? { patientFlagged: true }
-            : {}),
-          ...(!patientRead && typeof item.patientFlagReason === 'string'
-            ? { patientFlagReason: item.patientFlagReason }
-            : {}),
-          ...(typeof item.patientCancelledAt === 'string' &&
-          item.patientCancelledAt !== ''
-            ? { patientCancelledAt: item.patientCancelledAt }
-            : {}),
-          ...(!patientRead && typeof item.patientRescheduledAt === 'string'
-            ? { patientRescheduledAt: item.patientRescheduledAt }
-            : {}),
-          ...(typeof item.noteText === 'string'
-            ? { noteText: item.noteText }
-            : {})
-        }))
+        appointments: listed.appointments.map((item) =>
+          listedAppointment(item, { patientRead })
+        )
       });
     }
     const session = returnSessionForRequest(mapped, context);
@@ -1599,10 +892,7 @@ export function createInternalTestBookingTransport({
     }
     if (isPublish && payload === undefined) publishing -= 1;
     if (isReturnLookup) {
-      if (
-        lookupGeneration !== returnContextGeneration ||
-        !publicBookingLocation()
-      ) {
+      if (lookupGeneration !== returnGeneration() || !publicBookingLocation()) {
         throw new DOMException('Booking context changed.', 'AbortError');
       }
       rememberReturnSession(payload?.sessionId);

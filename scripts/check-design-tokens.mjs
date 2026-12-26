@@ -595,11 +595,18 @@ const NAMED_COLOURS = `
   .split(/\s+/)
   .join('|');
 
-// 顏色函式，以及宣告值裡的具名顏色；從 token 算出來的不算。
+// 顏色函式，以及宣告值裡的具名顏色；從 token 算出來的不算，選擇器與 `tan()` 也不算。
 const FIXED_COLOUR = new RegExp(
-  String.raw`\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\((?!\s*from\s+(?:var|color-mix)\()[^)]*\)|(?<=:[^;{}]*)(?<![\w.#-])(?:${NAMED_COLOURS})(?![\w-])`,
+  String.raw`\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\((?!\s*from\s+(?:var|color-mix)\()[^)]*\)|(?<=:[^;{}]*)(?<![\w.#-])(?:${NAMED_COLOURS})(?![\w(-])(?=[^{}]*(?:[;}]|$))`,
   'gi'
 );
+
+/**
+ * 不會畫出顏色、但可能剛好出現顏色字的地方：網址、引號字串，以及值是自取名稱的屬性
+ * （動畫、格線、容器、計數器、轉場名）。
+ */
+const NOT_PAINTED =
+  /url\([^)]*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?<![\w-])(?:animation(?:-name)?|grid(?:-[a-z-]+)?|container(?:-name)?|will-change|counter-[a-z]+|view-transition-name)\s*:[^;{}]*/gi;
 
 /**
  * 官網首頁凍結（scripts/check-clinic-freeze.mjs 比對雜湊），檔案不能改；規則加上時
@@ -678,8 +685,7 @@ export function planTokenReview(sheets) {
     // `rgb(from var(--x) …)` 是從 token 算出來的，主題切換會跟著變，不算寫死；
     // 從寫死的顏色算出來的還是寫死。
     const frozen = [...(FROZEN_COLOURS.get(name) ?? [])];
-    // 網址與引號裡的字不是顏色（`url('/img/white.png')`、`[data-x='white']`）。
-    const painted = body.replace(/url\([^)]*\)|"[^"]*"|'[^']*'/g, '');
+    const painted = body.replace(NOT_PAINTED, '');
     for (const match of painted.matchAll(FIXED_COLOUR)) {
       if (frozen.includes(match[0])) {
         frozen.splice(frozen.indexOf(match[0]), 1);

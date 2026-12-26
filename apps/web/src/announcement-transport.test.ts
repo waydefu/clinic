@@ -118,3 +118,51 @@ describe('saveAnnouncement', () => {
       ).toThrow(TypeError);
   });
 });
+
+describe('卡住的連線', () => {
+  it('30 秒後中止，說明連不上、可重試，重送沿用同一把鍵', async () => {
+    const deadline = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(deadline.signal);
+    const keys: string[] = [];
+    const hang = vi.fn((_: string, init: RequestInit) => {
+      keys.push(JSON.parse(init.body as string).idempotencyKey);
+      return new Promise((_resolve, reject) => {
+        if (init.signal?.aborted) reject(init.signal.reason as Error);
+        init.signal?.addEventListener('abort', () =>
+          reject(init.signal?.reason as Error)
+        );
+      });
+    });
+    const save = () =>
+      saveAnnouncement(
+        { ...FIELDS, idempotencyKey: 'idem_held_key_000001' },
+        { fetchImpl: hang as never }
+      );
+    const pending = save();
+    deadline.abort(new DOMException('timed out', 'TimeoutError'));
+    await expect(pending).rejects.toMatchObject({
+      message: '目前無法連線',
+      retryable: true
+    });
+    await expect(save()).rejects.toMatchObject({ retryable: true });
+    expect(timeout).toHaveBeenCalledWith(30_000);
+    expect(keys).toEqual(['idem_held_key_000001', 'idem_held_key_000001']);
+    timeout.mockRestore();
+  });
+
+  it('回應讀到一半逾時不當成已完成', async () => {
+    const fetchImpl = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.reject(new DOMException('timed out', 'TimeoutError'))
+      })
+    );
+    await expect(
+      readAnnouncementDraft({ fetchImpl: fetchImpl as never })
+    ).rejects.toMatchObject({ retryable: true });
+  });
+});

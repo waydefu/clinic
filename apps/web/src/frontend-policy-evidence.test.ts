@@ -365,7 +365,7 @@ describe('business review retry counter-evidence', () => {
       button,
       'synthetic_review',
       '/v1/business-delivery/synthetic',
-      payload,
+      () => payload,
       { reauthenticate: true }
     );
     await vi.waitFor(() => expect(api).toHaveBeenCalledOnce());
@@ -374,7 +374,7 @@ describe('business review retry counter-evidence', () => {
       button,
       'synthetic_review',
       '/v1/business-delivery/synthetic',
-      payload,
+      () => payload,
       { reauthenticate: true }
     );
     expect(api).toHaveBeenCalledOnce();
@@ -387,7 +387,7 @@ describe('business review retry counter-evidence', () => {
       button,
       'synthetic_review',
       '/v1/business-delivery/synthetic',
-      payload,
+      () => payload,
       { reauthenticate: true }
     );
     expect(requestFreshIdToken).toHaveBeenCalledTimes(2);
