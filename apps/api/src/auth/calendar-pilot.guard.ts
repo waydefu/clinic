@@ -12,6 +12,7 @@ import {
 import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
 import type { AuthenticationContext } from './authentication-context.js';
 import { authenticateRequest } from './authentication-rate-limit.js';
+import { deriveClientIp } from '../platform/runtime/client-ip.js';
 import {
   WP_B2_RATE_LIMITER,
   WpB2RateLimiter
@@ -37,6 +38,7 @@ export class CalendarPilotSessionGuard implements CanActivate {
 
   public async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<ProtectedRequest>();
+    const write = request.method.toUpperCase() !== 'GET';
     const authentication = await authenticateRequest(
       this.rateLimiter,
       request,
@@ -52,7 +54,7 @@ export class CalendarPilotSessionGuard implements CanActivate {
         if (sessionCookie === undefined)
           throw new AuthenticationRequiredError();
         const verified = await this.sessions.authenticate(sessionCookie);
-        if (request.method.toUpperCase() !== 'GET') {
+        if (write) {
           const csrf = request.headers['x-csrf-token'];
           if (typeof csrf !== 'string') throw new AuthenticationRequiredError();
           await this.sessions.assertCsrf(verified.sessionId, csrf);
@@ -71,6 +73,15 @@ export class CalendarPilotSessionGuard implements CanActivate {
     );
     request.authentication = authentication;
     request.calendarPilotAuthentication = authentication;
+    // The same per-account write limit as the booking routes. Reads are not
+    // counted: these pages refresh by themselves.
+    if (write)
+      await this.rateLimiter.assertRequest({
+        ip: deriveClientIp(request),
+        actorId: authentication.actorId,
+        actorRole: authentication.actorRole,
+        write
+      });
     return true;
   }
 }

@@ -455,6 +455,25 @@ describe('verify', () => {
     ).not.toHaveProperty('stepUpId');
   });
 
+  it('says the login has ended on the miss that ends it, when the account is not locked', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    for (let i = 0; i < 4; i += 1)
+      await failure(h.service.verify(ACTOR, '000000'));
+    // A day later the account count starts over; the session count does not.
+    h.clock.ms += 25 * 60 * 60_000;
+    expect(await failure(h.service.verify(ACTOR, '000000'))).toBeInstanceOf(
+      AuthenticationRequiredError
+    );
+    // Both the count and the end of the session outlive the refusal.
+    expect(h.db.read(`staff_step_up_attempts/${ACTOR.actorId}`)).toMatchObject({
+      consecutiveFailures: 1
+    });
+    expect(
+      h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`)?.['revokedAt']
+    ).toEqual(expect.any(String));
+  });
+
   it('counts per account, so another session does not reset it', async () => {
     const h = makeHarness();
     await h.enroll();
