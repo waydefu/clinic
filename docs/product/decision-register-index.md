@@ -139,4 +139,5 @@
 | COMPLETE-PAGE-2026-12-26 完成頁只留必要的字、加入 Google 日曆的說明、沒有事情要處理的畫面 | 2026-12-26 | approved |
 | PATIENT-COPY-2026-12-26 客人預約頁的說明文字：不寫台北時間、健保卡照法規改、其餘縮短 | 2026-12-26 | approved |
 | CALENDAR-MOBILE-NAV-2026-12-26 日曆審核的手機版加上工作臺的底部選單 | 2026-12-26 | approved |
+| CONSULTANT-AFTER-ARRIVAL-2026-12-26 到診後、看診完成前都可以補選諮詢師 | 2026-12-26 | approved |
 | Approval record template | — | （未標 Status） |

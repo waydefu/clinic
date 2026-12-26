@@ -40,7 +40,7 @@ export const AuditActionSchema = z.enum([
   'appointment_no_show_corrected',
   // OWNER-ANSWERS-2026-12-17: a manager took an arrival back to confirmed; reasonCode is the closed reason.
   'appointment_arrival_corrected',
-  // Assigned, changed or cleared before the visit. Not a case manager.
+  // Assigned, changed or cleared until the visit is completed. Not a case manager.
   'appointment_consultant_assigned',
   // Roster entry; the resource is the consultant, the name is never included.
   'consultant_created',

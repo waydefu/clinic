@@ -126,34 +126,34 @@ describe('who can still change the consultant', () => {
     roster: unknown = ROSTER
   ) => consultantCell(build([appointment], permissions, roster), appointment);
 
-  it('offers a native select with 還沒指派 and the active consultants only before the visit', () => {
-    const html = cellFor(appt('a1'));
-    expect(html).toContain('<select');
-    expect(html).toContain(`>${UNASSIGNED}</option>`);
-    expect(html).toContain('合成諮詢師甲');
-    expect(html).toContain('合成諮詢師乙');
-    expect(html).not.toContain('合成諮詢師丙');
-  });
+  it.each(['confirmed', 'arrived'])(
+    'offers a native select with 還沒指派 and the active consultants only while %s',
+    (status) => {
+      const html = cellFor(appt('a1', { status }));
+      expect(html).toContain('<select');
+      expect(html).toContain(`>${UNASSIGNED}</option>`);
+      expect(html).toContain('合成諮詢師甲');
+      expect(html).toContain('合成諮詢師乙');
+      expect(html).not.toContain('合成諮詢師丙');
+    }
+  );
 
-  it.each([
-    'arrived',
-    'completed',
-    'cancelled',
-    'no_show',
-    'cancellation_requested'
-  ])('shows only the name once the appointment is %s', (status) => {
-    const html = cellFor(
-      appt('a1', {
-        status,
-        consultant: {
-          consultantId: 'consultant_a',
-          displayName: '合成諮詢師甲'
-        }
-      })
-    );
-    expect(html).not.toContain('<select');
-    expect(html).toContain('合成諮詢師甲');
-  });
+  it.each(['completed', 'cancelled', 'no_show', 'cancellation_requested'])(
+    'shows only the name once the appointment is %s',
+    (status) => {
+      const html = cellFor(
+        appt('a1', {
+          status,
+          consultant: {
+            consultantId: 'consultant_a',
+            displayName: '合成諮詢師甲'
+          }
+        })
+      );
+      expect(html).not.toContain('<select');
+      expect(html).toContain('合成諮詢師甲');
+    }
+  );
 
   it('shows only the name without the assign permission, and without a loaded roster', () => {
     const current = {

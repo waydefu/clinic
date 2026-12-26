@@ -56,10 +56,10 @@ export function consultantCell(state, appointment) {
   const name = current?.displayName ?? known?.displayName;
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
   const cell = (inner) => inner;
-  // 後端規則：只有「預約成立」（還沒到診）能指派或改派。
+  // 後端規則：看診完成前（已約、已到診）都能指派或改派。
   if (
     roster === undefined ||
-    appointment.status !== 'confirmed' ||
+    !['confirmed', 'arrived'].includes(appointment.status) ||
     !mayAssign(state)
   )
     return cell(
