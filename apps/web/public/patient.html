@@ -239,7 +239,9 @@
       <!-- 主模組還在下載：樣式依 theme.js 的標記，與上面那塊二選一。 -->
       <p class="booking-loading">
         正在載入預約頁，請稍候。需要協助請來電
-        <a class="phone" href="tel:+886225771314">02-2577-1314</a>。
+        <span class="phone"
+          ><a href="tel:+886225771314">02-2577-1314</a>。</span
+        >
       </p>
 
       <section
@@ -342,13 +344,16 @@
             <div id="patient-clinic-announcement" aria-live="polite"></div>
             <ol class="booking-stepper" aria-label="預約步驟">
               <li class="is-active" data-step-indicator="1">
-                <span aria-hidden="true">1</span><strong>類型與項目</strong>
+                <span aria-hidden="true">1</span
+                ><strong>類型與<wbr />項目</strong>
               </li>
               <li data-step-indicator="2">
-                <span aria-hidden="true">2</span><strong>日期時段</strong>
+                <span aria-hidden="true">2</span
+                ><strong>日期<wbr />時段</strong>
               </li>
               <li data-step-indicator="3">
-                <span aria-hidden="true">3</span><strong>基本資料</strong>
+                <span aria-hidden="true">3</span
+                ><strong>基本<wbr />資料</strong>
               </li>
             </ol>
             <p class="booking-step-progress" data-step-progress></p>
@@ -885,8 +890,10 @@
         </button>
       </div>
       <p id="booking-lookup-guidance" class="keep-phrase">
-        這裡只查得到回診；<wbr />初診請來電
-        <a class="phone" href="tel:+886225771314">02-2577-1314</a>。
+        這裡只查得到<span class="hold">回診；</span><wbr />初診請來電
+        <span class="phone"
+          ><a href="tel:+886225771314">02-2577-1314</a>。</span
+        >
       </p>
       <form id="booking-lookup-form" class="booking-lookup-form" novalidate>
         <label

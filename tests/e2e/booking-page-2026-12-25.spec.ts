@@ -1716,9 +1716,12 @@ test.describe('最後一批：放大文字、漏填與深色主題', () => {
     const lefts = await status.evaluate((node) => {
       const words = document.createRange();
       words.selectNodeContents(node);
-      return [...words.getClientRects()]
-        .filter((rect) => rect.width > 0)
-        .map((rect) => rect.left);
+      // 同一行可能分成好幾個框，看最左邊的那一個。
+      const lines = new Map<number, number>();
+      for (const { left, top, width } of words.getClientRects())
+        if (width > 0)
+          lines.set(top, Math.min(left, lines.get(top) ?? Infinity));
+      return [...lines.values()];
     });
     expect(lefts.length).toBeGreaterThan(1);
     expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThanOrEqual(1);
@@ -2714,6 +2717,143 @@ test.describe('第六輪：「必填」和「還差幾項」同一行', () => {
       expect((await box(fields)).y - pill.y - pill.height).toBeLessThanOrEqual(
         0.75 * rem
       );
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    });
+});
+
+test.describe('第六輪：文字放大兩倍時的換行', () => {
+  /** 畫面上以句號、逗號這類標點開頭的那幾行。 */
+  const strays = (page: Page) =>
+    page.evaluate(() => {
+      const found: string[] = [];
+      const blocks = new Map<Element, { text: string; middle: number }[]>();
+      const walk = document.createTreeWalker(
+        document.body,
+        NodeFilter.SHOW_TEXT
+      );
+      const range = document.createRange();
+      while (walk.nextNode()) {
+        const node = walk.currentNode as Text;
+        let block = node.parentElement!;
+        // 只給報讀軟體的、選單裡的不算。
+        if (block.closest('option, .visually-hidden, [data-state="found"]'))
+          continue;
+        while (getComputedStyle(block).display.startsWith('inline'))
+          block = block.parentElement!;
+        const lines = blocks.get(block) ?? [];
+        blocks.set(block, lines);
+        for (let index = 0; index < node.data.length; index += 1) {
+          range.setStart(node, index);
+          range.setEnd(node, index + 1);
+          const box = [...range.getClientRects()].find((it) => it.width > 0);
+          const letter = node.data[index]!;
+          if (box === undefined || letter.trim() === '') continue;
+          const middle = box.top + box.height / 2;
+          const last = lines.at(-1);
+          if (last !== undefined && Math.abs(last.middle - middle) < 12)
+            last.text += letter;
+          else lines.push({ text: letter, middle });
+        }
+      }
+      for (const lines of blocks.values())
+        if (
+          lines.slice(1).some(({ text }) => /^[。，、；：？！）」]/.test(text))
+        )
+          found.push(lines.map(({ text }) => text).join('／'));
+      return found;
+    });
+
+  for (const [width, height] of [
+    [320, 568],
+    [375, 812],
+    [1024, 768],
+    [1280, 800]
+  ] as const)
+    test(`${width}px：句號、逗號不會自己掉到下一行`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const check = async (state: string) =>
+        expect(await strays(page), state).toEqual([]);
+      const open = async (options: Parameters<typeof openBooking>[1] = {}) => {
+        await page.evaluate(() => {
+          if (location.protocol !== 'about:') sessionStorage.clear();
+        });
+        await openBooking(page, options);
+        await expect(page.locator('#booking-management-open')).toBeEnabled();
+        await doubleText(page);
+      };
+      await open();
+      await check('第一步');
+      await toForm(page);
+      await check('第三步');
+      await page.locator('#confirm-patient-booking').click();
+      await expect(page.locator('#patient-name-error')).toBeVisible();
+      await check('漏填');
+      await page.locator('#patient-nationality-foreign').check();
+      await page.locator('#patient-birth-month').fill('13');
+      await page.locator('#patient-birth-day').fill('40');
+      await page.locator('#patient-phone').fill('');
+      await check('填錯');
+      await page.locator('#open-privacy-policy').click();
+      await expect(page.locator('.policy-dialog-body')).toContainText('蒐集');
+      await check('告知');
+      await page.keyboard.press('Escape');
+      await reread(page);
+      await expect(page.locator('#booking-slot-gone')).toBeVisible();
+      await check('時段不見了');
+
+      await open({ slots: [] });
+      await toSlots(page);
+      await check('沒有時段');
+      await open({ failReads: true });
+      await check('讀不到時段');
+      for (const [status, code] of [
+        [503, 'SERVICE_UNAVAILABLE'],
+        [409, 'CONFLICT'],
+        [429, 'RATE_LIMITED']
+      ] as const) {
+        await open({ posts: [{ status, code }] });
+        await send(page);
+        await expect(page.locator('#patient-submit-status')).toHaveAttribute(
+          'data-state',
+          'error'
+        );
+        await check(code);
+      }
+      await open();
+      await page.locator('#booking-management-open').click();
+      await check('查詢');
+      await fillLookup(page);
+      await pickRescheduleSlot(page, 'last');
+      await page.getByRole('button', { name: '確認改期' }).click();
+      await expect(page.locator('#booking-lookup-status')).toContainText(
+        '預約已改期'
+      );
+      await check('改期完成');
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    });
+
+  for (const width of [320, 375, 390, 700, 800, 1280])
+    test(`${width}px 步驟列：圓圈同一條水平線，名稱最多兩行，「項目」不拆開`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 812 });
+      await openBooking(page);
+      await doubleText(page);
+      const steps = page.locator('.booking-stepper li');
+      const tops = await steps
+        .locator('span')
+        .evaluateAll((circles) =>
+          circles.map((circle) => circle.getBoundingClientRect().top)
+        );
+      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+      for (const name of ['類型與項目', '日期時段', '基本資料'])
+        expect(
+          await rowsOf(steps.getByText(name), name),
+          name
+        ).toBeLessThanOrEqual(2);
+      const first = steps.getByText('類型與項目');
+      expect(await rowsOf(first, '類型')).toBe(1);
+      expect(await rowsOf(first, '項目')).toBe(1);
       expect(await overflow(page)).toBeLessThanOrEqual(0);
     });
 });
