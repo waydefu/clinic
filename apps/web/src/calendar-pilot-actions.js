@@ -193,7 +193,7 @@ async function handOver(
  * 先向伺服器重讀這一筆（時間、客人與解析出的資料都以伺服器為準），讀的時候整張卡
  * 鎖住。detailOf 回傳要交給工作臺的內容，或 { refuse } 說明為什麼不能，留在卡片上。
  */
-function createFreshHandoff(deps, type, detailOf) {
+export function createFreshHandoff(deps, type, detailOf) {
   return async (candidate, button) => {
     const release = lockButton(button, '正在讀取…');
     if (release === undefined) return;

@@ -35,6 +35,7 @@ export const E2E_GROUPS = {
     'business-step-up.spec.ts',
     'settings-pages.spec.ts',
     'calendar-pilot-correction.spec.ts',
+    'calendar-steps.spec.ts',
     'workbench-followup.spec.ts'
   ],
   appointments: [
@@ -90,7 +91,7 @@ export const E2E_GROUPS = {
 // 2026-12-23 切成 26 片，尖峰時光排隊就超過 8 分鐘。某一片接近 5 分鐘才加一，並同步
 // verify.yml 的 matrix 與 outputs（check:e2e-groups 會列出缺哪幾行）。
 export const E2E_SPLITS = {
-  'auth-rbac': { chromium: 1, webkit: 2 },
+  'auth-rbac': { chromium: 1, webkit: 3 },
   appointments: { chromium: 2, webkit: 4 },
   'patient-portal': { chromium: 2, webkit: 5 },
   phone: { chromium: 1, webkit: 2 }

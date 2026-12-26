@@ -83,3 +83,29 @@ export const linesOf = (page: Page, scope: string, phrase: string) =>
     }
     return tops.size;
   }, phrase);
+
+/** 每一段文字畫出來的每一行（同一個高度算一行；只給報讀器的字不算）。 */
+export const textLines = (words: Locator): Promise<string[]> =>
+  words.evaluateAll((blocks) =>
+    blocks.flatMap((block) => {
+      const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      const found = new Map<number, string>();
+      while (walk.nextNode()) {
+        const text = walk.currentNode as Text;
+        if (text.parentElement!.closest('.cp-sr')) continue;
+        for (let at = 0; at < text.length; at += 1) {
+          const range = document.createRange();
+          range.setStart(text, at);
+          range.setEnd(text, at + 1);
+          // 行首的字在 WebKit 會多一個寬度 0 的框，留在上一行。
+          const box = [...range.getClientRects()].find(
+            ({ width }) => width > 0
+          );
+          if (!box) continue;
+          const line = Math.round(box.bottom / 8);
+          found.set(line, (found.get(line) ?? '') + text.data[at]);
+        }
+      }
+      return [...found.values()];
+    })
+  );

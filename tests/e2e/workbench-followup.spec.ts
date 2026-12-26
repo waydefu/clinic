@@ -1609,6 +1609,10 @@ test.describe('followup page: register a follow-up and book it', () => {
     await expect(
       form.locator('input[name$="hangeRequestedBy"][value="clinic"]')
     ).toBeChecked();
+    // 失敗後會在背景重讀；讀完，標題下多一行「有新資料」，把月曆往下推。等它出現再按：
+    // 按下與放開之間月曆移位的話，那一下就不算（WebKit）。
+    await expect(page.locator('#sync-text')).toContainText('有新資料');
+    await waitForScrollIdle(page);
     await chooseCalendarSlot(form, 'slot_followup_96');
     await form.locator('button[type="submit"]').click();
     await expect(page.locator('#status')).toContainText('預約已改期');

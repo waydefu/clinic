@@ -1,4 +1,5 @@
-// 只有按了才用到的畫面：維護者頁（日曆來源、合成預約）與「補上資料」視窗。
+// 只有按了才用到的畫面：維護者頁（日曆來源、合成預約）與「補上資料」視窗（只有
+// 合成測試環境用得到；忙碌與其他的在 calendar-steps.js）。
 // 審核頁開啟時不載入；第一次用到才 import()，共用的函式由 calendar-pilot-entry
 // 以 k 傳入，這裡不複製。
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
@@ -26,6 +27,41 @@ export function sourceLabels(sources) {
   });
 }
 
+/** 時段依台北日期分天，每天再分上午、下午、晚上。 */
+export function slotDays(slots, { taipeiDay, taipeiClock }) {
+  const days = new Map();
+  for (const slot of slots) {
+    const day = taipeiDay(slot.startsAt);
+    if (!days.has(day.key)) days.set(day.key, { ...day, slots: [] });
+    const clock = taipeiClock(slot.startsAt);
+    const hour = Number(clock.slice(0, 2));
+    days.get(day.key).slots.push({
+      startsAt: slot.startsAt,
+      clock,
+      period: hour < 12 ? '上午' : hour < 18 ? '下午' : '晚上'
+    });
+  }
+  return [...days.values()];
+}
+
+// 整組填好才一次放進選單：WebKit 只在選單自己的子節點變動時重算 required，先放空的
+// 組再補選項，只有一組時會一直記成「沒選」，按送出沒有反應。
+function grouped(select, items, groupOf, fill) {
+  const groups = [];
+  for (const item of items) {
+    if (groups.at(-1)?.label !== groupOf(item))
+      groups.push(
+        Object.assign(document.createElement('optgroup'), {
+          label: groupOf(item)
+        })
+      );
+    const option = document.createElement('option');
+    fill(option, item);
+    groups.at(-1).append(option);
+  }
+  select.append(...groups);
+}
+
 export function createTools(k) {
   const {
     activateFormPlaceholders,
@@ -37,7 +73,6 @@ export function createTools(k) {
     cancelAppointment,
     displayTime,
     empty,
-    fillSlotPicker,
     getRoot,
     idempotency,
     lockButton,
@@ -53,6 +88,72 @@ export function createTools(k) {
     GENERIC_ERROR_MESSAGE,
     UNDOABLE
   } = k;
+  /**
+   * 先選日期、再選當天時段，取代一個 200 多項的下拉。preferredIso 所在那天
+   * 有時段就預設選它（例如候選原本的日期）。
+   */
+  function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
+    const days = slotDays(slots, k);
+    daySelect.replaceChildren();
+    grouped(
+      daySelect,
+      days,
+      (day) => `${day.month} 月`,
+      (option, day) => {
+        option.value = day.key;
+        option.textContent = day.label;
+      }
+    );
+    const preferred = preferredIso ? k.taipeiDay(preferredIso).key : undefined;
+    // 原本的那一天不能約時，退到離它最近的一天，不退到最早的一天。
+    const nearest = (items, distance) =>
+      items.reduce(
+        (best, item) =>
+          best === undefined || distance(item) < distance(best) ? item : best,
+        undefined
+      );
+    daySelect.value =
+      (
+        days.find((day) => day.key === preferred) ??
+        (preferred === undefined
+          ? days[0]
+          : nearest(days, (day) =>
+              Math.abs(Date.parse(day.key) - Date.parse(preferred))
+            ))
+      )?.key ?? '';
+    const renderTimes = () => {
+      timeSelect.replaceChildren();
+      const day = days.find((item) => item.key === daySelect.value);
+      if (day === undefined) {
+        const option = document.createElement('option');
+        option.value = '';
+        option.textContent = '目前沒有可預約時段';
+        timeSelect.append(option);
+      } else
+        grouped(
+          timeSelect,
+          day.slots,
+          (slot) => slot.period,
+          (option, slot) => {
+            option.value = slot.startsAt;
+            option.textContent = slot.clock;
+          }
+        );
+      // 預設選離原本那個時間最近的一格，不是當天最早的一格。
+      if (day !== undefined && preferredIso) {
+        const wanted = Date.parse(preferredIso);
+        timeSelect.value =
+          nearest(day.slots, (slot) =>
+            Math.abs(Date.parse(slot.startsAt) - wanted)
+          )?.startsAt ?? '';
+      }
+      timeSelect.disabled = day === undefined;
+      daySelect.disabled = day === undefined;
+    };
+    daySelect.onchange = renderTimes;
+    renderTimes();
+  }
+
   function taipeiLocalValue(iso) {
     if (iso === null || Number.isNaN(Date.parse(iso))) return '';
     // 瑞典寫法就是欄位要的「2030-09-09 10:00」，午夜也是 00:00。
@@ -198,16 +299,16 @@ export function createTools(k) {
     );
 
   function openCorrectionDrawer(candidate, context, opener) {
-    const dialog = getRoot().querySelector('[data-correction-dialog]');
-    // 視窗的名稱就是卡片上那顆按鈕：「補上資料」或「設成忙碌時段」。
-    const title = opener.textContent;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'cp-dialog';
+    dialog.dataset.correctionDialog = '';
+    getRoot().append(dialog);
+    const title = '補上資料';
     dialog.setAttribute('aria-label', title);
     dialog.innerHTML = assertRenderable(`
     <div data-client-form class="cp-correction" data-correction-form>
       <div class="cp-row"><h2>${title}</h2><button class="cp-button" type="button" data-close-correction>關閉</button></div>
-      <label>這是哪一種<select name="kind"><option value="appointment">預約</option><option value="busy">忙碌</option></select></label>
       <fieldset data-appointment-correction><legend>哪位客人、什麼時候</legend><div class="cp-form"><label>客人<select name="patientCode"><option value="">請選客人</option></select></label><label class="cp-half">初診或回診<select name="bookingKind"><option value="">請選擇</option><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label class="cp-half">看什麼<select name="serviceId"><option value="">請選擇</option><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select name="day" data-slot-day></select></label><label>時間（只列還能約的）<select name="startsAt"></select></label></div></fieldset>
-      <fieldset data-busy-correction hidden><legend>哪段時間、為什麼</legend><div class="cp-form"><label class="cp-half">原因<select name="busyReason"><option value="">請選原因</option><option value="meeting">會議</option><option value="leave">休假</option><option value="training">教育訓練</option><option value="other">其他</option></select></label><label class="cp-half">時間類型<select name="timeKind"><option value="timed">幾點到幾點</option><option value="all_day">整天／跨日</option></select></label><div class="cp-pair" data-when="timed"><label>開始日期<input name="busyStartDate" type="date" required /></label><label>開始時間<select name="busyStartTime"></select></label></div><div class="cp-pair" data-when="timed"><label>結束日期<input name="busyEndDate" type="date" required /></label><label>結束時間<select name="busyEndTime"></select></label></div><label data-when="all_day" hidden>開始日期<input name="startDate" type="date" required disabled /></label><label data-when="all_day" hidden><span>結束日期<span class="cp-nowrap">（不含）</span></span><input name="endDate" type="date" required disabled /></label></div></fieldset>
       <p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-correction-error" data-correction-error hidden></p>
       <div class="cp-correction-send"><button class="cp-button cp-button-primary" type="submit">建立這筆預約</button></div>
     </div>`);
@@ -228,6 +329,7 @@ export function createTools(k) {
     } else original.append('Google 日曆上的時間無法判讀');
     original.append(' ', openInGoogle(candidate));
     dialog.querySelector('[data-correction-form] > .cp-row').after(original);
+    /** @type {any} */
     const form = dialog.querySelector('[data-correction-form]');
     const patientSelect = form.querySelector('[name="patientCode"]');
     addPatients(patientSelect, context.patients);
@@ -269,53 +371,6 @@ export function createTools(k) {
     unset(day, '請先選初診或回診');
     unset(time, '請先選日期');
     gate();
-    const kind = form.querySelector('[name="kind"]');
-    // 約不成（卡片上已經寫了預約要到哪裡建立）：不必再問是哪一種。
-    if (context.busyOnly) {
-      kind.value = 'busy';
-      kind.closest('label').hidden = true;
-    }
-    const appointmentFields = form.querySelector(
-      '[data-appointment-correction]'
-    );
-    const busyFields = form.querySelector('[data-busy-correction]');
-    const toggleKind = () => {
-      const appointment = kind.value === 'appointment';
-      // 收起來的那一組整組停用，不檢查也不送出。
-      appointmentFields.hidden = appointmentFields.disabled = !appointment;
-      busyFields.hidden = busyFields.disabled = appointment;
-      form.querySelector('[type="submit"]').textContent = appointment
-        ? '建立這筆預約'
-        : '設成忙碌時段';
-    };
-    kind.addEventListener('change', toggleKind);
-    const timeKind = form.querySelector('[name="timeKind"]');
-    const toggleTimeKind = () => {
-      for (const field of form.querySelectorAll('[data-when]')) {
-        field.hidden = field.dataset.when !== timeKind.value;
-        for (const control of field.querySelectorAll('input, select'))
-          control.disabled = field.hidden;
-      }
-    };
-    timeKind.addEventListener('change', toggleTimeKind);
-    // 選單才是 24 小時制：瀏覽器自己的時間欄會寫「下午 02:00」。每 15 分鐘一格，事件
-    // 原本的時間不在格子上也列進來。
-    for (const [name, iso] of [
-      ['busyStart', candidate.startsAt],
-      ['busyEnd', candidate.endsAt]
-    ]) {
-      const [date, time] = taipeiLocalValue(iso).split('T');
-      const times = new Set(time ? [time] : []);
-      for (let at = 0; at < 1440; at += 15)
-        times.add(new Date(at * 60_000).toISOString().slice(11, 16));
-      const select = form.querySelector(`[name="${name}Time"]`);
-      select.append(...[...times].sort().map((value) => new Option(value)));
-      form.querySelector(`[name="${name}Date"]`).value = date;
-      if (time) select.value = time;
-      else unset(select);
-    }
-    toggleKind();
-    toggleTimeKind();
     dialog
       .querySelector('[data-close-correction]')
       .addEventListener('click', () => dialog.close());
@@ -338,68 +393,25 @@ export function createTools(k) {
       announce();
       try {
         const fields = Object.fromEntries(new FormData(form));
-        let correction;
-        if (fields.kind === 'appointment') {
-          // 都不預先選：沒改就送出會約到別人、別的時間。
-          for (const [name, text] of [
-            ['patientCode', '請選客人。'],
-            ['bookingKind', '請選初診或回診。'],
-            ['serviceId', '請選看什麼。'],
-            ['day', day.disabled ? '目前沒有可預約的時段。' : '請選日期。'],
-            ['startsAt', '請選時間。']
-          ])
-            if (!fields[name]) throw invalid(text, name);
-          correction = {
-            kind: 'appointment',
-            patientCode: fields.patientCode,
-            bookingKind: fields.bookingKind,
-            serviceId: fields.serviceId,
-            startsAt: fields.startsAt
-          };
-        } else if (!fields.busyReason) {
-          throw invalid('請選原因。', 'busyReason');
-        } else if (fields.timeKind === 'all_day') {
-          if (!fields.startDate) throw invalid('請選擇開始日期。', 'startDate');
-          if (!fields.endDate || fields.endDate <= fields.startDate)
-            throw invalid('整天忙碌的結束日期必須晚於開始日期。', 'endDate');
-          correction = {
-            kind: 'busy',
-            busyReason: fields.busyReason,
-            timeRange: {
-              kind: 'all_day',
-              startDate: fields.startDate,
-              endDate: fields.endDate
-            }
-          };
-        } else {
-          const [busyStartsAt, busyEndsAt] = ['busyStart', 'busyEnd'].map(
-            (name) => {
-              for (const part of [`${name}Date`, `${name}Time`])
-                if (!fields[part])
-                  throw invalid('請選擇完整日期與時間。', part);
-              return new Date(
-                `${fields[`${name}Date`]}T${fields[`${name}Time`]}:00+08:00`
-              ).toISOString();
-            }
-          );
-          if (busyEndsAt <= busyStartsAt)
-            throw invalid('忙碌結束時間必須晚於開始時間。', 'busyEndTime');
-          correction = {
-            kind: 'busy',
-            busyReason: fields.busyReason,
-            timeRange: {
-              kind: 'timed',
-              startsAt: busyStartsAt,
-              endsAt: busyEndsAt
-            }
-          };
-        }
+        // 都不預先選：沒改就送出會約到別人、別的時間。
+        for (const [name, text] of [
+          ['patientCode', '請選客人。'],
+          ['bookingKind', '請選初診或回診。'],
+          ['serviceId', '請選看什麼。'],
+          ['day', day.disabled ? '目前沒有可預約的時段。' : '請選日期。'],
+          ['startsAt', '請選時間。']
+        ])
+          if (!fields[name]) throw invalid(text, name);
         await request(`/calendar/candidates/${candidate.candidateId}/correct`, {
           method: 'POST',
           body: JSON.stringify({
             idempotencyKey: idempotency('candidate_correct'),
             expectedVersion: candidate.expectedVersion,
-            ...correction
+            kind: 'appointment',
+            patientCode: fields.patientCode,
+            bookingKind: fields.bookingKind,
+            serviceId: fields.serviceId,
+            startsAt: fields.startsAt
           })
         });
       } catch (error) {
@@ -438,17 +450,15 @@ export function createTools(k) {
       if (form.isConnected) dialog.close();
       await candidateDecided(
         candidate,
-        kind.value === 'busy'
-          ? '格式已修正，客人不能再預約這段時間，稍後會同步到 Google 日曆。'
-          : '格式已修正，稍後會同步到 Google 日曆。'
+        '格式已修正，稍後會同步到 Google 日曆。'
       );
     });
-    dialog.addEventListener('close', () => opener?.focus(), { once: true });
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      opener.focus();
+    });
     dialog.showModal();
-    (kind.closest('label').hidden
-      ? form.querySelector('[name="busyReason"]')
-      : kind
-    ).focus();
+    patientSelect.focus();
   }
 
   function appointmentItem(appointment, context) {

@@ -36,9 +36,11 @@ export const SIGN_IN_REFUSED_MESSAGE =
 const WRONG_TOTP_CODE_MESSAGE =
   '驗證碼不正確或已過期，請輸入驗證器上最新的 6 位數字。';
 
+// calPilotSteps：日曆審核的步驟單走到第幾步（modules/calendar-steps.js），登出一起清掉。
 export const CALENDAR_PILOT_CLIENT_AUTH_KEYS = Object.freeze([
   'calPilotCsrf',
-  'calPilotRole'
+  'calPilotRole',
+  'calPilotSteps'
 ]);
 
 export const CALENDAR_PILOT_LOGOUT_GUARD_KEY = 'calPilotOut';

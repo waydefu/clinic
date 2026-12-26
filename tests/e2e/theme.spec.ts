@@ -4,6 +4,7 @@ import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 
+import { openCorrection } from './support/calendar-review.js';
 import {
   clickDelete,
   chooseCalendarSlot,
@@ -953,13 +954,12 @@ for (const theme of THEMES) {
           `${selector} 文字`
         ).toBeGreaterThanOrEqual(4.5);
       }
-      await page.getByRole('button', { name: '補上資料' }).click();
-      const dialog = page.getByRole('dialog', { name: '補上資料' });
+      const dialog = await openCorrection(page);
       await expect(dialog).toBeVisible();
-      const label = await measure(page, '.cp-correction > label');
+      const label = await measure(page, '.cp-correction .cp-form > label');
       expect(
         contrast(label.color, label.background),
-        '.cp-correction > label'
+        '.cp-correction .cp-form > label'
       ).toBeGreaterThanOrEqual(4.5);
       // 深色主題下對話框標題曾只有 1.41:1（對話框是暗底、標題沿用淺色字）。
       const title = await measure(page, '.cp-correction h2');

@@ -131,9 +131,12 @@ describe('clearCalendarPilotClientAuthState', () => {
     const storage = memoryStorage({
       calPilotCsrf: 'csrf_stale',
       calPilotRole: 'manager',
+      // 日曆審核的步驟單走到第幾步：下一個登入的人看不到。
+      calPilotSteps: '{"cand_opaque_001":3}',
       unrelated: 'keep'
     });
     clearCalendarPilotClientAuthState(storage);
+    expect(storage.getItem('calPilotSteps')).toBeNull();
     expect(storage.getItem('calPilotCsrf')).toBeNull();
     expect(storage.getItem('calPilotRole')).toBeNull();
     expect(storage.getItem('unrelated')).toBe('keep');

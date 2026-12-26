@@ -280,34 +280,8 @@
 :is(.cp-form, .cp-inline-field, .cp-correction) :is(input, select) {
   width: 100%;
 }
-:is(.cp-form .cp-full, .cp-error, .cp-pair) {
+.cp-form .cp-full {
   grid-column: 1 / -1;
-}
-/* 日期和時間同一列；放不下就上下排。 */
-.cp-pair {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-.cp-pair > label {
-  flex: 1 8.5rem;
-}
-.cp-pair > label + label {
-  flex-basis: 6rem;
-}
-/* 沒填好的那一格：紅框在欄位上，紅字在它正下方。 */
-.cp-form [aria-invalid='true'] {
-  border: 2px solid var(--danger);
-}
-.cp-error {
-  margin: calc(-1 * var(--space-2xs)) 0 0;
-  color: var(--danger);
-}
-.cp-half + .cp-half + .cp-error {
-  grid-column: 2;
-}
-.cp-correction .cp-full {
-  margin: 0;
 }
 .cp-otp {
   margin-top: var(--space-sm);
@@ -484,6 +458,7 @@
  * 兩邊各一份；只有一個時間的，另一份放按鈕。欄距和兩個時間塊之間一樣，每張卡的直線
  * 才對得齊。 */
 .cp-event[data-candidate-group] {
+  container-type: inline-size;
   padding: var(--space-md) var(--space-lg);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -515,7 +490,7 @@
 .cp-mark-del {
   --cp-mark: var(--cp-mark-del);
 }
-.cp-event[data-candidate-group] :is(.cp-subtle, .cp-validation) {
+.cp-event[data-candidate-group] .cp-subtle {
   margin: var(--space-3xs) 0 0;
 }
 /* 同一列的兩顆一樣寬；有一顆半列放不下就上下排，一樣是等寬。 */
@@ -527,43 +502,80 @@
 .cp-main > .cp-button {
   margin-top: var(--space-2xs);
 }
-.cp-main,
-.cp-headline {
+.cp-main {
   align-self: center;
 }
-/* 「要看一下」的時間在標題與說明之間：標題、時間、按鈕同一排，說明在下面一整列。 */
-.cp-main:has(.cp-diff) {
-  display: contents;
-}
-.cp-main > :is(p, ul) {
+/* 「這是什麼？」：手機三列上下排，電腦三格一排，和上面的標題、時間、按鈕對齊。 */
+.cp-ask {
+  display: flex;
+  flex-wrap: wrap;
   grid-column: 1 / -1;
+  gap: var(--space-2xs);
+}
+.cp-ask h3 {
+  flex: 100%;
+  margin: var(--space-3xs) 0 0;
+  font-size: var(--text-md);
+}
+/* 放大字，一行只剩十來個字：整句照一般中文換行，不拆的話逗號、句號會被擠到行首。 */
+.cp-review {
+  container-type: inline-size;
+}
+@container (width >= 14em) {
+  .cp-lead wbr:nth-of-type(3) {
+    display: none;
+  }
+}
+@container (width < 14em) {
+  .cp-detail,
+  .cp-ask small,
+  #cp-confirm-detail p {
+    word-break: normal;
+  }
+}
+/* 留白不跟著放大的字加倍：320 寬放大兩倍時字才排得成行。 */
+.cp-ask .cp-button {
+  flex: 1 13rem;
+  gap: min(var(--space-xs), 3vw);
+  padding-inline: min(var(--space-sm), 4vw);
+  text-align: start;
+}
+.cp-ask span {
+  flex: 1;
+}
+.cp-ask button > svg {
+  margin: 0;
+  font-size: min(var(--text-md), 5vw);
+}
+.cp-ask small {
+  display: block;
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+}
+.cp-button > svg {
+  flex: none;
+  margin-inline-start: var(--space-2xs);
+  font-size: var(--text-md);
 }
 /* 中寬：文字一整列，下面兩等份；兩邊都有時間的占兩份。 */
 @media (min-width: 48.01rem) {
   .cp-event[data-candidate-group] > .cp-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .cp-main,
-  .cp-headline {
+  .cp-main {
     grid-column: 1 / -1;
   }
   .cp-diff:has(.cp-time dd + dd) {
     grid-column: span 2;
-  }
-  .cp-main:has(.cp-diff) ~ .cp-actions {
-    grid-area: 2 / 2;
   }
 }
 @media (min-width: 64.01rem) {
   .cp-event[data-candidate-group] > .cp-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .cp-main,
-  .cp-headline {
+  .cp-main {
     grid-column: auto;
-  }
-  .cp-main:has(.cp-diff) ~ .cp-actions {
-    grid-area: 1 / 3;
   }
 }
 
@@ -612,22 +624,24 @@
 button.cp-side {
   background: var(--action-face);
 }
-/* 不能按的那一種：同樣的塊，框比較淡，沒有動作。 */
+/* 只給看的時間沒有框：有框的都能按。手機上只有一個時間的，和標題一起靠左。 */
 div.cp-side {
   padding-bottom: var(--space-2xs);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+}
+@media (max-width: 48rem) {
+  dd:only-of-type > div.cp-side {
+    align-items: start;
+    padding: 0;
+  }
+  dd:only-of-type > div > .cp-value {
+    align-self: start;
+    justify-content: start;
+    text-align: start;
+  }
 }
 /* 兩塊高度不同時，來源在最上、動作在最下，時間在中間。 */
 .cp-side > :nth-child(2) {
   margin-block: auto;
-}
-/* 讀不到診所的時間：先按「重新讀取」，兩個選項一樣重、但比它輕。 */
-.cp-main:has(> .cp-button) ~ .cp-diff :is(.cp-side, .cp-side *) {
-  background: none;
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-  font-weight: var(--weight-regular);
 }
 button.cp-side > :last-child {
   margin: var(--space-2xs) calc(-1 * var(--space-2xs)) 0;
@@ -648,6 +662,32 @@ button.cp-side > :last-child {
   justify-content: center;
   gap: 0 var(--space-2xs);
   font-weight: var(--weight-medium);
+}
+/* 確認框的兩列：左邊寫哪一邊，右邊的時間對齊；放大字排不下就上下排。 */
+#cp-confirm-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2xs);
+}
+#cp-confirm-detail p {
+  margin: 0;
+}
+.cp-plan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2xs);
+}
+.cp-plan > :first-child {
+  min-width: 6.5em;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.cp-plan > :last-child {
+  flex: 1 9em;
+  font-weight: var(--weight-bold);
+}
+.cp-plan > :last-child > span {
+  display: inline-block;
 }
 /* 視窗裡的字靠左，放不下折行時日期與時間也靠左。 */
 .cp-dialog .cp-value {
@@ -685,13 +725,6 @@ button.cp-side > :last-child {
 .cp-when > span,
 .cp-nowrap {
   white-space: nowrap;
-}
-.cp-validation {
-  padding-inline-start: var(--space-md);
-}
-.cp-validation.cp-single {
-  padding-inline-start: 0;
-  list-style: none;
 }
 .cp-inline-field {
   display: grid;
@@ -734,81 +767,9 @@ button.cp-side > :last-child {
   gap: var(--space-xs);
   padding: var(--space-md);
 }
-.cp-correction > .cp-row:first-child {
-  align-items: center;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  margin: calc(-1 * var(--space-md)) calc(-1 * var(--space-md)) 0;
-  padding: var(--space-sm) var(--space-md);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
-.cp-correction > .cp-row:first-child > .cp-button {
-  flex: none;
-}
 .cp-correction h2 {
   flex: 1;
   margin: 0;
-}
-/* 說明與後面的按鈕同一列，放不下就換行；兩種都隔開。 */
-.cp-correction > .cp-subtle {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2xs) var(--space-xs);
-  margin: 0;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-/* 送出鍵固定在視窗底部：手機上欄位比視窗高，不捲到底也看得到。 */
-.cp-correction-send {
-  position: sticky;
-  bottom: 0;
-  margin: 0 calc(-1 * var(--space-md)) calc(-1 * var(--space-md));
-  padding: var(--space-sm) var(--space-md);
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-.cp-correction-send .cp-button {
-  width: 100%;
-}
-.cp-correction fieldset {
-  margin: 0;
-  padding: var(--space-sm);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-}
-.cp-correction legend {
-  color: var(--forest);
-  font-size: var(--text-body);
-  font-weight: var(--weight-bold);
-}
-/* 放大字：視窗只剩十個字寬，拿掉內框與多餘留白給欄位，標題列不再黏住。 */
-@container cp-dialog (width < 14em) {
-  .cp-form > * {
-    grid-column: 1 / -1;
-  }
-  .cp-correction {
-    padding: var(--space-2xs);
-  }
-  /* 下拉左邊的內距也跟著字放大，收小；右邊留給箭頭。選到的名字才放得下。 */
-  .cp-correction select {
-    padding-inline-start: var(--space-3xs);
-  }
-  .cp-correction fieldset {
-    padding: 0;
-    border: 0;
-  }
-  .cp-correction > .cp-row:first-child {
-    position: static;
-    margin: 0;
-    padding: 0 0 var(--space-2xs);
-  }
-  .cp-correction-send {
-    margin: 0;
-    padding: var(--space-2xs) 0;
-  }
 }
 /* 同步指標：手機上收成一行摘要（點開看時間），桌機預設展開。 */
 .cp-sync {
@@ -853,6 +814,10 @@ button.cp-side > :last-child {
   width: 100%;
   margin-bottom: calc(-1 * var(--space-xs));
   shape-outside: inset(50%);
+}
+/* 清單上方有「還有 N 筆沒有列出來」時不疊上去：提示的框和字都要看得到。 */
+.cp-status-line:has(+ .cp-lead + .cp-alert) {
+  margin-bottom: var(--space-xs);
 }
 .cp-lead ~ * {
   clear: left;

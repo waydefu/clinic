@@ -2052,10 +2052,7 @@ async function workbenchReady() {
     if (state?.workspace?.authenticated === true) return true;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  message(
-    '工作臺的資料還沒讀完，日曆那一筆沒有打開。請回日曆審核頁再按一次。',
-    'error'
-  );
+  message('工作臺還沒讀完資料，那一筆沒有打開。請回日曆再按一次。', 'error');
   return false;
 }
 
@@ -2063,10 +2060,11 @@ async function setBookingSuggestion(detail) {
   if (!(await workbenchReady())) return;
   if (
     !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
-    !/^[A-Za-z0-9_-]{1,128}$/.test(String(detail?.patientId ?? '')) ||
+    // 看不懂的事件沒有客人；時段不能約時也沒有時間，都由人填。
+    !/^[A-Za-z0-9_-]{1,128}$/.test(String(detail?.patientId ?? 0)) ||
     !/^[A-Za-z0-9_-]{1,128}$/.test(String(detail?.candidateId ?? '')) ||
-    typeof detail?.patientName !== 'string' ||
-    Number.isNaN(Date.parse(String(detail?.startsAt ?? '')))
+    typeof (detail?.patientName ?? '') !== 'string' ||
+    Number.isNaN(Date.parse(String(detail?.startsAt ?? 0)))
   )
     return;
 

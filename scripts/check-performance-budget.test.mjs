@@ -10,6 +10,8 @@ import {
   CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES,
   CALENDAR_SESSION_ASSET_SOURCES,
   CALENDAR_SESSION_GZIP_BUDGET_BYTES,
+  CALENDAR_STEPS_ASSET_SOURCES,
+  CALENDAR_STEPS_GZIP_BUDGET_BYTES,
   STAFF_STEP_UP_ASSET_SOURCES,
   STAFF_STEP_UP_GZIP_BUDGET_BYTES,
   moduleGraphDepth,
@@ -974,6 +976,67 @@ describe('calendar on-demand tools budget', () => {
         options
       ).violations.join('\n')
     ).toContain('exceeding the 10-byte ceiling');
+  });
+});
+
+// PERF-CALENDAR-STEPS-2026-12-26
+describe('calendar steps budget', () => {
+  // The step sheet is a module plus its stylesheet; the calendar client reaches
+  // the module by import(), so the session bucket must leave both out.
+  const files = new Map([
+    ['index.html', html({ modules: ['a.js'] })],
+    ['a.js', 'export const a = 1;'],
+    ['client.js', "import('./modules/steps.js'); export const c = 1;"],
+    ['modules/steps.js', "import './shared.js'; export const s = 1;"],
+    ['modules/shared.js', 'export const t = 1;'],
+    ['steps.css', '.cp-steps { margin: 0; }']
+  ]);
+  const manifest = {
+    'calendar-pilot-client.js': 'client.js',
+    'modules/calendar-steps.js': 'modules/steps.js',
+    'calendar-steps.css': 'steps.css'
+  };
+  const report = (config, options = {}) =>
+    planDeferredBusinessAssetReport(files, manifest, config, {
+      ...rawSize,
+      featurePresent: true,
+      sources: CALENDAR_STEPS_ASSET_SOURCES,
+      capBytes: CALENDAR_STEPS_GZIP_BUDGET_BYTES,
+      label: 'calendar steps',
+      ...options
+    });
+
+  it('measures the module with its stylesheet, and the calendar session does not count them again', () => {
+    const steps = report({ budgetBytes: 500, justification: 'Steps.' });
+    expect(steps.resources).toEqual([
+      'modules/shared.js',
+      'modules/steps.js',
+      'steps.css'
+    ]);
+    expect(steps.violations).toEqual([]);
+    const session = report(
+      { budgetBytes: 500, justification: 'Session.' },
+      {
+        sources: ['calendar-pilot-client.js'],
+        exclude: new Set(steps.resources)
+      }
+    );
+    expect(session.resources).toEqual(['client.js']);
+  });
+
+  it('fails when its bucket is removed, exceeded or relaxed past 9 KiB', () => {
+    const violations = (config) => report(config).violations.join('\n');
+    expect(violations(undefined)).toContain('calendar steps budget');
+    expect(violations({ budgetBytes: 10, justification: 'Steps.' })).toContain(
+      'exceeding the 10-byte ceiling'
+    );
+    expect(CALENDAR_STEPS_GZIP_BUDGET_BYTES).toBe(9 * 1024);
+    expect(
+      violations({
+        budgetBytes: CALENDAR_STEPS_GZIP_BUDGET_BYTES + 1,
+        justification: 'Steps.'
+      })
+    ).not.toBe('');
   });
 });
 

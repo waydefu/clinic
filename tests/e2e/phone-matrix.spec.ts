@@ -16,7 +16,11 @@ import {
   lookupBooking,
   makeLatestBookingSelfCancellable
 } from './support/patient';
-import { reviewCard } from './support/calendar-review';
+import {
+  openCorrection,
+  openSteps,
+  reviewCard
+} from './support/calendar-review';
 import {
   CHECKS,
   GOOD_BASICS,
@@ -833,10 +837,21 @@ function calendarSurface(review: Review): Surface {
         enter: (page) => show(page, [INVALID]),
         anchor: (page) => reviewCard(page, '格式需修正')
       },
+      ...(['客人預約', '忙碌', '都不是'] as const).map((kind, index) => ({
+        id: `steps-${['guest', 'busy', 'neither'][index]}`,
+        enter: async (page: Page) => {
+          await openSteps(page, kind);
+        },
+        anchor: (page: Page) => page.getByRole('dialog', { name: kind }),
+        leave: async (page: Page) => {
+          await page.keyboard.press('Escape');
+          await expect(page.getByRole('dialog', { name: kind })).toBeHidden();
+        }
+      })),
       {
         id: 'correction-form',
         enter: async (page) => {
-          await page.getByRole('button', { name: '補上資料' }).click();
+          await openCorrection(page);
         },
         anchor: (page) => page.getByRole('dialog', { name: '補上資料' }),
         leave: async (page) => {

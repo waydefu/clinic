@@ -55,6 +55,8 @@ export const BUSINESS_TAB_GZIP_BUDGET_BYTES = 15 * KIB;
 export const CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES = 12 * KIB;
 // 審核頁最上面的通知區（沒送到的、要看一下的）：有東西要列才載入。
 export const CALENDAR_NOTICES_GZIP_BUDGET_BYTES = 3 * KIB;
+// 審核頁「這個事件要看一下」的步驟單與它的樣式：按了那張卡的一列才載入。
+export const CALENDAR_STEPS_GZIP_BUDGET_BYTES = 9 * KIB;
 // 登入頁的標誌與展開動畫：看得到登入頁、或剛登入才載入。
 export const SIGN_IN_GZIP_BUDGET_BYTES = 12 * KIB;
 // 員工驗證碼（對話框與設定區塊）：伺服器是新模式、或負責人給的設定連結才載入。
@@ -72,6 +74,10 @@ export const CALENDAR_ON_DEMAND_ASSET_SOURCES = Object.freeze([
 ]);
 export const CALENDAR_NOTICES_ASSET_SOURCES = Object.freeze([
   'modules/calendar-notices.js'
+]);
+export const CALENDAR_STEPS_ASSET_SOURCES = Object.freeze([
+  'modules/calendar-steps.js',
+  'calendar-steps.css'
 ]);
 export const SIGN_IN_ASSET_SOURCES = Object.freeze([
   'modules/signin-motion.js'
@@ -784,6 +790,17 @@ async function main() {
       label: 'calendar notices'
     }
   );
+  const stepsReport = planDeferredBusinessAssetReport(
+    files,
+    assetManifest,
+    deferredBudget?.calendarSteps,
+    {
+      ...common,
+      sources: CALENDAR_STEPS_ASSET_SOURCES,
+      capBytes: CALENDAR_STEPS_GZIP_BUDGET_BYTES,
+      label: 'calendar steps'
+    }
+  );
   const signInReport = planDeferredBusinessAssetReport(
     files,
     assetManifest,
@@ -806,6 +823,7 @@ async function main() {
       exclude: new Set([
         ...onDemandReport.resources,
         ...noticesReport.resources,
+        ...stepsReport.resources,
         ...signInReport.resources
       ]),
       label: 'calendar session'
@@ -821,6 +839,7 @@ async function main() {
         ...calendarReport.resources,
         ...onDemandReport.resources,
         ...noticesReport.resources,
+        ...stepsReport.resources,
         ...signInReport.resources
       ])
     }
@@ -839,6 +858,7 @@ async function main() {
         ...calendarReport.resources,
         ...onDemandReport.resources,
         ...noticesReport.resources,
+        ...stepsReport.resources,
         ...signInReport.resources,
         ...businessReport.resources
       ]),
@@ -849,6 +869,7 @@ async function main() {
     ['Calendar session', calendarReport],
     ['Calendar on-demand tools', onDemandReport],
     ['Calendar notices', noticesReport],
+    ['Calendar steps', stepsReport],
     ['Sign-in page', signInReport],
     ['Business tab', businessReport],
     ['Staff step-up', stepUpReport]
@@ -859,6 +880,7 @@ async function main() {
         ...CALENDAR_SESSION_ASSET_SOURCES,
         ...CALENDAR_ON_DEMAND_ASSET_SOURCES,
         ...CALENDAR_NOTICES_ASSET_SOURCES,
+        ...CALENDAR_STEPS_ASSET_SOURCES,
         ...SIGN_IN_ASSET_SOURCES,
         ...BUSINESS_TAB_ASSET_SOURCES,
         ...STAFF_STEP_UP_ASSET_SOURCES
@@ -873,6 +895,7 @@ async function main() {
     ...calendarReport.violations,
     ...onDemandReport.violations,
     ...noticesReport.violations,
+    ...stepsReport.violations,
     ...signInReport.violations,
     ...businessReport.violations,
     ...stepUpReport.violations

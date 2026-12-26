@@ -152,8 +152,9 @@ jobs:
     timeout-minutes: 20
     outputs:
       auth-rbac-chromium: ${{ steps.e2e.outputs.auth-rbac-chromium }}
-      auth-rbac-webkit-1of2: ${{ steps.e2e.outputs.auth-rbac-webkit-1of2 }}
-      auth-rbac-webkit-2of2: ${{ steps.e2e.outputs.auth-rbac-webkit-2of2 }}
+      auth-rbac-webkit-1of3: ${{ steps.e2e.outputs.auth-rbac-webkit-1of3 }}
+      auth-rbac-webkit-2of3: ${{ steps.e2e.outputs.auth-rbac-webkit-2of3 }}
+      auth-rbac-webkit-3of3: ${{ steps.e2e.outputs.auth-rbac-webkit-3of3 }}
       appointments-chromium-1of2: ${{ steps.e2e.outputs.appointments-chromium-1of2 }}
       appointments-chromium-2of2: ${{ steps.e2e.outputs.appointments-chromium-2of2 }}
       appointments-webkit-1of4: ${{ steps.e2e.outputs.appointments-webkit-1of4 }}
@@ -178,8 +179,9 @@ jobs:
       matrix:
         group:
           - auth-rbac-chromium
-          - auth-rbac-webkit-1of2
-          - auth-rbac-webkit-2of2
+          - auth-rbac-webkit-1of3
+          - auth-rbac-webkit-2of3
+          - auth-rbac-webkit-3of3
           - appointments-chromium-1of2
           - appointments-chromium-2of2
           - appointments-webkit-1of4
