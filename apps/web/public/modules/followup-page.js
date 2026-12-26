@@ -26,7 +26,7 @@ import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import { icon } from './icons.js';
 import { scrollToElement } from './scroll-motion.js';
-import { escapeHtml, formatTime } from './ui-format.js';
+import { escapeHtml, formatTime, phraseBreaks } from './ui-format.js';
 import { keepFocus } from './workbench-sync.js';
 
 // 回診頁：要聯絡的客人（線上）、還沒登錄醫師指示、醫師要他回診還沒約。
@@ -117,15 +117,13 @@ const telLink = (phone) =>
     ? `<a class="followup-tel" href="${escapeHtml(telHref(phone))}">${PHONE_ICON}${escapeHtml(phone)}</a>`
     : '';
 
-// 日期時間放不下一行時，在年份後面、時間前面換行，不從「12月31日」中間斷開。
-const dateHtml = (text) =>
-  escapeHtml(text).replaceAll(/([年）])(?=\d)/g, '$1<wbr>');
+const phraseHtml = (text) => phraseBreaks(escapeHtml(text));
 
 // 一句話的分段：日期時間加粗，其餘一般字重。
 const partsHtml = (parts) =>
   parts
     .map((part) =>
-      part.strong ? `<b>${dateHtml(part.text)}</b>` : escapeHtml(part.text)
+      part.strong ? `<b>${phraseHtml(part.text)}</b>` : phraseHtml(part.text)
     )
     .join('');
 
@@ -143,7 +141,7 @@ function ownerParts(row, state) {
   );
   const name = current?.displayName ?? known?.displayName;
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
-  const text = `<p class="contact-owner">誰在追：${current === undefined ? shown : `<b>${escapeHtml(shown)}</b>`}</p>`;
+  const text = `<p class="contact-owner">誰在追：<wbr>${current === undefined ? shown : `<b>${escapeHtml(shown)}</b>`}</p>`;
   // 未到與過了時間還沒處理的：先處理那筆預約，這裡改不了誰在追。
   if (roster === undefined || row.reason === 'overdue')
     return { text, field: '' };
@@ -207,7 +205,7 @@ export function contactRowHtml(row, state, today) {
     : folded
       ? foldedHtml(keyOf(row), name, often + book, owner.field + rare)
       : rare + often + book;
-  return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(name)}</b>${call ? `<span class="contact-today">${row.nextCallOn === today ? '約好今天打' : '約好的日子過了'}</span>` : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>上次：${escapeHtml(lastResultText(row))}</span>${row.nextCallOn ? `<span>下次打電話：${escapeHtml(dayText(row.nextCallOn))}</span>` : ''}${folded ? owner.text : owner.field || owner.text}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
+  return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(name)}</b>${call ? `<span class="contact-today">${row.nextCallOn === today ? '約好今天打' : '約好的日子過了'}</span>` : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>${phraseHtml(`上次：${lastResultText(row)}`)}</span>${row.nextCallOn ? `<span>${phraseHtml(`下次打電話：${dayText(row.nextCallOn)}`)}</span>` : ''}${folded ? owner.text : owner.field || owner.text}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
 }
 
 const line = (text, retry) =>
@@ -368,7 +366,7 @@ function decisionForm(state, appointment, editingIds, today) {
     decision?.status === 'required' ? (decision.dueDate ?? '') : '';
   const passed = wanted !== '' && wanted < today;
   const wait = wanted === '' ? '' : 'custom';
-  const extra = `<div class="follow-up-field followup-when" data-follow-up-when${decision?.status === 'required' ? '' : ' hidden'}><label>大概多久以後回來<select name="wait">${WAIT_CHOICES.map(([value, label]) => option(value, label, value === wait)).join('')}</select></label><label class="followup-date" data-follow-up-custom${wanted === '' ? ' hidden' : ''}>日期<input type="date" name="customDate"${passed ? '' : ` min="${today}"`} value="${escapeHtml(wanted)}">${passed ? `<span class="field-hint">醫師原本希望 ${escapeHtml(dayText(wanted))}，已經過了。請改日期，或改選「不填」。</span>` : ''}</label><p class="field-error" data-wait-error role="alert" hidden></p></div>`;
+  const extra = `<div class="follow-up-field followup-when" data-follow-up-when${decision?.status === 'required' ? '' : ' hidden'}><label>大概多久<span class="nowrap">以後回來</span><select name="wait">${WAIT_CHOICES.map(([value, label]) => option(value, label, value === wait)).join('')}</select></label><label class="followup-date" data-follow-up-custom${wanted === '' ? ' hidden' : ''}>日期<input type="date" name="customDate"${passed ? '' : ` min="${today}"`} value="${escapeHtml(wanted)}">${passed ? `<span class="field-hint">醫師原本希望 ${escapeHtml(dayText(wanted))}，已經過了。請改日期，或改選「不填」。</span>` : ''}</label><p class="field-error" data-wait-error role="alert" hidden></p></div>`;
   const notice = `<label class="follow-up-field followup-notice" data-follow-up-notice hidden>告知方式<select name="noticeChannel"><option value="">請選擇</option>${NOTICE_CHANNELS.map(
     ({ id, label }) => option(id, label, id === remembered)
   ).join(
@@ -417,7 +415,7 @@ function unregisteredHtml(state, editingIds, today) {
     .map((appointment) => {
       const open = editingIds.has(appointment.id);
       const when = `${dayText(taipeiDate(appointment.startsAt))}${formatTime(appointment.startsAt)} 看完`;
-      return `<li class="contact-row" data-followup-row="${escapeHtml(appointment.id)}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('completed')}${dateHtml(when)}${appointment.itemLabel ? `，${escapeHtml(appointment.itemLabel)}` : ''}</p>${canManage(state) ? `<div class="contact-acts">${open ? '' : `<button class="button button-secondary" type="button" data-followup-toggle="${escapeHtml(appointment.id)}" aria-expanded="false">登錄回診</button>`}</div>` : ''}${open ? `<div class="followup-form">${decisionForm(state, appointment, editingIds, today)}</div>` : ''}</li>`;
+      return `<li class="contact-row" data-followup-row="${escapeHtml(appointment.id)}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('completed')}${phraseHtml(`${when}${appointment.itemLabel ? `，${appointment.itemLabel}` : ''}`)}</p>${canManage(state) ? `<div class="contact-acts">${open ? '' : `<button class="button button-secondary" type="button" data-followup-toggle="${escapeHtml(appointment.id)}" aria-expanded="false">登錄回診</button>`}</div>` : ''}${open ? `<div class="followup-form">${decisionForm(state, appointment, editingIds, today)}</div>` : ''}</li>`;
     })
     .join('')}</ul>${older}`;
 }
@@ -434,13 +432,13 @@ function unbookedHtml(state) {
     .map(({ appointment, decision }) => {
       const id = escapeHtml(appointment.id);
       const item = appointment.itemLabel
-        ? `${escapeHtml(appointment.itemLabel)}，`
+        ? `${escapeHtml(appointment.itemLabel)}，<wbr>`
         : '';
       // 項目寫在前面：「（三）」後面接逗號，中間會空一格。
       const why =
         decision.dueDate === undefined
           ? `${item}醫師沒有指定日期`
-          : `${item}醫師希望 <b>${dateHtml(dayText(decision.dueDate))}</b>`;
+          : `${item}醫師希望 <b>${phraseHtml(dayText(decision.dueDate))}</b>`;
       return `<li class="contact-row" data-followup-pending-row="${id}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('followup')}${why}</p>${manage ? `<div class="contact-acts"><button class="button contact-quiet" type="button" data-follow-up-cancel="${id}">不用回診</button><button class="button button-secondary" type="button" data-follow-up-edit="${id}">調整</button><button class="button button-secondary" type="button" data-follow-up-book="${id}">約回診</button></div>` : ''}</li>`;
     })
     .join('')}</ul>${older}`;

@@ -15,5 +15,6 @@ export const WEBKIT_SPECS = [
   'workbench-followup.spec.ts',
   'calendar-pilot-correction.spec.ts',
   'calendar-steps.spec.ts',
-  'phone-matrix.spec.ts'
+  'phone-matrix.spec.ts',
+  'workbench-phrases.spec.ts'
 ];

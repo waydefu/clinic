@@ -19,7 +19,7 @@ import { dayText, slotWhen } from './slot-calendar.js';
 import { renderTagOptions } from './tag-picker.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
-import { escapeHtml, formatTime } from './ui-format.js';
+import { escapeHtml, formatTime, phraseBreaks } from './ui-format.js';
 
 /**
  * 建立預約頁：打開這一頁才載入程式與樣式（同回診頁、設定頁）。
@@ -419,7 +419,7 @@ function drawHint(ctx) {
         : [`還缺時間${count > 2 ? '和' : '、'}${rest}`];
   // 字都是固定的欄位名稱、件數與時間。
   elements['booking-slot-hint'].innerHTML = assertRenderable(
-    parts.map((part) => `<span>${part}</span>`).join('')
+    parts.map((part) => `<span>${phraseBreaks(part)}</span>`).join('')
   );
   // 都補好了：頂端唸過的那句「還缺…」一起收掉。
   if (

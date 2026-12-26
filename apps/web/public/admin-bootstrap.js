@@ -95,7 +95,7 @@ import {
   motionMs,
   scrollToElement
 } from './modules/scroll-motion.js';
-import { escapeHtml } from './modules/ui-format.js';
+import { escapeHtml, phraseBreaks } from './modules/ui-format.js';
 import { isPatientBirthMonthDay } from './vendor/domain/patient-identity.js';
 
 // 確認框只在按下動作之後才需要；延後載入，不佔工作臺首次傳輸量。
@@ -1523,7 +1523,9 @@ function renderSummary() {
   );
   elements['overview-title'].textContent = isToday ? '今天' : '那一天';
   // 「12月17日（四）」：台北日期，跨日時一分鐘內跟著換。
-  elements['overview-date'].textContent = dayLabel(`${day}T12:00:00+08:00`);
+  elements['overview-date'].innerHTML = assertRenderable(
+    phraseBreaks(dayLabel(`${day}T12:00:00+08:00`))
+  );
   elements['today-back'].hidden = isToday;
   elements['next-up'].hidden = !isToday;
   elements['next-up'].innerHTML = assertRenderable(

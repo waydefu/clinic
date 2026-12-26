@@ -1385,6 +1385,16 @@
 }
 /* 320px 的手機：欄距與時間欄縮小，三欄還放得下。 */
 @container (max-width: 20rem) {
+  /* 已結束、還沒登錄回診的那一列：按鈕換到下一行，三個字的名字不拆開。 */
+  .appt-row.appt-row.appt-row.is-ended:not(.is-open):not(.is-find):has(
+      .appt-act
+    )
+    .appt-line {
+    grid-template-areas:
+      'time name stat'
+      'time act act';
+    grid-template-columns: 4rem minmax(0, 1fr) auto;
+  }
   /* 五個字的名字也排得進一行。 */
   .appt-row.appt-row.appt-row.appt-row:not(.is-find) .appt-name {
     font-size: var(--text-body);

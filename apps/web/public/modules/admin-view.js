@@ -27,6 +27,7 @@ import {
   dayLabel,
   emptyState as renderEmptyState,
   escapeHtml,
+  phraseBreaks,
   formatTime
 } from './ui-format.js';
 import {
@@ -274,7 +275,7 @@ function appointmentRow(state, entry, options) {
   const phoneHtml = `<span class="appt-phone">${
     phone === ''
       ? ''
-      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">電話末三碼&nbsp;${escapeHtml(lastDigits(phone))}</span>`
+      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">電話末三碼 <span class="nowrap">${escapeHtml(lastDigits(phone))}</span></span>`
   }</span>`;
   const consultant = options.cell?.(appointment) ?? '';
   const consultantHtml =
@@ -388,7 +389,7 @@ function endedTodo(ended) {
       count(({ appointment, decision }) =>
         needsInstruction(appointment, decision)
       ),
-      '<wbr>還沒<wbr>登錄回診'
+      '<wbr>還沒登錄<wbr>回診'
     ],
     [
       count(({ appointment }) => appointment.identityReviewRequired === true),
@@ -549,7 +550,9 @@ export function renderTodaySummary(
     day === taipeiTodayDate() && counts.available > 0
       ? `，可約\u00a0<span id="available-count">${counts.available}</span>`
       : '';
-  return `<span id="confirmed-count">${counts.total}</span> 位，看完\u00a0<span id="completed-count">${counts.done}</span>，在等\u00a0${counts.waiting}${noShowText(counts.noShow)}${open}${updated}`;
+  return phraseBreaks(
+    `<span id="confirmed-count">${counts.total}</span>\u00a0位，看完\u00a0<span id="completed-count">${counts.done}</span>，在等\u00a0${counts.waiting}${noShowText(counts.noShow)}${open}${updated}`
+  );
 }
 
 // 今天頁的提醒膠囊（#task-list）。每一項都有去處；數量是 0 的不顯示（紅只給過時）。
@@ -660,7 +663,7 @@ const awayText = (start, now) => {
 export const clearHtml = (title, ...notes) =>
   `<div data-clear><strong>${title}</strong><span>${notes
     .filter(Boolean)
-    .map((note) => `<span>${escapeHtml(note)}</span>`)
+    .map((note) => `<span>${phraseBreaks(escapeHtml(note))}</span>`)
     .join('')}</span></div>`;
 
 export function renderNextUp(state, now = Date.now()) {

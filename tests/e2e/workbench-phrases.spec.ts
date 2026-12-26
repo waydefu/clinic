@@ -1,0 +1,255 @@
+import type { Page } from '@playwright/test';
+
+import { contact, said, serve, taipeiDay, visit } from './support/followup';
+import { linesOf } from './support/line-breaks';
+import { doubleText, splitWords } from './support/text-size';
+import { expect, test } from './support/test';
+import { login, showPanel } from './support/workbench';
+
+// 工作臺的短詞整組換行。WebKit 的 keep-all 在標點、括號旁邊不換行，和 Chromium 不同，
+// 所以兩個引擎都要跑。
+const at = (time: string, offset = 0) =>
+  new Date(`${taipeiDay(offset)}T${time}:00+08:00`).toISOString();
+
+const booking = (
+  id: string,
+  name: string,
+  time: string,
+  status: string,
+  extra: Record<string, unknown> = {}
+) =>
+  visit(id, {
+    status,
+    startsAt: at(time),
+    endsAt: at(time),
+    patient: { name, phone: '0912345678', birthMonthDay: '05-20' },
+    ...extra
+  });
+const DECIDED = { followUp: { decision: 'not_required', dueAt: null } };
+const DAY = () => [
+  booking('appointment_1', '王美玲', '12:00', 'completed', DECIDED),
+  booking('appointment_2', '張家豪', '12:30', 'completed', DECIDED),
+  booking('appointment_3', '李佩珊', '13:00', 'no_show'),
+  booking('appointment_4', '劉建國', '13:30', 'cancelled'),
+  booking('appointment_5', '蔡雅婷', '14:30', 'arrived'),
+  booking('appointment_6', '陳小安', '15:00', 'confirmed'),
+  booking('appointment_7', '黃俊傑', '16:00', 'confirmed'),
+  booking('appointment_8', '周怡君', '12:15', 'completed')
+];
+
+async function open(
+  page: Page,
+  seed: () => Parameters<typeof serve>[1],
+  width: number,
+  now: string
+) {
+  await page.setViewportSize({ width, height: 844 });
+  await page.clock.setFixedTime(new Date(now));
+  await serve(page, seed());
+  await login(page, 'front', {
+    fresh: true,
+    path: '/staff?internalTestBooking=1'
+  });
+}
+
+/** 自己掉到行首的標點：每一段文字逐字看，換行後第一個字是標點就記下那一段。 */
+const strays = (page: Page, scope: string) =>
+  page.evaluate((root) => {
+    const found = new Set<string>();
+    const range = document.createRange();
+    for (const block of document.querySelectorAll(root)) {
+      const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      let last: DOMRect | undefined;
+      while (walk.nextNode()) {
+        const text = walk.currentNode as Text;
+        for (let index = 0; index < text.length; index += 1) {
+          range.setStart(text, index);
+          range.setEnd(text, index + 1);
+          // 行首的字在 WebKit 會多一個寬度 0 的框，留在上一行。
+          const box = [...range.getClientRects()].find(
+            ({ width }) => width > 1
+          );
+          if (!box || text.data[index]!.trim() === '') continue;
+          if (
+            last !== undefined &&
+            box.top + box.height / 2 > last.bottom &&
+            /[，。、；：）]/.test(text.data[index])
+          )
+            found.add(block.textContent.trim());
+          last = box;
+        }
+      }
+    }
+    return [...found];
+  }, scope);
+
+/** 從中間斷開的短詞，和自己掉到行首的標點。`sentence` 裡的一般句子不管短詞。 */
+const broken = async (page: Page, panel: string, sentence: string) =>
+  [
+    ...(await splitWords(page, `#${panel}`, sentence)),
+    ...(await strays(
+      page,
+      `#${panel} :is(h2, h3, h4, p, summary, .contact-meta > *)`
+    ))
+  ].map((words) => `${panel}：${words}`);
+
+// 日期、時間、「電話末三碼 104」、欄位名這類短詞不能從中間斷成兩行，放不下就整組換行。
+for (const [width, percent] of [
+  [320, 100],
+  [340, 100],
+  [360, 100],
+  [320, 200],
+  [375, 200],
+  [390, 200]
+] as const)
+  test(`短詞不從中間斷成兩行（${width}px，文字 ${percent}%）`, async ({
+    page
+  }) => {
+    const lastResult = {
+      lastOutcome: 'no_answer',
+      lastOutcomeAt: at('16:00', -1)
+    };
+    await open(
+      page,
+      () => ({
+        rows: DAY(),
+        contacts: [
+          contact('appointment_a', { reason: 'overdue' }),
+          contact('appointment_b', lastResult),
+          contact('appointment_c', { ...lastResult, nextCallOn: taipeiDay(1) })
+        ]
+      }),
+      width,
+      at('14:05')
+    );
+    await expect(page.locator('#sync-text')).toContainText('14:05');
+    if (percent > 100) await doubleText(page, percent);
+    const found: string[] = [];
+    for (const panel of [
+      'overview',
+      'week-section',
+      'follow-up-section',
+      'appointments-section'
+    ]) {
+      await showPanel(page, panel);
+      if (panel === 'week-section') {
+        await expect(page.locator('.wk-list')).toBeVisible();
+        // 那天可約、不開放的時間也展開來量。
+        for (const more of await page.locator('[data-free-more]').all())
+          await more.click();
+      }
+      if (panel === 'overview')
+        await page.locator('#today-list [data-ended] summary').first().click();
+      found.push(...(await broken(page, panel, '.result-summary')));
+    }
+    expect(found).toEqual([]);
+  });
+
+// 跨年：舊的日期前面有年份，一句裡有兩個日期、括號裡也有日期。
+for (const width of [320, 390])
+  test(`回診頁跨年的句子整組換行（${width}px，文字 200%）`, async ({
+    page
+  }) => {
+    const year = Number(taipeiDay().slice(0, 4)) - 1;
+    const NOON = `${year}-12-31T04:30:00.000Z`;
+    const EVE = `${year}-12-30T04:30:00.000Z`;
+    const SOON = taipeiDay(4);
+    await open(
+      page,
+      () => ({
+        rows: [
+          visit('appointment_1', {
+            startsAt: NOON,
+            endsAt: NOON,
+            patient: { name: '黃俊傑', phone: '0912000222' }
+          }),
+          visit('appointment_2', {
+            startsAt: EVE,
+            endsAt: EVE,
+            patient: { name: '陳小安', phone: '0912000222' },
+            followUp: {
+              decision: 'required',
+              dueAt: at('12:00', 14),
+              current: true
+            }
+          })
+        ],
+        contacts: [
+          contact('appointment_a', { reason: 'overdue', startsAt: NOON }),
+          contact('appointment_b', {
+            reason: 'rescheduled',
+            previousStartsAt: NOON,
+            startsAt: at('12:00', 14),
+            lastOutcome: 'no_answer',
+            lastOutcomeAt: EVE
+          }),
+          contact('appointment_c', {
+            startsAt: EVE,
+            lastOutcome: 'call_later',
+            lastOutcomeAt: EVE,
+            nextCallOn: taipeiDay()
+          }),
+          contact('appointment_d', {
+            startsAt: EVE,
+            lastOutcome: 'no_answer',
+            lastOutcomeAt: at('16:00', -1),
+            nextCallOn: SOON
+          })
+        ]
+      }),
+      width,
+      at('10:00')
+    );
+    await showPanel(page, 'follow-up-section');
+    const panel = page.locator('#follow-up-section');
+    await expect(panel).toContainText(`${said(NOON)} 看完`);
+    await panel.getByText('看這 1 位').click();
+    await expect(panel).toContainText(
+      `下次打電話：${said(at('12:00', 4)).slice(0, -5)}`
+    );
+    await panel.getByRole('button', { name: '登錄回診' }).click();
+    const form = panel.locator('.followup-form');
+    await form.locator('select[name="status"]').selectOption('required');
+    await expect(form.locator('.sc-note')).toContainText('有底色的日期才能約');
+    await doubleText(page);
+    expect(await broken(page, 'follow-up-section', '.contact-line')).toEqual(
+      []
+    );
+  });
+
+for (const [width, percent] of [
+  [360, 100],
+  [390, 100],
+  [400, 100],
+  [360, 200],
+  [390, 200]
+] as const)
+  test(`建立預約選日期的說明，標點不掉到行首（${width}px，文字 ${percent}%）`, async ({
+    page
+  }) => {
+    await open(page, () => ({ rows: DAY() }), width, at('14:05'));
+    await showPanel(page, 'booking-section');
+    await expect(page.locator('#booking-section .sc-note')).toContainText(
+      '有底色的日期才能約'
+    );
+    if (percent > 100) await doubleText(page, percent);
+    expect(await strays(page, '#booking-section .sc-note')).toEqual([]);
+  });
+
+for (const width of [360, 375])
+  test(`找預約：名字六個字時，電話末三碼的數字不拆開（${width}px）`, async ({
+    page
+  }) => {
+    await open(
+      page,
+      () => ({
+        rows: [booking('appointment_1', '歐陽志明宏達', '15:00', 'confirmed')]
+      }),
+      width,
+      at('14:05')
+    );
+    await showPanel(page, 'appointments-section');
+    const tail = '#appointments .phone-tail';
+    await expect(page.locator(tail)).toHaveText('電話末三碼 678');
+    expect(await linesOf(page, tail, '678')).toBe(1);
+  });

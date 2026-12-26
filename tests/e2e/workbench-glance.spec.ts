@@ -12,7 +12,7 @@ import { CLEAR_LOOK, clearLook } from './support/clear-screen';
 import { ownFace } from './support/ink';
 import { paintedContrast } from './support/painted-contrast';
 import { expect, test } from './support/test';
-import { cutOptions, doubleText, splitWords } from './support/text-size';
+import { cutOptions, doubleText } from './support/text-size';
 import {
   chooseCalendarSlot,
   login,
@@ -2723,58 +2723,6 @@ test.describe('手機版面', () => {
           : [];
       });
       expect(close).toEqual([]);
-    });
-
-  // 日期、時間、「電話末三碼 104」、欄位名這類短詞不能從中間斷成兩行，放不下就整組換行。
-  for (const [width, percent] of [
-    [320, 100],
-    [320, 200],
-    [375, 200],
-    [390, 200]
-  ] as const)
-    test(`短詞不從中間斷成兩行（${width}px，文字 ${percent}%）`, async ({
-      page
-    }) => {
-      const lastResult = {
-        lastOutcome: 'no_answer',
-        lastOutcomeAt: at('16:00', -1)
-      };
-      await openStaff(
-        page,
-        {
-          rows: [
-            ...DAY(),
-            booking('appointment_8', '周怡君', '12:15', 'completed')
-          ],
-          contacts: [
-            contact('appointment_a', { reason: 'overdue' }),
-            contact('appointment_b', lastResult),
-            contact('appointment_c', {
-              ...lastResult,
-              nextCallOn: taipeiDay(1)
-            })
-          ]
-        },
-        { width }
-      );
-      if (percent > 100) await doubleText(page, percent);
-      const split: string[] = [];
-      for (const panel of [
-        'overview',
-        'week-section',
-        'follow-up-section',
-        'appointments-section'
-      ]) {
-        await showPanel(page, panel);
-        await waitForScrollIdle(page);
-        for (const word of await splitWords(
-          page,
-          `#${panel}`,
-          '.result-summary'
-        ))
-          split.push(`${panel}：${word}`);
-      }
-      expect(split).toEqual([]);
     });
 
   // 諮詢師、誰在追、狀態、年份與月份：選單裡的每一個選項都要看得完整。

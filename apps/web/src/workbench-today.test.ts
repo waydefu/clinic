@@ -55,7 +55,9 @@ describe('今天幾位', () => {
         ['14:00', 'confirmed']
       )
     ).replace(/<[^>]+>/g, '');
-    expect(text).toContain('2 位，看完\u00a01，在等\u00a00，另有爽約\u00a01');
+    expect(text).toContain(
+      '2\u00a0位，看完\u00a01，在等\u00a00，另有爽約\u00a01'
+    );
   });
 });
 
@@ -136,7 +138,7 @@ describe('今天沒有預約', () => {
     ];
     const html = renderNextUp(state, NOW);
     expect(html).toContain('<strong>今天<wbr>沒有預約</strong>');
-    expect(html).toContain('<span>1月2日（三）</span>');
+    expect(html).toContain('<span>1月2日<wbr>（三）</span>');
     expect(html).toContain('<span>可約 2 個時段</span>');
     expect(html).not.toContain('is-banner');
     expect(renderTodaySummary(state)).not.toContain('位');

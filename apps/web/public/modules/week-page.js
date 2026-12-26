@@ -11,7 +11,7 @@ import {
 } from './admin-view.js';
 import { icon } from './icons.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
-import { escapeHtml } from './ui-format.js';
+import { escapeHtml, phraseBreaks } from './ui-format.js';
 import { SCHEDULE_CLOSURE_REASON_BY_LABEL } from '../vendor/domain/schedule.js';
 import { addDays } from './week-view.js';
 
@@ -548,13 +548,14 @@ const countText = (day) => {
 const timesHtml = (label, minutes) =>
   minutes.length === 0
     ? ''
-    : `<p>${label}：${minutes
+    : `<p><span class="nowrap">${label}：</span>${minutes
         .sort((left, right) => left - right)
         .map((at) => `<span class="nowrap">${clockOf(at)}</span>`)
         .join('、')}</p>`;
 
 /** 手機沒有時間表可以看：按了展開那天哪些時間可約、哪些固定不開放。 */
-function freeHtml(day, text) {
+function freeHtml(day, sentence) {
+  const text = phraseBreaks(sentence);
   const { slots } = day.free;
   const of = (kind) =>
     slots
@@ -587,7 +588,7 @@ function listHtml(model, openId, cell) {
         })
         .join('');
       const free = day.free;
-      const head = `<h3 id="wk-head-${day.date}">${monthDay(day.date)}（${day.weekday}）${day.today ? '<span class="wk-today-mark">今天</span>' : ''}${markOf(day) && `<span class="wk-today-mark">${markOf(day)}</span>`}</h3>`;
+      const head = `<h3 id="wk-head-${day.date}">${monthDay(day.date)}<wbr>（${day.weekday}）${day.today ? '<span class="wk-today-mark">今天</span>' : ''}${markOf(day) && `<span class="wk-today-mark">${markOf(day)}</span>`}</h3>`;
       const closures = day.off.closed
         .filter((block) => block.label !== '休診')
         .map(
@@ -599,7 +600,8 @@ function listHtml(model, openId, cell) {
         free === undefined || model.slotsReady === false
           ? ''
           : model.noSlots
-            ? closures && `<p class="wk-meta">${closures.slice(1)}</p>`
+            ? closures &&
+              `<p class="wk-meta">${phraseBreaks(closures.slice(1))}</p>`
             : freeHtml(
                 day,
                 `可約初診&nbsp;${free.initial}、回診&nbsp;${free.follow_up}${closures}`
@@ -616,9 +618,9 @@ function listHtml(model, openId, cell) {
             ];
         if (day.extraOpen) line.splice(1, 0, hoursHtml(day.intervals));
         const text = `${line.filter(Boolean).join('，')}${closures}`;
-        return `<section class="wk-daysec is-none${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}">${head}${left === '' || model.noSlots ? `<p class="wk-meta">${text}</p>` : freeHtml(day, text)}</section>`;
+        return `<section class="wk-daysec is-none${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}">${head}${left === '' || model.noSlots ? `<p class="wk-meta">${phraseBreaks(text)}</p>` : freeHtml(day, text)}</section>`;
       }
-      return `<section class="wk-daysec${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}">${head}<p class="wk-meta">${[hoursHtml(day.intervals), countText(day)].filter(Boolean).join('，')}</p>${left}<ul class="wk-rows">${rows}</ul></section>`;
+      return `<section class="wk-daysec${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}">${head}<p class="wk-meta">${phraseBreaks([hoursHtml(day.intervals), countText(day)].filter(Boolean).join('，'))}</p>${left}<ul class="wk-rows">${rows}</ul></section>`;
     })
     .join('');
   const tints = new Set(
@@ -657,6 +659,6 @@ export function renderWeek(state, weekStart, options) {
         free !== undefined &&
         free.initial + free.follow_up + events.length === 0
     );
-  const sub = `${model.closedText === '' ? '' : `<p class="wk-sub">${escapeHtml(model.closedText)}</p>`}${model.noSlots ? '<p class="wk-note" role="status">這一週還沒開放，沒有可約的時段。</p>' : ''}`;
+  const sub = `${model.closedText === '' ? '' : `<p class="wk-sub">${phraseBreaks(escapeHtml(model.closedText))}</p>`}${model.noSlots ? '<p class="wk-note" role="status">這一週還沒開放，沒有可約的時段。</p>' : ''}`;
   return `${sub}${notesHtml(notes)}${compact ? listHtml(model, openId, cell) : `${keyHtml(model)}${gridHtml(model, openId, cell)}`}`;
 }

@@ -200,7 +200,7 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     expect(day('2030-10-06')).not.toContain('門診');
     expect(renderTodaySummary(online(), '2030-10-06', NOW)).toBe('');
     expect(renderTodaySummary(online(), '2030-10-11', NOW)).toContain(
-      '0</span> 位'
+      '0</span>\u00a0位'
     );
     // 三個月後的週三有開，週一沒開。
     expect(day('2031-01-15')).toContain('這天沒有預約');

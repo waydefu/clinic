@@ -7,6 +7,15 @@ export function escapeHtml(value) {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#039;');
 }
+/**
+ * 整組換行（word-break: keep-all）的句子可以在哪裡換行：標點後面、括號前後、年份和日期之間。
+ * WebKit 的 keep-all 在這些地方都不換，整句放不下就從「（四）」「12月31日」中間切開。`html` 已經跳脫過。
+ */
+export const phraseBreaks = (html) =>
+  html.replace(
+    /年(?=\d)|[，、；：。]|）(?=[^\s，、；：。）<])|過了時間(?=還沒)|(?=（)/g,
+    '$&<wbr>'
+  );
 export function formatFullDate(value) {
   return new Intl.DateTimeFormat('zh-TW', {
     dateStyle: 'full',

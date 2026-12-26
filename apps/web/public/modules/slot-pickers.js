@@ -173,7 +173,7 @@ export async function followUpPicker(ctx, form) {
   if (!(await stylesReady(group))) return;
   group.className = 'follow-up-field follow-up-slot';
   group.innerHTML = assertRenderable(
-    '<p class="field-label">直接約回診時段（可以不選）</p><div class="slot-host" data-slot-host role="group" aria-label="回診時段"></div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>'
+    '<p class="field-label"><span>直接約<span class="nowrap">回診時段</span><span class="nowrap">（可以不選）</span></span></p><div class="slot-host" data-slot-host role="group" aria-label="回診時段"></div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>'
   );
   group.hidden = false;
   bindForm(ctx, form, group);

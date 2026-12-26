@@ -2121,7 +2121,17 @@ select {
 
 /* 標題、日期、欄位名這類短詞整組換行，不從中間斷；一組比整行還寬時才在裡面斷。 */
 .workspace-section
-  :is(h2, h3, h4, summary, .appt-phone, .contact-meta, .contact-why, .wk-meta) {
+  :is(
+    h2,
+    h3,
+    h4,
+    summary,
+    .appt-phone,
+    .contact-meta,
+    .contact-why,
+    .wk-meta,
+    .wk-sub
+  ) {
   overflow-wrap: anywhere;
   word-break: keep-all;
 }
