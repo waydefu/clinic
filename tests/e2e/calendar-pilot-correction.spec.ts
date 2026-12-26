@@ -7013,7 +7013,10 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       await page.mouse.move(1, 1);
       await page.clock.runFor(8_000);
       await expect(place(page)).toHaveCount(0);
-      expect(Math.abs((await top(next)) - was)).toBeLessThanOrEqual(1);
+      // 收起和上面那一條出現是同一刻：等版面定下來再量。
+      await expect
+        .poll(async () => Math.abs((await top(next)) - was))
+        .toBeLessThanOrEqual(1);
       // 收起之後結果留在上面那一條，捲到下方也黏在畫面上緣；焦點還在下一張卡。
       await expect(page.getByRole('status')).toHaveAttribute(
         'data-tone',
