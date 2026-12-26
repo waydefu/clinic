@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { serve, visit } from './support/followup.js';
+import { paintedWords } from './support/painted-contrast.js';
 
 import {
   STORAGE_KEY,
@@ -343,60 +344,6 @@ async function openOnline(
   await showPanel(page, panel);
 }
 
-/** 每一段字對它底下的底色，漸層取最差的一端；回傳不到 4.5:1 的。 */
-const lowContrast = (scope: Locator) =>
-  scope.evaluate((root) => {
-    const canvas = document.createElement('canvas').getContext('2d')!;
-    const parse = (value: string) => {
-      canvas.clearRect(0, 0, 1, 1);
-      canvas.fillStyle = value;
-      canvas.fillRect(0, 0, 1, 1);
-      return [...canvas.getImageData(0, 0, 1, 1).data];
-    };
-    const light = (rgb: number[]) => {
-      const [r, g, b] = rgb.map((value) => {
-        const part = value / 255;
-        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-    };
-    const ratio = (a: number[], b: number[]) => {
-      const [high, low] = [light(a), light(b)].sort((m, n) => n - m);
-      return (high! + 0.05) / (low! + 0.05);
-    };
-    const under = (start: Element): number[][] => {
-      for (let node: Element | null = start; node; node = node.parentElement) {
-        const { backgroundImage, backgroundColor } = getComputedStyle(node);
-        const stops = backgroundImage.includes('gradient')
-          ? (backgroundImage.match(/(?:rgba?|color)\([^)]*\)/g) ?? [])
-          : [];
-        if (stops.length > 0) return stops.map(parse);
-        const color = parse(backgroundColor);
-        if (color[3]! > 250) return [color];
-      }
-      return [[255, 255, 255, 255]];
-    };
-    return [root, ...root.querySelectorAll('*')].flatMap((node) => {
-      const text = [...node.childNodes]
-        .filter((child) => child.nodeType === Node.TEXT_NODE)
-        .map((child) => child.textContent!.trim())
-        .join('');
-      const box = node.getBoundingClientRect();
-      // 停用的按鈕不在對比規則內。
-      if (
-        text === '' ||
-        box.width < 2 ||
-        box.height < 2 ||
-        !node.checkVisibility() ||
-        node.closest(':disabled') !== null
-      )
-        return [];
-      const color = parse(getComputedStyle(node).color);
-      const worst = Math.min(...under(node).map((base) => ratio(color, base)));
-      return worst < 4.5 ? [`${text} ${worst.toFixed(2)}`] : [];
-    });
-  });
-
 for (const [width, height] of [
   [320, 568],
   [375, 667],
@@ -465,12 +412,17 @@ test('電腦版「今日提醒」彈窗在清單上面，每一處都點得到�
 
 for (const theme of ['light', 'warm', 'dark'])
   test(`今天與本週：漸層底上的字都有 4.5:1（${theme}）`, async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
+    // 拉高：整塊都在畫面裡才量得到。
+    await page.setViewportSize({ width: 1280, height: 2400 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openOnline(page, 'overview', theme);
     const low = (scope: Locator) =>
       // 換色有過場：等顏色停下來。
-      expect.poll(() => lowContrast(scope)).toEqual([]);
+      expect
+        .poll(async () =>
+          (await paintedWords(page, scope)).filter(({ ratio }) => ratio < 4.5)
+        )
+        .toEqual([]);
     await low(page.locator('#overview'));
     // 「還沒指派」下拉要看得出是欄位：用和其他欄位一樣的框線色（theme.spec 量過 3:1）。
     const edge = await page

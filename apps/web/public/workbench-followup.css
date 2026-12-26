@@ -172,6 +172,10 @@
   margin: 0;
 }
 
+.contact-owner b {
+  color: var(--ink);
+}
+
 .contact-owner select {
   min-block-size: var(--control-height-md);
   min-inline-size: 0;
@@ -197,14 +201,16 @@
 
 /* 會結束這一件的（不要再聯絡、不用回診）：不上底色、只有一條淡框，字細一階，靠左和
    其他幾顆分開。 */
-.contact-acts > .contact-quiet {
+.contact-acts .contact-quiet {
   background: none;
   border: 1px solid var(--line);
   color: var(--ink-muted);
   font-weight: var(--weight-regular);
+}
+.contact-acts > .contact-quiet {
   margin-inline-end: auto;
 }
-.contact-acts > .contact-quiet:hover {
+.contact-acts .contact-quiet:hover {
   background: var(--tint-quiet-1);
   color: var(--ink);
 }
@@ -226,6 +232,51 @@
 }
 .contact-acts > [data-contact-outcome='book'] {
   grid-column: -2 / -1;
+}
+
+/* 手機：外面只留常用的，靠右；少用的收在左邊那顆「更多」，展開後在下面自己一塊。三塊
+   各占一格，放不下就換行：任何寬度、任何字級都不會疊在一起。 */
+.contact-more {
+  align-self: start;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  gap: var(--space-2xs);
+  margin-inline-end: auto;
+  white-space: nowrap;
+}
+.contact-caret svg {
+  height: 1rem;
+  transition: transform var(--motion-fast) var(--ease-standard);
+  width: 1rem;
+}
+.contact-more[aria-expanded='true'] .contact-caret svg {
+  transform: rotate(180deg);
+}
+/* 兩欄：下一行的「約回診」才和「聯絡到了」一樣寬、上下對齊。 */
+.contact-often {
+  display: grid;
+  gap: var(--space-2xs);
+  grid-template-columns: repeat(2, auto);
+}
+.contact-often > [data-contact-outcome='book'] {
+  grid-column: 2;
+}
+.contact-rare {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
+  margin-block-start: var(--space-3xs);
+  min-inline-size: 0;
+}
+.contact-rare > .contact-owner {
+  justify-content: flex-end;
+}
+/* 還沒有字的說明不佔間距，下拉才和下面的按鈕對齊右邊。 */
+.contact-rare .contact-owner-note:empty {
+  margin-inline-start: calc(var(--space-2xs) * -1);
 }
 
 .contact-form,
@@ -398,6 +449,9 @@
   .contact-owner {
     flex-basis: 100%;
   }
+  p.contact-owner {
+    gap: 0;
+  }
 
   .contact-acts {
     /* 和上面的「誰在追」下拉拉開，手指才不會按錯。 */
@@ -408,29 +462,37 @@
     flex: 1 0 100%;
   }
 
-  /* 看完了還沒登錄：「登錄回診」在名字同一行的右邊；放不下時電話換到名字下面。 */
+  /* 看完了還沒登錄：「登錄回診」在名字同一行的右邊；放不下時電話換到名字下面，連電話都
+     擋到了（字放大）才換到下一行，不會疊在一起。 */
   .contact-row[data-followup-row]:has(> .contact-acts > button) {
     align-items: start;
     column-gap: var(--space-2xs);
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .contact-row[data-followup-row] > .contact-who {
+    flex: 1 1 0;
+    min-inline-size: min-content;
   }
 
   .contact-row[data-followup-row] > .contact-acts {
-    grid-area: 1 / 2;
     margin-block-start: 0;
+    margin-inline-start: auto;
   }
 
   .contact-row[data-followup-row] > .contact-acts:empty {
     display: none;
   }
 
-  .contact-row[data-followup-row] > :is(.contact-why, .followup-form) {
-    grid-column: 1 / -1;
+  .contact-row[data-followup-row] > .contact-why {
+    flex: 1 0 100%;
+    order: 1;
   }
 }
 
 @container contacts (max-width: 21rem) {
-  .contact-acts:has(> [data-contact-outcome]) {
+  .contact-acts:has(> [data-contact-outcome='reached']) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .contact-acts > [data-contact-outcome] {
@@ -442,14 +504,35 @@
   }
 }
 
-@media (min-width: 48rem) {
+/* 字放大、放不下一排：「更多」自己一整排，下面兩顆也排滿，展開的一顆一排。 */
+@container contacts (max-width: 14rem) {
+  .contact-more,
+  .contact-often,
+  .contact-rare > .button {
+    flex: 1 0 100%;
+  }
+  .contact-often {
+    grid-template-columns: 1fr auto;
+  }
+  .contact-often > [data-contact-outcome='book'] {
+    grid-column: 1 / -1;
+  }
+  .contact-often > .button {
+    padding-inline: var(--space-3xs);
+    white-space: nowrap;
+  }
+}
+
+/* 和上面的手機版、followup-page.js 的分界剛好互補：同一個寬度只有一邊成立。 */
+@media not all and (max-width: 48rem) {
   .followup-form .follow-up-submit {
     justify-self: end;
     width: auto;
   }
 
-  /* 按鈕在右邊另成一欄；字放大到兩倍時放不下，按鈕留在下面，姓名才不會一字一行。 */
-  @container contacts (min-width: 28rem) {
+  /* 按鈕在右邊另成一欄；字放大後不夠寬時按鈕留在下面，才不會壓到電話和「誰在追」。
+     四顆按鈕加上電話要 35rem。 */
+  @container contacts (min-width: 36rem) {
     .contact-row {
       align-items: center;
       column-gap: var(--space-md);

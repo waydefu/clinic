@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './support/test';
 import { hours, serve, visit, type Seed } from './support/followup';
+import { ownFace } from './support/ink';
 import { doubleText } from './support/text-size';
 import { chooseCalendarSlot, login, showPanel } from './support/workbench';
 
@@ -277,8 +278,9 @@ test.describe('已選的樣子', () => {
       await openOnline(page);
       const slots = page.locator('#slots');
       await chooseCalendarSlot(slots);
-      const look = (target: Locator) =>
-        target.evaluate((element) => {
+      const look = async (target: Locator) => ({
+        face: await target.evaluate(ownFace),
+        ...(await target.evaluate((element) => {
           const style = getComputedStyle(element);
           const mark = getComputedStyle(element, '::before');
           const box = element.getBoundingClientRect();
@@ -317,7 +319,6 @@ test.describe('已選的樣子', () => {
                 touching.push(texts.currentNode.textContent!);
           }
           return {
-            face: style.backgroundImage,
             mark: mark.content,
             inside:
               mark.content === 'none' ||
@@ -325,7 +326,8 @@ test.describe('已選的樣子', () => {
             touching,
             width: box.width
           };
-        });
+        }))
+      });
       const chosen = {
         face: 'none',
         mark: '""',

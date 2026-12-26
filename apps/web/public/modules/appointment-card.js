@@ -17,6 +17,7 @@ import {
 import { activateFormPlaceholders } from './form-placeholders.js';
 import { icon } from './icons.js';
 import { telHref } from './contact-view-model.js';
+import { moreHtml } from './more-menu.js';
 import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
 import { scrollToElement } from './scroll-motion.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
@@ -367,11 +368,6 @@ const panelsHtml = (appointment) => {
 
 const PRIMARY_IDS = new Set(['arrive', 'complete', 'follow_up_confirm']);
 const RISK_IDS = new Set(['no_show', 'cancel']);
-
-const moreHtml = (inner) =>
-  inner === ''
-    ? ''
-    : `<details class="appt-more" data-card-more><summary class="button appt-card-btn">更多<span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary><div class="appt-more-list">${inner}</div></details>`;
 
 /**
  * 主要動作（到診、完成看診、登錄回診）放卡片上緣右側；處理「待櫃台確認」的放在那一行

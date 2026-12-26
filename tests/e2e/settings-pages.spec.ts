@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 
 import { serve } from './support/followup.js';
+import { ownFace } from './support/ink.js';
 import {
   STORAGE_KEY,
   login,
@@ -40,9 +41,9 @@ test('選到的星期與分類是淺底加勾，不和主要按鈕用同一個�
 }) => {
   await login(page);
   const look = (chip: Locator) =>
-    chip.evaluate((element) => [
-      getComputedStyle(element).backgroundImage,
-      getComputedStyle(element, '::before').content
+    Promise.all([
+      chip.evaluate(ownFace),
+      chip.evaluate((node) => getComputedStyle(node, '::before').content)
     ]);
   await page.goto('/staff#schedule-section');
   await settingsReady(page);
@@ -509,12 +510,16 @@ for (const width of [390, 1280])
       page.locator('#accounts-section .section-description').first()
     ).toHaveText(/^在這裡新增、改名或停用諮詢師。/);
     const person = page.locator('#accounts-section .consultant-row').first();
-    const look = (name: string) =>
-      person.getByRole('button', { name }).evaluate((node) => {
-        const { backgroundColor, backgroundImage, color } =
-          getComputedStyle(node);
-        return { backgroundColor, backgroundImage, color };
-      });
+    const look = async (name: string) => {
+      const button = person.getByRole('button', { name });
+      return {
+        face: await button.evaluate(ownFace),
+        ...(await button.evaluate((node) => {
+          const { backgroundColor, color } = getComputedStyle(node);
+          return { backgroundColor, color };
+        }))
+      };
+    };
     const [rename, stop] = [await look('改名'), await look('停用')];
     expect(stop.color).not.toBe(rename.color);
     const [red, green, blue] = stop.color.match(/[\d.]+/g)!.map(Number);
@@ -522,5 +527,5 @@ for (const width of [390, 1280])
     expect(red).toBeGreaterThan(blue! + 60);
     // 不是一塊紅色：底和「改名」一樣。
     expect(stop.backgroundColor).toBe(rename.backgroundColor);
-    expect(stop.backgroundImage).toBe('none');
+    expect(stop.face).toBe('none');
   });

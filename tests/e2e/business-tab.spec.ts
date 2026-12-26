@@ -57,7 +57,7 @@ const MILESTONE_READER_ROLE = ROLES.find(
 // Same ceilings as scripts/check-performance-budget.mjs. Playwright loads this
 // spec as CommonJS and cannot import that script (it uses import.meta), so
 // check-performance-budget.test.mjs pins these two lines to its constants.
-const CALENDAR_SESSION_GZIP_CEILING_BYTES = 68 * 1024;
+const CALENDAR_SESSION_GZIP_CEILING_BYTES = 70 * 1024;
 const BUSINESS_TAB_GZIP_CEILING_BYTES = 16 * 1024;
 
 type BusinessListenerSnapshot = Record<

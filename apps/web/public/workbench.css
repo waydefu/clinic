@@ -2037,3 +2037,81 @@ select {
 .data-table td[data-label='選取'] .row-select {
   margin-block: var(--space-3xs);
 }
+
+/* -----------------------------------------------------------------
+ * 標題與重點字的淡彩漸層：工作臺與日曆審核的名單（標題與按鈕在 styles.css，做法也寫在
+ * 那裡）。--face 是按鈕、時間牌自己的底圖，疊在字的下面。
+ * ----------------------------------------------------------------- */
+:is(
+  .button-primary,
+  .appt-act.is-lead,
+  .appt-primary .appt-card-btn,
+  .cp-button-primary,
+  .cp-chip[aria-pressed='true'],
+  .cp-main:not(:has(> button)) ~ * button.cp-side
+) {
+  --face: var(--action-face);
+}
+@supports (background-clip: text) {
+  @media screen and (forced-colors: none) {
+    :where(
+      :root:not([data-theme='warm'])
+        :is(
+          #overview-title,
+          #week-title,
+          strong,
+          b:not(.task-pill *),
+          .workspace-nav a.is-active,
+          .workspace-nav em,
+          .nav-bell-dot,
+          .task-pill,
+          .next-up-name,
+          .appt-name-text,
+          .appt-time,
+          .appt-now span,
+          .appt-open,
+          .wk-num,
+          .wk-time,
+          .st-figure,
+          .sc-day,
+          .slot-chip.is-selected,
+          .cp-badge,
+          .cp-button,
+          .cp-chip,
+          .cp-headline mark,
+          div.cp-side > :first-child,
+          div.cp-side .cp-when:nth-of-type(even),
+          .cp-note
+        )
+    ) {
+      background-clip: text, border-box !important;
+      background-image: var(--ink-tint), var(--face) !important;
+      -webkit-text-fill-color: transparent !important;
+    }
+    /* 標題與按鈕裡的小字，和有自己底色的小標，維持原色。 */
+    .heading-date,
+    .wk-today-mark,
+    :is(h2, h3, button) small {
+      -webkit-text-fill-color: currentcolor;
+    }
+    /* 只給報讀軟體的字也會被漸層畫出來：移到畫面外，不疊在時間上。 */
+    :is(.appt-time, .next-up-time) .visually-hidden {
+      inset-inline-start: -100vw;
+    }
+    /* 維持實色：紅字、灰字。不能按的在 styles.css。 */
+    [class*='danger'],
+    #sync-title,
+    #environment-label,
+    .task-pill.is-alert,
+    .is-late :is(.appt-time, .wk-time),
+    .is-ended :is(.appt-time, .wk-time, .wk-who strong),
+    .sc-day.is-empty,
+    .contact-quiet,
+    .cp-step-list li:not([aria-current]) h3,
+    [data-jump='contact-overdue'] b {
+      background-clip: border-box !important;
+      background-image: var(--face) !important;
+      -webkit-text-fill-color: currentcolor !important;
+    }
+  }
+}

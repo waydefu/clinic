@@ -77,7 +77,8 @@ export const E2E_GROUPS = {
     'workbench-polish-w12.spec.ts',
     'workbench-shell.spec.ts',
     'workbench-glance.spec.ts',
-    'evidence-surfaces.spec.ts'
+    'evidence-surfaces.spec.ts',
+    'ink-tint.spec.ts'
   ]
 };
 

@@ -99,7 +99,13 @@
   --focus-ring: #7a5400;
   /* 主要動作（預約頁；工作臺與日曆審核之後共用）：淡彩底（蜜黃、鼠尾草綠、霧藍）
      加看得見的邊框；底色淡，所以靠框與深字撐出按鈕的樣子。 */
-  --action-face: linear-gradient(112deg, #f8e8ba, #e0eedb 50%, #c9dce5);
+  --tint-pale: linear-gradient(112deg, #f8e8ba, #e0eedb 50%, #c9dce5);
+  --tint-deep: linear-gradient(112deg, #594823, #2c5b4a 50%, #2d4b68);
+  --action-face: var(--tint-pale);
+  /* 標題與重點字：同三個色系，和按鈕的底相反，淺底用深的、深底用淡的（檔案後段套用）。
+     --face 是按鈕自己的底圖，疊在字的下面。 */
+  --ink-tint: var(--tint-deep);
+  --face: none;
   --action-line: #5d8c77;
   --action-ink: #103b30;
   --action-line-strong: #184f40;
@@ -395,7 +401,8 @@
   --danger-line: #5c3532;
   --focus-ring: #ecb662;
   /* 同淺色的三個色系，比次要按鈕的底亮一階；和字的對比至少 6。 */
-  --action-face: linear-gradient(112deg, #594823, #2c5b4a 50%, #2d4b68);
+  --action-face: var(--tint-deep);
+  --ink-tint: var(--tint-pale);
   --action-line: var(--forest);
   --action-ink: var(--ink);
   --action-line-strong: var(--forest-dark);
@@ -949,6 +956,7 @@ textarea {
   flex-flow: row wrap;
   gap: var(--space-xs);
   padding: var(--space-sm);
+  position: relative;
   text-align: left;
 }
 .service-choice:hover {
@@ -999,7 +1007,8 @@ textarea {
   min-height: var(--control-height-lg);
 }
 #patient-services .service-go:has(svg) {
-  background: var(--action-face);
+  --face: var(--action-face);
+  background: var(--face);
   border: 1px solid var(--action-line);
   border-radius: var(--radius-pill);
   color: var(--action-ink);
@@ -1407,8 +1416,7 @@ textarea {
 /* 日期時間（.when）與電話各是一整塊：放不下就整塊換到下一行；只有比整行還寬（放大
    文字）時才在塊內換行——日期時間在小塊之間，電話在連字號後。訊息列是 flex，連結會
    變成 flex 項目：不收縮，讓旁邊的句子先換行。 */
-.patient-body .when,
-.patient-body :is(.phone, .hours-range, .whole),
+.patient-body :is(.when, .phone, .hours-range, .whole),
 .patient-body a[href^='tel:']:not(.button) {
   display: inline-block;
   flex-shrink: 0;
@@ -1492,7 +1500,8 @@ textarea {
 /* 主要按鈕：淡彩底、看得見的邊框（clinic-booking.css 凍結且較晚載入，靠權重蓋過；
    三個 class 與 styles.css 的 hover 同權重，本段較後所以勝出）。 */
 .patient-body .button.button-primary {
-  background: var(--action-face);
+  --face: var(--action-face);
+  background: var(--face);
   border-color: var(--action-line);
   box-shadow: none;
   color: var(--action-ink);
@@ -1813,8 +1822,7 @@ body:not(.patient-body) .patient-footer {
  * 一起弄丟，而它是沒辦法用 CSS 補回來的。改用 `accent-color` 換品牌色 ——
  * 原生語意、原生鍵盤行為全部保留。
  * ----------------------------------------------------------------- */
-input[type='checkbox'],
-input[type='radio'] {
+input:is([type='checkbox'], [type='radio']) {
   accent-color: var(--forest);
   block-size: 1.25rem;
   cursor: pointer;
@@ -1823,8 +1831,7 @@ input[type='radio'] {
   margin: 0;
 }
 /* 標籤與方塊之間要有間距，且整個 label 可點——文字也是點擊區的一部分。 */
-label:has(> input[type='checkbox']),
-label:has(> input[type='radio']) {
+label:has(> input:is([type='checkbox'], [type='radio'])) {
   cursor: pointer;
 }
 
@@ -2196,9 +2203,6 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
   background: var(--forest-light);
   color: var(--forest-dark);
   font-weight: var(--weight-bold);
-}
-.service-choice {
-  position: relative;
 }
 .service-choice > .icon {
   color: var(--forest);
@@ -2573,10 +2577,7 @@ dialog {
     outline-offset: 3px;
   }
   /* 靠底色區分的按鈕，改用系統邊框保留形狀與可點區域。 */
-  .button,
-  .button-primary,
-  .button-secondary,
-  .button-tertiary {
+  .button {
     border: 1px solid ButtonText;
   }
   button:disabled {
@@ -2599,15 +2600,79 @@ dialog {
   }
 }
 
+/* -----------------------------------------------------------------
+ * 標題與重點字用淡彩漸層（負責人 2026-12-26）。護眼主題、列印、強制高對比和不支援的瀏覽器
+ * 都維持原本的實色；小字、內文、還沒走到的步驟和紅字不套。工作臺與日曆審核的名單在
+ * workbench.css。用 !important：別處的 background 簡寫（滑過、選中）會把裁切還原，字就
+ * 看不見了；外面包 :where()，不套的地方只要再寫一條就蓋得過。
+ * ----------------------------------------------------------------- */
+@supports (background-clip: text) {
+  @media screen and (forced-colors: none) {
+    :where(
+      :root:not([data-theme='warm'])
+        :is(
+          h1,
+          h2,
+          h3,
+          h4,
+          .button,
+          .booking-back,
+          .service-go,
+          .booking-step-progress,
+          .patient-site-link,
+          .booking-complete a,
+          .patient-slot-month[aria-selected='true'],
+          .patient-body
+            strong:not(
+              .patient-announcement *,
+              .booking-stepper :not(.is-active) > *
+            )
+        )
+    ) {
+      background-clip: text, border-box !important;
+      background-image: var(--ink-tint), var(--face) !important;
+      -webkit-text-fill-color: transparent !important;
+    }
+    /* 還不能按的維持實色，看得出和按得下去的不一樣；三個畫面都算。 */
+    /* 下拉選單除外：它的箭頭是背景圖。 */
+    :is(:disabled, [aria-disabled='true']):not(select) {
+      background-clip: border-box !important;
+      background-image: var(--face) !important;
+      -webkit-text-fill-color: currentcolor !important;
+    }
+    :is(:disabled, [aria-disabled='true']) strong {
+      background-clip: border-box !important;
+      background-image: none !important;
+      -webkit-text-fill-color: currentcolor !important;
+    }
+    /* 漸層從第一個字走到最後一個字，不是走到整欄的右邊。 */
+    :where(h1, h2, h3, h4, strong, .booking-step-progress) {
+      width: min(100%, max-content);
+    }
+    .booking-result strong {
+      margin: auto;
+    }
+    .when > :has(+ wbr),
+    ::selection {
+      -webkit-text-fill-color: currentcolor;
+    }
+  }
+}
+
 /* ---- 患者預約頁（2026-12-06 C1 窗口 F-W12-09/11/12/13/14/16）----
    clinic-booking.css 受凍結檢查保護，在此用 .patient-body 前綴壓過它（先例：決策登記）。
    只放患者頁規則；此檔同時是工作臺樣式，不改既有規則。 */
 /* F-W12-09：載入時主區撐滿視窗高，頁尾不在首屏內跳動（CLS 預算）。
    患者離開第 1 步（第 2、3 步或結果頁）才放掉，
    否則內容短時卡片與頁尾之間空出大半個螢幕（12/9 實機）。 */
-.patient-body #patient-main:has(.booking-complete:not([hidden])),
-.patient-body #patient-main:has([data-booking-step='2']:not([hidden])),
-.patient-body #patient-main:has([data-booking-step='3']:not([hidden])) {
+.patient-body
+  #patient-main:has(
+    :is(
+      .booking-complete,
+      [data-booking-step='2'],
+      [data-booking-step='3']
+    ):not([hidden])
+  ) {
   min-height: 0;
 }
 .patient-body .booking-layout {

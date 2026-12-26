@@ -304,6 +304,38 @@ describe('the rows', () => {
     expect(contactRowHtml(row(), may, TODAY)).not.toContain('約回診</button>');
   });
 
+  it('手機版收進「更多」：誰在追寫在外面；讀不到名單的人，裡面沒有改的選單', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: vi.fn()
+    }));
+    const { contactRowHtml } = await load();
+    const split = (state: any) => {
+      const html = contactRowHtml(row(), state, TODAY);
+      const more = /<div class="contact-rare".*?<\/div>/s.exec(html)![0];
+      return [html.replace(more, ''), more] as const;
+    };
+    const [outside, inside] = split(stateFor(FRONT));
+    expect(outside).toContain('誰在追：還沒指派');
+    expect(outside).toContain('data-contact-outcome="no_answer"');
+    expect(outside).toContain('data-contact-outcome="reached"');
+    expect(outside).not.toContain('data-contact-outcome="call_later"');
+    expect(outside).not.toContain('data-contact-outcome="do_not_contact"');
+    // 「更多」說得出是誰的、開著沒、展開的是哪一塊；一開始收著。
+    expect(outside).toContain('aria-label="更多，合成客人甲"');
+    expect(outside).toContain('aria-expanded="false"');
+    const [, id] = /aria-controls="([^"]+)"/.exec(outside)!;
+    expect(inside).toContain(`id="${id}"`);
+    expect(inside).toMatch(/^<div [^>]* hidden>/);
+    expect(inside).toContain('data-contact-owner');
+    expect(inside).toContain('data-contact-outcome="call_later"');
+    expect(inside).toContain('data-contact-outcome="do_not_contact"');
+    const [text, menu] = split({ ...stateFor(FRONT), consultants: undefined });
+    expect(text).toContain('誰在追：還沒指派');
+    expect(menu).toContain('data-contact-outcome="call_later"');
+    expect(menu).not.toContain('data-contact-owner');
+  });
+
   it('names a customer without a name or phone plainly, and escapes what the server sent', async () => {
     const { contactRowHtml } = await load();
     const html = contactRowHtml(

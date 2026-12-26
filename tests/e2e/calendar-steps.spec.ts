@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { expect, test } from './support/test';
+import { inkOf, setTheme } from './support/ink.js';
 import { textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
 import { doubleText } from './support/text-size.js';
@@ -283,6 +284,27 @@ test.describe('這個事件要看一下：卡片', () => {
 });
 
 test.describe('客人預約：三步', () => {
+  test('只有目前這一步的標題最醒目：做完的和還沒輪到的是灰字，三個主題都一樣', async ({
+    page
+  }) => {
+    await open(page);
+    await toStepTwo(page);
+    const titles = guest(page).locator('.cp-step-list h3');
+    await expect(titles).toHaveCount(3);
+    for (const theme of ['light', 'dark', 'warm']) {
+      await setTheme(page, theme);
+      const [done, current, later] = await Promise.all(
+        [0, 1, 2].map((at) => inkOf(titles.nth(at)))
+      );
+      expect({ theme, done, current, later }).toEqual({
+        theme,
+        done: '--ink-muted',
+        current: theme === 'warm' ? '--ink' : '漸層',
+        later: '--ink-muted'
+      });
+    }
+  });
+
   test('建立預約、不採用、刪掉 Google 那一格，一次只出現目前那一步的按鈕', async ({
     page
   }) => {
@@ -558,6 +580,44 @@ test.describe('中途返回：回到同一筆，停在對的那一步', () => {
     await row(page, '客人預約').click();
     await expect(now(page)).toContainText(STEP_2);
   });
+
+  // 「關起來」要在按下去的當下就記好：等到 close 事件才記，馬上重新整理會來不及。
+  for (const way of ['關閉', 'Escape'])
+    test(`按${way}關掉的那一刻就記好，馬上重新整理也不會再跳出來`, async ({
+      page
+    }) => {
+      await open(page);
+      await toWorkbench(page);
+      await fillAndBook(page);
+      await expect(now(page)).toContainText(STEP_2);
+      const step = guest(page).evaluate(
+        (node, [how, id]) =>
+          new Promise<number>((resolve) => {
+            const read = () => {
+              const all = Object.values({ ...sessionStorage }).find((text) =>
+                text.startsWith(`{"${id}":`)
+              );
+              resolve(JSON.parse(all ?? '{}')[id!]);
+            };
+            node.dataset['ready'] = '';
+            if (how === 'Escape') return node.addEventListener('cancel', read);
+            const close = [...node.querySelectorAll('button')].find(
+              (button) => button.textContent === how
+            )!;
+            close.click();
+            return read();
+          }),
+        [way, ID]
+      );
+      if (way === 'Escape') {
+        await expect(page.locator('dialog[data-ready]')).toHaveCount(1);
+        await page.keyboard.press('Escape');
+      }
+      expect(await step).toBe(-2);
+      await page.reload();
+      await expect(card(page)).toBeVisible();
+      await expect(guest(page)).toHaveCount(0);
+    });
 
   // 從步驟單交出 A，填到一半回來改開 B，選「先不要」留著 A 的草稿，再把 A 送出。
   test('留著上一筆的草稿送出：回到送出的那一筆，不是後來按的那一筆', async ({

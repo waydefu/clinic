@@ -86,6 +86,9 @@
   color: var(--ink-muted);
   font-size: var(--text-body);
 }
+.cp-brand strong {
+  color: var(--ink);
+}
 .cp-badge {
   display: inline-flex;
   align-items: center;
@@ -478,12 +481,13 @@
   text-wrap: balance;
 }
 .cp-headline mark {
-  padding-inline: var(--space-4xs);
-  background: linear-gradient(
+  --face: linear-gradient(
     transparent 58%,
     var(--cp-mark) 58% 94%,
     transparent 94%
   );
+  padding-inline: var(--space-4xs);
+  background: var(--face);
   color: inherit;
   box-decoration-break: clone;
 }
@@ -867,7 +871,6 @@ button.cp-side > :last-child {
     height: 2.75rem;
   }
   .cp-brand strong {
-    color: var(--ink);
     font-size: var(--text-md);
   }
   .cp-topbar .cp-badge {

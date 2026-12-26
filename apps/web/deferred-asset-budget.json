@@ -1,7 +1,7 @@
 {
   "calendarSession": {
-    "budgetBytes": 69632,
-    "justification": "員工登入／日曆審核 client（calendar-pilot-client.js、calendar-pilot.css、modules/calendar-pilot-authority.js）的傳遞閉包扣掉 /index.html initial；server 模式工作臺開機即載入。66 KiB 為 main 實測 57,530 B、C（#659）縮減後約 59.1 KB，加第 4 波 CAL-UI-2 的 4 KiB 額度約 63.2 KB 再取整，見 PERF-DEFERRED-BUDGET-2026-12-02。2026-12-21 U2d 登入頁改白話後實測 67,583 B（只剩 1 B），負責人核准放寬到 68 KiB（69,632 B），見 PERF-CALENDAR-SESSION-2026-12-21。"
+    "budgetBytes": 71680,
+    "justification": "員工登入／日曆審核 client（calendar-pilot-client.js、calendar-pilot.css、modules/calendar-pilot-authority.js）的傳遞閉包扣掉 /index.html initial；server 模式工作臺開機即載入。66 KiB 為 main 實測 57,530 B、C（#659）縮減後約 59.1 KB，加第 4 波 CAL-UI-2 的 4 KiB 額度約 63.2 KB 再取整，見 PERF-DEFERRED-BUDGET-2026-12-02。2026-12-21 U2d 登入頁改白話後實測 67,583 B（只剩 1 B），負責人核准放寬到 68 KiB（69,632 B），見 PERF-CALENDAR-SESSION-2026-12-21。2026-12-27 放寬到 70 KiB（69,632 → 71,680 B）：標題與重點字換成淡彩漸層後實測 69,640 B，負責人核准，見 PERF-BUDGET-RELAX-2026-12-27。"
   },
   "businessTab": {
     "budgetBytes": 16384,
@@ -16,8 +16,8 @@
     "justification": "日曆審核頁最上面的通知區（還沒送到 Google 日曆的預約、日曆上要看一下的接手）：有一筆要列才載入的 modules/calendar-notices.js。實測 1,822 B 加約 12% 餘裕；從日曆 session 桶與 calendarOnDemand 桶搬出來，兩桶都不因此調高，見 PERF-CALENDAR-NOTICES-2026-12-18。"
   },
   "calendarSteps": {
-    "budgetBytes": 8704,
-    "justification": "日曆審核「這個事件要看一下」的步驟單（modules/calendar-steps.js 與 calendar-steps.css）：按了那張卡的一列、或這個分頁還有沒走完的一筆才載入。第一版實測 8,066 B 加約 8% 餘裕，審查修正後實測 8,693 B；日曆 session 桶與 calendarOnDemand 桶都不因此調高，見 PERF-CALENDAR-STEPS-2026-12-26。"
+    "budgetBytes": 9216,
+    "justification": "日曆審核「這個事件要看一下」的步驟單（modules/calendar-steps.js 與 calendar-steps.css）：按了那張卡的一列、或這個分頁還有沒走完的一筆才載入。第一版實測 8,066 B 加約 8% 餘裕，審查修正後實測 8,693 B；日曆 session 桶與 calendarOnDemand 桶都不因此調高，見 PERF-CALENDAR-STEPS-2026-12-26。2026-12-27 放寬到 9 KiB（8,704 → 9,216 B）：關掉步驟單的當下就記好後實測 8,738 B，負責人核准，見 PERF-BUDGET-RELAX-2026-12-27。"
   },
   "signIn": {
     "budgetBytes": 11264,

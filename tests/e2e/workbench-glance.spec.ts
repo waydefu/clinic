@@ -9,6 +9,7 @@ import {
   visit
 } from './support/followup';
 import { CLEAR_LOOK, clearLook } from './support/clear-screen';
+import { ownFace } from './support/ink';
 import { paintedContrast } from './support/painted-contrast';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
@@ -293,17 +294,18 @@ test.describe('本週頁的顏色', () => {
         },
         { width }
       );
-      const look = (target: Locator) =>
-        target.evaluate((node) => {
+      const look = async (target: Locator) => ({
+        tint: await target.evaluate(ownFace),
+        ...(await target.evaluate((node) => {
           const style = getComputedStyle(node);
           return {
-            tint: style.backgroundImage,
             font: style.fontFamily,
             bar:
               style.borderInlineStartWidth === '4px' &&
               style.borderInlineStartColor !== 'rgba(0, 0, 0, 0)'
           };
-        });
+        }))
+      });
       const today = await look(row(page, '初診客').locator('.appt-time'));
       const evening = await look(row(page, '晚上客').locator('.appt-time'));
       await showPanel(page, 'week-section');
@@ -695,7 +697,10 @@ test.describe('回診頁', () => {
       '過了時間還沒處理的'
     ]);
     // 過了時間的改不了誰在追：沒有人的只是灰字，沒有框、不加粗，和下拉分得開。
-    const fixed = list.locator('.contact-owner').filter({ hasText: '：' });
+    const fixed = list
+      .locator('.contact-row')
+      .filter({ hasText: '合成客人c' })
+      .locator('.contact-owner');
     await expect(fixed).toHaveText('誰在追：還沒指派');
     expect(
       await fixed.evaluate((node) =>
@@ -723,7 +728,7 @@ test.describe('回診頁', () => {
       expect(
         await sameLine(
           one.locator('.contact-meta > span').first(),
-          one.locator('.contact-owner')
+          one.locator('.contact-owner').filter({ visible: true })
         ),
         name
       ).toBe(false);
@@ -797,6 +802,7 @@ test.describe('回診頁', () => {
   test('沒選日期就記下：紅字緊貼在日期欄位下面', async ({ page }) => {
     await openStaff(page, { contacts: [contact('appointment_a')] });
     await showPanel(page, 'follow-up-section');
+    await page.locator('.contact-row [data-contact-more]').click();
     await page
       .getByRole('button', { name: '之後再打', exact: true })
       .first()
@@ -842,6 +848,7 @@ test.describe('回診頁', () => {
       const outcomes = (item: Locator) =>
         item
           .locator('[data-contact-outcome]:not([data-contact-outcome="book"])')
+          .filter({ visible: true })
           .evaluateAll((all) => {
             const row = all[0]!.closest('.contact-row')!;
             const top = all[0]!.getBoundingClientRect().top;
@@ -856,17 +863,14 @@ test.describe('回診頁', () => {
             });
           });
       const usual = await outcomes(plain);
+      // 手機上少用的兩顆在「更多」裡。
       expect(usual.map(({ text }) => text)).toEqual([
-        '不要再聯絡',
-        '之後再打',
+        ...(width === 1280 ? ['不要再聯絡', '之後再打'] : []),
         '沒接',
         '聯絡到了'
       ]);
       expect(await outcomes(books)).toEqual(usual);
-      // 四顆一行；320 寬放不下，兩行各兩顆，「聯絡到了」還是在右下。
-      expect(new Set(usual.map(({ line }) => line)).size).toBe(
-        width === 320 ? 2 : 1
-      );
+      expect(new Set(usual.map(({ line }) => line)).size).toBe(1);
       const reached = books.locator('[data-contact-outcome="reached"]');
       const book = books.locator('[data-contact-outcome="book"]');
       const above = await box(reached);
@@ -880,7 +884,7 @@ test.describe('回診頁', () => {
         reached,
         plain.locator('[data-contact-outcome="reached"]')
       ])
-        await expect(button).toHaveCSS('background-image', 'none');
+        expect(await button.evaluate(ownFace)).toBe('none');
     });
 });
 
@@ -958,6 +962,9 @@ test.describe('預約卡片', () => {
         ['沒接', '記下沒接'],
         ['之後再打', '記下，之後再打']
       ]) {
+        // 手機上「之後再打」在「更多」裡。
+        if (open === '之後再打' && width < 1280)
+          await call.locator('[data-contact-more]').click();
         await call.getByRole('button', { name: open, exact: true }).click();
         await expectPrimaryLast(call.locator('[data-contact-form]'), send!);
       }
@@ -1235,8 +1242,7 @@ test.describe('預約卡片', () => {
       const form = card.locator('[data-reschedule-form]');
       const send = form.getByRole('button', { name: '確認改期' });
       const hint = form.locator('[data-reschedule-hint]');
-      const look = () =>
-        send.evaluate((node) => getComputedStyle(node).backgroundImage);
+      const look = () => send.evaluate(ownFace);
       const days = form
         .locator('[data-slot-day]:not([aria-disabled="true"])')
         .filter({ visible: true });
@@ -1961,9 +1967,7 @@ test.describe('手機第一屏與找預約', () => {
       page
     }) => {
       await openStaff(page, BUSY(), { width: 1280 });
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '200%';
-      });
+      await doubleText(page);
       await showPanel(page, panel);
       await expect(row(page, '陳小安', list)).toBeVisible();
       const wrong = () =>

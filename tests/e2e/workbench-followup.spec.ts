@@ -1,8 +1,9 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
+import { inkOf, ownFace, setTheme } from './support/ink';
 import { expect, test } from './support/test';
-import { doubleText } from './support/text-size';
+import { doubleText, onlyText } from './support/text-size';
 import {
   chooseCalendarSlot,
   chooseWho,
@@ -177,24 +178,18 @@ test.describe('followup page: customers to call', () => {
       }
     });
 
-  test('on a 390 wide phone the four results share one line and a row stays short', async ({
+  test('on a 390 wide phone the everyday results share one line and a row stays short', async ({
     page
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await serve(page, { contacts: [contact('appointment_a')] });
     await open(page);
     const item = row(page, 'appointment_a');
-    await expect(item.locator('[data-contact-outcome]')).toHaveText([
-      '不要再聯絡',
-      '之後再打',
-      '沒接',
-      '聯絡到了'
-    ]);
-    const tops = await item
-      .locator('[data-contact-outcome]')
-      .evaluateAll((buttons) =>
-        buttons.map((button) => Math.round(button.getBoundingClientRect().top))
-      );
+    const buttons = item.locator('.contact-acts button:visible');
+    await expect(buttons).toHaveText(['更多', '沒接', '聯絡到了']);
+    const tops = await buttons.evaluateAll((nodes) =>
+      nodes.map((node) => Math.round(node.getBoundingClientRect().top))
+    );
     expect(new Set(tops).size).toBe(1);
     expect((await item.boundingBox())?.height).toBeLessThanOrEqual(220);
   });
@@ -375,6 +370,51 @@ test.describe('followup page: customers to call', () => {
     });
   });
 
+  for (const width of [390, 1280])
+    test(`先點到「誰在追」再改：只送一次，不說剛被別人更新（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const server = await serve(page, {
+        contacts: [contact('appointment_a')],
+        writeDelay: 300
+      });
+      await open(page);
+      const item = row(page, 'appointment_a');
+      const select = item.locator('select[data-contact-owner]');
+      if (width === 390) await item.locator('[data-contact-more]').click();
+      await select.focus();
+      await select.selectOption('consultant_beta');
+      await expect(page.locator('#status')).toContainText('由合成諮詢師乙追');
+      await page.waitForTimeout(500);
+      await expect(page.locator('#status')).toContainText('由合成諮詢師乙追');
+      expect(server.posted).toHaveLength(1);
+      await expect(select).toHaveValue('consultant_beta');
+    });
+
+  test('選單停用時箭頭還在，三個主題都一樣', async ({ page }) => {
+    await serve(page, { contacts: [contact('appointment_a')] });
+    await open(page);
+    const select = row(page, 'appointment_a').locator(
+      'select[data-contact-owner]'
+    );
+    for (const theme of ['light', 'dark', 'warm']) {
+      const [on, off] = await select.evaluate(
+        (node: HTMLSelectElement, name) => {
+          document.documentElement.dataset['theme'] = name;
+          const arrow = () => getComputedStyle(node).backgroundImage;
+          node.disabled = false;
+          const enabled = arrow();
+          node.disabled = true;
+          return [enabled, arrow()];
+        },
+        theme
+      );
+      expect(on, theme).toContain('gradient(');
+      expect(off, theme).toBe(on);
+    }
+  });
+
   test('deactivating a consultant lists the customers and hands them to another, counting both ends', async ({
     page
   }) => {
@@ -436,6 +476,14 @@ test.describe('followup page: customers to call', () => {
     );
     await expect(row(page, 'appointment_b').locator('select')).toHaveCount(0);
     await expect(row(page, 'appointment_a').locator('select')).toHaveCount(1);
+    // 名字三個主題都是深色字，護眼主題不變灰。
+    const owner = row(page, 'appointment_b').locator('.contact-owner b');
+    for (const theme of ['light', 'dark', 'warm']) {
+      await setTheme(page, theme);
+      expect(await inkOf(owner), theme).toBe(
+        theme === 'warm' ? '--ink' : '漸層'
+      );
+    }
     await showPanel(page, 'accounts-section');
     await page.locator('[data-consultant-toggle="consultant_alpha"]').click();
     const dialog = page.locator('.confirm-dialog');
@@ -679,15 +727,19 @@ test.describe('followup page: customers to call', () => {
       });
       await open(page);
       const main = async (item: Locator, name: string, face: RegExp) => {
-        const buttons = item.locator('.contact-acts > button:visible');
+        const buttons = item.locator(
+          ':is(.contact-acts, .contact-often) > button:visible'
+        );
         const primary = buttons.last();
         await expect(primary).toHaveText(name);
-        await expect(primary).toHaveCSS('background-image', face);
+        expect(await primary.evaluate(ownFace)).toMatch(face);
         // 主要的在最後一行的最右邊。
         const edge = await item.locator('.contact-acts').evaluate((acts) => {
-          const boxes = [...acts.querySelectorAll(':scope > button')].map(
-            (button) => button.getBoundingClientRect()
-          );
+          const boxes = [
+            ...acts.querySelectorAll(
+              ':is(.contact-acts, .contact-often) > button'
+            )
+          ].map((button) => button.getBoundingClientRect());
           const last = boxes.at(-1)!;
           return (
             Math.max(...boxes.map((one) => one.right)) - last.right < 1 &&
@@ -712,7 +764,7 @@ test.describe('followup page: customers to call', () => {
               const style = getComputedStyle(node);
               return {
                 text: node.textContent?.trim(),
-                tinted: style.backgroundImage !== 'none',
+                tinted: !/(^|, )none$/.test(style.backgroundImage),
                 due: node.closest('.is-today') !== null,
                 fill: style.backgroundColor
               };
@@ -737,6 +789,7 @@ test.describe('followup page: customers to call', () => {
         });
       const quiet = { filled: false, bold: false };
       const item = row(page, 'appointment_a');
+      if (width === 390) await item.locator('[data-contact-more]').click();
       expect(
         await weight(item.getByRole('button', { name: '不要再聯絡' }))
       ).toEqual(quiet);
@@ -942,10 +995,7 @@ test.describe('followup page: customers to call', () => {
       );
     // 一般字級照舊：按鈕在右邊。
     expect((await lines())[0]).toEqual({ lines: 1, beside: true });
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '200%';
-    });
-    // 減少動態時樣式晚一格才到位，等它排好再看。
+    await doubleText(page);
     await expect
       .poll(lines)
       .toEqual(Array(2).fill({ lines: 1, beside: false }));
@@ -959,12 +1009,24 @@ test.describe('followup page: customers to call', () => {
     const one = row(page, 'appointment_a');
     for (const width of [375, 768, 1024, 1280]) {
       await page.setViewportSize({ width, height: 900 });
+      // 手機的下拉在「更多」裡，下面是「不要再聯絡」。
+      const phone = width <= 768;
+      if (phone) {
+        const more = one.locator('[data-contact-more]');
+        if ((await more.getAttribute('aria-expanded')) === 'false')
+          await more.click();
+      }
       const gap = async () => {
-        const select = (await one
+        const select = await one
           .locator('select[data-contact-owner]')
-          .boundingBox())!;
-        const acts = (await one.locator('.contact-acts').boundingBox())!;
-        return acts.y - (select.y + select.height);
+          .boundingBox();
+        const below = await one
+          .locator(
+            phone ? '[data-contact-outcome="do_not_contact"]' : '.contact-acts'
+          )
+          .boundingBox();
+        // 換寬度的那一刻整列會重畫，可能剛好量不到：等下一次再量。
+        return select && below ? below.y - (select.y + select.height) : -1;
       };
       await expect.poll(gap, `${width}`).toBeGreaterThanOrEqual(8);
     }
@@ -1331,6 +1393,815 @@ test.describe('followup page: customers to call', () => {
       nextCallOn: day
     });
     await expect(row(page, 'appointment_c')).toBeVisible();
+  });
+});
+
+// FOLLOWUP-PHONE-MORE-2026-12-26：手機上每一位外面只留常用的，其餘收進「更多」。
+test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
+  const PEOPLE = () => [
+    contact('appointment_a', {
+      reason: 'rescheduled',
+      consultant: { consultantId: 'consultant_alpha' }
+    }),
+    {
+      ...contact('patient_c', { reason: 'follow_up_unbooked' }),
+      target: { kind: 'follow_up', id: 'patient_c' }
+    },
+    contact('appointment_g')
+  ];
+  const phone = async (page: Page, width = 390, height = 844) => {
+    await page.setViewportSize({ width, height });
+  };
+  const summary = (item: Locator) => item.locator('[data-contact-more]');
+  const rare = (item: Locator) => item.locator('[data-contact-rare]');
+  /** 每兩分鐘一次的背景更新（不能用按鈕：按了別的地方，「更多」本來就會收）。 */
+  const reread = (page: Page) => page.clock.fastForward(121_000);
+
+  test('外面只有常用的和「誰在追」的文字；打開後外面的按鈕留在原位', async ({
+    page
+  }) => {
+    await phone(page);
+    await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    const book = followRow(page, 'patient_c');
+    const buttons = (scope: Locator) =>
+      scope.locator('.contact-acts button:visible');
+    await expect(buttons(item)).toHaveText(['更多', '沒接', '聯絡到了']);
+    await expect(buttons(book)).toHaveText([
+      '更多',
+      '沒接',
+      '聯絡到了',
+      '約回診'
+    ]);
+    await expect(item.locator('.contact-meta')).toContainText(
+      '誰在追：合成諮詢師甲'
+    );
+    await expect(book.locator('.contact-meta')).toContainText(
+      '誰在追：還沒指派'
+    );
+    await expect(
+      item.getByLabel('更多，合成客人a', { exact: true })
+    ).toBeVisible();
+
+    const boxes = () =>
+      item
+        .locator('.contact-acts :is(.contact-often > button, .contact-more)')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { left, top, right, height } = node.getBoundingClientRect();
+            return [left, top + window.scrollY, right, height].map(Math.round);
+          })
+        );
+    const before = await boxes();
+    const [fold, missed, reached] = before as [number[], number[], number[]];
+    // 同一排，由左到右：更多、沒接、聯絡到了；每一顆都夠大。
+    expect(new Set(before.map(([, top]) => top)).size).toBe(1);
+    expect(fold[2]!).toBeLessThan(missed[0]!);
+    expect(missed[2]!).toBeLessThan(reached[0]!);
+    for (const [, , , height] of before)
+      expect(height).toBeGreaterThanOrEqual(44);
+
+    await summary(item).click();
+    await expect(rare(item)).toBeVisible();
+    expect(await boxes()).toEqual(before);
+    await expect(buttons(item)).toHaveText([
+      '更多',
+      '沒接',
+      '聯絡到了',
+      '不要再聯絡',
+      '之後再打'
+    ]);
+    await expect(item.locator('select[data-contact-owner]')).toBeVisible();
+    // 一次開一顆。
+    await summary(book).click();
+    await expect(rare(book)).toBeVisible();
+    await expect(rare(item)).toBeHidden();
+  });
+
+  test('鍵盤：Enter 打開、Escape 收起，焦點回到「更多」；換到一半的人不會存', async ({
+    page
+  }) => {
+    await phone(page);
+    const server = await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    const select = item.locator('select[data-contact-owner]');
+    await summary(item).focus();
+    await page.keyboard.press('Enter');
+    await expect(rare(item)).toBeVisible();
+    await select.focus();
+    await page.keyboard.press('ArrowDown');
+    // 有的瀏覽器方向鍵會先打開選單；兩種都算換到一半。
+    await select.evaluate((node: HTMLSelectElement) => {
+      node.value = 'consultant_beta';
+    });
+    await select.dispatchEvent('change', { bubbles: true });
+    await expect(select.locator('+ *')).toHaveText('按 Enter 儲存');
+    await select.dispatchEvent('keydown', { key: 'Escape', bubbles: true });
+    await expect(rare(item)).toBeHidden();
+    await expect(summary(item)).toBeFocused();
+    await expect(select).toHaveValue('consultant_alpha');
+    expect(server.posted).toHaveLength(0);
+    // 重新打開是乾淨的：沒有剩下的說明，直接選就存。
+    await page.keyboard.press('Enter');
+    await expect(rare(item)).toBeVisible();
+    await expect(select.locator('+ *')).toHaveText('');
+    await select.selectOption('consultant_beta');
+    await expect(page.locator('#status')).toContainText('由合成諮詢師乙追');
+  });
+
+  // 已經往下捲時瀏覽器也可能自己捲回來：不關掉它，按鈕照樣只補一次、停在原位。
+  test('已往下捲時點外面收起：下面那一列的按鈕不會從手指底下跑掉，而且按得到', async ({
+    page
+  }) => {
+    await phone(page);
+    await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    await summary(item).click();
+    await expect(rare(item)).toBeVisible();
+    await waitForScrollIdle(page);
+    const next = row(page, 'appointment_g').getByRole('button', {
+      name: '沒接',
+      exact: true
+    });
+    // 停在還沒捲到底的地方：捲到底時頁面一變短，瀏覽器自己就把位置補回來，量不出差別。
+    await next.evaluate((node) => {
+      const dock = document.querySelector('#workspace-navigation')!;
+      window.scrollBy({
+        top:
+          node.getBoundingClientRect().bottom +
+          16 -
+          dock.getBoundingClientRect().top,
+        behavior: 'instant'
+      });
+    });
+    await waitForScrollIdle(page);
+    const top = (await next.boundingBox())!.y;
+    // 量「更多」收起、按鈕收到點擊的那一刻：之後日期欄打開並拿到焦點，瀏覽器會為了露出
+    // 日期欄再捲，捲多少看瀏覽器，不算這一項。
+    await next.evaluate((node) =>
+      node.addEventListener(
+        'click',
+        () => {
+          document.body.dataset.pressedTop = String(
+            node.getBoundingClientRect().top
+          );
+          document.body.dataset.moreOpen = String(
+            document.querySelectorAll(
+              '[data-contact-more][aria-expanded="true"]'
+            ).length
+          );
+        },
+        { once: true }
+      )
+    );
+    await next.click();
+    await expect(rare(item)).toBeHidden();
+    const input = row(page, 'appointment_g').locator('input[type="date"]');
+    await expect(input).toBeFocused();
+    const pressed = await page.evaluate(() => ({ ...document.body.dataset }));
+    expect(pressed['moreOpen']).toBe('0');
+    expect(Math.abs(Number(pressed['pressedTop']) - top)).toBeLessThan(2);
+
+    await summary(item).click();
+    await expect(rare(item)).toBeVisible();
+    await page.locator('#follow-up-heading').click();
+    await expect(rare(item)).toBeHidden();
+  });
+
+  test('在頁首時點外面收起：上面沒有地方可以捲，頁面留在頁首，那一顆照樣按得到', async ({
+    page
+  }) => {
+    await phone(page, 390, 1600);
+    const server = await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    await summary(item).click();
+    await expect(rare(item)).toBeVisible();
+    await waitForScrollIdle(page);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await row(page, 'appointment_g')
+      .getByRole('button', { name: '聯絡到了' })
+      .click();
+    await expect(rare(item)).toBeHidden();
+    await expect
+      .poll(() => server.posted.map(({ body }) => body.target))
+      .toEqual([expect.objectContaining({ id: 'appointment_g' })]);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test('改誰在追存好的那一刻正按著別人的按鈕：照樣送出那一位，畫面也不跳', async ({
+    page
+  }) => {
+    await phone(page);
+    const server = await serve(page, { contacts: PEOPLE(), writeDelay: 700 });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    const reached = row(page, 'appointment_g').getByRole('button', {
+      name: '聯絡到了'
+    });
+    const change = async (value: string) => {
+      const saved = page.waitForResponse('**/v1/contacts/owner');
+      await item.locator('select[data-contact-owner]').selectOption(value);
+      return { saved };
+    };
+    const owner = item.locator('.contact-meta');
+    await summary(item).click();
+    await expect(rare(item)).toBeVisible();
+    await waitForScrollIdle(page);
+
+    // 沒碰畫面：存好前後，下面那一位的按鈕在同一個地方。
+    await change('consultant_beta');
+    // 上面那條「正在記下…」出來之後才量：它本來就占一條的高度。
+    await expect(page.locator('#status')).toContainText('正在記下');
+    const top = (await reached.boundingBox())!.y;
+    await expect(owner).toContainText('合成諮詢師乙');
+    await expect(page.locator('#status')).toContainText('由合成諮詢師乙追');
+    expect(Math.abs((await reached.boundingBox())!.y - top)).toBeLessThan(2);
+
+    const { saved } = await change('consultant_alpha');
+    await reached.hover();
+    await page.mouse.down();
+    await saved;
+    await expect(page.locator('#status')).toContainText('由合成諮詢師甲追');
+    await page.waitForTimeout(100);
+    // 還沒放開：這一列先不換。
+    await expect(owner).toContainText('合成諮詢師乙');
+    await page.mouse.up();
+    await expect(owner).toContainText('合成諮詢師甲');
+    await expect
+      .poll(() => server.posted.at(-1))
+      .toMatchObject({
+        path: '/v1/contacts/outcome',
+        body: { outcome: 'reached', target: { id: 'appointment_g' } }
+      });
+  });
+
+  for (const [width, text] of [
+    [320, 100],
+    [320, 130],
+    [390, 100],
+    [390, 130],
+    [390, 160],
+    [390, 200]
+  ] as const)
+    test(`標記順序和畫面一樣，按鈕不互相蓋住（${width}px、文字 ${text}%）`, async ({
+      page
+    }) => {
+      await phone(page, width);
+      await serve(page, { contacts: PEOPLE() });
+      await open(page);
+      if (text !== 100) await doubleText(page, text);
+      for (const item of [
+        row(page, 'appointment_a'),
+        followRow(page, 'patient_c')
+      ]) {
+        await expect(summary(item)).toBeVisible();
+        const boxes = await item
+          .locator('.contact-acts button:visible')
+          .evaluateAll((nodes) =>
+            nodes.map((node) => {
+              const { left, right, top, bottom } = node.getBoundingClientRect();
+              return {
+                name: node.textContent.trim(),
+                left,
+                right,
+                top,
+                bottom
+              };
+            })
+          );
+        expect(boxes[0]!.name).toBe('更多');
+        for (const [at, next] of boxes.slice(1).entries()) {
+          const last = boxes[at]!;
+          // 同一排往右，或在下面一排。
+          const after =
+            next.top >= last.bottom - 1 ||
+            (Math.abs(next.top - last.top) < 2 && next.left >= last.right);
+          expect(after, `${last.name} → ${next.name}`).toBe(true);
+        }
+      }
+    });
+
+  test('記好「不要再聯絡」的那一位之後又列出來：「更多」是收著的', async ({
+    page
+  }) => {
+    await phone(page);
+    await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    await summary(item).click();
+    await item.getByRole('button', { name: '不要再聯絡' }).click();
+    // 這一件結束了，之後診所又改期，同一位再列出來。
+    await page
+      .locator('.confirm-dialog')
+      .getByRole('button', { name: '不要再聯絡' })
+      .click();
+    await expect(page.locator('#status')).toContainText('不要再聯絡');
+    await expect(item).toBeVisible();
+    await expect(rare(item)).toBeHidden();
+  });
+
+  test('改誰在追：存好後外面的文字換掉、「更多」照樣開著；沒存成也開著', async ({
+    page
+  }) => {
+    await phone(page);
+    const server = await serve(page, {
+      contacts: PEOPLE(),
+      ownerFail: ['patient_c']
+    });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    await summary(item).click();
+    await item
+      .locator('select[data-contact-owner]')
+      .selectOption('consultant_beta');
+    await expect(page.locator('#status')).toContainText('由合成諮詢師乙追');
+    await expect(item.locator('.contact-meta')).toContainText(
+      '誰在追：合成諮詢師乙'
+    );
+    await expect(rare(item)).toBeVisible();
+    // 選單存的時候停用，焦點不能掉到頁首。
+    await expect(summary(item)).toBeFocused();
+    expect(server.posted).toEqual([
+      {
+        path: '/v1/contacts/owner',
+        body: expect.objectContaining({
+          consultantId: 'consultant_beta',
+          expectedRevision: 0
+        })
+      }
+    ]);
+
+    const other = followRow(page, 'patient_c');
+    await summary(other).click();
+    const select = other.locator('select[data-contact-owner]');
+    await select.selectOption('consultant_alpha');
+    await expect(page.locator('#status')).toContainText('沒有記下');
+    await expect(rare(other)).toBeVisible();
+    await expect(select).toHaveValue('');
+    await expect(select).toBeEnabled();
+    await expect(other.locator('.contact-meta')).toContainText('還沒指派');
+  });
+
+  test('改好「誰在追」以後焦點回到「更多」：背景更新照樣換上別人改的', async ({
+    page
+  }) => {
+    await phone(page);
+    await page.clock.install();
+    const server = await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    const select = item.locator('select[data-contact-owner]');
+    await summary(item).click();
+    await select.focus();
+    await select.selectOption('consultant_beta');
+    await expect(page.locator('#status')).toContainText('由合成諮詢師乙追');
+    await expect(summary(item)).toBeFocused();
+    server.contacts[1]!.consultant = { consultantId: 'consultant_beta' };
+    server.contacts[1]!.revision = 1;
+    await reread(page);
+    await expect(
+      followRow(page, 'patient_c').locator('.contact-meta')
+    ).toContainText('誰在追：合成諮詢師乙');
+    await expect(page.locator('#sync-line')).not.toHaveClass(/is-waiting/);
+    await expect(rare(item)).toBeVisible();
+  });
+
+  for (const [width, text] of [
+    [320, 100],
+    [360, 100],
+    [390, 100],
+    [412, 100],
+    [320, 200],
+    [390, 200]
+  ] as const)
+    test(`打開「更多」：外面的按鈕都留在原位，展開的在它們下面（${width}px、文字 ${text}%）`, async ({
+      page
+    }) => {
+      await phone(page, width);
+      await serve(page, { contacts: PEOPLE() });
+      await open(page);
+      if (text !== 100) await doubleText(page, text);
+      for (const item of [
+        row(page, 'appointment_a'),
+        followRow(page, 'patient_c')
+      ]) {
+        const outside = () =>
+          item.locator('.contact-acts').evaluate((acts) =>
+            [
+              ...acts.querySelectorAll(
+                '[data-contact-more], .contact-often > button'
+              )
+            ].map((node) => {
+              const { left, right, top, bottom } = node.getBoundingClientRect();
+              const from = acts.getBoundingClientRect().top;
+              return [left, right, top - from, bottom - from].map(Math.round);
+            })
+          );
+        const before = await outside();
+        await summary(item).click();
+        await expect(rare(item)).toBeVisible();
+        expect(await outside()).toEqual(before);
+        const [list, lowest] = await item
+          .locator('.contact-acts')
+          .evaluate((acts) => [
+            acts.querySelector('[data-contact-rare]')!.getBoundingClientRect()
+              .top,
+            Math.max(
+              ...[
+                ...acts.querySelectorAll(':scope > *:not([data-contact-rare])')
+              ].map((node) => node.getBoundingClientRect().bottom)
+            )
+          ]);
+        expect(list).toBeGreaterThanOrEqual(lowest);
+      }
+    });
+
+  /** 看完還沒登錄的一位、醫師要他回診還沒約的一位。 */
+  const WAITING = () => [
+    visit('appointment_visit_one'),
+    visit('appointment_visit_two', {
+      followUp: { decision: 'required', dueAt: null, current: true }
+    })
+  ];
+
+  /**
+   * 每一顆按鈕：中心與四角點下去都是自己、彼此不重疊、字沒切掉、沒伸出畫面。固定在底部的選單
+   * 不算在這裡：只放大文字到 200%、寬 340 以下時它會變兩行，蓋到整頁最後 14px，是全工作臺
+   * 共用的另一件事。
+   */
+  const misplaced = (item: Locator) => {
+    return item.evaluate((node) => {
+      const parts = [
+        ...node.querySelectorAll<HTMLElement>('button, select, a')
+      ].filter((part) => part.checkVisibility());
+      const name = (part: Element) =>
+        part.matches('select') ? '誰在追' : part.textContent.trim();
+      const out: string[] = [];
+      for (const part of parts) {
+        part.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const box = part.getBoundingClientRect();
+        // 往內一點：避開圓角外面那一小塊（半徑的三成）。
+        const inset = 2 + 0.3 * parseFloat(getComputedStyle(part).borderRadius);
+        const [left, right] = [box.left + inset, box.right - inset];
+        const [top, bottom] = [box.top + inset, box.bottom - inset];
+        const spots = [
+          [(left + right) / 2, (top + bottom) / 2],
+          [left, top],
+          [right, top],
+          [left, bottom],
+          [right, bottom]
+        ] as const;
+        if (
+          spots.some(([x, y]) => {
+            const hit = document.elementFromPoint(x, y);
+            return !(
+              part.contains(hit) || hit?.closest('#workspace-navigation')
+            );
+          })
+        )
+          out.push(`「${name(part)}」有地方點不到`);
+        if (part.scrollWidth > part.clientWidth + 1)
+          out.push(`「${name(part)}」的字被切掉`);
+        for (const other of parts.slice(parts.indexOf(part) + 1)) {
+          const next = other.getBoundingClientRect();
+          if (
+            Math.min(box.right, next.right) - Math.max(box.left, next.left) >
+              1 &&
+            Math.min(box.bottom, next.bottom) - Math.max(box.top, next.top) > 1
+          )
+            out.push(`「${name(part)}」和「${name(other)}」重疊`);
+        }
+        if (box.left < 0 || box.right > document.documentElement.clientWidth)
+          out.push(`「${name(part)}」伸出畫面`);
+      }
+      return out;
+    });
+  };
+
+  /**
+   * 每次換寬度都量：兩種卡片的「更多」收起與打開（打開時外面的按鈕不動），再加整頁其他的
+   * 按鈕（還沒登錄、還沒約的客人）。回傳哪裡不對。
+   */
+  const pressable = async (page: Page, widths: readonly number[]) => {
+    const wrong: string[] = [];
+    for (const width of widths) {
+      await phone(page, width, 1024);
+      const people = [row(page, 'appointment_a'), followRow(page, 'patient_c')];
+      const folded = width <= 768;
+      for (const item of people)
+        await expect(summary(item)).toHaveCount(folded ? 1 : 0);
+      wrong.push(
+        ...(await misplaced(page.locator('#follow-up-section'))).map(
+          (text) => `${width}px 整頁：${text}`
+        )
+      );
+      for (const [index, item] of people.entries())
+        for (const open of folded ? [false, true] : [false]) {
+          const where = `${width}px 第 ${index + 1} 種卡片${open ? '打開' : '收起'}`;
+          const outside = () =>
+            item.locator('.contact-acts').evaluate((acts) =>
+              [
+                ...acts.querySelectorAll(
+                  '[data-contact-more], [data-contact-outcome]'
+                )
+              ]
+                .filter((node) => !node.closest('[data-contact-rare]'))
+                .map((node) => {
+                  const box = node.getBoundingClientRect();
+                  const from = acts.getBoundingClientRect();
+                  return [
+                    box.left - from.left,
+                    box.top - from.top,
+                    box.width,
+                    box.height
+                  ].map(Math.round);
+                })
+            );
+          if (open) {
+            const before = await outside();
+            await summary(item).click();
+            await expect(summary(item)).toHaveAttribute(
+              'aria-expanded',
+              'true'
+            );
+            if (String(await outside()) !== String(before))
+              wrong.push(`${where}：外面的按鈕移動了`);
+          }
+          const found = await misplaced(item);
+          wrong.push(...found.map((text) => `${where}：${text}`));
+          if (open) {
+            await page.keyboard.press('Escape');
+            await expect(summary(item)).toHaveAttribute(
+              'aria-expanded',
+              'false'
+            );
+          }
+        }
+    }
+    return wrong;
+  };
+
+  for (const text of [100, 130, 160, 200])
+    test(`每一種寬度，每一顆按鈕都點得到、不重疊；打開「更多」外面的不動（文字 ${text}%）`, async ({
+      page
+    }) => {
+      await serve(page, { contacts: PEOPLE(), rows: WAITING() });
+      await open(page);
+      if (text !== 100) await doubleText(page, text);
+      expect(
+        await pressable(
+          page,
+          [320, 360, 390, 412, 480, 600, 767, 768, 769, 1024, 1280]
+        )
+      ).toEqual([]);
+    });
+
+  // iPhone Safari 的「aA」只放大文字，按鈕的高度與間距不變。
+  test.describe('只放大文字', () => {
+    test.use({ isMobile: true });
+    for (const text of [130, 160, 175, 200])
+      test(`每一種手機寬度，每一顆按鈕都點得到、不重疊（只放大文字 ${text}%）`, async ({
+        page
+      }) => {
+        await serve(page, { contacts: PEOPLE(), rows: WAITING() });
+        await phone(page, 390);
+        await open(page);
+        await onlyText(
+          row(page, 'appointment_a').getByRole('button', { name: '沒接' }),
+          text
+        );
+        expect(
+          await pressable(page, [320, 340, 360, 390, 412, 480, 600, 768])
+        ).toEqual([]);
+      });
+  });
+
+  test('視窗剛好 768 寬：「更多」點得開，裡面三樣都用得到', async ({
+    page
+  }) => {
+    await phone(page, 768, 1024);
+    const server = await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    await summary(item).click();
+    await expect(rare(item)).toBeVisible();
+    await item
+      .locator('select[data-contact-owner]')
+      .selectOption('consultant_beta');
+    await expect(page.locator('#status')).toContainText('由合成諮詢師乙追');
+    await item.getByRole('button', { name: '不要再聯絡' }).click();
+    const dialog = page.locator('.confirm-dialog');
+    await dialog.getByRole('button', { name: '返回' }).click();
+    await expect(dialog).toBeHidden();
+    await item.getByRole('button', { name: '之後再打' }).click();
+    await expect(item.locator('input[type="date"]')).toBeFocused();
+    expect(server.posted).toHaveLength(1);
+  });
+
+  test('「之後再打」照樣先選日期；按「先不要」焦點回到「更多」', async ({
+    page
+  }) => {
+    await phone(page);
+    const server = await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    const later = item.getByRole('button', { name: '之後再打', exact: true });
+    await summary(item).click();
+    await later.click();
+    const input = item.locator('input[type="date"]');
+    await expect(input).toBeFocused();
+    await expect(rare(item)).toBeHidden();
+    await item.getByRole('button', { name: '先不要' }).click();
+    await expect(summary(item)).toBeFocused();
+    await summary(item).click();
+    await later.click();
+    const day = taipeiDay(5);
+    await input.fill(day);
+    await item.getByRole('button', { name: '記下，之後再打' }).click();
+    await expect(page.locator('#status')).toContainText('之後再打');
+    expect(server.posted).toHaveLength(1);
+    expect(server.posted[0]!.body).toMatchObject({
+      outcome: 'call_later',
+      nextCallOn: day
+    });
+  });
+
+  test('「不要再聯絡」照樣先問；返回時「更多」還開著、焦點在原本那顆', async ({
+    page
+  }) => {
+    await phone(page);
+    const server = await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    const stop = item.getByRole('button', { name: '不要再聯絡' });
+    await summary(item).click();
+    await stop.click();
+    const dialog = page.locator('.confirm-dialog');
+    await dialog.getByRole('button', { name: '返回' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(rare(item)).toBeVisible();
+    await expect(stop).toBeFocused();
+    // Escape 先關確認框，「更多」不跟著收。
+    await stop.click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(rare(item)).toBeVisible();
+    expect(server.posted).toHaveLength(0);
+    await stop.click();
+    await dialog.getByRole('button', { name: '不要再聯絡' }).click();
+    await expect(page.locator('#status')).toContainText(
+      '合成客人a：不要再聯絡'
+    );
+    expect(server.posted.map(({ body }) => body.outcome)).toEqual([
+      'do_not_contact'
+    ]);
+  });
+
+  test('背景重讀換了名單：打開著的「更多」、選到一半的日期都還在，畫面不跳', async ({
+    page
+  }) => {
+    await phone(page);
+    await page.clock.install();
+    const server = await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    const other = row(page, 'appointment_g');
+    const input = other.locator('input[type="date"]');
+    const day = taipeiDay(4);
+    await other.getByRole('button', { name: '沒接' }).click();
+    await input.fill(day);
+    await summary(item).click();
+    await expect(rare(item)).toBeVisible();
+    // 填到一半：整次更新都先等。
+    await reread(page);
+    await expect(page.locator('#sync-line')).toHaveClass(/is-waiting/);
+    await expect(rare(item)).toBeVisible();
+    await expect(input).toHaveValue(day);
+    await other.getByRole('button', { name: '先不要' }).click();
+
+    await summary(item).click();
+    await expect(rare(item)).toBeVisible();
+    await waitForScrollIdle(page);
+    const scrolled = await page.evaluate(() => window.scrollY);
+    // 同事改了另一位：整張名單會重畫。
+    server.contacts[1]!.consultant = { consultantId: 'consultant_beta' };
+    server.contacts[1]!.revision = 1;
+    await reread(page);
+    await expect(
+      followRow(page, 'patient_c').locator('.contact-meta')
+    ).toContainText('誰在追：合成諮詢師乙');
+    await expect(rare(item)).toBeVisible();
+    await expect(summary(item)).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+  });
+
+  for (const [width, height, large] of [
+    [320, 568, false],
+    [320, 568, true],
+    [390, 844, false],
+    [390, 844, true]
+  ] as const)
+    test(`最後一位的「更多」打開後整塊看得到，不被底部選單蓋住（${width}px${large ? '，文字 200%' : ''}）`, async ({
+      page
+    }) => {
+      await phone(page, width, height);
+      await serve(page, { contacts: PEOPLE() });
+      await open(page);
+      if (large) await doubleText(page);
+      const item = row(page, 'appointment_g');
+      await summary(item).scrollIntoViewIfNeeded();
+      await summary(item).click();
+      await expect(rare(item)).toBeVisible();
+      await waitForScrollIdle(page);
+      const parts = item.locator('.contact-acts :is(button, select)');
+      await expect(parts).toHaveCount(6);
+      const seen = () =>
+        parts.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const box = node.getBoundingClientRect();
+            const name = (node.textContent ?? '').trim().slice(0, 6);
+            const cut =
+              box.left < 0 ||
+              box.right > document.documentElement.clientWidth ||
+              node.scrollWidth > node.clientWidth + 1;
+            return { name, cut, small: box.height < 44 };
+          })
+        );
+      expect((await seen()).filter(({ cut, small }) => cut || small)).toEqual(
+        []
+      );
+      // 一顆一顆點得到：上面沒有別的東西。
+      // 捲到中間再量：WebKit 的 scrollIntoViewIfNeeded 不避開底部選單，頁尾留得夠才捲得上來。
+      for (const part of await parts.all()) {
+        await part.evaluate((node) =>
+          node.scrollIntoView({ block: 'center', behavior: 'instant' })
+        );
+        expect(
+          await part.evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            const top = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2
+            );
+            return node.contains(top);
+          })
+        ).toBe(true);
+      }
+      if (!large) {
+        // 打開的當下就看得到整塊，不用自己捲。
+        await page.keyboard.press('Escape');
+        await summary(item).click();
+        await waitForScrollIdle(page);
+        const bottom = await item
+          .locator('[data-contact-rare]')
+          .evaluate((node) => node.getBoundingClientRect().bottom);
+        const dock = await page
+          .locator('#workspace-navigation')
+          .evaluate((node) => node.getBoundingClientRect().top);
+        expect(bottom).toBeLessThanOrEqual(dock);
+      }
+      expect(
+        await page.evaluate(() =>
+          [...document.querySelectorAll('.contact-row *')]
+            .filter(
+              (node) =>
+                node.getBoundingClientRect().right >
+                document.documentElement.clientWidth
+            )
+            .map((node) => node.outerHTML.slice(0, 80))
+        )
+      ).toEqual([]);
+    });
+
+  test('電腦版不變：四顆都在外面，沒有「更多」；手機轉寬就換回來', async ({
+    page
+  }) => {
+    await phone(page, 1280, 800);
+    await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    const outside = async () => {
+      await expect(summary(item)).toHaveCount(0);
+      await expect(item.locator('.contact-acts > button')).toHaveText([
+        '不要再聯絡',
+        '之後再打',
+        '沒接',
+        '聯絡到了'
+      ]);
+      await expect(
+        item.locator('.contact-meta select[data-contact-owner]')
+      ).toBeVisible();
+    };
+    await outside();
+    await phone(page, 768, 900);
+    await expect(summary(item)).toHaveCount(1);
+    await phone(page, 769, 900);
+    await outside();
   });
 });
 

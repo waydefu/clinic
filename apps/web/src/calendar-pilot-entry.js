@@ -275,6 +275,8 @@ function confirmAction(
 let statusMessage = null;
 let filterSummary = '';
 let statusPaint = 0;
+/** @type {(() => void) | undefined} 不再跟著捲。 */
+let settling;
 const statusLine = (scope = root) => scope.querySelector('[data-status-line]');
 
 /** 隔一個畫面再做：先前的改變（例如清空）已經畫出來、報讀器也看得到之後。 */
@@ -282,17 +284,58 @@ function afterNextFrame(callback) {
   requestAnimationFrame(() => requestAnimationFrame(callback));
 }
 
+const listTop = () =>
+  root.querySelector('[data-candidates]')?.getBoundingClientRect().top ?? 0;
 /**
  * 字放大又遇到長的一句，結果會比說明句多好幾行、把清單往下推：看得到卡片時，頁面跟著捲
  * 一樣多，手指下的卡不動。
  */
 function holdList(change) {
-  const top = () =>
-    root.querySelector('[data-candidates]')?.getBoundingClientRect().top ?? 0;
-  const was = top();
+  const was = listTop();
   change();
   if (was < window.innerHeight)
-    window.scrollBy({ top: top() - was, behavior: 'instant' });
+    window.scrollBy({ top: listTop() - was, behavior: 'instant' });
+}
+/**
+ * WebKit 偶爾文字已經寫上去、樣式隔一兩個畫面才套上，那時候才變高：一秒內照樣跟著捲。往下
+ * 捲過的頁面，瀏覽器可能已經自己捲回來（捲動錨定）：只補畫面上真的還差的那一段。
+ */
+function holdWhileSettling(line) {
+  // 人已經去工作臺（整頁不在畫面上）、或這一頁沒有清單：量不到位置。
+  if (!line.isConnected || !root.querySelector('[data-candidates]')) return;
+  // 手機轉向、字放大也會讓它變高，那是人自己動的，不跟。
+  const page = () =>
+    window.innerWidth + getComputedStyle(document.documentElement).fontSize;
+  const was = page();
+  let seen = listTop(); // 在畫面上的位置
+  let at = seen + window.scrollY; // 在整頁裡的位置
+  const own = new ResizeObserver(() => {
+    if (!line.isConnected || page() !== was) return done();
+    const now = listTop();
+    const grown = now + window.scrollY - at;
+    // 差的不會比長高的多：多出來的是人自己捲的。
+    const moved = Math.max(
+      Math.min(grown, 0),
+      Math.min(Math.max(grown, 0), now - seen)
+    );
+    if (seen < window.innerHeight)
+      window.scrollBy({ top: moved, behavior: 'instant' });
+    seen = listTop();
+    at = seen + window.scrollY;
+  });
+  // 人自己捲的不算：清單在整頁裡沒有移動，記下新的位置就好。
+  const follow = () => {
+    const now = listTop();
+    if (Math.abs(now + window.scrollY - at) < 1) seen = now;
+  };
+  const done = () => {
+    own.disconnect();
+    window.removeEventListener('scroll', follow);
+  };
+  settling = done;
+  own.observe(line);
+  window.addEventListener('scroll', follow, { passive: true });
+  setTimeout(done, 1_000);
 }
 
 /**
@@ -301,6 +344,7 @@ function holdList(change) {
  */
 function paintStatus() {
   const line = statusLine();
+  settling?.();
   if (!line) return;
   holdList(() => {
     if (statusMessage) line.dataset.tone = statusMessage.tone;
@@ -310,12 +354,13 @@ function paintStatus() {
   // 同一段時間內連續更新只寫最後一次，同一則訊息不會被寫入兩遍。
   const paint = ++statusPaint;
   afterNextFrame(() => {
-    if (paint === statusPaint)
-      holdList(() =>
-        line.append(
-          ...textNode('p', '', statusMessage?.text ?? filterSummary).childNodes
-        )
-      );
+    if (paint !== statusPaint) return;
+    holdList(() =>
+      line.append(
+        ...textNode('p', '', statusMessage?.text ?? filterSummary).childNodes
+      )
+    );
+    holdWhileSettling(line);
   });
 }
 
