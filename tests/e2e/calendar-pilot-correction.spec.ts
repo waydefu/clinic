@@ -7346,6 +7346,27 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     await confirmBusy(page);
     return point;
   };
+  /**
+   * 按下去，等結果寫在原位。按之前就停住時間，之後只由測試往前撥：機器慢的時候，留的位置才不會
+   * 自己先收起來（4 秒就收）。
+   */
+  const decide = async (
+    page: import('@playwright/test').Page,
+    button: ReturnType<typeof card>,
+    places = 1
+  ) => {
+    if (places === 1)
+      await page.clock.pauseAt(
+        (await page.evaluate(() => Date.now())) + 20_000
+      );
+    const pressing = press(page, button);
+    await expect(async () => {
+      await page.clock.runFor(50);
+      expect(await place(page).count()).toBe(places);
+    }).toPass();
+    await page.clock.runFor(100);
+    return pressing;
+  };
   const underPoint = (
     page: import('@playwright/test').Page,
     [x, y]: readonly [number, number]
@@ -7386,7 +7407,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
           childList: true
         });
       });
-      const point = await press(page, add(decided));
+      const point = await decide(page, add(decided));
       const result = '已新增忙碌時段 9月10日（二）11:00–11:30。';
       await expect(place(page)).toHaveText([result]);
       expect(Math.abs((await top(place(page))) - was)).toBeLessThanOrEqual(1);
@@ -7438,7 +7459,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       const decided = card(page, '忙碌：教育訓練');
       await expect(decided).toBeVisible();
       if (big) await doubleText(page);
-      await press(page, add(decided));
+      await decide(page, add(decided));
       await expect(place(page)).toHaveText([
         '已新增忙碌時段 9月10日（二）11:00–11:30。'
       ]);
@@ -7475,8 +7496,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       const next = card(page, '忙碌：休假');
       await centre(page, decided);
       const was = await top(decided);
-      await press(page, add(decided));
-      await expect(place(page)).toHaveCount(1);
+      await decide(page, add(decided));
       await page.mouse.move(1, 1);
       await page.clock.runFor(8_000);
       await expect(place(page)).toHaveCount(0);
@@ -7581,8 +7601,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       const next = card(page, '忙碌：休假');
       await expect(next).toBeVisible();
       if (big) await doubleText(page);
-      await press(page, add(decided));
-      await expect(place(page)).toHaveCount(1);
+      await decide(page, add(decided));
       await page.mouse.move(1, 1);
       // 每次捲動都記下來：收起那一格之後，頁面不該自己再捲。
       await page.evaluate(() => {
@@ -7597,8 +7616,9 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       await page.clock.runFor(8_000);
       await expect(place(page)).toHaveCount(0);
       await expect(next.locator('strong')).toBeFocused();
+      // 量捲動要等畫面自己走幾格。
+      await page.clock.resume();
       await settledScroll(page);
-      await page.clock.runFor(100);
       expect(
         await page.evaluate(() => [
           (window as unknown as { nudges: number[] }).nudges,
@@ -7621,8 +7641,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     const next = card(page, '忙碌：休假');
     await expect(next).toBeVisible();
     await doubleText(page);
-    await press(page, add(card(page, '忙碌：教育訓練')));
-    await expect(place(page)).toHaveCount(1);
+    await decide(page, add(card(page, '忙碌：教育訓練')));
     await page.mouse.move(1, 1);
     await page.clock.runFor(8_000);
     await expect(place(page)).toHaveCount(0);
@@ -7725,14 +7744,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     await page.goto('/staff?calendarPilot=1');
     const decided = card(page, '忙碌：教育訓練');
     await centre(page, decided);
-    // 按之前就停住時間，之後只由測試往前撥：機器慢的時候，留的位置也不會自己先收起來。
-    await page.clock.pauseAt(new Date('2030-09-01T02:00:30.000Z'));
-    const pressing = press(page, add(decided));
-    await expect(async () => {
-      await page.clock.runFor(50);
-      expect(await place(page).count()).toBe(1);
-    }).toPass();
-    const point = await pressing;
+    const point = await decide(page, add(decided));
     for (let step = 0; (await place(page).count()) > 0; step += 1) {
       expect(step).toBeLessThan(100);
       await page.clock.runFor(100);
@@ -7754,8 +7766,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
   }) => {
     await mockReview(page);
     await page.goto('/staff?calendarPilot=1');
-    await press(page, add(card(page, '忙碌：教育訓練')));
-    await expect(place(page)).toHaveCount(1);
+    await decide(page, add(card(page, '忙碌：教育訓練')));
     const next = card(page, '忙碌：休假');
     await next.scrollIntoViewIfNeeded();
     const title = (await next.locator('strong').boundingBox())!;
@@ -7790,8 +7801,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       '忙碌：教育訓練',
       '忙碌：休假'
     ].entries()) {
-      await press(page, add(card(page, label)));
-      await expect(place(page)).toHaveCount(index + 1);
+      await decide(page, add(card(page, label)), index + 1);
       expect(Math.abs((await top(last)) - was)).toBeLessThanOrEqual(1);
     }
     await expect(place(page)).toHaveText([
@@ -7820,7 +7830,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     await page.goto('/staff?calendarPilot=1');
     const next = card(page, '忙碌：休假');
     const below = await top(next);
-    const point = await press(page, add(card(page, '忙碌：教育訓練')));
+    const point = await decide(page, add(card(page, '忙碌：教育訓練')));
     await expect(place(page)).toContainText('這筆剛被別人處理或更新過');
     await expect(place(page)).toHaveAttribute('data-tone', 'error');
     expect(await underPoint(page, point)).toBeNull();

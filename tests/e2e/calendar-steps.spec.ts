@@ -1191,6 +1191,7 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       await expect(now(page)).toContainText(STEP_3);
       expect(await buttons(now(page))).toEqual(same);
       await guest(page).getByRole('button', { name: '關閉' }).click();
+      await expect(reminder(page)).toBeVisible();
       expect(await buttons(reminder(page))).toEqual(same);
       await reminder(page).getByRole('button', { name: '刪好了' }).click();
       expect(state.decisions).toHaveLength(1);
