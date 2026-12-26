@@ -137,4 +137,5 @@
 | BUSINESS-CORRECTIONS-2026-12-23 上線日可更正、終止通知可取消、返還收據可登記多份 | 2026-12-23 | approved |
 | PATIENT-BOOKING-2026-12-25 客人預約頁：沒有時段、讀不到時段、完成頁、按鈕高度與國籍位置 | 2026-12-25 | approved |
 | COMPLETE-PAGE-2026-12-26 完成頁只留必要的字、加入 Google 日曆的說明、沒有事情要處理的畫面 | 2026-12-26 | approved |
+| PATIENT-COPY-2026-12-26 客人預約頁的說明文字：不寫台北時間、健保卡照法規改、其餘縮短 | 2026-12-26 | approved |
 | Approval record template | — | （未標 Status） |

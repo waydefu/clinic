@@ -184,7 +184,7 @@
 - **外國電話**：國籍選外國的，收 8 到 20 碼，可以有 + - ( ) 與空格，並提示對方填含國碼、聯絡得到的電話。（[PHONE-FORMAT-2026-12-14](phase-1-decision-register.md#phone-format-2026-12-14本國手機格式)）
 - **輸入細節**：電話可以打空格與「-」，系統只比對數字（待確認）；國籍維持必填（待確認）。（[PHONE-FORMAT-2026-12-14](phase-1-decision-register.md#phone-format-2026-12-14本國手機格式)）
 - **客人備註**：最多 120 字，跟著那筆預約保存。「希望當日接受手術」的勾選不保存。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
-- **備註的提醒**：備註欄旁寫明不要填病情細節或其他健康資料，看診時再當面告訴醫師。（[2026-10-25 官網卡片質感、換頁接續、圖片淡入、每頁獨立…](phase-1-decision-register.md#2026-10-25-官網卡片質感換頁接續圖片淡入每頁獨立標題與官方社群配色)）
+- **備註的提醒**：備註欄旁寫明不要寫病情或健康資料，看診時再說。（[PATIENT-COPY-2026-12-26](phase-1-decision-register.md#patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短)、[2026-10-25 官網卡片質感、換頁接續、圖片淡入、每頁獨立…](phase-1-decision-register.md#2026-10-25-官網卡片質感換頁接續圖片淡入每頁獨立標題與官方社群配色)）
 - **個資告知**：預約頁沒有告知勾選框；送出鈕上方放一行說明與隱私政策連結，這是告知，不是同意。告知的版本與時間由系統記錄。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[LEGAL-BASIS-2026-12-08](phase-1-decision-register.md#legal-basis-2026-12-08預約資料定性與蒐集依據依法規原文)）
 
 ### 查詢預約與回診
@@ -215,13 +215,16 @@
 ### 預約完成頁
 
 - **主要資訊**：日期時間放大，當作最重要的內容。不放看診項目、姓名、地址、健保卡說明、英文小標、「提前十分鐘到櫃台」那句，也不放預約末碼。另外只留「要更改或取消，請來電」與按鈕；客人自己改期成功後也一樣。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
-- **加入行事曆**：只有「加入 Google 日曆」一顆按鈕；客人自己的行事曆只標開始時間，寫地址、帶健保卡與來電更改或取消的說明，不寫姓名、看診項目、電話末碼與預約編號。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
+- **加入行事曆**：只有「加入 Google 日曆」一顆按鈕；客人自己的行事曆只標開始時間，寫地址、「請帶健保卡。沒帶先付費，補卡再退。」與來電更改或取消的說明，不寫姓名、看診項目、電話末碼與預約編號。（[PATIENT-COPY-2026-12-26](phase-1-decision-register.md#patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短)、[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
 - **手機差別**：Android 先開 Google 日曆 App，沒有 App 就留在原頁顯示一行提醒，不開商店也不開網頁版。iPhone 開 Google 日曆，沒有 App 時開網頁版。（[DEMO-FOLLOWUP-2026-12-15](phase-1-decision-register.md#demo-followup-2026-12-15演示需求的後續答覆諮詢師google-日曆-app到診確認框敏感操作驗證)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **提醒怎麼寫**：按鈕旁寫「加入 Google 日曆，當天就會有提醒」，不能說診所或系統會提醒；按鈕沒出現就不寫。提醒時間由客人的日曆決定，我方不能指定。系統不發 LINE 或簡訊提醒。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)、[PRODUCT-DIRECTION-2026-12-15](phase-1-decision-register.md#product-direction-2026-12-15第一期的定位設計標準與文件瘦身)）
 
 ### 預約頁的畫面
 
 - **手機的步驟**：第 2、3 步顯示精簡的「第 2 步，共 3 步」。（[PHASE1-ART-STANDARD-2026-12-02](phase-1-decision-register.md#phase1-art-standard-2026-12-02美術與版面標準重訂舊美術技能刪除手機版細項)、[PHASE1-FIX-PLAN-DECISIONS-2026-12-02](phase-1-decision-register.md#phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13)）
+- **不寫台北時間**：客人看得到、聽得到的地方都不寫「台北時間」；時間照樣用台北時區計算。員工工作臺與日曆審核不變。（[PATIENT-COPY-2026-12-26](phase-1-decision-register.md#patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短)）
+- **健保卡**：寫「請帶健保卡。沒帶先付費，補卡再退。」，不寫「全額自費」。依據是《全民健康保險醫療辦法》第 4 條。（[PATIENT-COPY-2026-12-26](phase-1-decision-register.md#patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短)）
+- **說明文字**：能短就短，標題或欄位已經說過的不再寫。看診項目旁不寫「實際時間到診後確認」；查到的預約不寫預約末碼。漏填時寫「請看欄位下面的提示」，不能只靠顏色。（[PATIENT-COPY-2026-12-26](phase-1-decision-register.md#patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短)）
 - **按鈕高度**：時段、日期、送出、查詢、重試、打電話、確認這類主要動作至少 56px 高，只限預約頁。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **沒有時段**：寫「目前沒有可以約的時間，請來電」，下面放打電話按鈕，不重複說。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **讀不到時段**：標題「現在讀不到可以約的時間」，請客人按「重試」或打電話；沒有網路時請客人連上後再重試。「重試」是主要按鈕。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
@@ -871,6 +874,7 @@ d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 5c8b8e08e0cb owner-confirm-2026-12-23現行規則頁同步檢查與五項確認
 d2c7617bbde7 owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13
 8bb3f1b56452 patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置
+0874f75efcf1 patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短
 8a96bc6b0592 patient-identity-fields-in-the-preview---2026-07-21--historical-superseded
 23e4617a289d patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示
 0e79184c600d perf-business-tab-2026-12-23商務桶放寬到-15-kib

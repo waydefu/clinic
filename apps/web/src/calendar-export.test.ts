@@ -12,7 +12,7 @@ const appointment = {
 };
 
 const DETAILS =
-  '看診請攜帶健保卡；未攜帶者本次看診須全額自費。要更改或取消，請來電 02-2577-1314。';
+  '請帶健保卡。沒帶先付費，補卡再退。要更改或取消，請來電 02-2577-1314。';
 
 describe('buildSummary', () => {
   it('names the clinic and the visit type only', () => {

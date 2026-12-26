@@ -37,14 +37,14 @@ export function returnInviteHtml({ maskedName = '已確認身分', followUpDueAt
 // `when` 是和第三步、完成頁同一種寫法的日期時間（已轉義的 HTML），`shortWhen` 是一行的文字。
 export function managedCardHtml(
   appointment,
-  { code, when, shortWhen, state, canManage, busy, picking = false, nowMs }
+  { when, shortWhen, state, canManage, busy, picking = false, nowMs }
 ) {
   const id = escapeHtml(appointment.id);
   const eligibility = patientCancellationEligibility(appointment, nowMs);
   const pending = busy ? 'disabled' : '';
   const cancelAction =
     eligibility.allowed && !canManage
-      ? `<p>目前沒有可用的線上身分確認，取消或改期請<a href="${escapeHtml(CLINIC.phoneHref)}">來電診所 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
+      ? `<p>要改期或取消，<a href="${escapeHtml(CLINIC.phoneHref)}">請來電 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
       : eligibility.allowed
         ? `<button class="button button-secondary booking-cancel" type="button" data-managed-cancel="${id}" ${pending}>取消這筆預約</button>`
         : ['phone_required', 'time_unavailable'].includes(eligibility.code)
@@ -66,7 +66,7 @@ export function managedCardHtml(
       : // 先說清楚，免得想改期的人先取消而失去名額。時段讀取失敗時清單是空的，
         // 不能說「沒有時段」；真的額滿時清單裡仍有已占用的時段。
         eligibility.allowed && canManage && state?.slots.length > 0
-        ? `<p>目前沒有其他可改的時段。想改期請先不要取消，<a href="${escapeHtml(CLINIC.phoneHref)}">來電診所 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
+        ? `<p>沒有別的時段可改。先別取消，<a href="${escapeHtml(CLINIC.phoneHref)}">請來電 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
         : '';
   const who = appointment.maskedName
     ? `<span>${escapeHtml(appointment.maskedName)}</span>`
@@ -77,5 +77,5 @@ export function managedCardHtml(
   ]
     .filter(Boolean)
     .join(' · ');
-  return `<article class="booking-lookup-card"><div class="booking-lookup-card-heading">${who}<span class="status-chip status-${escapeHtml(appointment.status)}">${escapeHtml(statusLabel(appointment.status))}</span></div><div class="booking-context"><strong>${when}</strong><span class="keep-phrase">${escapeHtml(kindItem)}</span> <span class="code keep-phrase">${escapeHtml(code)}</span></div>${rescheduleAction}${cancelAction}</article>`;
+  return `<article class="booking-lookup-card"><div class="booking-lookup-card-heading">${who}<span class="status-chip status-${escapeHtml(appointment.status)}">${escapeHtml(statusLabel(appointment.status))}</span></div><div class="booking-context"><strong>${when}</strong><span class="keep-phrase">${escapeHtml(kindItem)}</span></div>${rescheduleAction}${cancelAction}</article>`;
 }

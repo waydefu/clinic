@@ -107,7 +107,16 @@
   margin-top: var(--space-xs);
   min-height: 3rem;
 }
-/* 正在挑新時段：「找到 1 筆」已經說過了，位置留給月曆。 */
+/* 「找到 1 筆」下面就看得到：只給報讀軟體。 */
+#booking-lookup-status[data-state='found'] {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  width: 1px;
+}
+/* 正在挑新時段：上一句結果已經說過了，位置留給月曆。 */
 .booking-management-dialog:has(.booking-lookup-reschedule)
   #booking-lookup-status[data-state='success'] {
   display: none;

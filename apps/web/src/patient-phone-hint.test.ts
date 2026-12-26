@@ -8,8 +8,7 @@ import {
 // PHONE-FORMAT-2026-12-14：本國只收 09 手機，外國照原規則。國籍還沒選時 domain
 // 判斷不了，預約頁先把兩種寫法說清楚。
 describe('phone wording before and after the nationality', () => {
-  const BOTH =
-    '這不是 09 開頭的手機。本國客人請填手機；外國客人請先在上面選「外國」，再填含國碼的電話。';
+  const BOTH = '請填 09 開頭的手機；外國電話請先選「外國」。';
 
   it('says nothing while the number is empty', () => {
     expect(phoneBeforeNationality('', '')).toBeUndefined();

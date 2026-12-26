@@ -10,24 +10,19 @@ import { groupSlotsByDate, spriteIcon } from './ui-format.js';
 
 const STATUS = 'booking-lookup-status';
 
-// 對外只給可照唸的 4 碼英數（去掉底線等符號、大寫），不露出內部 id 的樣子。
-const codeLabel = (id) =>
-  `預約末碼 ${id
-    .replace(/[^a-z0-9]/gi, '')
-    .slice(-4)
-    .toUpperCase()}`;
-
 // 暫時性錯誤與名額被搶顯示伺服器的中文訊息；「請來電」只留給其餘被拒的情況。
 const managedFailure = (verb) => (error) =>
   error.message.includes('已取消')
     ? '這筆預約已取消。'
-    : error.retryable ||
-        // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
-        // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
-        isSlotLost(error, error.message) ||
-        error.message.includes('3 個月')
-      ? userErrorMessage(error)
-      : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
+    : error.reason === 'SLOT_TAKEN'
+      ? '這個時段不能約了，請選別的。'
+      : error.retryable ||
+          // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
+          // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
+          isSlotLost(error, error.message) ||
+          error.message.includes('3 個月')
+        ? userErrorMessage(error)
+        : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
 
 let styles;
 // 只有查到預約才用得到的樣式，跟著這個模組一起到，不佔首屏。沒下載到就不記住，
@@ -142,7 +137,6 @@ export async function createManagedCards(app) {
         : app.managed
             .map((appointment) =>
               managedCardHtml(appointment, {
-                code: codeLabel(appointment.id),
                 when: app.whenHtml(appointment.startsAt),
                 shortWhen: app.shortWhen(appointment.startsAt),
                 state: app.dataReady ? app.state : undefined,
@@ -256,7 +250,7 @@ export async function createManagedCards(app) {
         const patch = { status: result.status };
         if (!(await applied(appointment, result, patch, context))) return;
         if (appointment.id === app.completedId) {
-          app.setComplete('預約已取消', '這個時間會開放給其他人約。', true);
+          app.setComplete('預約已取消', '', true);
           elements['booking-complete-phone'].hidden = true;
           app.setCalendarExports(undefined, context);
           elements['booking-result'].innerHTML = assertRenderable(
@@ -264,7 +258,7 @@ export async function createManagedCards(app) {
           );
         }
         app.renderSlots();
-        message('預約已取消，這個時間會開放給其他人約。', 'success', STATUS);
+        message('預約已取消。', 'success', STATUS);
       },
       failureMessage: managedFailure('取消')
     });

@@ -113,9 +113,7 @@ function showFieldErrors(only = touched) {
   setText(
     elements['patient-phone-hint'],
     phoneHint(input.nationality) ||
-      (elements['patient-phone-error'].hidden
-        ? '請填 09 開頭的手機，例如 0912345678。'
-        : '')
+      (elements['patient-phone-error'].hidden ? '09 開頭的手機' : '')
   );
   // 照表單由上而下的順序交回：送出時焦點落在第一個有錯的欄位。電話的提醒是後補的，
   // 不重排會排到生日後面，焦點就跳過上面已經紅了的電話。

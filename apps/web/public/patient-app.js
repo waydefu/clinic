@@ -359,6 +359,7 @@ function lockBookingControls() {
   };
 }
 
+const RETURN_EXPIRED = '過太久了，請重新查詢。';
 function recoverExpiredReturnSession(anchorId) {
   const inLookup = elements['booking-management-dialog'].open;
   if (inLookup || !bookingResultPanel.hidden) {
@@ -371,14 +372,14 @@ function recoverExpiredReturnSession(anchorId) {
       showStep(1, { focusHeading: false, scroll: false });
     if (state !== undefined) renderAll();
     message(
-      '回診身分確認已過期，請重新確認身分。',
+      RETURN_EXPIRED,
       'error',
       inLookup ? 'booking-lookup-status' : anchorId
     );
     if (inLookup) elements['booking-lookup-phone'].focus();
   } else {
     restartBooking();
-    message('回診身分確認已過期，請重新確認身分。', 'error');
+    message(RETURN_EXPIRED, 'error');
   }
 }
 
@@ -568,8 +569,8 @@ function renderWorkspace() {
     elements['maintenance-page-title'].textContent = m.title;
     elements['maintenance-page-body'].textContent = m.body;
     elements['maintenance-page-resume'].textContent = m.resumeAt
-      ? `預計恢復：${m.resumeAt.replace('T', ' ')}（台北時間）`
-      : '恢復時間尚待診所確認。';
+      ? `預計恢復：${m.resumeAt.replace('T', ' ')}`
+      : '恢復時間還沒定。';
     if (!maintenanceWasActive) {
       elements['maintenance-page-title'].setAttribute('tabindex', '-1');
       elements['maintenance-page-title'].focus({ preventScroll: true });
@@ -622,7 +623,7 @@ function renderServices() {
   elements['patient-services'].innerHTML = assertRenderable(
     PATIENT_SERVICES.map(
       (service) =>
-        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><span class="service-text"><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span></span><span class="service-go">${dataReady ? `選時段${spriteIcon('back')}` : stateReadPending ? '載入中' : ''}</span>${service.id === selectedServiceId ? spriteIcon('check') : ''}</button>`
+        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><span class="service-text"><strong>${escapeHtml(service.label)}</strong></span><span class="service-go">${dataReady ? `選時段${spriteIcon('back')}` : stateReadPending ? '載入中' : ''}</span>${service.id === selectedServiceId ? spriteIcon('check') : ''}</button>`
     ).join('')
   );
 }
@@ -912,7 +913,7 @@ function updateSubmitState() {
     !problems &&
     // 兩種可能同時標著：都改好了才收。
     document.querySelector('#synthetic-confirmation-error[hidden]') &&
-    /：(有欄位需要修正|請先勾選)/.test(notice)
+    /：(請看欄位下面|請先勾選)/.test(notice)
   ) {
     if (unsureSends.size === 0) clearMessage('patient-submit-status');
     else message(EARLIER_SEND, 'error', 'patient-submit-status');
@@ -929,7 +930,7 @@ const piece = (text) => `<span>${escapeHtml(text)}</span>`;
 const whenHtml = (startsAt) => {
   const [date, weekday = ''] = formatFullDate(startsAt).split(' ');
   const year = date.indexOf('年') + 1;
-  return `<span class="when">${piece(date.slice(0, year))}<wbr>${piece(date.slice(year))} ${piece(weekday)}</span> <span class="when">${piece(formatTime(startsAt))}<wbr>${piece('（台北時間）')}</span>`;
+  return `<span class="when">${piece(date.slice(0, year))}<wbr>${piece(date.slice(year))} ${piece(weekday)}</span> <span class="when">${piece(formatTime(startsAt))}</span>`;
 };
 
 // 「12月3日（四）12:00」；確認句用這個，不用「 · 」。
@@ -1320,7 +1321,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       target.focus({ preventScroll: true });
       scrollToElement(target, 'center', header);
       message(
-        notSent('尚未送出', '有欄位需要修正，請看欄位下方的提示。'),
+        notSent('還沒送出', '請看欄位下面的提示。'),
         'error',
         'patient-submit-status'
       );
@@ -1464,17 +1465,19 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       return error.retryable &&
         !earlierOpen &&
         (unsureSends.size > 0 || !notReached(error))
-        ? `無法確認預約是否已建立。請現在按「重試」（不會重複預約）${
+        ? `還不確定有沒有約成。請按「重試」，不會重複${
             snapshot.bookingKind === 'follow_up'
               ? '，或先用「查詢／取消回診」確認。'
-              : `；若已離開此頁，請來電 ${CLINIC.phoneDisplay} 確認。`
+              : `；離開了請來電 ${CLINIC.phoneDisplay}。`
           }`
-        : notSent(
-            '未送出預約',
-            error.code === 'RATE_LIMITED'
-              ? '現在送不出去，請稍後再試。'
-              : userErrorMessage(error)
-          );
+        : error.reason === 'SLOT_TAKEN'
+          ? notSent('沒約到', '這個時段不能約了，請選別的。')
+          : notSent(
+              '未送出預約',
+              error.code === 'RATE_LIMITED'
+                ? '現在送不出去，請稍後再試。'
+                : userErrorMessage(error)
+            );
     }
   });
 });
@@ -1910,7 +1913,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
       if (isContractBooking(result)) {
         lastLookupVerification = {};
         rememberManagedAppointment(managedFromContract(result));
-        message('找到 1 筆預約。', 'success', 'booking-lookup-status');
+        message('找到 1 筆預約。', 'found', 'booking-lookup-status');
         return;
       }
       lastLookupVerification = verification;

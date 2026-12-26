@@ -3532,13 +3532,13 @@ test.describe('W2 第二輪', () => {
       await expect(phone).toBeFocused();
       await expect(phone).toHaveAttribute('aria-invalid', 'true');
       await expect(phone).toHaveAccessibleDescription(
-        '本國電話請填 09 開頭的 10 碼手機，例如 0912345678。'
+        '請填 09 開頭的 10 碼手機。'
       );
       // 改選外國：換成外國的說明與國碼提示；改回本國就收掉提示。
       const phoneHint = page.locator('#booking-phone-hint');
       await page.locator('#booking-nationality [value="foreign"]').check();
       await expect(phone).toHaveAccessibleDescription(
-        '電話請填 8–20 個字，只能有數字、「+」、「-」、空格和括號。'
+        '電話只能填數字、+、-、空格和括號。'
       );
       await expect(phoneHint).toHaveText(
         '請填含國碼、聯絡得到的電話，例如 +1 202 555 0123。'

@@ -892,7 +892,7 @@ describe('預約建立', () => {
     const slotId = openSlot(state, 'initial').id;
     const cases: [Record<string, unknown>, RegExp][] = [
       [{ name: '' }, /姓名/],
-      [{ phone: 'abc' }, /電話/],
+      [{ phone: 'abc' }, /09 開頭的 10\s碼手機/],
       // 2026-09-22 起生日只收月日（BOOKING-MINIMIZATION-2026-09-22），
       // 帶年份的完整日期也是格式錯誤。
       [{ birthDate: '90-05-20' }, /出生月份與日期/],
