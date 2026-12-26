@@ -141,4 +141,5 @@ def main(raw, out, version):
     print(len(lines), '張')
 
 
-main(*sys.argv[1:])
+if __name__ == '__main__':
+    main(*sys.argv[1:])

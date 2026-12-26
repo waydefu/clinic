@@ -533,6 +533,13 @@ for (const [width, height] of [
         page.locator('#contact-list .contact-row').first()
       ).toBeVisible();
       await shot(page, '工作臺回診頁-有名單', ALL);
+      const rare = page.locator('#contact-list .appt-more > summary');
+      if ((await rare.count()) > 0) {
+        await rare.first().click();
+        await waitForScrollIdle(page);
+        await shot(page, '工作臺回診頁-更多打開', ALL);
+        await page.keyboard.press('Escape');
+      }
       const later = page.locator('[data-contact-later]');
       await later.locator('summary').first().click();
       await expect(later.locator('.contact-row').first()).toBeVisible();
@@ -833,7 +840,9 @@ for (const [width, height] of [
       await shot(page, '日曆審核-有客人名單的看不懂事件');
       await page.getByRole('button', { name: '客人預約' }).click();
       await page.getByRole('button', { name: '補上資料' }).click();
-      await expect(page.getByRole('dialog', { name: '補上資料' })).toBeVisible();
+      await expect(
+        page.getByRole('dialog', { name: '補上資料' })
+      ).toBeVisible();
       await shot(page, '日曆審核-按了補上資料', DIALOG);
     });
     // 最後一筆處理完：綠色提示和「目前沒有要確認的」同時在。
@@ -972,6 +981,19 @@ for (const [width, height, big] of [
     await page.waitForTimeout(300);
   };
   test.describe(`${width}${wide}`, () => {
+    test('工作臺 回診更多', async ({ page }) => {
+      await open(page, async () => {
+        await staff(page, 'front');
+        await go(page, 'follow-up-section');
+        await expect(
+          page.locator('#contact-list .contact-row').first()
+        ).toBeVisible();
+      });
+      await shot(page, `工作臺回診頁-有名單${wide}`);
+      await page.locator('#contact-list .appt-more > summary').last().click();
+      await waitForScrollIdle(page);
+      await shot(page, `工作臺回診頁-更多打開${wide}`);
+    });
     if (!big)
       test('預約頁 完成', async ({ page }) => {
         await open(page, async () => {
