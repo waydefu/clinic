@@ -170,8 +170,8 @@ export function contactRowHtml(row, state, today) {
     permissionsOf(state).includes(PERMISSIONS.CREATE_BOOKING);
   const outcomeButton = (outcome) =>
     `<button class="button ${outcome === 'do_not_contact' ? 'contact-quiet' : outcome === 'reached' && !bookable ? 'button-primary' : 'button-tertiary'}" type="button" data-contact-outcome="${outcome}"${open?.kind === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
-  // 一列一顆主要的，在最右邊（拇指側）：能約的是「約回診」，過了時間的是「去處理這一筆」，
-  // 其餘是「聯絡到了」。會結束這一件的「不要再聯絡」最淡，靠左和「沒接」分開。
+  // 一列一顆主要的，在最右邊（拇指側）：能約的是下一行的「約回診」，過了時間的是「去處理
+  // 這一筆」，其餘是「聯絡到了」。會結束這一件的「不要再聯絡」最淡，靠左和「沒接」分開。
   // 畫面順序就是標記順序。
   const acts = overdue
     ? `<button class="button button-primary" type="button" data-contact-go="${escapeHtml(row.appointmentId ?? row.target.id)}">去處理這一筆</button>`

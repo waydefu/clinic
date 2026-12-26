@@ -758,14 +758,15 @@ test.describe('回診頁', () => {
     expect(Math.abs(note.x - field.x)).toBeLessThanOrEqual(1);
   });
 
-  for (const width of [375, 390])
-    test(`五顆按鈕排成兩行都滿，「約回診」不單獨掉到下一行（${width}px）`, async ({
+  for (const width of [320, 375, 1280])
+    test(`「聯絡到了」每一位都在同一個位置，「約回診」另起一行靠最右（${width}px）`, async ({
       page
     }) => {
       await openStaff(
         page,
         {
           contacts: [
+            contact('appointment_a'),
             contact('patient_a', {
               reason: 'follow_up_unbooked',
               target: { kind: 'follow_up', id: 'patient_a' }
@@ -775,23 +776,56 @@ test.describe('回診頁', () => {
         { width }
       );
       await showPanel(page, 'follow-up-section');
-      const buttons = page.locator(
-        '#contact-list .contact-row [data-contact-outcome]'
-      );
-      await expect(buttons).toHaveCount(5);
-      const boxes = await Promise.all((await buttons.all()).map(box));
-      const lines = new Map<number, typeof boxes>();
-      for (const one of boxes) {
-        const key = Math.round(one.y);
-        lines.set(key, [...(lines.get(key) ?? []), one]);
-      }
-      expect([...lines.values()].map((line) => line.length)).toEqual([3, 2]);
-      const ends = [...lines.values()].map((line) => [
-        Math.min(...line.map((one) => one.x)),
-        Math.max(...line.map((one) => one.right))
+      const rows = page.locator('#contact-list .contact-row');
+      await expect(rows).toHaveCount(2);
+      // 哪一位在前面看日期；有「約回診」的那一位另外找。
+      const books = rows.filter({
+        has: page.getByRole('button', { name: /約回診$/ })
+      });
+      const plain = rows.filter({
+        hasNot: page.getByRole('button', { name: /約回診$/ })
+      });
+      const outcomes = (item: Locator) =>
+        item
+          .locator('[data-contact-outcome]:not([data-contact-outcome="book"])')
+          .evaluateAll((all) => {
+            const row = all[0]!.closest('.contact-row')!;
+            const top = all[0]!.getBoundingClientRect().top;
+            return all.map((one) => {
+              const at = one.getBoundingClientRect();
+              return {
+                text: one.textContent,
+                right: Math.round(row.getBoundingClientRect().right - at.right),
+                width: Math.round(at.width),
+                line: Math.round(at.top - top)
+              };
+            });
+          });
+      const usual = await outcomes(plain);
+      expect(usual.map(({ text }) => text)).toEqual([
+        '不要再聯絡',
+        '之後再打',
+        '沒接',
+        '聯絡到了'
       ]);
-      expect(Math.abs(ends[0]![0]! - ends[1]![0]!)).toBeLessThanOrEqual(1);
-      expect(Math.abs(ends[0]![1]! - ends[1]![1]!)).toBeLessThanOrEqual(1);
+      expect(await outcomes(books)).toEqual(usual);
+      // 四顆一行；320 寬放不下，兩行各兩顆，「聯絡到了」還是在右下。
+      expect(new Set(usual.map(({ line }) => line)).size).toBe(
+        width === 320 ? 2 : 1
+      );
+      const reached = books.locator('[data-contact-outcome="reached"]');
+      const book = books.locator('[data-contact-outcome="book"]');
+      const above = await box(reached);
+      const main = await box(book);
+      expect(main.y - above.bottom).toBeGreaterThanOrEqual(7);
+      expect(Math.abs(main.right - above.right)).toBeLessThanOrEqual(1);
+      expect(Math.abs(main.x - above.x)).toBeLessThanOrEqual(1);
+      await expect(book).toHaveCSS('background-image', /gradient/);
+      await expect(reached).toHaveCSS('background-image', 'none');
+      await expect(plain.locator('[data-contact-outcome="reached"]')).toHaveCSS(
+        'background-image',
+        /gradient/
+      );
     });
 });
 
