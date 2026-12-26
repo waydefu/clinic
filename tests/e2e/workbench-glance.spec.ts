@@ -2838,15 +2838,15 @@ test.describe('手機版面', () => {
       await openStaff(page, {}, { width });
       await showPanel(page, 'booking-section');
       await doubleText(page);
-      const lines = await page
-        .locator('#booking-dock > button')
-        .evaluate((button) => {
-          const words = document.createRange();
-          words.selectNodeContents(button);
-          return new Set(
-            [...words.getClientRects()].map(({ top }) => Math.round(top))
-          ).size;
-        });
+      const send = page.locator('#booking-dock > button');
+      await expect(send).toBeVisible();
+      const lines = await send.evaluate((button) => {
+        const words = document.createRange();
+        words.selectNodeContents(button);
+        return new Set(
+          [...words.getClientRects()].map(({ top }) => Math.round(top))
+        ).size;
+      });
       expect(lines).toBe(1);
     });
 
