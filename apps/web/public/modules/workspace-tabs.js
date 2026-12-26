@@ -37,6 +37,32 @@ let deniedHandler;
 const panels = () => [...document.querySelectorAll('[data-workspace-panel]')];
 const isRestricted = (panel) => panel.dataset.restricted === 'true';
 
+/**
+ * 日曆審核和工作臺是同一份網頁，手機上也用這一條底部選單：標在「日曆」，其他項目回
+ * 工作臺對應的頁。看現在蓋在上面的是不是審核頁：帶事件去工作臺建立預約時不是，
+ * 建好回來又是，所以不能只看「有沒有交給過工作臺」。
+ */
+const onCalendar = () => {
+  const { classList } = document.documentElement;
+  return (
+    new URLSearchParams(window.location.search).get('calendarPilot') === '1' &&
+    (classList.contains('calendar-pilot-active') ||
+      !classList.contains('synthetic-workbench-ready'))
+  );
+};
+function linkTabs(calendar) {
+  /** @type {NodeListOf<HTMLAnchorElement>} */
+  const links = document.querySelectorAll('#workspace-navigation a');
+  for (const link of links) {
+    if (link.hash !== '') link.href = (calendar ? '/staff' : '') + link.hash;
+    else if (calendar) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+    link.classList.toggle('is-active', calendar && link.hash === '');
+  }
+}
+// 不等工作臺讀完資料：日曆審核先畫好，選單就要能按。
+if (typeof document !== 'undefined' && onCalendar()) linkTabs(true);
+
 /** 目前應顯示的分頁；被權限擋下時退回今天。 */
 function resolvePanelId() {
   const raw = window.location.hash.replace('#', '');
@@ -77,27 +103,26 @@ export function applyWorkspacePanel({
       panel.id !== activeId || isRestricted(panel);
   for (const element of document.querySelectorAll('[data-overview-only]'))
     element.hidden = activeId !== DEFAULT_PANEL;
+  const calendar = onCalendar();
+  linkTabs(calendar);
   for (const link of document.querySelectorAll('[data-workspace-nav]')) {
     const selected =
-      link.dataset.navMore === undefined
+      !calendar &&
+      (link.dataset.navMore === undefined
         ? link.getAttribute('href') === `#${activeId}`
-        : isMobile() && !PRIMARY_PANELS.has(activeId);
+        : isMobile() && !PRIMARY_PANELS.has(activeId));
     link.classList.toggle('is-active', selected);
     // 導覽列的「目前位置」用 aria-current，不能只靠顏色。
     if (selected) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   const activePanel = document.getElementById(activeId);
-  // 同步列只有一份，跟著目前面板走：面板有 data-sync-slot（今天頁）就放進去，
-  // 否則放在頁首正下方一行。
+  // 同步列只有一份，跟著目前面板走：每一頁都緊接在標題後面。
   const syncLine = document.getElementById('sync-line');
-  const slot = activePanel?.querySelector('[data-sync-slot]');
-  const head = activePanel?.querySelector('.section-heading');
+  const title = activePanel?.querySelector('.section-heading h2');
   // 已經在位置上就不搬：搬動會讓按著的「重新整理資料」失去焦點。
-  if (slot != null) {
-    if (slot.lastElementChild !== syncLine) slot.append(syncLine);
-  } else if (head != null && head.nextElementSibling !== syncLine)
-    head.after(syncLine);
+  if (title != null && title.nextElementSibling !== syncLine)
+    title.after(syncLine);
   draw?.(activeId);
   // 換頁後把焦點帶到該區標題，鍵盤與報讀使用者才不會停在導覽列上。
   const heading = document.getElementById(
@@ -161,6 +186,13 @@ export function initWorkspaceTabs({ onDenied, onPanel } = {}) {
   window.addEventListener('hashchange', () =>
     applyWorkspacePanel({ scroll: true, draw: onPanel })
   );
+  // 審核頁交給工作臺、或又蓋回來時網址不會變：看外框的 class，選單才跟得上。
+  let calendar = onCalendar();
+  new MutationObserver(() => {
+    if (calendar === onCalendar()) return;
+    calendar = !calendar;
+    applyWorkspacePanel();
+  }).observe(document.documentElement, { attributeFilter: ['class'] });
   applyWorkspacePanel({ draw: onPanel });
   if (window.location.hash !== '')
     window.requestAnimationFrame(() =>

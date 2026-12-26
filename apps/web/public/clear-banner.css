@@ -43,9 +43,10 @@
   height: calc(var(--clear-tree) * 1.27);
   width: var(--clear-tree);
 }
+/* 字級封頂：放大文字時一句仍斷在詞之間，不會只掉一個字。 */
 [data-clear] > strong {
   color: var(--forest-dark);
-  font: var(--weight-regular) var(--text-2xl) / var(--leading-tight)
+  font: var(--weight-regular) min(var(--text-2xl), 13vw) / var(--leading-tight)
     var(--font-serif-tc);
 }
 /* 小字放不下時整段換行，日期不拆開。 */

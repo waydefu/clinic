@@ -23,7 +23,6 @@
   --cp-mark: #ecc566;
 }
 .calendar-pilot-root {
-  min-height: 100vh;
   min-height: 100dvh;
   background: var(--canvas);
   color: var(--ink);
@@ -55,7 +54,7 @@
 .cp-shell[data-view='review'] .cp-topbar {
   border-color: var(--line-strong);
 }
-.calendar-pilot-active body > :not(.calendar-pilot-root) {
+.calendar-pilot-active body > :not(.calendar-pilot-root, dialog) {
   display: none !important;
 }
 .cp-shell {
@@ -136,9 +135,7 @@
   background: var(--surface);
   box-shadow: var(--elevation-1);
 }
-.cp-card h1,
-.cp-card h2,
-.cp-card h3 {
+.cp-card :is(h1, h2, h3) {
   margin: 0 0 var(--space-2xs);
 }
 /* :where 不加權重，提示框自己的字色才蓋得過。 */
@@ -230,12 +227,10 @@
   background: var(--surface);
   color: var(--forest-dark);
   font-weight: var(--weight-bold);
-  word-break: keep-all;
   overflow-wrap: anywhere;
-}
-/* 「返回工作臺」是連結，外觀與按鈕相同。 */
-a.cp-button {
+  /* 「返回工作臺」是連結，外觀與按鈕相同。 */
   text-decoration: none;
+  word-break: keep-all;
 }
 /* 處理中：同卡其他決定按鈕停用並淡化（停用元件不受對比規範），卡片換底色。 */
 .cp-button[aria-disabled='true']:not([data-pending]) {
@@ -294,8 +289,31 @@ a.cp-button {
 :is(.cp-form, .cp-inline-field, .cp-correction) :is(input, select) {
   width: 100%;
 }
-.cp-form .cp-full {
+:is(.cp-form .cp-full, .cp-error, .cp-pair) {
   grid-column: 1 / -1;
+}
+/* 日期和時間同一列；放不下就上下排。 */
+.cp-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.cp-pair > label {
+  flex: 1 8.5rem;
+}
+.cp-pair > label + label {
+  flex-basis: 6rem;
+}
+/* 沒填好的那一格：紅框在欄位上，紅字在它正下方。 */
+.cp-form [aria-invalid='true'] {
+  border: 2px solid var(--danger);
+}
+.cp-error {
+  margin: calc(-1 * var(--space-2xs)) 0 0;
+  color: var(--danger);
+}
+.cp-half + .cp-half + .cp-error {
+  grid-column: 2;
 }
 .cp-correction .cp-full {
   margin: 0;
@@ -321,9 +339,6 @@ a.cp-button {
   border-radius: var(--radius-sm);
   background: var(--amber-light);
   color: var(--amber);
-}
-.cp-row > .cp-alert {
-  margin: 0;
 }
 /* 審核頁的狀態列有結果時和提示框同一組顏色。 */
 :is(.cp-alert, .cp-status-line)[data-tone='info'] {
@@ -355,7 +370,8 @@ a.cp-button {
   color: var(--ink-muted);
 }
 /* 頁首：標題、讀取時間與重新讀取同一列；下面一句話說有幾筆要確認。 */
-.cp-head h1 {
+.cp-head h1,
+.cp-row > .cp-alert {
   margin: 0;
 }
 .cp-card h1,
@@ -435,7 +451,8 @@ a.cp-button {
   border: 0;
   background: none;
 }
-.cp-undelivered .cp-list-item p {
+.cp-undelivered .cp-list-item p,
+[data-takeover-notices] > p {
   margin: 0;
 }
 /* 接手後要人看一下的預約：同一區，每筆右邊（窄的時候在下面）一顆「知道了」。
@@ -443,9 +460,6 @@ a.cp-button {
    20 個字寬時按鈕換到下面靠右，和字之間空一點（盲測 12/17 第 11 項）。 */
 [data-takeover-notices] {
   margin-top: var(--space-2xs);
-}
-[data-takeover-notices] > p {
-  margin: 0;
 }
 /* 每筆有一顆按鈕：兩顆之間留空，不貼在一起。 */
 [data-takeover-notices] .cp-list {
@@ -536,6 +550,17 @@ a.cp-button {
 .cp-diff:has(.cp-time dd + dd) {
   grid-column: span 2;
 }
+/* 「要看一下」的時間在標題與說明之間：占到按鈕那一欄為止，欄線和別張卡對齊。 */
+.cp-main:has(.cp-diff) {
+  display: grid;
+  grid: auto / subgrid;
+  gap: var(--space-2xs);
+  grid-column: 1 / -2;
+  align-items: center;
+}
+.cp-main > :is(p, ul) {
+  grid-column: 1 / -1;
+}
 @media (max-width: 64rem) {
   /* 中寬：文字一整列，下面兩等份。 */
   .cp-event[data-candidate-group] > .cp-row {
@@ -616,7 +641,7 @@ button.cp-side > :last-child {
 }
 /* 跨日的起訖各占一列：這個寬度放得下一組日期與起訖，放不下第二個日期。 */
 .cp-value {
-  display: flex;
+  display: inline-flex;
   align-self: center;
   max-width: min(19rem, 100%);
   flex-wrap: wrap;
@@ -624,6 +649,10 @@ button.cp-side > :last-child {
   justify-content: center;
   gap: 0 var(--space-2xs);
   font-weight: var(--weight-medium);
+}
+/* 視窗裡的字靠左，放不下折行時日期與時間也靠左。 */
+.cp-dialog .cp-value {
+  justify-content: start;
 }
 /* 換了一天才加重日期；其他時候日期是一般字，眼睛先看到不一樣的那個。 */
 .cp-value > .cp-when:nth-of-type(odd) {
@@ -688,12 +717,9 @@ button.cp-side > :last-child {
   color: var(--ink);
   box-shadow: var(--elevation-3);
 }
-/* 確認框：只要放得下「原本 → 新的」，按鈕撐滿，右邊不空一塊。 */
+/* 確認框：只要放得下一組日期時間，按鈕撐滿，右邊不空一塊。 */
 .cp-dialog:has(#cp-confirm-detail) {
   max-width: 27rem;
-}
-#cp-confirm-detail .cp-value {
-  justify-content: start;
 }
 /* 確認框的結果一行寫一邊；卡片的說明一行寫一種情況。 */
 #cp-confirm-detail,

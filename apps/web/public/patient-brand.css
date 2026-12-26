@@ -82,6 +82,19 @@
   }
 }
 
+/* 第二步讀不到時段：說明直接寫在卡片上，不再套一個白框；框會切到右上角的樹。 */
+#patient-read-status:has(> strong) {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+/* 一個時段都沒有時，紅框緊接在標題下面：往下讓到樹的下緣（手機標題自己一行，本來就在下面）。 */
+@media not all and (max-width: 48rem) {
+  .patient-slot-dates:empty ~ #patient-read-status:not(:has(> strong)) {
+    margin-top: var(--space-2xl);
+  }
+}
+
 /* 送出沒成功、下一步是「重試」或打電話時，「送出預約」退成次要（G1）；結果不明時
    只留「重試」，客人改了內容才再出現。 */
 .patient-body .booking-submit:has(+ .form-status .button-primary) {
@@ -133,14 +146,14 @@ button.patient-slot-date {
 .patient-body .form-status[data-state='error']::before {
   margin-inline-start: calc(-0.14em - var(--space-3xs));
 }
-/* 查詢視窗的紅框：按鈕撐滿，並補回替驚嘆號縮的那一段，左右一樣寬。 */
+/* 查詢視窗、「時段不見了」的紅框：按鈕撐滿，並補回替驚嘆號縮的那一段，左右一樣寬。 */
 .patient-body
-  .booking-management-dialog
+  :is(.booking-management-dialog, .booking-panel-title)
   .form-status[data-state='error']:not(:has(> strong))
   > .button {
   margin-inline-start: calc(-0.14em - var(--space-3xs));
   max-width: none;
-  width: auto;
+  width: calc(100% + 0.14em + var(--space-3xs));
 }
 /* 深色主題：國籍兩格的外框和輸入欄一樣亮；沒選的圓圈和方框畫成空心。 */
 :root[data-theme='dark'] .choice-row .consent-preview {
@@ -156,21 +169,72 @@ button.patient-slot-date {
 :root[data-theme='dark'] #patient-booking-form [type='radio']:not(:checked) {
   border-radius: var(--radius-circle);
 }
-/* 漏填時的「還差 N 項」（modules/patient-history.js）：停在畫面上緣，補到哪裡都看得到。 */
+/* 第三步的時段不見了：電腦一排（字在左、「重選時段」在右），手機照上面撐滿。驚嘆號不佔
+   位置：字放大兩倍時，第一行放不下會把它單獨留在上一行。
+   「送出預約」同時變淡，和全站停用的按鍵一樣；按了會帶到「重選時段」。 */
+#booking-slot-gone::before {
+  position: absolute;
+  translate: 0 0.4em;
+}
+#booking-slot-gone > .button {
+  padding-inline: var(--space-xs);
+}
+@media not all and (max-width: 48rem) {
+  .patient-body #booking-slot-gone:not([hidden]) {
+    align-items: center;
+    display: flex;
+  }
+  #booking-slot-gone::before {
+    translate: none;
+  }
+  .patient-body .booking-panel-title #booking-slot-gone > .button {
+    margin: 0 0 0 auto;
+    padding-inline: var(--space-md);
+    width: auto;
+  }
+}
+.patient-body .booking-submit[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.56;
+}
+/* 漏填時的「還差 N 項」（modules/patient-history.js）：停在畫面上緣，補到哪裡都看得到。
+   和左邊的「* 必填」同一行：自己不佔高度（下邊距是負的自身高度），出現時欄位不會往下跳。 */
+.form-required-note {
+  line-height: var(--space-xl);
+  margin-bottom: calc(-1 * var(--space-2xs));
+}
 .patient-left {
+  align-content: center;
   background: var(--danger-light);
   border: 1px solid var(--danger-line);
   border-radius: var(--radius-pill);
   color: var(--danger);
   font-weight: var(--weight-bold);
-  margin: 0 0 var(--space-xs) auto;
-  padding: var(--space-3xs) var(--space-sm);
+  height: var(--space-xl);
+  line-height: 1;
+  margin: 0 0 calc(-1 * var(--space-xl)) auto;
+  padding: 0 var(--space-sm);
   /* 停在欄位上面時，不擋住要按的東西。 */
   pointer-events: none;
   position: sticky;
   top: calc(var(--patient-header-height) + var(--space-2xs));
+  white-space: nowrap;
   width: fit-content;
   z-index: 1;
+}
+@container brand-panel (width < 14rem) {
+  .patient-left {
+    padding-inline: var(--space-3xs);
+  }
+  /* 有些裝置的字型空白較寬，兩邊會碰到。 */
+  .patient-left,
+  .form-required-note {
+    word-spacing: -0.15em;
+  }
+}
+/* 上面的說明自己有下邊距，標題區不用再加。 */
+.patient-body [data-booking-step='3'] .booking-panel-heading {
+  margin-bottom: 0;
 }
 /* 國籍、測試版本漏填：和其他欄位一樣用紅框。 */
 .consent-preview:has(.field-error:not([hidden])),
@@ -257,7 +321,7 @@ button.patient-slot-date {
   }
   .form-required-note {
     grid-row: 1;
-    margin-bottom: var(--space-xs);
+    margin-bottom: var(--space-2xs);
   }
   .patient-form-section {
     align-self: start;

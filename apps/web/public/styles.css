@@ -1401,7 +1401,7 @@ textarea {
   word-break: keep-all;
 }
 /* 「重試」只有兩個字，排在訊息句子旁邊：整顆不斷開（曾被擠成「重／試」兩行）。 */
-.patient-body .inline-retry {
+.patient-body :is(.inline-retry, .hold) {
   white-space: nowrap;
 }
 /* 日期時間（.when）與電話各是一整塊：放不下就整塊換到下一行；只有比整行還寬（放大
@@ -1414,6 +1414,10 @@ textarea {
   flex-shrink: 0;
   max-width: 100%;
 }
+/* 電話和後面的標點是同一塊；告知全文裡的電話就在句子裡，標點不會掉到下一行。 */
+.patient-body :is(.phone, .policy-dialog-body) a[href^='tel:'] {
+  display: inline;
+}
 /* 句子裡的電話連結跟著文字顏色走（保留底線），不用瀏覽器預設的藍與紫；
    :where 不加權重，頁尾與按鈕自己的顏色照舊。 */
 :where(.patient-body a[href^='tel:']:not(.button)) {
@@ -1424,6 +1428,16 @@ textarea {
 .patient-hero > div,
 .patient-body .booking-footer {
   container-type: inline-size;
+}
+/* 頁尾和上面的卡片同一條左右緣；電腦四欄時，最右邊那一欄的內容也貼齊右緣。 */
+.patient-body footer.patient-footer > .booking-footer {
+  /* 和 clinic-booking.css 的 --booking-column 同寬。 */
+  max-width: 64rem;
+}
+@media not all and (max-width: 64rem) {
+  .patient-body .booking-footer__grid {
+    grid-template-columns: 1fr repeat(3, auto);
+  }
 }
 @container (width < 40rem) {
   .patient-body :is(.booking-facts, .booking-footer__grid) {
@@ -1995,13 +2009,15 @@ label:has(> input[type='radio']) {
   }
   .booking-stepper li {
     flex-direction: column;
+    /* 字放大兩倍時名稱仍放得下兩行；從上緣排，三個圓圈才在同一條水平線。 */
+    font-size: min(var(--text-body), 9vw);
     gap: var(--space-3xs);
-    justify-content: center;
-    padding-inline: var(--space-3xs);
+    padding-inline: 0;
     text-align: center;
   }
   .booking-stepper li strong {
     line-height: 1.25;
+    word-break: keep-all;
   }
   .booking-stepper li span {
     height: 1.9rem;

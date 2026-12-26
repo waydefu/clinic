@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './support/test';
 import { hours, serve, visit, type Seed } from './support/followup';
@@ -267,6 +267,93 @@ test.describe('填表', () => {
   });
 });
 
+test.describe('已選的樣子', () => {
+  for (const width of [320, 375, 1280])
+    test(`已選是淺底加勾，只有「建立預約」用漸層；選了寬度不變、勾不碰字（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openOnline(page);
+      const slots = page.locator('#slots');
+      await chooseCalendarSlot(slots);
+      const look = (target: Locator) =>
+        target.evaluate((element) => {
+          const style = getComputedStyle(element);
+          const mark = getComputedStyle(element, '::before');
+          const box = element.getBoundingClientRect();
+          // 旋轉 45° 的勾：中心不動，外接範圍是 (寬＋高)／√2。
+          const w = parseFloat(mark.width) + parseFloat(mark.borderRightWidth);
+          const h =
+            parseFloat(mark.height) + parseFloat(mark.borderBottomWidth);
+          const half = (w + h) / (2 * Math.SQRT2);
+          const x =
+            box.left +
+            parseFloat(style.borderLeftWidth) +
+            parseFloat(mark.left) +
+            w / 2;
+          const y =
+            box.top +
+            parseFloat(style.borderTopWidth) +
+            parseFloat(mark.top) +
+            parseFloat(mark.marginTop) +
+            h / 2;
+          const texts = document.createTreeWalker(
+            element,
+            NodeFilter.SHOW_TEXT
+          );
+          const touching: string[] = [];
+          while (texts.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(texts.currentNode);
+            for (const rect of range.getClientRects())
+              if (
+                rect.width > 0 &&
+                x + half > rect.left &&
+                x - half < rect.right &&
+                y + half > rect.top + rect.height / 4 &&
+                y - half < rect.bottom - rect.height / 4
+              )
+                touching.push(texts.currentNode.textContent!);
+          }
+          return {
+            face: style.backgroundImage,
+            mark: mark.content,
+            inside:
+              mark.content === 'none' ||
+              (x - half >= box.left && x + half <= box.right),
+            touching,
+            width: box.width
+          };
+        });
+      const chosen = {
+        face: 'none',
+        mark: '""',
+        inside: true,
+        touching: []
+      };
+      expect(await look(slots.locator('.sc-day.is-selected'))).toMatchObject(
+        chosen
+      );
+      expect(await look(slots.locator('.slot-chip.is-selected'))).toMatchObject(
+        chosen
+      );
+      for (const input of [
+        chip(page, 'kind', 'initial'),
+        chip(page, 'nationality', 'domestic'),
+        page.locator('#booking-items [data-booking-item]').nth(1),
+        chip(page, 'notice-channel', 'front_desk')
+      ]) {
+        const label = input.locator('xpath=..');
+        const before = await look(label);
+        await input.check();
+        const after = await look(label);
+        expect(after).toMatchObject(chosen);
+        expect(Math.abs(after.width - before.width)).toBeLessThan(0.5);
+      }
+      expect((await look(submit(page))).face).toContain('gradient');
+    });
+});
+
 test.describe('底部的條寫出還缺什麼', () => {
   for (const width of [320, 375, 1280])
     test(`多的時候寫幾項，剩一兩項寫名稱，條不變高（${width}px）`, async ({
@@ -318,7 +405,8 @@ test.describe('底部的條寫出還缺什麼', () => {
     const text = (await dock.innerText()).replace(/\s+/g, ' ').trim();
     expect(text).toBe('還缺時間和 6 項資料 建立預約');
     expect((await dock.boundingBox())!.height).toBeLessThanOrEqual(height + 1);
-    expect(await ink()).not.toBe(plain);
+    // 樣式在下一個畫格才套上：量到變了為止。
+    await expect.poll(ink).not.toBe(plain);
     // 同一句由頁面唯一的公告區唸出來。
     await expect(page.locator('#status')).toHaveText('還缺時間和 6 項資料');
     await expect(page.locator('#status')).toHaveAttribute('role', 'status');

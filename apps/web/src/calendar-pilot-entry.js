@@ -71,6 +71,7 @@ import {
   fillSlotPicker,
   googleDayUrl,
   isGone,
+  isOneSlot,
   outcomeMessage,
   patientLabel,
   rangeParts,
@@ -110,13 +111,6 @@ const FILTERS = {
   busy: '忙碌',
   look: '要看一下'
 };
-
-function calendarPilotFirebaseApp(config) {
-  const existing = getApps().find(
-    (app) => app.name === CALENDAR_PILOT_FIREBASE_APP
-  );
-  return existing ?? initializeApp(config, CALENDAR_PILOT_FIREBASE_APP);
-}
 
 /** 只動這台電腦上的登入，不連網路：斷線或維護中也要做得完。 */
 export async function signOutCalendarPilotFirebase() {
@@ -176,7 +170,7 @@ function showInlineError(container, error) {
     }
   }
   let node = container.querySelector(':scope > [data-inline-error]');
-  if (node === null) {
+  if (!node) {
     node = textNode('p', 'cp-alert', '');
     node.dataset.tone = 'error';
     node.dataset.inlineError = '';
@@ -220,17 +214,16 @@ function confirmAction(
     heading.id = 'cp-confirm-heading';
     const text = textNode('p', '', detail);
     text.id = 'cp-confirm-detail';
-    if (change) {
-      // 和清單同一種大時間：「15:30 → 16:00」；換了一天才寫成兩行、兩邊都有日期。
-      const [from, to] = change.map(whenSpans);
-      const sameDay = change[0][0] === change[1][0];
-      for (const parts of sameDay
-        ? [[...from, textNode('span', '', '→'), ...to.slice(-1)]]
-        : [[...from, '→'], to]) {
-        const value = textNode('span', 'cp-value', '');
-        value.append(...parts);
-        text.append(value);
-      }
+    // 時間（陣列）和清單同一種大字，其他照寫。日期一定寫：結束拖到隔天時，只寫後半會
+    // 把隔天的結束當成新的開始。
+    for (const piece of change || []) {
+      const value = textNode(
+        'span',
+        Array.isArray(piece) ? 'cp-value' : '',
+        ''
+      );
+      value.append(...whenSpans(piece));
+      text.append(value);
     }
     text.append(...textNode('p', '', after).childNodes);
     dialog.setAttribute('aria-labelledby', heading.id);
@@ -282,9 +275,9 @@ function afterNextFrame(callback) {
  */
 function paintStatus() {
   const line = statusLine();
-  if (line === null) return;
-  if (statusMessage === null) delete line.dataset.tone;
-  else line.dataset.tone = statusMessage.tone;
+  if (!line) return;
+  if (statusMessage) line.dataset.tone = statusMessage.tone;
+  else delete line.dataset.tone;
   line.textContent = '';
   // 同一段時間內連續更新只寫最後一次，同一則訊息不會被寫入兩遍。
   const paint = ++statusPaint;
@@ -300,7 +293,7 @@ function paintStatus() {
 function announce(text, tone = 'info', near) {
   statusMessage = text ? { text, tone } : null;
   paintStatus();
-  if (near === undefined || near === null) return;
+  if (!near) return;
   const note = textNode('p', 'cp-alert', text);
   note.dataset.tone = tone;
   near.after(note);
@@ -382,13 +375,6 @@ const endSessionAndReload = async () => {
   location.reload();
 };
 
-// 只有工作臺會要求重新登入。說明卡要先出現：登出一開始就會清掉登入狀態。登出沒完成
-// 時重新載入，開機流程會顯示「登出未完成」與重試。
-function endSessionAfterWrongAccount() {
-  showSessionEnded(WRONG_ACCOUNT_MESSAGE);
-  endSession().catch(() => location.reload());
-}
-
 /** 每次都讓人選帳號：共用的電腦上不會沿用上一個人的。 */
 const googleProvider = () =>
   new GoogleAuthProvider().setCustomParameters({ prompt: 'select_account' });
@@ -401,7 +387,12 @@ async function freshIdToken() {
     actorId: calendarPilotVerifiedActor()?.actorId,
     user,
     reuse: reauthReuse,
-    onWrongAccount: endSessionAfterWrongAccount,
+    // 只有工作臺會要求重新登入。說明卡要先出現：登出一開始就會清掉登入狀態。登出沒
+    // 完成時重新載入，開機流程會顯示「登出未完成」與重試。
+    onWrongAccount() {
+      showSessionEnded(WRONG_ACCOUNT_MESSAGE);
+      endSession().catch(() => location.reload());
+    },
     async popup() {
       const result = await reauthenticateWithPopup(user, googleProvider());
       return result.user.getIdToken(true);
@@ -455,13 +446,6 @@ async function completeGoogleSignIn() {
   });
 }
 
-function showLogin(statusMessage) {
-  loginView();
-  if (!statusMessage) return;
-  const node = root.querySelector('[data-login-status]');
-  if (node !== null) node.textContent = statusMessage;
-}
-
 // 標誌與描繪動畫用到才載入；讀不到時留著替代文字。
 const LOGIN_MARK =
   '<img class="login-mark" alt="一森渼 Beau Essence" width="760" height="1480" />';
@@ -489,13 +473,13 @@ const onReviewPage = () =>
   new URLSearchParams(location.search).get('calendarPilot') === '1';
 const BACK_TO_WORKBENCH = '<a class="cp-button" href="/staff">返回工作臺</a>';
 
-function loginView() {
+function showLogin(statusMessage = '') {
   root.innerHTML = assertRenderable(`
     <main class="login-view" aria-labelledby="cp-login-heading">
       <section class="login-card">
         ${LOGIN_MARK}
         <h1 id="cp-login-heading" class="visually-hidden">${onReviewPage() ? '日曆審核登入' : '員工登入'}</h1>
-        <p class="login-note" data-login-status role="status" aria-live="polite"></p>
+        <p class="login-note" data-login-status role="status" aria-live="polite">${escapeHtml(statusMessage)}</p>
         <button class="cp-button cp-button-primary" data-google-login type="button">用 Google 帳號登入</button>
         <p class="login-lead">只有診所員工可以登入。</p>
         <p class="login-lead">這是測試網站，只放測試資料：請不要輸入真實客人的姓名、電話或病歷。</p>
@@ -657,26 +641,34 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
   const clinic = at(candidate.before);
   const ours = clinic || '診所的時間';
   const theirs = google || ' Google 的時間';
-  // 選哪一個時間：只寫會變的那一邊，從幾點變成幾點。有一邊的時間讀不到就兩邊各寫
-  // 一行文字。
+  // 選哪一個時間：一行寫會變的那一邊從幾點改成幾點，一行寫另一邊不變。有一邊的時間
+  // 讀不到就兩邊各寫一行文字。
   const known = Array.isArray(from) && Array.isArray(to);
   const sides = (changing, ours, google) =>
     known
-      ? `${name}\n${changing}`
+      ? `${name}\n${changing}：從 `
       : `${name}\n診所：${clinic ? '' : '現在讀不到時間，'}${ours}\nGoogle 日曆：${google}\n${clinic ? '' : '可以先返回，按「重新讀取」，讀到時間再決定。\n'}`;
+  // 門診預約採用後，系統會把那一格寫成 30 分鐘，並在診所原本的時間留一格「改期」；
+  // 只改開始時間，Google 拖長的結束時間不算。合成預約（測試日曆）不會寫回 Google。
+  const managed = candidate.displayLabel === '診所預約';
+  const stays = managed
+    ? `這一格${isOneSlot(candidate) ? '不動' : '改成 30 分鐘'}，診所原本的時間會留一格「改期」`
+    : '不變';
+  const time = (item, parts) => (managed ? timeParts(item.startsAt) : parts);
   const useGoogle = (action, after) =>
     decision(
       action,
       '採用 Google 的時間',
       `${name}已改到${theirs}。`,
-      sides(
-        '診所',
-        `${clinic && `從${clinic} `}改成${theirs}`,
-        `維持${theirs}`
-      ),
+      sides('診所', `${clinic && `從${clinic} `}改成${theirs}`, stays),
       true,
       after,
-      known && [from, to]
+      known && [
+        time(candidate.before, from),
+        ' 改成 ',
+        time(candidate, to),
+        `\nGoogle 日曆：${stays}\n`
+      ]
     );
   const deleted = candidate.kind === 'cancel_appointment';
   // 要選哪一邊的卡片，「保留診所」一律排在前面。
@@ -703,7 +695,7 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
           !candidate.visit
           ? CHANGEABLE
           : UNDOABLE,
-        known && [to, from]
+        known && [to, ' 改回 ', from, '\n診所：不變\n']
       );
   // 兩邊都沒有東西會變：不用紅字。伺服器不收「放回來」，「無法復原」照實留著。
   if (isGone(candidate) || neverClosed(candidate))
@@ -874,10 +866,7 @@ function candidateItem(candidate, correctionContext) {
   if (others.length > 0)
     meta.textContent = `變更 ${others.map((field) => (field === 'operationalStatus' ? '預約狀態' : '其他欄位')).join('、')}`;
   else meta.remove();
-  if (
-    typeof candidate.suggestedPatientId === 'string' &&
-    typeof candidate.suggestedPatientName === 'string'
-  ) {
+  if (candidate.suggestedPatientId && candidate.suggestedPatientName) {
     // 建議的病患寫在按鈕之前，按鈕本身也寫出是誰。
     item
       .querySelector('.cp-main')
@@ -943,11 +932,9 @@ function candidateItem(candidate, correctionContext) {
   // 只有一個原因時寫成一句話，不放項目符號。
   else if (errors.length === 1) validation.classList.add('cp-single');
   const actions = item.querySelector('.cp-actions');
-  if (
-    candidate.kind === 'invalid_format' &&
-    candidate.status !== 'unmatched' &&
-    candidate.status !== 'conflict'
-  ) {
+  // 看不懂的事件：先看是哪一天幾點，再看怎麼處理。
+  if (headline.mark === '要看一下') title.after(item.querySelector('.cp-diff'));
+  if (candidate.kind === 'invalid_format' && candidate.status === 'pending') {
     const correct = newButton(
       correctionContext.busyOnly ? '設成忙碌時段' : '補上資料'
     );
@@ -1201,8 +1188,7 @@ async function candidateFailed(candidate, error, button) {
   // 409：別人已處理或資料已更新。自動重讀清單，再把說明留在同一張卡上。
   const next = cardsAfter(candidate.candidateId);
   // 伺服器給了明確原因（例如時段已過）就照實說，不走「請通知管理者」。
-  const serverReason =
-    typeof error.reason === 'string' ? error.message : undefined;
+  const serverReason = error.reason && error.message;
   let message = '這筆剛被別人處理或更新過。清單已重新讀取，請看過再按。';
   leaveResult(candidateCard(candidate.candidateId), message, 'error');
   try {
@@ -1221,7 +1207,7 @@ async function candidateFailed(candidate, error, button) {
     card.dataset.status === candidate.status;
   showInlineError(
     card,
-    serverReason !== undefined
+    serverReason
       ? `${serverReason}資料沒有變。不採用時，請按卡片上的另一個按鈕。`
       : unchanged
         ? '這筆處理不了，再按也一樣，診所那筆預約可能已經不在了。資料沒有變，請通知管理者。'
@@ -1576,7 +1562,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     if (candidates.length > 0)
       lead.append(
         ...withBreaks(
-          `${candidates.length} 筆要確認${candidates.length > 1 ? '，照日期排，讀不到時間的在最後' : ''}。確認前，診所的預約不變，Google 已是新的。`.match(
+          `${candidates.length} 筆要確認${candidates.length > 1 ? '，照日期排，讀不到時間的在最後' : ''}。Google\u00a0已經改了，診所等確認後才改。`.match(
             /.+?[，。]/g
           )
         )
@@ -1587,7 +1573,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
         lead.setAttribute('data-clear', '');
         // 樣子在 clear-banner.css，和「今天沒有預約」同一套；窄的時候在這裡換行。
         lead.innerHTML = assertRenderable(
-          `<strong>目前沒有<wbr>要確認的</strong>${sync.lastSuccessfulSyncAt ? `<span>上次同步 ${displayTime(sync.lastSuccessfulSyncAt)}</span>` : ''}`
+          `<strong>有新的變更<wbr>會列在這裡</strong>${sync.lastSuccessfulSyncAt ? `<span>上次同步 ${displayTime(sync.lastSuccessfulSyncAt)}</span>` : ''}`
         );
         // 都處理完：只留一個標題，焦點也回到它。還有沒送到或要看一下的（或這個角色
         // 讀不到有沒有）就不說「都一致」。
@@ -1909,7 +1895,10 @@ async function handoffToStaffWorkbench() {
 
 void bootCalendarPilot({
   initializeAuth: (config) =>
-    (auth = getAuth(calendarPilotFirebaseApp(config))),
+    (auth = getAuth(
+      getApps().find(({ name }) => name === CALENDAR_PILOT_FIREBASE_APP) ??
+        initializeApp(config, CALENDAR_PILOT_FIREBASE_APP)
+    )),
   mountRoot() {
     root = document.createElement('div');
     root.className = 'calendar-pilot-root';

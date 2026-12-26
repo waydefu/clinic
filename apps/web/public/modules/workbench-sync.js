@@ -162,6 +162,7 @@ export function startWorkbenchSync({
     onStatus: (status) => {
       elements['sync-line'].hidden = false;
       elements['sync-line'].classList.toggle('is-failed', !status.ok);
+      elements['sync-line'].classList.toggle('is-waiting', !!status.waiting);
       elements['sync-title'].hidden = status.ok;
       // 手機的今天頁只露出「更新於 14:05」：「資料」兩個字分開放，樣式才收得起來。
       // 更新不了時收起「可能不是最新的」：標題已經說了，紅框才只有兩行。

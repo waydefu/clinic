@@ -18,22 +18,34 @@ function syncStatusVisibility() {
   // 隱藏區就佔回 54px；用 CSSOM（CSP 允許）直接指定。
   status.style.position = hidden ? 'absolute' : '';
 }
-// 訊息裡的診所電話一律做成可撥的連結（年長者在手機上直接點）。標點後面放 <wbr>：
-// WebKit 的 keep-all 連標點後面也不換行，會折成「…生日／。還是…」。
+// 整句不拆字（keep-all）時，差一點放不下會剛好斷在標點前面：最後兩個字和標點不分開。
+const hold = (html) =>
+  html.replace(
+    /\p{Script=Han}{2}[，。；：？！]/gu,
+    '<span class="hold">$&</span>'
+  );
+// 訊息裡的診所電話一律做成可撥的連結（年長者在手機上直接點）；後面的標點跟著它走。標點後面
+// 放 <wbr>：WebKit 的 keep-all 連標點後面也不換行，會折成「…生日／。還是…」。
 const sentence = (text) =>
-  escapeHtml(text)
-    .replace(/[，。；]/g, '$&<wbr>')
-    .replaceAll(
-      CLINIC.phoneDisplay,
-      `<a href="${CLINIC.phoneHref}">${CLINIC.phoneDisplay}</a>`
-    );
+  hold(escapeHtml(text))
+    .replace(
+      new RegExp(`${CLINIC.phoneDisplay}([，。；]?)`, 'g'),
+      `<span class="phone"><a href="${CLINIC.phoneHref}">${CLINIC.phoneDisplay}</a>$1</span>`
+    )
+    .replace(/[，。；](<\/span>)?/g, '$&<wbr>');
 function setText(element, text) {
-  element.innerHTML = assertRenderable(sentence(text));
+  // 包一層：#patient-status 是 flex，散著的字和連結會各佔一格。沒有字就全空（樣式看 :empty）。
+  element.innerHTML = assertRenderable(
+    text && `<span>${sentence(text)}</span>`
+  );
 }
 // 測試版本那一句只在詞與詞之間換行（曾折成「填／寫的資料」）；字一個都不改。
 const phrases = (element, text) => {
   element.innerHTML = assertRenderable(
-    sentence(text).replace(/資料|會送到|保存在|診所的|我這台/g, '$&<wbr>')
+    sentence(text).replace(
+      /(資料|會送到|保存在|診所的|我這台)(?![，。；])/g,
+      '$&<wbr>'
+    )
   );
 };
 
@@ -88,7 +100,7 @@ const callButton = (tone) =>
 // 讀不到時段、沒有時段：一句標題、怎麼辦，再來是整行的按鈕（PATIENT-BOOKING-2026-12-25）。
 function notice(box, title, text = '', retry) {
   box.innerHTML = assertRenderable(
-    `<strong>${title}</strong>${text && `<p>${sentence(text)}</p>`}${retry ? '<button class="button button-primary inline-retry" type="button">重試</button>' : ''}${callButton(retry ? 'secondary' : 'primary')}`
+    `<strong>${hold(title)}</strong>${text && `<p>${sentence(text)}</p>`}${retry ? '<button class="button button-primary inline-retry" type="button">重試</button>' : ''}${callButton(retry ? 'secondary' : 'primary')}`
   );
   box.querySelector('button')?.addEventListener('click', () => retry());
 }

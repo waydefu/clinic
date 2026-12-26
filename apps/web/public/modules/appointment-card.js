@@ -176,6 +176,63 @@ export function cardActions(
   return list;
 }
 
+const BLOCKED_WORD = {
+  arrived: '已到診',
+  completed: '已完成',
+  cancelled: '已取消',
+  no_show: '已記爽約'
+};
+/**
+ * 找預約勾選後不能按的原因。`closed`＝狀態不能一起處理的（擋兩顆），`early`＝還沒開始的
+ * （只擋爽約；時間規則沒載到是 undefined），`total`＝勾了幾筆。
+ */
+export function batchWhy(closed, early, total) {
+  const words = closed.map(({ status }) => BLOCKED_WORD[status]);
+  const [first] = words;
+  const both =
+    closed.length === 0
+      ? ''
+      : total > 1
+        ? `${[...new Set(words)].map((word) => `${word} ${words.filter((each) => each === word).length} 筆`).join('、')}，不能一起取消或記爽約。`
+        : first === BLOCKED_WORD.arrived
+          ? `這筆${first}，要取消或記爽約請打開它。`
+          : `這筆${first}，不能再取消或記爽約。`;
+  const noShow =
+    early === undefined
+      ? '「標記爽約」目前無法載入，請重新整理後再試。'
+      : early.length === 0
+        ? ''
+        : total > 1
+          ? `還沒開始 ${early.length} 筆，不能記爽約。`
+          : '還沒開始的預約不能記爽約。';
+  return { both, noShow };
+}
+
+/** 原因寫在按鈕上面，報讀接到被擋住的那一顆。 */
+export function drawBatchWhy(elements, closed, early, total) {
+  const { both, noShow } = batchWhy(closed, early, total);
+  const box = elements['appointment-batch-why'];
+  const button = elements['appointment-batch-no-show'];
+  box.hidden = button.hidden || both + noShow === '';
+  const html = [
+    ['batch-why-both', both],
+    ['batch-why-no-show', noShow]
+  ]
+    .filter(([, text]) => text !== '')
+    .map(([id, text]) => `<span id="${id}">${text}</span>`)
+    .join('');
+  // 沒變就不重寫：每分鐘重畫一次，不要重複報讀。
+  if (box.innerHTML !== html) box.innerHTML = assertRenderable(html);
+  elements['appointment-batch-cancel'].setAttribute(
+    'aria-describedby',
+    both && 'batch-why-both'
+  );
+  button.setAttribute(
+    'aria-describedby',
+    `${both && 'batch-why-both'} ${noShow && 'batch-why-no-show'}`.trim()
+  );
+}
+
 function factsHtml(state, appointment) {
   const record = patientOf(state, appointment);
   // 生日：新預約只有月日（`--05-20`），換成「5月20日」；舊紀錄可能帶年份，照原樣。
@@ -271,7 +328,7 @@ const panelsHtml = (appointment) => {
   const close = (label) =>
     `<button class="button button-tertiary" type="button" data-card-panel-close>${label}</button>`;
   return [
-    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden><p class="appt-panel-who">改期，原本是：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><div class="appt-panel-actions"><p data-reschedule-hint></p>${close('不改期')}<button class="button button-primary" type="submit">確認改期</button></div></div>`,
+    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden><p class="appt-panel-who">改期，原本是：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><span class="appt-error" data-slot-error role="alert"></span><input type="hidden" name="slotId"><div class="appt-panel-actions"><p data-reschedule-hint></p>${close('不改期')}<button class="button button-primary" type="submit">確認改期</button></div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden><p class="appt-panel-who">取消這一筆：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><p data-cancel-hint>還沒選是誰要取消的</p>${close('不要取消')}<button class="button is-danger" type="submit">確認取消</button></div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>${countText(FLAG_REASON_MAX)}</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('先不加')}<button class="button button-primary" type="submit">加上注意</button></div></div>`,
     ...Object.entries(IDENTITY_ACTIONS).map(
@@ -649,9 +706,71 @@ export async function closeAppointmentCard({
 }
 
 const clearError = (panel) => {
-  for (const error of panel.querySelectorAll('[data-card-error]'))
+  for (const error of panel.querySelectorAll('.appt-error'))
     error.textContent = '';
 };
+
+/**
+ * 面板接在按到的那一顆下面：列上的「改期」放卡片最上面；卡片裡的放在那一排按鈕後面
+ * （手機一排兩顆，後面還有別的）。
+ */
+function placePanel(detail, panel, opener) {
+  const host = detail.querySelector('[data-card-actions]');
+  if (host.contains(opener)) {
+    const cells = [...host.children].filter((cell) => cell !== panel);
+    const at = cells.findIndex((cell) => cell.contains(opener));
+    // 那個動作已經不能做了（狀態換了）：放在整排後面。
+    if (at === -1) return void host.append(panel);
+    const { bottom } = cells[at].getBoundingClientRect();
+    const next = cells.find(
+      (cell, index) =>
+        index > at && cell.getBoundingClientRect().top >= bottom - 1
+    );
+    host.insertBefore(panel, next ?? null);
+  } else if (detail.contains(opener))
+    opener.closest('.appt-detail > *').after(panel);
+  else detail.firstElementChild.after(panel);
+}
+const OPENERS = {
+  cancel: 'cancel',
+  flag: 'flag_set',
+  revert: 'revert_arrival'
+};
+const openerOf = (panel) => {
+  const kind = panel.dataset.appointmentForm;
+  return kind === undefined
+    ? '[data-card-reschedule]'
+    : `[data-appointment-action="${OPENERS[kind]}"]`;
+};
+
+/** 改期還缺什麼：漏的那一欄旁邊寫紅字，焦點帶到第一個漏的；都填好才回傳 true。 */
+function rescheduleReady(panel) {
+  const who = panel.querySelector('input:checked') !== null;
+  const slot = panel.elements.slotId.value !== '';
+  const host = panel.querySelector('[data-slot-host]');
+  const dayPicked =
+    host.querySelector('[data-slot-day][aria-pressed="true"]') !== null;
+  const error = panel.querySelector('[data-slot-error]');
+  if (!who)
+    panel.querySelector('[data-card-error]').textContent =
+      '請先選是客人要改，還是診所要改。';
+  if (!slot) {
+    // 日期在月曆上半、時間在下半：紅字放在漏的那一頭。
+    if (dayPicked) host.after(error);
+    else host.before(error);
+    error.textContent = dayPicked ? '請先選時間。' : '請先選日期。';
+  }
+  const missed = !who
+    ? panel.querySelector('input[type="radio"]')
+    : slot
+      ? null
+      : (host.querySelector(
+          dayPicked ? '[data-select-slot]' : '[data-slot-day][tabindex="0"]'
+        ) ?? host.querySelector('button'));
+  missed?.focus();
+  if (who && !slot) error.scrollIntoView({ block: 'nearest' });
+  return who && slot;
+}
 
 /** 收起面板並清掉填過的內容：沒清掉會算成還沒存，擋住背景更新。 */
 function resetPanel(panel) {
@@ -678,7 +797,14 @@ export function closePanel(panel) {
 }
 
 function wire(detail, deps) {
+  // 補好了，那一欄的紅字就收掉。
+  detail.addEventListener('change', (event) => {
+    const who = event.target.closest('.appt-who');
+    if (who !== null) clearError(who);
+  });
   detail.addEventListener('click', (event) => {
+    if (event.target.closest('[data-slot-day], [data-select-slot]') !== null)
+      detail.querySelector('[data-slot-error]').textContent = '';
     if (event.target.closest('[data-notes-theirs]') !== null) {
       for (const field of detail.querySelectorAll('.notes-form input'))
         if (field.type === 'checkbox') field.checked = field.defaultChecked;
@@ -708,6 +834,15 @@ function wire(detail, deps) {
     panel.querySelector('[data-card-error]').textContent =
       '備註還沒存。請先按備註的「儲存」，或改回原本的，再送出這裡。';
     detail.querySelector('.appt-note-input').focus();
+  });
+  // 沒填完就停在這裡；填好的由 admin-bootstrap.js 送出。
+  detail.addEventListener('submit', (event) => {
+    const panel = event.target.closest('[data-reschedule-form]');
+    if (panel === null) return;
+    clearError(panel);
+    if (rescheduleReady(panel)) return;
+    event.preventDefault();
+    event.stopPropagation();
   });
   detail.addEventListener('submit', async (event) => {
     const form = event.target.closest('[data-appointment-form]');
@@ -751,7 +886,13 @@ function drawActions(detail, row, state, appointment) {
   // 「更多」開著的時候重畫，照樣開著。
   const host = detail.querySelector('[data-card-actions]');
   const more = host.querySelector('[data-card-more]')?.open === true;
+  // 接在按鈕下面的面板在這一排裡面：先移開，換好再接回去，填到一半的才留著。
+  const panels = host.querySelectorAll('.appt-panel');
+  detail.append(...panels);
   host.innerHTML = assertRenderable(parts.rest);
+  for (const panel of panels)
+    if (!panel.hidden)
+      placePanel(detail, panel, host.querySelector(openerOf(panel)) ?? host);
   if (more) host.querySelector('[data-card-more]')?.setAttribute('open', '');
   detail.querySelector('[data-card-primary]').innerHTML = assertRenderable(
     parts.primary
@@ -838,6 +979,7 @@ export async function showCardPanel(kind, opener) {
   current.detail.querySelector('[data-card-more]')?.removeAttribute('open');
   clearError(form);
   current.opener = opener;
+  placePanel(current.detail, form, opener);
   const host = form.querySelector('[data-slot-host]:empty');
   if (host !== null) current.deps.mountReschedule(form, current.id);
   form.scrollIntoView({ block: 'nearest' });
