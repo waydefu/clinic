@@ -650,6 +650,17 @@ test.describe('回診頁', () => {
     await expect(list.locator('.contact-aside')).toHaveText([
       '過了時間還沒處理的'
     ]);
+    // 過了時間的改不了誰在追：沒有人的只是灰字，沒有框、不加粗，和下拉分得開。
+    const fixed = list.locator('.contact-owner').filter({ hasText: '：' });
+    await expect(fixed).toHaveText('誰在追：還沒指派');
+    expect(
+      await fixed.evaluate((node) =>
+        [node, ...node.querySelectorAll('*')].map((part) => {
+          const look = getComputedStyle(part);
+          return `${look.fontWeight} ${look.borderTopWidth} ${look.backgroundColor}`;
+        })
+      )
+    ).toEqual(['400 0px rgba(0, 0, 0, 0)']);
     // 「之後才要打的」今天不用處理：排在整頁最後，在「還沒登錄」「還沒約」之後。
     const last = page.locator('#contact-later');
     await expect(last.locator('.subsection-title')).toHaveText('之後才要打的');

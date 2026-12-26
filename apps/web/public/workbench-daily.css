@@ -527,13 +527,7 @@
   max-width: 100%;
   text-overflow: ellipsis;
 }
-.appt-consultant .consultant-name.is-muted {
-  background: var(--tint-honey-1);
-  border: 1px solid var(--tint-honey-2);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  padding: var(--space-4xs) var(--space-2xs);
-}
+/* 底色與框只給能按的下拉；不能再指派的「還沒指派」是灰字（consultant-ui.css）。 */
 .appt-consultant .consultant-select[data-current=''] {
   background-color: var(--tint-honey-1);
   border-color: var(--field-border);
