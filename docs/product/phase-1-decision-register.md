@@ -4555,6 +4555,16 @@ clinic's own site. The owner selected the repository schedule later on
 
 - Status: approved
 
+## PERF-BUSINESS-TAB-2026-12-27：商務桶放寬到 16 KiB
+
+決策人：負責人（2026-12-27）。原話：「只要需要放宽的，一律放宽。几 KB 那个根本就没差。除非真的夸张到几百 KB放宽一定要留纪录」，由協調會話轉達。未另提供 approval ID，不另造。本條依 `PERF-BUSINESS-TAB-2026-12-23` 最後一句另立帶日期的條目；不授權部署、雲端操作或真實資料。
+
+- **內容**：`apps/web/deferred-asset-budget.json` 的 `businessTab` 從 15,360 B 改為 16,384 B；腳本常數 `BUSINESS_TAB_GZIP_BUDGET_BYTES` 從 `15 * KIB` 改為 `16 * KIB`。雙鑰匙設計不變（json 只能更嚴）。
+- **原因**：打開商務分頁那一次沒載到驗證碼模組時，匯出、下載與法律保全會一直被拒，又沒有地方輸入驗證碼。補上「需要時再載一次」後實測 15,587 B。
+- **代價**：主管第一次打開商務分頁時最多多下載約 1 KB。
+- **不變**：其他桶、首屏與其他頁面的預算。
+- Status: approved
+
 ## SMALL-LEFTOVERS-2026-12-27 工作臺以前記下的小瑕疵一次清完
 
 決策人：負責人（2026-12-27）。原話：「有瑕疵都要一起修掉，不要留到下次」「之前有记录的小瑕疵也一起处理掉」，由協調會話轉達。未另提供 approval ID，不另造。下面的寫法由施工時選定，屬於這個授權的範圍。本條不授權部署、雲端變更或真實資料。

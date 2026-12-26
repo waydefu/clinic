@@ -78,6 +78,9 @@
   padding: 0 var(--space-sm);
   text-decoration: none;
 }
+.task-pill :is(.task-word, .task-word > span) {
+  color: inherit;
+}
 .task-pill b {
   font-family: var(--font-figure);
   font-size: var(--text-md);

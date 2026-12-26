@@ -1,9 +1,9 @@
 # 角色權限矩陣（RBAC Matrix）
 
 **狀態：** 現況 inventory＋plan-only 權限提案。Canonical role 集合已於 2026-08-06
-收斂到 domain；2026-09-13 已補上委派授權碼的 server-side KDF verifier、
-atomic attempt persistence、denied-event sink、staff IdP mapping、session
-lifetime 評估，以及工作臺 stored role `admin→manager`（schema v8）。
+收斂到 domain；2026-09-13 已補上 staff IdP mapping、session lifetime 評估，
+以及工作臺 stored role `admin→manager`（schema v8）。同日補上的委派授權碼
+伺服器端程式已於 2026-12-27 移除（見下段）。
 
 **來源接線與證據界線：** `InternalTestBookingModule` 使用
 `createRbacAppointmentPolicy` 與 `createScheduleAuthorizationPolicy`，兩者呼叫

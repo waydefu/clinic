@@ -240,7 +240,7 @@ export async function requestBusinessApi(
   } = {}
 ) {
   const csrf = storage?.getItem('calPilotCsrf');
-  if (!csrf) throw new Error('商務與驗收需連線診所測試伺服器才能使用。');
+  if (!csrf) throw new Error('用量與匯出需連線診所測試伺服器才能使用。');
 
   const verb = method.toUpperCase();
   const headers = {
@@ -530,19 +530,38 @@ function reportError(error) {
     : '操作未完成，請稍後再試。';
 }
 
-/** 等待重新登入時欄位仍可編輯：送出前內容要與按下時相同，否則不送。 */
-const unchangedSince = (readPayload, payload) => ({
-  stillValid: () => JSON.stringify(readPayload()) === JSON.stringify(payload),
-  changedMessage: CONTENT_CHANGED
-});
+// 開頁時驗證碼模組沒載到、這次伺服器說要驗證碼：再載一次，問完用同一個 send
+// （同一把冪等鍵）重送。模組檔沒抓到時瀏覽器會記住失敗，只能請使用者重新整理。
+// 等模組的期間頁面可以操作：check 在問驗證碼之前先核對對象。
+async function retryWithStepUp(error, send, load, signal, check = () => {}) {
+  if (error?.code !== 'STEP_UP_REQUIRED') throw error;
+  const stepUp = await load();
+  if (signal.aborted) throw error;
+  if (!stepUp)
+    throw new Error('驗證碼視窗載不到，這次沒有完成。請重新整理頁面再試一次。');
+  check();
+  // 第一次不再送：把已收到的拒絕交給模組的 run()，它問驗證碼後才真的重送。
+  let refused = error;
+  return stepUp.run(
+    async () => {
+      if (!refused) return send();
+      const first = refused;
+      refused = undefined;
+      throw first;
+    },
+    { signal }
+  );
+}
 
 /**
  * 商務寫入流程。writeLock 由整個分頁共用，同一時間只會有一筆寫入；失敗時保留
  * 冪等鍵並放開按鈕，重試沿用同一份 payload 與鍵，但每次都重新要求新的再驗證 token。
  *
- * 等待重新登入時畫面仍可操作。stillValid 在拿到驗證後、呼叫 API 前檢查畫面上的
- * 對象仍是按下時那一個；不是就不送出。這時鍵也保留：鍵綁定含對象的 payload，別人
- * 用不到；若同一對象先前有一次送出沒收到回應，清掉反而會讓重試變成第二次操作。
+ * 等待重新登入、等第一次的回應時畫面仍可操作。所以呼叫端交的是「怎麼讀」（readPayload），
+ * 不是讀好的值：這裡在按下時讀一次，每一次呼叫 API 前（含問完驗證碼的重送）再讀一次，
+ * 不一樣就不送出。payload 以外的條件（例如確認勾選）用 stillValid。這時鍵也保留：鍵綁定
+ * 整份 payload，別人用不到；若同一對象先前有一次送出沒收到回應，清掉反而會讓重試變成
+ * 第二次操作。
  */
 export function createBusinessWriteRunner({
   writeLock,
@@ -555,23 +574,34 @@ export function createBusinessWriteRunner({
   loadPendingDeletion,
   requestToken = requestFreshIdToken,
   describeError = reportError,
-  getStepUp = () => undefined
+  getStepUp = () => undefined,
+  loadStepUp = async () => undefined
 }) {
   return async (
     control,
     action,
     path,
-    payload,
+    readPayload,
     {
       reauthenticate = false,
       refresh = false,
       stillValid = () => true,
-      changedMessage = TARGET_CHANGED,
       responseLabel = () => '操作已完成。'
     } = {}
   ) => {
     if (!isViewActive()) return;
     if (writeLock.controller) return setStatus('上一個動作還在送出，請稍候。');
+    const payload = readPayload();
+    // 換了什麼就說什麼；沒變是 undefined。
+    const changed = () => {
+      if (!stillValid()) return TARGET_CHANGED;
+      const now = readPayload();
+      const keys = Object.keys({ ...payload, ...now }).filter(
+        (key) => now[key] !== payload[key]
+      );
+      if (keys.some((key) => /Id$/.test(key))) return TARGET_CHANGED;
+      return keys.length > 0 ? CONTENT_CHANGED : undefined;
+    };
     if (Object.entries(payload).some(([k, v]) => /Id$/.test(k) && v === ''))
       return setStatus('請先選好對象（用「找患者」或清單選取）。', 'error');
     const controller = new AbortController();
@@ -592,27 +622,37 @@ export function createBusinessWriteRunner({
         ? await requestToken({ target, signal: controller.signal })
         : undefined;
       if (!isViewActive() || controller.signal.aborted) return false;
-      if (!stillValid()) {
-        setStatus(changedMessage, 'error');
+      const early = changed();
+      if (early) {
+        setStatus(early, 'error');
         settled = true;
         return false;
       }
       // 真的要送出才取鍵：取消重新登入時，不丟掉前一次待重試的鍵。
       const body = { idempotencyKey: nextKey(action, payload), ...payload };
-      const send = () =>
-        api(path, {
+      const check = () => {
+        const message = changed();
+        if (message) throw new Error(message);
+      };
+      const send = async () => {
+        check();
+        return api(path, {
           method: 'POST',
           body,
           signal: controller.signal,
           ...(reauthToken === undefined ? {} : { reauthToken })
         });
+      };
       // 新模式：先問驗證碼（對話框蓋住整頁，問的時候改不了表單），再送出；伺服器說
       // 還沒驗證（剛好到期等）就再問一次，用同一個鍵再送一次。
       const result = await (stepUp?.guard(send, {
         signal: controller.signal,
         ask: askCode,
         say: setStatus
-      }) ?? send());
+      }) ??
+        send().catch((error) =>
+          retryWithStepUp(error, send, loadStepUp, controller.signal, check)
+        ));
       if (!isViewActive() || controller.signal.aborted) return false;
       clearKey(action, payload);
       setStatus(responseLabel(result), 'success');
@@ -756,19 +796,34 @@ export function initializeBusinessView({
   // 員工驗證碼（STAFF-STEP-UP-2026-12-17）：工作臺只在新模式（或負責人給的設定連結）
   // 交來驗證碼模組；舊模式什麼都不載入，畫面與流程照舊。
   let stepUpView;
-  loadStepUp()
-    .then((module) => {
-      if (module && isViewActive())
-        stepUpView = module.attachStaffStepUp({
-          content,
-          target,
-          signal: viewController.signal,
-          isActive: isViewActive,
-          say: setStatus,
-          requestToken: requestFreshIdToken
-        });
-    })
-    .catch(() => {});
+  let stepUpLoading;
+  // 開頁載一次；沒載到的話，下次伺服器要驗證碼時再載。進行中的那次共用，不掛兩份。
+  const loadStepUpView = () => {
+    if (stepUpView) return Promise.resolve(stepUpView.stepUp);
+    // 卡住 30 秒就當成沒載到，按鈕才不會一直停用。
+    stepUpLoading ??= Promise.race([
+      loadStepUp(),
+      new Promise((resolve) => setTimeout(resolve, 30_000))
+    ])
+      .then((module) => {
+        if (module && isViewActive())
+          stepUpView = module.attachStaffStepUp({
+            content,
+            target,
+            signal: viewController.signal,
+            isActive: isViewActive,
+            say: setStatus,
+            requestToken: requestFreshIdToken
+          });
+      })
+      .catch(() => {})
+      .then(() => {
+        stepUpLoading = undefined;
+        return stepUpView?.stepUp;
+      });
+    return stepUpLoading;
+  };
+  void loadStepUpView();
   const runWrite = createBusinessWriteRunner({
     writeLock,
     isViewActive,
@@ -778,7 +833,8 @@ export function initializeBusinessView({
     api,
     target,
     loadPendingDeletion,
-    getStepUp: () => stepUpView?.stepUp
+    getStepUp: () => stepUpView?.stepUp,
+    loadStepUp: loadStepUpView
   });
 
   // 「更新於」整個工作臺只有一份，跟著標題走；離開前要放回去，不能跟著內容清掉。
@@ -1003,9 +1059,8 @@ export function initializeBusinessView({
     onSubmit(form, async () => {
       const payload = readPayload();
       if (
-        await runWrite(submit, action, `milestones/${path}`, payload, {
+        await runWrite(submit, action, `milestones/${path}`, readPayload, {
           reauthenticate: true,
-          ...unchangedSince(readPayload, payload),
           responseLabel: () => done(payload)
         })
       )
@@ -1195,7 +1250,10 @@ export function initializeBusinessView({
         const result = await (stepUpView?.stepUp.guard(fetchCsv, {
           signal: controller.signal,
           say: setStatus
-        }) ?? fetchCsv());
+        }) ??
+          fetchCsv().catch((error) =>
+            retryWithStepUp(error, fetchCsv, loadStepUpView, controller.signal)
+          ));
         if (!isViewActive() || controller.signal.aborted || !isCurrentSession())
           return;
         const objectUrl = URL.createObjectURL(
@@ -1233,7 +1291,7 @@ export function initializeBusinessView({
         revoke,
         `export-revoke-${job.exportId}`,
         `${path}/revoke`,
-        {}
+        () => ({})
       );
       if (revoked) {
         Object.assign(job, { status: 'revoked', downloadsRemaining: 0 });
@@ -1260,10 +1318,9 @@ export function initializeBusinessView({
       exportSubmit,
       'export-create',
       'exports',
-      payload,
+      readPayload,
       {
         reauthenticate: true,
-        ...unchangedSince(readPayload, payload),
         responseLabel: () =>
           `匯出檔已建立（${payload.from} 至 ${payload.to}）。`
       }
@@ -1292,15 +1349,15 @@ export function initializeBusinessView({
     for (const line of targets)
       line.textContent = patient ? `已選：${label}` : NO_PATIENT;
   };
-  // 四種患者寫入的唯一入口：對象在按下時固定，送出前再核對，成功訊息寫明是誰。
+  // 四種患者寫入的唯一入口：對象和欄位在按下時固定，送出前再核對，成功訊息寫明是誰。
   const writePatient = (
     control,
     action,
-    fields,
+    readFields,
     responseLabel,
-    { reauthenticate = false, stillConfirmed = () => true } = {}
+    options
   ) => {
-    const { patientId = '', label } = selected ?? {};
+    const { label } = selected ?? {};
     // 成功後清單會重讀並重新編號，訊息裡的順位要寫明是原本那份清單的。
     const who = selectedFromList
       ? label.replace('待永久刪除清單', '原清單')
@@ -1309,11 +1366,10 @@ export function initializeBusinessView({
       control,
       `retention-${action}`,
       `retention/${action}`,
-      { patientId, ...fields },
+      () => ({ patientId: selected?.patientId ?? '', ...readFields() }),
       {
-        reauthenticate,
+        ...options,
         refresh: true,
-        stillValid: () => selected?.patientId === patientId && stillConfirmed(),
         responseLabel: (result) => responseLabel(result, who)
       }
     );
@@ -1365,7 +1421,7 @@ export function initializeBusinessView({
     await writePatient(
       archiveSubmit,
       'archive',
-      {},
+      () => ({}),
       (result, who) =>
         `已封存：${who}。資料不會自動刪除，管理者可復原；${dateLabel(result.restorableUntil)} 起列入人工審理清單。`,
       { reauthenticate: true }
@@ -1378,7 +1434,7 @@ export function initializeBusinessView({
     await writePatient(
       restoreSubmit,
       'restore',
-      {},
+      () => ({}),
       (_, who) => `封存資料已復原：${who}。`
     );
   });
@@ -1400,7 +1456,7 @@ export function initializeBusinessView({
     await writePatient(
       holdSubmit,
       'legal-hold',
-      { hold: hold.value === 'true', reasonCode: holdReason.value },
+      () => ({ hold: hold.value === 'true', reasonCode: holdReason.value }),
       (result, who) =>
         `${result.legalHold ? '法律保全已設定' : '法律保全已解除'}：${who}。`,
       // 新模式要驗證碼（負責人 2026-12-16 答覆 2）；舊模式照舊不重新登入。
@@ -1427,18 +1483,13 @@ export function initializeBusinessView({
       confirmation.focus();
       return;
     }
-    const reasonCode = deleteReason.value;
     if (
       await writePatient(
         deleteSubmit,
         'permanent-delete',
-        { reasonCode },
+        () => ({ reasonCode: deleteReason.value }),
         (_, who) => `永久刪除已完成：${who}。`,
-        {
-          reauthenticate: true,
-          stillConfirmed: () =>
-            confirmation.checked && deleteReason.value === reasonCode
-        }
+        { reauthenticate: true, stillValid: () => confirmation.checked }
       )
     )
       selectPatient(undefined);
@@ -1534,15 +1585,13 @@ export function initializeBusinessView({
         identitySubmit,
         'retention-confirm-identity',
         'retention/confirm-identity',
-        {
-          provisionalPatientId: record?.patientId ?? '',
-          archivedPatientId: candidate?.patientId ?? '',
+        () => ({
+          provisionalPatientId: provisional?.patientId ?? '',
+          archivedPatientId: archivedCandidate?.patientId ?? '',
           reasonCode: identityReason.value
-        },
+        }),
         {
           refresh: true,
-          stillValid: () =>
-            provisional === record && archivedCandidate === candidate,
           responseLabel: () =>
             `身分已確認（${record.label}，${candidate.label}）：封存資料已復原，新預約已連回原紀錄。`
         }
@@ -1778,7 +1827,7 @@ export function initializeBusinessView({
         terminations.length === 0
           ? '目前沒有合作終止個案。'
           : terminations.length >= LIST_LIMIT
-            ? `只顯示最近 ${LIST_LIMIT} 筆。`
+            ? `最多列出最近 ${LIST_LIMIT} 筆。`
             : '';
       terminationList.replaceChildren(
         ...terminations.map((record) =>
@@ -1874,7 +1923,7 @@ export function initializeBusinessView({
       noticeSubmit,
       'termination-open',
       'terminations',
-      { noticeDate: noticeDate.value },
+      () => ({ noticeDate: noticeDate.value }),
       {
         reauthenticate: true,
         responseLabel: (record) =>
@@ -1902,12 +1951,10 @@ export function initializeBusinessView({
           ? `termination-receipt-${id}-${kind}`
           : `termination-${path}-${id}`,
         `terminations/${encodeURIComponent(id)}/${path}`,
-        payload,
+        readPayload,
         {
           reauthenticate: true,
-          stillValid: () =>
-            terminationCase?.terminationId === id &&
-            JSON.stringify(readPayload()) === JSON.stringify(payload),
+          stillValid: () => terminationCase?.terminationId === id,
           responseLabel: () => done(`（通知日 ${day}）`, kind)
         }
       );
