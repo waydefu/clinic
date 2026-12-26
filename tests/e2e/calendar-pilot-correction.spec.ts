@@ -7167,9 +7167,10 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     });
 
   // 原位的結果收起後，上面那一條還在原本的位置、沒有黏住：以前仍當成蓋住下一張卡，頁面往上捲 7px。
+  // 畫面夠高，那一條才會留在原位；矮的畫面放大文字時它真的黏在上緣，見下一條。
   for (const [width, height, big] of [
     [430, 500, false],
-    [390, 500, true]
+    [390, 1400, true]
   ] as const)
     test(`the last card stays put when the result shows up in place, at ${width}px${big ? ' with doubled text' : ''}`, async ({
       page
@@ -7210,6 +7211,35 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
         ])
       ).toEqual([[], true]);
     });
+
+  // 真的黏住、蓋到下一張卡的標題時，照樣要讓開。
+  test('a stuck result still makes room for the next title, at 390px with doubled text', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 500 });
+    const state = await mockReview(page);
+    state.candidates = state.candidates.filter(({ candidateId }) =>
+      ['cand_blk_003', 'cand_blk_004'].includes(String(candidateId))
+    );
+    await page.goto('/staff?calendarPilot=1');
+    const next = card(page, '忙碌：休假');
+    await expect(next).toBeVisible();
+    await doubleText(page);
+    await press(page, add(card(page, '忙碌：教育訓練')));
+    await expect(place(page)).toHaveCount(1);
+    await page.mouse.move(1, 1);
+    await page.clock.runFor(8_000);
+    await expect(place(page)).toHaveCount(0);
+    const title = next.locator('strong');
+    await expect(title).toBeFocused();
+    await expect(title).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(async () => {
+        const line = (await page.getByRole('status').boundingBox())!;
+        return (await title.boundingBox())!.y - line.y - line.height;
+      })
+      .toBeGreaterThanOrEqual(0);
+  });
 
   // 清單上方多一段「還有 N 筆沒有列出來」：結果比說明句高時，不蓋到提示的框和字。
   for (const [width, big] of [
