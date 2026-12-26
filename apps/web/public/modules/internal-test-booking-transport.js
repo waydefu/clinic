@@ -206,11 +206,11 @@ const writeTarget = (url) =>
 
 // 對同一個對象做了別的動作，之前那次就過去了：再做一次是新的動作，沿用舊 key
 // 伺服器只會回放舊結果，畫面說成功但實際沒有做（#863 web-other-modules-1）。
-// 例外：備註、諮詢師、「注意」、「待櫃台確認」不改預約狀態，只讓同一種的舊 key 過去；還沒有結果的
+// 例外：備註、諮詢師、健保卡註記、「注意」、「待櫃台確認」不改預約狀態，只讓同一種的舊 key 過去；還沒有結果的
 // 到診要沿用原本的 key，否則伺服器會當成重複到診而拒絕。「注意」屬於客人，不分是從
 // 哪一筆預約改的。
 const sideAction = (url) =>
-  /^\/v1\/bookings\/[^/]+\/(notes|consultant|patient-flag|identity-review)$/.exec(
+  /^\/v1\/bookings\/[^/]+\/(notes|consultant|patient-flag|identity-review|nhi-card)$/.exec(
     url
   )?.[1];
 function forgetHeldKeys(keys, url, keep) {
@@ -517,6 +517,17 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
         noteText: String(body.noteText ?? '').trim(),
         // 填的時候看到的備註，原樣送：伺服器拿它看有沒有人先改過。
         ...(body.seenNotes === undefined ? {} : { seenNotes: body.seenNotes })
+      }
+    };
+  }
+  const card = /^\/bookings\/([A-Za-z0-9_-]+)\/nhi-card$/.exec(path);
+  if (verb === 'POST' && card !== null) {
+    return {
+      url: `/v1/bookings/${card[1]}/nhi-card`,
+      method: 'POST',
+      body: {
+        idempotencyKey: idempotencyKey(),
+        nhiCardMissing: body.nhiCardMissing === true
       }
     };
   }
@@ -943,7 +954,7 @@ export function applyEditWrite(state, path, body, result, now) {
     return true;
   }
   const edit =
-    /^\/bookings\/([^/]+)\/(notes|complete-without-card|arrival-correction)$/.exec(
+    /^\/bookings\/([^/]+)\/(notes|complete-without-card|arrival-correction|nhi-card)$/.exec(
       path
     );
   if (edit === null) return false;
@@ -954,7 +965,10 @@ export function applyEditWrite(state, path, body, result, now) {
     appointment.updatedAt = now;
     return true;
   }
-  if (edit[2] === 'notes') {
+  if (edit[2] === 'nhi-card') {
+    if (result.nhiCardMissing) appointment.nhiCardMissing = true;
+    else delete appointment.nhiCardMissing;
+  } else if (edit[2] === 'notes') {
     appointment.noteTags = result.noteTags ?? body.noteTags ?? [];
     appointment.noteText = result.noteText ?? String(body.noteText ?? '');
   } else {
@@ -1055,7 +1069,9 @@ const LEAVES_UNDECIDED =
 /** `kept` 是手上那份清單；沒有（或正在重讀）就不知道有誰，一律當作會改到。 */
 function changesUndecided(url, bookingKind, kept) {
   if (url === '/v1/bookings') return bookingKind !== 'initial';
-  const row = /^\/v1\/bookings\/([^/]+)\/(?:notes|consultant)$/.exec(url);
+  const row = /^\/v1\/bookings\/([^/]+)\/(?:notes|consultant|nhi-card)$/.exec(
+    url
+  );
   if (row !== null && kept !== undefined)
     return kept.pages.appointments.some(
       (item) => item.appointmentId === row[1]

@@ -1,3 +1,5 @@
+import type { Probed } from '@beauessence/domain';
+
 import {
   isAuthorizedC1FirebaseAuthDomain,
   isIsolatedC1ProjectId
@@ -23,9 +25,10 @@ export const API_CLOUD_REQUIRED_ENV = [
   'INTERNAL_TEST_BOOKING_EXPIRES_AT_UTC'
 ] as const;
 
+/** `not_probed` for a named project without its own list of required values. */
 export function apiCloudRequiredConfigPresent(
   env: NodeJS.ProcessEnv = process.env
-): boolean {
+): Probed<boolean> {
   const emulator = (env['FIRESTORE_EMULATOR_HOST'] ?? '').trim();
   if (emulator !== '') return true;
   const project = (
@@ -34,7 +37,11 @@ export function apiCloudRequiredConfigPresent(
     env['GCLOUD_PROJECT_ID'] ??
     ''
   ).trim();
-  if (!isIsolatedC1ProjectId(project)) return true;
+  // Cloud Run sets K_SERVICE itself, so without a project name only a process
+  // outside Cloud Run has nothing to check.
+  // https://docs.cloud.google.com/run/docs/container-contract#services-env-vars
+  if (project === '') return (env['K_SERVICE'] ?? '').trim() === '';
+  if (!isIsolatedC1ProjectId(project)) return 'not_probed';
   if (
     !API_CLOUD_ALWAYS_REQUIRED_ENV.every(
       (name) => (env[name] ?? '').trim() !== ''

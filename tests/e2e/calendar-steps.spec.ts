@@ -559,6 +559,44 @@ test.describe('中途返回：回到同一筆，停在對的那一步', () => {
     await expect(now(page)).toContainText(STEP_2);
   });
 
+  // 「關起來」要在按下去的當下就記好：等到 close 事件才記，馬上重新整理會來不及。
+  for (const way of ['關閉', 'Escape'])
+    test(`按${way}關掉的那一刻就記好，馬上重新整理也不會再跳出來`, async ({
+      page
+    }) => {
+      await open(page);
+      await toWorkbench(page);
+      await fillAndBook(page);
+      await expect(now(page)).toContainText(STEP_2);
+      const step = guest(page).evaluate(
+        (node, [how, id]) =>
+          new Promise<number>((resolve) => {
+            const read = () => {
+              const all = Object.values({ ...sessionStorage }).find((text) =>
+                text.startsWith(`{"${id}":`)
+              );
+              resolve(JSON.parse(all ?? '{}')[id!]);
+            };
+            node.dataset['ready'] = '';
+            if (how === 'Escape') return node.addEventListener('cancel', read);
+            const close = [...node.querySelectorAll('button')].find(
+              (button) => button.textContent === how
+            )!;
+            close.click();
+            return read();
+          }),
+        [way, ID]
+      );
+      if (way === 'Escape') {
+        await expect(page.locator('dialog[data-ready]')).toHaveCount(1);
+        await page.keyboard.press('Escape');
+      }
+      expect(await step).toBe(-2);
+      await page.reload();
+      await expect(card(page)).toBeVisible();
+      await expect(guest(page)).toHaveCount(0);
+    });
+
   // 從步驟單交出 A，填到一半回來改開 B，選「先不要」留著 A 的草稿，再把 A 送出。
   test('留著上一筆的草稿送出：回到送出的那一筆，不是後來按的那一筆', async ({
     page

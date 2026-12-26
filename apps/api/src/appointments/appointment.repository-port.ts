@@ -87,6 +87,20 @@ export interface NotesUpdateResult {
   readonly noteText: string;
 }
 
+export interface NhiCardMissingRequest {
+  readonly appointmentId: string;
+  readonly nhiCardMissing: boolean;
+  readonly audit: AuditContext;
+  readonly requestedAt: string;
+  readonly idempotency: IdempotencyContext;
+}
+
+export interface NhiCardMissingResult {
+  readonly appointmentId: string;
+  readonly replayed: boolean;
+  readonly nhiCardMissing: boolean;
+}
+
 export interface ConsultantAssignmentRequest {
   readonly appointmentId: string;
   /** `null` clears the assignment. */
@@ -222,6 +236,9 @@ export interface AppointmentRepositoryPort {
   correctNoShow(request: NoShowCorrectionRequest): Promise<TransitionResult>;
   correctArrival(request: ArrivalCorrectionRequest): Promise<TransitionResult>;
   updateNotes(request: NotesUpdateRequest): Promise<NotesUpdateResult>;
+  setNhiCardMissing(
+    request: NhiCardMissingRequest
+  ): Promise<NhiCardMissingResult>;
   assignConsultant(
     request: ConsultantAssignmentRequest
   ): Promise<ConsultantAssignmentResult>;

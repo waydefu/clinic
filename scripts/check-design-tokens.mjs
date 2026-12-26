@@ -567,6 +567,48 @@ export function reviewFontSizeClamp(value) {
   return reviewClamp(value, CLAMP_POLICIES.fontSize).violation;
 }
 
+// CSS 的 148 個具名顏色（CSS Color 4 §6.1）。
+const NAMED_COLOURS = `
+  aliceblue antiquewhite aqua aquamarine azure beige bisque black
+  blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse
+  chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
+  darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta
+  darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
+  darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink
+  deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen
+  fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey
+  honeydew hotpink indianred indigo ivory khaki lavender lavenderblush
+  lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow
+  lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
+  lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime
+  limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid
+  mediumpurple mediumseagreen mediumslateblue mediumspringgreen
+  mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin
+  navajowhite navy oldlace olive olivedrab orange orangered orchid
+  palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff
+  peru pink plum powderblue purple rebeccapurple red rosybrown royalblue
+  saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue
+  slateblue slategray slategrey snow springgreen steelblue tan teal thistle
+  tomato turquoise violet wheat white whitesmoke yellow yellowgreen
+`
+  .trim()
+  .split(/\s+/)
+  .join('|');
+
+// 顏色函式，以及宣告值裡的具名顏色；從 token 算出來的不算。
+const FIXED_COLOUR = new RegExp(
+  String.raw`\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\((?!\s*from\s+(?:var|color-mix)\()[^)]*\)|(?<=:[^;{}]*)(?<![\w.#-])(?:${NAMED_COLOURS})(?![\w-])`,
+  'gi'
+);
+
+/**
+ * 官網首頁凍結（scripts/check-clinic-freeze.mjs 比對雜湊），檔案不能改；規則加上時
+ * 就在裡面的顏色函式只放行這一個寫法、這一次。解凍改官網時一起改掉並刪掉這條。
+ */
+const FROZEN_COLOURS = new Map([
+  ['clinic-site.css', ['rgb(255 255 255 / 28%)']]
+]);
+
 /** `:root` 區塊以外的內容——寫死顏色只有在這裡才算違規。 */
 export function outsideRootBlocks(source) {
   const removed = [];
@@ -629,6 +671,20 @@ export function planTokenReview(sheets) {
     if (!full) continue;
 
     for (const match of body.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) {
+      violations.push(
+        `${name}: 寫死的顏色 ${match[0]}——主題切換不會影響它，請改用 token`
+      );
+    }
+    // `rgb(from var(--x) …)` 是從 token 算出來的，主題切換會跟著變，不算寫死；
+    // 從寫死的顏色算出來的還是寫死。
+    const frozen = [...(FROZEN_COLOURS.get(name) ?? [])];
+    // 網址與引號裡的字不是顏色（`url('/img/white.png')`、`[data-x='white']`）。
+    const painted = body.replace(/url\([^)]*\)|"[^"]*"|'[^']*'/g, '');
+    for (const match of painted.matchAll(FIXED_COLOUR)) {
+      if (frozen.includes(match[0])) {
+        frozen.splice(frozen.indexOf(match[0]), 1);
+        continue;
+      }
       violations.push(
         `${name}: 寫死的顏色 ${match[0]}——主題切換不會影響它，請改用 token`
       );

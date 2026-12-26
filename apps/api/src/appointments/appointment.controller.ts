@@ -21,6 +21,8 @@ import {
   CreateAppointmentRequestSchema,
   ListAppointmentsQuerySchema,
   RecordFollowUpRequestSchema,
+  SetNhiCardMissingRequestSchema,
+  SetNhiCardMissingResponseSchema,
   UpdateAppointmentNotesRequestSchema,
   UpdateAppointmentNotesResponseSchema,
   DeleteAppointmentRequestSchema,
@@ -332,6 +334,24 @@ export class AppointmentController {
       await this.appointments.correctArrival(
         pathParam(OpaqueIdentifierSchema, appointmentId),
         CorrectArrivalRequestSchema.parse(body),
+        authentication
+      )
+    );
+  }
+
+  @Post(':appointmentId/nhi-card')
+  public async setNhiCardMissing(
+    @Param('appointmentId') appointmentId: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatableRequest
+  ) {
+    this.assertInternalTestGate();
+    const authentication = await this.authenticateAndLimit(request, true);
+    return admitResponse(
+      SetNhiCardMissingResponseSchema,
+      await this.appointments.setNhiCardMissing(
+        pathParam(OpaqueIdentifierSchema, appointmentId),
+        SetNhiCardMissingRequestSchema.parse(body),
         authentication
       )
     );

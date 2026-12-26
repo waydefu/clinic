@@ -2319,7 +2319,7 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
   flex-direction: column;
 }
 .policy-dialog::backdrop {
-  background: rgba(9, 18, 14, 0.55);
+  background: color-mix(in srgb, var(--surface-inverse-deep) 55%, transparent);
   animation: backdrop-enter var(--motion-fast) var(--ease-standard);
 }
 .policy-dialog-title {
@@ -2443,7 +2443,7 @@ dialog {
   }
 }
 .confirm-dialog::backdrop {
-  background: rgba(9, 18, 14, 0.55);
+  background: color-mix(in srgb, var(--surface-inverse-deep) 55%, transparent);
   animation: backdrop-enter var(--motion-fast) var(--ease-standard);
 }
 @keyframes backdrop-enter {
@@ -2632,6 +2632,18 @@ dialog {
       background-clip: text, border-box !important;
       background-image: var(--ink-tint), var(--face) !important;
       -webkit-text-fill-color: transparent !important;
+    }
+    /* 還不能按的維持實色，看得出和按得下去的不一樣；三個畫面都算。 */
+    /* 下拉選單除外：它的箭頭是背景圖。 */
+    :is(:disabled, [aria-disabled='true']):not(select) {
+      background-clip: border-box !important;
+      background-image: var(--face) !important;
+      -webkit-text-fill-color: currentcolor !important;
+    }
+    :is(:disabled, [aria-disabled='true']) strong {
+      background-clip: border-box !important;
+      background-image: none !important;
+      -webkit-text-fill-color: currentcolor !important;
     }
     /* 漸層從第一個字走到最後一個字，不是走到整欄的右邊。 */
     :where(h1, h2, h3, h4, strong, .booking-step-progress) {

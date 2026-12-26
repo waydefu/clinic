@@ -1366,5 +1366,55 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       .map((document) => document.data()['action'])
       .filter((action) => String(action).startsWith('appointment_completed'));
     expect(actions).toEqual(['appointment_completed_without_nhi_card']);
+
+    // NHI-CARD-CORRECTION-2026-12-27: the mark can be taken off and put back.
+    const setCard = (
+      nhiCardMissing: boolean,
+      key: string,
+      headers = managerHeaders()
+    ) =>
+      harness.inject({
+        method: 'POST',
+        url: `/v1/bookings/${appointmentId}/nhi-card`,
+        headers,
+        payload: { idempotencyKey: key, nhiCardMissing }
+      });
+    const reread = () =>
+      db.collection(COLLECTIONS.appointments).doc(appointmentId).get();
+    const cardOutbox = async () =>
+      (await db.collection(COLLECTIONS.outboxJobs).get()).size;
+    const jobsBefore = await cardOutbox();
+    expect(
+      (await setCard(false, 'booking-idempotency-0026', patientHeaders()))
+        .statusCode
+    ).toBe(403);
+    const cleared = await setCard(false, 'booking-idempotency-0027');
+    expect(cleared.statusCode).toBe(201);
+    expect(JSON.parse(cleared.payload)).toEqual({
+      appointmentId,
+      nhiCardMissing: false
+    });
+    expect((await reread()).data()).not.toHaveProperty('nhiCardMissing');
+    expect((await setCard(true, 'booking-idempotency-0028')).statusCode).toBe(
+      201
+    );
+    expect((await reread()).data()).toMatchObject({
+      status: 'completed',
+      nhiCardMissing: true,
+      completedAt: VISIT_COMPLETED_AT
+    });
+    expect((await setCard(false, 'booking-idempotency-0028')).statusCode).toBe(
+      409
+    );
+    const corrections = (
+      await db.collection(COLLECTIONS.auditEvents).get()
+    ).docs
+      .map((document) => String(document.data()['action']))
+      .filter((action) => action.startsWith('appointment_nhi_card'));
+    expect(corrections.sort()).toEqual([
+      'appointment_nhi_card_missing_cleared',
+      'appointment_nhi_card_missing_recorded'
+    ]);
+    expect(await cardOutbox()).toBe(jobsBefore);
   });
 });

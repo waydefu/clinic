@@ -220,7 +220,7 @@ export interface OperationalHealthInput {
   readonly processAlive: boolean;
   readonly firestore: ProbeResult;
   readonly calendarAdapter: ProbeResult;
-  readonly requiredConfigPresent: boolean;
+  readonly requiredConfigPresent: Probed<boolean>;
   readonly bookingGateEnabled: boolean;
   readonly outboxDeadLetterCount: Probed<number>;
   readonly outboxOldestAgeSeconds: Probed<number>;
@@ -293,7 +293,10 @@ export function evaluateOperationalHealth(
           ? 'degraded'
           : 'unknown'
     ),
-    check('required_config', input.requiredConfigPresent ? 'ok' : 'unhealthy'),
+    check(
+      'required_config',
+      probed(input.requiredConfigPresent, (present) => !present, 'unhealthy')
+    ),
     check('booking_gate', input.bookingGateEnabled ? 'ok' : 'disabled'),
     check(
       'outbox_dead_letter',
@@ -331,7 +334,7 @@ export function evaluateOperationalHealth(
   const liveness: 'alive' | 'dead' = input.processAlive ? 'alive' : 'dead';
   const readiness: Readiness =
     input.processAlive &&
-    input.requiredConfigPresent &&
+    input.requiredConfigPresent !== false &&
     input.firestore !== 'unavailable'
       ? 'ready'
       : 'not_ready';

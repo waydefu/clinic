@@ -184,6 +184,19 @@ export function notesAppointmentIdempotency(input: {
   ]);
 }
 
+export function nhiCardAppointmentIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly appointmentId: string;
+  readonly nhiCardMissing: boolean;
+}): IdempotencyContext {
+  const scope = `appointment:${input.appointmentId}:nhi-card`;
+  return contextFor(input.key, input.actorId, scope, [
+    input.appointmentId,
+    String(input.nhiCardMissing)
+  ]);
+}
+
 export function assignConsultantIdempotency(input: {
   readonly key: string;
   readonly actorId: string;

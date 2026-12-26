@@ -56,7 +56,7 @@ async function newestOtherFollowUp(
 /**
  * Administrator record hygiene. The appointment row is removed in the same
  * transaction as the surviving audit event, slot release, and Calendar
- * cancel outbox. Delegated front-desk codes stay off this path.
+ * cancel outbox.
  */
 export async function deleteAppointment(
   booking: BookingContext,

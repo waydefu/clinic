@@ -103,6 +103,16 @@ export async function createSteps(k) {
 
   // ---- 步驟單 ----
 
+  /** 自己收起來的：重新整理不再跳出來。 */
+  function rest(id) {
+    if (stepOf(id) % 2 === 0) mark(id, -stepOf(id));
+  }
+  /** 按下去就記好，不等 close 事件：它晚一拍，馬上重新整理就來不及記。 */
+  function shut() {
+    rest(sheet.candidate.candidateId);
+    sheet.node.close();
+  }
+
   /** 三種步驟單的內容：客人預約（三步）、忙碌、都不是。 */
   const BODY = /** @type {any} */ ({});
 
@@ -116,6 +126,7 @@ export async function createSteps(k) {
     const id = candidate.candidateId;
     if (step === 2) booked(id);
     else if (kind === 'book' && stepOf(id) === 4) mark(id, 4);
+    node.oncancel = () => rest(id);
     node.onclose = () => closed(own);
     k.getRoot().append(node);
     draw();
@@ -130,7 +141,7 @@ export async function createSteps(k) {
     if (sheet !== own) return;
     sheet = undefined;
     const id = own.candidate.candidateId;
-    if (stepOf(id) % 2 === 0) mark(id, -stepOf(id));
+    rest(id);
     remind();
     // 回到打開它的那一列；那一筆已經拿掉的，回到原位的提醒。
     (
@@ -140,15 +151,12 @@ export async function createSteps(k) {
   }
 
   function draw() {
-    const { candidate, kind, node, box } = sheet;
+    const { candidate, kind, box } = sheet;
     const title = textNode('h2', '', TITLES[kind]);
     title.id = 'cp-steps-title';
     title.tabIndex = -1;
     const head = textNode('div', 'cp-row', '');
-    head.append(
-      title,
-      button('關閉', false, () => node.close())
-    );
+    head.append(title, button('關閉', false, shut));
     // 和清單同一種大時間；Google 上的讀不出來就寫診所那一筆的。
     const when = textNode('p', 'cp-value', '');
     const google = timeOf(candidate);
@@ -249,7 +257,7 @@ export async function createSteps(k) {
             try {
               const tools = await k.loadTools();
               if (!node.isConnected) return;
-              sheet.node.close();
+              shut();
               const row = k.candidateCard(id)?.querySelector('[data-ask]');
               if (row) tools.openCorrectionDrawer(candidate, context, row);
             } catch (error) {
@@ -521,7 +529,7 @@ export async function createSteps(k) {
 
   /** 從清單拿掉了：關上步驟單，結果照其他決定一樣留在清單上。 */
   function closeAndTell(candidate, message, response) {
-    if (sheet?.candidate === candidate) sheet.node.close();
+    if (sheet?.candidate === candidate) shut();
     return k.candidateDecided(candidate, message, response);
   }
 
@@ -551,7 +559,7 @@ export async function createSteps(k) {
         const now = sheet.box.querySelector('[data-now]');
         now.replaceChildren();
         say(candidate, GONE);
-        now.append(actions(button('知道了', true, () => sheet.node.close())));
+        now.append(actions(button('知道了', true, shut)));
         now.querySelector('button').focus();
       }
       return;
@@ -581,10 +589,7 @@ export async function createSteps(k) {
     box.append(
       textNode('p', '', '不會新增預約或忙碌，Google 日曆那一格會留著。'),
       textNode('p', '', k.UNDOABLE),
-      actions(
-        button('先不要', false, () => sheet.node.close()),
-        reject(candidate)
-      )
+      actions(button('先不要', false, shut), reject(candidate))
     );
     return box;
   };
