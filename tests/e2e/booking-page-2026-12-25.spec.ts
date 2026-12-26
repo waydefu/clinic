@@ -2505,3 +2505,25 @@ test.describe('大按鍵：電腦靠右，手機撐滿', () => {
     });
   }
 });
+
+// 第六輪（2026-12-26 評分）。
+test.describe('第六輪：完成頁最後一顆按鈕', () => {
+  test('改期完成寫「再約一筆」，取消完成照舊是「重新預約」', async ({
+    page
+  }) => {
+    await openPatientRescheduleControls(page);
+    await pickRescheduleSlot(page, 'last');
+    await page.getByRole('button', { name: '確認改期' }).click();
+    const heading = page.locator('#booking-complete-heading');
+    const again = page.locator('#book-another');
+    await expect(heading).toHaveText('預約已改期');
+    await expect(again).toHaveText('再約一筆');
+    await page.locator('[data-managed-cancel]').click();
+    await page.getByRole('button', { name: '確認取消' }).click();
+    await expect(heading).toHaveText('預約已取消');
+    await expect(again).toHaveText('重新預約');
+    await page.keyboard.press('Escape');
+    await again.click();
+    await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+  });
+});

@@ -953,7 +953,7 @@ function setComplete(heading, description = '', cancelled = false) {
   elements['booking-complete-heading'].textContent = heading;
   elements['booking-complete-description'].textContent = description;
   elements['booking-complete-description'].hidden = !description;
-  elements['book-another'].textContent = '重新預約';
+  elements['book-another'].textContent = cancelled ? '重新預約' : '再約一筆';
 }
 
 // 完成頁只寫日期時間（COMPLETE-PAGE-2026-12-26）；初診不能在網頁更改或取消，另寫來電說明。
@@ -962,7 +962,7 @@ function showBookingCreated(startsAt, kind) {
   setComplete('預約已建立');
   elements['booking-complete-phone'].hidden = !initial;
   elements['booking-result-manage'].hidden = initial;
-  // 剛約好的人想改時間會誤按「重新預約」，所以寫明是替別人約。
+  // 剛約好的人想改時間會誤按「再約一筆」，所以寫明是替別人約。
   elements['book-another'].textContent = '幫其他人預約';
   elements['booking-result'].innerHTML = assertRenderable(
     `<strong>${whenHtml(startsAt)}</strong>`
