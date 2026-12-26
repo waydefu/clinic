@@ -470,6 +470,8 @@
   overflow-wrap: anywhere;
 }
 .wk-today-mark {
+  /* 兩個字不拆開。 */
+  white-space: nowrap;
   background: var(--tint-honey-1);
   border: 1px solid var(--tint-honey-2);
   border-radius: var(--radius-xs);

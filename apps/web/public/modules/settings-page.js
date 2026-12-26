@@ -349,8 +349,9 @@ export function bindSettingsPages(ctx) {
     editing = next;
     weeklyForm.querySelector('.weekday-picker').hidden = next !== undefined;
     editWhat.hidden = editCancel.hidden = next === undefined;
-    weeklyForm.querySelector('[type="submit"]').textContent =
-      next === undefined ? '加入' : '改成這個時間';
+    const save = weeklyForm.querySelector('[type="submit"]');
+    save.textContent = next === undefined ? '加入' : '改成這個時間';
+    save.className = `button button-${next === undefined ? 'secondary' : 'primary'}`;
     if (next === undefined) return;
     editWhat.textContent = `改${WEEKDAY_LABELS[next.weekday]} ${next.slot.startLocalTime}–${next.slot.endLocalTime}`;
     elements['weekly-start'].value = next.slot.startLocalTime;

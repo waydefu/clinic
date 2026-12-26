@@ -2279,8 +2279,8 @@ test.describe('諮詢師與時間底色', () => {
     test(`指派好的諮詢師名字看得完整，旁邊寫著「諮詢師」（${width}px${doubled ? '，文字兩倍' : ''}）`, async ({
       page
     }) => {
-      if (doubled) await doubleText(page);
       await openStaff(page, { rows: assigned() }, { width });
+      if (doubled) await doubleText(page);
       for (const name of ['蔡雅婷', '陳小安']) {
         const select = row(page, name).locator('.consultant-select');
         await expect(select).toBeVisible();
@@ -2321,8 +2321,8 @@ test.describe('諮詢師與時間底色', () => {
   test('電腦版文字放大到兩倍：今天、打開的卡片、找預約都不超出畫面', async ({
     page
   }) => {
-    await doubleText(page);
     await openStaff(page, { rows: assigned() }, { width: 1280 });
+    await doubleText(page);
     const outside = () =>
       page.evaluate(() => {
         const room = document.documentElement.clientWidth;

@@ -597,7 +597,10 @@ test.describe('工作臺其餘資料表', () => {
     await expect(page.locator('#schedule-weekly .st-day')).toHaveCount(7);
     await expect(
       page.locator('#schedule-weekly [data-weekly-row]').first()
-    ).toHaveAttribute('aria-label', /^週[一二三四五六日] \d\d:\d\d–\d\d:\d\d$/);
+    ).toHaveAttribute(
+      'aria-label',
+      /^改週[一二三四五六日] \d\d:\d\d–\d\d:\d\d$/
+    );
     await expect(
       page.locator('#schedule-weekly [aria-label="週日 休診"]')
     ).toHaveText('休診');

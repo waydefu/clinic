@@ -272,6 +272,19 @@ test.describe('設定頁既有操作都還在', () => {
       await expect(start).toHaveValue('12:00');
       await expect(page.locator('#weekly-end')).toHaveValue('20:00');
       await expect(page.locator('#weekday-3')).toBeHidden();
+      // 「先不改」在前、「改成這個時間」在後；文字兩倍也不超出畫面。
+      await doubleText(page);
+      const [leave, run] = [
+        (await page.getByRole('button', { name: '先不改' }).boundingBox())!,
+        (await save.boundingBox())!
+      ];
+      expect(run.x + run.width).toBeLessThanOrEqual(width);
+      expect(
+        run.x >= leave.x + leave.width || run.y >= leave.y + leave.height
+      ).toBe(true);
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
       await page.getByRole('button', { name: '先不改' }).click();
       await expect(bar('12:00–20:00')).toBeFocused();
       await expect(page.locator('#weekday-3')).toBeVisible();
@@ -333,10 +346,10 @@ test.describe('設定頁既有操作都還在', () => {
       page
     }) => {
       await page.setViewportSize({ width, height: 844 });
-      if (doubled) await doubleText(page);
       await login(page);
       await page.goto('/staff#schedule-section');
       await settingsReady(page);
+      if (doubled) await doubleText(page);
       await page.locator('[data-remove-weekly="3:0"]').click();
       const buttons = page.locator('.confirm-dialog-actions button');
       await expect(buttons).toHaveCount(2);
