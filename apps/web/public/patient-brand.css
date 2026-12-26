@@ -239,3 +239,68 @@ button.patient-slot-date {
 #booking-complete-phone .phone {
   word-break: keep-all;
 }
+/* 第三步兩欄時（電腦），「需要其他協助？」排到右欄下面的空位（負責人 2026-12-26），不在
+   送出鈕下面再佔一大塊。讀的順序不變：填完、送出，才輪到它。手機一欄，照舊在送出鈕下面。 */
+@media not all and (max-width: 48rem) {
+  #patient-booking-form {
+    column-gap: var(--space-xs);
+    display: grid;
+    grid-template: auto auto 1fr / repeat(2, minmax(0, 1fr));
+  }
+  #patient-booking-form > *,
+  .form-required-note {
+    grid-column: 1 / -1;
+  }
+  .booking-confirmation-grid,
+  .patient-form-grid {
+    display: contents;
+  }
+  .form-required-note {
+    grid-row: 1;
+    margin-bottom: var(--space-xs);
+  }
+  .patient-form-section {
+    align-self: start;
+    grid-row: 2;
+  }
+  #patient-identity-section {
+    grid-row: 2 / span 2;
+  }
+  .patient-body #patient-contact-options {
+    align-content: start;
+    grid-column: 2;
+    grid-row: 3;
+    margin-top: var(--space-xs);
+  }
+  /* 回診不用再填個人資料：左邊是補充，右邊是聯絡方式。 */
+  #patient-identity-section[hidden] ~ .patient-form-section {
+    grid-column: 1;
+  }
+  .booking-confirmation-grid:has(#patient-identity-section[hidden])
+    ~ #patient-contact-options {
+    align-self: start;
+    grid-row: 2;
+    margin-top: 0;
+  }
+  .booking-restart {
+    justify-self: start;
+  }
+}
+/* 右欄夠寬時，電話和社群圖示排成一列，這張卡和左欄差不多高。 */
+@container patient-form (width >= 54rem) {
+  .patient-body #patient-contact-options {
+    gap: var(--space-3xs) var(--space-sm);
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  #patient-contact-options > :is(strong, p) {
+    grid-column: 1 / -1;
+  }
+  #patient-contact-options > a {
+    align-self: end;
+    grid-column: 1;
+    grid-row: 3 / span 2;
+  }
+  #patient-contact-options > :is(span, div) {
+    grid-column: 2;
+  }
+}

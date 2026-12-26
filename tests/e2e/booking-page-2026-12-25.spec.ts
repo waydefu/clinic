@@ -2336,3 +2336,90 @@ test.describe('說明文字改短', () => {
     }
   });
 });
+
+// 負責人 2026-12-26 看電腦版第三步：聯絡卡移到右上的空位。手機一欄，照舊在送出鈕下面。
+test.describe('第三步：「需要其他協助？」放在右欄的空位', () => {
+  const spots = async (page: Page) => {
+    const contact = page.locator('#patient-contact-options');
+    await expect(contact.getByRole('link', { name: 'LINE' })).toBeVisible();
+    const box = async (target: Locator) => (await target.boundingBox())!;
+    return {
+      person: await box(page.locator('#patient-identity-section')),
+      extra: await box(page.getByRole('region', { name: '本次門診補充' })),
+      contact: await box(contact),
+      summary: await box(page.locator('#booking-summary')),
+      submit: await box(page.locator('#confirm-patient-booking'))
+    };
+  };
+
+  for (const [width, scale] of [
+    [1280, 1],
+    [900, 1],
+    [1280, 2]
+  ] as const)
+    test(`${width}px、文字 ${scale} 倍：在右欄補充欄位的正下方，不佔送出鈕下面`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openBooking(page);
+      await toForm(page);
+      if (scale === 2) await doubleText(page);
+      const { person, extra, contact, summary } = await spots(page);
+      expect(Math.abs(contact.x - extra.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(contact.width - extra.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(person.y - extra.y)).toBeLessThanOrEqual(1);
+      const gap = contact.y - extra.y - extra.height;
+      expect(gap).toBeGreaterThan(0);
+      expect(gap).toBeLessThanOrEqual(32);
+      // 兩欄都排完才輪到送出前的摘要，誰也不壓到誰。
+      for (const side of [person, contact])
+        expect(side.y + side.height).toBeLessThanOrEqual(summary.y);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    });
+
+  for (const [width, height] of PHONES)
+    test(`${width}px 手機：照舊在送出鈕下面`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page);
+      await toForm(page);
+      const { contact, submit } = await spots(page);
+      expect(contact.y).toBeGreaterThan(submit.y + submit.height);
+    });
+
+  test('按 Tab 的順序不變：送出鈕之後才是聯絡方式', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openBooking(page);
+    await toForm(page);
+    await spots(page);
+    await page.locator('#confirm-patient-booking').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.patient-contact-phone')).toBeFocused();
+  });
+
+  test('回診不用填個人資料：補充在左、聯絡在右，同一排', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openBooking(page);
+    await page.route('**/v1/return-lookup', (route) =>
+      route.fulfill({
+        json: { outcome: 'schedule', sessionId: 'return_session_synthetic' }
+      })
+    );
+    await page.locator('#booking-management-open').click();
+    await fillLookup(page);
+    await page.locator('[data-return-book]').click();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('#patient-identity-section')).toBeHidden();
+    const extra = (await page
+      .getByRole('region', { name: '本次門診補充' })
+      .boundingBox())!;
+    const contact = page.locator('#patient-contact-options');
+    await expect(contact.getByRole('link', { name: 'LINE' })).toBeVisible();
+    const beside = (await contact.boundingBox())!;
+    expect(beside.x).toBeGreaterThan(extra.x + extra.width);
+    expect(Math.abs(beside.y - extra.y)).toBeLessThanOrEqual(1);
+    expect(beside.y + beside.height).toBeLessThanOrEqual(
+      (await page.locator('#booking-summary').boundingBox())!.y
+    );
+  });
+});

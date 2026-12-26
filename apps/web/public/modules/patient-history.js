@@ -36,7 +36,7 @@ const countLeft = () => {
   else left.textContent = `還差 ${count} 項`;
 };
 form.addEventListener('submit', () => {
-  form.prepend(left);
+  form.before(left);
   countLeft();
 });
 new MutationObserver(countLeft).observe(form, {
