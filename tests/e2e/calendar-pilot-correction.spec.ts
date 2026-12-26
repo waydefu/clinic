@@ -18,7 +18,7 @@ import {
 } from './support/calendar-review.js';
 import { ownFace, setTheme } from './support/ink.js';
 import { doubleText } from './support/text-size.js';
-import { linesOf, textLines } from './support/line-breaks.js';
+import { linesOf, splitWords, textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
 import { CLEAR_LOOK, clearLook } from './support/clear-screen.js';
 
@@ -6312,6 +6312,83 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     );
   });
 
+  for (const width of [320, 375, 390])
+    test(`${width}px、文字 200%：不能直接新增的原因與下一步，短詞整組不拆行`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const at = (id: string, startsAt: string | null, endsAt = startsAt) =>
+        takeCandidate({
+          candidateId: id,
+          titlePrefill: undefined,
+          startsAt,
+          endsAt
+        });
+      await mockTakeover(page, {
+        candidates: [
+          at(
+            'cand_past',
+            '2020-09-04T06:00:00.000Z',
+            '2020-09-04T06:30:00.000Z'
+          ),
+          at('cand_allday', null),
+          at(
+            'cand_long',
+            '2030-09-05T06:00:00.000Z',
+            '2030-09-05T07:00:00.000Z'
+          ),
+          at(
+            'cand_off',
+            '2030-09-06T06:10:00.000Z',
+            '2030-09-06T06:40:00.000Z'
+          ),
+          at(
+            'cand_taken',
+            '2030-09-07T06:00:00.000Z',
+            '2030-09-07T06:30:00.000Z'
+          ),
+          at(
+            'cand_closed',
+            '2030-09-08T06:00:00.000Z',
+            '2030-09-08T06:30:00.000Z'
+          )
+        ],
+        blocks: [
+          ...(['appointment', 'busy'] as const).map((kind, index) => ({
+            blockId: `block_take_00${index}`,
+            kind,
+            bookingKind: kind === 'busy' ? null : 'initial',
+            startsAt: `2030-09-0${7 + index}T06:00:00.000Z`,
+            endsAt: `2030-09-0${7 + index}T06:30:00.000Z`,
+            displayLabel: '忙碌：休假'
+          }))
+        ]
+      });
+      await page.goto(TAKE_REVIEW);
+      const cards = page.locator('[data-candidates] > .cp-event');
+      await expect(cards).toHaveCount(6);
+      await doubleText(page);
+      const words = cards.locator(':is(.cp-headline, .cp-subtle)');
+      expect(
+        await splitWords(words, [
+          '整天的',
+          '或會重複',
+          '已經',
+          '過了',
+          '不開放',
+          '時段',
+          '半點',
+          '分鐘',
+          '設定',
+          '工作臺',
+          '直接新增',
+          '標記已處理'
+        ])
+      ).toEqual([]);
+      for (const line of await textLines(words))
+        expect(line).not.toMatch(/^[，。、；：」）]/);
+    });
+
   test('an event the server no longer lists stops at the card instead of opening the form', async ({
     page
   }) => {
@@ -7346,6 +7423,40 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       ).toEqual([result]);
     });
 
+  // 1280 寬時字比那一塊的正中央高 9px：段落下面多一段留白。
+  for (const [width, big] of [
+    [390, false],
+    [390, true],
+    [1280, false]
+  ] as const)
+    test(`the kept result sits in the middle of its place at ${width}px${big ? ' with doubled text' : ''}`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      const decided = card(page, '忙碌：教育訓練');
+      await expect(decided).toBeVisible();
+      if (big) await doubleText(page);
+      await press(page, add(decided));
+      await expect(place(page)).toHaveText([
+        '已新增忙碌時段 9月10日（二）11:00–11:30。'
+      ]);
+      const [across, down] = await place(page).evaluate((node) => {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        const [box, text] = [node, words].map((one) =>
+          one.getBoundingClientRect()
+        );
+        return [
+          (text.left + text.right - box.left - box.right) / 2,
+          (text.top + text.bottom - box.top - box.bottom) / 2
+        ];
+      });
+      expect(Math.abs(across)).toBeLessThanOrEqual(2);
+      expect(Math.abs(down)).toBeLessThanOrEqual(1);
+    });
+
   // 有的瀏覽器上方內容變高時會自己捲回來，有的不會（iPhone）：關掉它，量的才是版面本身。
   for (const width of [320, 390])
     test(`the kept result takes the lead’s place without pushing the list, without scroll anchoring, at ${width}px`, async ({
@@ -8076,6 +8187,36 @@ test.describe('CAL-PILOT nothing is mistaken for something else', () => {
       }
     }
   });
+
+  // 「找不到是哪位客／人」「改時／間」「幫客／人約」：放大文字時短詞被拆成兩行。
+  for (const width of [320, 375, 390])
+    test(`${width}px、文字 200%：每張卡的標題、日期、說明與按鈕，短詞整組不拆行`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      const cards = page.locator('[data-candidates] > .cp-event');
+      await expect(cards).toHaveCount(9);
+      await doubleText(page);
+      expect(
+        await splitWords(
+          cards.locator(
+            ':is(.cp-headline, .cp-subtle, .cp-diff dd, .cp-button)'
+          ),
+          [
+            ...['找不到', '是哪位客人', '兩邊都改過', '被改了', '被刪除了'],
+            ...['客人約不到', '這段時間', '寫的是誰', '客人約', '工作臺'],
+            ...['改時間', '改期', '取消', '已到診', '已完成', '不能'],
+            ...['忙碌時段', '診所的時間', '標記已處理', 'Google 日曆'],
+            ...['9月8日（日）', '9月10日（二）', '14:00', '–11:30']
+          ]
+        )
+      ).toEqual([]);
+      // 標點不因為前面的詞整組換行而跑到行首。
+      for (const line of await textLines(cards.locator('.cp-subtle')))
+        expect(line).not.toMatch(/^[，。、；：」）]/);
+    });
 
   for (const zoom of [1, 2])
     test(`320px${zoom === 2 ? '、文字 200%' : ''}：確認框的日期與時間不從中間拆開，標點不在行首`, async ({

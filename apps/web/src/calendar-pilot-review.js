@@ -521,6 +521,10 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
       };
 }
 
+/** 卡片與確認框裡常用的短詞：放大文字時整組換行，不從中間拆開。 */
+const WORDS =
+  /(寫什麼|寫的是誰|這段時間|(?:不給)?客人約(?:不到|得到)?|工作臺|改時間|改期|取消|(?:已)?(?:到診|完成)|不能改?|這個標題|設定)/;
+
 export function textNode(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
@@ -538,9 +542,17 @@ export function textNode(tag, className, text) {
   else
     node.append(
       ...String(text)
-        .split(/(「[^」]+」[，。]?|Google 日曆|\d+月\d+日（.）[\d:–]+[，。]?)/)
-        .map((part, index) =>
-          index % 2 ? textNode('span', 'cp-when', part) : part
+        .split(
+          /(「[^」]+」[，。]?|Google 日曆[，。]?|\d+月\d+日（.）[\d:–]+[，。]?)/
+        )
+        .flatMap((part, index) =>
+          index % 2
+            ? textNode('span', 'cp-when', part)
+            : part
+                .split(WORDS)
+                .map((word, at) =>
+                  at % 2 ? textNode('span', 'cp-nowrap', word) : word
+                )
         )
     );
   return node;

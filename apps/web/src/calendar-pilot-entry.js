@@ -923,19 +923,19 @@ const ASKS = [
     'book',
     '<circle cx="12" cy="8.5" r="3.7"/><path d="M5 19.5c.6-3.8 3-5.5 7-5.5s6.4 1.7 7 5.5"/>',
     '客人預約',
-    '到工作臺建立，分三步'
+    '到工作臺<wbr>建立，<wbr>分三步'
   ],
   [
     'busy',
     '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.3h4"/>',
     '忙碌',
-    '這段時間不給客人約'
+    '這段時間<wbr>不給客人約'
   ],
   [
     'none',
     '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
     '都不是',
-    '從清單拿掉'
+    '從清單<wbr>拿掉'
   ]
 ];
 
@@ -986,9 +986,13 @@ function candidateItem(candidate, correctionContext) {
   title.tabIndex = -1;
   // 重點字整塊換行：窄螢幕不會把「客人」拆成兩行。
   const mark = textNode('span', 'cp-when', '');
-  mark.append(
-    textNode('mark', headline.deleted ? 'cp-mark-del' : '', headline.mark)
-  );
+  const words = textNode('mark', headline.deleted ? 'cp-mark-del' : '', '');
+  // 放大文字時一行放不下：在詞的前面換行（「找不到｜是哪位客人」）。
+  for (const part of headline.mark.split(
+    /(?=是哪位|讀不出來|沒有對到|已經|哪些|不是 |不開放|整天的|或半點|回診 |或 45)/
+  ))
+    words.append(part, document.createElement('wbr'));
+  mark.append(words);
   title.append(
     ...textNode('p', '', headline.before).childNodes,
     document.createElement('wbr'),
@@ -1532,7 +1536,7 @@ function applicationShell({ view, denied, showMaintainerLink }) {
   // 上限很緊，縮排也算在內。
   const topbar = `<header class="cp-topbar"><div class="brand cp-brand"><img class="brand-mark" src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><div class="cp-page"><span>日曆審核</span><b class="cp-badge">測試資料</b></div></div></div><div class="cp-actions">${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div></header>`;
   const body = reviewPage
-    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view)}</h1><div class="sync-line">更新於 ${taipeiClock(new Date().toISOString())}<button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
+    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view).replace('診所', '診所<wbr>')}</h1><div class="sync-line">更新於 ${taipeiClock(new Date().toISOString())}<button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
     : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert">${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`;
   template.innerHTML = assertRenderable(
     `<div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}><a class="skip-link" href="#cp-main">跳至主要內容</a>${topbar}<main class="cp-grid" id="cp-main">${body}</main></div>`

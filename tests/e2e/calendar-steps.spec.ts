@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { expect, test } from './support/test';
 import { inkOf, setTheme } from './support/ink.js';
-import { textLines } from './support/line-breaks.js';
+import { splitWords, textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
 import { doubleText } from './support/text-size.js';
 import { suppressDailyNotice } from './support/workbench.js';
@@ -1569,6 +1569,76 @@ test.describe('步驟單怎麼開、怎麼關', () => {
       await page.keyboard.press('Escape');
       await row(page, '都不是').click();
       await check(words('都不是'));
+    });
+
+  // 「不一／樣的」「寫什／麼」「客／人約」「建／立」：放大文字時短詞被拆成兩行。
+  for (const [width, zoom] of [
+    [320, 100],
+    [320, 200],
+    [375, 200],
+    [390, 200]
+  ] as const)
+    test(`${width}px、文字 ${zoom}%：標題、說明與三列選項的短詞整組不拆行`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      await doubleText(page, zoom);
+      const heading = page.getByRole('heading', { level: 1 });
+      await expect(heading).toHaveText('日曆和診所不一樣的');
+      expect(await splitWords(heading, ['日曆和診所', '不一樣的'])).toEqual([]);
+      const item = card(page);
+      await expect(item.locator('.cp-detail')).toContainText(
+        '先看 Google 上寫什麼'
+      );
+      expect(
+        await splitWords(
+          page.locator('.cp-event :is(.cp-headline, .cp-detail)'),
+          [
+            '這個事件',
+            '要看一下',
+            '忙碌時段',
+            '標題',
+            '寫什麼',
+            '客人約不到',
+            '這段時間'
+          ]
+        )
+      ).toEqual([]);
+      expect(
+        await splitWords(item.locator('[data-ask] small'), [
+          '工作臺',
+          '建立',
+          '分三步',
+          '這段時間',
+          '不給客人約',
+          '清單',
+          '拿掉'
+        ])
+      ).toEqual([]);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+    });
+
+  // 以前圖示不超過畫面寬的 5%：手機上字變大，圖示還是原來那麼小。
+  for (const width of [320, 390, 1280])
+    test(`${width}px：三列選項左邊的圖示和字一起放大`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      const sizes = () =>
+        card(page)
+          .locator('[data-ask] > svg:first-child')
+          .evaluateAll((all) =>
+            all.map((one) => one.getBoundingClientRect().width)
+          );
+      const before = await sizes();
+      expect(before).toHaveLength(3);
+      await doubleText(page);
+      for (const [at, size] of (await sizes()).entries())
+        expect(size / before[at]!).toBeCloseTo(2, 1);
     });
 
   // 捲過頭的話，「為什麼不能約？」會只剩半行，或躲在標題列後面。

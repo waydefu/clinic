@@ -464,6 +464,9 @@
   font-weight: var(--weight-bold);
   text-align: center;
 }
+.cp-list > .cp-alert p {
+  margin: 0;
+}
 /* 待確認的卡片：白底，一句話標題寫明是哪一種，時間塊的淡彩只是輔助。三等份：文字一份、
  * 兩邊各一份；只有一個時間的，另一份放按鈕。欄距和兩個時間塊之間一樣，每張卡的直線
  * 才對得齊。 */
@@ -545,7 +548,7 @@
 }
 @container (width < 14em) {
   .cp-detail,
-  .cp-ask small,
+  [data-takeover-block],
   #cp-confirm-detail p {
     word-break: normal;
   }
@@ -560,8 +563,11 @@
 .cp-ask span {
   flex: 1;
 }
+/* 左邊的圖示和字一起放大；右邊的箭頭不超過畫面寬的 5%，320 寬放大兩倍時短詞才排得進一行。 */
 .cp-ask button > svg {
   margin: 0;
+}
+.cp-ask button > svg:last-child {
   font-size: min(var(--text-md), 5vw);
 }
 .cp-ask small {

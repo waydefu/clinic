@@ -109,3 +109,25 @@ export const textLines = (words: Locator): Promise<string[]> =>
       return [...found.values()];
     })
   );
+
+/** 每一段文字裡被拆成兩行的詞；沒有就是空的。同一個詞出現幾次就數幾次。 */
+export async function splitWords(
+  blocks: Locator,
+  words: readonly string[]
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const block of await blocks.all()) {
+    if (!(await block.isVisible())) continue;
+    const lines = await textLines(block);
+    const whole = lines.join('');
+    for (const word of words) {
+      const kept = lines.reduce(
+        (sum, line) => sum + line.split(word).length - 1,
+        0
+      );
+      if (kept < whole.split(word).length - 1)
+        found.push(`${word}：${lines.join('／')}`);
+    }
+  }
+  return found;
+}
