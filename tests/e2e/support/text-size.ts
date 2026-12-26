@@ -72,7 +72,17 @@ export async function onlyText(probe: Locator, percent: number): Promise<void> {
  * 捲到最底時，手機底部選單上緣下面還有多少內容（0 以下才對）。黏在底部的條也算在內。
  */
 export const hiddenByMenu = (page: Page, shell: string) =>
-  page.evaluate((scope) => {
+  page.evaluate(async (scope) => {
+    // 剛換寬度時，頁尾的留白要到下一格才跟上選單的新高度：等那一格過完，過渡也走完。
+    await new Promise<void>((done) => {
+      const frame = new ResizeObserver(() => {
+        frame.disconnect();
+        done();
+      });
+      frame.observe(document.querySelector('#workspace-navigation')!);
+    });
+    for (const move of document.getAnimations())
+      if (move instanceof CSSTransition) move.finish();
     window.scrollTo({
       top: document.documentElement.scrollHeight,
       behavior: 'instant'
@@ -135,7 +145,8 @@ export const splitWords = (page: Page, scope: string, sentence: string) =>
 export const cutOptions = (scope: Locator) =>
   scope.locator('select').evaluateAll((all) => {
     // 「減少動態」把過渡縮成 0.01ms，剛換寬度的那一刻排列還沒換完：先走完再量。
-    for (const move of document.getAnimations()) move.finish();
+    for (const move of document.getAnimations())
+      if (move instanceof CSSTransition) move.finish();
     return (all as HTMLSelectElement[])
       .filter((select) => select.checkVisibility())
       .flatMap((select) => {
