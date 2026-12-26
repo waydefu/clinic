@@ -3554,7 +3554,13 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       const covered = async () => {
         const line = await rect('[data-status-line]');
         return {
-          logout: overlaps(line, await rect('[data-logout]')),
+          // 手機的登出在底部選單的「更多」裡。
+          logout: overlaps(
+            line,
+            await rect(
+              viewport.width < 768 ? '#workspace-navigation' : '[data-logout]'
+            )
+          ),
           refresh: overlaps(line, await rect('[data-refresh]')),
           focused: await page.evaluate(() => {
             const line = document
@@ -4289,7 +4295,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     ).toBe(0);
   });
 
-  test('at 200% text on a phone nothing leaves its card and 登出 stays on screen', async ({
+  test('at 200% text on a phone nothing leaves its card and 更多, where 登出 is, stays on screen', async ({
     page
   }) => {
     for (const width of [320, 375]) {
@@ -4299,9 +4305,11 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
       await doubleText(page);
       const logout = await page
-        .getByRole('button', { name: '登出' })
+        .locator('#workspace-navigation')
+        .getByRole('link', { name: '更多' })
         .boundingBox();
       expect(logout!.x + logout!.width).toBeLessThanOrEqual(width);
+      expect(logout!.y + logout!.height).toBeLessThanOrEqual(812);
       expect(
         await page.evaluate(
           () =>
@@ -4461,19 +4469,28 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await page.getByRole('button', { name: '重新讀取' }).click();
       await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
       await check('list', 14);
-      // 手機頁首也寫這是哪一頁，仍和登出同一列。
+      // 手機頁首也寫這是哪一頁；電腦仍和登出同一列，手機的登出在底部選單的「更多」。
       const brand = page.locator('.cp-brand');
       await expect(brand.getByText('日曆審核', { exact: true })).toBeVisible();
       const middle = async (part: ReturnType<typeof page.locator>) => {
         const box = (await part.boundingBox())!;
         return box.y + box.height / 2;
       };
-      expect(
-        Math.abs(
-          (await middle(brand)) -
-            (await middle(page.getByRole('button', { name: '登出' })))
-        )
-      ).toBeLessThanOrEqual(8);
+      if (width > 768)
+        expect(
+          Math.abs(
+            (await middle(brand)) -
+              (await middle(page.getByRole('button', { name: '登出' })))
+          )
+        ).toBeLessThanOrEqual(8);
+      else {
+        await expect(page.getByRole('button', { name: '登出' })).toBeHidden();
+        await expect(
+          page
+            .locator('#workspace-navigation')
+            .getByRole('link', { name: '更多' })
+        ).toBeInViewport({ ratio: 1 });
+      }
 
       await card(page, '測試患者 17 初診 止鼾')
         .getByRole('button', { name: '保留診所的時間' })
@@ -7427,5 +7444,158 @@ test.describe('CAL-PILOT nothing is mistaken for something else', () => {
       .poll(async () => (await mark.boundingBox())!.height)
       .toBeGreaterThan(80);
     await expect(page.getByRole('heading', { name: '日曆審核' })).toBeVisible();
+  });
+});
+
+// CALENDAR-MOBILE-NAV-2026-12-26：手機的日曆審核和工作臺用同一條底部選單。
+test.describe('CAL-PILOT phone bottom navigation', () => {
+  test.beforeEach(async ({ page }) => {
+    await suppressDailyNotice(page);
+    await page.addInitScript((role) => {
+      if (sessionStorage.getItem('calPilotCsrf') === null)
+        sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', role);
+    }, calendarBookingRole);
+  });
+  const nav = (page: import('@playwright/test').Page) =>
+    page.getByRole('navigation', { name: '工作臺導覽' });
+  const TABS = [
+    ['今天', '#overview'],
+    ['本週', '#week-section'],
+    ['回診', '#follow-up-section'],
+    ['日曆', ''],
+    ['更多', '#more-section']
+  ] as const;
+
+  for (const width of [320, 375, 390])
+    test(`the same menu as the workbench, on 日曆, covering nothing (${width}px)`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      await expect(page.locator('[data-candidates] > li')).toHaveCount(9);
+      const links = nav(page).getByRole('link');
+      await expect(links).toHaveCount(TABS.length);
+      for (const [index, [name]] of TABS.entries()) {
+        await expect(links.nth(index)).toContainText(name);
+        await expect(links.nth(index).locator('svg')).toBeVisible();
+      }
+      await expect(nav(page).locator('[aria-current="page"]')).toHaveText(
+        '日曆'
+      );
+      await expect(nav(page).locator('.is-active')).toHaveCount(1);
+      const bar = (await nav(page).boundingBox())!;
+      expect(Math.round(bar.y + bar.height)).toBe(700);
+      expect(bar.x).toBe(0);
+      expect(bar.width).toBe(width);
+      // 頁首不再重複：返回工作臺在選單裡，登出在「更多」裡。
+      await expect(page.getByRole('link', { name: '返回工作臺' })).toBeHidden();
+      await expect(page.getByRole('button', { name: '登出' })).toBeHidden();
+      // 工作臺其餘的部分仍藏著。
+      await expect(page.locator('.app-shell .brand')).toBeHidden();
+      await expect(page.locator('#main-content')).toBeHidden();
+      // 捲到底：最後一張卡的按鈕與頁面最下面都在選單上方。
+      await page.evaluate(() =>
+        window.scrollTo(0, document.documentElement.scrollHeight)
+      );
+      await settledScroll(page);
+      const last = (await page
+        .locator('[data-candidates] > li')
+        .last()
+        .getByRole('button')
+        .last()
+        .boundingBox())!;
+      expect(last.y + last.height).toBeLessThanOrEqual(bar.y);
+      const end = (await page.locator('#cp-main').boundingBox())!;
+      expect(end.y + end.height).toBeLessThanOrEqual(bar.y);
+      // 鍵盤走到的按鈕也不會停在選單後面。
+      await page.evaluate(() => window.scrollTo(0, 0));
+      for (const button of await page
+        .locator('[data-candidates] button:enabled')
+        .all()) {
+        await button.focus();
+        await settledScroll(page);
+        const box = (await button.boundingBox())!;
+        expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+      }
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        )
+      ).toBeLessThanOrEqual(0);
+      // 確認框蓋在選單上面，按得到裡面的每一顆。
+      await page
+        .locator('[data-candidates]')
+        .getByRole('button', { name: '不新增忙碌時段' })
+        .first()
+        .click();
+      const dialog = page.locator('dialog.cp-dialog[open]');
+      for (const button of await dialog.getByRole('button').all())
+        await button.click({ trial: true });
+    });
+
+  test('every item goes to its workbench page without asking, like 返回工作臺', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    await mockReview(page);
+    for (const [name, hash] of TABS) {
+      if (hash === '') continue;
+      await page.goto('/staff?calendarPilot=1');
+      await expect(page.locator('[data-candidates] > li')).toHaveCount(9);
+      await nav(page).getByRole('link', { name }).click();
+      await page.waitForURL(`**/staff${hash}`);
+      await expect(page.locator('.cp-shell')).toHaveCount(0);
+      await expect(page.locator(hash)).toBeVisible();
+      await expect(nav(page).locator('[aria-current="page"]')).toContainText(
+        name
+      );
+    }
+  });
+
+  test('登出 is in 更多 and signs out', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    const state = await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    await expect(page.locator('[data-candidates] > li')).toHaveCount(9);
+    await nav(page).getByRole('link', { name: '更多' }).click();
+    await page
+      .locator('#more-section')
+      .getByRole('button', { name: '登出' })
+      .click();
+    await expect.poll(() => state.deletes).toBe(1);
+  });
+
+  test('taking over an event hands the menu back to the workbench', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    await mockTakeover(page);
+    await page.goto(TAKE_REVIEW);
+    await expect(nav(page).locator('[aria-current="page"]')).toHaveText('日曆');
+    await page.getByRole('button', { name: '新增這筆預約' }).click();
+    await expect(page.locator('#booking-section')).toBeVisible();
+    await expect(nav(page).getByRole('link', { name: '今天' })).toHaveAttribute(
+      'href',
+      '#overview'
+    );
+    await expect(
+      nav(page).getByRole('link', { name: '日曆' })
+    ).not.toHaveAttribute('aria-current', 'page');
+  });
+
+  test('no bottom menu on a computer; the header keeps both buttons', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    await expect(page.locator('[data-candidates] > li')).toHaveCount(9);
+    await expect(page.locator('#workspace-navigation')).toBeHidden();
+    await expect(page.getByRole('link', { name: '返回工作臺' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '登出' })).toBeVisible();
   });
 });

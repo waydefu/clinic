@@ -37,6 +37,26 @@ let deniedHandler;
 const panels = () => [...document.querySelectorAll('[data-workspace-panel]')];
 const isRestricted = (panel) => panel.dataset.restricted === 'true';
 
+/**
+ * 日曆審核和工作臺是同一份網頁，手機上也用這一條底部選單：標在「日曆」，其他項目回
+ * 工作臺對應的頁。交回工作臺（帶事件去建立預約）之後，換頁時再改回來。
+ */
+const onCalendar = () =>
+  new URLSearchParams(window.location.search).get('calendarPilot') === '1' &&
+  !document.documentElement.classList.contains('synthetic-workbench-ready');
+function linkTabs(calendar) {
+  /** @type {NodeListOf<HTMLAnchorElement>} */
+  const links = document.querySelectorAll('#workspace-navigation a');
+  for (const link of links) {
+    if (link.hash !== '') link.href = (calendar ? '/staff' : '') + link.hash;
+    else if (calendar) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+    link.classList.toggle('is-active', calendar && link.hash === '');
+  }
+}
+// 不等工作臺讀完資料：日曆審核先畫好，選單就要能按。
+if (typeof document !== 'undefined' && onCalendar()) linkTabs(true);
+
 /** 目前應顯示的分頁；被權限擋下時退回今天。 */
 function resolvePanelId() {
   const raw = window.location.hash.replace('#', '');
@@ -77,11 +97,14 @@ export function applyWorkspacePanel({
       panel.id !== activeId || isRestricted(panel);
   for (const element of document.querySelectorAll('[data-overview-only]'))
     element.hidden = activeId !== DEFAULT_PANEL;
+  const calendar = onCalendar();
+  linkTabs(calendar);
   for (const link of document.querySelectorAll('[data-workspace-nav]')) {
     const selected =
-      link.dataset.navMore === undefined
+      !calendar &&
+      (link.dataset.navMore === undefined
         ? link.getAttribute('href') === `#${activeId}`
-        : isMobile() && !PRIMARY_PANELS.has(activeId);
+        : isMobile() && !PRIMARY_PANELS.has(activeId));
     link.classList.toggle('is-active', selected);
     // 導覽列的「目前位置」用 aria-current，不能只靠顏色。
     if (selected) link.setAttribute('aria-current', 'page');

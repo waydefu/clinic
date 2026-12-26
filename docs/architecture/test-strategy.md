@@ -51,7 +51,7 @@ C1～C6 slice 取得 deployment authority 之後才有意義。
 | `e2e-mobile` | mobile-layout.spec.ts、responsive.spec.ts |
 | `e2e-phone` | phone-matrix.spec.ts |
 | `e2e-accessibility` | accessibility.spec.ts、manual-accessibility-preconditions.spec.ts、no-script.spec.ts、evidence-themes-axe.spec.ts |
-| `e2e-ui` | affordance.spec.ts、performance.spec.ts、theme.spec.ts、typography.spec.ts、ui-redesign.spec.ts、workbench-polish-w12.spec.ts、workbench-shell.spec.ts、workbench-glance.spec.ts、evidence-surfaces.spec.ts |
+| `e2e-ui` | affordance.spec.ts、painted-contrast.spec.ts、performance.spec.ts、theme.spec.ts、typography.spec.ts、ui-redesign.spec.ts、workbench-polish-w12.spec.ts、workbench-shell.spec.ts、workbench-glance.spec.ts、evidence-surfaces.spec.ts |
 
 案例數不在策略文件硬編碼。分組成員的唯一真實來源是
 `scripts/e2e-groups.mjs`；案例數與通過狀態須查同一 commit 的 CI。2026-08-04 的

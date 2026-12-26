@@ -378,6 +378,7 @@
 - **誰能審核**：主管、櫃台與維護者可以看同步狀態、待審清單、已核准的時段，也可以採用、保留或修正。約診小編不行。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[PHASE1-BOOKING-ASSISTANT-2026-12-01](phase-1-decision-register.md#phase1-booking-assistant-2026-12-01-約診小編角色與主畫面捷徑)）
 - **審核卡片顯示什麼**：只顯示病人姓名，不帶電話、生日、國籍、備註與代碼；只給有日曆審核權限的人，由伺服器檢查。姓名不存進審核紀錄。（[STAFF-LIST-PATIENT-DISPLAY-2026-11-23](phase-1-decision-register.md#staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
 - **審核清單的分類**：「兩邊都改過」與「在 Google 日曆被刪除」的預約，都算在「預約」；「要看一下」只放看不懂、找不到是哪位客人的事件。（[UI-RESCORE-FIXES-2026-12-25](phase-1-decision-register.md#ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核)）
+- **手機的選單**：日曆審核在手機上和工作臺用同一條底部選單，標在「日曆」；登出在「更多」。電腦維持頁首的「返回工作臺」與「登出」。（[CALENDAR-MOBILE-NAV-2026-12-26](phase-1-decision-register.md#calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單)）
 - **看不懂的日曆事件**：不顯示原標題，因為可能有個人資料；改放「在 Google 日曆打開」按鈕，開到那一天。（[UI-RESCORE-FIXES-2026-12-25](phase-1-decision-register.md#ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核)）
 - **日曆上的忙碌**：不會自己生效，員工按「採用」後才會關閉那段時間。那段時間已有客人就不採用，項目留在待審清單；不採用則照舊開放。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
 - **櫃台採用忙碌**：櫃台也可以採用，等於能經由日曆關閉時段（待確認）。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
@@ -833,6 +834,7 @@ f2d667886604 c0-eng-accept-2026-09-11-engineering-c0-acceptance
 a2f308dfd15c cal-sync-dir-2026-09-11-calendar-sync-product-slo
 effb573a4489 calendar-expiry-2026-12-23c1-日曆同步的使用期限延到-2027-03-31
 fca9862f9098 calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊
+d0d74204510f calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單
 9c58ba80019d complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面
 6b229ce7a17f contact-tasks-2026-12-17要聯絡的客人清單
 133db2ca13e5 current-synthetic-patient-identity-scope---2026-07-27

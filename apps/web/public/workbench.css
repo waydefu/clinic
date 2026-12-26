@@ -767,6 +767,24 @@ a.button {
   .app-shell[data-typing] #workspace-navigation {
     display: none;
   }
+  /* 日曆審核蓋在工作臺上面：手機只露出這一條底部選單，頁首不再放「返回工作臺」與
+     「登出」（登出在「更多」）。!important 是為了蓋過 calendar-pilot.css 的整頁隱藏。 */
+  .calendar-pilot-active body:has(.cp-shell) > .app-shell {
+    display: contents !important;
+  }
+  .calendar-pilot-active .topbar {
+    display: contents;
+  }
+  .calendar-pilot-active .topbar > :not(#workspace-navigation),
+  .calendar-pilot-active .app-shell > :not(.topbar),
+  body:has(> .app-shell) .cp-topbar :is([href='/staff'], [data-logout]) {
+    display: none;
+  }
+  .calendar-pilot-root .cp-shell {
+    padding-bottom: calc(
+      var(--tabs-height) + var(--space-xl) + env(safe-area-inset-bottom)
+    );
+  }
   .dashboard {
     padding: var(--space-xs) var(--space-sm)
       calc(var(--tabs-height) + var(--space-xl) + env(safe-area-inset-bottom));
