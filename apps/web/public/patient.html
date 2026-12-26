@@ -533,7 +533,9 @@
                   <h2 id="confirmation-heading">填寫基本資料</h2>
                   <!-- 字緊接在標籤後面：中間有換行的話，第一行會比第二行多一格空白。 -->
                   <!-- prettier-ignore -->
-                  <p id="booking-slot-gone" class="form-status" data-state="error" hidden>尚未選擇有效時段，<wbr />請返回上一步<wbr />重新選擇。</p>
+                  <div id="booking-slot-gone" class="form-status" data-state="error" hidden><span id="booking-slot-gone-text"></span>
+                    <button id="booking-slot-again" class="button button-primary hold" type="button" aria-describedby="booking-slot-gone-text">重選時段</button>
+                  </div>
                   <p
                     id="booking-confirmation-summary"
                     class="booking-context"

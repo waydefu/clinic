@@ -1587,7 +1587,7 @@ test.describe('最後一批：放大文字、漏填與深色主題', () => {
       expect(await overflow(page)).toBeLessThanOrEqual(0);
     });
 
-  // 原本送出鈕上方還留著剛才的日期時間，和上面「尚未選擇有效時段」互相矛盾。
+  // 原本送出鈕上方還留著剛才的日期時間，和上面「時段已經不能約了」互相矛盾。
   test('第三步重讀後時段不見了：上下兩處都不再寫那個時間', async ({ page }) => {
     const slots = openSlots('2027-01-06', 60);
     await openBooking(page, { slots });
@@ -1609,10 +1609,11 @@ test.describe('最後一批：放大文字、漏填與深色主題', () => {
     await expect(below).toBeHidden();
     // 提醒用和其他錯誤同一個粉紅框，不是平常寫日期的那一塊。
     const gone = page.locator('.booking-panel-title [data-state="error"]');
-    await expect(gone).toHaveText('尚未選擇有效時段，請返回上一步重新選擇。');
+    const words = gone.locator('#booking-slot-gone-text');
+    await expect(words).toHaveText('這個時段已經不能約了，請重選。');
     // 手機上折成兩行：第二行對齊第一行的字，不是對齊驚嘆號。
-    await page.setViewportSize({ width: 375, height: 812 });
-    const starts = await gone.evaluate((node) => {
+    await page.setViewportSize({ width: 320, height: 812 });
+    const starts = await words.evaluate((node) => {
       const range = document.createRange();
       range.selectNodeContents(node);
       // 每一行最左邊的位置；同一行可能分成好幾個框。
@@ -2856,4 +2857,104 @@ test.describe('第六輪：文字放大兩倍時的換行', () => {
       expect(await rowsOf(first, '項目')).toBe(1);
       expect(await overflow(page)).toBeLessThanOrEqual(0);
     });
+});
+
+test.describe('第六輪：第三步的時段不見了，就地帶回去重選', () => {
+  const gone = (page: Page) => page.locator('#booking-slot-gone');
+  const submit = (page: Page) => page.locator('#confirm-patient-booking');
+  const again = (page: Page) =>
+    gone(page).getByRole('button', { name: '重選時段' });
+  const faded = async (page: Page) =>
+    Number(
+      await submit(page).evaluate((node) => getComputedStyle(node).opacity)
+    );
+
+  for (const [width, height] of [
+    [320, 568],
+    [375, 812],
+    [1280, 800]
+  ] as const)
+    test(`${width}px 時段被約走：說約不到了，「重選時段」回第二步，填好的都還在`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      const slots = openSlots('2027-01-06', 60);
+      const { sent } = await openBooking(page, { slots });
+      await toForm(page);
+      await expect(submit(page)).toHaveAttribute('aria-disabled', 'false');
+      await page.locator('#patient-name').fill('測試患者甲');
+      await chooseNationality(page);
+      await page.locator('#patient-phone').fill('0912345678');
+      await fillBirthDate(page, { month: '05', day: '20' });
+      await page.locator('#synthetic-confirmation').check();
+      slots.find((slot) => slot.kind === 'initial')!.available = false;
+      await reread(page);
+      await expect(gone(page).locator('#booking-slot-gone-text')).toHaveText(
+        '這個時段已經不能約了，請重選。'
+      );
+      await expect(again(page)).toHaveAccessibleDescription(
+        '這個時段已經不能約了，請重選。'
+      );
+      // 大按鍵 56px；電腦靠右、和文字同一排，手機撐滿。
+      const [box, button, words] = [
+        (await gone(page).boundingBox())!,
+        (await again(page).boundingBox())!,
+        (await gone(page).locator('#booking-slot-gone-text').boundingBox())!
+      ];
+      expect(button.height).toBeGreaterThanOrEqual(56);
+      expect(box.x + box.width - button.x - button.width).toBeLessThanOrEqual(
+        16
+      );
+      if (width === 1280) {
+        expect(button.x).toBeGreaterThan(words.x + words.width);
+        expect(box.height).toBeLessThan(96);
+      } else expect(button.y).toBeGreaterThanOrEqual(words.y + words.height);
+
+      // 「送出預約」變淡；真的按了（或在欄位按 Enter）就帶到「重選時段」。
+      await expect(submit(page)).toHaveAttribute('aria-disabled', 'true');
+      expect(await faded(page)).toBeLessThan(0.7);
+      await submit(page).click({ force: true });
+      await expect(again(page)).toBeFocused();
+      await expect(again(page)).toBeInViewport({ ratio: 1 });
+      await page.locator('#patient-name').press('Enter');
+      await expect(again(page)).toBeFocused();
+      expect(sent).toEqual([]);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+      await again(page).click();
+      await expect(page.locator('#slot-choice-heading')).toBeFocused();
+      await page.locator('[data-patient-slot]').first().click();
+      await expect(gone(page)).toBeHidden();
+      await expect(page.locator('#patient-name')).toHaveValue('測試患者甲');
+      await expect(page.locator('#synthetic-confirmation')).toBeChecked();
+      await expect(submit(page)).toHaveAttribute('aria-disabled', 'false');
+      expect(await faded(page)).toBe(1);
+      await submit(page).click();
+      await expect(page.locator('#booking-result')).toContainText('16:00');
+      expect(sent).toHaveLength(1);
+    });
+
+  test('分不出是不是被約走（沒讀到、時段其實還在）：只請客人再選，不說死', async ({
+    page
+  }) => {
+    const { reads } = await openBooking(page);
+    await toForm(page);
+    reads.fail = true;
+    await reread(page);
+    const words = gone(page).locator('#booking-slot-gone-text');
+    await expect(page.locator('#patient-submit-status')).toContainText(
+      '讀不到'
+    );
+    await expect(words).toHaveText('請再選一次時段。');
+    // 第二步接著說為什麼選不了，也有「重試」。
+    await again(page).click();
+    await expect(
+      page.locator('#patient-read-status').getByRole('button', { name: '重試' })
+    ).toBeVisible();
+    reads.fail = false;
+    await page.locator('#patient-read-status button').click();
+    await page.locator('[data-patient-slot]').first().click();
+    await reread(page);
+    await expect(words).toHaveText('請再選一次時段。');
+  });
 });
