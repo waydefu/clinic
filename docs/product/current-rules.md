@@ -869,7 +869,7 @@ df754c5aa7d3 ip-001-internal-preproduction-and-internal-test-route--2026-09-13
 191822ac647a legal-basis-2026-12-08預約資料定性與蒐集依據依法規原文
 afff78404164 maintainer-role-2026-12-15維護者角色維護者頁與它的權限
 a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診所用量
-c21f9a3deee4 nhi-card-correction-2026-12-27完成看診之後可以補記或拿掉未帶健保卡
+8cff2918308b nhi-card-correction-2026-12-27完成看診之後可以補記或拿掉未帶健保卡
 3a631002ae5b no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認
 667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
 c8dc9ed496c9 original-2026-07-23-record
