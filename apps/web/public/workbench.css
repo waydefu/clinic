@@ -2107,6 +2107,7 @@ select {
     .is-ended :is(.appt-time, .wk-time, .wk-who strong),
     .sc-day.is-empty,
     .contact-quiet,
+    .cp-step-list li:not([aria-current]) h3,
     [data-jump='contact-overdue'] b {
       background-clip: border-box !important;
       background-image: var(--face) !important;

@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
-import { ownFace } from './support/ink';
+import { inkOf, ownFace, setTheme } from './support/ink';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
 import {
@@ -476,6 +476,14 @@ test.describe('followup page: customers to call', () => {
     );
     await expect(row(page, 'appointment_b').locator('select')).toHaveCount(0);
     await expect(row(page, 'appointment_a').locator('select')).toHaveCount(1);
+    // 名字三個主題都是深色字，護眼主題不變灰。
+    const owner = row(page, 'appointment_b').locator('.contact-owner b');
+    for (const theme of ['light', 'dark', 'warm']) {
+      await setTheme(page, theme);
+      expect(await inkOf(owner), theme).toBe(
+        theme === 'warm' ? '--ink' : '漸層'
+      );
+    }
     await showPanel(page, 'accounts-section');
     await page.locator('[data-consultant-toggle="consultant_alpha"]').click();
     const dialog = page.locator('.confirm-dialog');
