@@ -1,8 +1,13 @@
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import { calendarEventIdForAppointment } from '@beauessence/domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FirestoreCalendarSyncRepository } from './firestore-calendar-sync.repository.js';
-import type { CalendarSyncCommit } from './sync-engine.js';
+import {
+  CalendarSyncEngine,
+  type CalendarSyncCommit,
+  type ExternalCalendarEvent
+} from './sync-engine.js';
 
 function repository(value: unknown) {
   const snapshot = {
@@ -74,7 +79,10 @@ describe('CAL-PILOT worker stored read boundary', () => {
     });
     await expect(
       store.repository.loadAuthoritativeAppointment('synthetic_appointment')
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({
+      unreadable: true,
+      readVersion: { seconds: 1, nanoseconds: 0 }
+    });
     expect(store.writes).not.toHaveBeenCalled();
   });
 
@@ -478,58 +486,6 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
     }
   );
 
-  it('names the unreadable appointment that stops a commit', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const writes = vi.fn();
-    const stored = { status: 'confirmed', note: 'synthetic private note' };
-    const transaction = {
-      get: (ref: { id: string; path: string }) =>
-        Promise.resolve({
-          id: ref.id,
-          exists: ref.path === 'calendar_pilot_configuration/active',
-          data: () =>
-            ref.path === 'calendar_pilot_configuration/active'
-              ? configuration
-              : undefined
-        }),
-      getAll: (ref: { id: string }) =>
-        Promise.resolve([{ id: ref.id, exists: true, data: () => stored }]),
-      set: writes,
-      create: writes,
-      update: writes
-    };
-    const store = new FirestoreCalendarSyncRepository(
-      {
-        collection: (name: string) => ({
-          doc: (id: string) => ({ id, path: `${name}/${id}` })
-        }),
-        runTransaction: (operation: (tx: unknown) => Promise<void>) =>
-          operation(transaction)
-      } as unknown as Firestore,
-      'synthetic'.repeat(8)
-    );
-    await expect(
-      store.commitSync({
-        ...commit,
-        mutations: commit.mutations.map((mutation) => ({
-          ...mutation,
-          appointmentGuard: { appointmentId: 'synthetic_appointment' }
-        }))
-      })
-    ).rejects.toThrow('Calendar appointment record is unreadable.');
-    expect(writes).not.toHaveBeenCalled();
-    expect(warn.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
-      {
-        severity: 'WARNING',
-        service: 'calendar-pilot-worker',
-        errorCode: 'calendar_record_unreadable',
-        event: 'calendar_sync_clinic_appointment_unreadable',
-        appointmentId: 'synthetic_appointment'
-      }
-    ]);
-    warn.mockRestore();
-  });
-
   const reason = 'legacy_candidate_requires_resync';
   it.each([
     { value: undefined, rewrite: true },
@@ -772,5 +728,168 @@ describe('CAL-PILOT worker mirror read', () => {
       );
       warn.mockRestore();
     });
+  });
+});
+
+describe('one unreadable clinic appointment in a sync batch', () => {
+  const NOW = '2030-01-02T00:00:00Z';
+  const APPOINTMENT = 'synthetic_appointment_broken';
+  const broken = calendarEventIdForAppointment(APPOINTMENT);
+  const event = (id: string, status: 'confirmed' | 'cancelled') => ({
+    id,
+    etag: `"${id}-v2"`,
+    status,
+    summary: '[預約] A17｜初診｜止鼾',
+    start: { dateTime: '2030-01-03T14:00:00+08:00' },
+    end: { dateTime: '2030-01-03T14:30:00+08:00' }
+  });
+
+  /** In-memory synthetic Firestore with per-document update versions. */
+  function memory() {
+    const store = new Map<string, Record<string, unknown>>();
+    const versions = new Map<string, number>();
+    const set = (path: string, data: Record<string, unknown>) => {
+      store.set(path, data);
+      versions.set(path, (versions.get(path) ?? 0) + 1);
+    };
+    const snapshot = (path: string) => ({
+      id: path.slice(path.indexOf('/') + 1),
+      exists: store.has(path),
+      data: () => store.get(path),
+      updateTime: store.has(path)
+        ? { seconds: versions.get(path) ?? 0, nanoseconds: 0 }
+        : undefined
+    });
+    const query = (name: string) => {
+      const self = {
+        where: () => self,
+        limit: () => self,
+        select: () => self,
+        get: () => {
+          const docs =
+            name === 'calendar_pilot_patients' ? [{ id: 'A17' }] : [];
+          return Promise.resolve({ empty: docs.length === 0, docs });
+        },
+        doc: (id: string) => {
+          const path = `${name}/${id}`;
+          return { path, get: () => Promise.resolve(snapshot(path)) };
+        }
+      };
+      return self;
+    };
+    type Ref = { path: string };
+    const write = (ref: Ref, data: Record<string, unknown>) =>
+      set(ref.path, data);
+    const db = {
+      collection: query,
+      runTransaction: (run: (transaction: unknown) => Promise<unknown>) =>
+        run({
+          get: (ref: Ref) => Promise.resolve(snapshot(ref.path)),
+          getAll: (...refs: Ref[]) =>
+            Promise.resolve(refs.map((ref) => snapshot(ref.path))),
+          set: write,
+          create: write,
+          update: (ref: Ref, data: Record<string, unknown>) =>
+            set(ref.path, { ...store.get(ref.path), ...data })
+        })
+    } as unknown as Firestore;
+    set('calendar_pilot_configuration/active', {
+      activeSourceId: 'synthetic_source',
+      version: 1,
+      expiresAt: '2030-01-03T00:00:00Z'
+    });
+    set('calendar_pilot_sources/synthetic_source', {
+      syncToken: 'synthetic_old_token',
+      lastFullSyncAt: NOW
+    });
+    set(`appointments/${APPOINTMENT}`, { status: 'confirmed' });
+    return { db, store, set };
+  }
+
+  const sync = (
+    db: Firestore,
+    events: ExternalCalendarEvent[],
+    repository = new FirestoreCalendarSyncRepository(db, 'synthetic'.repeat(8))
+  ) =>
+    new CalendarSyncEngine(
+      {
+        listEvents: () =>
+          Promise.resolve({
+            events,
+            nextSyncToken: 'synthetic_next_token'
+          })
+      },
+      repository
+    ).run(NOW);
+  const candidates = (store: Map<string, Record<string, unknown>>) =>
+    [...store]
+      .filter(([path]) => path.startsWith('calendar_pilot_candidates/'))
+      .map(([, data]) => data);
+
+  it.each(['confirmed', 'cancelled'] as const)(
+    'commits the others, advances the token and sends the %s event to unmatched',
+    async (status) => {
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const { db, store } = memory();
+
+      await expect(
+        sync(db, [
+          event(broken, status),
+          event('syntheticnormal1', 'confirmed')
+        ])
+      ).resolves.toMatchObject({ candidates: 2, malformed: 1 });
+
+      expect(
+        store.get('calendar_pilot_sources/synthetic_source')
+      ).toMatchObject({ syncToken: 'synthetic_next_token' });
+      expect(candidates(store)).toEqual([
+        expect.objectContaining({ kind: 'unmatched', status: 'unmatched' }),
+        expect.objectContaining({ kind: 'create_appointment' })
+      ]);
+      expect(
+        warn.mock.calls.map(([line]) => JSON.parse(line as string))
+      ).toEqual([
+        expect.objectContaining({
+          event: 'calendar_sync_clinic_appointment_unreadable',
+          appointmentId: APPOINTMENT
+        })
+      ]);
+      warn.mockRestore();
+    }
+  );
+
+  it('does not hand a legacy link to an unreadable clinic appointment', async () => {
+    const { db, store } = memory();
+    await sync(db, [
+      {
+        ...event('syntheticlegacy1', 'confirmed'),
+        extendedProperties: { private: { beauessenceLinkId: APPOINTMENT } }
+      }
+    ]);
+    expect(candidates(store)).toEqual([
+      expect.objectContaining({ kind: 'unmatched', appointmentId: null })
+    ]);
+  });
+
+  it('refuses the commit when the unreadable record changes after it was read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { db, store, set } = memory();
+    const repository = new FirestoreCalendarSyncRepository(
+      db,
+      'synthetic'.repeat(8)
+    );
+    const commit = repository.commitSync.bind(repository);
+    vi.spyOn(repository, 'commitSync').mockImplementation((batch) => {
+      set(`appointments/${APPOINTMENT}`, { status: 'cancelled' });
+      return commit(batch);
+    });
+
+    await expect(
+      sync(db, [event(broken, 'confirmed')], repository)
+    ).rejects.toThrow('Calendar appointment changed before sync commit.');
+    expect(candidates(store)).toEqual([]);
+    warn.mockRestore();
   });
 });
