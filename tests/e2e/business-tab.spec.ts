@@ -214,7 +214,7 @@ function json(route: Route, body: unknown, status = 200) {
   });
 }
 
-test.describe('商務與驗收工作區', () => {
+test.describe('用量與匯出工作區', () => {
   test('hides an already-rendered account list when session revalidation fails', async ({
     page
   }) => {
@@ -891,7 +891,7 @@ test.describe('商務與驗收工作區', () => {
       })
       .toBe(2);
     await expect(page.locator('#business-section')).toContainText(
-      '商務與驗收需連線診所測試伺服器才能使用。'
+      '用量與匯出需連線診所測試伺服器才能使用。'
     );
     await expect(page.locator('#business-content')).toBeHidden();
     expect(businessRequests).toEqual([]);
