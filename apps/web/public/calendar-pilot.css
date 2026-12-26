@@ -1,11 +1,12 @@
 /* 日曆審核頁（延後載入，不佔工作臺首屏）。顏色、字級、字重、間距、圓角與陰影
  * 一律用 styles.css 的 token，跟著淺色／護眼／深色主題；元件外觀對齊工作臺；
  * 斷點只用 48rem／30rem（CAL-UI-2）。 */
-/* 淡彩卡片：預約＝綠、忙碌＝霧藍、要看一下＝蜜黃、提醒＝淡紅。色值只有一份，就是
+/* 白卡片，裡面能按的時間塊用淡彩：預約＝綠、忙碌＝霧藍、要看一下＝蜜黃；提醒＝淡紅。標題後面
+ * 的葉蔭在 clear-banner.css（負責人 2026-12-26）。色值只有一份，就是
  * workbench.css 的 --tint-*（同一頁先載入，三個主題都在那裡定）；這裡不另外調色，
  * 員工在工作臺與審核頁看到的才是同一組顏色。 */
 :root {
-  --cp-paper: #fff;
+  --cp-paper: var(--tint-quiet-1);
   /* 審核頁狀態列一行的高度：一行字加上下內距與框（1lh 以使用處的行高計算）。 */
   --status-row: calc(1lh + 2 * var(--space-3xs) + 2px);
   --cp-mark: #f3d37f;
@@ -45,7 +46,7 @@
 .calendar-pilot-root select:not([multiple]) {
   font-size: var(--text-body);
 }
-/* 審核頁是白底（工作臺樣稿的 paper）；護眼與深色維持各自的底色。外層一起換，
+/* 審核頁的底比白卡片暗一點點，卡片才看得出邊；護眼與深色維持各自的底色。外層一起換，
  * 手機拉過頭時露出來的才是同一個顏色。 */
 :root:has(.cp-shell[data-view='review']),
 .calendar-pilot-root:has(.cp-shell[data-view='review']) {
@@ -485,19 +486,14 @@ a.cp-button {
   font-weight: var(--weight-bold);
   text-align: center;
 }
-/* 待確認的卡片：淺底分組，一句話標題寫明是哪一種，不只靠顏色。三等份：文字一份、
+/* 待確認的卡片：白底，一句話標題寫明是哪一種，時間塊的淡彩只是輔助。三等份：文字一份、
  * 兩邊各一份；只有一個時間的，另一份放按鈕。欄距和兩個時間塊之間一樣，每張卡的直線
  * 才對得齊。 */
 .cp-event[data-candidate-group] {
   padding: var(--space-md) var(--space-lg);
   border-radius: var(--radius-lg);
-  background: var(--tint-leaf-1);
-}
-.cp-event[data-candidate-group='busy'] {
-  background: var(--tint-mist-1);
-}
-.cp-event[data-candidate-group='look'] {
-  background: var(--tint-honey-1);
+  background: var(--surface);
+  box-shadow: var(--elevation-1);
 }
 .cp-event[data-candidate-group] > .cp-row {
   display: grid;
@@ -565,7 +561,7 @@ a.cp-button {
   margin: 0;
 }
 /* 時間塊：每一邊一塊，一樣大、一樣重。放得下一行「採用 Google 的時間」就並排（360 寬
- * 以上），放不下（很窄或放大文字）上下排。能按的才有底、框與下面那條動作。 */
+ * 以上），放不下（很窄或放大文字）上下排。能按的框比較深，下面多一條動作。 */
 .cp-time {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr));
@@ -588,7 +584,17 @@ a.cp-button {
   font-weight: var(--weight-medium);
   text-align: center;
 }
-/* 不能按的那一種：同樣的塊，沒有底色與動作。 */
+/* 能按的（兩個日期選一個）用淡彩；只有一個時間的維持白底。負責人 2026-12-26。 */
+button.cp-side {
+  background: var(--tint-leaf-1);
+}
+[data-candidate-group='busy'] button.cp-side {
+  background: var(--tint-mist-1);
+}
+[data-candidate-group='look'] button.cp-side {
+  background: var(--tint-honey-1);
+}
+/* 不能按的那一種：同樣的塊，框比較淡，沒有動作。 */
 div.cp-side {
   padding-bottom: var(--space-2xs);
   border: 1px solid var(--line);
@@ -600,7 +606,7 @@ div.cp-side {
 }
 /* 讀不到診所的時間：先按「重新讀取」，兩個選項一樣重、但比它輕。 */
 .cp-main:has(> .cp-button) ~ .cp-diff :is(.cp-side, .cp-side *) {
-  --surface: transparent;
+  background: none;
   color: var(--ink-muted);
   font-size: var(--text-body);
   font-weight: var(--weight-regular);

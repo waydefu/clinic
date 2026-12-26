@@ -12,6 +12,7 @@ import {
 import { reviewCard as card } from './support/calendar-review.js';
 import { doubleText } from './support/text-size.js';
 import { linesOf } from './support/line-breaks.js';
+import { paintedContrast } from './support/painted-contrast.js';
 import { CLEAR_LOOK, clearLook } from './support/clear-screen.js';
 
 test('TOTP help is keyboard accessible', async ({ page }) => {
@@ -3821,28 +3822,71 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(dialog.getByRole('button', { name: '關閉' })).toBeInViewport();
   });
 
-  test('a pending appointment, busy and unmatched cards each have their own colour', async ({
+  // 負責人 2026-12-26：「日曆審核白卡加葉蔭」。葉蔭只在標題後面，往下淡掉。
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 800]
+  ] as const)
+    test(`the leaf shade sits behind the heading, spans the window and never widens the page (${width}px)`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      await expect(card(page, '忙碌：會議')).toBeVisible();
+      const shade = () =>
+        page.locator('.calendar-pilot-root').evaluate((node) => {
+          const style = getComputedStyle(node, '::before');
+          return {
+            drawn: style.backgroundImage.includes('booking-band'),
+            width: Math.round(parseFloat(style.width)),
+            clicks: style.pointerEvents,
+            layer: style.zIndex,
+            spill: document.documentElement.scrollWidth - innerWidth
+          };
+        });
+      await expect.poll(shade).toEqual({
+        drawn: true,
+        width: await page.evaluate(() => document.documentElement.clientWidth),
+        clicks: 'none',
+        layer: '-1',
+        spill: 0
+      });
+      // 強制高對比時不畫裝飾。
+      await page.emulateMedia({ forcedColors: 'active' });
+      await expect
+        .poll(() =>
+          page
+            .locator('.calendar-pilot-root')
+            .evaluate((node) => getComputedStyle(node, '::before').display)
+        )
+        .toBe('none');
+    });
+
+  test('the words over the leaf shade stay readable in every theme', async ({
     page
   }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await mockReview(page);
     await page.goto('/staff?calendarPilot=1');
-    // Appointment green, busy mist blue, 「要看一下」 honey — all different.
-    const edge = (locator: ReturnType<typeof card>) =>
-      locator.evaluate((node) => {
-        const style = getComputedStyle(node);
-        return `${style.backgroundColor} ${style.borderInlineStartColor}`;
-      });
-    const colours = [
-      await edge(card(page, '測試患者 17 初診 止鼾')),
-      await edge(card(page, '忙碌：會議')),
-      await edge(card(page, '未對應事件'))
-    ];
-    expect(new Set(colours).size).toBe(3);
+    await expect(card(page, '忙碌：會議')).toBeVisible();
+    for (const theme of ['light', 'warm', 'dark']) {
+      await page.evaluate(
+        (name) => document.documentElement.setAttribute('data-theme', name),
+        theme
+      );
+      for (const words of ['.cp-head h1', '.cp-read', '.cp-lead'])
+        await expect
+          .poll(() => paintedContrast(page, page.locator(words)), {
+            message: `${theme} ${words}`
+          })
+          .toBeGreaterThanOrEqual(4.5);
+    }
   });
 
-  // web-css-14：員工在工作臺與審核頁看到的淡彩要是同一組（卡片底用淺的那一階；
-  // 是哪一種寫在標題裡）。
-  test('cards wear the workbench tints in every theme, and the text on them stays readable', async ({
+  // 負責人 2026-12-26：卡片用白卡；兩個日期選一個的那兩顆大按鍵用淡彩，只有一個時間的
+  // 維持白底。淡彩和工作臺同一組（web-css-14），是哪一種寫在標題裡。
+  test('cards are white and only the two-time choices wear the workbench tints, in every theme', async ({
     page
   }) => {
     const state = await mockReview(page);
@@ -3887,9 +3931,9 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
             const [x, y] = [luminance(a), luminance(b)];
             return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
           };
-          const tint = (role: string) => {
+          const token = (name: string) => {
             const probe = document.createElement('i');
-            probe.style.background = `var(--tint-${role}-1)`;
+            probe.style.background = `var(--${name})`;
             document.body.append(probe);
             const painted = getComputedStyle(probe).backgroundColor;
             probe.remove();
@@ -3903,22 +3947,37 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
           const wrongTint: string[] = [];
           const faint: string[] = [];
           const groups = new Set<string>();
+          const choices = new Set<string>();
           for (const card of document.querySelectorAll<HTMLElement>(
             '[data-candidates] > [data-candidate-group]'
           )) {
             const group = card.dataset['candidateGroup'] ?? '';
             groups.add(group);
-            const painted = getComputedStyle(card).backgroundColor;
-            if (painted !== tint(roles[group] ?? '')) wrongTint.push(group);
-            const worst = (colour: string) => contrast(colour, painted);
+            const white = token('surface');
+            const tint = token(`tint-${roles[group]}-1`);
+            if (getComputedStyle(card).backgroundColor !== white)
+              wrongTint.push(`${group} 卡片`);
+            for (const side of card.querySelectorAll('.cp-side')) {
+              const face = getComputedStyle(side).backgroundColor;
+              if (side.matches('button')) {
+                choices.add(group);
+                if (face !== tint) wrongTint.push(`${group} 按鍵`);
+              } else if (face !== white && face !== 'rgba(0, 0, 0, 0)')
+                wrongTint.push(`${group} 時間`);
+            }
             for (const node of card.querySelectorAll<HTMLElement>('*')) {
               const style = getComputedStyle(node);
+              const worst = (colour: string) =>
+                contrast(
+                  colour,
+                  node.closest('button.cp-side') === null ? white : tint
+                );
               // 按鈕有自己的底色：主要按鈕的底是淡彩，靠框看出形狀。
               if (node.matches('.cp-button-primary')) {
                 if (worst(style.borderTopColor) < 3)
                   faint.push(`${group} 按鈕框 ${worst(style.borderTopColor)}`);
               }
-              if (node.closest('.cp-button') !== null) continue;
+              if (node.closest('.cp-button:not(.cp-side)') !== null) continue;
               const wrote = [...node.childNodes].some(
                 (child) =>
                   child.nodeType === Node.TEXT_NODE &&
@@ -3930,13 +3989,24 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
                 );
             }
           }
-          return { wrongTint, faint, groups: [...groups].sort() };
+          return {
+            wrongTint,
+            faint,
+            groups: [...groups].sort(),
+            choices: choices.has('appointment'),
+            // 頁面底色和白卡片分得開。
+            paper:
+              getComputedStyle(document.querySelector('.calendar-pilot-root')!)
+                .backgroundColor !== token('surface')
+          };
         });
       // 換主題後顏色要過幾個畫格才定下來，所以量到穩定為止。
       await expect.poll(report, { message: theme }).toEqual({
         wrongTint: [],
         faint: [],
-        groups: ['appointment', 'busy', 'look']
+        groups: ['appointment', 'busy', 'look'],
+        choices: true,
+        paper: true
       });
     }
   });
