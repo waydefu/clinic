@@ -63,7 +63,7 @@ export type Permission =
   // existed and book their follow-up. Counter, manager and maintainer only.
   | 'create_pre_launch_follow_up'
   | 'update_appointment_notes'
-  // DEMO-FOLLOWUP-2026-12-15: the consultant assigned before the visit. Not
+  // DEMO-FOLLOWUP-2026-12-15: the consultant of a booking. Not
   // `assign_case_manager`, and not the `consultant` role.
   | 'read_consultants'
   | 'manage_consultants'

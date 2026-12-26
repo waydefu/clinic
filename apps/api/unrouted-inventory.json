@@ -159,7 +159,7 @@
           "blocks": "public_production_route"
         }
       ],
-      "note": "DEMO-FOLLOWUP-2026-12-15：到診前指派的諮詢師，與個案管理師（case_assignment）是兩個職務、兩個欄位。名單由 manager／system_admin 維護，front_desk 可讀名單與指派；名稱只存在名單，不進稽核、outbox、日曆、匯出或任何病人端回應。"
+      "note": "DEMO-FOLLOWUP-2026-12-15、CONSULTANT-AFTER-ARRIVAL-2026-12-26：看診完成前指派的諮詢師，與個案管理師（case_assignment）是兩個職務、兩個欄位。名單由 manager／system_admin 維護，front_desk 可讀名單與指派；名稱只存在名單，不進稽核、outbox、日曆、匯出或任何病人端回應。"
     },
     "patient_flag": {
       "permissions": ["set_patient_flag"],

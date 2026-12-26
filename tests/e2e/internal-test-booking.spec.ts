@@ -6910,7 +6910,7 @@ test.describe('consultants and the attention flag online', () => {
     await expect(
       page.locator('[data-appointment-card="appointment_c2"]')
     ).toContainText('這位已停用');
-    // 已到診以後只顯示名字；名字讀不到有自己的說法。
+    // 看完診以後只顯示名字；名字讀不到有自己的說法。
     const done = page.locator('[data-appointment-card="appointment_c3"]');
     await expect(done.locator('select')).toHaveCount(0);
     await expect(done.locator('.appt-consultant')).toHaveText(

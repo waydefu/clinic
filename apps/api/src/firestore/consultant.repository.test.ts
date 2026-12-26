@@ -227,24 +227,42 @@ describe('assign a consultant to an appointment', () => {
     expect(db.docs).toEqual(before);
   });
 
-  it.each([
-    'arrived',
-    'completed',
-    'cancellation_requested',
-    'cancelled',
-    'no_show'
-  ])('refuses assigning and clearing once the visit is %s', async (status) => {
-    db.docs.set(`appointments/${APPOINTMENT}`, {
-      ...db.docs.get(`appointments/${APPOINTMENT}`),
-      status
-    });
-    const before = new Map(db.docs);
-    for (const id of [LIN, null])
-      await expect(assign(id)).rejects.toMatchObject({
-        code: 'TRANSITION_NOT_ALLOWED'
+  it('still assigns, changes and clears after arrival, until the visit is completed', async () => {
+    const path = `appointments/${APPOINTMENT}`;
+    db.docs.set(path, { ...db.docs.get(path), status: 'arrived' });
+    for (const [id, key] of [
+      [LIN, 'assign_arrived_0001'],
+      [CHEN, 'assign_arrived_0002']
+    ] as const) {
+      await expect(assign(id, key)).resolves.toMatchObject({
+        consultantId: id
       });
-    expect(db.docs).toEqual(before);
+      expect(db.docs.get(path)).toMatchObject({
+        status: 'arrived',
+        consultantId: id
+      });
+    }
+    await expect(assign(null, 'assign_arrived_0003')).resolves.toMatchObject({
+      consultantId: null
+    });
+    expect(db.docs.get(path)).not.toHaveProperty('consultantId');
   });
+
+  it.each(['completed', 'cancellation_requested', 'cancelled', 'no_show'])(
+    'refuses assigning and clearing once the visit is %s',
+    async (status) => {
+      db.docs.set(`appointments/${APPOINTMENT}`, {
+        ...db.docs.get(`appointments/${APPOINTMENT}`),
+        status
+      });
+      const before = new Map(db.docs);
+      for (const id of [LIN, null])
+        await expect(assign(id)).rejects.toMatchObject({
+          code: 'TRANSITION_NOT_ALLOWED'
+        });
+      expect(db.docs).toEqual(before);
+    }
+  );
 
   it('refuses an inactive, missing or unreadable consultant', async () => {
     db.docs.set(`consultants/${LIN}`, person('林虛構', false));
