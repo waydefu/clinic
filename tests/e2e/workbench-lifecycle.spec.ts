@@ -2408,6 +2408,35 @@ test.describe('E2b 確認框、選單與對話框', () => {
     });
   }
 
+  test('回診表單剛出現就按儲存，焦點留在漏填的醫師指示', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    // 表單一出現就送出：這時頁面還在等版面停下來，還沒把焦點帶進表單。
+    await page.evaluate(() => {
+      const submit = () => {
+        const button = document.querySelector<HTMLButtonElement>(
+          '#follow-up-list [data-follow-up-form] button[type="submit"]'
+        );
+        if (button === null) requestAnimationFrame(submit);
+        else button.click();
+      };
+      submit();
+    });
+    await finishVisit(page);
+    const status = page
+      .locator('#follow-up-list [data-follow-up-form]')
+      .first()
+      .locator('select[name="status"]');
+    await expect(status).toHaveAttribute('aria-invalid', 'true');
+    // 等版面最多 30 格；等過這段時間再看焦點，才看得出有沒有被搶走。
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 40; frame += 1)
+        await new Promise((done) => requestAnimationFrame(done));
+    });
+    await expect(status).toBeFocused();
+  });
+
   for (const width of [390, 1280]) {
     test(`回診表單不預選醫師指示，不選不能存（D10、N4，${width}px）`, async ({
       page
