@@ -95,7 +95,7 @@
   margin-top: calc(-1 * var(--space-2xs));
 }
 
-/* 膠囊選項：底層是原生 radio／checkbox，整顆都是點擊區。選到的用粗框、粗字、淡彩底。 */
+/* 膠囊選項：底層是原生 radio／checkbox，整顆都是點擊區。選到的樣子在 workbench.css。 */
 .chip-set {
   display: flex;
   flex-wrap: wrap;
@@ -121,13 +121,6 @@
 }
 .chip-set > .tag-option:hover {
   border-color: var(--action-line);
-}
-.chip-set > .tag-option:has(:checked) {
-  background: var(--action-face);
-  border-color: var(--action-line-strong);
-  box-shadow: inset 0 0 0 1px var(--action-line-strong);
-  color: var(--action-ink);
-  font-weight: var(--weight-bold);
 }
 .chip-set > .tag-option > input {
   block-size: 100%;

@@ -1592,25 +1592,29 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
         const tagBox = el.getBoundingClientRect();
         const w = parseFloat(s.width) + parseFloat(s.borderRightWidth);
         const h = parseFloat(s.height) + parseFloat(s.borderBottomWidth);
-        const centre = parseFloat(s.left) + w / 2;
         const half = (w + h) / (2 * Math.SQRT2);
         const node = [...el.childNodes].find(
           (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()
         ) as Text;
         const range = document.createRange();
         range.selectNodeContents(node);
+        const text = range.getBoundingClientRect();
+        // left、top 從邊框內側算起；字的上緣扣掉行內留白的四分之一。
+        const centreY = parseFloat(s.top) + h / 2;
         const inner =
-          tagBox.left + parseFloat(getComputedStyle(el).borderLeftWidth);
+          tagBox.top + parseFloat(getComputedStyle(el).borderTopWidth);
         return {
-          toBorder: centre - half,
-          toText: range.getBoundingClientRect().left - inner - (centre + half),
+          toBorder: Math.min(
+            el.clientWidth - (parseFloat(s.left) + w / 2 + half),
+            centreY - half
+          ),
+          toText: text.top + text.height / 4 - inner - (centreY + half),
           lines: range.getClientRects().length
         };
       });
-      // 320 寬三個標籤擠一列，勾兩邊只剩約 3px；其餘寬度至少 4px。
-      const room = width === 320 ? 2.5 : 4;
-      expect(gaps.toBorder).toBeGreaterThanOrEqual(room);
-      expect(gaps.toText).toBeGreaterThanOrEqual(room);
+      // 勾在右上角，寬度多少都一樣：離邊框、離字都有空隙。
+      expect(gaps.toBorder).toBeGreaterThanOrEqual(2.5);
+      expect(gaps.toText).toBeGreaterThanOrEqual(0.5);
       expect(gaps.lines).toBe(1);
       expect(Math.abs((await textLeft()) - before)).toBeLessThan(1);
     });

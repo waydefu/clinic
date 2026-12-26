@@ -1,5 +1,5 @@
 /* 選時段的月曆（modules/slot-calendar.js）。打開建立預約、改期或約回診時才載入。
- * 可約的日子是淡葉綠（workbench.css 的變數）；選到的用粗框與粗字，不單靠顏色。 */
+ * 可約的日子是淡葉綠（workbench.css 的變數）；選到的樣子在 workbench.css。 */
 .sc {
   container-type: inline-size;
   display: grid;
@@ -92,15 +92,7 @@
   line-height: 1.2;
 }
 .sc-day:has(small) {
-  padding-block: var(--space-3xs);
-}
-.sc .sc-day.is-selected,
-.sc .slot-chip.is-selected {
-  background: var(--action-face);
-  border: 1px solid var(--action-line-strong);
-  box-shadow: inset 0 0 0 1px var(--action-line-strong);
-  color: var(--action-ink);
-  font-weight: var(--weight-bold);
+  padding-block: var(--space-2xs) var(--space-3xs);
 }
 /* 焦點框要蓋過右邊與下面的鄰格，不能被它們遮住。 */
 .sc-day:focus-visible {

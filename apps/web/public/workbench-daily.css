@@ -1601,26 +1601,6 @@
   position: absolute;
   width: 100%;
 }
-.appt-tags-pick .tag-option:has(input:checked) {
-  background: var(--tone-2);
-  border-color: var(--action-line);
-  font-weight: var(--weight-bold);
-}
-.appt-tags-pick .tag-option:has(input:checked)::before {
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  content: '';
-  height: 0.7em;
-  inset-block: 0;
-  /* 標籤字（三個字）在標籤裡置中，所以字的左緣在 50% - 1.5em；勾的中心放在
-     內側左緣與字之間的正中（25% - 0.75em），減去勾自身寬度的一半（0.35em 加
-     2px 邊框）。手機最窄時兩邊各約 3px，其餘寬度至少 4px。 */
-  inset-inline-start: calc(25% - 0.925em - 1px);
-  margin-block: auto;
-  position: absolute;
-  rotate: 45deg;
-  width: 0.35em;
-}
 .appt-tags-pick .tag-option:has(input:focus-visible) {
   outline: 3px solid var(--focus-ring);
   outline-offset: var(--space-4xs);
