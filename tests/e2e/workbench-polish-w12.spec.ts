@@ -302,8 +302,13 @@ const row = (id: string, name: string, startsAt: string, status: string) =>
     patient: { name, phone: '0912345678' }
   });
 
-/** 第一筆未到、第二筆已到診，其餘已約；明天 15:00 有兩筆長名字重疊。 */
-async function openOnline(page: Page, panel: string, theme = 'light') {
+/** 第一筆未到、第二筆已到診（可換），其餘已約；明天 15:00 有兩筆長名字重疊。 */
+async function openOnline(
+  page: Page,
+  panel: string,
+  theme = 'light',
+  second = 'arrived'
+) {
   await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
   await page.addInitScript(
     (value) => window.localStorage.setItem('beauessence_theme', value),
@@ -317,7 +322,7 @@ async function openOnline(page: Page, panel: string, theme = 'light') {
           `appointment_${index}`,
           name,
           new Date(first + index * 30 * 60_000).toISOString(),
-          index === 1 ? 'arrived' : 'confirmed'
+          index === 1 ? second : 'confirmed'
         )
       ),
       ...['歐陽測試一二', '司馬相如佳偶天成'].map((name, index) =>
@@ -502,7 +507,8 @@ for (const width of [375, 1280])
     page
   }) => {
     await page.setViewportSize({ width, height: 800 });
-    await openOnline(page, 'overview');
+    await openOnline(page, 'overview', 'light', 'completed');
+    await page.locator('#today-list [data-ended] > summary').click();
     for (const [panel, list] of [
       ['overview', '#today-list'],
       ['appointments-section', '#appointments']
@@ -510,9 +516,8 @@ for (const width of [375, 1280])
       await showPanel(page, panel);
       const card = (index: number) =>
         page.locator(`${list} [data-appointment-card="appointment_${index}"]`);
-      // 1 已到診，不能再指派；2 還能。手機的找預約打開才看得到。
-      if (panel === 'appointments-section' && width === 375)
-        await openCard(card(1));
+      // 1 已看完診，不能再指派；2 還能。手機上已結束的列、找預約的列打開才看得到。
+      if (width === 375) await openCard(card(1));
       const text = card(1).locator('.consultant-name').first();
       await expect(text).toHaveText('還沒指派');
       await expect(text).toBeVisible();
@@ -529,6 +534,34 @@ for (const width of [375, 1280])
         await pick.evaluate((node) => getComputedStyle(node).borderTopWidth)
       ).toBe('1px');
     }
+  });
+
+for (const width of [375, 1280])
+  test(`已到診、還沒看完：諮詢師和還沒到診的一樣可以補選（${width}px）`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openOnline(page, 'overview');
+    const pick = (index: number) =>
+      page
+        .locator(`#today-list [data-appointment-card="appointment_${index}"]`)
+        .locator('.consultant-select')
+        .first();
+    await expect(pick(1)).toBeVisible();
+    await expect(pick(1)).toHaveValue('');
+    const place = (locator: Locator) =>
+      locator.evaluate((node) => {
+        const { x, width: wide } = node.getBoundingClientRect();
+        return [Math.round(x), Math.round(wide)];
+      });
+    expect(await place(pick(1))).toEqual(await place(pick(2)));
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+    ).toBeLessThanOrEqual(0);
   });
 
 test('電腦版找預約：清單不橫捲，打開的卡片沒有被切掉；側欄滑過有底色、字不移動', async ({

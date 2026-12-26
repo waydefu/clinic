@@ -3963,59 +3963,67 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         .toBe('none');
     });
 
-  test('the words over the leaf shade stay readable in every theme', async ({
-    page
-  }) => {
-    test.slow();
-    await mockReview(page);
-    await page.goto('/staff?calendarPilot=1');
-    await expect(card(page, '忙碌：會議')).toBeVisible();
-    // 標題旁的更新時間在每個寬度壓到的葉子不同。
-    for (const [theme, width] of ['light', 'warm', 'dark'].flatMap((theme) =>
-      [320, 390, 768, 1280].map((width) => [theme, width] as const)
-    )) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.evaluate(
-        (name) => document.documentElement.setAttribute('data-theme', name),
-        theme
-      );
-      for (const words of ['.cp-head h1', '.cp-head .sync-line', '.cp-lead'])
-        await expect
-          .poll(() => paintedContrast(page, page.locator(words)), {
-            message: `${theme} ${width} ${words}`
-          })
-          .toBeGreaterThanOrEqual(4.5);
-    }
-  });
+  // 一個主題一支，手機與電腦分開：每次量都要截一張圖，全部放在同一支，在 CI 的 WebKit 上
+  // 要一分多鐘。標題旁的更新時間在每個寬度壓到的葉子不同，所以四個寬度都量。
+  for (const theme of ['light', 'warm', 'dark'])
+    for (const widths of [
+      [320, 390],
+      [768, 1280]
+    ])
+      test(`the words over the leaf shade stay readable (${theme}, ${widths.join(' and ')}px)`, async ({
+        page
+      }) => {
+        await mockReview(page);
+        await page.goto('/staff?calendarPilot=1');
+        await expect(card(page, '忙碌：會議')).toBeVisible();
+        await page.evaluate(
+          (name) => document.documentElement.setAttribute('data-theme', name),
+          theme
+        );
+        for (const width of widths) {
+          await page.setViewportSize({ width, height: 844 });
+          for (const words of [
+            '.cp-head h1',
+            '.cp-head .sync-line',
+            '.cp-lead'
+          ])
+            await expect
+              .poll(() => paintedContrast(page, page.locator(words)), {
+                message: `${theme} ${width} ${words}`
+              })
+              .toBeGreaterThanOrEqual(4.5);
+        }
+      });
 
   // 負責人 2026-12-26：卡片用白卡；兩個日期選一個的那兩顆大按鍵用淡彩，只有一個時間的
   // 維持白底；「不要用單色，用漸層」。和主要動作同一個淡彩，是哪一種寫在標題裡。
-  test('cards are white and only the time choices wear the pastel gradient, in every theme', async ({
-    page
-  }) => {
-    const state = await mockReview(page);
-    // 找不到是哪位客人的事件有主要按鈕「在 Google 日曆打開」；看不懂的事件沒有。
-    state.candidates.push({
-      ...REVIEW_BASE,
-      candidateId: 'cand_inv_011',
-      kind: 'unmatched',
-      status: 'unmatched',
-      displayLabel: '未對應事件',
-      startsAt: null,
-      endsAt: null,
-      before: null
-    });
-    await page.goto('/staff?calendarPilot=1');
-    await expect(
-      page.locator('[data-candidate-id="cand_inv_011"] .cp-button-primary')
-    ).toHaveText('在 Google 日曆打開');
-    // 換主題時顏色會慢慢變：關掉，量到的才是最後的顏色。
-    await page.evaluate(() => {
-      const still = new CSSStyleSheet();
-      still.replaceSync('*, *::before { transition: none !important; }');
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
-    });
-    for (const theme of ['light', 'warm', 'dark']) {
+  // 一個主題一支：三個主題放在同一支，在 CI 的 WebKit 上要 19 到 30 秒以上，會碰到 30 秒的上限。
+  for (const theme of ['light', 'warm', 'dark'])
+    test(`cards are white and only the time choices wear the pastel gradient (${theme})`, async ({
+      page
+    }) => {
+      const state = await mockReview(page);
+      // 找不到是哪位客人的事件有主要按鈕「在 Google 日曆打開」；看不懂的事件沒有。
+      state.candidates.push({
+        ...REVIEW_BASE,
+        candidateId: 'cand_inv_011',
+        kind: 'unmatched',
+        status: 'unmatched',
+        displayLabel: '未對應事件',
+        startsAt: null,
+        endsAt: null,
+        before: null
+      });
+      await page.goto('/staff?calendarPilot=1');
+      await expect(
+        page.locator('[data-candidate-id="cand_inv_011"] .cp-button-primary')
+      ).toHaveText('在 Google 日曆打開');
+      // 換主題時顏色會慢慢變：關掉，量到的才是最後的顏色。
+      await page.evaluate(() => {
+        const still = new CSSStyleSheet();
+        still.replaceSync('*, *::before { transition: none !important; }');
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
+      });
       await page.evaluate(
         (name) => document.documentElement.setAttribute('data-theme', name),
         theme
@@ -4131,8 +4139,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         await expect
           .poll(() => paintedContrast(page, words), { message: theme })
           .toBeGreaterThanOrEqual(4.5);
-    }
-  });
+    });
 
   test('on the maintainer page, occupied times that cannot be read are not called none, and no time is offered', async ({
     page
@@ -7054,6 +7061,137 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       ).toEqual([result]);
     });
 
+  // 有的瀏覽器上方內容變高時會自己捲回來，有的不會（iPhone）：關掉它，量的才是版面本身。
+  for (const width of [320, 390])
+    test(`the kept result takes the lead’s place without pushing the list, without scroll anchoring, at ${width}px`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 664 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      await expect(page.locator('.cp-lead')).toBeVisible();
+      await page.evaluate(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('* { overflow-anchor: none !important; }');
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      });
+      const decided = card(page, '忙碌：教育訓練');
+      const next = card(page, '忙碌：休假');
+      await centre(page, decided);
+      const was = await top(decided);
+      await press(page, add(decided));
+      await expect(place(page)).toHaveCount(1);
+      await page.mouse.move(1, 1);
+      await page.clock.runFor(8_000);
+      await expect(place(page)).toHaveCount(0);
+      await expect(page.getByRole('status')).toHaveAttribute(
+        'data-tone',
+        'info'
+      );
+      await expect
+        .poll(async () => Math.abs((await top(next)) - was))
+        .toBeLessThanOrEqual(1);
+      // 同樣長的一句話，兩邊要一樣高：差的那一點就是清單會動的距離。
+      const [lead, line] = await page.evaluate(() => {
+        const both = [
+          document.querySelector<HTMLElement>('.cp-lead')!,
+          document.querySelector<HTMLElement>('[data-status-line]')!
+        ];
+        for (const node of both) {
+          // Safari 上說明句整句不拆、狀態列照一般換行：斷行一樣，量的才是框與內距。
+          node.style.cssText =
+            'padding-inline: 0; border-inline-width: 0; word-break: normal';
+          node.style.fontWeight = '400';
+          node.textContent = '已新增忙碌時段九月十日。'.repeat(4);
+        }
+        return both.map((node) => node.getBoundingClientRect().height);
+      });
+      expect(line).toBe(lead);
+    });
+
+  // 結果疊在說明句的位置、不佔高度：結果比說明句多折一行時（480 到 680 寬、文字 200%），
+  // 以前會把清單往下推一到五行。
+  for (const [width, big] of [
+    [320, false],
+    [390, false],
+    [560, false],
+    [680, false],
+    [1280, false],
+    [320, true],
+    [390, true],
+    [768, true]
+  ] as const)
+    test(`a longer result does not push the list at ${width}px${big ? ' with doubled text' : ''}`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      await expect(page.locator('.cp-lead')).toBeVisible();
+      if (big) await doubleText(page);
+      const measured = await page.evaluate(async () => {
+        const settled = () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+          );
+        const line = document.querySelector<HTMLElement>('[data-status-line]')!;
+        const first = document.querySelector('[data-candidates] > *')!;
+        const at = () => first.getBoundingClientRect().top + window.scrollY;
+        await settled();
+        const from = at();
+        const seen = [];
+        for (const text of [
+          '已讀取最新的清單。',
+          '測試患者 17 初診 止鼾已改到 12月10日（四）11:00–11:30。',
+          '預約已建立。請先按「標記已處理」，最後再到 Google 日曆刪掉原本那一格。'
+        ]) {
+          line.dataset.tone = 'info';
+          line.textContent = text;
+          await settled();
+          // 結果的字不蓋到第一張卡的字。
+          const words = document.createRange();
+          words.selectNodeContents(first.querySelector('strong')!);
+          seen.push({
+            moved: Math.abs(at() - from),
+            clear:
+              words.getBoundingClientRect().top >=
+              line.getBoundingClientRect().bottom - 1
+          });
+        }
+        return seen;
+      });
+      for (const { moved, clear } of measured) {
+        expect(moved).toBeLessThanOrEqual(1);
+        expect(clear).toBe(true);
+      }
+    });
+
+  // 工作臺的聚焦監聽等下一個畫面才量，這時按鈕可能已經隨清單重畫換掉、那一條又藏著：
+  // 兩邊都量到 0，頁面就自己往上捲 8px，下面的卡跑到手指下（WebKit 上偶爾發生）。
+  test('a button replaced right after it gets the focus does not scroll the page', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const decided = card(page, '忙碌：教育訓練');
+    await centre(page, decided);
+    const scrolled = await add(decided).evaluate(async (button) => {
+      const from = window.scrollY;
+      for (let round = 0; round < 5; round += 1) {
+        const own = button.cloneNode(true) as HTMLElement;
+        button.after(own);
+        own.focus({ preventScroll: true });
+        own.remove();
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        );
+      }
+      return window.scrollY - from;
+    });
+    expect(scrolled).toBe(0);
+  });
+
   test('the moment the place closes, a press there reaches nobody’s decision, also with reduced motion', async ({
     page
   }) => {
@@ -7722,13 +7860,27 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
         await page.locator('#sync-refresh svg').innerHTML()
       );
       await expect(line).toHaveText(/^更新於 \d\d:\d\d/u);
-      // 375 寬以上和標題同一排；更窄的在標題下面。
+      // 更新時間寫成一行，不折。放得下就和標題同一排；手機放不下，整行在標題下面。
+      expect((await line.boundingBox())!.height).toBeLessThanOrEqual(45);
+      expect(
+        await line.evaluate((node) => {
+          const text = document.createRange();
+          text.setStart(node, 0);
+          text.setEndBefore(node.querySelector('button')!);
+          return new Set(
+            [...text.getClientRects()].map((rect) => Math.round(rect.top))
+          ).size;
+        })
+      ).toBe(1);
       const title = (await page.locator('.cp-head h1').boundingBox())!;
-      if (width >= 375)
+      if (width >= 600)
         expect(
           Math.abs(title.y + title.height / 2 - (box.y + box.height / 2))
         ).toBeLessThanOrEqual(2);
-      else expect(box.y).toBeGreaterThanOrEqual(title.y + title.height);
+      else {
+        expect(box.y).toBeGreaterThanOrEqual(title.y + title.height);
+        expect((await line.boundingBox())!.x).toBeCloseTo(title.x, 0);
+      }
     });
 
   test('on a computer the header card stays, and the update time is written the same way', async ({

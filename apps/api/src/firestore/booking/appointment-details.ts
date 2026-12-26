@@ -138,8 +138,9 @@ export async function updateNotes(
 }
 
 /**
- * The consultant assigned before the visit (DEMO-FOLLOWUP-2026-12-15): set,
- * changed or cleared only while the appointment is `confirmed`. The roster is
+ * The consultant of a booking (CONSULTANT-AFTER-ARRIVAL-2026-12-26): set,
+ * changed or cleared until the visit is completed, so only while the
+ * appointment is `confirmed` or `arrived`. The roster is
  * read in the same transaction, so a consultant made inactive meanwhile is
  * refused. Only the roster id is stored. No outbox job: the consultant is not
  * projected to Calendar.
@@ -176,10 +177,13 @@ export async function assignConsultant(
         'The appointment does not exist.'
       );
     }
-    if (appointment.status !== 'confirmed') {
+    if (
+      appointment.status !== 'confirmed' &&
+      appointment.status !== 'arrived'
+    ) {
       throw new DomainError(
         'TRANSITION_NOT_ALLOWED',
-        'A consultant is assigned only before the visit.'
+        'A consultant is assigned only until the visit is completed.'
       );
     }
     if (request.consultantId !== null)

@@ -299,7 +299,7 @@
 
 ### 諮詢師與個案管理師
 
-- **諮詢師**：預約建立後、客人到診前由櫃台或主管指派，建立預約時也可以直接選；一筆預約一位。可選名單由主管維護，客人看不到。（[DEMO-FOLLOWUP-2026-12-15](phase-1-decision-register.md#demo-followup-2026-12-15演示需求的後續答覆諮詢師google-日曆-app到診確認框敏感操作驗證)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
+- **諮詢師**：預約建立後、看診完成前由櫃台或主管指派，建立預約時也可以直接選；已到診也可以補選或更換，看診完成後只顯示名字。一筆預約一位。可選名單由主管維護，客人看不到。（[CONSULTANT-AFTER-ARRIVAL-2026-12-26](phase-1-decision-register.md#consultant-after-arrival-2026-12-26-到診後看診完成前都可以補選諮詢師)、[DEMO-FOLLOWUP-2026-12-15](phase-1-decision-register.md#demo-followup-2026-12-15演示需求的後續答覆諮詢師google-日曆-app到診確認框敏感操作驗證)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **個案管理師**：和諮詢師是兩個不同職務，看完診才指派。這個功能（延後），線上版先隱藏。（[DEMO-FOLLOWUP-2026-12-15](phase-1-decision-register.md#demo-followup-2026-12-15演示需求的後續答覆諮詢師google-日曆-app到診確認框敏感操作驗證)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **合併重複病人**：這個功能（延後）。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 
@@ -838,6 +838,7 @@ fca9862f9098 calendar-keep-events-2026-12-15日曆事件不刪之後各文件的
 97c935434484 calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單
 3db15e3524cf calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單
 9c58ba80019d complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面
+e994dd7718b6 consultant-after-arrival-2026-12-26-到診後看診完成前都可以補選諮詢師
 6b229ce7a17f contact-tasks-2026-12-17要聯絡的客人清單
 133db2ca13e5 current-synthetic-patient-identity-scope---2026-07-27
 4205f86a4eeb d-001---2026-07-20--historical-input-superseded-in-part

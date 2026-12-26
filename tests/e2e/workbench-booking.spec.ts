@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './support/test';
 import { hours, serve, visit, type Seed } from './support/followup';
+import { doubleText } from './support/text-size';
 import { chooseCalendarSlot, login, showPanel } from './support/workbench';
 
 // 建立預約頁：打開到送出的每一步，以及伺服器拒絕時話寫在哪裡、焦點去哪裡。
@@ -390,7 +391,7 @@ test.describe('底部的條寫出還缺什麼', () => {
       await expect(hint).toHaveText(/\d\d:\d\d，還缺電話$/);
     });
 
-  test('漏填按了建立：只寫一個數字，變紅字也唸得到，補上跟著減少', async ({
+  test('漏填按了建立：逐項列出缺什麼，變紅字也唸得到，補上跟著減少', async ({
     page
   }) => {
     await openOnline(page);
@@ -398,29 +399,40 @@ test.describe('底部的條寫出還缺什麼', () => {
     const hint = page.locator('#booking-slot-hint');
     const ink = () => hint.evaluate((node) => getComputedStyle(node).color);
     const plain = await ink();
-    const { height } = (await dock.boundingBox())!;
+    const lacks = dock.getByRole('group', { name: '還缺的，按了到那一欄' });
+    await expect(lacks.getByRole('button')).toHaveCount(0);
     await submit(page).click();
     await expect(page.locator('#booking-name-error')).toBeVisible();
-    // 條裡看得到的字只剩這一句和按鈕，條也沒有變高。
+    // 條裡只有件數、送出鍵和每一項的名稱，沒有第二句重複的話。
     const text = (await dock.innerText()).replace(/\s+/g, ' ').trim();
-    expect(text).toBe('還缺時間和 6 項資料 建立預約');
-    expect((await dock.boundingBox())!.height).toBeLessThanOrEqual(height + 1);
+    expect(text).toBe(
+      '還缺 7 項 建立預約 時間 姓名 電話 生日 國籍 看什麼 告知方式'
+    );
     // 樣式在下一個畫格才套上：量到變了為止。
     await expect.poll(ink).not.toBe(plain);
-    // 同一句由頁面唯一的公告區唸出來。
-    await expect(page.locator('#status')).toHaveText('還缺時間和 6 項資料');
+    // 同一份名單由頁面唯一的公告區唸出來。
+    await expect(page.locator('#status')).toHaveText(
+      '還缺時間、姓名、電話、生日、國籍、看什麼、告知方式'
+    );
     await expect(page.locator('#status')).toHaveAttribute('role', 'status');
 
     await page.locator('#booking-name').fill('合成客人甲');
-    await expect(hint).toHaveText('還缺時間和 5 項資料');
+    await expect(hint).toHaveText('還缺 6 項');
     // 生日的月、日算一項：只補月份，數字不變。
     await page.locator('#booking-birth-month').fill('5');
-    await expect(hint).toHaveText('還缺時間和 5 項資料');
+    await expect(hint).toHaveText('還缺 6 項');
     await page.locator('#booking-birth-day').fill('20');
-    await expect(hint).toHaveText('還缺時間和 4 項資料');
+    await expect(hint).toHaveText('還缺 5 項');
+    await expect(lacks.getByRole('button')).toHaveText([
+      '時間',
+      '電話',
+      '國籍',
+      '看什麼',
+      '告知方式'
+    ]);
     // 選了時段，其他還沒補：仍是紅字。
     await chooseCalendarSlot(page.locator('#slots'));
-    await expect(hint).toHaveText(/\d\d:\d\d，還缺 4 項資料$/);
+    await expect(hint).toHaveText(/\d\d:\d\d，還缺 4 項$/);
     expect(await ink()).not.toBe(plain);
     await page.locator('#booking-phone').fill('0912000999');
     await chip(page, 'nationality', 'domestic').check();
@@ -428,7 +440,68 @@ test.describe('底部的條寫出還缺什麼', () => {
     await expect(hint).toHaveText(/\d\d:\d\d 初診$/);
     await expect.poll(ink).toBe(plain);
     await expect(page.locator('#status')).toBeEmpty();
+    await expect(lacks.getByRole('button')).toHaveCount(0);
   });
+
+  for (const [width, height, zoom] of [
+    [320, 568, false],
+    [390, 844, false],
+    [390, 844, true],
+    [1280, 800, false]
+  ] as const)
+    test(`漏填的每一項按了就到那一欄，焦點在欄位上、不被蓋住（${width}×${height}${zoom ? '，字放大兩倍' : ''}）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openOnline(page);
+      if (zoom) await doubleText(page);
+      await submit(page).click();
+      const lacks = page.locator('#booking-lacks');
+      for (const [name, where] of [
+        ['告知方式', '#booking-notice-channel'],
+        ['電話', '#booking-phone'],
+        ['國籍', '#booking-nationality'],
+        ['生日', '#booking-birth-month'],
+        ['看什麼', '#booking-items'],
+        ['姓名', '#booking-name'],
+        ['時間', '#booking-slot-group']
+      ] as const) {
+        const jump = lacks.getByRole('button', { name, exact: true });
+        const size = (await jump.boundingBox())!;
+        expect(size.height, name).toBeGreaterThanOrEqual(44);
+        expect(size.width, name).toBeGreaterThanOrEqual(44);
+        // 用鍵盤按：Enter 不會變成送出。
+        await jump.press('Enter');
+        await expect(
+          page.locator(`${where}:focus, ${where} :focus`),
+          name
+        ).toHaveCount(1);
+        // 聚焦後才讓開底部的條，等它捲好；膠囊與日期量看得到的那一顆。
+        await expect
+          .poll(
+            () =>
+              page.evaluate(() => {
+                const active = document.activeElement!;
+                const seen = active.closest('label.tag-option') ?? active;
+                const at = seen.getBoundingClientRect();
+                const top = document.elementFromPoint(
+                  at.left + at.width / 2,
+                  at.top + at.height / 2
+                );
+                return top !== null && (seen.contains(top) || top === seen);
+              }),
+            { message: name }
+          )
+          .toBe(true);
+        // 欄位旁邊原本的紅字照舊。
+        await expect(page.locator(`${where}-error`)).toBeVisible();
+      }
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+    });
 
   test('選了名單上的客人：只算還要填的，不算已經有的資料', async ({ page }) => {
     await openOnline(page, { rows: [due('appointment_due', '合成客人早', 5)] });

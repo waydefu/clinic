@@ -1288,8 +1288,9 @@ export class AppointmentApplicationService {
   }
 
   /**
-   * The consultant assigned before the visit (DEMO-FOLLOWUP-2026-12-15). The
-   * status and roster checks are judged inside the repository transaction.
+   * The consultant of a booking, assigned until the visit is completed
+   * (CONSULTANT-AFTER-ARRIVAL-2026-12-26). The status and roster checks are
+   * judged inside the repository transaction.
    */
   public async assignConsultant(
     appointmentId: string,

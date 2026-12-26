@@ -257,10 +257,12 @@ const focusField = (field, cover) => {
     cover,
     'instant'
   );
-  (group
+  const target = group
     ? field.querySelector('[data-slot-day][tabindex="0"], input:checked, input')
-    : field
-  )?.focus({ preventScroll: true });
+    : field;
+  // 月曆還在讀、那一格不能改：沒有東西可以選，焦點放在整塊上。
+  if (target === null) field.tabIndex = -1;
+  (target ?? field).focus({ preventScroll: true });
 };
 
 // 伺服器拒絕的原因落在哪一欄；其他原因只寫在底部的條。
@@ -370,24 +372,47 @@ const slotText = (slot) =>
     ? '還沒選時間'
     : `${slotWhen(slot.startsAt)} ${KIND_LABELS[kind]}`;
 
+/** 還缺的，照表單順序：名稱 → 要跳去的欄位。生日的月、日算一項，跳到先缺的那一格。 */
+const lacking = (ctx) => {
+  const found = new Map();
+  for (const [id, [name]] of Object.entries(CHECKS))
+    if (!found.has(name) && issueOf(ctx.elements[id], ctx)) found.set(name, id);
+  return found;
+};
+const lackName = (name) => (name === '時段' ? '時間' : name);
+
 /**
  * 底部的條：選了哪個時間、還缺什麼（同改期）。兩項以內寫名稱，再多只寫幾項，條才不會變高。
+ * 按過「建立預約」還有漏填，就逐項列成按鈕（按了到那一欄），補好一項少一顆。
  */
 function drawHint(ctx) {
   const { elements } = ctx;
   const slot = chosenSlot(ctx.state);
-  const lacks = [
-    ...new Set(
-      Object.entries(CHECKS).flatMap(([id, [name]]) =>
-        id !== 'booking-slot-group' && issueOf(elements[id], ctx) ? name : []
-      )
-    )
-  ];
+  const found = lacking(ctx);
+  const status = elements['booking-form-status'];
+  const listing =
+    found.size > 0 && !status.hidden && status.dataset.state === 'missing';
+  setHtml(
+    elements['booking-lacks'],
+    listing
+      ? [...found]
+          .map(
+            ([name, id]) =>
+              `<button class="button button-secondary" type="button" data-booking-lack="${id}">${lackName(name)}</button>`
+          )
+          .join('')
+      : ''
+  );
+  const lacks = [...found.keys()].filter((name) => name !== '時段');
   const count = lacks.length;
   const rest = count > 2 ? ` ${count} 項資料` : lacks.join('、');
   // 都填好了才連初診、回診一起寫；還有缺的時候，時間一行、缺的一行。
-  const parts =
-    count === 0
+  const parts = listing
+    ? [
+        slot ? `${slotWhen(slot.startsAt)}，` : '',
+        `還缺 ${found.size} 項`
+      ].filter(Boolean)
+    : count === 0
       ? [slotText(slot)]
       : slot
         ? [`${slotWhen(slot.startsAt)}，`, `還缺${rest}`]
@@ -966,12 +991,13 @@ async function submit(ctx, event) {
     ctx.showFieldError(elements[id], issueOf(elements[id], ctx))
   );
   if (issues.length > 0) {
-    // 條上那一行已經寫還缺什麼，補上會跟著減少：它轉成紅字，這裡只把同一句唸出來。
+    // 條上逐項列出、補上會跟著減少；這裡把同一份名單唸出來。
     ctx.message(
-      elements['booking-slot-hint'].textContent,
+      `還缺${[...lacking(ctx).keys()].map(lackName).join('、')}`,
       'missing',
       'booking-form-status'
     );
+    drawHint(ctx);
     focusField(elements[issues[0]], elements.status);
     return;
   }
@@ -1118,6 +1144,10 @@ export function bindBookingPage(ctx) {
       if (target === phone || target.name === 'nationality') syncPhone(ctx);
       drawHint(ctx);
     });
+  elements['booking-lacks'].addEventListener('click', ({ target }) => {
+    const { bookingLack } = target.closest('button')?.dataset ?? {};
+    if (bookingLack) focusField(elements[bookingLack], elements.status);
+  });
   elements['booking-returning'].addEventListener(
     'click',
     async ({ target }) => {

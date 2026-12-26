@@ -656,14 +656,60 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   padding: 0;
 }
 
-/* 分頁名稱已經是標題；面板標題只留給報讀。 */
-.st-biz .event-panel > h3 {
-  clip-path: inset(50%);
-  height: 1px;
-  overflow: hidden;
-  position: absolute;
-  white-space: nowrap;
-  width: 1px;
+/* 一段一個標題，段與段之間一條線；每一頁的第一段上面就是分頁，不畫線。 */
+.st-biz > .event-panel {
+  padding-top: var(--space-xs);
+}
+
+.st-biz h3 {
+  font-size: var(--text-md);
+  margin: 0 0 var(--space-xs);
+}
+
+.st-biz .list-section-heading,
+.st-biz h3:not(:first-child),
+.st-biz .card-list + div:not(.list-section-heading) > h3 {
+  border-top: 1px solid var(--line);
+  margin-top: var(--space-xl);
+  padding-top: var(--space-md);
+}
+
+.st-biz .list-section-heading {
+  align-items: center;
+  flex-flow: row wrap;
+  gap: var(--space-2xs) var(--space-sm);
+  margin-bottom: var(--space-xs);
+}
+
+.st-biz .list-section-heading > h3 {
+  margin: 0;
+}
+
+.st-biz .card-list + .card-list > h3:first-child {
+  margin-top: 0;
+}
+
+/* 最後一列的線交給下一段的標題畫；日期不從中間斷開；按鈕不貼著字。 */
+.st-biz .card-list > .event-panel:last-child {
+  border-bottom: 0;
+}
+
+.st-biz .card-list > .event-panel > :is(h4, p) {
+  white-space: pre-line;
+  word-break: keep-all;
+}
+
+.st-biz .event-panel > .result-summary + .button,
+.st-biz .card-list .actions,
+.st-biz .card-list > .event-panel > :is(.button, h4:not(:first-child)) {
+  margin-top: var(--space-2xs);
+}
+
+/* 手機：按鈕自己一整列，字不折成兩行；只有一欄時欄位也用整列。 */
+@media (max-width: 48rem) {
+  .st-biz .filter-bar > :is(.button, label:only-of-type) {
+    grid-column: 1 / -1;
+  }
 }
 
 .st-biz .card-list > .event-panel {
@@ -716,10 +762,6 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   margin-bottom: var(--space-md);
 }
 
-.st-biz .list-section-heading {
-  margin-top: var(--space-lg);
-}
-
 .st-month {
   display: grid;
   gap: var(--space-2xs);
@@ -745,6 +787,13 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 
 /* ---------- 窄螢幕 ---------- */
 @media (max-width: 48rem) {
+  /* 四段設定之間一條粗的淡色帶：每一段裡已經有細線，光靠細線分不出段落。 */
+  #draft-schedule > .st-block + .st-block {
+    border-top: var(--space-2xs) solid var(--tint-quiet-2);
+    margin-top: var(--space-lg);
+    padding-top: var(--space-lg);
+  }
+
   .st-split {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -797,6 +846,48 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   min-width: 0;
   overflow-wrap: anywhere;
   word-break: normal;
+}
+
+/* 文字放大到兩倍：橫條換到第二行，整行寬度都給時間字，不碰到刪除鍵。 */
+#schedule-weekly {
+  container-type: inline-size;
+}
+
+@container (width < 14rem) {
+  .st-week {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .st-day > .st-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .st-hours {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 320px 的手機：五個字的標題收小一點，才和更新時間排得進同一排；沒有粗體的中文字型
+   會再寬一些，所以留幾像素。文字放大時 rem 變大，不在這個範圍，標題照樣放大。 */
+#accounts-section,
+#business-section {
+  container-type: inline-size;
+}
+
+@container (16rem < width <= 19rem) {
+  :is(#accounts-section, #business-section) .section-heading {
+    column-gap: var(--space-3xs);
+  }
+
+  :is(#accounts-section, #business-section) .section-heading h2 {
+    font-size: min(var(--text-xl), 9cqi);
+  }
+
+  :is(#accounts-section, #business-section)
+    .sync-line:not(.is-failed, .is-waiting) {
+    margin-inline-start: auto;
+  }
 }
 
 /* 手機放大字級或橫放時，畫面太矮，固定列會蓋住正在填的欄位：改成跟著內容走。 */

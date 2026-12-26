@@ -3209,7 +3209,9 @@ test.describe('internal-test booking occupancy overlay', () => {
       await expect(page.locator(id)).toBeHidden();
     await expect(
       page.locator('#accounts-section .section-description').first()
-    ).toContainText('線上版由系統管理者設定');
+    ).toHaveText(
+      '在這裡新增、改名或停用諮詢師。要停用員工帳號，請找系統管理者。'
+    );
     await expect(
       page.locator('#communications-section .section-description').first()
     ).toContainText('線上版由系統管理者設定');
@@ -5477,10 +5479,13 @@ test.describe('patient booking page failure and result states', () => {
       await route.abort();
     });
     await page.goto('/booking?internalTestBooking=1');
-    // 載入說明放在之後會被等高內容取代的回診狀態列（不佔額外版面、不造成位移）。
-    const hint = page.locator('#follow-up-choice-status');
+    // 載入說明只寫在看診項目那顆按鈕的位置；讀完換成「選時段」，不造成位移。
+    const hint = page
+      .locator('#patient-services')
+      .getByText('載入中', { exact: true });
+    await expect(hint).toHaveCount(1);
     await expect(hint).toBeVisible();
-    await expect(hint).toHaveText('載入中…');
+    await expect(page.locator('#follow-up-choice-status')).toBeEmpty();
     await expect(page.locator('#booking-fallback')).toBeHidden();
   });
 
@@ -6907,7 +6912,7 @@ test.describe('consultants and the attention flag online', () => {
     await expect(
       page.locator('[data-appointment-card="appointment_c2"]')
     ).toContainText('這位已停用');
-    // 已到診以後只顯示名字；名字讀不到有自己的說法。
+    // 看完診以後只顯示名字；名字讀不到有自己的說法。
     const done = page.locator('[data-appointment-card="appointment_c3"]');
     await expect(done.locator('select')).toHaveCount(0);
     await expect(done.locator('.appt-consultant')).toHaveText(

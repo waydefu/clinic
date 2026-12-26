@@ -44,12 +44,32 @@ test.describe('legacy synthetic login flash', () => {
     expect(pendingText).not.toContain('登入診所工作臺');
     expect(pendingText).not.toContain('beauessence-admin');
     expect(pendingText).not.toContain('beauessence-front');
-    expect(pendingText).toMatch(/正在開啟/);
+    expect(pendingText).toMatch(/正在讀取工作臺資料/);
+
+    // 和日曆審核的載入畫面同一個樣子：標誌在中間，下面一句，整頁同一張底。
+    const boot = page.locator('.cp-boot-status');
+    const mark = boot.getByRole('img', { name: '一森渼 Beau Essence' });
+    await expect(mark).toBeVisible();
+    await expect
+      .poll(() => mark.evaluate((node: HTMLImageElement) => node.naturalWidth))
+      .toBeGreaterThan(0);
+    const [view, logo, line] = await Promise.all(
+      [boot, mark, page.locator('#cal-pilot-boot-status')].map((part) =>
+        part.boundingBox()
+      )
+    );
+    expect(view!.height).toBeGreaterThanOrEqual(page.viewportSize()!.height);
+    expect(line!.y).toBeGreaterThanOrEqual(logo!.y + logo!.height);
+    expect(
+      Math.abs(logo!.x + logo!.width / 2 - page.viewportSize()!.width / 2)
+    ).toBeLessThanOrEqual(1);
+    await expect(page.locator('#login-view')).toBeHidden();
 
     releaseConfig(false);
     await expect(
       page.getByRole('heading', { name: '登入診所工作臺' })
     ).toBeVisible();
+    await expect(boot).toBeHidden();
   });
 
   test('hands a staff session to the Workbench instead of the CAL-PILOT overlay', async ({

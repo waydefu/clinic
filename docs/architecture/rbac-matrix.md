@@ -122,8 +122,8 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 | `publish_schedule` | ✔ | | | | |
 | `read_appointment` | ✔ | ✔ | △ 自己個案 | △ 自己相關 | △ 自己 |
 
-`read_consultants`／`manage_consultants`／`assign_consultant` 管的是**到診前指派的諮詢師**
-（`DEMO-FOLLOWUP-2026-12-15`）：諮詢師是名單上的一筆資料，不是登入帳號，也不是本表
+`read_consultants`／`manage_consultants`／`assign_consultant` 管的是**看診完成前指派的諮詢師**
+（`DEMO-FOLLOWUP-2026-12-15`、`CONSULTANT-AFTER-ARRIVAL-2026-12-26`）：諮詢師是名單上的一筆資料，不是登入帳號，也不是本表
 「諮詢師」欄的 `consultant` 角色；與看診後指派的個案管理師（§3.2）分開。櫃檯可讀名單與
 指派，新增、改名、停用只有管理者與維護者。
 

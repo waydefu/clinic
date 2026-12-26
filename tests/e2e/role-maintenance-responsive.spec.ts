@@ -173,6 +173,36 @@ test.describe('角色邊界', () => {
       page.locator(`[data-case-row="${appointmentId}"]`)
     ).toContainText('合成個管師 B');
   });
+
+  for (const width of [390, 1280])
+    test(`個管：選單靠近客人名字，還沒指派是和今天頁同一種黃底，選了人就是白底（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await login(page, 'admin', { fresh: false });
+      const appointmentId = await createCompletedVisit(page);
+      await page.goto('/staff#case-section');
+      const row = page.locator(`[data-case-row="${appointmentId}"]`);
+      const select = row.getByRole('combobox');
+      await expect(select).toHaveValue('');
+      const honey = await page.evaluate(() => {
+        const probe = document.createElement('i');
+        probe.style.backgroundColor = 'var(--tint-honey-1)';
+        document.body.append(probe);
+        const { backgroundColor } = getComputedStyle(probe);
+        probe.remove();
+        return backgroundColor;
+      });
+      await expect(select).toHaveCSS('background-color', honey);
+      // 看名字接著看選單，中間不隔一大片空白。
+      const [name, menu] = [
+        (await row.locator('.case-who').boundingBox())!,
+        (await select.boundingBox())!
+      ];
+      expect(menu.x + menu.width - name.x).toBeLessThanOrEqual(620);
+      await select.selectOption({ index: 1 });
+      await expect(select).not.toHaveCSS('background-color', honey);
+    });
 });
 
 test.describe('行動版 header 與重排', () => {

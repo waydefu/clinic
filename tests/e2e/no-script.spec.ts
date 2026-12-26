@@ -65,6 +65,9 @@ test.describe('JavaScript 未執行時的後備', () => {
 
     const text = await page.locator('body').innerText();
     expect(text).toContain('JavaScript');
+    // 一直轉不完的載入畫面不能蓋掉那段說明。
+    await expect(page.locator('#cal-pilot-boot-status')).toBeHidden();
+    await expect(page.locator('.noscript-fallback')).toBeInViewport();
     // 先前這裡的 innerText 只有 skip link。
     expect(text.length).toBeGreaterThan(40);
   });

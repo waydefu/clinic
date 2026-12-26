@@ -7,8 +7,6 @@
  * 員工在工作臺與審核頁看到的才是同一組顏色。 */
 :root {
   --cp-paper: var(--tint-quiet-1);
-  /* 審核頁狀態列一行的高度：一行字加上下內距與框（1lh 以使用處的行高計算）。 */
-  --status-row: calc(1lh + 2 * var(--space-3xs) + 2px);
   --cp-mark: #f3d37f;
   --cp-mark-del: #edc1b6;
 }
@@ -748,43 +746,49 @@ button.cp-side > :last-child {
   font-weight: var(--weight-bold);
   cursor: pointer;
 }
-/* 狀態列：預留一行（平時是篩選筆數），有結果時換成結果並黏在畫面上緣。它排在
- * 篩選列之後，黏住時也不會蓋到登出或重新整理；兩種狀態的上下框與內距相同，
- * 換字不會推動下面的清單。平時沒有左右內距與框，筆數與標題左緣對齊。
+/* 狀態列：平時是篩選筆數，有結果時換成結果並黏在畫面上緣。它排在篩選列之後，黏住時
+ * 也不會蓋到登出或重新整理。
  * anywhere：keep-all 下整句中文是一個詞，放大文字的窄螢幕上才不會撐出框外。 */
-/* 沒有結果訊息時，篩選筆數只給報讀器，固定一行高：說明那句拉上來疊在同一個
- * 位置。有結果就換成結果、說明收起來，清單不會跳動，平時也不會空一塊。 */
+/* 沒有結果訊息時，篩選筆數只給報讀器；有結果就換成結果、說明收起來。 */
 .cp-status-line:not([data-tone]) {
   clip-path: inset(50%);
   overflow: hidden;
   white-space: nowrap;
 }
-.cp-lead {
-  min-height: var(--status-row);
-  margin: calc(-1 * var(--status-row)) 0 0;
-  padding: var(--space-3xs) 0;
-  color: var(--ink);
+/* 沒有框的時候內距多 1px：有框的結果疊上來才一樣高。 */
+.cp-lead,
+.cp-status-line {
+  margin: var(--space-2xs) 0 0;
+  padding: calc(var(--space-3xs) + 1px) 0;
 }
-.cp-status-line[data-tone] + .cp-lead:not([data-clear]) {
+/* 狀態列疊在說明句的位置，不佔高度：清單的位置只看說明句，換成結果不會推動下面的卡。
+ * 結果多折一行只蓋到第一張卡的上內距；再更長清單才往下排，不蓋到字。
+ * shape-outside：說明句不繞著它排。 */
+.cp-status-line:has(+ .cp-lead:not([data-clear])) {
+  float: left;
+  width: 100%;
+  margin-bottom: calc(-1 * var(--space-xs));
+  shape-outside: inset(50%);
+}
+.cp-lead ~ * {
+  clear: left;
+}
+[data-tone] + .cp-lead:not([data-clear]) {
   visibility: hidden;
 }
 .cp-status-line {
-  align-content: center;
-  min-height: var(--status-row);
-  margin: var(--space-2xs) 0 0;
   padding: var(--space-3xs) 0;
-  border: 1px solid transparent;
-  border-inline-width: 0;
-  border-radius: var(--radius-md);
-  color: var(--ink-muted);
+  border: 1px solid;
+  min-height: calc(1lh + 2 * var(--space-3xs) + 2px);
   overflow-wrap: anywhere;
 }
 .cp-status-line[data-tone] {
+  align-content: center;
+  border-radius: var(--radius-md);
   position: sticky;
   top: env(safe-area-inset-top, 0px);
   z-index: 2;
   padding-inline: var(--space-2xs);
-  border-inline-width: 1px;
   font-weight: var(--weight-bold);
   box-shadow: var(--elevation-1);
 }
@@ -872,10 +876,9 @@ button.cp-side > :last-child {
   }
 }
 @media (max-width: 30rem) {
-  /* 說明那句在手機上是兩行：結果訊息撐滿同樣高度，下面不留一行空白，兩行的訊息
-   * 也不會推動清單。 */
-  .cp-review:has([data-tone] + .cp-lead:not([data-clear])) {
-    --status-row: calc(2lh + 2 * var(--space-3xs));
+  /* 說明那句在手機上是兩行：結果訊息撐滿同樣高度，下面不留一行空白。 */
+  .cp-status-line:has(+ .cp-lead:not([data-clear])) {
+    min-height: calc(2lh + 2 * var(--space-3xs) + 2px);
   }
 }
 

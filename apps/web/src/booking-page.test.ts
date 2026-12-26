@@ -215,6 +215,7 @@ describe('visit fields when another person is booked', () => {
     'booking-slot-group',
     'booking-details',
     'booking-dock',
+    'booking-lacks',
     'booking-patient',
     'booking-nationality',
     'booking-name',

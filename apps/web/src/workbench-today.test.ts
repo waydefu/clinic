@@ -55,7 +55,7 @@ describe('今天幾位', () => {
         ['14:00', 'confirmed']
       )
     ).replace(/<[^>]+>/g, '');
-    expect(text).toContain('2 位，看完 1，在等 0，另有爽約\u00a01');
+    expect(text).toContain('2 位，看完\u00a01，在等\u00a00，另有爽約\u00a01');
   });
 });
 
