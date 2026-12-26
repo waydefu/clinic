@@ -787,8 +787,7 @@ for (const [width, height] of [
       for (const [card, button] of [
         [moved.patient.name, '保留診所的時間'],
         [moved.patient.name, '採用 Google 的時間'],
-        ['忙碌：會議', '不新增忙碌時段'],
-        ['格式需修正', '不採用這筆事件']
+        ['忙碌：會議', '不新增忙碌時段']
       ]) {
         await reviewCard(page, card)
           .getByRole('button', { name: button })
@@ -801,12 +800,19 @@ for (const [width, height] of [
         await page.getByRole('button', { name: '返回，不處理' }).click();
         await expect(page.locator('dialog.cp-dialog[open]')).toHaveCount(0);
       }
-      await reviewCard(page, '格式需修正')
-        .getByRole('button', { name: '設成忙碌時段' })
-        .click();
+      // 看不懂的事件：三個選項各開一張步驟單。其他狀態在 calendar-steps.mjs。
       const dialog = page.locator('dialog.cp-dialog[open]');
-      await expect(dialog.getByLabel('原因')).toBeVisible();
-      await shot(page, '日曆審核-按了設成忙碌時段', DIALOG);
+      for (const kind of ['客人預約', '都不是', '忙碌']) {
+        await reviewCard(page, '格式需修正')
+          .getByRole('button', { name: kind })
+          .click();
+        await expect(dialog).toBeVisible();
+        await page.waitForTimeout(300);
+        await shot(page, `日曆審核-按了${kind}`, DIALOG);
+        if (kind === '忙碌') break;
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+      }
       await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
       await expect(dialog.getByRole('alert')).toHaveText('請選原因。');
       await shot(page, '日曆審核-沒選原因就送出', DIALOG);
@@ -825,8 +831,9 @@ for (const [width, height] of [
       await review(page, LIST().slice(2), [{ patientCode: 'A17' }]);
       await expect(page.locator('[data-candidates] > li')).toHaveCount(1);
       await shot(page, '日曆審核-有客人名單的看不懂事件');
+      await page.getByRole('button', { name: '客人預約' }).click();
       await page.getByRole('button', { name: '補上資料' }).click();
-      await expect(page.locator('dialog.cp-dialog[open]')).toBeVisible();
+      await expect(page.getByRole('dialog', { name: '補上資料' })).toBeVisible();
       await shot(page, '日曆審核-按了補上資料', DIALOG);
     });
     // 最後一筆處理完：綠色提示和「目前沒有要確認的」同時在。
@@ -944,7 +951,7 @@ test('日曆審核 放大 375', async ({ page }) => {
   await shot(page, '日曆審核-按了採用Google的時間文字放大200%', DIALOG);
   await page.getByRole('button', { name: '返回，不處理' }).click();
   await reviewCard(page, '格式需修正')
-    .getByRole('button', { name: '設成忙碌時段' })
+    .getByRole('button', { name: '忙碌' })
     .click();
   const dialog = page.locator('dialog.cp-dialog[open]');
   await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
