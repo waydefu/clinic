@@ -68,7 +68,9 @@ describe('已結束的收成一行', () => {
   );
   it('平常收著，寫幾位；裡面每一筆都還在，其他人不在裡面', () => {
     const html = renderToday(state);
-    expect(html).toContain('<details data-ended><summary><span>已結束 3 位');
+    expect(html).toContain(
+      '<details data-ended><summary><span>已結束 3\u00a0位'
+    );
     const fold = html.slice(
       html.indexOf('<details'),
       html.indexOf('</details>')

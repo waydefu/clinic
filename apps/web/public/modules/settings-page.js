@@ -388,7 +388,14 @@ export function bindSettingsPages(ctx) {
     setEditing(undefined);
     // 「還沒改…」說的是剛才那一段，跟著收掉；「改成…了」留著。
     const status = elements['weekly-form-status'];
-    if (status.dataset.state === 'error') status.hidden = true;
+    if (status.dataset.state === 'error' && !status.hidden) {
+      // 頁面最上面是同一句的話一起清掉；別的訊息留著。
+      if (elements.status.textContent === status.textContent) {
+        message('');
+        elements.status.replaceChildren();
+      }
+      status.hidden = true;
+    }
     const title = document.querySelector('#st-weekly-title');
     title.setAttribute('tabindex', '-1');
     (
@@ -420,6 +427,8 @@ export function bindSettingsPages(ctx) {
       ctx.state.scheduleDraft.weeklyAvailability.find(inDay)?.intervals ?? [];
     const day = WEEKDAY_LABELS[weekday];
     const hours = `${span.startLocalTime}–${span.endLocalTime}`;
+    // 時間沒有動：和按「先不改」一樣，沒有東西要發布。
+    if (now.some(same) && same(span)) return leaveEditing(weekday);
     const problem = !now.some(same)
       ? '這段已經不在了，請先按「先不改」再看一次。'
       : span.startLocalTime >= span.endLocalTime

@@ -388,7 +388,7 @@ function endedTodo(ended) {
       count(({ appointment, decision }) =>
         needsInstruction(appointment, decision)
       ),
-      '還沒<wbr>登錄回診'
+      '<wbr>還沒<wbr>登錄回診'
     ],
     [
       count(({ appointment }) => appointment.identityReviewRequired === true),
@@ -446,7 +446,7 @@ export function renderToday(
   const fold =
     ended.length === 0
       ? ''
-      : `<li class="appt-ended"><details data-ended${open ? ' open' : ''}><summary><span>已結束 ${ended.length} 位${endedTodo(ended)}</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary><ul class="appt-list">${ended.map(html).join('')}</ul></details></li>`;
+      : `<li class="appt-ended"><details data-ended${open ? ' open' : ''}><summary><span>已結束 ${ended.length}\u00a0位${endedTodo(ended)}</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary><ul class="appt-list">${ended.map(html).join('')}</ul></details></li>`;
   const activeHtml = active.map(html);
   if (day === taipeiTodayDate()) {
     const index = nowLineIndex(

@@ -976,6 +976,8 @@
 }
 .find-tools .find-search {
   flex: 1 1 16rem;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
 }
 /* 找不到的時候，清單的位置下面直接有「建立預約」。 */
 .find-create {
@@ -1471,8 +1473,8 @@
 /* ============ 樣稿對齊（負責人選定的樣稿；晚於上面的規則，同權重時以這裡為準） ============ */
 
 /* 進頁時程式把焦點移到標題：標題不是可操作的東西，不畫焦點框。 */
-[data-workspace-panel] h2[tabindex='-1']:focus,
-[data-workspace-panel] h2[tabindex='-1']:focus-visible {
+[data-workspace-panel] :is(h2, h3)[tabindex='-1']:focus,
+[data-workspace-panel] :is(h2, h3)[tabindex='-1']:focus-visible {
   box-shadow: none;
   outline: 0;
 }

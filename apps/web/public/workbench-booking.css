@@ -399,6 +399,10 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
     grid-template-columns: minmax(0, 1fr);
     position: static;
   }
+  /* 送出鍵的四個字才排得進同一行。 */
+  .booking-dock > .button {
+    padding-inline: var(--space-2xs);
+  }
 }
 
 /* 高對比：底色會被系統抹掉，選到的改用粗外框標示。 */

@@ -362,6 +362,7 @@ test.describe('設定頁既有操作都還在', () => {
       '加入'
     );
     await expect(status).toBeHidden();
+    await expect(page.locator('#status')).toBeEmpty();
     await expect(bar).toBeFocused();
 
     // 正在改的那一段被刪掉，那天沒有別段。
@@ -374,10 +375,60 @@ test.describe('設定頁既有操作都還在', () => {
       .getByRole('button', { name: /刪除/ })
       .click();
     await expect(bar).toHaveCount(0);
-    await leave.click();
-    await expect(
-      page.getByRole('heading', { name: '每週固定時段' })
-    ).toBeFocused();
+    await leave.focus();
+    await page.keyboard.press('Enter');
+    const title = page.getByRole('heading', { name: '每週固定時段' });
+    await expect(title).toBeFocused();
+    // 標題不是可以按的東西，用鍵盤也不畫框。
+    expect(
+      await title.evaluate((node) => {
+        const { boxShadow, outlineStyle } = getComputedStyle(node);
+        return [node.matches(':focus-visible'), outlineStyle, boxShadow];
+      })
+    ).toEqual([true, 'none', 'none']);
+  });
+
+  test('按「先不改」只收掉改時段的那一句，頁面最上面別的訊息留著', async ({
+    page
+  }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    const said = page.locator('#weekly-form-status');
+    await page
+      .getByRole('button', { name: '改週三 12:00–20:00', exact: true })
+      .click();
+    await page.locator('#weekly-end').fill('11:00');
+    await page.getByRole('button', { name: '改成這個時間' }).click();
+    await expect(said).toBeVisible();
+    // 紅字還在的時候，最上面換成別件事的訊息。
+    await page.locator('#status').evaluate((node) => {
+      node.textContent = '目前沒有網路。';
+    });
+    await page.getByRole('button', { name: '先不改' }).click();
+    await expect(said).toBeHidden();
+    await expect(page.locator('#status')).toHaveText('目前沒有網路。');
+  });
+
+  test('時間沒改就按「改成這個時間」：收起表單，不說改好了，也沒有東西要發布', async ({
+    page
+  }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    const bar = page.getByRole('button', {
+      name: '改週三 12:00–20:00',
+      exact: true
+    });
+    await bar.click();
+    await page.getByRole('button', { name: '改成這個時間' }).click();
+    await expect(bar).toBeFocused();
+    await expect(page.locator('#weekly-form button[type="submit"]')).toHaveText(
+      '加入'
+    );
+    await expect(page.locator('#weekly-form-status')).toBeHidden();
+    await expect(page.locator('#schedule-dock')).toBeHidden();
+    await expect(page.locator('#status')).toBeEmpty();
   });
 
   // #864 web-booking-modules-11、web-other-modules-11

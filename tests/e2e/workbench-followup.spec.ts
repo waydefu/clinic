@@ -3,7 +3,14 @@ import type { Locator, Page } from '@playwright/test';
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { inkOf, ownFace, setTheme } from './support/ink';
 import { expect, test } from './support/test';
-import { cutOptions, doubleText, onlyText, settle } from './support/text-size';
+import { textLines } from './support/line-breaks';
+import {
+  cutOptions,
+  doubleText,
+  onlyText,
+  settle,
+  splitWords
+} from './support/text-size';
 import {
   chooseCalendarSlot,
   chooseWho,
@@ -2005,6 +2012,70 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
           await pressable(page, [320, 340, 360, 390, 412, 480, 600, 768])
         ).toEqual([]);
       });
+  });
+
+  test('手機打開「登錄回診」：哪一天看完、看什麼，還是寫在名字下面，不跑到表單後面', async ({
+    page
+  }) => {
+    await serve(page, {
+      contacts: [],
+      rows: [visit('appointment_visit_one')]
+    });
+    await phone(page, 390);
+    await open(page);
+    const item = page.locator('[data-followup-row]').first();
+    const layout = () =>
+      item.evaluate((node) =>
+        [...node.children]
+          .filter((part) => part.getBoundingClientRect().height > 0)
+          .sort(
+            (one, two) =>
+              one.getBoundingClientRect().top - two.getBoundingClientRect().top
+          )
+          .map((part) => part.classList[0])
+          .filter((name) => name !== 'contact-acts')
+      );
+    expect(await layout()).toEqual(['contact-who', 'contact-why']);
+    await item.getByRole('button', { name: '登錄回診' }).click();
+    await expect(item.locator('.followup-form')).toBeVisible();
+    expect(await layout()).toEqual([
+      'contact-who',
+      'contact-why',
+      'followup-form'
+    ]);
+  });
+
+  test('320 寬、文字 200%：標點不在行首，去年的日期不從中間斷開', async ({
+    page
+  }) => {
+    await page.clock.install({ time: new Date('2027-01-02T10:00:00+08:00') });
+    await serve(page, {
+      contacts: [contact('appointment_late', { reason: 'overdue' })],
+      rows: [
+        visit('appointment_visit_one', {
+          startsAt: '2026-12-31T04:30:00.000Z',
+          endsAt: '2026-12-31T05:00:00.000Z'
+        })
+      ]
+    });
+    await phone(page, 320);
+    await open(page);
+    await doubleText(page);
+    const list = page.locator('[data-followup-row]').first();
+    await expect(list).toContainText('2026年12月31日（四）12:30 看完');
+    const lines = await textLines(
+      page.locator(
+        '#follow-up-section :is(h2, h3, .contact-aside, .contact-why)'
+      )
+    );
+    expect(
+      lines
+        .map((line) => line.trim())
+        .filter((line) => /^[，。、；：）]/.test(line))
+    ).toEqual([]);
+    expect(
+      await splitWords(page, '#follow-up-section', '.contact-line')
+    ).toEqual([]);
   });
 
   /** 打開「登錄回診」、選「要回診」，量每個下拉選單的每一個選項。 */

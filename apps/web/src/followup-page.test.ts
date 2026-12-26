@@ -183,7 +183,7 @@ describe('最上面那一塊', () => {
       truncated: false
     };
     const html = contactsHtml(listed, state, TODAY);
-    expect(html).toContain('過了時間還沒處理的');
+    expect(html).toContain('過了時間<wbr>還沒處理的');
     expect(html).not.toContain('data-contact-later');
     expect(laterHtml(listed, state, TODAY)).toContain('之後再打</h3>');
     expect(laterHtml({ rows: [row()] }, state, TODAY)).toBe('');
@@ -251,7 +251,7 @@ describe('the rows', () => {
     );
     expect(html).toContain('合成客人甲');
     expect(html).toContain('href="tel:0912000111"');
-    expect(html).toContain('診所取消：<b>12月18日（五）14:00</b>');
+    expect(html).toContain('診所取消：<b>12月18日（五）<wbr>14:00</b>');
     // 電話前有圖示；動作順序＝畫面順序，主要的在最右邊；沒有裸的 .button
     expect(html).toContain('class="followup-tel"');
     expect(

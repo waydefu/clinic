@@ -1399,6 +1399,25 @@ test.describe('預約卡片', () => {
         }
       });
 
+  test('按了「不改期」：背景更新照常換上新資料，不說「填完後會更新」', async ({
+    page
+  }) => {
+    await openStaff(page, { rows: DAY() });
+    await showPanel(page, 'appointments-section');
+    const card = row(page, '黃俊傑', '#appointments');
+    await openCard(card);
+    await card.locator('[data-card-reschedule]').click();
+    const form = card.locator('[data-reschedule-form]');
+    await expect(form.locator('[data-sc-month]')).toHaveValue(/^\d{4}-\d{2}$/);
+    await form.getByRole('button', { name: '不改期' }).click();
+    await expect(form).toBeHidden();
+    await page.clock.setFixedTime(new Date(at('14:35')));
+    await page.locator('#sync-refresh').click();
+    await expect(page.locator('#sync-text')).toHaveText(
+      /^(?!.*有新資料).*14:35$/
+    );
+  });
+
   test('按了「不改期」再打開：年份與月份還在，還缺什麼照實寫', async ({
     page
   }) => {
@@ -2709,6 +2728,7 @@ test.describe('手機版面', () => {
   // 日期、時間、「電話末三碼 104」、欄位名這類短詞不能從中間斷成兩行，放不下就整組換行。
   for (const [width, percent] of [
     [320, 100],
+    [320, 200],
     [375, 200],
     [390, 200]
   ] as const)
@@ -2809,6 +2829,25 @@ test.describe('手機版面', () => {
         );
       }
       expect(cut).toEqual([]);
+    });
+
+  for (const width of [320, 340, 375, 390])
+    test(`「建立預約」的送出鍵不拆成兩行（${width}px，文字 200%）`, async ({
+      page
+    }) => {
+      await openStaff(page, {}, { width });
+      await showPanel(page, 'booking-section');
+      await doubleText(page);
+      const lines = await page
+        .locator('#booking-dock > button')
+        .evaluate((button) => {
+          const words = document.createRange();
+          words.selectNodeContents(button);
+          return new Set(
+            [...words.getClientRects()].map(({ top }) => Math.round(top))
+          ).size;
+        });
+      expect(lines).toBe(1);
     });
 
   for (const width of [320, 375, 390]) {
