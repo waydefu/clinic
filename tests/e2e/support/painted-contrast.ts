@@ -91,7 +91,13 @@ export async function paintedWords(
             gradient,
             large,
             colors,
-            box: { x, y, width, height }
+            // 外框比字高（字型自己的行高）：上下多出來的那一截不是字，可能疊到旁邊的線。
+            box: {
+              x,
+              y: y + Math.max(0, height - size) / 2,
+              width,
+              height: Math.min(height, size)
+            }
           });
     }
     // 截圖裡只留底：畫在字上的那一層拿掉，按鈕自己的底圖（--face）留著。
@@ -125,9 +131,11 @@ export async function paintedWords(
   // 截圖只截得到畫面裡的：有一段在畫面外就量不到，直接說，不當成量過了。
   const { width, height } = page.viewportSize()!;
   expect(inks.length, '沒有看得到的字').toBeGreaterThan(0);
-  for (const { box } of inks) {
-    expect(box.y, '字在畫面上緣外').toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height, '字在畫面下緣外').toBeLessThanOrEqual(height);
+  for (const { box, words } of inks) {
+    expect(box.y, `字在畫面上緣外：${words}`).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, `字在畫面下緣外：${words}`).toBeLessThanOrEqual(
+      height
+    );
   }
   // 空白頁沒有這個網站的 CSP，可以直接讀 data: 圖片。
   const reader = await page.context().newPage();

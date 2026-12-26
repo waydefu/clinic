@@ -6,6 +6,7 @@ import {
 } from '../../apps/web/public/modules/state-schema.js';
 import { ownFace } from './support/ink';
 import { linesOf } from './support/line-breaks';
+import { paintedContrast } from './support/painted-contrast';
 import {
   chooseNationality,
   expandReschedule,
@@ -1754,18 +1755,11 @@ test.describe('最後一批：放大文字、漏填與深色主題', () => {
     await dark(page);
     await openBooking(page);
     await toForm(page);
-    const { face, ink, plain } = await page.evaluate(() => {
-      const primary = getComputedStyle(
-        document.querySelector('#confirm-patient-booking')!
-      );
-      return {
-        face: primary.backgroundImage.match(/rgb\([^)]+\)/g)!,
-        ink: primary.color,
-        plain: getComputedStyle(document.documentElement).getPropertyValue(
-          '--surface'
-        )
-      };
-    });
+    const send = page.locator('#confirm-patient-booking');
+    const face = (await send.evaluate(ownFace)).match(/rgb\([^)]+\)/g)!;
+    const plain = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--surface')
+    );
     const light = (color: string) => {
       const [r, g, b] = (
         color.trim().startsWith('#')
@@ -1786,10 +1780,12 @@ test.describe('最後一批：放大文字、漏填與深色主題', () => {
       return (high! + 0.05) / (low! + 0.05);
     };
     expect(face).toHaveLength(3);
-    for (const stop of face) {
-      expect(ratio(stop, ink), stop).toBeGreaterThanOrEqual(4.5);
+    for (const stop of face)
       expect(ratio(stop, plain), stop).toBeGreaterThanOrEqual(1.7);
-    }
+    await send.evaluate((node) =>
+      node.scrollIntoView({ block: 'center', behavior: 'instant' })
+    );
+    expect(await paintedContrast(page, send)).toBeGreaterThanOrEqual(4.5);
   });
 
   test('改期與取消的確認視窗：日期時間加粗，「改到」的時間最大', async ({
