@@ -34,7 +34,10 @@ export const FREE_PROJECTED_STATUSES = [
     'no_show'
 ];
 export function calendarTransparencyForStatus(appointmentStatus) {
-    return FREE_PROJECTED_STATUSES.includes(appointmentStatus)
+    // A follow-up reminder is free too: nothing is booked yet. It stays out of
+    // the list above, which also means "this booking has ended".
+    return FREE_PROJECTED_STATUSES.includes(appointmentStatus) ||
+        appointmentStatus === 'follow_up_required'
         ? 'transparent'
         : 'opaque';
 }
@@ -98,7 +101,8 @@ const OPERATIONAL_STATUS_PREFIX = Object.freeze({
     arrived: '✅到診',
     completed: '已到診',
     cancelled: '取消',
-    no_show: '爽約'
+    no_show: '爽約',
+    follow_up_required: '待約'
 });
 /** Title word of the free event left at the original time of a reschedule. */
 export const CALENDAR_RESCHEDULED_PREFIX = '改期';

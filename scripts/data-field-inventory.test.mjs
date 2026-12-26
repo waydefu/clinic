@@ -1,68 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { PATIENT_COLLECTIONS } from '../apps/api/src/patients/patient-directory.ts';
 import { BUSINESS_EXPORT_FIELDS } from '../packages/domain/src/business-delivery-export.ts';
 import { sectionText } from './check-docs-links.mjs';
 
 const SECTION = '3. Local Firestore/contract baseline';
-const REGISTRIES = [
-  ['PATIENT_COLLECTIONS', '../apps/api/src/patients/patient-directory.ts'],
-  [
-    'BUSINESS_DELIVERY_COLLECTIONS',
-    '../apps/api/src/business-delivery/usage-events.ts'
-  ],
-  [
-    'EXPORT_COLLECTIONS',
-    '../apps/api/src/firestore/business-delivery-export.repository.ts'
-  ],
-  [
-    'RETENTION_COLLECTIONS',
-    '../apps/api/src/firestore/business-delivery-retention.repository.ts'
-  ],
-  [
-    'TERMINATION_COLLECTIONS',
-    '../apps/api/src/firestore/business-delivery-termination.repository.ts'
-  ],
-  [
-    'MILESTONE_ACKNOWLEDGEMENT_LOG',
-    '../apps/api/src/firestore/business-delivery.repository.ts'
-  ]
-];
-
-// shortcut: flat ASCII string literals only; upgrade to a TS AST if registries become computed.
-function flatRegistryValues(source, name) {
-  const literal = source.match(
-    new RegExp(
-      `^export\\s+const\\s+${name}\\s*=\\s*(['"])([A-Za-z0-9_-]+)\\1\\s*;`,
-      'm'
-    )
-  );
-  if (literal) return [literal[2]];
-
-  const declaration = source.match(
-    new RegExp(
-      `export\\s+const\\s+${name}\\s*=\\s*\\{([\\s\\S]*?)\\}\\s*as\\s+const\\s*;`
-    )
-  );
-  if (!declaration)
-    throw new Error(`Missing ${name} flat registry declaration`);
-
-  const fields = declaration[1]
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/[^\r\n]*/g, '')
-    .split(',')
-    .map((field) => field.trim())
-    .filter(Boolean);
-  const values = [];
-  for (const field of fields) {
-    const literal = field.match(
-      /^[A-Za-z_$][\w$]*\s*:\s*(['"])([A-Za-z0-9_-]+)\1$/
-    );
-    if (literal) values.push(literal[2]);
-  }
-  if (fields.length !== values.length)
-    throw new Error(`${name} contains a non-literal or unsupported field`);
-  return values;
-}
+// Every collection the API, the worker and the packages use: check:populations
+// fails on one that is missing there, so this list cannot fall behind the code.
+const REGISTRY = './population-checks/collection-registry.json';
 
 // A fenced code sample (``` or ~~~, CommonMark rules: up to three spaces of
 // indent, closed by the same character at least as long, or by the end of the
@@ -89,7 +34,10 @@ function withoutFencedCode(markdown) {
 
 function collectionTableValues(section) {
   return [
-    ...withoutFencedCode(section).matchAll(/^\|[ \t]*`([^`]+)`[ \t]*\|/gm)
+    ...withoutFencedCode(section).matchAll(
+      // A row for keys added later does not say what the collection holds.
+      /^\|[ \t]*`([^`]+)`(?:[ \t]*\((?!additional key)[^|]*\))?[ \t]*\|/gm
+    )
   ].map(([, name]) => name);
 }
 
@@ -99,17 +47,12 @@ function missingCollections(required, section) {
 }
 
 describe('data-field inventory collection baseline', () => {
-  it('documents every unique collection in registries and standalone exports', () => {
-    const required = [
-      ...new Set(
-        REGISTRIES.flatMap(([name, path]) =>
-          flatRegistryValues(
-            readFileSync(new URL(path, import.meta.url), 'utf8'),
-            name
-          )
-        )
-      )
-    ];
+  it('documents every registered collection', () => {
+    const registered = Object.keys(
+      JSON.parse(readFileSync(new URL(REGISTRY, import.meta.url), 'utf8'))
+    );
+    // The code no longer uses the first lookup index, but its rows are kept.
+    const required = [...registered, PATIENT_COLLECTIONS.legacyLookupIndex];
     const inventory = readFileSync(
       new URL(
         '../docs/security/data-classification-and-field-inventory-2026-07-29.md',
@@ -117,9 +60,11 @@ describe('data-field inventory collection baseline', () => {
       ),
       'utf8'
     );
-    const section = sectionText(inventory, SECTION);
 
-    expect(missingCollections(required, section)).toEqual([]);
+    expect(registered.length).toBeGreaterThan(0);
+    expect(
+      missingCollections(required, sectionText(inventory, SECTION))
+    ).toEqual([]);
   });
 
   it.each(['patients', 'bd_milestone_acknowledgement_log'])(
@@ -153,32 +98,27 @@ describe('data-field inventory collection baseline', () => {
     ]);
   });
 
+  it('reads a row whose name is followed by a decision in brackets', () => {
+    expect(
+      collectionTableValues(
+        '| `takeovers` (DECISION-2026-12-14) | x |\n| `slots` and `rows` | x |\n'
+      )
+    ).toEqual(['takeovers']);
+  });
+
+  it('does not take a row of later keys for the row of the collection', () => {
+    const section =
+      '| `patients` (additional key, 2026-12-17) | x |\n| `states` (additional keys, 2026-12-17) | x |\n';
+    expect(missingCollections(['patients', 'states'], section)).toEqual([
+      'patients',
+      'states'
+    ]);
+  });
+
   it('keeps rows after a fence closed only by a matching marker', () => {
     const section =
       '~~~\n| `in_tilde` | x |\n```\n| `still_in_tilde` | x |\n~~~\n| `after` | x |\n';
     expect(collectionTableValues(section)).toEqual(['after']);
-  });
-
-  it.each(["'", '"'])(
-    'reads a standalone collection with %s quotes',
-    (quote) => {
-      expect(
-        flatRegistryValues(
-          `export const TEST_COLLECTIONS = ${quote}test_collection${quote};`,
-          'TEST_COLLECTIONS'
-        )
-      ).toEqual(['test_collection']);
-    }
-  );
-
-  it.each([
-    [
-      'export const TEST_COLLECTIONS = { patients: collectionName } as const;',
-      /non-literal/
-    ],
-    ["export const TEST_COLLECTIONS = 'prefix' + suffix;", /Missing/]
-  ])('fails closed on computed declarations: %s', (source, error) => {
-    expect(() => flatRegistryValues(source, 'TEST_COLLECTIONS')).toThrow(error);
   });
 
   it('aligns the engineering nationality row with the approved export amendment', () => {

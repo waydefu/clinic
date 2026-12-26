@@ -733,6 +733,54 @@ describe('permanent deletion', () => {
     ).toMatchObject({ exists: true });
   });
 
+  it('deletes a merged record with its survivor and drops references to it', async () => {
+    await seedPatient({ archived: true });
+    const patients = db.collection(PATIENT_COLLECTIONS.patients);
+    const directory = new FirestorePatientDirectory(db);
+    const retiredId = await directory.resolveFromIntake(
+      {
+        name: '合成患者甲',
+        phone: '0900-000-001',
+        birthDate: '--05-20',
+        nationality: 'domestic',
+        privacyConsent: true
+      },
+      ARCHIVE_NOW,
+      () => 'patient_ret_merged'
+    );
+    await repository.confirmArchivedIdentity({
+      ...baseCommand({ now: ARCHIVE_NOW }),
+      idempotencyKey: 'merged_confirm_key',
+      provisionalPatientId: retiredId,
+      reasonCode: 'duplicate_record'
+    });
+    await patients.doc('patient_ret_bystander').set({
+      identityReviewRequired: true,
+      pendingArchivedPatientIds: [PATIENT_ID],
+      rejectedArchivedPatientIds: [retiredId, 'patient_ret_unrelated']
+    });
+    await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
+
+    const result = await repository.permanentlyDelete({
+      ...baseCommand(),
+      idempotencyKey: 'merged_delete_key',
+      now: RESTORABLE_UNTIL,
+      reasonCode: 'patient_request'
+    });
+
+    expect(result.layers.patients).toBe(2);
+    expect((await patients.doc(PATIENT_ID).get()).exists).toBe(false);
+    expect((await patients.doc(retiredId).get()).exists).toBe(false);
+    const bystander = (
+      await patients.doc('patient_ret_bystander').get()
+    ).data();
+    expect(bystander).toEqual({
+      identityReviewRequired: true,
+      rejectedArchivedPatientIds: ['patient_ret_unrelated'],
+      updatedAt: RESTORABLE_UNTIL
+    });
+  });
+
   it('shows only expired archived records in the pending-deletion list', async () => {
     await seedPatient({ archived: true, legalHold: true });
     await expect(repository.pendingDeletion(NOW)).resolves.toEqual({

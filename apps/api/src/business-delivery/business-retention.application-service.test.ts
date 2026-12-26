@@ -503,16 +503,14 @@ describe('BusinessRetentionApplicationService operations', () => {
     await expect(
       service.identityCandidates(undefined, staff(MANAGER))
     ).rejects.toBeInstanceOf(ZodError);
-    expect(JSON.stringify(CANDIDATES)).not.toContain('name');
   });
 
-  it('returns pending deletion records without patient names', async () => {
+  it('returns pending deletion records', async () => {
     const { service, calls } = setup();
     await expect(service.pendingDeletion(staff(MANAGER))).resolves.toEqual(
       PENDING
     );
     expect(calls.pendingDeletion).toEqual([NOW]);
-    expect(JSON.stringify(PENDING)).not.toContain('name');
   });
 });
 

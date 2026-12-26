@@ -26,6 +26,25 @@ describe('isolated C1 API required config', () => {
     expect(apiCloudRequiredConfigPresent({})).toBe(true);
   });
 
+  it('is not ready on Cloud Run without a project name', () => {
+    expect(apiCloudRequiredConfigPresent({ K_SERVICE: 'synthetic-api' })).toBe(
+      false
+    );
+    expect(
+      apiCloudRequiredConfigPresent(
+        presentEnv({ K_SERVICE: 'synthetic-api', GOOGLE_CLOUD_PROJECT: ' ' })
+      )
+    ).toBe(false);
+  });
+
+  it('does not vouch for a cloud project that has no list of required values', () => {
+    expect(
+      apiCloudRequiredConfigPresent({
+        GOOGLE_CLOUD_PROJECT: 'synthetic-other-project'
+      })
+    ).toBe('not_probed');
+  });
+
   it('fails closed on isolated C1 cloud when a required value is missing', () => {
     expect(
       apiCloudRequiredConfigPresent({

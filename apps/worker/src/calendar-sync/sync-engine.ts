@@ -160,6 +160,8 @@ export interface CalendarMirrorMutation {
   readonly appointmentGuard?: {
     readonly appointmentId: string;
     readonly expected?: AuthoritativeAppointmentProjection;
+    /** Version of a record that was there but could not be read. */
+    readonly unreadableVersion?: AuthoritativeAppointmentProjection['readVersion'];
   };
   /**
    * Version of the `calendar_pilot_appointments` document the managed-projection
@@ -226,6 +228,15 @@ export interface AuthoritativeAppointmentProjection {
   };
 }
 
+/** A stored appointment that exists but could not be read. */
+export interface UnreadableAppointment {
+  readonly unreadable: true;
+  readonly readVersion: {
+    readonly seconds: number;
+    readonly nanoseconds: number;
+  };
+}
+
 export interface CalendarSyncRepository {
   loadConfiguration(): Promise<CalendarSyncConfiguration>;
   loadSyncState(sourceId: string): Promise<CalendarSyncState>;
@@ -249,7 +260,9 @@ export interface CalendarSyncRepository {
   loadAdoptedBusy(linkId: string): Promise<ParsedCalendarEntry | undefined>;
   loadAuthoritativeAppointment(
     appointmentId: string
-  ): Promise<AuthoritativeAppointmentProjection | undefined>;
+  ): Promise<
+    AuthoritativeAppointmentProjection | UnreadableAppointment | undefined
+  >;
   /**
    * The booking that took this hand-made event over and still owns it
    * (`pending` or `taken_over`), so the event is the booking's own and never a
@@ -572,7 +585,7 @@ export class CalendarSyncEngine {
             identity.logicalKind === 'appointment'
               ? identity.appointmentId
               : undefined;
-          const liveAppointment =
+          const storedAppointment =
             clinicAppointmentId === undefined
               ? undefined
               : await fromRepository(
@@ -580,6 +593,26 @@ export class CalendarSyncEngine {
                     clinicAppointmentId
                   )
                 );
+          const unreadableAppointment =
+            storedAppointment !== undefined && 'unreadable' in storedAppointment
+              ? storedAppointment
+              : undefined;
+          const liveAppointment =
+            storedAppointment !== undefined && 'unreadable' in storedAppointment
+              ? undefined
+              : storedAppointment;
+          if (
+            unreadableAppointment !== undefined &&
+            clinicAppointmentId !== undefined
+          ) {
+            malformed += 1;
+            warnUnreadableRecord(
+              'calendar_sync_clinic_appointment_unreadable',
+              {
+                appointmentId: clinicAppointmentId
+              }
+            );
+          }
           const appointmentGuard =
             clinicAppointmentId === undefined
               ? {}
@@ -588,7 +621,12 @@ export class CalendarSyncEngine {
                     appointmentId: clinicAppointmentId,
                     ...(liveAppointment === undefined
                       ? {}
-                      : { expected: liveAppointment })
+                      : { expected: liveAppointment }),
+                    ...(unreadableAppointment === undefined
+                      ? {}
+                      : {
+                          unreadableVersion: unreadableAppointment.readVersion
+                        })
                   }
                 };
           const selfProjectedEcho =
@@ -711,6 +749,17 @@ export class CalendarSyncEngine {
             event.status === 'cancelled' &&
             identity.logicalKind === undefined;
           if (unknownDeletion) kind = 'unmatched';
+          // Without the booking nothing can be compared, deletion included:
+          // staff decide, and the rest of the batch goes on. An event that is
+          // still what the clinic wrote has nothing to decide; the warning
+          // above names the record to repair.
+          if (
+            unreadableAppointment !== undefined &&
+            clinicAppointmentId !== undefined
+          )
+            kind = isUntouchedProjection(event, clinicAppointmentId, range)
+              ? undefined
+              : 'unmatched';
           // Nothing changed since the mirror and its candidate were committed
           // together: only the mirror is rewritten.
           if (unchanged) kind = undefined;
@@ -788,10 +837,16 @@ export class CalendarSyncEngine {
             continue;
           }
 
-          const titlePrefill =
-            kind === 'unmatched' && event.status !== 'cancelled'
-              ? parseHandmadeTitle(event.summary)
-              : undefined;
+          // An event that belongs to a booking now, readable or not, is no new
+          // booking: its card offers neither a pre-fill nor a patient to book
+          // for. An event whose takeover was given up is hand-made again.
+          const bookable =
+            kind === 'unmatched' &&
+            event.status !== 'cancelled' &&
+            clinicAppointmentId === undefined;
+          const titlePrefill = bookable
+            ? parseHandmadeTitle(event.summary)
+            : undefined;
           const candidateId = opaqueId(
             configuration.pseudonymKey,
             'candidate',
@@ -832,9 +887,7 @@ export class CalendarSyncEngine {
               : {})
           };
           const suggestionContact =
-            kind === 'unmatched' &&
-            event.status !== 'cancelled' &&
-            typeof event.summary === 'string'
+            bookable && typeof event.summary === 'string'
               ? extractCalendarContact(event.summary)
               : undefined;
           mutations.push({

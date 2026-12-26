@@ -1867,6 +1867,29 @@ describe('follow-up reminder projection follows the latest stored decision', () 
     expect(racing.events.has(FOLLOW_UP_KEY)).toBe(false);
   });
 
+  it('rewrites the reminder as free when the due date moves mid-flight', async () => {
+    class MovingMidFlightCalendar extends InMemoryCalendar {
+      public override async project(
+        request: CalendarProjectionRequest,
+        options?: CalendarProjectionOptions
+      ) {
+        await super.project(request, options);
+        if (this.insertCount === 1 && request.startsAt === DUE_OLD)
+          await seedFollowUpDecision('required', DUE_NEW);
+      }
+    }
+    const racing = new MovingMidFlightCalendar();
+    await seedCompletedVisit();
+    await seedFollowUpDecision('required', DUE_OLD);
+    await seedReminderJob('outbox_race_moved', 'follow_up_required');
+    const summary = await new OutboxProcessor(db, racing).processDue(NOW);
+    expect(summary).toMatchObject({ completed: 1 });
+    expect(racing.events.get(FOLLOW_UP_KEY)).toMatchObject({
+      startsAt: DUE_NEW,
+      transparency: 'transparent'
+    });
+  });
+
   it('keeps a scheduled follow-up cancelling the reminder even while the decision stays required', async () => {
     await seedCompletedVisit();
     await projectExistingReminder(DUE_OLD);

@@ -1024,13 +1024,13 @@ describe('calendar steps budget', () => {
     expect(session.resources).toEqual(['client.js']);
   });
 
-  it('fails when its bucket is removed, exceeded or relaxed past 9.5 KiB', () => {
+  it('fails when its bucket is removed, exceeded or relaxed past 9 KiB', () => {
     const violations = (config) => report(config).violations.join('\n');
     expect(violations(undefined)).toContain('calendar steps budget');
     expect(violations({ budgetBytes: 10, justification: 'Steps.' })).toContain(
       'exceeding the 10-byte ceiling'
     );
-    expect(CALENDAR_STEPS_GZIP_BUDGET_BYTES).toBe(9.5 * 1024);
+    expect(CALENDAR_STEPS_GZIP_BUDGET_BYTES).toBe(9 * 1024);
     expect(
       violations({
         budgetBytes: CALENDAR_STEPS_GZIP_BUDGET_BYTES + 1,

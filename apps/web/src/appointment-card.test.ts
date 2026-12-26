@@ -362,3 +362,55 @@ describe('到診改回送出的內容', () => {
     });
   });
 });
+
+describe('完成看診之後補記或拿掉未帶卡', () => {
+  const done = (extra = {}) => row('a1', '10:00', 'completed', extra);
+  const withVisit = [...FRONT, PERMISSIONS.COMPLETE_VISIT];
+  const card = (a: any, permissions = withVisit, options = {}) =>
+    ids(build([a], permissions), a, options).filter((id: string) =>
+      id.startsWith('nhi_card')
+    );
+
+  it('沒有註記給「補記」，有註記給「拿掉」，找預約與今天都有', () => {
+    for (const find of [false, true]) {
+      expect(card(done(), withVisit, { find })).toEqual(['nhi_card_set']);
+      expect(card(done({ nhiCardMissing: true }), withVisit, { find })).toEqual(
+        ['nhi_card_clear']
+      );
+    }
+  });
+
+  it('沒有完成看診權限、不是線上、或還沒完成的不給', () => {
+    expect(
+      card(
+        done(),
+        FRONT.filter((item) => item !== PERMISSIONS.COMPLETE_VISIT)
+      )
+    ).toEqual([]);
+    const a = done();
+    expect(ids({ ...build([a], withVisit), online: false }, a)).not.toContain(
+      'nhi_card_set'
+    );
+    expect(card(row('a1', '10:00', 'arrived'))).toEqual([]);
+  });
+
+  it('按鈕文字與路徑', () => {
+    const a = done();
+    expect(renderCardBody(build([a], withVisit), a, { today: DAY })).toContain(
+      '補記未帶卡'
+    );
+    expect(
+      mapInternalTestBookingRequest(
+        '/bookings/appointment_a/nhi-card',
+        'POST',
+        {
+          nhiCardMissing: false
+        }
+      )
+    ).toMatchObject({
+      url: '/v1/bookings/appointment_a/nhi-card',
+      method: 'POST',
+      body: { nhiCardMissing: false }
+    });
+  });
+});
