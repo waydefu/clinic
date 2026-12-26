@@ -242,7 +242,7 @@
   line-height: var(--leading-tight);
   /* 上下留給按的範圍（::after）不裁掉。 */
   overflow: clip;
-  overflow-clip-margin: 0.4375rem;
+  overflow-clip-margin: var(--space-2xs);
   /* 一週多出一天（加開、休診日有預約）時，三個字的名字仍要放得下。 */
   padding: 0 var(--space-4xs);
   position: absolute;
@@ -251,10 +251,10 @@
   width: calc(100% / var(--wk-lanes, 1) - var(--space-3xs));
   z-index: 1;
 }
-/* 格子 32px 高，上下多給 6px 可以按；緊接著別的預約時不多給，才不會按到隔壁那一位。 */
+/* 格子 32px 高，上下多給到 44px 可以按；緊接著別的預約時不多給，才不會按到隔壁那一位。 */
 .wk-ev:not(.is-tight)::after {
   content: '';
-  inset: -0.4375rem 0;
+  inset: min(0px, (100% - var(--control-height-md)) / 2) 0;
   position: absolute;
 }
 .wk-ev-name {
@@ -272,7 +272,7 @@
     align-content: flex-start;
     flex-wrap: wrap;
     /* 換到第二行的時間要落在裁切範圍外。 */
-    row-gap: var(--space-2xs);
+    row-gap: var(--space-sm);
   }
   .wk-ev[data-lanes='1']::before {
     content: '';

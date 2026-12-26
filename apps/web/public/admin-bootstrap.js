@@ -684,7 +684,7 @@ compactWeek.addEventListener('change', () => {
 // 橫捲（E2b 第六輪）；兩段之間沒有空白，用 <wbr> 標出可換行處。
 // 整句包成一個 span：#status 是 flex，直接放多段文字會讓每段各成一個 flex 項目，
 // 前半句被擠成一兩字一行、片段之間的空格也不見（E2b 第三輪 #1）。
-const DATE_PART = /(\d{4}年|\d{1,2}月\d{1,2}日|星期.|\d{1,2}:\d{2})/;
+const DATE_PART = /(\d{4}年|\d{1,2}月\d{1,2}日|週.|（.）|\d{1,2}:\d{2})/;
 function setText(node, text) {
   const line = document.createElement('span');
   line.append(
@@ -2206,7 +2206,10 @@ elements['week-view'].addEventListener('click', async (event) => {
   if (opened) {
     // 載得慢時，人可能已經按到別處：焦點還在剛按的那一格才移過去。
     const now = document.activeElement;
-    if (now === document.body || now?.dataset.weekEvent === id)
+    if (
+      now === document.body ||
+      now?.matches(`[data-week-event="${CSS.escape(id)}"]`)
+    )
       elements['week-view']
         .querySelector('.wk-close')
         ?.focus({ preventScroll: true });

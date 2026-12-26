@@ -145,4 +145,5 @@
 | INK-TINT-2026-12-26 標題與重點字用淡彩漸層，三個畫面一起換 | 2026-12-26 | approved |
 | FOLLOWUP-PHONE-MORE-2026-12-26 回診頁手機版把少用的按鈕收進「更多」 | 2026-12-26 | approved |
 | PERF-BUDGET-RELAX-2026-12-27 下載量上限可以放寬，每次都要留紀錄 | 2026-12-27 | approved |
+| SMALL-LEFTOVERS-2026-12-27 工作臺以前記下的小瑕疵一次清完 | 2026-12-27 | approved |
 | Approval record template | — | （未標 Status） |

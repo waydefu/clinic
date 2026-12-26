@@ -82,7 +82,7 @@ it('更早的沒讀到時不說沒有待處理事項', () => {
 
 it('標題帶台北日期與星期', () => {
   expect(DAILY_NOTICE_COPY.title(dailyNoticeDateLabel('2026-12-07'))).toBe(
-    '今日提醒 12月7日（一）'
+    '今日提醒（12月7日 週一）'
   );
 });
 

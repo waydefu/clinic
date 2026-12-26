@@ -2290,7 +2290,7 @@ test.describe('諮詢師與時間底色', () => {
           const pen = new OffscreenCanvas(1, 1).getContext('2d')!;
           pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
           const word = pen.measureText(
-            node.selectedOptions[0]!.textContent!.trim()
+            node.selectedOptions[0]!.textContent.trim()
           ).width;
           const inner =
             node.clientWidth -
