@@ -319,9 +319,7 @@ test.describe('設定頁既有操作都還在', () => {
       expect(
         run.x >= leave.x + leave.width || run.y >= leave.y + leave.height
       ).toBe(true);
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '';
-      });
+      await doubleText(page, 100);
       await page.getByRole('button', { name: '先不改' }).click();
       await expect(bar('12:00–20:00')).toBeFocused();
       await expect(page.locator('#weekday-3')).toBeVisible();
