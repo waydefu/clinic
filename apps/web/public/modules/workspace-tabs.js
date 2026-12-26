@@ -39,11 +39,17 @@ const isRestricted = (panel) => panel.dataset.restricted === 'true';
 
 /**
  * 日曆審核和工作臺是同一份網頁，手機上也用這一條底部選單：標在「日曆」，其他項目回
- * 工作臺對應的頁。交回工作臺（帶事件去建立預約）之後，換頁時再改回來。
+ * 工作臺對應的頁。看現在蓋在上面的是不是審核頁：帶事件去工作臺建立預約時不是，
+ * 建好回來又是，所以不能只看「有沒有交給過工作臺」。
  */
-const onCalendar = () =>
-  new URLSearchParams(window.location.search).get('calendarPilot') === '1' &&
-  !document.documentElement.classList.contains('synthetic-workbench-ready');
+const onCalendar = () => {
+  const { classList } = document.documentElement;
+  return (
+    new URLSearchParams(window.location.search).get('calendarPilot') === '1' &&
+    (classList.contains('calendar-pilot-active') ||
+      !classList.contains('synthetic-workbench-ready'))
+  );
+};
 function linkTabs(calendar) {
   /** @type {NodeListOf<HTMLAnchorElement>} */
   const links = document.querySelectorAll('#workspace-navigation a');
@@ -180,6 +186,13 @@ export function initWorkspaceTabs({ onDenied, onPanel } = {}) {
   window.addEventListener('hashchange', () =>
     applyWorkspacePanel({ scroll: true, draw: onPanel })
   );
+  // 審核頁交給工作臺、或又蓋回來時網址不會變：看外框的 class，選單才跟得上。
+  let calendar = onCalendar();
+  new MutationObserver(() => {
+    if (calendar === onCalendar()) return;
+    calendar = !calendar;
+    applyWorkspacePanel();
+  }).observe(document.documentElement, { attributeFilter: ['class'] });
   applyWorkspacePanel({ draw: onPanel });
   if (window.location.hash !== '')
     window.requestAnimationFrame(() =>

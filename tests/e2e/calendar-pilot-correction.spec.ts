@@ -7,8 +7,10 @@ import { totpHelp } from '../../apps/web/src/totp-help.js';
 import { expect, test } from './support/test';
 import {
   chooseCalendarSlot,
+  openCard,
   suppressDailyNotice
 } from './support/workbench.js';
+import { visit } from './support/followup.js';
 import { reviewCard as card } from './support/calendar-review.js';
 import { doubleText } from './support/text-size.js';
 import { linesOf } from './support/line-breaks.js';
@@ -1575,7 +1577,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       [
         '採用 Google 的時間',
         '診所：現在讀不到時間，改成 9月18日（三）10:00',
-        'Google 日曆：維持 9月18日（三）10:00'
+        'Google 日曆：這一格不動，診所原本的時間會留一格「改期」'
       ]
     ] as const) {
       await target.getByRole('button', { name: label }).click();
@@ -5339,6 +5341,7 @@ async function mockTakeover(
     candidates?: Record<string, unknown>[];
     blocks?: unknown[];
     slots?: unknown[];
+    appointments?: unknown[];
     notices?: unknown;
     /** Answers the booking POST; the default is a created booking. */
     booking?: (
@@ -5420,7 +5423,13 @@ async function mockTakeover(
         schedule: initialState().schedule
       });
     if (path === '/v1/bookings' && request.method() === 'GET')
-      return json({ appointments: [] });
+      return json({
+        // 往後的日期才有這幾筆；讀一週前沒處理完的那幾次是空的。
+        appointments:
+          new URL(request.url()).searchParams.get('range') === 'upcoming'
+            ? (options.appointments ?? [])
+            : []
+      });
     if (path === '/v1/bookings' && request.method() === 'POST') {
       const body = request.postDataJSON() as Record<string, unknown>;
       state.bookings.push(body);
@@ -5670,6 +5679,74 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
       '日曆上原本那一格已交給系統'
     );
     await expect(takeCard(page)).toHaveCount(0);
+  });
+
+  // 採用後系統會重寫 Google 那一格（一律 30 分鐘），並在診所原本的時間留一格「改期」
+  // （worker 的 outbox-processor）。確認框照實寫，也不把 Google 的結束時間當成診所的。
+  test('採用 Google 的時間：確認框寫清楚診所改到幾點、Google 日曆會怎樣', async ({
+    page
+  }) => {
+    const before = {
+      displayLabel: '診所預約',
+      startsAt: '2030-09-09T02:00:00.000Z',
+      endsAt: '2030-09-09T02:30:00.000Z'
+    };
+    const moved = (
+      candidateId: string,
+      startsAt: string,
+      endsAt: string,
+      extra: Record<string, unknown> = {}
+    ) => ({
+      ...REVIEW_BASE,
+      candidateId,
+      kind: 'update_appointment',
+      status: 'pending',
+      displayLabel: '診所預約',
+      appointmentId: `apt_${candidateId}`,
+      appointmentPatientName: TAKE_NAME,
+      startsAt,
+      endsAt,
+      before,
+      ...extra
+    });
+    await mockTakeover(page, {
+      candidates: [
+        moved('same', '2030-09-10T03:00:00.000Z', '2030-09-10T03:30:00.000Z'),
+        moved('long', '2030-09-11T03:00:00.000Z', '2030-09-11T04:00:00.000Z'),
+        moved('night', '2030-09-12T15:30:00.000Z', '2030-09-12T17:00:00.000Z'),
+        moved('gone', '2030-09-13T03:00:00.000Z', '2030-09-13T03:30:00.000Z', {
+          before: null
+        })
+      ]
+    });
+    await page.goto(TAKE_REVIEW);
+    for (const [id, clinic, google] of [
+      ['same', /診所：從 9月9日（一）10:00 改成 9月10日（二）11:00\n/, '不動'],
+      [
+        'long',
+        /診所：從 9月9日（一）10:00 改成 9月11日（三）11:00\n/,
+        '改成 30 分鐘'
+      ],
+      [
+        'night',
+        /診所：從 9月9日（一）10:00 改成 9月12日（四）23:30\n/,
+        '改成 30 分鐘'
+      ],
+      ['gone', /診所：現在讀不到時間，改成 9月13日（五）11:00\n/, '不動']
+    ] as const) {
+      await page
+        .locator(`[data-candidate-id="${id}"]`)
+        .getByRole('button', { name: '採用 Google 的時間' })
+        .click();
+      const detail = page.locator('#cp-confirm-detail');
+      const text = (await detail.textContent())!.replace(/ +/gu, ' ');
+      expect(text).toMatch(clinic);
+      expect(text).toContain(
+        `\nGoogle 日曆：這一格${google}，診所原本的時間會留一格「改期」\n`
+      );
+      expect(text).not.toMatch(/不變|11:30|12:00|01:00/u);
+      await page.keyboard.press('Escape');
+    }
   });
 
   test('從工作臺回到日曆審核：離開過，其他預約重新讀一次', async ({ page }) => {
@@ -7600,6 +7677,205 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
     await expect(
       nav(page).getByRole('link', { name: '日曆' })
     ).not.toHaveAttribute('aria-current', 'page');
+  });
+
+  // 建好預約按「回日曆審核頁」：審核頁又蓋在工作臺上，選單要跟著標回「日曆」，每一項
+  // 都真的離開審核頁，不是只改網址的井號。
+  const bookTakenOver = async (page: import('@playwright/test').Page) => {
+    await page.getByRole('button', { name: '新增這筆預約' }).click();
+    await expect(page.locator('#booking-name')).toHaveValue(TAKE_NAME);
+    await page.locator('#booking-nationality [value="domestic"]').check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
+    await page.locator('#booking-form button[type="submit"]').click();
+    await expect(page.locator('#booking-done')).toBeVisible();
+  };
+  const onReview = async (page: import('@playwright/test').Page) => {
+    await expect(page.locator('.cp-shell')).toBeVisible();
+    await expect(nav(page).locator('[aria-current="page"]')).toHaveText('日曆');
+    await expect(nav(page).locator('.is-active')).toHaveCount(1);
+  };
+
+  test('back from the workbench, 日曆 is marked and every item leaves the review page', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    for (const [name, hash] of TABS) {
+      if (hash === '') continue;
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await mockTakeover(page);
+      await page.goto(TAKE_REVIEW);
+      await bookTakenOver(page);
+      await page.getByRole('button', { name: '回日曆審核頁' }).click();
+      await onReview(page);
+      await nav(page).getByRole('link', { name }).click();
+      await expect(page.locator('.cp-shell')).toHaveCount(0);
+      await expect(page.locator(hash)).toBeVisible();
+      await expect(nav(page).locator('[aria-current="page"]')).toContainText(
+        name
+      );
+    }
+    await expect(
+      page.locator('#more-section').getByRole('button', { name: '登出' })
+    ).toBeVisible();
+    await page
+      .locator('#more-section')
+      .getByRole('button', { name: '登出' })
+      .click({ trial: true });
+  });
+
+  test('back from the workbench when the list cannot be read again, the menu still works', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    await mockTakeover(page);
+    await page.goto(TAKE_REVIEW);
+    await bookTakenOver(page);
+    await page.route('**/v1/calendar/candidates', (route) =>
+      route.fulfill({ status: 503, json: {} })
+    );
+    await page.getByRole('button', { name: '回日曆審核頁' }).click();
+    await expect(page.locator('.cp-shell')).toContainText(
+      '預約已建立，但清單暫時無法重新讀取。'
+    );
+    await onReview(page);
+    await nav(page).getByRole('link', { name: '今天' }).click();
+    await expect(page.locator('.cp-shell')).toHaveCount(0);
+    await expect(page.locator('#overview')).toBeVisible();
+  });
+
+  test('為建議的客人建立預約：建好就回到審核頁，選單標在日曆', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    // 系統不接手的那一格：建立後不用按，自己回到審核頁。
+    await mockTakeover(page, {
+      candidates: [
+        takeCandidate({
+          kind: 'invalid_format',
+          status: 'pending',
+          titlePrefill: undefined,
+          suggestedPatientId: 'patient_opaque_001',
+          suggestedPatientName: TAKE_NAME
+        })
+      ]
+    });
+    await page.goto(TAKE_REVIEW);
+    await page.getByRole('button', { name: `為${TAKE_NAME}建立預約` }).click();
+    await expect(page.locator('#booking-slot-hint')).toContainText('14:00');
+    await expect(nav(page).getByRole('link', { name: '今天' })).toHaveAttribute(
+      'href',
+      '#overview'
+    );
+    await page.locator('#booking-items [data-booking-item]').first().check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
+    await page.locator('#booking-form button[type="submit"]').click();
+    await onReview(page);
+    await nav(page).getByRole('link', { name: '更多' }).click();
+    await expect(page.locator('.cp-shell')).toHaveCount(0);
+    await page
+      .locator('#more-section')
+      .getByRole('button', { name: '登出' })
+      .click({ trial: true });
+  });
+
+  test('leaving the booking half way: the menu works in the workbench and 日曆 goes back', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    await mockTakeover(page);
+    await page.goto(TAKE_REVIEW);
+    await page.getByRole('button', { name: '新增這筆預約' }).click();
+    await expect(page.locator('#booking-name')).toHaveValue(TAKE_NAME);
+    await nav(page).getByRole('link', { name: '本週' }).click();
+    await expect(page.locator('#week-section')).toBeVisible();
+    await expect(nav(page).locator('[aria-current="page"]')).toContainText(
+      '本週'
+    );
+    await nav(page).getByRole('link', { name: '日曆' }).click();
+    await onReview(page);
+    await nav(page).getByRole('link', { name: '今天' }).click();
+    await expect(page.locator('.cp-shell')).toHaveCount(0);
+    await expect(page.locator('#overview')).toBeVisible();
+  });
+
+  test('the browser’s back button on the review page leaves the menu on 日曆', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    await mockTakeover(page);
+    await page.goto(TAKE_REVIEW);
+    await bookTakenOver(page);
+    await page.getByRole('button', { name: '回日曆審核頁' }).click();
+    await onReview(page);
+    await page.goBack();
+    await onReview(page);
+    await nav(page).getByRole('link', { name: '今天' }).click();
+    await expect(page.locator('.cp-shell')).toHaveCount(0);
+    await expect(page.locator('#overview')).toBeVisible();
+  });
+
+  test('something unsaved in the workbench: the menu asks first, on top of the review page', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await mockTakeover(page, {
+      candidates: [
+        takeCandidate({
+          kind: 'invalid_format',
+          status: 'pending',
+          titlePrefill: undefined,
+          suggestedPatientId: 'patient_opaque_001',
+          suggestedPatientName: TAKE_NAME
+        })
+      ],
+      appointments: [
+        visit('appointment_a', {
+          status: 'confirmed',
+          startsAt: TAKE_START,
+          endsAt: TAKE_END,
+          patient: { name: '陳志豪', phone: '0912000222' }
+        })
+      ]
+    });
+    await page.route('**/v1/bookings', async (route) => {
+      if (route.request().method() === 'POST') await waiting;
+      await route.fallback();
+    });
+    await page.goto(TAKE_REVIEW);
+    await page.getByRole('button', { name: `為${TAKE_NAME}建立預約` }).click();
+    await expect(page.locator('#booking-slot-hint')).toContainText('14:00');
+    await page.locator('#booking-items [data-booking-item]').first().check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
+    await page.locator('#booking-form button[type="submit"]').click();
+    // 還在送出時先去看別的客人，備註寫到一半；預約建好就自己回到審核頁。
+    await page.evaluate(() => {
+      location.hash = '#appointments-section';
+    });
+    await page.locator('#appointment-status-filter').selectOption('all');
+    const other = page.locator(
+      '#appointments [data-appointment-card="appointment_a"]'
+    );
+    await openCard(other);
+    await other.locator('.appt-note-input').fill('請提早到');
+    answer();
+    await onReview(page);
+    const ask = page.getByRole('dialog', { name: '離開這一頁？' });
+    for (const name of ['今天', '日曆']) {
+      await nav(page).getByRole('link', { name }).click();
+      await expect(ask).toBeVisible();
+      await expect(ask).toContainText('預約卡片有還沒存的內容');
+      await ask.getByRole('button', { name: '返回' }).click();
+      await expect(ask).toBeHidden();
+      await onReview(page);
+    }
+    await nav(page).getByRole('link', { name: '今天' }).click();
+    await ask.getByRole('button', { name: '離開' }).click();
+    await expect(page.locator('.cp-shell')).toHaveCount(0);
+    await expect(page.locator('#overview')).toBeVisible();
   });
 
   test('no bottom menu on a computer; the header keeps both buttons', async ({

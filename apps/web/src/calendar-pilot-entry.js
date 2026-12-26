@@ -71,6 +71,7 @@ import {
   fillSlotPicker,
   googleDayUrl,
   isGone,
+  isOneSlot,
   outcomeMessage,
   patientLabel,
   rangeParts,
@@ -169,7 +170,7 @@ function showInlineError(container, error) {
     }
   }
   let node = container.querySelector(':scope > [data-inline-error]');
-  if (node === null) {
+  if (!node) {
     node = textNode('p', 'cp-alert', '');
     node.dataset.tone = 'error';
     node.dataset.inlineError = '';
@@ -274,9 +275,9 @@ function afterNextFrame(callback) {
  */
 function paintStatus() {
   const line = statusLine();
-  if (line === null) return;
-  if (statusMessage === null) delete line.dataset.tone;
-  else line.dataset.tone = statusMessage.tone;
+  if (!line) return;
+  if (statusMessage) line.dataset.tone = statusMessage.tone;
+  else delete line.dataset.tone;
   line.textContent = '';
   // 同一段時間內連續更新只寫最後一次，同一則訊息不會被寫入兩遍。
   const paint = ++statusPaint;
@@ -292,7 +293,7 @@ function paintStatus() {
 function announce(text, tone = 'info', near) {
   statusMessage = text ? { text, tone } : null;
   paintStatus();
-  if (near === undefined || near === null) return;
+  if (!near) return;
   const note = textNode('p', 'cp-alert', text);
   note.dataset.tone = tone;
   near.after(note);
@@ -647,19 +648,27 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
     known
       ? `${name}\n${changing}：從 `
       : `${name}\n診所：${clinic ? '' : '現在讀不到時間，'}${ours}\nGoogle 日曆：${google}\n${clinic ? '' : '可以先返回，按「重新讀取」，讀到時間再決定。\n'}`;
+  // 門診預約採用後，系統會把那一格寫成 30 分鐘，並在診所原本的時間留一格「改期」；
+  // 只改開始時間，Google 拖長的結束時間不算。合成預約（測試日曆）不會寫回 Google。
+  const managed = candidate.displayLabel === '診所預約';
+  const stays = managed
+    ? `這一格${isOneSlot(candidate) ? '不動' : '改成 30 分鐘'}，診所原本的時間會留一格「改期」`
+    : '不變';
+  const time = (item, parts) => (managed ? timeParts(item.startsAt) : parts);
   const useGoogle = (action, after) =>
     decision(
       action,
       '採用 Google 的時間',
       `${name}已改到${theirs}。`,
-      sides(
-        '診所',
-        `${clinic && `從${clinic} `}改成${theirs}`,
-        `維持${theirs}`
-      ),
+      sides('診所', `${clinic && `從${clinic} `}改成${theirs}`, stays),
       true,
       after,
-      known && [from, ' 改成 ', to, '\nGoogle 日曆：不變\n']
+      known && [
+        time(candidate.before, from),
+        ' 改成 ',
+        time(candidate, to),
+        `\nGoogle 日曆：${stays}\n`
+      ]
     );
   const deleted = candidate.kind === 'cancel_appointment';
   // 要選哪一邊的卡片，「保留診所」一律排在前面。
@@ -857,10 +866,7 @@ function candidateItem(candidate, correctionContext) {
   if (others.length > 0)
     meta.textContent = `變更 ${others.map((field) => (field === 'operationalStatus' ? '預約狀態' : '其他欄位')).join('、')}`;
   else meta.remove();
-  if (
-    typeof candidate.suggestedPatientId === 'string' &&
-    typeof candidate.suggestedPatientName === 'string'
-  ) {
+  if (candidate.suggestedPatientId && candidate.suggestedPatientName) {
     // 建議的病患寫在按鈕之前，按鈕本身也寫出是誰。
     item
       .querySelector('.cp-main')
@@ -928,11 +934,7 @@ function candidateItem(candidate, correctionContext) {
   const actions = item.querySelector('.cp-actions');
   // 看不懂的事件：先看是哪一天幾點，再看怎麼處理。
   if (headline.mark === '要看一下') title.after(item.querySelector('.cp-diff'));
-  if (
-    candidate.kind === 'invalid_format' &&
-    candidate.status !== 'unmatched' &&
-    candidate.status !== 'conflict'
-  ) {
+  if (candidate.kind === 'invalid_format' && candidate.status === 'pending') {
     const correct = newButton(
       correctionContext.busyOnly ? '設成忙碌時段' : '補上資料'
     );
@@ -1186,8 +1188,7 @@ async function candidateFailed(candidate, error, button) {
   // 409：別人已處理或資料已更新。自動重讀清單，再把說明留在同一張卡上。
   const next = cardsAfter(candidate.candidateId);
   // 伺服器給了明確原因（例如時段已過）就照實說，不走「請通知管理者」。
-  const serverReason =
-    typeof error.reason === 'string' ? error.message : undefined;
+  const serverReason = error.reason && error.message;
   let message = '這筆剛被別人處理或更新過。清單已重新讀取，請看過再按。';
   leaveResult(candidateCard(candidate.candidateId), message, 'error');
   try {
@@ -1206,7 +1207,7 @@ async function candidateFailed(candidate, error, button) {
     card.dataset.status === candidate.status;
   showInlineError(
     card,
-    serverReason !== undefined
+    serverReason
       ? `${serverReason}資料沒有變。不採用時，請按卡片上的另一個按鈕。`
       : unchanged
         ? '這筆處理不了，再按也一樣，診所那筆預約可能已經不在了。資料沒有變，請通知管理者。'

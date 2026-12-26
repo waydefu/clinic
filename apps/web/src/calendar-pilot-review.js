@@ -56,7 +56,7 @@ export function displayTime(iso) {
 }
 
 /** 預約一律 30 分鐘，只寫開始；忙碌或長度不同時才寫到幾點結束。 */
-const isOneSlot = (item) =>
+export const isOneSlot = (item) =>
   !item?.startsAt ||
   Date.parse(item.endsAt) - Date.parse(item.startsAt) === SLOT_MS;
 

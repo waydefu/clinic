@@ -3115,32 +3115,38 @@ elements['case-assignment-list'].addEventListener('submit', async (event) => {
   });
 });
 
-// 選單裡只有「日曆」是另一個頁面，離開後填到一半的內容就不見了：有沒存的先問。
-document
-  .querySelector('a[href="/staff?calendarPilot=1"]')
-  .addEventListener('click', async (event) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
-      return;
-    const card =
-      cardModule?.isCardDirty() === true ||
-      state?.appointments.some(({ id }) => keptCards.has(id)) === true;
-    const draft = booking?.isBookingTouched() === true;
-    if (!card && !draft) return;
-    event.preventDefault();
-    const { href } = event.currentTarget;
-    const what = [card && '預約卡片', draft && '建立預約']
-      .filter(Boolean)
-      .join('和');
-    if (
-      await confirmDialog(`${what}有還沒存的內容，離開就會不見。`, {
-        title: '離開去看日曆？',
-        confirmLabel: '離開',
-        cancelLabel: '繼續填',
-        danger: true
-      })
-    )
-      location.assign(href);
-  });
+// 去日曆審核、或從蓋在上面的日曆審核回來，都會重新載入，填到一半的內容就不見了：
+// 有沒存的先問。
+document.addEventListener('click', async (event) => {
+  const href = event.target.closest?.('a[href^="/staff"]')?.href;
+  if (
+    href === undefined ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return;
+  const card =
+    cardModule?.isCardDirty() === true ||
+    state?.appointments.some(({ id }) => keptCards.has(id)) === true;
+  const draft = booking?.isBookingTouched() === true;
+  if (!card && !draft) return;
+  event.preventDefault();
+  const what = [card && '預約卡片', draft && '建立預約']
+    .filter(Boolean)
+    .join('和');
+  const covered = document.querySelector('.cp-shell') !== null;
+  if (
+    await confirmDialog(`${what}有還沒存的內容，離開就會不見。`, {
+      title: covered ? '離開這一頁？' : '離開去看日曆？',
+      confirmLabel: '離開',
+      cancelLabel: covered ? '返回' : '繼續填',
+      danger: true
+    })
+  )
+    location.assign(href);
+});
 
 document.querySelector('.skip-link').addEventListener('click', (event) => {
   event.preventDefault();
