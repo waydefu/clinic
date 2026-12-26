@@ -162,20 +162,27 @@ async function callStepUp(
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (typeof reauthToken === 'string' && reauthToken !== '')
     headers['x-reauth-id-token'] = reauthToken;
+  // 卡住的連線 30 秒後當成斷線。
+  const deadline = AbortSignal.timeout(30_000);
   let response;
+  let data;
   try {
     response = await fetchImpl(`${BASE_PATH}${path}`, {
       method,
       credentials: 'same-origin',
       headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      ...(signal === undefined ? {} : { signal })
+      signal: signal ? AbortSignal.any([deadline, signal]) : deadline
+    });
+    data = await response.json().catch((error) => {
+      // 讀到一半逾時或斷線不是「空的回應」。
+      if (response.ok && error?.name !== 'SyntaxError') throw error;
+      return undefined;
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
     throw stepUpFailure(0, 'NETWORK_ERROR', error);
   }
-  const data = await response.json().catch(() => undefined);
   if (!response.ok) {
     const code = data?.error?.code;
     throw stepUpFailure(
