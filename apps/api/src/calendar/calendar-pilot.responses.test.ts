@@ -845,7 +845,8 @@ const MAINTAINER: Role = 'system_admin';
       provide: WP_B2_RATE_LIMITER,
       useValue: {
         authenticateAttempt: (_i: unknown, verify: () => Promise<unknown>) =>
-          verify()
+          verify(),
+        assertRequest: () => Promise.resolve()
       }
     },
     CalendarPilotSessionGuard,
