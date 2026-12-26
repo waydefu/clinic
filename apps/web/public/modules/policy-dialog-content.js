@@ -106,7 +106,9 @@ export async function openPolicyDialog() {
     );
     try {
       const response = await fetch('/privacy', {
-        headers: { accept: 'text/html' }
+        headers: { accept: 'text/html' },
+        // 卡住 30 秒就走下面的退路，關掉再開會重抓。
+        signal: AbortSignal.timeout(30_000)
       });
       if (!response.ok) throw new Error(String(response.status));
       cached = extractPolicyBody(await response.text());

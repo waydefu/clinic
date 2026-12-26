@@ -211,16 +211,40 @@ function fillAnnouncement(ctx, draft) {
   paintAnnouncementPreview(ctx);
 }
 
+const ANNOUNCEMENT_READING = '正在讀取公告…';
+let announcementFailure;
+
+// 只寫表單旁那一行，不經過 ctx.message：頂端可能還留著別頁的錯誤。
+function announcementReading(line, reading) {
+  line.textContent = reading ? ANNOUNCEMENT_READING : '';
+  line.dataset.state = 'info';
+  line.hidden = !reading;
+}
+
 // 線上：進這一頁時讀一次草稿版本；讀不到就不能存（沒有版本就沒辦法擋住覆蓋）。
 function loadAnnouncement(ctx) {
   const { elements } = ctx;
   elements['announcement-form'].querySelector('[type="submit"]').disabled =
     announcementRevision === undefined;
+  const line = elements['announcement-form-status'];
+  // 還在讀就離開再回來，那一句可能已經被換頁收掉。
+  if (
+    announcementLoad === undefined ||
+    (announcementRevision === undefined && line.textContent === '')
+  )
+    announcementReading(line, true);
   if (announcementLoad !== undefined) return;
   announcementBefore ??= JSON.stringify(announcementFields(ctx));
   announcementLoad = readAnnouncementDraft()
     .then((draft) => {
       announcementRevision = draft.revision;
+      // 只收自己寫的；讀的期間換成別的訊息就不動。
+      if (line.textContent === ANNOUNCEMENT_READING)
+        announcementReading(line, false);
+      if (elements.status.textContent === announcementFailure) {
+        ctx.message('');
+        elements.status.replaceChildren(); // 讓 :empty 成立
+      }
       // 還在讀的時候就開始打字：打的留著，存著的那一份放在下面給他看。
       if (JSON.stringify(announcementFields(ctx)) === announcementBefore)
         fillAnnouncement(ctx, draft);
@@ -231,11 +255,11 @@ function loadAnnouncement(ctx) {
     })
     .catch((error) => {
       announcementLoad = undefined;
-      ctx.message(
-        `公告暫時讀不到：${error.message}`,
-        'error',
-        'announcement-form-status'
-      );
+      // 人已經在別頁：不蓋掉那一頁的訊息，回來時會再讀一次。
+      if (window.location.hash !== '#communications-section')
+        return announcementReading(line, false);
+      announcementFailure = `公告暫時讀不到：${error.message}`;
+      ctx.message(announcementFailure, 'error', 'announcement-form-status');
     });
 }
 

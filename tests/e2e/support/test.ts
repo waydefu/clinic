@@ -1,7 +1,8 @@
 import { test as base, type Page, type Request } from '@playwright/test';
 
 // Linux 版 WebKit 在下載途中換頁，取消的請求偶爾會弄壞它的網路程序：接下來的
-// goto／reload 停到逾時，或報 internal error（waydefu/clinic#861，實測約 1/500）。
+// goto／reload／goBack／goForward 停到逾時，或報 internal error（waydefu/clinic#861，
+// 實測約 1/500）。
 // 所以 WebKit 測試離開一頁之前，先等那一頁的下載全部結束。
 export { expect } from '@playwright/test';
 
@@ -51,6 +52,10 @@ export function finishDownloadsBeforeLeaving(page: Page): void {
   page.goto = (...args) => leave(() => goto(...args));
   const reload = page.reload.bind(page);
   page.reload = (...args) => leave(() => reload(...args));
+  const goBack = page.goBack.bind(page);
+  page.goBack = (...args) => leave(() => goBack(...args));
+  const goForward = page.goForward.bind(page);
+  page.goForward = (...args) => leave(() => goForward(...args));
 }
 
 export const test = base.extend({

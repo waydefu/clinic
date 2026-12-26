@@ -70,6 +70,11 @@
     "reason": "Compares the appointment origin (patient page versus staff-created); origin is not a role."
   },
   {
+    "file": "apps/web/public/modules/booking-local-writes.js",
+    "count": 1,
+    "reason": "Matches the /bookings/<id>/consultant URL path segment; it is a route name, not a role."
+  },
+  {
     "file": "apps/web/public/modules/business-view.js",
     "count": 1,
     "reason": "The maintainer role can see milestones but cannot confirm them; the server enforces the same rule."
@@ -83,11 +88,6 @@
     "file": "apps/web/public/modules/hydrate-staff.js",
     "count": 3,
     "reason": "Rejects hydrating a staff session whose role is not one of the three staff roles."
-  },
-  {
-    "file": "apps/web/public/modules/internal-test-booking-transport.js",
-    "count": 1,
-    "reason": "Matches the /bookings/<id>/consultant URL path segment; it is a route name, not a role."
   },
   {
     "file": "apps/web/public/modules/pilot-google-totp-session.js",

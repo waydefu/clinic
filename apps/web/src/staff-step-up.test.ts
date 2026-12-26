@@ -407,3 +407,33 @@ describe('createStaffStepUp', () => {
     });
   });
 });
+
+describe('卡住的連線', () => {
+  it('30 秒後中止，當成連線失敗', async () => {
+    const deadline = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(deadline.signal);
+    const hang = vi.fn(
+      (_: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () =>
+            reject(init.signal?.reason as Error)
+          );
+        })
+    );
+    const session = createStaffStepUp({
+      fetchImpl: hang as never,
+      storage: storage() as never
+    });
+    // 有外部 signal 時兩個都要算數。
+    const pending = session.end({ signal: new AbortController().signal });
+    deadline.abort(new DOMException('timed out', 'TimeoutError'));
+    await expect(pending).rejects.toMatchObject({
+      code: 'NETWORK_ERROR',
+      message: STEP_UP_TEXT.network
+    });
+    expect(timeout).toHaveBeenCalledWith(30_000);
+    timeout.mockRestore();
+  });
+});
