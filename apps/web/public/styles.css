@@ -966,6 +966,10 @@ textarea {
   justify-content: center;
   width: 2.5rem;
 }
+/* 選中的卡片和圖示原本的底同色，圖示換成白底才看得見。 */
+.is-selected > .service-icon {
+  background: var(--surface);
+}
 .service-choice strong {
   color: var(--forest-dark);
   font-size: var(--text-md);
@@ -1197,9 +1201,6 @@ textarea {
 }
 .booking-submit {
   margin-top: var(--space-sm);
-}
-.booking-submit,
-.booking-lookup-form > .button {
   width: min(100%, 24.5rem);
 }
 .booking-complete {
@@ -1298,6 +1299,12 @@ textarea {
 .patient-body .booking-choice-flow {
   container: patient-choice / inline-size;
 }
+/* 還在載入（項目寫「載入中」）：不能按，但不變淡，才不像壞掉。讀不到、或這次不能選的
+   照舊變淡。 */
+.booking-choice-flow:not(:has(.service-go svg, [data-service]:disabled))
+  [data-booking-type] {
+  opacity: 1;
+}
 @container patient-choice (width < 12rem) {
   .patient-body .service-choice-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1362,7 +1369,14 @@ textarea {
    連五個字的姓名都放不下（盲測 12/18）。三層一起收小，上限都是原本的值，一般字級
    與 150% 照舊。clinic-booking.css 凍結，在這裡覆寫；--booking-column 在 :root 就
    用掉了 --brand-shell，要在這裡跟著重新定義（64rem 比 76rem 窄，算式相同）。 */
+/* 「讀不到時段」那張卡和下面的卡片同一種內距，左緣才對齊。 */
+#patient-status:has(> strong) {
+  padding: var(--space-xl);
+}
 @media (max-width: 48rem) {
+  #patient-status:has(> strong) {
+    padding: var(--space-lg);
+  }
   .patient-body {
     --brand-shell: min(
       76rem,
@@ -1375,12 +1389,10 @@ textarea {
   }
 }
 @media (max-width: 30rem) {
-  .patient-body .booking-panel {
-    padding-inline: clamp(
-      var(--space-3xs),
-      (100vw - 8rem) * 0.2,
-      var(--space-sm)
-    );
+  .patient-body .booking-panel,
+  #patient-status:has(> strong) {
+    padding: var(--space-sm)
+      clamp(var(--space-3xs), (100vw - 8rem) * 0.2, var(--space-sm));
   }
 }
 .patient-body #patient-name,

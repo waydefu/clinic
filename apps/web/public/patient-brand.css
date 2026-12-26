@@ -97,6 +97,10 @@
 .booking-stepper li:not(.is-active, .is-complete) span {
   box-shadow: 0 0 0 1px var(--field-border);
 }
+/* 日期區自己會橫捲，陰影在邊上被裁成一塊灰底：格子有框就夠了。 */
+button.patient-slot-date {
+  box-shadow: none;
+}
 /* 「1月6日 星期三・3 個時段」說的是下面的時段，離上面的月曆遠一點。 */
 .active-slot-date-heading {
   margin-top: var(--space-md);
@@ -128,6 +132,15 @@
 }
 .patient-body .form-status[data-state='error']::before {
   margin-inline-start: calc(-0.14em - var(--space-3xs));
+}
+/* 查詢視窗的紅框：按鈕撐滿，並補回替驚嘆號縮的那一段，左右一樣寬。 */
+.patient-body
+  .booking-management-dialog
+  .form-status[data-state='error']:not(:has(> strong))
+  > .button {
+  margin-inline-start: calc(-0.14em - var(--space-3xs));
+  max-width: none;
+  width: auto;
 }
 /* 深色主題：國籍兩格的外框和輸入欄一樣亮；沒選的圓圈和方框畫成空心。 */
 :root[data-theme='dark'] .choice-row .consent-preview {

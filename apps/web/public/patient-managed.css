@@ -66,13 +66,12 @@
   gap: var(--space-xs);
   justify-content: space-between;
 }
-/* 視窗裡的按鈕同一種寬度、同一邊對齊；手機上和內容欄同寬。56px（LAY-T1），
-   「取消這筆預約」和上面的按鈕隔開（LAY-T2）。 */
+/* 視窗裡的按鈕都和欄位、時間那一塊同寬。56px（LAY-T1），「取消這筆預約」和上面的
+   按鈕隔開（LAY-T2）。 */
 .patient-body .booking-lookup-results .button {
-  justify-self: start;
   margin-top: var(--space-2xs);
   min-height: var(--control-height-lg);
-  width: min(100%, 24.5rem);
+  width: 100%;
 }
 /* 裡面的月曆再寬也不撐開卡片。 */
 .booking-lookup-results,

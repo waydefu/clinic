@@ -2102,4 +2102,132 @@ test.describe('第五輪：改期的退路、還差幾項、對齊', () => {
       expect(await right(summary)).toBe(await right(section));
     });
 
+  for (const width of [390, 768, 1280])
+    test(`${width}px 查詢視窗：每一顆按鈕都和上面的欄位、時間同寬`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await openBooking(page);
+      const across = async (target: Locator) => {
+        const box = (await target.boundingBox())!;
+        return [Math.round(box.x), Math.round(box.width)];
+      };
+      const button = (name: string) =>
+        page.locator(dialog).getByRole('button', { name, exact: true });
+      await page.locator('#booking-management-open').click();
+      expect(await across(button('查詢回診'))).toEqual(
+        await across(page.locator('#booking-lookup-phone'))
+      );
+      await fillLookup(page);
+      await expect(page.locator('.booking-lookup-card')).toBeVisible();
+      await expect(page.locator('.booking-lookup-card')).toHaveCSS(
+        'display',
+        'grid'
+      );
+      const booked = page.locator(`${dialog} .booking-context`);
+      for (const name of ['改期', '取消這筆預約', '查詢其他預約'])
+        await expect(async () =>
+          expect(await across(button(name))).toEqual(await across(booked))
+        ).toPass({ timeout: 5000 });
+      const column = await across(booked);
+
+      await page.route('**/v1/return-lookup', (route) =>
+        route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } })
+      );
+      await button('查詢其他預約').click();
+      await fillLookup(page);
+      // 紅框和欄位同寬；裡面的按鈕撐滿紅框，左右留一樣寬。
+      const box = page.locator('#booking-lookup-status');
+      const call = box.getByRole('link', { name: /打電話/ });
+      await expect(call).toBeVisible();
+      await expect.poll(() => across(box)).toEqual(column);
+      const uneven = async () => {
+        const [outer, inner] = [
+          (await box.boundingBox())!,
+          (await call.boundingBox())!
+        ];
+        const before = inner.x - outer.x;
+        const after = outer.x + outer.width - inner.x - inner.width;
+        return Math.abs(before - after);
+      };
+      await expect.poll(uneven).toBeLessThanOrEqual(1);
+    });
+
+  for (const width of [390, 768, 1280])
+    test(`${width}px 讀不到時段：說明卡的字和下面那張卡同一條左緣`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await openBooking(page, { failReads: true });
+      const card = page.locator('#patient-status');
+      await expect(card.getByRole('button', { name: '重試' })).toBeVisible();
+      const edge = await leftOf(page.locator('#booking-type-heading'));
+      for (const target of [
+        card.locator('strong'),
+        card.getByRole('button', { name: '重試' }),
+        card.getByRole('link', { name: /打電話/ })
+      ])
+        expect(await leftOf(target)).toBe(edge);
+    });
+
+  test('還在載入：初診、回診照原本的深淺，只是不能按；讀不到才變淡', async ({
+    page
+  }) => {
+    const { reads } = await openBooking(page);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/v1/slots**', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    reads.fail = true;
+    await page.reload();
+    const kinds = page.locator('[data-booking-type]');
+    await expect(page.locator('#patient-services')).toContainText('載入中');
+    for (const kind of await kinds.all()) {
+      await expect(kind).toBeDisabled();
+      await expect(kind).toHaveCSS('opacity', '1');
+    }
+    release();
+    await expect(page.getByRole('button', { name: '重試' })).toBeVisible();
+    for (const kind of await kinds.all()) {
+      await expect(kind).toBeDisabled();
+      expect(
+        await kind.evaluate((node) => Number(getComputedStyle(node).opacity))
+      ).toBeLessThan(1);
+    }
+  });
+
+  for (const theme of ['light', 'warm', 'dark'] as const)
+    test(`${theme} 主題：選中的那張卡，圖示的底看得見`, async ({ page }) => {
+      await page.addInitScript(
+        (value) => localStorage.setItem('beauessence_theme', value),
+        theme
+      );
+      await openBooking(page);
+      const chosen = page.locator('[data-booking-type="initial"]');
+      await expect(chosen).toHaveAttribute('aria-pressed', 'true');
+      const seen = await chosen.evaluate((card) => ({
+        card: getComputedStyle(card).backgroundColor,
+        icon: getComputedStyle(card.querySelector('.service-icon')!)
+          .backgroundColor
+      }));
+      expect(seen.icon).not.toBe(seen.card);
+      expect(seen.icon).not.toBe('rgba(0, 0, 0, 0)');
+    });
+
+  test('第二步與改期的月曆：日期格沒有會被裁成方塊的陰影', async ({ page }) => {
+    await openBooking(page);
+    await toSlots(page);
+    const shadows = (scope: string) =>
+      page
+        .locator(`${scope} [data-slot-date]`)
+        .evaluateAll((days) => [
+          ...new Set(days.map((day) => getComputedStyle(day).boxShadow))
+        ]);
+    await expect.poll(() => shadows('#patient-slot-dates')).toEqual(['none']);
+    await lookup(page);
+    await expandReschedule(page);
+    expect(await shadows(dialog)).toEqual(['none']);
+  });
 });
