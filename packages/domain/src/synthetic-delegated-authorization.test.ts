@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { DomainError } from './errors.js';
 import {
   assertSyntheticAuthorizationShape,
   authoriseSyntheticDelegatedAction,
@@ -66,5 +67,40 @@ describe('synthetic delegated authorization boundary', () => {
     expect(
       assertSyntheticAuthorizationShape('  synthetic desk  ', ' synthetic-key ')
     ).toEqual({ label: 'synthetic desk', secret: 'synthetic-key' });
+  });
+
+  it('rejects a blank or overlong label and a short secret', () => {
+    expect(() =>
+      assertSyntheticAuthorizationShape('   ', 'synthetic-key')
+    ).toThrow(DomainError);
+    expect(() =>
+      assertSyntheticAuthorizationShape('x'.repeat(31), 'synthetic-key')
+    ).toThrow(/1-30/);
+    expect(() =>
+      assertSyntheticAuthorizationShape('synthetic desk', '12345')
+    ).toThrow(/at least 6/);
+    expect(
+      assertSyntheticAuthorizationShape('synthetic desk', '123456').secret
+    ).toBe('123456');
+  });
+
+  it('never records the secret or a denied decision', () => {
+    const allowed = authoriseSyntheticDelegatedAction(
+      policy(),
+      'front_desk',
+      'synthetic-key-001'
+    );
+    expect(
+      JSON.stringify(planSyntheticDelegationRecord(policy(), allowed))
+    ).not.toContain('synthetic-key-001');
+
+    const denied = authoriseSyntheticDelegatedAction(
+      policy(),
+      'front_desk',
+      'wrong-synthetic-key'
+    );
+    expect(() => planSyntheticDelegationRecord(policy(), denied)).toThrow(
+      DomainError
+    );
   });
 });
