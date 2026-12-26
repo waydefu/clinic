@@ -1235,9 +1235,20 @@ export class FirestoreBusinessRetentionRepository {
           retired.push(record);
         }
       }
-      // Anything but an absent or false hold keeps both records.
+      // A retired record is not deleted on its own while the one that replaced
+      // it is held.
+      const joined: DocumentSnapshot[] = [patientSnapshot, ...retired];
+      const seen = new Set(deletedIds);
+      let survivorId = stringField(patient, 'retiredIntoPatientId');
+      while (survivorId !== undefined && !seen.has(survivorId)) {
+        seen.add(survivorId);
+        const survivor = await transaction.get(patients.doc(survivorId));
+        joined.push(survivor);
+        survivorId = stringField(survivor.data() ?? {}, 'retiredIntoPatientId');
+      }
+      // Anything but an absent or false hold keeps every one of them.
       if (
-        retired.some((record) => {
+        joined.some((record) => {
           const hold: unknown = record.data()?.['legalHold'];
           return hold !== undefined && hold !== false;
         })

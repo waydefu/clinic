@@ -192,6 +192,56 @@ describe('permanent deletion scope', () => {
     expect(writes).toEqual([]);
   });
 
+  it.each([
+    ['patient_kept', { legalHold: true }, {}],
+    [
+      'patient_last',
+      { retiredIntoPatientId: 'patient_last' },
+      { legalHold: true }
+    ]
+  ])(
+    'refuses a retired record while %s, which replaced it, is held',
+    async (_held, kept, last) => {
+      const { db, writes } = fakeDb({
+        [`patients/${ID}`]: {
+          ...ARCHIVED,
+          retiredIntoPatientId: 'patient_kept'
+        },
+        'patients/patient_kept': kept,
+        'patients/patient_last': last
+      });
+
+      await expect(remove(db)).rejects.toMatchObject({
+        reason: 'PATIENT_LEGAL_HOLD'
+      });
+      expect(writes).toEqual([]);
+    }
+  );
+
+  it('deletes a retired record when the one that replaced it is not held', async () => {
+    const { db, store } = fakeDb({
+      [`patients/${ID}`]: { ...ARCHIVED, retiredIntoPatientId: 'patient_kept' },
+      'patients/patient_kept': { name: '合成乙' }
+    });
+
+    const result = await remove(db);
+
+    expect(store.has(`patients/${ID}`)).toBe(false);
+    expect(store.get('patients/patient_kept')).toEqual({ name: '合成乙' });
+    expect(result.layers.patients).toBe(1);
+  });
+
+  it('refuses when the hold on the patient cannot be read', async () => {
+    const { db, writes } = fakeDb({
+      [`patients/${ID}`]: { ...ARCHIVED, legalHold: 'true' }
+    });
+
+    await expect(remove(db)).rejects.toMatchObject({
+      reason: 'PATIENT_LEGAL_HOLD'
+    });
+    expect(writes).toEqual([]);
+  });
+
   // Patient + retired record + referencing records + the phone guard and log.
   it.each([
     [396, true],

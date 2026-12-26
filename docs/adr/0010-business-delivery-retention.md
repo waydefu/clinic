@@ -27,8 +27,8 @@ TTL 不能作為即時刪除保證；備份／PITR 也不能由一般病患操�
    sessions、follow-ups，以及各 lookup index 中該病患的 ID。
    2026-12-27 補（`RETENTION-DELETE-MERGED-2026-12-27`）：同一交易也刪除先前併入這位病患的
    退役紀錄（連同更早併入那些紀錄的）及其 return sessions，並從其他病患紀錄的
-   `pendingArchivedPatientIds`、`rejectedArchivedPatientIds` 移除這些 ID；任一份退役紀錄有
-   legal hold 時整筆拒絕。退役紀錄不另外要求封存滿 30 天。
+   `pendingArchivedPatientIds`、`rejectedArchivedPatientIds` 移除這些 ID；合併過的任一份
+   （含留下的那一份）有 legal hold 時整筆拒絕。退役紀錄不另外要求封存滿 30 天。
 5. `audit_events`、`bd_*`、備份與 PITR 不因永久刪除而清除。`bd_retention_log`
    記錄 opaque `patientId`、雜湊 actor reference、動作、時間與請求雜湊；不記姓名、
    電話、生日或原始重新驗證 token。備份依既有保存期自然到期；任何還原後都必須
