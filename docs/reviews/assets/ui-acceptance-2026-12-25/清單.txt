@@ -1,4 +1,4 @@
-拍攝的 commit：d98bd84c（claude/r14-ui-round7；工作臺、商務頁與預約頁拍於 4c02fbbc，之後只改日曆審核手機頁首）
+拍攝的 commit：1bce6ba3（claude/r14-ui-round7）
 
 資料都是假的。
 
