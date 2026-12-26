@@ -144,6 +144,32 @@ export function syncText({ ok, at, waiting }, today = taipeiTodayDate()) {
   return `${time && `這是 ${time} 的資料，可能不是最新的。`}${note}`;
 }
 
+/**
+ * 標題列多一行或少一行時，正在看的地方留在原來的位置：標題列已經捲出畫面上緣的話，
+ * 同一刻就把差的高度捲回來。iPhone 的 Safari 不會自己補；會補的 WebKit 也晚一拍，
+ * 正好按下去的那一下會落空。正在平滑捲動時不插手，免得捲到一半停住。
+ */
+function createScrollKeeper() {
+  let at = 0;
+  let run = 0;
+  window.addEventListener(
+    'scroll',
+    () => {
+      run = performance.now() - at < 50 ? run + 1 : 0;
+      at = performance.now();
+    },
+    { passive: true }
+  );
+  return (heading, draw) => {
+    const bottom = () => heading?.getBoundingClientRect().bottom ?? 0;
+    const before = bottom();
+    draw();
+    const top = bottom() - before;
+    if (before < 0 && top && !(run > 2 && performance.now() - at < 50))
+      window.scrollBy({ top, behavior: 'instant' });
+  };
+}
+
 // 接上頁面事件：重新可見、每 2 分鐘、表單關閉後補畫、手動按鈕。
 export function startWorkbenchSync({
   elements,
@@ -154,29 +180,33 @@ export function startWorkbenchSync({
 }) {
   // 按下到放開之間不重畫：按鈕被換掉，瀏覽器就不會送出 click（點了沒反應）。
   let pressing = false;
+  const keepScroll = createScrollKeeper();
+  const showStatus = (status) => {
+    elements['sync-line'].hidden = false;
+    elements['sync-line'].classList.toggle('is-failed', !status.ok);
+    elements['sync-line'].classList.toggle('is-waiting', !!status.waiting);
+    elements['sync-title'].hidden = status.ok;
+    // 手機的今天頁只露出「更新於 14:05」：「資料」兩個字分開放，樣式才收得起來。
+    // 更新不了時收起「可能不是最新的」：標題已經說了，紅框才只有兩行。
+    const text = syncText(status);
+    const part = status.ok ? '資料' : '，可能不是最新的';
+    const cut = text.lastIndexOf(status.ok ? '資料更新於' : part);
+    const word = document.createElement('span');
+    word.className = 'sync-word';
+    word.textContent = part;
+    elements['sync-text'].replaceChildren(
+      ...(cut < 0
+        ? [text]
+        : [text.slice(0, cut), word, text.slice(cut + part.length)])
+    );
+  };
   const sync = createWorkbenchSync({
     read,
     apply: (next) => keepFocus(() => apply(next)),
     enabled,
     isEditing: () => pressing || hasUnsentEdits(document),
     onStatus: (status) => {
-      elements['sync-line'].hidden = false;
-      elements['sync-line'].classList.toggle('is-failed', !status.ok);
-      elements['sync-line'].classList.toggle('is-waiting', !!status.waiting);
-      elements['sync-title'].hidden = status.ok;
-      // 手機的今天頁只露出「更新於 14:05」：「資料」兩個字分開放，樣式才收得起來。
-      // 更新不了時收起「可能不是最新的」：標題已經說了，紅框才只有兩行。
-      const text = syncText(status);
-      const part = status.ok ? '資料' : '，可能不是最新的';
-      const cut = text.lastIndexOf(status.ok ? '資料更新於' : part);
-      const word = document.createElement('span');
-      word.className = 'sync-word';
-      word.textContent = part;
-      elements['sync-text'].replaceChildren(
-        ...(cut < 0
-          ? [text]
-          : [text.slice(0, cut), word, text.slice(cut + part.length)])
-      );
+      keepScroll(elements['sync-line'].parentElement, () => showStatus(status));
       onStatus();
     }
   });

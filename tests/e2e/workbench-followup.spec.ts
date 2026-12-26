@@ -1609,14 +1609,72 @@ test.describe('followup page: register a follow-up and book it', () => {
     await expect(
       form.locator('input[name$="hangeRequestedBy"][value="clinic"]')
     ).toBeChecked();
-    // 失敗後會在背景重讀；讀完，標題下多一行「有新資料」，把月曆往下推。等它出現再按：
-    // 按下與放開之間月曆移位的話，那一下就不算（WebKit）。
+    // 失敗後會在背景重讀；讀完，標題下多一行「有新資料」。月曆留在原位（下一支測試）。
     await expect(page.locator('#sync-text')).toContainText('有新資料');
     await waitForScrollIdle(page);
     await chooseCalendarSlot(form, 'slot_followup_96');
     await form.locator('button[type="submit"]').click();
     await expect(page.locator('#status')).toContainText('預約已改期');
     expect(server.posted).toHaveLength(2);
+  });
+
+  // 填到一半，標題下多出「有新資料」那一行時，手上的月曆不能往下掉：iPhone 的 Safari
+  // 不會自己補捲動；會補的 WebKit 也晚一拍，按下去時才移位，那一下就不算。
+  test('改期改到一半，上面多出「有新資料」那一行：月曆留在原來的位置', async ({
+    page
+  }) => {
+    await serve(page, {
+      rows: [
+        visit('appointment_move', {
+          status: 'confirmed',
+          bookingKind: 'follow_up',
+          startsAt: hours(24),
+          endsAt: hours(24.5)
+        })
+      ],
+      moreFollowUpSlots: [96],
+      bookingFails: [
+        { status: 409, error: { code: 'CONFLICT', reason: 'SLOT_TAKEN' } }
+      ]
+    });
+    await open(page);
+    // 沒有捲動錨定的瀏覽器：Chromium 用樣式關掉。
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('overflow-anchor', 'none');
+    });
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const form = await openRescheduleFromCard(
+      page,
+      page.locator('#appointments [data-appointment-card="appointment_move"]')
+    );
+    await chooseWho(form, 'clinic');
+    await chooseCalendarSlot(form, 'slot_followup_open');
+    // 失敗後的背景重讀先壓著，量好位置再放行。
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/v1/bookings?**', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('未改期');
+    const day = form.locator('[data-slot-day]:not(.is-empty)').first();
+    await day.evaluate((node) =>
+      node.scrollIntoView({ block: 'center', behavior: 'instant' })
+    );
+    await waitForScrollIdle(page);
+    const heading = page.locator('#appointments-section .section-heading');
+    expect(
+      await heading.evaluate((node) => node.getBoundingClientRect().bottom)
+    ).toBeLessThan(0);
+    const top = () => day.evaluate((node) => node.getBoundingClientRect().top);
+    const before = await top();
+    const height = (await heading.boundingBox())!.height;
+    release();
+    await expect(page.locator('#sync-text')).toContainText('有新資料');
+    expect((await heading.boundingBox())!.height).toBeGreaterThan(height);
+    expect(Math.abs((await top()) - before)).toBeLessThan(1.5);
   });
 
   // #864 r1-api-data-1：到診會把「要打電話」結掉，改回後不會自己回來。

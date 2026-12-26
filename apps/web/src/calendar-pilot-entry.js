@@ -75,6 +75,7 @@ import {
   googleDayUrl,
   isGone,
   isOneSlot,
+  slotParts,
   outcomeMessage,
   patientLabel,
   rangeParts,
@@ -201,11 +202,11 @@ function errorText(error) {
 }
 
 /**
- * 不可復原的動作先問一次：寫出對象與後果，預設焦點在「返回，不處理」。
- * 回傳 true 才送出；關閉後焦點回到原按鈕。卡片上要先「重新讀取」的，主要的是「返回」。
+ * 不可復原的動作先問一次：寫出對象與後果，預設焦點在「先不要」。
+ * 回傳 true 才送出；關閉後焦點回到原按鈕。卡片上要先「重新讀取」的，主要的是「先不要」。
  */
 function confirmAction(
-  { title, detail, change = [], after = '', confirmLabel, plain },
+  { title, detail, change = [], after = '', confirmLabel },
   opener
 ) {
   const unsure = opener.closest('li')?.querySelector('.cp-main > button');
@@ -240,27 +241,28 @@ function confirmAction(
     dialog.setAttribute('aria-labelledby', heading.id);
     dialog.setAttribute('aria-describedby', text.id);
     const actions = textNode('div', 'cp-actions', '');
-    const back = newButton('返回，不處理', unsure);
-    back.addEventListener('click', () => dialog.close());
-    const go = newButton(confirmLabel, plain && !unsure);
-    if (!plain) go.classList.add('cp-button-danger');
-    go.addEventListener('click', () => dialog.close('confirm'));
+    const back = newButton('先不要', unsure);
+    back.onclick = () => dialog.close();
+    // 只有取消客人的預約才用紅字；其他送出後無法復原的都是同一種。
+    const cancels = confirmLabel.includes('取消');
+    const go = newButton(confirmLabel, !cancels && !unsure);
+    if (cancels) go.classList.add('cp-button-danger');
+    go.onclick = () => dialog.close('confirm');
     actions.append(back, go);
     body.append(heading, text, actions);
     dialog.append(body);
-    dialog.addEventListener(
-      'close',
-      () => {
-        const confirmed = dialog.returnValue === 'confirm';
-        dialog.remove();
-        opener.focus();
-        resolve(confirmed);
-      },
-      { once: true }
-    );
+    dialog.onclose = () => {
+      dialog.remove();
+      opener.focus();
+      resolve(dialog.returnValue === 'confirm');
+    };
     root.append(dialog);
     dialog.showModal();
     back.focus();
+    // 放大字時按鈕在一屏以外：從標題開始看。WebKit 晚一點才捲到焦點，再放一次。
+    const top = () => (dialog.scrollTop = 0);
+    top();
+    setTimeout(top);
   });
 }
 
@@ -614,14 +616,12 @@ const CHANGEABLE = '之後要再改，請到工作臺改期。';
 
 /**
  * 一顆決定按鈕：有 detail 就先確認，確認框標題與按鈕都用同一個後果文字。
- * plain：不是刪東西，確認框用一般的主要按鈕。
  */
 function decision(
   action,
   label,
   done,
   detail,
-  plain,
   after = UNDOABLE,
   /** @type {any} */ change = undefined
 ) {
@@ -629,15 +629,12 @@ function decision(
     action,
     label,
     done,
-    primary: false,
-    pending: action === 'accept' ? '正在核准…' : '正在送出…',
     confirm: detail && {
       title: `${label}？`,
       detail,
       change,
       after,
-      confirmLabel: label,
-      plain
+      confirmLabel: label
     }
   };
 }
@@ -667,24 +664,26 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
   ];
   const [reread, later] = clinic
     ? ['', CHANGEABLE]
-    : ['可以先返回，按「重新讀取」，讀到時間再決定。', ''];
+    : ['可以按「先不要」，再按「重新讀取」，讀到時間再決定。', ''];
   // 門診預約採用後，系統會把那一格寫成 30 分鐘，並在診所原本的時間留一格「改期」；
   // 只改開始時間，Google 拖長的結束時間不算。合成預約（測試日曆）不會寫回 Google。
   const managed = candidate.displayLabel === '診所預約';
-  const time = (item, parts) =>
-    managed && Array.isArray(parts) ? timeParts(item.startsAt) : parts;
+  // Google 上不是 30 分鐘的，兩列都寫到幾點結束，看得出多出來的那一段會收回；同一天的
+  // 不重複日期。本來就是那個時間的寫「不變」。
+  const long = managed && !isOneSlot(candidate);
+  const goal = long ? slotParts(candidate.startsAt) : to;
+  const becomes = (was) =>
+    String(was) === String(goal)
+      ? ['不變']
+      : [was, long && was[0] === goal[0] ? goal.slice(1) : goal];
   const useGoogle = (action, after) =>
     decision(
       action,
       '採用 Google 的時間',
       `${name}已改到${theirs}。`,
       name,
-      true,
       `${reread}${managed ? '診所原本的時間會留一格「改期」。' : ''}${after}`,
-      plan(
-        [time(candidate.before, from), time(candidate, to)],
-        [managed && !isOneSlot(candidate) ? '改成 30 分鐘' : '不變']
-      )
+      plan(becomes(from), becomes(to))
     );
   const deleted = candidate.kind === 'cancel_appointment';
   // 要選哪一邊的卡片，「保留診所」一律排在前面。
@@ -700,7 +699,6 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
         '保留診所的時間',
         `${name}維持${ours}。`,
         name,
-        true,
         reread +
           // 還沒到診的，之後在工作臺仍可改期。
           (candidate.kind === 'update_appointment' &&
@@ -717,8 +715,7 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
         'reject',
         '標記已處理',
         handled,
-        `${name}${google}\n兩邊都不會變，只是把這筆從清單拿掉。`,
-        true
+        `${name}${google}\n兩邊都不會變，只是把這筆從清單拿掉。`
       )
     ];
   if (candidate.kind === 'unmatched' || candidate.status === 'unmatched')
@@ -757,7 +754,6 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
       label,
       handled,
       name + google,
-      false,
       UNDOABLE,
       plan([clinic], [theirs])
     );
@@ -828,6 +824,14 @@ function openInGoogle(candidate, label = '在 Google 日曆打開') {
 
 const svg = (paths) =>
   `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+function seeTitle(candidate) {
+  const link = openInGoogle(candidate, '看 Google 上的標題');
+  link.insertAdjacentHTML(
+    'beforeend',
+    assertRenderable(svg('<path d="M9 5H5v14h14v-4M13 5h6v6M19 5l-9 9"/>'))
+  );
+  return link;
+}
 const ASKS = [
   [
     'book',
@@ -979,12 +983,7 @@ function candidateItem(candidate, correctionContext) {
   const rows = compareRows(candidate);
   const decisions = candidateDecisions(candidate, rows[0]);
   if (decisions.length === 0) {
-    const open = openInGoogle(candidate, '看 Google 上的標題');
-    open.insertAdjacentHTML(
-      'beforeend',
-      assertRenderable(svg('<path d="M9 5H5v14h14v-4M13 5h6v6M19 5l-9 9"/>'))
-    );
-    actions.append(open);
+    actions.append(seeTitle(candidate));
     askWhat(item, candidate, correctionContext);
   }
   // 找不到是誰：原標題可能有個資，不顯示，給一顆到那一天的按鈕。沒有建議對應的，要先
@@ -1320,6 +1319,7 @@ const shared = {
   remount,
   request,
   rerender: () => renderApplication(),
+  seeTitle,
   showInlineError,
   showToolsLoadFailure,
   takeoverBlock,

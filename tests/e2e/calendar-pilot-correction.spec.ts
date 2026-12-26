@@ -1047,7 +1047,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
             node.getBoundingClientRect().top
         );
       await page.keyboard.press('Enter');
-      await expect(approve).toHaveText('正在核准…');
+      await expect(approve).toHaveText('正在送出…');
       await expect(approve).toHaveAttribute('aria-disabled', 'true');
       await expect(decided).toHaveAttribute('aria-busy', 'true');
       await expect(approve).toBeFocused();
@@ -1115,7 +1115,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       use.getByRole('button', { name: '採用 Google 的時間' })
     ).toHaveClass(/cp-button-primary/u);
     await expect(use).toContainText('之後要再改，請到工作臺改期。');
-    await use.getByRole('button', { name: '返回，不處理' }).click();
+    await use.getByRole('button', { name: '先不要' }).click();
     expect(state.decisions).toEqual([]);
     await keep.click();
     const dialog = page.getByRole('dialog', { name: '保留診所的時間？' });
@@ -1125,9 +1125,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     // The booking stays confirmed, so its time can still be changed later.
     await expect(dialog).toContainText('之後要再改，請到工作臺改期。');
     await expect(dialog).not.toContainText('無法復原');
-    await expect(
-      dialog.getByRole('button', { name: '返回，不處理' })
-    ).toBeFocused();
+    await expect(dialog.getByRole('button', { name: '先不要' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(keep).toBeFocused();
@@ -1507,9 +1505,9 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       '「忙碌：會議」 9月18日（三）10:00–10:30\n兩邊都不會變，只是把這筆從清單拿掉。',
       '送出後無法復原。'
     ]);
-    // 沒有東西會變：不用紅色的危險樣式。
+    // 送出後無法復原的幾個動作同一種樣子，紅色只留給取消客人的預約。
     const go = dialog.getByRole('button', { name: '標記已處理' });
-    await expect(go).not.toHaveClass(/cp-button-danger/u);
+    await expect(go).toHaveClass('cp-button cp-button-primary');
     await go.click();
     await expect.poll(() => decided).toEqual(['cand_never reject']);
 
@@ -1520,7 +1518,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     ]);
   });
 
-  test('讀不到診所的時間：讀得到的那一邊照平常的樣子，兩個選項一樣重，確認視窗主要的是返回', async ({
+  test('讀不到診所的時間：讀得到的那一邊照平常的樣子，兩個選項一樣重、白底細框，確認視窗主要的是「先不要」', async ({
     page
   }) => {
     await page.setViewportSize({ width: 375, height: 812 });
@@ -1551,6 +1549,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
         const action = getComputedStyle(node.lastElementChild ?? node);
         return {
           face: `${getComputedStyle(node).backgroundColor} ${getComputedStyle(node).backgroundImage}`,
+          edge: getComputedStyle(node).borderTop,
           weight: Number(action.fontWeight),
           sizes: [...node.querySelectorAll('*')].map((part) =>
             parseFloat(getComputedStyle(part).fontSize)
@@ -1560,9 +1559,14 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     const keep = await look('保留診所的時間');
     const take = await look('採用 Google 的時間');
     expect({ ...take, sizes: [] }).toEqual({ ...keep, sizes: [] });
-    // 按得下去的就不像停用：和其他卡片的兩塊同一個底色、動作一樣是粗體，讀得到的時間
-    // 一樣大，讀不到的那一邊寫清楚。
-    expect(keep.face).toContain('linear-gradient');
+    // 先按「重新讀取」：淡彩只給那一顆，兩塊時間留白底細框。按得下去的不像停用：框和
+    // 讀得到時間的卡片一樣深、動作一樣是粗體，讀不到的那一邊寫清楚。
+    expect(keep.face).toBe('rgb(255, 255, 255) none');
+    expect(keep.edge).toMatch(/^[1-9][\d.]*px solid rgb\(/u);
+    const tinted = await target
+      .getByRole('button', { name: '重新讀取' })
+      .evaluate((node) => getComputedStyle(node).backgroundImage);
+    expect(tinted).toContain('linear-gradient');
     expect(keep.weight).toBeGreaterThanOrEqual(700);
     expect(Math.max(...take.sizes)).toBeGreaterThan(24);
     await expect(
@@ -1588,12 +1592,12 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       await target.getByRole('button', { name: label }).click();
       const dialog = page.getByRole('dialog', { name: `${label}？` });
       await expect(dialog.locator('.cp-plan')).toHaveText([clinic, google]);
-      await expect(dialog).toContainText('可以先返回，按「重新讀取」');
+      await expect(dialog).toContainText('可以按「先不要」，再按「重新讀取」');
       await expect(dialog).not.toContainText('取代');
-      // 建議先返回去讀時間：主要的是「返回」，照樣做的降一級但仍按得下去。
-      await expect(
-        dialog.getByRole('button', { name: '返回，不處理' })
-      ).toHaveClass('cp-button cp-button-primary');
+      // 建議先回去讀時間：主要的是「先不要」，照樣做的降一級但仍按得下去。
+      await expect(dialog.getByRole('button', { name: '先不要' })).toHaveClass(
+        'cp-button cp-button-primary'
+      );
       await expect(dialog.getByRole('button', { name: label })).toHaveClass(
         'cp-button'
       );
@@ -5680,15 +5684,42 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
         moved('night', '2030-09-12T15:30:00.000Z', '2030-09-12T17:00:00.000Z'),
         moved('gone', '2030-09-13T03:00:00.000Z', '2030-09-13T03:30:00.000Z', {
           before: null
-        })
+        }),
+        moved(
+          'gone_long',
+          '2030-09-13T03:00:00.000Z',
+          '2030-09-13T04:00:00.000Z',
+          { before: null }
+        ),
+        // 只把結束時間拖長：診所的時間沒變，Google 那一列寫收回多少。
+        moved(
+          'stretched',
+          '2030-09-09T02:00:00.000Z',
+          '2030-09-09T03:00:00.000Z'
+        )
       ]
     });
     await page.goto(TAKE_REVIEW);
-    for (const [id, was, becomes, google] of [
-      ['same', '9月9日（一）10:00', '9月10日（二）11:00', '不變'],
-      ['long', '9月9日（一）10:00', '9月11日（三）11:00', '改成 30 分鐘'],
-      ['night', '9月9日（一）10:00', '9月12日（四）23:30', '改成 30 分鐘'],
-      ['gone', '現在讀不到時間', '9月13日（五）11:00', '不變']
+    // 不是 30 分鐘的：兩列都寫到幾點結束，看得出 Google 多出來的那一段會收回。
+    for (const [id, clinic, google] of [
+      ['same', '9月9日（一）10:00 →改成 9月10日（二）11:00', '不變'],
+      [
+        'long',
+        '9月9日（一）10:00–10:30 →改成 9月11日（三）11:00–11:30',
+        '9月11日（三）11:00–12:00 →改成 11:00–11:30'
+      ],
+      [
+        'night',
+        '9月9日（一）10:00–10:30 →改成 9月12日（四）23:30–9月13日（五）00:00',
+        '9月12日（四）23:30–9月13日（五）01:00 →改成 23:30–9月13日（五）00:00'
+      ],
+      ['stretched', '不變', '9月9日（一）10:00–11:00 →改成 10:00–10:30'],
+      ['gone', '現在讀不到時間 →改成 9月13日（五）11:00', '不變'],
+      [
+        'gone_long',
+        '現在讀不到時間 →改成 9月13日（五）11:00–11:30',
+        '9月13日（五）11:00–12:00 →改成 11:00–11:30'
+      ]
     ] as const) {
       await page
         .locator(`[data-candidate-id="${id}"]`)
@@ -5696,11 +5727,10 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
         .click();
       const detail = page.locator('#cp-confirm-detail');
       await expect(detail.locator('.cp-plan')).toHaveText([
-        `診所 ${was} →改成 ${becomes}`,
+        `診所 ${clinic}`,
         `Google 日曆 ${google}`
       ]);
       await expect(detail).toContainText('診所原本的時間會留一格「改期」。');
-      await expect(detail).not.toContainText(/11:30|12:00|01:00/u);
       await page.keyboard.press('Escape');
     }
   });
@@ -7575,6 +7605,37 @@ test.describe('CAL-PILOT nothing is mistaken for something else', () => {
         await page.keyboard.press('Escape');
       }
     });
+
+  test('320px、文字 200%：確認框打開時從標題開始看，「？」不單獨一行', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const target = card(page, '測試患者 17 初診 止鼾');
+    await expect(target).toBeVisible();
+    await doubleText(page);
+    for (const name of ['保留診所的時間', '採用 Google 的時間']) {
+      await target.getByRole('button', { name }).click();
+      const dialog = page.getByRole('dialog', { name: `${name}？` });
+      const back = dialog.getByRole('button', { name: '先不要' });
+      await expect(back).toBeFocused();
+      // 比一個畫面長才有得捲；焦點在最下面的按鈕，畫面仍停在標題。
+      expect(
+        await dialog.evaluate((node) => node.scrollHeight - node.clientHeight)
+      ).toBeGreaterThan(0);
+      const heading = dialog.getByRole('heading', { level: 2 });
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      const lines = await textLines(heading);
+      expect(lines.at(-1)!.length, lines.join('／')).toBeGreaterThan(2);
+      // 往下按 Tab 時照樣捲得到按鈕。
+      await page.keyboard.press('Tab');
+      await expect(dialog.getByRole('button', { name })).toBeInViewport({
+        ratio: 1
+      });
+      await page.keyboard.press('Escape');
+    }
+  });
 
   test('a booking whose end was dragged into the next day names the new start in the confirmation', async ({
     page

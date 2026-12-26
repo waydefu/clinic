@@ -77,6 +77,10 @@ export function rangeParts(startsAt, endsAt) {
   ];
 }
 
+/** 從 startsAt 開始、一個預約長的範圍（採用後診所與 Google 都是這樣）。 */
+export const slotParts = (startsAt) =>
+  rangeParts(startsAt, Date.parse(startsAt) + SLOT_MS);
+
 export const CLINIC_SOURCE = '診所';
 export const GOOGLE_SOURCE = 'Google 日曆';
 export const NO_CLINIC = '診所沒有這筆';

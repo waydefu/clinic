@@ -383,7 +383,7 @@ export function createTools(k) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const submit = form.querySelector('[type="submit"]');
-      const release = lockButton(submit, '正在檢查…');
+      const release = lockButton(submit);
       if (release === undefined) return;
       for (const field of form.querySelectorAll('[aria-invalid]')) {
         field.removeAttribute('aria-invalid');
@@ -544,7 +544,6 @@ export function createTools(k) {
       const label = item.querySelector('strong').textContent;
       cancel.addEventListener('click', () =>
         cancelAppointment(appointment, cancel, {
-          pending: '正在取消…',
           done: '合成預約已取消，Google 日曆上會留著並標示取消。',
           confirm: {
             title: '取消這筆合成預約？',

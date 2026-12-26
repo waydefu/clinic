@@ -528,6 +528,20 @@ function draw(ctx) {
                 ? '時間和日曆上不一樣，建立後 Google 上那一筆要自己刪掉。'
                 : ''
             }`;
+  // 看不懂的事件：標題要到 Google 上看，和日曆審核卡片上的那一顆一樣。
+  let look = elements['booking-suggestion'].querySelector('a');
+  if (suggestion?.look === undefined) look?.remove();
+  else {
+    if (look === null) {
+      look = document.createElement('a');
+      look.className = 'button button-secondary';
+      look.target = '_blank';
+      look.rel = 'noopener noreferrer';
+      look.textContent = '看 Google 上的標題';
+      elements['booking-suggestion-label'].after(look);
+    }
+    look.href = suggestion.look;
+  }
   // 接手的時間照 Google 日曆，不能改：月曆收起來，只留一行時間。
   elements.slots.hidden = takeover !== undefined;
   const group = elements['booking-slot-group'];
@@ -722,6 +736,9 @@ function fillFollowUp(ctx, customer, keepTakeover = false) {
   draw(ctx);
 }
 
+const GOOGLE_DAY =
+  /^https:\/\/calendar\.google\.com\/calendar\/r(\/day\/\d+\/\d+\/\d+)?$/;
+
 /** 從日曆審核帶來的客人與時間。 */
 export async function openSuggestion(ctx, detail) {
   if (!(await mayReplace(ctx))) return keepDraft(ctx);
@@ -731,7 +748,9 @@ export async function openSuggestion(ctx, detail) {
     patientName: detail.patientName,
     candidateId: detail.candidateId,
     startsAt: detail.startsAt,
-    takeover: detail.takeover === true
+    takeover: detail.takeover === true,
+    // 只有到那一天的網址，不含標題與客人。
+    look: GOOGLE_DAY.test(detail.look) ? detail.look : undefined
   };
   ctx.open();
   showForm(ctx);
@@ -1077,6 +1096,7 @@ async function submit(ctx, event) {
         tellReview('failed', {
           candidateId: suggested,
           unknown,
+          taken: failedField(error) === 'booking-slot-group',
           reason: error.message
         });
         return round === mine
