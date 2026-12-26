@@ -234,6 +234,11 @@
   .cp-steps li > div > :not(h3) {
     grid-column: 1 / -1;
   }
+  /* 一句話比一行長時，整句不拆會把逗號、句號擠到行首：改成照一般中文換行。 */
+  .cp-steps :is(p, h3) {
+    word-break: normal;
+    text-wrap: balance;
+  }
   .cp-steps .cp-actions .cp-button {
     flex-basis: 100%;
     min-width: 0;

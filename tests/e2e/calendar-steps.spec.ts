@@ -913,6 +913,49 @@ test.describe('步驟單怎麼開、怎麼關', () => {
           )
         ).toBeLessThanOrEqual(0);
       });
+
+  for (const width of [320, 390])
+    test(`${width}px、文字 200%：說明的逗號、句號不跑到行首，步驟標題不剩一個字`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      await doubleText(page);
+      for (const kind of ['客人預約', '都不是']) {
+        await row(page, kind).click();
+        // 每一行的字：同一個高度的算一行。
+        const lines = await sheet(page, kind).evaluate((node) =>
+          [...node.querySelectorAll('[data-now] p, [data-now] h3')].flatMap(
+            (block) => {
+              const walk = document.createTreeWalker(
+                block,
+                NodeFilter.SHOW_TEXT
+              );
+              const found = new Map<number, string>();
+              while (walk.nextNode()) {
+                const text = walk.currentNode as Text;
+                if (text.parentElement!.closest('.cp-sr')) continue;
+                for (let at = 0; at < text.length; at += 1) {
+                  const range = document.createRange();
+                  range.setStart(text, at);
+                  range.setEnd(text, at + 1);
+                  const { bottom } = range.getBoundingClientRect();
+                  const line = Math.round(bottom / 8);
+                  found.set(line, (found.get(line) ?? '') + text.data[at]);
+                }
+              }
+              return [...found.values()];
+            }
+          )
+        );
+        expect(lines.length).toBeGreaterThan(1);
+        for (const line of lines) {
+          expect(line).not.toMatch(/^[，。、；：」）]/);
+          expect(line.length, line).toBeGreaterThan(1);
+        }
+        await page.keyboard.press('Escape');
+      }
+    });
 });
 
 test('三個主題：步驟單與提醒的字都看得清楚，沒有無障礙的嚴重問題', async ({
