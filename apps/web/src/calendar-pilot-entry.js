@@ -34,6 +34,7 @@ import {
   isRecoverableLoadError,
   normalizeTotpCode,
   obtainFreshIdToken,
+  wantsCalendarPilotOverlay,
   WRONG_ACCOUNT_MESSAGE,
   showBootFailure
 } from './calendar-pilot-boot.js';
@@ -96,7 +97,6 @@ const CALENDAR_PILOT_FIREBASE_APP = 'calendar-pilot';
 let csrfToken;
 let auth;
 let root;
-let logoutBusy = false;
 let candidateAwaitingBooking;
 let workbenchTitle;
 let currentView = 'review';
@@ -468,9 +468,6 @@ function bootStatusView(message) {
   showLoginMark();
 }
 
-/** 登入卡與讀取失敗也用在工作臺：只有日曆審核的入口才寫日曆、給返回工作臺。 */
-const onReviewPage = () =>
-  new URLSearchParams(location.search).get('calendarPilot') === '1';
 const BACK_TO_WORKBENCH = '<a class="cp-button" href="/staff">返回工作臺</a>';
 
 function showLogin(statusMessage = '') {
@@ -478,7 +475,7 @@ function showLogin(statusMessage = '') {
     <main class="login-view" aria-labelledby="cp-login-heading">
       <section class="login-card">
         ${LOGIN_MARK}
-        <h1 id="cp-login-heading" class="visually-hidden">${onReviewPage() ? '日曆審核登入' : '員工登入'}</h1>
+        <h1 id="cp-login-heading" class="visually-hidden">${wantsCalendarPilotOverlay() ? '日曆審核登入' : '員工登入'}</h1>
         <p class="login-note" data-login-status role="status" aria-live="polite">${escapeHtml(statusMessage)}</p>
         <button class="cp-button cp-button-primary" data-google-login type="button">用 Google 帳號登入</button>
         <p class="login-lead">只有診所員工可以登入。</p>
@@ -517,7 +514,7 @@ function showLoadError(
         <h1 id="cp-load-heading">${escapeHtml(heading)}</h1>
         <p class="cp-alert" data-tone="error" role="alert" data-load-error></p>
         <button class="cp-button cp-button-primary" data-reload type="button">重新讀取</button>
-        ${onReviewPage() ? BACK_TO_WORKBENCH : ''}
+        ${wantsCalendarPilotOverlay() ? BACK_TO_WORKBENCH : ''}
       </section>
     </main>`);
   showLoginMark();
@@ -1383,9 +1380,9 @@ function applicationShell({ view, denied, showMaintainerLink }) {
   const reviewBody = `<section class="cp-undelivered" data-undelivered hidden></section><section class="cp-review"><h2 class="cp-sr-heading" id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><div class="cp-chips" role="group" aria-label="看哪一類" data-candidate-filter data-value="all">${chips}</div><p class="cp-status-line" role="status" data-status-line></p><p class="cp-lead" data-lead></p><ul class="cp-list" data-candidates></ul></section>`;
   // 待審清單排在最前面：手機上先看到要決定的那一筆（A1）。標籤之間不留空白：下載量
   // 上限很緊，縮排也算在內。
-  const topbar = `<header class="cp-topbar"><div class="cp-brand"><img src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><span>日曆審核</span></div></div><div class="cp-actions"><span class="cp-badge">測試資料</span>${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div></header>`;
+  const topbar = `<header class="cp-topbar"><div class="brand cp-brand"><img class="brand-mark" src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><span>日曆審核</span></div></div><div class="cp-actions"><span class="cp-badge">測試資料</span>${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div></header>`;
   const body = reviewPage
-    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view)}</h1><div class="cp-reread"><span class="cp-read" data-read-at></span><button class="cp-button" type="button" data-refresh>重新讀取</button></div></div><div class="cp-syncbox" data-sync-box>${syncDetails}</div></section>${reviewBody}`
+    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view)}</h1><div class="sync-line">更新於 ${taipeiClock(new Date().toISOString())}<button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
     : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert">${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`;
   template.innerHTML = assertRenderable(
     `<div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}><a class="skip-link" href="#cp-main">跳至主要內容</a>${topbar}<main class="cp-grid" id="cp-main">${body}</main>${reviewPage ? '<dialog class="cp-dialog" data-correction-dialog></dialog>' : ''}</div>`
@@ -1489,8 +1486,6 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   shell
     .querySelector('[data-logout]')
     .addEventListener('click', async ({ currentTarget: control }) => {
-      if (logoutBusy) return;
-      logoutBusy = true;
       leaving = true;
       control.disabled = true;
       try {
@@ -1499,7 +1494,6 @@ async function renderApplication({ rereadUnsent = false } = {}) {
         csrfToken = undefined;
         showLogoutLocked();
       } finally {
-        logoutBusy = false;
         control.disabled = false;
       }
     });
@@ -1553,11 +1547,9 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     } else if (reviewPage)
       shell
         .querySelector('#cp-main')
-        .append(shell.querySelector('[data-sync-box]'));
+        .append(shell.querySelector('.cp-syncbox'));
   }
   if (reviewPage) {
-    shell.querySelector('[data-read-at]').textContent =
-      `${taipeiClock(new Date().toISOString())} 讀取過`;
     const lead = shell.querySelector('[data-lead]');
     if (candidates.length > 0)
       lead.append(
@@ -1860,7 +1852,7 @@ async function refreshAll(button) {
       location.reload();
       return;
     }
-    showInlineError(button.parentElement, error);
+    showInlineError(button.closest('.cp-main, .cp-head'), error);
     button.focus();
     return;
   }
