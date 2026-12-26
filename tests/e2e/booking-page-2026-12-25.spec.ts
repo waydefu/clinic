@@ -1174,14 +1174,12 @@ test.describe('第四輪：看得清楚、按得準', () => {
     await page.reload();
     const service = page.locator('#patient-services [data-service]').first();
     const go = service.locator('.service-go');
-    const border = () =>
-      go.evaluate((node) => getComputedStyle(node).borderTopWidth);
     await expect(service).toContainText('載入中');
     await expect(service).not.toContainText('選時段');
-    expect(await border()).toBe('0px');
+    await expect(go).toHaveCSS('border-top-width', '0px');
     release();
     await expect(go).toHaveText('選時段');
-    expect(await border()).toBe('1px');
+    await expect(go).toHaveCSS('border-top-width', '1px');
     expect((await go.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
 
