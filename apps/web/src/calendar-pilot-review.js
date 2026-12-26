@@ -587,8 +587,10 @@ export function renderComparison(list, rows, choices = []) {
   for (const row of rows) {
     const isTime = row.field === TIME_FIELD;
     const group = textNode('div', isTime ? 'cp-time' : 'cp-wrote', '');
+    // 診所沒有這一筆就沒有「兩邊」：只寫欄名。
+    const alone = row.same || row.clinic === NO_CLINIC;
     group.append(
-      textNode('dt', 'cp-sr', row.same ? row.field : `${row.field} 兩邊不同`)
+      textNode('dt', 'cp-sr', alone ? row.field : `${row.field} 兩邊不同`)
     );
     const sides = row.same
       ? [['兩邊相同', row.google]]

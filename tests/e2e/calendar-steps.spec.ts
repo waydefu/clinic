@@ -234,6 +234,8 @@ test.describe('這個事件要看一下：卡片', () => {
       '系統看不懂這個標題。先看 Google 上寫什麼，再選下面一項。'
     );
     await expect(item.locator('.cp-diff')).toContainText('14:00');
+    // 只有 Google 有這一筆：報讀不說「兩邊不同」。
+    await expect(item.locator('.cp-diff dt')).toHaveText('時間');
     const look = item.getByRole('link', { name: '看 Google 上的標題' });
     await expect(look).toHaveAttribute(
       'href',
