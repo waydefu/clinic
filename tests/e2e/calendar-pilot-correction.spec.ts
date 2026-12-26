@@ -3841,8 +3841,8 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     expect(new Set(colours).size).toBe(3);
   });
 
-  // web-css-14：員工在工作臺與審核頁看到的淡彩要是同一組（卡片底用淺的那一階，
-  // 分組的顏色在左邊線）。
+  // web-css-14：員工在工作臺與審核頁看到的淡彩要是同一組（卡片底用淺的那一階；
+  // 是哪一種寫在標題裡）。
   test('cards wear the workbench tints in every theme, and the text on them stays readable', async ({
     page
   }) => {
@@ -3912,8 +3912,6 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
             const painted = getComputedStyle(card).backgroundColor;
             if (painted !== tint(roles[group] ?? '')) wrongTint.push(group);
             const worst = (colour: string) => contrast(colour, painted);
-            const edge = getComputedStyle(card).borderInlineStartColor;
-            if (worst(edge) < 3) faint.push(`${group} 左邊線 ${worst(edge)}`);
             for (const node of card.querySelectorAll<HTMLElement>('*')) {
               const style = getComputedStyle(node);
               // 按鈕有自己的底色：主要按鈕的底是淡彩，靠框看出形狀。

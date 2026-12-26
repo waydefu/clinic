@@ -10,8 +10,6 @@
   --status-row: calc(1lh + 2 * var(--space-3xs) + 2px);
   --cp-mark: #f3d37f;
   --cp-mark-del: #edc1b6;
-  --tint-1: var(--tint-leaf-1);
-  --tint-2: var(--tint-leaf-2);
 }
 :root[data-theme='warm'],
 :root[data-theme='dark'] {
@@ -238,10 +236,6 @@
 a.cp-button {
   text-decoration: none;
 }
-/* 滑過只換底色：決定後下一張卡移到游標下，深框會像在推薦那一顆。 */
-.cp-button:not(:disabled, .cp-button-primary):hover {
-  background: var(--surface-soft);
-}
 /* 處理中：同卡其他決定按鈕停用並淡化（停用元件不受對比規範），卡片換底色。 */
 .cp-button[aria-disabled='true']:not([data-pending]) {
   cursor: not-allowed;
@@ -265,15 +259,22 @@ a.cp-button {
   background: var(--action-face);
   color: var(--action-ink);
 }
-.cp-button-primary:not(:disabled):hover {
-  border-color: var(--action-line-strong);
-}
 .cp-button-danger {
   border-color: var(--danger-line);
   color: var(--danger);
 }
-.cp-button-danger:not(:disabled):hover {
-  background: var(--danger-light);
+/* 滑過的顏色只給滑鼠：手機按過會停在滑過的樣子，灰底像停用。只換底色：決定後下一張
+ * 卡移到游標下，深框會像在推薦那一顆。 */
+@media (hover: hover) {
+  .cp-button:not(:disabled, .cp-button-primary):hover {
+    background: var(--surface-soft);
+  }
+  .cp-button-danger:not(:disabled):hover {
+    background: var(--danger-light);
+  }
+  :is(.cp-button-primary, .cp-chip):not(:disabled):hover {
+    border-color: var(--action-line-strong);
+  }
 }
 .cp-form {
   display: grid;
@@ -335,7 +336,7 @@ a.cp-button {
   color: var(--danger);
 }
 /* 維護者頁的列：左邊線綠＝預約，灰＝忙碌；待確認的卡片改用淡彩底（見下）。 */
-.cp-event {
+.cp-event:not([data-candidate-group]) {
   border-inline-start: 5px solid var(--forest);
 }
 .cp-event[data-kind='busy'] {
@@ -396,9 +397,6 @@ a.cp-button {
   background: var(--surface);
   color: var(--ink);
   font-weight: var(--weight-medium);
-}
-.cp-chip:hover {
-  border-color: var(--action-line);
 }
 .cp-chip[aria-pressed='true'] {
   border-color: var(--action-line-strong);
@@ -492,22 +490,19 @@ a.cp-button {
  * 才對得齊。 */
 .cp-event[data-candidate-group] {
   padding: var(--space-md) var(--space-lg);
-  border-inline-start-color: color-mix(in srgb, var(--tint-2), var(--ink));
   border-radius: var(--radius-lg);
-  background: var(--tint-1);
+  background: var(--tint-leaf-1);
 }
 .cp-event[data-candidate-group='busy'] {
-  --tint-1: var(--tint-mist-1);
-  --tint-2: var(--tint-mist-2);
+  background: var(--tint-mist-1);
 }
 .cp-event[data-candidate-group='look'] {
-  --tint-1: var(--tint-honey-1);
-  --tint-2: var(--tint-honey-2);
+  background: var(--tint-honey-1);
 }
 .cp-event[data-candidate-group] > .cp-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-xs) var(--space-sm);
+  gap: var(--space-xs) var(--space-2xs);
 }
 /* 320 寬略小一點，引號裡的整筆預約才放得進一行。 */
 .cp-headline {
@@ -532,8 +527,11 @@ a.cp-button {
 .cp-event[data-candidate-group] :is(.cp-subtle, .cp-validation) {
   margin: var(--space-3xs) 0 0;
 }
-.cp-event[data-candidate-group] .cp-actions .cp-button {
-  flex: 1 1 auto;
+/* 同一列的兩顆一樣寬；有一顆半列放不下就上下排，一樣是等寬。 */
+:is([data-candidate-group], .cp-dialog) .cp-actions .cp-button {
+  flex: 1 1 calc(50% - var(--space-2xs) / 2);
+  min-width: fit-content;
+  padding-inline: var(--space-2xs);
 }
 .cp-main > .cp-button {
   margin-top: var(--space-2xs);
@@ -566,11 +564,11 @@ a.cp-button {
   position: relative;
   margin: 0;
 }
-/* 時間塊：每一邊一塊，一樣大、一樣重。放得下一行「採用 Google 的時間」就並排，放不下
- * （很窄或放大文字）上下排。能按的才有底、框與下面那條動作。 */
+/* 時間塊：每一邊一塊，一樣大、一樣重。放得下一行「採用 Google 的時間」就並排（360 寬
+ * 以上），放不下（很窄或放大文字）上下排。能按的才有底、框與下面那條動作。 */
 .cp-time {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr));
   gap: var(--space-2xs);
 }
 /* 忙碌寫起訖兩個時間，要寬一點才排得下一行。 */
