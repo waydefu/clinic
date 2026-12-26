@@ -461,27 +461,28 @@ test.describe('客人預約：三步', () => {
         startsAt: '2020-09-04T06:00:00.000Z',
         endsAt: '2020-09-04T06:30:00.000Z'
       },
-      reason: '這個時間已經過了。'
+      reason: '這個時間已經過了。請自己選別的時間，再補上客人資料。'
     },
     {
       name: '不是 30 分鐘',
       extra: { endsAt: '2030-09-04T07:00:00.000Z' },
-      reason: '這一格不是 30 分鐘。'
+      reason: '這一格不是 30 分鐘。請自己選別的時間，再補上客人資料。'
     },
     {
       name: '已經有人約',
       blocks: [{ ...block, endsAt: END }],
-      reason: '這段時間已經設成不開放。'
+      reason: '這段時間已經設成不開放。請自己選別的時間，再補上客人資料。'
     },
     {
       name: '讀不到已約時段',
       blocks: null,
-      reason: '現在讀不到哪些時段已經約了。'
+      // 原本的時間可能沒問題：不說「別的」。
+      reason: '現在讀不到哪些時段已經約了。請自己選時間，再補上客人資料。'
     },
     {
       name: '讀不到事件時間',
       extra: { startsAt: null, endsAt: null },
-      reason: '請自己選時間'
+      reason: '請自己選時間，再補上客人資料。'
     }
   ] as { name: string; extra?: Json; blocks?: Json[] | null; reason: string }[])
     test(`${name}：不說時間會帶好，但照樣可以去建立`, async ({ page }) => {
@@ -490,10 +491,7 @@ test.describe('客人預約：三步', () => {
         ...(blocks === undefined ? {} : { blocks })
       });
       await row(page, '客人預約').click();
-      await expect(now(page)).toContainText(reason);
-      await expect(now(page)).toContainText(
-        /請自己選(別的)?時間，再補上客人資料。/u
-      );
+      await expect(now(page).locator('p').first()).toHaveText(reason);
       await expect(guest(page)).not.toContainText('時間會先帶好');
       await guest(page).getByRole('button', { name: '去建立預約' }).click();
       await expect(page.locator('#booking-name')).toBeVisible();
@@ -877,6 +875,33 @@ test.describe('建立預約還沒有結果就回來', () => {
       );
     });
 
+  test('改選的時間被約走：事件自己的時間還能約，下一次照樣帶好', async ({
+    page
+  }) => {
+    await open(page, {
+      booking: async (count, route) => {
+        if (count > 1) return false;
+        await route.fulfill({ status: 409, json: TAKEN });
+        return true;
+      }
+    });
+    await toWorkbench(page);
+    // 事件是 14:00，櫃台改選 15:00，被約走的是 15:00。
+    await page.locator('#slots').getByText('15:00').click();
+    await fillAndBook(page);
+    await expect(page.locator('#booking-form')).toContainText('剛被約走');
+    await page.goBack();
+    await expect(now(page)).toContainText('時間會先帶好，補上客人資料就行。');
+    await guest(page).getByRole('button', { name: '去建立預約' }).click();
+    await page
+      .locator('.confirm-dialog')
+      .getByRole('button', { name: '清掉並打開' })
+      .click();
+    await expect(page.locator('#booking-suggestion-label')).toContainText(
+      '14:00'
+    );
+  });
+
   test('還沒有結果就重新載入日曆審核：不確定，不是當作沒建過', async ({
     page
   }) => {
@@ -1023,6 +1048,70 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       await page.reload();
       await expect(reminder(page)).toContainText(REMIND);
     });
+
+  test('設成忙碌還在寫就重新整理：寫好以後不叫人刪剛設好的那一格', async ({
+    page
+  }) => {
+    const { held, release } = gate();
+    const state = await open(page, {
+      // 伺服器收到了，第一次重讀以後才寫好；瀏覽器等不到回答。
+      decide: async () => {
+        await held;
+        return false;
+      }
+    });
+    await toWorkbench(page);
+    await fillAndBook(page);
+    await expect(now(page)).toContainText(STEP_2);
+    await guest(page).getByRole('button', { name: '關閉' }).click();
+    await row(page, '忙碌').click();
+    const dialog = sheet(page, '忙碌');
+    await dialog.getByText('會議', { exact: true }).click();
+    await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+    await expect.poll(() => state.decisions.length).toBe(1);
+    await page.waitForTimeout(200);
+    await page.reload();
+    // 第一次重讀：還沒寫好，看起來還在清單上。
+    await expect(card(page)).toBeVisible();
+    release();
+    await expect.poll(() => state.candidates.length).toBe(2);
+    await page.reload();
+    await expect(
+      page.locator('[data-candidate-id="cand_after"]')
+    ).toBeVisible();
+    await expect(reminder(page)).toHaveCount(0);
+    expect(await stored(page)).not.toContain(ID);
+  });
+
+  test('步驟單第 3 步和清單上的提醒：同一個順序，「去 Google 日曆刪」都是主要的', async ({
+    page
+  }) => {
+    const buttons = async (area: Locator) =>
+      area
+        .locator('.cp-actions > *')
+        .evaluateAll((all) =>
+          all.map((one) => [
+            one.textContent,
+            one.classList.contains('cp-button-primary')
+          ])
+        );
+    const same = [
+      ['刪好了', false],
+      ['去 Google 日曆刪', true]
+    ];
+    for (const candidates of [undefined, [unknown()]]) {
+      const state = await open(page, candidates ? { candidates } : {});
+      await toStepTwo(page);
+      await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
+      await expect(now(page)).toContainText(STEP_3);
+      expect(await buttons(now(page))).toEqual(same);
+      await guest(page).getByRole('button', { name: '關閉' }).click();
+      expect(await buttons(reminder(page))).toEqual(same);
+      await reminder(page).getByRole('button', { name: '刪好了' }).click();
+      expect(state.decisions).toHaveLength(1);
+      await page.unrouteAll();
+    }
+  });
 
   test('登出就清掉', async ({ page }) => {
     await open(page);

@@ -525,9 +525,15 @@
 .cp-review {
   container-type: inline-size;
 }
-@container (width >= 14em) {
-  .cp-lead wbr:nth-of-type(3) {
-    display: none;
+/* 放大字時結果比說明句多一兩行：說明句先留好位置，清單才不會被往下推。320 寬、一般字級是 18.5em，不算。 */
+@container (width < 17em) {
+  .cp-lead:not([data-clear]) {
+    min-height: calc(4lh + 2 * var(--space-3xs) + 2px);
+  }
+}
+@container (width < 10em) {
+  .cp-lead:not([data-clear]) {
+    min-height: calc(6lh + 2 * var(--space-3xs) + 2px);
   }
 }
 @container (width < 14em) {
@@ -685,18 +691,22 @@ button.cp-side > :last-child {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-2xs);
+  color: var(--ink-muted);
 }
 .cp-plan > :first-child {
   min-width: 6.5em;
-  color: var(--ink-muted);
   white-space: nowrap;
 }
 .cp-plan > :last-child {
   flex: 1 9em;
-  font-weight: var(--weight-bold);
 }
-.cp-plan > :last-child > span {
-  display: inline-block;
+/* 原本的時間灰、細；新的在下一行，粗黑。 */
+.cp-plan > * > span {
+  display: block;
+}
+.cp-plan > * > :last-child {
+  color: var(--ink);
+  font-weight: var(--weight-bold);
 }
 /* 視窗裡的字靠左，放不下折行時日期與時間也靠左。 */
 .cp-dialog .cp-value {
@@ -727,7 +737,8 @@ button.cp-side > :last-child {
 /* 日期與時間各是一整塊：放不下就整塊換到下一行；只有比整行還寬時（放大文字）
  * 才在塊內的 <wbr> 換行（「9/4」｜「（週三）」、「09:00」｜「–09:30」），小塊本身
  * 不斷開。括號標籤（「時間（台北）」）同樣不斷開。 */
-.cp-when {
+.cp-when,
+.cp-line {
   display: inline-block;
   max-width: 100%;
 }
@@ -758,9 +769,19 @@ button.cp-side > :last-child {
   color: var(--ink);
   box-shadow: var(--elevation-3);
 }
-/* 確認框：只要放得下一組日期時間，按鈕撐滿，右邊不空一塊。 */
+/* 確認框：只要放得下一組日期時間，按鈕撐滿，右邊不空一塊。字放大到一屏放不下時，下緣
+   有一道影子，表示下面還有按鈕；捲到底，跟著內容捲的那一層把影子蓋掉。 */
 .cp-dialog:has(#cp-confirm-detail) {
   max-width: 27rem;
+  background:
+    linear-gradient(transparent, var(--surface) 70%) bottom / 100%
+      var(--space-2xl) no-repeat local,
+    linear-gradient(
+        transparent,
+        color-mix(in srgb, var(--ink) 24%, transparent)
+      )
+      bottom / 100% var(--space-lg) no-repeat scroll,
+    var(--surface);
 }
 /* 確認框的結果一行寫一邊；卡片的說明一行寫一種情況。 */
 #cp-confirm-detail,
@@ -840,9 +861,10 @@ button.cp-side > :last-child {
   align-content: center;
   border-radius: var(--radius-md);
   position: sticky;
-  top: env(safe-area-inset-top, 0px);
+  /* 黏住時上面留一點，不貼著畫面邊緣；字和下面卡片的字從同一條線開始。 */
+  top: calc(env(safe-area-inset-top, 0px) + var(--space-2xs));
   z-index: 2;
-  padding-inline: var(--space-2xs);
+  padding-inline: var(--space-lg);
   font-weight: var(--weight-bold);
   box-shadow: var(--elevation-1);
 }
@@ -895,6 +917,9 @@ button.cp-side > :last-child {
   /* 卡片單欄：標題、時間、動作由上而下。 */
   .cp-event[data-candidate-group] {
     padding: var(--space-xs) min(var(--space-xs), 4vw);
+  }
+  .cp-status-line[data-tone] {
+    padding-inline: min(var(--space-xs), 4vw);
   }
   .cp-chip {
     padding-inline: var(--space-xs);
@@ -950,8 +975,9 @@ button.cp-side > :last-child {
   border: 2px solid var(--danger);
 }
 @media (max-width: 30rem) {
-  /* 說明那句在手機上是兩行：結果訊息撐滿同樣高度，下面不留一行空白。 */
-  .cp-status-line:has(+ .cp-lead:not([data-clear])) {
+  /* 說明那句在手機上是兩行：結果訊息撐滿同樣高度，下面不留一行空白。處理完最後一筆
+     時也一樣高。 */
+  .cp-status-line:is([data-tone], :has(+ .cp-lead:not([data-clear]))) {
     min-height: calc(2lh + 2 * var(--space-3xs) + 2px);
   }
   .confirm-dialog:has(.cp-otp-input) .confirm-dialog-actions .button {

@@ -1096,7 +1096,9 @@ async function submit(ctx, event) {
         tellReview('failed', {
           candidateId: suggested,
           unknown,
-          taken: failedField(error) === 'booking-slot-group',
+          // 被約走的是哪個時間：人可能改選過，不一定是事件自己的那個。
+          taken:
+            failedField(error) === 'booking-slot-group' && bookedSlot.startsAt,
           reason: error.message
         });
         return round === mine

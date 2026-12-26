@@ -31,13 +31,11 @@ export function lockButton(button, pendingLabel = '正在送出…') {
       other !== button && other.getAttribute('aria-disabled') !== 'true'
   );
   button.setAttribute('aria-disabled', 'true');
-  button.setAttribute('data-pending', '');
   label.textContent = pendingLabel;
   for (const other of others) other.setAttribute('aria-disabled', 'true');
   card?.setAttribute('aria-busy', 'true');
   return () => {
     button.removeAttribute('aria-disabled');
-    button.removeAttribute('data-pending');
     label.textContent = text;
     for (const other of others) other.removeAttribute('aria-disabled');
     card?.removeAttribute('aria-busy');
@@ -128,12 +126,8 @@ export function createCandidateReview({
           { expectedVersion: candidate.expectedVersion, ...extra }
         );
       },
-      onDone(message, response) {
-        return onDecided(candidate, message, response);
-      },
-      onFailed(error, control) {
-        return onFailed(candidate, error, control);
-      }
+      onDone: (message, response) => onDecided(candidate, message, response),
+      onFailed: (error, control) => onFailed(candidate, error, control)
     });
   };
 }
@@ -159,9 +153,7 @@ export function createAppointmentCancel({
           { expectedVersion: appointment.version }
         );
       },
-      onDone(message) {
-        return onDone(message, button);
-      },
+      onDone: (message) => onDone(message, button),
       onFailed
     });
   };
