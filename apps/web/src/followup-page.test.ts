@@ -152,7 +152,7 @@ describe('最上面那一塊', () => {
   });
   it('還有要打的、名單沒讀完或讀不到、正在填的時候都不說', async () => {
     const left = await show({ rows: [row()], truncated: false });
-    expect(left).toContain('共 1 件要處理');
+    expect(left).toMatch(/data-jump="contact-heading"[^>]*>要打 <b>1<\/b>/);
     expect(left).not.toContain('都追完了');
     const none = { rows: [], truncated: false };
     for (const html of [

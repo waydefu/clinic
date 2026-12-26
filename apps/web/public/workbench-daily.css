@@ -50,8 +50,7 @@
   gap: var(--space-2xs) var(--space-xs);
   margin-bottom: var(--space-sm);
 }
-.today-sub > p,
-.today-sub .sync-line {
+.today-sub > p {
   margin: 0;
 }
 #today-summary {
@@ -111,7 +110,16 @@
   border: 2px solid var(--danger);
   border-radius: var(--radius-md);
   color: var(--ink);
+  flex-wrap: wrap;
   padding: var(--space-xs) var(--space-sm);
+}
+/* 更新不了、有新資料要等：整句話自己一整排，排在標題與日期按鈕下面。 */
+.sync-line:is(.is-failed, .is-waiting) {
+  flex: 1 0 100%;
+  order: 1;
+}
+.is-failed .sync-icon {
+  display: none;
 }
 /* 米色和深色用 60% 會讓紅字對比不到或接近 4.5，少混一點。 */
 :root:is([data-theme='warm'], [data-theme='dark']) .sync-line.is-failed {
@@ -131,23 +139,6 @@
   margin-inline-start: auto;
   padding-inline: var(--space-sm);
   text-decoration: none;
-}
-/* 重新整理的圖示只在手機的今天頁和找預約露出（字收起來，名稱仍讀得到）。 */
-.sync-icon {
-  display: none;
-}
-/* 找預約：更新時間跟著標題，建立預約留在最右邊。 */
-.section-heading > [data-sync-slot] {
-  margin-inline-end: auto;
-}
-.section-heading > h2:has(+ [data-sync-slot]) {
-  margin-inline-end: 0;
-}
-.section-heading > span:has(> .is-failed) {
-  flex: 1 1 20rem;
-}
-.today-sub > span:has(> .is-failed) {
-  flex-basis: 100%;
 }
 
 /* ---- 下一位 ---- */
@@ -527,13 +518,7 @@
   max-width: 100%;
   text-overflow: ellipsis;
 }
-.appt-consultant .consultant-name.is-muted {
-  background: var(--tint-honey-1);
-  border: 1px solid var(--tint-honey-2);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  padding: var(--space-4xs) var(--space-2xs);
-}
+/* 底色與框只給能按的下拉；不能再指派的「還沒指派」是灰字（consultant-ui.css）。 */
 .appt-consultant .consultant-select[data-current=''] {
   background-color: var(--tint-honey-1);
   border-color: var(--field-border);
@@ -633,6 +618,11 @@
 }
 .appt-detail > * {
   grid-column: 1 / -1;
+}
+/* 列上的「改期」：表單接在按鈕下面，中間不隔線。 */
+.appt-detail:has(> .appt-updated[hidden] + .appt-panel:not([hidden])) {
+  border-top: 0;
+  padding-top: 0;
 }
 @media (min-width: 48.0625rem) {
   /* 從姓名那一欄開始：左邊只空時間那一格。找預約的姓名在日期後面，寬度本來就對到。 */
@@ -765,7 +755,7 @@
   border: 1px solid var(--danger);
   color: var(--danger);
 }
-/* 爽約、取消預約：畫一條線和一般動作分開；不能按的原因寫在爽約左邊（手機在下面）。 */
+/* 爽約、取消預約：畫一條線和一般動作分開；不能按的原因寫在爽約左邊（手機在上面）。 */
 .appt-risk {
   border-inline-start: 1px solid var(--line-strong);
   display: flex;
@@ -832,9 +822,26 @@
   gap: var(--space-2xs);
   justify-content: flex-end;
 }
-/* 選了是誰要取消，提示就收起來（改期的那一句由程式換字）。 */
-.appt-who:has(:checked) + .appt-panel-actions > [data-cancel-hint] {
+/* 選了是誰要取消，提示就收起來（改期的那一句由程式換字）；紅字已經說了的也收起來。 */
+.appt-who:is(:has(:checked), :has(.appt-error:not(:empty)))
+  + .appt-panel-actions
+  > [data-cancel-hint],
+.appt-panel:has([data-slot-error]:not(:empty))
+  [data-reschedule-hint]
+  > :first-child,
+.appt-panel:has(.appt-who .appt-error:not(:empty))
+  [data-reschedule-hint]
+  > :last-child:not(:first-child) {
   display: none;
+}
+/* 還沒填完：確認鍵淡色，但按得到，按了會說漏了什麼。 */
+.appt-panel:has(.appt-who):not(:has(:checked)) [type='submit'],
+.reschedule-form:not(:has([name='slotId'][value]:not([value=''])))
+  [type='submit'] {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  box-shadow: none;
+  color: color-mix(in srgb, var(--ink) 72%, var(--surface));
 }
 .appt-panel-actions > p {
   align-self: center;
@@ -846,6 +853,7 @@
   display: inline-block;
 }
 .appt-who {
+  align-items: center;
   border: 0;
   display: flex;
   flex-wrap: wrap;
@@ -1018,6 +1026,14 @@
 .batch-who[hidden] {
   display: none;
 }
+/* 不能按的原因：電腦版接在筆數右邊，手機在按鈕上面自己一行。 */
+#appointment-batch-why {
+  color: var(--ink-muted);
+  flex: 1 1 20rem;
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 
 /* ---- 手機（48rem 以下）：另外排，不是把桌機那一列壓窄 ---- */
 @media (max-width: 48rem) {
@@ -1034,14 +1050,6 @@
   }
   .today-head {
     align-items: center;
-  }
-  .today-head h2 {
-    flex: 1 0 100%;
-    margin: 0;
-  }
-  /* 「回到今天、回到本週」接在日期右邊，「建立預約」才不會被擠到下一行。 */
-  .today-head h2:has(+ .today-pick:not([hidden])) {
-    flex-basis: calc(100% - 7rem);
   }
   .today-head .today-create {
     margin-left: auto;
@@ -1251,11 +1259,16 @@
     margin: var(--space-3xs) 0 0;
     padding: var(--space-xs) 0 0;
   }
+  /* 原因自己一行在按鈕上面：取消的表單才能緊接在按鈕下面。 */
   .appt-risk > span {
-    align-items: stretch;
+    display: contents;
+  }
+  .appt-risk .appt-card-btn {
     flex: 1 1 calc(var(--space-3xl) * 2);
-    flex-direction: column;
-    gap: var(--space-4xs);
+  }
+  .appt-risk .visit-not-due-hint {
+    flex: 1 0 100%;
+    order: -1;
   }
   .appt-more > summary,
   .appt-more-list,
@@ -1283,6 +1296,9 @@
       var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom)
     );
     inset-inline: var(--space-sm);
+    /* 字放大時不蓋滿整個畫面，也捲得到每一行。 */
+    max-block-size: 70vh;
+    overflow-y: auto;
     position: fixed;
     z-index: 8;
   }
@@ -1601,26 +1617,6 @@
   position: absolute;
   width: 100%;
 }
-.appt-tags-pick .tag-option:has(input:checked) {
-  background: var(--tone-2);
-  border-color: var(--action-line);
-  font-weight: var(--weight-bold);
-}
-.appt-tags-pick .tag-option:has(input:checked)::before {
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  content: '';
-  height: 0.7em;
-  inset-block: 0;
-  /* 標籤字（三個字）在標籤裡置中，所以字的左緣在 50% - 1.5em；勾的中心放在
-     內側左緣與字之間的正中（25% - 0.75em），減去勾自身寬度的一半（0.35em 加
-     2px 邊框）。手機最窄時兩邊各約 3px，其餘寬度至少 4px。 */
-  inset-inline-start: calc(25% - 0.925em - 1px);
-  margin-block: auto;
-  position: absolute;
-  rotate: 45deg;
-  width: 0.35em;
-}
 .appt-tags-pick .tag-option:has(input:focus-visible) {
   outline: 3px solid var(--focus-ring);
   outline-offset: var(--space-4xs);
@@ -1675,18 +1671,18 @@
     padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
     width: 6.5rem;
   }
-  /* 人數一行；幾點更新、重新整理（只留圖示）、未到與回診接成一行。日期與動作一組、
-     狀況一組：組內貼緊，組和組之間拉開。 */
+  /* 人數一行，未到與回診一行。日期與動作一組、狀況一組：組內貼緊，組和組之間拉開。 */
   .today-head {
-    margin-bottom: var(--space-xs);
+    margin-bottom: calc(var(--space-2xs) + var(--space-4xs));
     row-gap: var(--space-3xs);
   }
   .today-sub {
-    gap: var(--space-3xs) var(--space-2xs);
+    gap: var(--space-4xs) var(--space-2xs);
     margin-bottom: var(--space-2xs);
   }
   .today-sub > p {
     flex-basis: 100%;
+    line-height: var(--leading-tight);
   }
   #next-up {
     margin-bottom: var(--space-3xs);
@@ -1694,20 +1690,6 @@
   /* 讓出「到診」和諮詢師選單之間多出來的高度，第一屏仍看得到兩位客人。 */
   .appt-ended > details > summary {
     margin-block: var(--space-3xs);
-  }
-  [data-sync-slot] .sync-line {
-    flex-wrap: nowrap;
-  }
-  /* 找預約：併在標題那一排。「更新於」和幾點疊成兩行才放得下；更窄時自己換到下一排。 */
-  .section-heading:has(> [data-sync-slot]) {
-    column-gap: var(--space-2xs);
-    margin-bottom: var(--space-2xs);
-  }
-  .section-heading .sync-line:not(.is-failed) {
-    gap: var(--space-2xs);
-    line-height: var(--leading-tight);
-    width: min-content;
-    word-break: keep-all;
   }
   /* 更新不了：標題一行、幾點的資料一行，按鈕在旁邊，客人才留在第一屏。 */
   .sync-line.sync-line.is-failed {
@@ -1721,7 +1703,6 @@
   .is-failed > #sync-refresh {
     grid-area: 1 / 2 / span 2;
   }
-  [data-sync-slot] .sync-line:not(.is-failed) .sync-word,
   .is-failed > #sync-text > .sync-word,
   #appointment-result-summary > span {
     clip-path: inset(50%);
@@ -1730,14 +1711,6 @@
     position: absolute;
     white-space: nowrap;
     width: 1px;
-  }
-  [data-sync-slot] .sync-line:not(.is-failed) > .text-button {
-    flex: none;
-    min-width: var(--control-height-md);
-    padding: 0;
-  }
-  [data-sync-slot] .sync-line:not(.is-failed) .sync-icon {
-    display: inline-flex;
   }
   #task-list {
     flex: 1 1 auto;
@@ -2083,6 +2056,15 @@
     column-gap: var(--space-2xs);
   }
 }
+/* 手機看別天、別週：「回到今天、回到本週」接在日期右邊，更新時間讓到按鈕下面。 */
+@container (max-width: 26rem) {
+  .today-head h2:has(~ .today-pick:not([hidden])) {
+    max-width: calc(100% - 6.25rem);
+  }
+  .sync-line:has(~ .today-pick:not([hidden])) {
+    order: 1;
+  }
+}
 @container (max-width: 19rem) {
   .today-word {
     clip-path: inset(50%);
@@ -2100,12 +2082,11 @@
   .today-head > .today-pick {
     padding: 0 var(--space-2xs);
   }
-  .today-head h2:has(+ .today-pick:not([hidden])) {
-    flex-basis: calc(100% - 5.8rem);
+  .today-head h2:has(~ .today-pick:not([hidden])) {
+    max-width: calc(100% - 5.8rem);
   }
   .today-head .heading-date {
     font-size: var(--text-body);
-    margin-left: var(--space-3xs);
   }
 }
 

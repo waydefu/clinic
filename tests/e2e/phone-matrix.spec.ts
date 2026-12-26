@@ -826,7 +826,7 @@ function calendarSurface(review: Review): Surface {
       {
         id: 'list-zero',
         enter: (page) => show(page, []),
-        anchor: (page) => page.getByText('目前沒有要確認的')
+        anchor: (page) => page.getByText('有新的變更會列在這裡')
       },
       {
         id: 'list-one',

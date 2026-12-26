@@ -657,12 +657,9 @@ let appointmentPageNumber = 1;
 // 批次操作勾選中的預約 id。只存在於目前顯示頁；換頁、篩選或排序後會清掉
 // 不在新頁上的 id，避免畫面上五筆卻誤處理前一頁的預約。
 const selectedAppointments = new Set();
-// 每個批次處置允許的來源狀態，與 domain 的 planTransition 一致。批次不放寬
+// 批次處置（取消、爽約）允許的來源狀態，與 domain 的 planTransition 一致。批次不放寬
 // 任何規則——它只是把同一個處置連續套用在多筆上。
-const BATCH_ELIGIBLE_STATUS = {
-  cancel: ['confirmed', 'cancellation_requested'],
-  no_show: ['confirmed', 'cancellation_requested']
-};
+const BATCH_ELIGIBLE_STATUS = ['confirmed', 'cancellation_requested'];
 // 已決定回診但被「調整回診」重新開啟編輯的預約 id；讓它暫時回到逐筆回診確認。
 const editingFollowUps = new Set();
 
@@ -1356,14 +1353,15 @@ function renderBatchBar() {
   // 勾選時才浮出來：沒勾任何一筆，就只剩「全選這一頁」。
   bar.hidden = selected.length === 0;
   const permissions = state.session?.permissions ?? [];
-  const eligible = (action) =>
-    selected.length > 0 &&
-    selected.every(
-      (id) =>
-        BATCH_ELIGIBLE_STATUS[action].includes(
-          state.appointments.find((item) => item.id === id)?.status
-        ) &&
-        (action !== 'no_show' || isVisitDue?.('no_show', id) === true)
+  const picked = state.appointments.filter(({ id }) => selected.includes(id));
+  // 擋住兩顆的（狀態不符）與只擋爽約的（還沒開始；時間規則沒載到是 undefined）。
+  const closed = picked.filter(
+    ({ status }) => !BATCH_ELIGIBLE_STATUS.includes(status)
+  );
+  const early =
+    isVisitDue &&
+    picked.filter(
+      (item) => !closed.includes(item) && !isVisitDue('no_show', item.id)
     );
 
   elements['appointment-selection-summary'].textContent =
@@ -1376,7 +1374,8 @@ function renderBatchBar() {
     const button = elements[key];
     // 沒有權限就整顆不出現，與單筆處置一致。
     button.hidden = !permissions.includes(PERMISSIONS.CANCEL_BOOKING);
-    button.disabled = !eligible(action);
+    button.disabled =
+      closed.length > 0 || (action === 'no_show' && early?.length !== 0);
   }
   if (selected.length === 0) {
     elements['appointment-batch-who'].hidden = true;
@@ -1384,7 +1383,9 @@ function renderBatchBar() {
       'input'
     ))
       radio.checked = false;
-  }
+  } else if (cardModule)
+    cardModule.drawBatchWhy(elements, closed, early, selected.length);
+  else void loadCard().then((module) => module && renderBatchBar());
 
   // 全選方塊的三態：全選、全不選、部分選取（indeterminate＝無障礙 API 的
   // mixed）。indeterminate 只能用 JS 設，HTML 屬性沒有這個狀態。
@@ -2969,18 +2970,10 @@ onRows('submit', async (event) => {
   const form = event.target.closest('[data-reschedule-form]');
   if (form === null) return;
   event.preventDefault();
+  // 漏了哪一欄由卡片自己攔（appointment-card.js 的 rescheduleReady）。
   const data = new FormData(form);
   const slotId = data.get('slotId');
   const changeRequestedBy = data.get('changeRequestedBy');
-  // 要寫明是客人要改還是診所要改；沒選就停在這裡，焦點給第一個選項。
-  if (changeRequestedBy === null) {
-    form.querySelector('[data-card-error]').textContent =
-      '請先選是客人要改，還是診所要改。';
-    form.querySelector('input[type="radio"]').focus();
-    return;
-  }
-  form.querySelector('[data-card-error]').textContent = '';
-  if (!slotId) return message('請先選好新的時段。', 'error');
   const id = form.dataset.rescheduleForm;
   const done = await runUiAction({
     control: event.submitter,

@@ -25,6 +25,7 @@ import {
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import { icon } from './icons.js';
+import { scrollToElement } from './scroll-motion.js';
 import { escapeHtml, formatTime } from './ui-format.js';
 import { keepFocus } from './workbench-sync.js';
 
@@ -136,7 +137,7 @@ function ownerHtml(row, state) {
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
   // 未到與過了時間還沒處理的：先處理那筆預約，這裡改不了誰在追。
   if (roster === undefined || row.reason === 'overdue')
-    return `<p class="contact-owner">誰在追：<b>${escapeHtml(shown)}</b></p>`;
+    return `<p class="contact-owner">誰在追：${current === undefined ? shown : `<b>${escapeHtml(shown)}</b>`}</p>`;
   const options = [option('', UNASSIGNED, current === undefined)];
   if (current !== undefined)
     options.push(option(current.consultantId, name ?? NAME_UNREADABLE, true));
@@ -170,8 +171,8 @@ export function contactRowHtml(row, state, today) {
     permissionsOf(state).includes(PERMISSIONS.CREATE_BOOKING);
   const outcomeButton = (outcome) =>
     `<button class="button ${outcome === 'do_not_contact' ? 'contact-quiet' : outcome === 'reached' && !bookable ? 'button-primary' : 'button-tertiary'}" type="button" data-contact-outcome="${outcome}"${open?.kind === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
-  // 一列一顆主要的，在最右邊（拇指側）：能約的是「約回診」，過了時間的是「去處理這一筆」，
-  // 其餘是「聯絡到了」。會結束這一件的「不要再聯絡」最淡，靠左和「沒接」分開。
+  // 一列一顆主要的，在最右邊（拇指側）：能約的是下一行的「約回診」，過了時間的是「去處理
+  // 這一筆」，其餘是「聯絡到了」。會結束這一件的「不要再聯絡」最淡，靠左和「沒接」分開。
   // 畫面順序就是標記順序。
   const acts = overdue
     ? `<button class="button button-primary" type="button" data-contact-go="${escapeHtml(row.appointmentId ?? row.target.id)}">去處理這一筆</button>`
@@ -210,7 +211,7 @@ export function contactsHtml({ rows, truncated }, state, today, status) {
         )
       : line('讀取中…');
   const { now: listed, later } = splitContacts(rows, today);
-  // 過了時間還沒處理的在今天頁處理，不算在件數裡（summaryHtml 寫明）：另外放一段。
+  // 過了時間還沒處理的在今天頁處理，不算在件數裡：另外放一段，上面有自己的標籤。
   const overdue = listed.filter((row) => row.reason === 'overdue');
   const now = listed.filter((row) => row.reason !== 'overdue');
   const list = (items) => listHtml(items, state, today);
@@ -223,7 +224,7 @@ export function contactsHtml({ rows, truncated }, state, today, status) {
         ? line('今天的電話都打完了。')
         : '',
     overdue.length > 0
-      ? `<p class="contact-aside">過了時間還沒處理的</p>${list(overdue)}`
+      ? `<p id="contact-overdue" class="contact-aside" tabindex="-1">過了時間還沒處理的</p>${list(overdue)}`
       : '',
     truncated ? line(`只列出前面的 ${rows.length} 位，處理完再看後面的。`) : ''
   ].join('');
@@ -419,7 +420,10 @@ function unbookedHtml(state) {
     .join('')}</ul>${older}`;
 }
 
-/** 件數：照畫面上三段的順序寫，加起來和側欄的數字一樣。 */
+/**
+ * 件數：一段一個標籤，按了捲到那一段；0 件的不列。前三個照畫面的順序，加起來是側欄的
+ * 數字；過了時間還沒處理的不算在裡面，放最後。
+ */
 export function summaryHtml(
   state,
   list,
@@ -431,15 +435,21 @@ export function summaryHtml(
     today
   );
   if (total > 0) {
-    // 下面另外列的兩段不在這個數字裡：整頁只在這裡說一次。
-    const rows = list?.rows ?? [];
-    const aside = [
-      rows.some((row) => row.reason === 'overdue') && '過了時間還沒處理的',
-      splitContacts(rows, today).later.length > 0 && '之後才要打的'
+    const overdue = (list?.rows ?? []).filter(
+      (row) => row.reason === 'overdue'
+    ).length;
+    return [
+      ['contact-heading', '要打', calls],
+      ['follow-up-workflow-heading', '沒登錄', unregistered],
+      ['follow-up-pending-heading', '沒約', unbooked],
+      ['contact-overdue', '過了時間', overdue]
     ]
-      .filter(Boolean)
-      .join('、');
-    return `<p>共 ${total} 件要處理：${calls === undefined ? '' : `要打電話\u00a0${calls}，`}還沒登錄\u00a0${unregistered}，還沒約\u00a0${unbooked}。${aside && `${aside}另外列，不算在內。`}</p>`;
+      .filter(([, , count]) => count > 0)
+      .map(
+        ([id, label, count]) =>
+          `<button type="button" data-jump="${id}">${label} <b>${count}</b></button>`
+      )
+      .join('');
   }
   // 名單和預約都是最新、完整的，三段都沒有了，也沒有過了時間還沒處理的，才說「都追完了」。
   if (
@@ -464,7 +474,7 @@ export function summaryHtml(
 
 /**
  * 要回診還沒約、也要打電話的客人算在「要打電話」（或等日期到）：說清楚，「還沒約」的
- * 數字才不會看起來對不上。算不算進件數只在最上面說（summaryHtml）。名單到了、變了都重算。
+ * 數字才不會看起來對不上。名單到了、變了都重算。
  */
 function drawAlso({ state, elements }) {
   const box =
@@ -693,6 +703,12 @@ export function bindFollowUpPage(ctx) {
       phase = 'idle';
       void refreshContacts(ctx, { force: true });
       return redraw();
+    }
+    const jump = target.closest('[data-jump]');
+    if (jump) {
+      const title = document.getElementById(jump.dataset.jump);
+      title.focus({ preventScroll: true });
+      return scrollToElement(title, 'start', elements.status);
     }
     const go = target.closest('[data-contact-go]');
     if (go) return ctx.goToAppointment(go.dataset.contactGo);

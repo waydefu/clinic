@@ -370,7 +370,6 @@
           </div>
           <div class="today-sub">
             <p id="today-summary" class="result-summary"></p>
-            <span data-sync-slot></span>
             <div id="task-list"></div>
           </div>
           <p id="task-summary" class="visually-hidden" aria-live="polite">
@@ -455,7 +454,11 @@
             class="followup-block"
             aria-labelledby="follow-up-workflow-heading"
           >
-            <h3 id="follow-up-workflow-heading" class="subsection-title">
+            <h3
+              id="follow-up-workflow-heading"
+              class="subsection-title"
+              tabindex="-1"
+            >
               看完了，還沒登錄醫師指示
             </h3>
             <div
@@ -469,7 +472,11 @@
             class="followup-block"
             aria-labelledby="follow-up-pending-heading"
           >
-            <h3 id="follow-up-pending-heading" class="subsection-title">
+            <h3
+              id="follow-up-pending-heading"
+              class="subsection-title"
+              tabindex="-1"
+            >
               醫師要他回診，還沒約
             </h3>
             <div id="follow-up-pending-list"></div>
@@ -485,7 +492,6 @@
         >
           <div class="section-heading">
             <h2 id="appointments-heading">找預約</h2>
-            <span data-sync-slot></span>
             <a
               class="button button-primary"
               href="#booking-section"
@@ -629,6 +635,7 @@
                 role="alert"
               ></span>
             </fieldset>
+            <p id="appointment-batch-why" aria-live="polite" hidden></p>
             <div class="batch-actions">
               <button
                 id="appointment-batch-cancel"

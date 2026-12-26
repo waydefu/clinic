@@ -546,13 +546,13 @@
   margin-left: var(--space-4xs);
   vertical-align: -0.125rem;
 }
-/* 初診只寫字；回診多一條粗的左邊線，往下掃就分得出來，不用顏色。 */
+/* 初診只寫字；回診是淺色小標籤（和今天頁同色），往下掃就分得出來。 */
 .wk-kind {
-  border-inline-start: 0.25rem solid transparent;
-  padding-inline-start: var(--space-2xs);
+  border-radius: var(--radius-xs);
+  padding-inline: var(--space-2xs);
 }
-.wk-row.is-follow .wk-kind {
-  border-color: var(--field-border);
+.is-follow > .wk-kind {
+  background: var(--tint-mist-1);
 }
 .wk-row.is-ended {
   color: var(--ink-muted);

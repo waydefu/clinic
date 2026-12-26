@@ -35,6 +35,31 @@ test.describe('營業時間的膠囊', () => {
   });
 });
 
+test('選到的星期與分類是淺底加勾，不和主要按鈕用同一個漸層', async ({
+  page
+}) => {
+  await login(page);
+  const look = (chip: Locator) =>
+    chip.evaluate((element) => [
+      getComputedStyle(element).backgroundImage,
+      getComputedStyle(element, '::before').content
+    ]);
+  await page.goto('/staff#schedule-section');
+  await settingsReady(page);
+  const day = page.locator('#schedule-section .weekday-picker .st-chip').nth(3);
+  await day.click();
+  await expect(day.locator('input')).toBeChecked();
+  expect(await look(day)).toEqual(['none', '""']);
+  await showPanel(page, 'audit-section');
+  await settingsReady(page);
+  expect(
+    await look(page.locator('#audit-filter [aria-pressed="true"]'))
+  ).toEqual(['none', '""']);
+  expect(
+    await look(page.locator('#audit-filter [aria-pressed="false"]').first())
+  ).toEqual(['none', 'none']);
+});
+
 // 上午蜜黃、下午葉綠、晚上霧藍，和本週頁、今天頁同一套分界（12:00、17:00）。
 for (const width of [320, 390, 1280])
   test(`每週橫條照實際鐘點上色，鐘點對齊格線（${width}px）`, async ({
