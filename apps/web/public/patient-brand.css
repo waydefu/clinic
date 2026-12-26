@@ -155,10 +155,11 @@ button.patient-slot-date {
   max-width: none;
   width: calc(100% + 0.14em + var(--space-3xs));
 }
-/* 深色主題：國籍兩格的外框和輸入欄一樣亮；沒選的圓圈和方框畫成空心。 */
-:root[data-theme='dark'] .choice-row .consent-preview {
+/* 國籍兩格也是要填的欄位：外框和輸入框同樣深。 */
+.choice-row .consent-preview {
   border-color: var(--field-border);
 }
+/* 深色主題：沒選的圓圈和方框畫成空心。 */
 :root[data-theme='dark']
   #patient-booking-form
   :is([type='radio'], [type='checkbox']):not(:checked) {
@@ -248,6 +249,17 @@ button.patient-slot-date {
     margin-inline: calc(-1 * var(--space-3xs));
     padding-inline: var(--space-3xs);
   }
+  /* 國籍兩格照樣是完整的框，字離框一段距離；一行放不下就一格一行。 */
+  .patient-body .choice-row .consent-preview {
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-sm);
+    flex: 1 1 auto;
+    padding-inline: var(--space-2xs);
+  }
+  /* 差幾個像素就放不下時，星號靠進句號右邊的空白，不單獨掉到下一行。 */
+  .patient-body #synthetic-confirmation-text::after {
+    margin-inline-start: -0.35em;
+  }
 }
 /* 測試版本那一格也是必填。前面的 2060 讓星號不會自己掉到下一行。 */
 #synthetic-confirmation-text::after {
@@ -298,6 +310,23 @@ button.patient-slot-date {
   :root[data-theme='dark'] .patient-hero::before {
     display: none;
   }
+}
+/* 手機字放大兩倍時：日期一排放得下四天、數字不貼框；「打電話」按鈕放得下整個號碼。
+   一般字級照舊是原本的間距（上限）。 */
+.patient-slot-dates {
+  column-gap: clamp(var(--space-4xs), (100vw - 8rem) * 0.05, var(--space-2xs));
+}
+.patient-body
+  :is(.status-message, .form-status, .patient-slot-list)
+  > .button[href^='tel:'] {
+  flex-wrap: wrap;
+  font-size: min(var(--text-body), 8vw);
+  gap: 0 var(--space-3xs);
+  padding-inline: clamp(
+    var(--space-3xs),
+    (100vw - 8rem) * 0.2,
+    var(--space-lg)
+  );
 }
 /* 完成頁字放大時，「請來電」不拆成兩行，在空格換行。 */
 #booking-complete-phone .phone {
@@ -354,6 +383,19 @@ button.patient-slot-date {
   #booking-summary {
     grid-row: 5;
   }
+  /* 選好的時間在一個畫面裡只出現一次：回診的表單短，只留上面那一份。 */
+  .booking-confirmation-grid:has(#patient-identity-section[hidden])
+    ~ #booking-summary {
+    display: none;
+  }
+  /* 上面那一份排成一行，按「送出預約」時多半還看得到它。 */
+  #booking-confirmation-summary:not(:empty),
+  #booking-confirmation-summary strong {
+    align-items: baseline;
+    column-gap: var(--space-sm);
+    display: flex;
+    flex-wrap: wrap;
+  }
   .privacy-line {
     grid-row: 6;
   }
@@ -370,6 +412,13 @@ button.patient-slot-date {
   }
   #patient-submit-status {
     grid-row: 8;
+  }
+}
+/* 初診的表單長：畫面夠高、會同時看到上下兩份時，才只留上面那一份；矮的視窗照舊兩份，
+   一次只看得到一份。 */
+@media (min-width: 48rem) and (min-height: 42rem) {
+  #booking-summary {
+    display: none;
   }
 }
 /* 右欄夠寬時，電話和社群圖示排成一列，這張卡和左欄差不多高。 */

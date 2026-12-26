@@ -204,7 +204,7 @@ async function refreshPublishedGrid(context) {
 }
 
 function noticeWithRetry(title, text, anchorId) {
-  message(`${title}。${text}`, 'error', anchorId);
+  message(`${title.replaceAll('<wbr>', '')}。${text}`, 'error', anchorId);
   notice(elements[anchorId ?? 'patient-status'], title, text, () =>
     requestPatientState({ retry: true })
   );
@@ -609,7 +609,7 @@ function renderFollowUpChoice() {
     !apiMode || !verifiedReturnBooking
   );
   if (apiMode && !verifiedReturnBooking) {
-    // 回診能做什麼寫在回診卡上；這一列空著時仍佔一行，載入完不位移（CLS）。
+    // 回診能做什麼寫在回診卡上；這一列從載入開始就是空的，不佔位置，版面不跳。
     elements['follow-up-choice-status'].textContent = '';
     return;
   }
@@ -625,7 +625,7 @@ function renderServices() {
   elements['patient-services'].innerHTML = assertRenderable(
     PATIENT_SERVICES.map(
       (service) =>
-        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><span class="service-text"><strong>${escapeHtml(service.label)}</strong></span><span class="service-go">${dataReady ? `選時段${spriteIcon('back')}` : stateReadPending ? '載入中' : ''}</span>${service.id === selectedServiceId ? spriteIcon('check') : ''}</button>`
+        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><span class="service-text"><strong>${escapeHtml(service.label)}</strong></span><span class="service-go">${dataReady ? `選時段${spriteIcon('back')}` : stateReadPending ? '<span aria-hidden="true">載入中</span>' : ''}</span>${service.id === selectedServiceId ? spriteIcon('check') : ''}</button>`
     ).join('')
   );
 }
@@ -1079,7 +1079,6 @@ async function requestPatientState({ retry = false } = {}) {
       renderBookingTypeButtons();
       renderServices();
       renderSlots();
-      elements['follow-up-choice-status'].textContent = '';
     }
     loadFailed(error);
     return undefined;

@@ -95,7 +95,7 @@ function addRetry(box, retry) {
 }
 
 const callButton = (tone) =>
-  `<a class="button button-${tone}" href="${CLINIC.phoneHref}">打電話 ${CLINIC.phoneDisplay}</a>`;
+  `<a class="button button-${tone}" href="${CLINIC.phoneHref}">打電話 <span class="hold">${CLINIC.phoneDisplay}</span></a>`;
 
 // 讀不到時段、沒有時段：一句標題、怎麼辦，再來是整行的按鈕（PATIENT-BOOKING-2026-12-25）。
 function notice(box, title, text = '', retry) {
@@ -104,7 +104,10 @@ function notice(box, title, text = '', retry) {
   );
   box.querySelector('button')?.addEventListener('click', () => retry());
 }
-const UNREAD = ['現在讀不到可以約的時間', '請按「重試」，或直接打電話給我們。'];
+const UNREAD = [
+  '現在讀不到<wbr>可以約的<wbr>時間',
+  '請按「重試」，或直接打電話給我們。'
+];
 
 export {
   message,
