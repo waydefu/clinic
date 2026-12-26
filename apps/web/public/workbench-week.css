@@ -12,6 +12,9 @@
   --wk-len: 0;
   --wk-lane: 0;
   --wk-lanes: 1;
+  /* 預約塊的底色；沒寫是哪個時段時照下午。 */
+  --tone-1: var(--tint-leaf-1);
+  --tone-2: var(--tint-leaf-2);
 }
 
 #week-view {
@@ -116,6 +119,7 @@
   position: relative;
 }
 .wk-lane {
+  container: lane / inline-size;
   min-width: 0;
   position: relative;
   z-index: 1;
@@ -211,10 +215,21 @@
   width: 0.625rem;
 }
 
-/* 預約塊：初診綠、回診霧藍、未到紅、已結束灰。 */
+/* 預約塊：底色和今天頁的時間牌同一個意思（上午蜜黃、下午葉綠、晚上霧藍），未到紅、
+   已結束灰。初診、回診分在兩欄，回診左邊另外有一條粗線，不靠顏色分。 */
+:is(.wk-ev, .wk-row, .wk-tone).tint-honey,
+.wk-open.wk-tone-honey {
+  --tone-1: var(--tint-honey-1);
+  --tone-2: var(--tint-honey-2);
+}
+:is(.wk-ev, .wk-row, .wk-tone).tint-mist,
+.wk-open.wk-tone-mist {
+  --tone-1: var(--tint-mist-1);
+  --tone-2: var(--tint-mist-2);
+}
 .wk-ev {
-  background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
-  border: 1px solid var(--line-accent);
+  background: linear-gradient(112deg, var(--tone-1), var(--tone-2));
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-xs);
   color: var(--ink);
   align-items: center;
@@ -239,6 +254,32 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 格子夠寬才在名字旁邊寫時間；名字長、放不下時整個收起來（換到看不見的第二行），名字不讓位。 */
+.wk-ev-time {
+  display: none;
+}
+@container lane (min-width: 7.25rem) {
+  .wk-heads:not(:has(> :nth-child(7))) ~ .wk-bodies .wk-ev[data-lanes='1'] {
+    align-content: flex-start;
+    flex-wrap: wrap;
+  }
+  .wk-ev[data-lanes='1']::before {
+    content: '';
+    height: 100%;
+    margin-inline-end: calc(var(--space-4xs) * -1);
+  }
+  .wk-ev[data-lanes='1'] > .wk-ev-name {
+    max-width: calc(100% - 1.25rem);
+  }
+  .wk-heads:not(:has(> :nth-child(7)))
+    ~ .wk-bodies
+    .wk-ev[data-lanes='1']
+    > .wk-ev-time {
+    display: block;
+    font-size: var(--text-micro);
+    font-variant-numeric: tabular-nums;
+  }
 }
 /* 時間重疊、並排的窄格：名字小一號、分兩行；兩行還放不下時最後面寫「…」。 */
 .wk-ev:not([data-lanes='1']) {
@@ -283,8 +324,7 @@
   white-space: normal;
 }
 .wk-ev.is-follow {
-  background: linear-gradient(112deg, var(--tint-mist-1), var(--tint-mist-2));
-  border-color: var(--tint-mist-2);
+  border-inline-start: 0.25rem solid var(--field-border);
 }
 .wk-ev.is-late {
   background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
@@ -314,10 +354,6 @@
 }
 .appt-row.is-open.wk-open {
   margin-inline: 0;
-}
-.wk-open.wk-tone-follow {
-  --tone-1: var(--tint-mist-1);
-  --tone-2: var(--tint-mist-2);
 }
 .wk-open.wk-tone-late {
   --tone-1: var(--tint-alert-1);
@@ -397,7 +433,11 @@
 .wk-key > .is-ended {
   background: var(--tint-quiet-1);
 }
-.wk-key :is(.wk-off, .wk-past) {
+.wk-tone {
+  background: linear-gradient(112deg, var(--tone-1), var(--tone-2));
+  border-radius: var(--radius-xs);
+}
+.wk-key :is(.wk-off, .wk-past, .wk-tone) {
   border: 1px solid var(--line);
   height: 1.25rem;
   position: static;
@@ -470,9 +510,29 @@
 .wk-row:hover {
   background: var(--tint-quiet-1);
 }
+/* 時間塊：和今天頁的時間牌同一種（襯線數字、淡彩底、細框）。 */
 .wk-time {
-  font-size: var(--text-lg);
+  align-items: center;
+  align-self: center;
+  background: linear-gradient(112deg, var(--tone-1), var(--tone-2));
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  font-family: var(--font-figure);
+  font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
+  justify-content: center;
+  min-height: var(--control-height-md);
+  min-width: 4rem;
+  padding-inline: var(--space-3xs);
+}
+.wk-row.is-late .wk-time {
+  background: var(--tint-alert-1);
+  color: var(--danger);
+}
+.wk-row.is-ended .wk-time {
+  background: var(--surface);
+  border-color: var(--line);
 }
 .wk-who {
   min-width: 0;
@@ -486,16 +546,13 @@
   margin-left: var(--space-4xs);
   vertical-align: -0.125rem;
 }
+/* 初診只寫字；回診多一條粗的左邊線，往下掃就分得出來，不用顏色。 */
 .wk-kind {
-  background: var(--tint-leaf-1);
-  border-radius: var(--radius-xs);
-  padding: 0 var(--space-2xs);
+  border-inline-start: 0.25rem solid transparent;
+  padding-inline-start: var(--space-2xs);
 }
 .wk-row.is-follow .wk-kind {
-  background: var(--tint-mist-1);
-}
-.wk-row.is-late {
-  box-shadow: inset 0.25rem 0 0 var(--danger);
+  border-color: var(--field-border);
 }
 .wk-row.is-ended {
   color: var(--ink-muted);
@@ -545,6 +602,9 @@
   .wk-open,
   .wk-headcell {
     border: 1px solid CanvasText;
+  }
+  .wk-ev.is-follow {
+    border-inline-start-width: 0.25rem;
   }
   .wk-now {
     border-top-color: Highlight;

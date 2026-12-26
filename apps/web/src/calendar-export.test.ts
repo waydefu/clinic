@@ -11,6 +11,9 @@ const appointment = {
   kindLabel: '初診'
 };
 
+const DETAILS =
+  '看診請攜帶健保卡；未攜帶者本次看診須全額自費。要更改或取消，請來電 02-2577-1314。';
+
 describe('buildSummary', () => {
   it('names the clinic and the visit type only', () => {
     expect(buildSummary(appointment)).toBe('一森渼診所 初診');
@@ -34,10 +37,39 @@ describe('buildGoogleCalendarUrl', () => {
     );
   });
 
-  it('carries no patient identifiers in the query string', () => {
-    const raw = url.toString();
-    for (const secret of ['A123456789', '0912345678', '王測試'])
-      expect(raw).not.toContain(encodeURIComponent(secret));
+  // 每位客人都一樣的一句話：帶健保卡、要改或取消打哪支電話。
+  it('says to bring the NHI card and which number to call', () => {
+    expect(url.searchParams.get('details')).toBe(DETAILS);
+  });
+
+  // 預填網址沒有提醒時間的參數：不猜、不加。
+  it('sends only documented parameters', () => {
+    expect([...url.searchParams.keys()].sort()).toEqual([
+      'action',
+      'dates',
+      'details',
+      'location',
+      'text'
+    ]);
+  });
+
+  it('carries nothing that tells one patient from another', () => {
+    const raw = decodeURIComponent(
+      buildGoogleCalendarUrl({
+        ...appointment,
+        name: '王測試',
+        phone: '0912345678',
+        serviceLabel: '止鼾'
+      })
+    );
+    for (const secret of [
+      '王測試',
+      '0912345678',
+      '678',
+      '止鼾',
+      appointment.id
+    ])
+      expect(raw).not.toContain(secret);
   });
 });
 
@@ -77,6 +109,11 @@ describe('googleCalendarTarget', () => {
     expect(target.target).toBe('_self');
     const [head, tail] = target.href.split('#Intent;');
     expect(head).toBe(`intent://${web.replace('https://', '')}`);
+    // 說明裡的分號與標點都編碼過，不會把 intent 切斷。
+    expect(head).not.toMatch(/[;#]/);
+    expect(
+      new URL(head.replace('intent://', 'https://')).searchParams.get('details')
+    ).toBe(DETAILS);
     expect(tail).toContain('scheme=https;');
     expect(tail).toContain('package=com.google.android.calendar;');
     const fallback = /S\.browser_fallback_url=([^;]*);end$/.exec(tail)?.[1];

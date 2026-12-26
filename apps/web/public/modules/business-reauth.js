@@ -27,8 +27,9 @@ function waitForBridge(target) {
       cleanup();
       reject(new Error('重新登入功能載入逾時'));
     }, BRIDGE_TIMEOUT_MS);
-    target.addEventListener(BRIDGE_READY_EVENT, onReady, { once: true });
-    target.addEventListener(BRIDGE_FAILED_EVENT, onFailure, { once: true });
+    // cleanup 會把兩個都拿掉，只會跑一次。
+    target.addEventListener(BRIDGE_READY_EVENT, onReady);
+    target.addEventListener(BRIDGE_FAILED_EVENT, onFailure);
   });
 }
 

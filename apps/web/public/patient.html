@@ -541,6 +541,9 @@
                 </div>
                 <div class="booking-panel-title">
                   <h2 id="confirmation-heading">填寫基本資料</h2>
+                  <!-- 字緊接在標籤後面：中間有換行的話，第一行會比第二行多一格空白。 -->
+                  <!-- prettier-ignore -->
+                  <p id="booking-slot-gone" class="form-status" data-state="error" hidden>尚未選擇有效時段，<wbr />請返回上一步<wbr />重新選擇。</p>
                   <p
                     id="booking-confirmation-summary"
                     class="booking-context"
@@ -592,7 +595,7 @@
                           class="patient-fieldset"
                           aria-describedby="patient-nationality-error"
                         >
-                          <legend class="field-legend">
+                          <legend>
                             <span class="field-label"
                               >國籍<span
                                 class="required-mark"
@@ -659,7 +662,7 @@
                      月日兩格比照 GOV.UK 的 date input——`<fieldset>`＋`<legend>`
                      分組、逐格 label、`bday-month/day` 標準 autocomplete token。 -->
                         <fieldset class="patient-fieldset">
-                          <legend class="field-legend">
+                          <legend>
                             <span class="field-label"
                               >生日<span
                                 class="required-mark"
@@ -772,6 +775,8 @@
                 <p id="booking-contact-summary" class="field-hint" hidden>
                   已確認回診身分，沿用原聯絡資料。
                 </p>
+                <!-- 按送出的那一刻看得到約的是哪天幾點，不用捲回最上面核對；告知要緊貼送出鈕，所以放在告知上面。 -->
+                <p id="booking-summary" class="booking-context"></p>
                 <!-- OWNER-ANSWERS-2026-12-17：告知不是同意（LEGAL-BASIS-2026-12-08），
                      不再要人勾選；送出前看得到這一行就好。連結是真的
                      <a href="/privacy">：沒有 JavaScript 也讀得到全文，
@@ -817,13 +822,6 @@
               <h2 id="booking-complete-heading">預約已建立</h2>
               <p id="booking-complete-description" hidden></p>
               <div id="booking-result" class="booking-result"></div>
-              <!-- P12（業主 2026-07-27）：系統不寄簡訊、不寄信、不推播，這句不得暗示
-               系統會發提醒。取消要求送出後會被隱藏（見 patient-app.js 的取消處理）。 -->
-              <p
-                id="booking-complete-reminder"
-                class="booking-complete-reminder"
-                hidden
-              ></p>
               <p id="calendar-app-missing" role="status" hidden>
                 沒有開啟 Google 日曆，請自行記下預約時間。
               </p>
@@ -834,6 +832,9 @@
                 >
               </p>
               <div class="actions">
+                <!-- P12（業主 2026-07-27）：系統不寄簡訊、不寄信、不推播，這句不得暗示
+                 系統會發提醒。和下面的按鈕一起出現（見 patient-app.js 的 setCalendarExports）。 -->
+                <p id="booking-complete-reminder" hidden></p>
                 <a
                   class="button button-primary"
                   id="add-to-google-calendar"
@@ -907,7 +908,7 @@
           >
         </label>
         <fieldset class="patient-fieldset">
-          <legend class="field-legend">生日</legend>
+          <legend>生日</legend>
           <div class="date-input">
             <label
               ><span>月</span>

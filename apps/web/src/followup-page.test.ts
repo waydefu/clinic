@@ -141,7 +141,7 @@ describe('最上面那一塊', () => {
     });
   it('都做完了才說「回診都追完了」，並寫下一位哪天要追', async () => {
     const none = { rows: [], truncated: false };
-    expect(await show(none)).toContain('回診都追完了');
+    expect(await show(none)).toContain('回診<wbr>都追完了');
     expect(await show(none)).not.toContain('下一位要追的');
     expect(
       await show({
@@ -185,9 +185,7 @@ describe('最上面那一塊', () => {
     const html = contactsHtml(listed, state, TODAY);
     expect(html).toContain('過了時間還沒處理的');
     expect(html).not.toContain('之後才要打的');
-    expect(laterHtml(listed, state, TODAY)).toContain(
-      '之後才要打的（不算在上面的件數裡）</h3>'
-    );
+    expect(laterHtml(listed, state, TODAY)).toContain('之後才要打的</h3>');
     expect(laterHtml({ rows: [row()] }, state, TODAY)).toBe('');
     const page = readFileSync(
       new URL('../public/index.html', import.meta.url),
@@ -229,12 +227,12 @@ describe('最上面那一塊', () => {
       }
     };
     await refreshContacts(ctx, { force: true });
-    expect(box.innerHTML).toContain('回診都追完了');
+    expect(box.innerHTML).toContain('回診<wbr>都追完了');
     // admin-bootstrap 在頁面模組載入前會先寫上這一句。
     box.innerHTML = '';
     delete box.dataset.ready;
     await refreshContacts(ctx, { force: true });
-    expect(box.innerHTML).toContain('回診都追完了');
+    expect(box.innerHTML).toContain('回診<wbr>都追完了');
   });
 });
 

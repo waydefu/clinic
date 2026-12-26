@@ -1,5 +1,5 @@
 import { SLOT_MINUTE_MARKS } from '../vendor/domain/schedule.js';
-import { bannerHtml, datedLabel, renderTagPicker } from './admin-view.js';
+import { datedLabel, renderTagPicker } from './admin-view.js';
 import {
   BOOKABLE_ITEMS,
   BOOKING_KIND_LABELS,
@@ -14,6 +14,7 @@ import {
 } from './contact-view-model.js';
 import { phoneError, phoneHint, upsertPatient } from './patient-registry.js';
 import { hasPermission } from './permissions.js';
+import { scrollToElement } from './scroll-motion.js';
 import { dayText, slotWhen } from './slot-calendar.js';
 import { renderTagOptions } from './tag-picker.js';
 import { taipeiDate } from './taipei-time.js';
@@ -244,11 +245,21 @@ const CHECKS = {
 const issueOf = (field, ctx) =>
   !field.matches(':disabled') && CHECKS[field.id][1](field, ctx);
 
-const focusField = (field) =>
-  (field.matches('fieldset')
+// 焦點到要補的那一欄，整塊（欄名、輸入欄、紅字）捲進畫面：只靠瀏覽器的聚焦捲動，月曆會停在
+// 日期那一排，上面的紅字看不到。瞬間到位，聚焦後「讓開底部的條」才量得準。
+const focusField = (field, cover) => {
+  const group = field.matches('fieldset');
+  scrollToElement(
+    field.closest('.booking-field') ?? field,
+    group ? 'start' : 'center',
+    cover,
+    'instant'
+  );
+  (group
     ? field.querySelector('[data-slot-day][tabindex="0"], input:checked, input')
     : field
-  )?.focus();
+  )?.focus({ preventScroll: true });
+};
 
 // 伺服器拒絕的原因落在哪一欄；其他原因只寫在底部的條。
 const FIELD_OF_REASON = {
@@ -357,6 +368,34 @@ const slotText = (slot) =>
     ? '還沒選時間'
     : `${slotWhen(slot.startsAt)} ${KIND_LABELS[kind]}`;
 
+/**
+ * 底部的條：選了哪個時間、還缺什麼（同改期）。兩項以內寫名稱，再多只寫幾項，條才不會變高。
+ */
+function drawHint(ctx) {
+  const { elements } = ctx;
+  const slot = chosenSlot(ctx.state);
+  const lacks = [
+    ...new Set(
+      Object.entries(CHECKS).flatMap(([id, [name]]) =>
+        id !== 'booking-slot-group' && issueOf(elements[id], ctx) ? name : []
+      )
+    )
+  ];
+  const count = lacks.length;
+  const rest = count > 2 ? ` ${count} 項資料` : lacks.join('、');
+  // 都填好了才連初診、回診一起寫；還有缺的時候，時間一行、缺的一行。
+  const parts =
+    count === 0
+      ? [slotText(slot)]
+      : slot
+        ? [`${slotWhen(slot.startsAt)}，`, `還缺${rest}`]
+        : [`還缺時間${count > 2 ? '和' : '、'}${rest}`];
+  // 字都是固定的欄位名稱、件數與時間。
+  elements['booking-slot-hint'].innerHTML = assertRenderable(
+    parts.map((part) => `<span>${part}</span>`).join('')
+  );
+}
+
 /** 接手時表單上方那句話：資料從哪來（時間寫在「什麼時候」那一欄）。 */
 const takeoverNote = ({ read }) =>
   `來自 Google 日曆。${
@@ -438,7 +477,7 @@ function draw(ctx) {
   syncPhone(ctx);
 
   const slot = chosenSlot(state);
-  elements['booking-slot-hint'].textContent = slotText(slot);
+  drawHint(ctx);
   elements['booking-suggestion'].hidden =
     suggestion === undefined && takeover === undefined;
   elements['booking-suggestion-label'].textContent =
@@ -853,16 +892,11 @@ function doneDetail(state, appointment) {
 function showDone(ctx, { created, name, startsAt, noteLost, takenOver }) {
   const { elements } = ctx;
   const done = elements['booking-done'];
+  const detail = doneDetail(ctx.state, created);
   // 接手：下一步是回審核頁（那一格已經交給系統），所以那顆是主要按鈕。
   const seeClass = takenOver === undefined ? 'primary' : 'secondary';
   done.innerHTML = assertRenderable(
-    `<div id="booking-done-text">${bannerHtml({
-      figure: formatTime(startsAt),
-      lead: '約好了，',
-      day: datedLabel(startsAt),
-      title: name || '這位客人',
-      more: doneDetail(ctx.state, created)
-    })}</div>${takenOver === undefined ? '' : '<p class="booking-done-takeover">Google 日曆上那一格會跟著更新，不會變成兩筆。</p>'}${noteLost ? '<p class="booking-done-note">備註可能沒有存到，請打開這一筆確認。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
+    `<div id="booking-done-text"><div class="next-up-open is-banner"><span class="next-up-time"><strong>${formatTime(startsAt)}</strong></span><span class="next-up-body"><span class="next-up-lead">約好了，<wbr><span class="nowrap">${datedLabel(startsAt)}</span></span><span class="next-up-name">${escapeHtml(name || '這位客人')}</span></span>${detail && `<span class="next-up-meta"><span>${escapeHtml(detail)}</span></span>`}</div></div>${takenOver === undefined ? '' : '<p class="booking-done-takeover">Google 日曆上那一格會跟著更新，不會變成兩筆。</p>'}${noteLost ? '<p class="booking-done-note">備註可能沒有存到，請打開這一筆確認。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
   );
   elements['booking-workflow'].hidden = true;
   // 已經建好了，沒有東西可以「先不要」。
@@ -902,7 +936,7 @@ function failed(ctx, error) {
       draw(ctx);
     }
     ctx.showFieldError(field, `${reason}。${next}`);
-    focusField(field);
+    focusField(field, elements.status);
   }
   return unsure
     ? `不確定有沒有建立：${reason}。請按「重試」，不會重複建立。`
@@ -918,7 +952,6 @@ async function submit(ctx, event) {
     ctx.showFieldError(elements[id], issueOf(elements[id], ctx))
   );
   if (issues.length > 0) {
-    focusField(elements[issues[0]]);
     // 生日的月、日各自標紅字，也各算一處：寫的數字要和畫面上的紅字一樣多。
     const names = [...new Set(issues.map((id) => CHECKS[id][0]))];
     // 很多處時不逐一列：手機上會占掉三行，蓋住正要補的欄位。
@@ -929,6 +962,8 @@ async function submit(ctx, event) {
       'error',
       'booking-form-status'
     );
+    // 底部的條寫上原因後會變高，寫好才量得準。
+    focusField(elements[issues[0]], elements.status);
     return;
   }
   const bookedSlot = ctx.state.slots.find(({ id }) => id === slotId);
@@ -1064,6 +1099,7 @@ export function bindBookingPage(ctx) {
       if (target.name === 'nationality' && phone.hasAttribute('aria-invalid'))
         ctx.showFieldError(phone, issueOf(phone, ctx));
       if (target === phone || target.name === 'nationality') syncPhone(ctx);
+      drawHint(ctx);
     });
   elements['booking-returning'].addEventListener(
     'click',

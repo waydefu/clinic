@@ -31,6 +31,7 @@
 }
 
 .contact-list {
+  container: contacts / inline-size;
   display: grid;
   list-style: none;
   margin: 0;
@@ -165,6 +166,25 @@
   flex-wrap: wrap;
   gap: var(--space-2xs);
   justify-content: flex-end;
+}
+
+/* 按鈕排在「誰在追」下拉下面時（手機、字放大兩倍）拉開，不會按錯。 */
+.contact-meta + .contact-acts {
+  margin-block-start: var(--space-2xs);
+}
+
+/* 會結束這一件的（不要再聯絡、不用回診）：不上底色、只有一條淡框，字細一階，靠左和
+   其他幾顆分開。 */
+.contact-acts > .contact-quiet {
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--ink-muted);
+  font-weight: var(--weight-regular);
+  margin-inline-end: auto;
+}
+.contact-acts > .contact-quiet:hover {
+  background: var(--tint-quiet-1);
+  color: var(--ink);
 }
 
 .contact-acts .button {
@@ -338,7 +358,7 @@
   }
 
   .contact-acts {
-    container-type: inline-size;
+    container: acts / inline-size;
     /* 和上面的「誰在追」下拉拉開，手指才不會按錯。 */
     margin-block-start: var(--space-2xs);
   }
@@ -348,14 +368,14 @@
   }
 }
 
-@container (max-width: 21rem) {
+@container acts (max-width: 21rem) {
   .contact-acts > [data-contact-outcome] {
     flex: 1 1 calc(50% - var(--space-2xs));
   }
 }
 
 /* 多了「約回診」一行放不下五顆：第一行三顆、第二行兩顆，都排滿寬度。 */
-@container (21rem < width <= 34rem) {
+@container acts (21rem < width <= 34rem) {
   .contact-acts:has([data-contact-outcome='book']) > [data-contact-outcome] {
     flex: 1 1 calc(33% - var(--space-2xs));
   }
@@ -367,15 +387,19 @@
     width: auto;
   }
 
-  .contact-row {
-    align-items: center;
-    column-gap: var(--space-md);
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
+  /* 按鈕在右邊另成一欄；字放大到兩倍時放不下，按鈕留在下面，姓名才不會一字一行。 */
+  @container contacts (min-width: 28rem) {
+    .contact-row {
+      align-items: center;
+      column-gap: var(--space-md);
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
 
-  .contact-row > .contact-acts {
-    grid-column: 2;
-    grid-row: 1 / span 4;
+    .contact-row > .contact-acts {
+      grid-column: 2;
+      grid-row: 1 / span 4;
+      margin-block-start: 0;
+    }
   }
 
   .contact-row > .contact-form,

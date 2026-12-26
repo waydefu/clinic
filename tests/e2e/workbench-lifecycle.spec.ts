@@ -100,7 +100,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const FROM_TODAY =
-  '這裡先列今天和之後的。要找以前的，請輸入姓名或電話，或選狀態。';
+  '先列今天和之後的；打字或選狀態，也找最近一週的。更早的只找還沒處理完的。';
 
 test.describe('營運首頁指揮中心', () => {
   test('沒有待辦時保持安靜，不顯示一排零', async ({ page }) => {
@@ -110,9 +110,8 @@ test.describe('營運首頁指揮中心', () => {
     // 零筆的待辦不出現：沒有一排零，也沒有空殼。
     await expect(page.locator('#task-list .task-pill')).toHaveCount(0);
     await expect(page.locator('#task-summary')).toHaveText('目前沒有待辦事項');
-    // 今天一位都沒有：同一塊橫幅寫 0 位，不能按；清單不再說一次。
+    // 今天一位都沒有：寫一句大字，不能按；清單不再說一次。
     const next = page.locator('#next-up');
-    await expect(next).toContainText('0 位');
     await expect(next).toContainText(/今天沒有(預約|門診)/);
     await expect(next.locator('a, button')).toHaveCount(0);
     await expect(page.locator('#today-list')).toHaveText('');
@@ -1427,7 +1426,7 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await expect(empty).toBeVisible();
     await expect(empty).toContainText('沒有符合條件的預約');
     await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
-    // 今天頁沒有預約時由橫幅說；看別天時清單用同一種空狀態，說明是沒預約還是沒開門診。
+    // 今天頁沒有預約時由上面那句大字說；看別天時清單用同一種空狀態，說明是沒預約還是沒開門診。
     await page.goto('/staff#overview');
     await expect(page.locator('#next-up')).toContainText(/今天沒有(預約|門診)/);
     await page.locator('#today-next').click();
@@ -2315,7 +2314,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await card.locator('[data-appointment-action="cancel"]').click();
       await chooseWho(panel, 'clinic');
       await expect(panel.locator('button[type="submit"]')).toHaveText(
-        '取消預約'
+        '確認取消'
       );
       await panel.locator('[data-card-panel-close]').click();
 
@@ -3601,8 +3600,13 @@ test.describe('W2 第二輪', () => {
   }
 
   // 結果訊息黏在頂端：捲到那一列之後才出現的話，名字會被推到訊息底下。
-  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
-    test(`從今天頁按「登錄回診」，看得到是在替誰登錄（${reducedMotion}）`, async ({
+  // 「版面還在動」：表單出現後，上面的內容又縮了幾格才到位（電腦忙的時候會這樣）。
+  for (const [reducedMotion, settling] of [
+    ['no-preference', false],
+    ['reduce', false],
+    ['reduce', true]
+  ] as const) {
+    test(`從今天頁按「登錄回診」，看得到是在替誰登錄（${reducedMotion}${settling ? '，版面還在動' : ''}）`, async ({
       page
     }) => {
       await page.emulateMedia({ reducedMotion });
@@ -3624,6 +3628,18 @@ test.describe('W2 第二輪', () => {
       }, STORAGE_KEY);
       await page.goto('/staff#overview');
       await page.reload();
+      if (settling)
+        await page.evaluate(() => {
+          const list = document.querySelector<HTMLElement>('#follow-up-list')!;
+          list.style.setProperty('transition', 'none', 'important');
+          let extra = 60;
+          const shrink = () => {
+            if (list.querySelector('[data-follow-up-form]')) extra -= 10;
+            list.style.paddingTop = `${extra}px`;
+            if (extra > 0) requestAnimationFrame(shrink);
+          };
+          shrink();
+        });
       await page.getByRole('button', { name: '登錄回診' }).nth(3).click();
       const row = page
         .locator('[data-followup-row]')

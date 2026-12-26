@@ -309,7 +309,12 @@
           <strong id="sync-title" hidden>現在更新不了</strong>
           <span id="sync-text"></span>
           <button id="sync-refresh" class="text-button" type="button">
-            重新整理資料
+            <span
+              class="sync-icon"
+              data-icon="refresh"
+              aria-hidden="true"
+            ></span
+            ><span class="sync-word">重新整理資料</span>
           </button>
           <span id="sync-said" class="visually-hidden" role="status"></span>
         </p>
@@ -554,6 +559,12 @@
           <!-- 這個容器刻意不是 live region：內容整批換掉，aria-live 會把整張清單逐列重唸。
                筆數由上方 #appointment-result-summary 公告。 -->
           <div id="appointments" class="card-list"></div>
+          <a
+            class="button button-primary find-create"
+            href="#booking-section"
+            data-booking-shortcut
+            ><span data-icon="plus" aria-hidden="true"></span>建立預約</a
+          >
           <nav
             id="appointment-pagination"
             class="appointment-pagination"

@@ -8,6 +8,23 @@
 const DEPTH = 'bookingDepth';
 const RESULT = 'result';
 
+// 第二步起的葉蔭與樹：第一步用不到，跟著這個模組一起到，不佔首屏。沒下載到只是少了裝飾。
+const brand = document.createElement('link');
+brand.rel = 'stylesheet';
+brand.href = '../patient-brand.css';
+document.head.append(brand);
+
+// 送出後結果不明時只留「重試」（patient-app.js 標上 data-only）。客人改了內容或時段，
+// 就把「送出預約」還給他；訊息換掉時按鈕跟著消失，本來就會還。
+for (const [type, where] of [
+  ['input', '#patient-booking-form'],
+  ['click', '[data-patient-slot]']
+])
+  document.addEventListener(type, ({ target }) => {
+    if (target instanceof Element && target.closest(where))
+      document.querySelector('[data-only]')?.removeAttribute('data-only');
+  });
+
 /**
  * @param {{ allow: (step: number) => boolean, show: (step: number) => void }} options
  *   `allow`：現在可不可以換到這一步；`show`：換到這一步

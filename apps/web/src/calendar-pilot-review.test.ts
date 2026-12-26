@@ -8,6 +8,7 @@ import {
 } from '../../../scripts/check-design-tokens.mjs';
 import {
   allClear,
+  byDate,
   candidateCategory,
   candidateDetail,
   candidateGroup,
@@ -208,6 +209,53 @@ describe('calendar review per-field comparison', () => {
       expect(
         compareRows({ ...base, kind, appointmentId: null })[0]?.clinic
       ).toBe('診所沒有這筆');
+  });
+});
+
+describe('沒加進診所就在 Google 上刪掉的忙碌', () => {
+  const before = {
+    displayLabel: '忙碌：會議',
+    startsAt: '2030-09-08T06:00:00.000Z',
+    endsAt: '2030-09-08T06:30:00.000Z'
+  };
+  const released = {
+    ...base,
+    kind: 'release_block',
+    displayLabel: '忙碌：會議',
+    appointmentId: null,
+    before
+  };
+  const google = ['9月8日（日）', '14:00–14:30'];
+
+  it('時間寫明是 Google 日曆「原本」的；事件自己不帶時間時，用刪掉前的時間', () => {
+    for (const gone of [
+      released,
+      // 刪掉的事件常常只剩編號：讀不出標題與時間。
+      { ...released, displayLabel: '診所預約', startsAt: null, endsAt: null }
+    ]) {
+      const shown = shownCandidate(
+        gone.startsAt === null ? gone : { ...gone, ...before },
+        undefined
+      );
+      expect(shown).toMatchObject({ kind: 'release_block', before: null });
+      expect(shown.displayLabel).toBe('忙碌：會議');
+      expect(compareRows(shown)).toMatchObject([
+        { source: 'Google 日曆原本', clinic: '診所沒有這筆', google }
+      ]);
+    }
+  });
+
+  it('兩邊的時間都讀不到時只寫已刪除，不說「原本已刪除」；診所有的那一種不變', () => {
+    const unknown = { ...released, startsAt: null, endsAt: null, before: null };
+    expect(compareRows(shownCandidate(unknown, undefined))[0]).toMatchObject({
+      google: '已刪除'
+    });
+    expect(
+      compareRows(shownCandidate(unknown, undefined))[0]?.source
+    ).toBeUndefined();
+    expect(
+      compareRows({ ...released, appointmentId: 'block_1' })[0]?.source
+    ).toBeUndefined();
   });
 });
 
@@ -483,7 +531,7 @@ describe('candidate headline: one sentence for every kind', () => {
         displayLabel: '格式需修正'
       })
     ).toBe(
-      '請按「在 Google 日曆打開」看原本的標題。是預約或忙碌，按「補上資料」；都不是，按「不採用這筆事件」'
+      '請先看 Google 日曆上的標題。是預約或忙碌就補上資料，都不是就不採用'
     );
     const moved = { ...named, kind: 'update_appointment' };
     expect(candidateDetail({ ...moved, before })).toBe('初診 止鼾');
@@ -523,7 +571,6 @@ describe('calendar review candidate subject (F-W12-02)', () => {
         appointmentPatientName: '合成患者甲'
       })
     ).toEqual({
-      title: '合成患者甲',
       who: '「合成患者甲」',
       booking: '「合成患者甲」的預約'
     });
@@ -532,7 +579,6 @@ describe('calendar review candidate subject (F-W12-02)', () => {
   it('never quotes the generic clinic label as if it were a name', () => {
     const subject = candidateSubject({ displayLabel: '診所預約' });
     expect(subject).toEqual({
-      title: '這筆預約',
       who: '這筆預約',
       booking: '這筆預約'
     });
@@ -541,7 +587,6 @@ describe('calendar review candidate subject (F-W12-02)', () => {
 
   it('keeps a test calendar title, with the patient code written plainly', () => {
     expect(candidateSubject({ displayLabel: 'A17，初診，止鼾' })).toEqual({
-      title: '測試患者 17，初診，止鼾',
       who: '「測試患者 17，初診，止鼾」',
       booking: '「測試患者 17，初診，止鼾」的預約'
     });
@@ -1003,6 +1048,53 @@ describe('takeoverNoticeLines', () => {
     // 封存也會走到這裡，那時預約還在：不能只說預約刪除了。
     expect(takeoverNoticeLines({ reason: 'delete_blocked' })[1]).toBe(
       '預約已經刪除或封存，但日曆上那一格沒有刪成，請到 Google 日曆自己刪掉。'
+    );
+  });
+});
+
+describe('order of the review list', () => {
+  const at = (id: string, startsAt: string | null, clinic?: string) => ({
+    ...base,
+    candidateId: id,
+    startsAt,
+    before: clinic
+      ? { displayLabel: base.displayLabel, startsAt: clinic, endsAt: clinic }
+      : null
+  });
+
+  it('puts the nearest date first and what has no readable time last, in the order it came', () => {
+    const order = byDate([
+      at('none-1', null),
+      at('late', '2030-09-20T02:00:00.000Z'),
+      at('unreadable', 'not a time'),
+      at('deleted', null, '2030-09-10T02:00:00.000Z'),
+      at('early', '2030-09-04T02:00:00.000Z'),
+      // Moved away from the 3rd: the clinic still expects the customer then.
+      at('moved', '2030-09-30T02:00:00.000Z', '2030-09-03T02:00:00.000Z')
+    ]).map((item: { candidateId: string }) => item.candidateId);
+    expect(order).toEqual([
+      'moved',
+      'early',
+      'deleted',
+      'late',
+      'none-1',
+      'unreadable'
+    ]);
+  });
+});
+
+describe('card text matches what the card shows', () => {
+  it('never points at a time when the card may say the time cannot be read', () => {
+    const lost = {
+      ...base,
+      kind: 'unmatched',
+      status: 'conflict',
+      displayLabel: '未對應事件',
+      startsAt: null,
+      endsAt: null
+    };
+    expect(candidateDetail(lost)).toBe(
+      '請打開 Google 日曆，看這一筆寫的是誰，再到工作臺幫客人約'
     );
   });
 });

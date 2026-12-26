@@ -79,7 +79,7 @@ export function rangeParts(startsAt, endsAt) {
 
 export const CLINIC_SOURCE = '診所';
 export const GOOGLE_SOURCE = 'Google 日曆';
-const NO_CLINIC = '診所沒有這筆';
+export const NO_CLINIC = '診所沒有這筆';
 const TIME_FIELD = '時間（台北）';
 
 function timed(item, startOnly) {
@@ -107,18 +107,25 @@ export function compareRows(candidate) {
     isGone(candidate)
       ? '已刪除'
       : '時間無法判讀');
-  // 比時間本身，不比畫面字串：字串沒有年份，跨年同月日會被當成相同。
-  const sameTime = (left, right) =>
-    Date.parse(left.startsAt) === Date.parse(right.startsAt) &&
-    Date.parse(left.endsAt) === Date.parse(right.endsAt);
+  /** @type {{ field: string, clinic: string | string[], google: string | string[], source?: string, same: boolean }[]} */
   const rows = [
     {
       field: TIME_FIELD,
       clinic,
       google,
+      // 事件已經刪掉了：寫的是它原本的時間。
+      source:
+        neverClosed(candidate) && candidate.startsAt
+          ? `${GOOGLE_SOURCE}原本`
+          : undefined,
       same:
+        // 比時間本身，不比畫面字串：字串沒有年份，跨年同月日會被當成相同。
         Array.isArray(clinic) && Array.isArray(google)
-          ? sameTime(candidate.before, candidate)
+          ? ['startsAt', 'endsAt'].every(
+              (edge) =>
+                Date.parse(candidate.before[edge]) ===
+                Date.parse(candidate[edge])
+            )
           : clinic === google
     }
   ];
@@ -140,17 +147,18 @@ export function compareRows(candidate) {
  * 通用的「診所預約」改寫「這筆預約」，不會出現「「診所預約」的預約」。
  * 測試日曆自己的標題照原樣，只把開頭的代碼換掉（「測試患者 17 初診 止鼾」）。
  */
-export function candidateSubject(candidate) {
-  const name = candidate.appointmentPatientName;
-  if (typeof name === 'string' && name !== '')
-    return { title: name, who: `「${name}」`, booking: `「${name}」的預約` };
-  if (candidate.displayLabel === '診所預約')
-    return { title: '這筆預約', who: '這筆預約', booking: '這筆預約' };
+export function candidateSubject({
+  appointmentPatientName: name,
+  displayLabel: label
+}) {
   // 伺服器不留標題的事件（可能有個資）只有代稱，不當成名字寫出來。
-  if (/^(格式需修正|未對應事件)$/.test(candidate.displayLabel))
-    return { title: '這個事件', who: '這個事件', booking: '這個事件' };
-  const label = readableLabel(candidate.displayLabel);
-  return { title: label, who: `「${label}」`, booking: `「${label}」的預約` };
+  const generic =
+    label === '診所預約'
+      ? '這筆預約'
+      : /^(格式需修正|未對應事件)$/.test(label) && '這個事件';
+  if (!name && generic) return { who: generic, booking: generic };
+  const who = `「${name || readableLabel(label)}」`;
+  return { who, booking: `${who}的預約` };
 }
 
 /** 測試患者代碼「A01」不給員工看，寫成「測試患者 1」；送出的值仍是代碼。 */
@@ -195,14 +203,21 @@ export function candidateGroup(candidate) {
  * 伺服器的候選換成畫面要說的樣子（送出的編號與版本不變）。
  * - 還沒採用過的忙碌事件在 Google 上又改了一次，伺服器記成 update_block，before 是
  *   上一次的 Google 時間。診所從來沒有這一段，所以照新的忙碌時段說。
- *   還沒採用就在 Google 上刪掉的（neverClosed）也一樣，診所那一欄不寫時間。
+ *   還沒採用就在 Google 上刪掉的（neverClosed）也一樣，診所那一欄不寫時間；
+ *   刪掉的事件常常不帶時間，寫的是 before 那個它原本的時間。
  * - 清單沒帶診所的時間：用單筆預約讀到的補上；已取消、爽約的不補，那不是現在的時間。
  * - visit：診所這筆已到診或看完，時間不能再改（伺服器一定拒絕採用）。
  */
 export function shownCandidate(candidate, booking) {
   if (candidate.kind === 'update_block' && !candidate.appointmentId)
     return { ...candidate, kind: 'create_block', before: null };
-  if (neverClosed(candidate)) return { ...candidate, before: null };
+  if (neverClosed(candidate))
+    return {
+      ...candidate,
+      ...candidate.before,
+      kind: candidate.kind,
+      before: null
+    };
   if (
     lacksClinicTime(candidate) &&
     booking?.startsAt &&
@@ -223,6 +238,18 @@ const VISIT_WORDS = { arrived: '到診', completed: '看完' };
 
 const isPendingMove = (candidate) =>
   candidate.kind === 'update_appointment' && candidate.status === 'pending';
+
+/**
+ * 依預約日期由近到遠排（兩邊不同時看較早的那一個）；讀不到時間的留在最後，照原本
+ * 的先後。只影響畫面：清單由伺服器一次給完，沒有分頁。
+ */
+export const byDate = (candidates) => {
+  const day = ({ before, startsAt }) =>
+    Math.min(
+      ...[before?.startsAt, startsAt].map((at) => Date.parse(at) || Infinity)
+    );
+  return candidates.sort((a, b) => day(a) - day(b) || 0);
+};
 
 /** 連到診所預約的變更，診所一定有這筆；沒有時間是讀不到，不能說「沒有」。 */
 export const lacksClinicTime = (candidate) =>
@@ -310,8 +337,12 @@ const BUSY_EFFECT = {
 
 const KIND_WORDS = { initial: '初診', follow_up: '回診' };
 
-/** takeable：卡片上有「新增這筆預約」可以按，下一步就是按它。 */
-export function candidateDetail(candidate, takeable = false) {
+/**
+ * takeable：卡片上有「新增這筆預約」可以按，下一步就是按它。
+ * busyOnly：現在只能設成忙碌，預約要到工作臺建立。「不採用」只記下這筆處理過，診所與
+ * Google 日曆都不動，所以另外約好之後用它結掉這張卡。
+ */
+export function candidateDetail(candidate, takeable = false, busyOnly = false) {
   const label = readableLabel(candidate.displayLabel);
   const prefill = candidate.titlePrefill;
   if (prefill !== undefined)
@@ -332,7 +363,7 @@ export function candidateDetail(candidate, takeable = false) {
   if (candidate.displayLabel === '未對應事件')
     return candidate.suggestedPatientId
       ? ''
-      : `請打開 Google 日曆，看這個時間寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}`;
+      : `請打開 Google 日曆，看這一筆寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}`;
   // 審核後變成衝突的門診預約只能照診所的：寫出要改時間或取消該去哪裡。
   // 回應沒有說這筆是不是已到診，所以不能改的情形也一起寫，不叫人白跑一趟。
   const clinicOnly = candidate.visit
@@ -343,7 +374,7 @@ export function candidateDetail(candidate, takeable = false) {
   if (candidate.displayLabel === '格式需修正')
     return (
       clinicOnly ||
-      '請按「在 Google 日曆打開」看原本的標題。是預約或忙碌，按「補上資料」；都不是，按「不採用這筆事件」'
+      `請先看 Google 日曆上的標題。${busyOnly ? '\n是忙碌：按「設成忙碌時段」\n是客人的預約：到工作臺建立，再按「不採用這筆事件」，最後刪掉 Google 日曆那一格\n都不是：按「不採用這筆事件」' : '是預約或忙碌就補上資料，都不是就不採用'}`
     );
   const what = candidate.appointmentPatientName
     ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。
@@ -430,12 +461,13 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
 export function textNode(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
-  // 「Google 日曆」與「1月9日（六）14:30」（含到幾點）整塊換行，不從中間拆開。
+  // 「Google 日曆」、「1月9日（六）14:30」（含到幾點）與引號裡的字整塊換行，不從
+  // 中間拆開；一塊比整行還寬時才在塊內換行。
   if (tag !== 'p') node.textContent = text;
   else
     node.append(
       ...String(text)
-        .split(/(Google 日曆|\d+月\d+日（.）[\d:–]+)/)
+        .split(/(「[^」]+」|Google 日曆|\d+月\d+日（.）[\d:–]+)/)
         .map((part, index) =>
           index % 2 ? textNode('span', 'cp-when', part) : part
         )
@@ -451,7 +483,8 @@ export function whenChunks(piece) {
   return piece.split(/(?=（)|(?=–.)/);
 }
 
-const withBreaks = (nodes) =>
+/** 每一段之間可以換行。 */
+export const withBreaks = (nodes) =>
   nodes.flatMap((node, index) =>
     index === 0 ? [node] : [document.createElement('wbr'), node]
   );
@@ -475,16 +508,14 @@ export function whenSpans(value) {
   );
 }
 
-/** 把 compareRows 畫進 <dl>：不同的欄位有「兩邊不同」字樣，不只靠顏色。 */
-export function renderComparison(list, rows) {
+/**
+ * 把 compareRows 畫進 <dl>：每一邊的時間是一塊，寫來源、日期與時間。choices 有這一邊
+ * 的決定時，整塊就是那顆按鈕（最後一個元素是動作文字），時間不用再寫第二次。
+ */
+export function renderComparison(list, rows, choices = []) {
   for (const row of rows) {
     const isTime = row.field === TIME_FIELD;
-    const group = textNode(
-      'div',
-      `cp-diff-field ${isTime ? 'cp-time' : 'cp-wrote'}`,
-      ''
-    );
-    if (!row.same) group.dataset.changed = '';
+    const group = textNode('div', isTime ? 'cp-time' : 'cp-wrote', '');
     group.append(
       textNode('dt', 'cp-sr', row.same ? row.field : `${row.field} 兩邊不同`)
     );
@@ -492,23 +523,23 @@ export function renderComparison(list, rows) {
       ? [['兩邊相同', row.google]]
       : [
           [CLINIC_SOURCE, row.clinic],
-          [GOOGLE_SOURCE, row.google]
+          [row.source ?? GOOGLE_SOURCE, row.google]
         ];
-    for (const [source, text] of sides) {
+    for (const [index, [source, text]] of sides.entries()) {
       if (text === NO_CLINIC) continue;
       const detail = document.createElement('dd');
-      const value = textNode(
-        'span',
-        `cp-value ${Array.isArray(text) ? '' : text === '已刪除' ? 'cp-figure' : 'cp-note'}`,
-        ''
-      );
       if (isTime) {
+        const block = choices[index] ?? textNode('div', '', '');
+        const value = textNode(
+          'span',
+          Array.isArray(text) ? 'cp-value' : 'cp-note',
+          ''
+        );
         value.append(...whenSpans(text));
-        detail.append(textNode('span', 'cp-source', source), ' ', value);
-      } else {
-        value.append(`${source}寫「${text}」`);
-        detail.append(value);
-      }
+        block.classList.add('cp-side');
+        block.prepend(textNode('span', '', source), ' ', value, ' ');
+        detail.append(block);
+      } else detail.textContent = `${source}寫「${text}」`;
       group.append(detail);
     }
     list.append(group);

@@ -3,6 +3,7 @@ import {
   STATUS_ROW,
   headcount,
   itemText,
+  periodOf,
   noShowText,
   statusIcon,
   statusKey
@@ -157,6 +158,7 @@ function eventOf(state, appointment, now) {
   );
   const name = record?.name ?? '（未留姓名）';
   const [statusText] = STATUS_ROW[status];
+  const [, tint, period] = periodOf(appointment.startsAt);
   const time = clockOf(start);
   const kindLabel = BOOKING_KIND_LABELS[kind];
   const item = itemText(appointment.itemLabel);
@@ -171,6 +173,8 @@ function eventOf(state, appointment, now) {
     kindLabel,
     item,
     tone,
+    tint,
+    period,
     status,
     label: [name, time, kindLabel, item, statusText].filter(Boolean).join('，')
   };
@@ -378,6 +382,18 @@ function keyHtml(model) {
       (key) =>
         `<li class="is-${tones.get(key)}">${statusIcon(key)}${STATUS_ROW[key][0]}</li>`
     );
+  // 底色是上午、下午還是晚上；未到與已結束另有自己的底色。
+  const periods = new Map(
+    model.shownDays
+      .flatMap((day) => day.events)
+      .filter(({ tone }) => tone === 'live')
+      .map((event) => [event.tint, event.period])
+  );
+  for (const tint of ['honey', 'leaf', 'mist'])
+    if (periods.has(tint))
+      items.push(
+        `<li><span class="wk-tone tint-${tint}"></span>${periods.get(tint)}</li>`
+      );
   if (
     model.noSlots ||
     model.shownDays.some(({ off }) => off.closed.length + off.fixed.length > 0)
@@ -401,8 +417,10 @@ const hoursHtml = (intervals) =>
     )
     .join('、');
 
+// 底色和今天頁同一個意思：上午蜜黃、下午葉綠、晚上霧藍；未到紅、已結束灰。初診、回診看欄名
+// 與文字，回診另外有一條粗的左邊線，不靠顏色。
 const eventClass = (event, open) =>
-  `is-${event.tone} is-${event.kind === 'follow_up' ? 'follow' : 'initial'}${open ? ' is-open' : ''}`;
+  `is-${event.tone} tint-${event.tint} is-${event.kind === 'follow_up' ? 'follow' : 'initial'}${open ? ' is-open' : ''}`;
 
 const controls = (event, open) =>
   `data-week-event="${escapeHtml(event.id)}" aria-expanded="${open}"${open ? ` aria-controls="appt-detail-${escapeHtml(event.id)}"` : ''} aria-label="${escapeHtml(event.label)}"`;
@@ -414,7 +432,7 @@ const controls = (event, open) =>
 function openHost(event, date, cell) {
   const id = escapeHtml(event.id);
   const consultant = cell?.(event.id) ?? '';
-  return `<div class="appt-row is-find is-open wk-open wk-tone-${event.tone === 'live' ? (event.kind === 'follow_up' ? 'follow' : 'initial') : event.tone}" data-appointment-card="${id}" data-appointment-start="${Date.parse(event.startsAt)}" role="group" aria-label="${escapeHtml(`${event.name}的預約`)}"><div class="wk-open-head"><p class="wk-open-title"><span class="wk-open-time">${monthDay(date)}（${WEEKDAY_CHARS[(weekdayOf(date) + 6) % 7]}）${event.time}</span><strong>${escapeHtml(event.name)}</strong></p><p class="wk-open-what"><span class="appt-kind is-${event.kind === 'follow_up' ? 'follow' : 'initial'}">${event.kindLabel}</span>${event.item ? `<span>${escapeHtml(event.item)}</span>` : ''}${event.phone ? `<span class="nowrap">${escapeHtml(event.phone)}</span>` : ''}${statusHtml(event)}</p>${consultant === '' ? '' : `<span class="appt-consultant">${consultant}</span>`}<button class="button button-secondary wk-close" type="button" data-appointment-open="${id}" aria-expanded="true" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`收起 ${event.name} 的預約`)}">收起</button></div></div>`;
+  return `<div class="appt-row is-find is-open wk-open wk-tone-${event.tone === 'live' ? event.tint : event.tone}" data-appointment-card="${id}" data-appointment-start="${Date.parse(event.startsAt)}" role="group" aria-label="${escapeHtml(`${event.name}的預約`)}"><div class="wk-open-head"><p class="wk-open-title"><span class="wk-open-time">${monthDay(date)}（${WEEKDAY_CHARS[(weekdayOf(date) + 6) % 7]}）${event.time}</span><strong>${escapeHtml(event.name)}</strong></p><p class="wk-open-what"><span class="appt-kind is-${event.kind === 'follow_up' ? 'follow' : 'initial'}">${event.kindLabel}</span>${event.item ? `<span>${escapeHtml(event.item)}</span>` : ''}${event.phone ? `<span class="nowrap">${escapeHtml(event.phone)}</span>` : ''}${statusHtml(event)}</p>${consultant === '' ? '' : `<span class="appt-consultant">${consultant}</span>`}<button class="button button-secondary wk-close" type="button" data-appointment-open="${id}" aria-expanded="true" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`收起 ${event.name} 的預約`)}">收起</button></div></div>`;
 }
 
 function notesHtml(notes) {
@@ -489,7 +507,7 @@ function gridHtml(model, openId, cell) {
           .map(({ appointment: event, lane: index, laneCount }) => {
             const open = event.id === openId;
             if (open) host = openHost(event, day.date, cell);
-            return `<button type="button" class="wk-ev ${eventClass(event, open)}" ${controls(event, open)} title="${escapeHtml(event.label)}" data-at="${event.start - from}" data-len="${SLOT_DURATION_MINUTES}" data-lane="${index}" data-lanes="${laneCount}">${statusIcon(event.status)}<span class="wk-ev-name">${escapeHtml(event.name)}</span></button>`;
+            return `<button type="button" class="wk-ev ${eventClass(event, open)}" ${controls(event, open)} title="${escapeHtml(event.label)}" data-at="${event.start - from}" data-len="${SLOT_DURATION_MINUTES}" data-lane="${index}" data-lanes="${laneCount}">${statusIcon(event.status)}<span class="wk-ev-name">${escapeHtml(event.name)}</span><span class="wk-ev-time">${event.time}</span></button>`;
           })
           .join('');
         return `<div class="wk-lane" role="group" aria-label="${label}">${fixed}${buttons}</div>`;
@@ -504,7 +522,7 @@ function gridHtml(model, openId, cell) {
   return `<div class="wk wk-grid"><div class="wk-heads"><div></div>${heads}</div><div class="wk-bodies" data-origin="${from}" data-span="${span}"><div class="wk-axis" aria-hidden="true">${hours}</div>${bodies}</div>${host === '' ? '' : `<div class="wk-sheet">${host}</div>`}</div>`;
 }
 
-/** 「3 位，另有爽約 1 位」：和今天頁同一個算法，爽約不算進位數。 */
+/** 「3 位，另有爽約 1」：和今天頁同一個算法，爽約不算進位數。 */
 const countText = (day) => {
   const { total, noShow } = headcount(day.events.map(({ status }) => status));
   return `${total} 位${noShowText(noShow)}`;

@@ -100,7 +100,8 @@ const CEILINGS = {
     // 2026-10-12 內頁改版把頁首、醫師頁、療程頁與預約區塊的留白改成 3／4rem 這兩階，
     // 並刪掉舊首頁殘留規則，降到 3。
     'clinic-site.css': 3,
-    'styles.css': 1,
+    // 2026-12-25 頁尾電話改用一般的左右留白，最後一個端點拿掉了。
+    'styles.css': 0,
     'workbench.css': 0
   },
   '容器 clamp 端點': {
@@ -863,7 +864,9 @@ async function main() {
     slotCalendar,
     consultantUi,
     intakePrint,
-    patientManaged
+    patientManaged,
+    patientBrand,
+    clearBanner
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -881,7 +884,9 @@ async function main() {
     read('slot-calendar.css'),
     read('consultant-ui.css'),
     read('intake-print.css'),
-    read('patient-managed.css')
+    read('patient-managed.css'),
+    read('patient-brand.css'),
+    read('clear-banner.css')
   ]);
 
   const base = definedTokens(styles);
@@ -1000,6 +1005,29 @@ async function main() {
       {
         source: patientManaged,
         scope: new Set([...withBase(clinicBooking), ...brand]),
+        full: true
+      }
+    ],
+    // patient-brand.css（第二步起的葉蔭與樹）同樣在 clinic-booking.css 之後才載入。
+    [
+      'patient-brand.css',
+      {
+        source: patientBrand,
+        scope: new Set([
+          ...withBase(clinicBooking),
+          ...brand,
+          ...definedTokens(patientBrand)
+        ]),
+        full: true
+      }
+    ],
+    // clear-banner.css（沒有事情要處理的畫面）工作臺與日曆審核都會載入，兩邊都在
+    // workbench.css 之後。
+    [
+      'clear-banner.css',
+      {
+        source: clearBanner,
+        scope: new Set([...withBase(workbench), ...definedTokens(clearBanner)]),
         full: true
       }
     ],

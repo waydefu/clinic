@@ -272,7 +272,7 @@ const panelsHtml = (appointment) => {
     `<button class="button button-tertiary" type="button" data-card-panel-close>${label}</button>`;
   return [
     `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden><p class="appt-panel-who">改期，原本是：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><div class="appt-panel-actions"><p data-reschedule-hint></p><button class="button button-primary" type="submit">確認改期</button>${close('不改期')}</div></div>`,
-    `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden><p class="appt-panel-who">取消這一筆：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><button class="button is-danger" type="submit">取消預約</button>${close('不要取消')}</div></div>`,
+    `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden><p class="appt-panel-who">取消這一筆：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><p data-cancel-hint>還沒選是誰要取消的</p><button class="button is-danger" type="submit">確認取消</button>${close('不要取消')}</div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>${countText(FLAG_REASON_MAX)}</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">加上注意</button>${close('先不加')}</div></div>`,
     ...Object.entries(IDENTITY_ACTIONS).map(
       ([kind, { hint, ask, reasons, submit }]) =>
@@ -669,9 +669,12 @@ function resetPanel(panel) {
 export function closePanel(panel) {
   resetPanel(panel);
   const opener = current?.opener;
-  (opener?.isConnected ? opener : current?.row.querySelector('button'))?.focus({
-    preventScroll: true
-  });
+  // 從「更多」裡打開的：選單已經收起來，焦點回到「更多」。
+  const more = opener?.closest('details:not([open])')?.firstElementChild;
+  (opener?.isConnected
+    ? (more ?? opener)
+    : current?.row.querySelector('button')
+  )?.focus({ preventScroll: true });
 }
 
 function wire(detail, deps) {
@@ -810,9 +813,13 @@ export async function openAppointmentCard(row, appointment, deps) {
     seen: signature(state, appointment)
   };
   document.addEventListener('keydown', onKey);
-  // 標題列（上半那一列）留在畫面內；卡片比畫面高時對齊上緣。
-  const tall = row.getBoundingClientRect().height > window.innerHeight * 0.8;
-  scrollToElement(row, tall ? 'start' : 'nearest', deps.cover);
+  // 標題列（上半那一列）留在畫面內；卡片比畫面高時對齊上緣。手機的卡片比較長，底下又有
+  // 導覽列：沒有整張看得到就對齊上緣，打開的就是眼前這一筆。
+  const { top, bottom, height } = row.getBoundingClientRect();
+  const phone = window.matchMedia('(max-width: 48rem)').matches;
+  const room = window.innerHeight * 0.8;
+  const start = height > room || (phone && (top < 0 || bottom > room));
+  scrollToElement(row, start ? 'start' : 'nearest', deps.cover);
   return true;
 }
 
@@ -827,6 +834,8 @@ export async function showCardPanel(kind, opener) {
   if (form === null) return undefined;
   for (const panel of current.detail.querySelectorAll('.appt-panel'))
     panel.hidden = panel !== form;
+  // 收起「更多」：不讓「刪除紀錄」緊貼在表單上面，手機上會按錯。
+  current.detail.querySelector('[data-card-more]')?.removeAttribute('open');
   clearError(form);
   current.opener = opener;
   if (kind === 'reschedule') {

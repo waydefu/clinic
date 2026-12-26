@@ -315,7 +315,15 @@ async function runUiAction({
         'beforeend',
         assertRenderable(callButton('primary'))
       );
-    if (anchor !== undefined) reveal(anchor, control);
+    // 結果不明時只留「重試」一顆：送的是同一份，不會變成兩筆（樣式與改內容後的恢復在
+    // patient-brand.css、patient-history.js）。焦點也放在它上面。
+    const only =
+      retry &&
+      onSubmit &&
+      unsureSends.size > 0 &&
+      elements[anchor].lastElementChild;
+    if (only) only.toggleAttribute('data-only');
+    if (anchor !== undefined) reveal(anchor, only || control);
     return false;
   } finally {
     unlock?.();
@@ -614,7 +622,7 @@ function renderServices() {
   elements['patient-services'].innerHTML = assertRenderable(
     PATIENT_SERVICES.map(
       (service) =>
-        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><span class="service-text"><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span></span><span class="service-go">選時段${spriteIcon('back')}</span>${service.id === selectedServiceId ? spriteIcon('check') : ''}</button>`
+        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><span class="service-text"><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span></span><span class="service-go">${dataReady ? `選時段${spriteIcon('back')}` : stateReadPending ? '載入中' : ''}</span>${service.id === selectedServiceId ? spriteIcon('check') : ''}</button>`
     ).join('')
   );
 }
@@ -623,8 +631,7 @@ function renderServices() {
 function bookingTypeAvailability() {
   if (state === undefined) return { initial: true, follow_up: true };
   if (apiMode) return { initial: !verifiedReturnBooking, follow_up: true };
-  const hasFollowUp =
-    latestFollowUp() !== undefined || verifiedReturnBooking === true;
+  const hasFollowUp = latestFollowUp() !== undefined || verifiedReturnBooking;
   return { initial: !hasFollowUp, follow_up: hasFollowUp };
 }
 
@@ -876,14 +883,20 @@ const kindText = (kind, serviceId) =>
 
 function renderConfirmation() {
   const slot = state.slots.find((item) => item.id === selectedSlotId);
+  elements['booking-slot-gone'].toggleAttribute('hidden', slot !== undefined);
   if (slot === undefined) {
-    elements['booking-confirmation-summary'].textContent =
-      '尚未選擇有效時段，請返回上一步重新選擇。';
+    // 上下兩份摘要一起收掉，不留著剛才的日期時間。
+    elements['booking-confirmation-summary'].textContent = '';
+    elements['booking-summary'].textContent = '';
     return;
   }
   // 和完成頁同一種寫法：日期一行、時間最大；項目與診所名稱各是一塊，不留落單的「・」。
+  const kind = `<span class="keep-phrase">${escapeHtml(kindText(selectedBookingType, selectedServiceId))}</span>`;
   elements['booking-confirmation-summary'].innerHTML = assertRenderable(
-    `<strong>${whenHtml(slot.startsAt)}</strong><span class="keep-phrase">${escapeHtml(kindText(selectedBookingType, selectedServiceId))}</span> <span class="keep-phrase">${escapeHtml(CLINIC.name)}</span>`
+    `<strong>${whenHtml(slot.startsAt)}</strong>${kind} <span class="keep-phrase">${escapeHtml(CLINIC.name)}</span>`
+  );
+  elements['booking-summary'].innerHTML = assertRenderable(
+    `<strong>${escapeHtml(shortWhen(slot.startsAt))}</strong>${kind}`
   );
   updateSubmitState();
 }
@@ -942,10 +955,8 @@ function setComplete(heading, description = '', cancelled = false) {
   elements['book-another'].textContent = '重新預約';
 }
 
-// 完成頁以日期時間為主；初診不能在網頁更改或取消，另寫來電說明。
-function showBookingCreated(startsAt, kind, serviceId) {
-  // 用回診身分約的，表單上沒有姓名可寫。
-  const name = hasReturnSession() ? '' : patientInput().name.trim();
+// 完成頁只寫日期時間（COMPLETE-PAGE-2026-12-26）；初診不能在網頁更改或取消，另寫來電說明。
+function showBookingCreated(startsAt, kind) {
   const initial = kind === 'initial';
   setComplete('預約已建立');
   elements['booking-complete-phone'].hidden = !initial;
@@ -953,7 +964,7 @@ function showBookingCreated(startsAt, kind, serviceId) {
   // 剛約好的人想改時間會誤按「重新預約」，所以寫明是替別人約。
   elements['book-another'].textContent = '幫其他人預約';
   elements['booking-result'].innerHTML = assertRenderable(
-    `<strong>${whenHtml(startsAt)}</strong><dl><dt>項目</dt><dd>${escapeHtml(kindText(kind, serviceId))}</dd>${name ? `<dt>姓名</dt><dd>${escapeHtml(name)}</dd>` : ''}<dt>地址</dt><dd>${escapeHtml(CLINIC.address)}</dd></dl><p>看診請攜帶健保卡；未攜帶者本次看診須全額自費。</p>`
+    `<strong>${whenHtml(startsAt)}</strong>`
   );
   message(`預約已建立：${shortWhen(startsAt)}。`, 'success');
 }
@@ -1007,7 +1018,7 @@ async function requestPatientState({ retry = false } = {}) {
       state = { ...state, slots: [], appointments: [] };
       renderAll();
     } else renderServices();
-    if (retry) message('正在重新載入診所預約資料。', 'info');
+    if (retry) message('正在重新載入診所預約資料。');
   }
 
   try {
@@ -1112,7 +1123,7 @@ elements['patient-services'].addEventListener('click', (event) => {
     .querySelector('.is-selected')
     .focus({ preventScroll: true });
   stopServiceWait();
-  message('時段讀取中，請稍候。', 'info');
+  message('時段讀取中，請稍候。');
   serviceWait = window.setTimeout(
     () => noticeWithRetry('時段讀取較久', UNREAD[1]),
     10_000
@@ -1414,11 +1425,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         );
         await atMost3s(setCalendarExports(completedAppointment, context));
         if (!currentPatientContext(context)) return;
-        showBookingCreated(
-          result.startsAt,
-          snapshot.bookingKind,
-          snapshot.serviceId
-        );
+        showBookingCreated(result.startsAt, snapshot.bookingKind);
         await refreshPublishedGrid(context);
         if (!currentPatientContext(context)) return;
         renderAll();
@@ -1441,11 +1448,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       await atMost3s(setCalendarExports(completedAppointment, context));
       if (!currentPatientContext(context)) return;
       rememberPatient(appointment.patientId);
-      showBookingCreated(
-        appointment.startsAt,
-        appointment.bookingKind,
-        snapshot.serviceId
-      );
+      showBookingCreated(appointment.startsAt, appointment.bookingKind);
       renderAll();
       showBookingResult();
       clearReturnContact();
@@ -1487,25 +1490,21 @@ async function setCalendarExports(appointment, context) {
   elements['booking-complete-reminder'].hidden = true;
   google.removeAttribute('href');
   if (appointment === undefined) return;
+  // 提醒來自客人自己的日曆：按鈕出現才說，也不說成診所或系統會提醒。
+  let note = '加入 Google 日曆，當天就會有提醒';
   try {
     const { googleCalendarTarget } =
       await import('./modules/calendar-export.js');
     // 模組可能在成功畫面之後才到；只要畫面上還是同一筆預約就補上按鈕。
     if (completedAppointment !== appointment) return;
-    Object.assign(
-      google,
-      googleCalendarTarget(appointment, {
-        userAgent: navigator.userAgent,
-        pageUrl: location.href
-      })
-    );
+    Object.assign(google, googleCalendarTarget(appointment));
     google.hidden = false;
   } catch {
     if (completedAppointment !== appointment) return;
-    elements['booking-complete-reminder'].textContent =
-      '行事曆目前無法加入，請自行記下預約時間。';
-    elements['booking-complete-reminder'].hidden = false;
+    note = '行事曆目前無法加入，請自行記下預約時間。';
   }
+  elements['booking-complete-reminder'].textContent = note;
+  elements['booking-complete-reminder'].hidden = false;
 }
 
 // Android 沒有 Google 日曆 App 時，Chrome 會導回本頁並帶這個 hash：留在完成頁
@@ -1612,7 +1611,7 @@ function restartBooking({ focusHeading = true } = {}) {
   syncSelectedBookingType();
   renderAll();
   showStep(1, { focusHeading });
-  message('已重新開始。', 'info');
+  message('已重新開始。');
 }
 
 for (const id of ['book-another', 'booking-initial-again'])
@@ -1985,8 +1984,7 @@ window.addEventListener('storage', async (event) => {
   if (event.key !== storageKey) return;
   const refreshed = await requestPatientState();
   if (refreshed === undefined) return;
-  if (refreshed.maintenanceActive)
-    message('預約系統已進入維護，請稍後再試。', 'info');
+  if (refreshed.maintenanceActive) message('預約系統已進入維護，請稍後再試。');
 });
 
 function applyLocalStorageNotices() {

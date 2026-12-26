@@ -794,17 +794,32 @@ test.describe('患者線上預約', () => {
     }
   });
 
-  test('完成頁寫出姓名、地址與健保卡提醒', async ({ page }) => {
+  // COMPLETE-PAGE-2026-12-26：姓名、地址、項目與健保卡說明都不寫在完成頁；健保卡
+  // 說明改放進加到日曆的那一筆。
+  test('完成頁不寫姓名、地址、項目與健保卡說明', async ({ page }) => {
     await createPatientInitialBooking(page, {
       name: '林雅婷',
       phone: '0912345678',
       birth: { month: '05', day: '20' }
     });
-    const result = page.locator('#booking-result');
-    await expect(result).toContainText('林雅婷');
-    await expect(result).toContainText('臺北市松山區光復北路112號2樓');
-    await expect(result).toContainText(
-      '看診請攜帶健保卡；未攜帶者本次看診須全額自費。'
+    await expect(page.locator('#booking-complete-heading')).toHaveText(
+      '預約已建立'
+    );
+    await expect(page.locator('#booking-result')).toHaveText(
+      /^\d{4}年\d{1,2}月\d{1,2}日 星期.\s*\d{1,2}:\d{2}（台北時間）$/
+    );
+    const card = page.locator('[data-booking-result]');
+    await expect(card).not.toContainText(
+      /林雅婷|光復北路|項目|止鼾|初診|健保卡|自費/
+    );
+    await expect(page.locator('#booking-complete-phone')).toContainText(
+      '要更改或取消，請來電 02-2577-1314'
+    );
+    const details = new URL(
+      (await page.locator('#add-to-google-calendar').getAttribute('href'))!
+    ).searchParams.get('details');
+    expect(details).toBe(
+      '看診請攜帶健保卡；未攜帶者本次看診須全額自費。要更改或取消，請來電 02-2577-1314。'
     );
   });
 
@@ -900,10 +915,11 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#add-to-google-calendar')).toHaveClass(
       /button-primary/
     );
-    // 「加入行事曆，就會由行事曆提醒您到診。」是廢話（負責人 2026-12-17）：整頁沒有它，
-    // 行事曆提醒的說明只在連結產生失敗時才出現。
+    // 按鈕上面只有這一句（COMPLETE-PAGE-2026-12-26），不說成診所或系統會提醒。
     await expect(card).not.toContainText('提醒您到診');
-    await expect(page.locator('#booking-complete-reminder')).toBeHidden();
+    await expect(page.locator('#booking-complete-reminder')).toHaveText(
+      '加入 Google 日曆，當天就會有提醒'
+    );
     // 時間是這一頁最大、最深色的字；日期與星期次之（粗體），年份與「（台北時間）」
     // 是小字：量最內層真的有字的 span。
     const measured = await card.evaluate((root) => {
@@ -994,7 +1010,8 @@ test.describe('患者線上預約', () => {
           words: [
             linesOf('#add-to-google-calendar', 'Google'),
             linesOf('#booking-complete-phone', '取消'),
-            linesOf('#booking-complete-phone', '02-2577-1314')
+            linesOf('#booking-complete-phone', '02-2577-1314'),
+            linesOf('#booking-complete-reminder', '當天就會有提醒')
           ],
           scroll:
             document.documentElement.scrollWidth -
@@ -1021,9 +1038,10 @@ test.describe('患者線上預約', () => {
         );
       }
       expect(layout.primaryHeight).toBeGreaterThanOrEqual(44);
-      expect(layout.words, '「Google」「取消」與電話各在同一行').toEqual([
-        1, 1, 1
-      ]);
+      expect(
+        layout.words,
+        '「Google」「取消」、電話與「當天就會有提醒」各在同一行'
+      ).toEqual([1, 1, 1, 1]);
       await expect(page.locator('[data-booking-result]')).not.toContainText(
         '提醒您到診'
       );
@@ -1639,6 +1657,17 @@ test.describe('患者線上預約', () => {
 
       await doubleText(page);
       await noScroll('查詢對話框');
+      // 對話框沒捲不代表沒超出：時間曾伸到卡片外 41px。
+      expect
+        .soft(
+          await page.locator('.booking-lookup-card').evaluate((card) => {
+            const edge = card.getBoundingClientRect().right;
+            return [...card.querySelectorAll('.when > span')]
+              .filter((part) => part.getBoundingClientRect().right > edge)
+              .map((part) => part.textContent);
+          })
+        )
+        .toEqual([]);
       await openCancel();
       await noScroll('取消確認框');
       await confirm.getByRole('button', { name: '保留預約' }).click();
@@ -1687,11 +1716,19 @@ test.describe('患者線上預約', () => {
         .replace(/[-:]/g, '')
         .replace(/\.\d{3}/, '');
 
-    await expect(page.locator('#booking-result')).toContainText('已改期');
-    await expect(page.locator('#booking-result')).not.toContainText('預約末碼');
+    // 改期後和剛約好一樣精簡：標題寫已改期，下面只有改到的日期時間。
+    await expect(page.locator('#booking-result')).toHaveText(
+      /^\d{4}年\d{1,2}月\d{1,2}日 星期.\s*\d{1,2}:\d{2}（台北時間）$/
+    );
+    await expect(page.locator('[data-booking-result]')).not.toContainText(
+      /改期匯出患者|光復北路|項目|止鼾|健保卡|預約末碼/
+    );
+    await expect(page.locator('#booking-complete-reminder')).toHaveText(
+      '加入 Google 日曆，當天就會有提醒'
+    );
     // 結果畫面顯示新時間（與查詢卡同一個格式）。
     const newWhen = await page
-      .locator('.booking-lookup-card-heading strong')
+      .locator('.booking-lookup-card .booking-context strong')
       .innerText();
     await expect.soft(page.locator('#booking-result')).toContainText(newWhen);
 
@@ -1836,7 +1873,7 @@ test.describe('患者線上預約', () => {
           method === 'GET' &&
           target.origin === origin &&
           target.search === '' &&
-          /^(?:\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact|patient-history|patient-managed-actions)(?:\.[a-f0-9]+)?\.js|\/patient-managed(?:\.[a-f0-9]+)?\.css)$/.test(
+          /^(?:\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact|patient-history|patient-managed-actions)(?:\.[a-f0-9]+)?\.js|\/patient-(?:brand|managed)(?:\.[a-f0-9]+)?\.css|\/assets\/booking-band(?:\.[a-f0-9]+)?\.svg)$/.test(
             target.pathname
           )
         );
@@ -2222,9 +2259,11 @@ test.describe('患者線上預約', () => {
   });
 
   // P12（業主 2026-07-27）：系統不寄簡訊、不寄信、不推播，完成畫面不能暗示有提醒。
-  // 負責人 2026-12-17 刪掉「加入行事曆，就會由行事曆提醒您到診」；那一格只在
-  // Google 日曆連結產生失敗時才顯示，取消路徑改寫同一批 id，要確認仍是隱藏。
-  test('完成畫面沒有提醒說明，直接取消後仍是隱藏', async ({ page }) => {
+  // COMPLETE-PAGE-2026-12-26 加回一句：提醒來自客人自己加的 Google 日曆。取消路徑改寫
+  // 同一批 id，要確認跟著按鈕一起收掉。
+  test('提醒那句只說是加入 Google 日曆才有，直接取消後和按鈕一起收掉', async ({
+    page
+  }) => {
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
     await page.locator('[data-patient-slot]').first().click();
@@ -2235,10 +2274,11 @@ test.describe('患者線上預約', () => {
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
-    // 平時隱藏；只有 Google 日曆連結產生失敗才顯示，而且不暗示系統會發提醒。
-    await expect(page.locator('#booking-complete-reminder')).toBeHidden();
+    await expect(page.locator('#booking-complete-reminder')).toHaveText(
+      '加入 Google 日曆，當天就會有提醒'
+    );
     await expect(page.locator('[data-booking-result]')).not.toContainText(
-      '提醒您到診'
+      /提醒您到診|(診所|系統|我們)[^。]*提醒/
     );
 
     await makeLatestBookingSelfCancellable(page);

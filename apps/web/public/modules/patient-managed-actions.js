@@ -97,7 +97,11 @@ export async function createManagedCards(app) {
       );
     };
     draw();
-    app.bindCalendar(view, draw);
+    app.bindCalendar(view, () => {
+      draw();
+      // 小螢幕上時段在月曆下面：換一天就把它帶進畫面，不用自己往下捲。
+      host.lastElementChild.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   function render() {
@@ -110,6 +114,8 @@ export async function createManagedCards(app) {
             .map((appointment) =>
               managedCardHtml(appointment, {
                 code: codeLabel(appointment.id),
+                when: app.whenHtml(appointment.startsAt),
+                shortWhen: app.shortWhen(appointment.startsAt),
                 state: app.dataReady ? app.state : undefined,
                 canManage: !app.apiMode || Boolean(app.currentReturnSession()),
                 busy: app.managedOperationPending(appointment.id),
@@ -133,6 +139,14 @@ export async function createManagedCards(app) {
       const { confirmDialog } = await import('./confirm-dialog.js');
       if (!stillCurrent()) return false;
       const asked = confirmDialog(text, options);
+      // 日期時間加粗：按下去之前最要核對的就是它。讀回來的內文已經逸出過。
+      const note = document.querySelector('.confirm-dialog-message');
+      note.innerHTML = assertRenderable(
+        note.innerHTML.replace(
+          /\d+月\d+日（.） \d\d:\d\d/g,
+          '<strong>$&</strong>'
+        )
+      );
       // WebKit 在另一個 modal 內第二次開啟時，焦點會留在對話框本身；明確放到「取消」。
       const cancel = /** @type {HTMLElement | null} */ (
         document.querySelector('.confirm-dialog .button-secondary')
@@ -257,14 +271,10 @@ export async function createManagedCards(app) {
             app.setCalendarExports({ ...app.completed, startsAt }, context)
           );
           if (!app.currentPatientContext(context)) return;
-          app.setComplete('預約已改期', '改期已完成，請以新時段為準。');
-          // 項目、地址與健保卡提醒改期後一樣要看，留著。
-          const card = elements['booking-result'];
-          const kept = card.querySelectorAll('dl, p');
-          card.innerHTML = assertRenderable(
-            `<strong>${app.whenHtml(startsAt)}</strong><span>已改期</span>`
+          app.setComplete('預約已改期');
+          elements['booking-result'].innerHTML = assertRenderable(
+            `<strong>${app.whenHtml(startsAt)}</strong>`
           );
-          card.append(...kept);
         }
         app.renderSlots();
         message('預約已改期，請以新的時間為準。', 'success', STATUS);

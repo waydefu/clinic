@@ -11,7 +11,7 @@ import { followUpQueues } from '../public/modules/contact-view-model.js';
 import { initialState } from '../public/modules/state-schema.js';
 import { syncText } from '../public/modules/workbench-sync.js';
 
-// 今天頁的位數、收起來的已結束、沒有預約時的橫幅，與「現在更新不了」那一塊的字。
+// 今天頁的位數、收起來的已結束、沒有預約時的畫面，與「現在更新不了」那一塊的字。
 // 台北 2030-01-02（三）12:00。
 const NOW = Date.parse('2030-01-02T04:00:00.000Z');
 const at = (time: string, day = '2030-01-02') =>
@@ -46,7 +46,7 @@ describe('今天幾位', () => {
     expect(
       headcount(['confirmed', 'completed', 'no_show', 'cancelled'])
     ).toEqual({ total: 2, noShow: 1 });
-    expect(noShowText(1)).toBe('，另有爽約\u00a01\u00a0位');
+    expect(noShowText(1)).toBe('，另有爽約\u00a01');
     expect(noShowText(0)).toBe('');
     const text = renderTodaySummary(
       stateWith(
@@ -55,7 +55,7 @@ describe('今天幾位', () => {
         ['14:00', 'confirmed']
       )
     ).replace(/<[^>]+>/g, '');
-    expect(text).toContain('2 位，看完 1，到了在等 0，另有爽約\u00a01\u00a0位');
+    expect(text).toContain('2 位，看完 1，在等 0，另有爽約\u00a01');
   });
 });
 
@@ -126,30 +126,31 @@ describe('已結束的收成一行', () => {
 });
 
 describe('今天沒有預約', () => {
-  it('橫幅寫 0 位與還可約幾個時段，摘要和清單不再說一次', () => {
+  it('大字寫今天沒有預約，小字寫日期與還可約幾個時段，摘要和清單不再說一次', () => {
     const state = stateWith(['11:00', 'cancelled']);
     state.slots = [
       { id: 'slot_a', kind: 'initial', startsAt: at('14:00') },
       { id: 'slot_b', kind: 'initial', startsAt: at('14:30') }
     ];
-    const text = renderNextUp(state, NOW).replace(/<[^>]+>/g, '|');
-    expect(text).toContain('0 位');
-    expect(text).toContain('1月2日（三）');
-    expect(text).toContain('今天沒有預約');
-    expect(text).toContain('還可約 2 個時段');
+    const html = renderNextUp(state, NOW);
+    expect(html).toContain('<strong>今天<wbr>沒有預約</strong>');
+    expect(html).toContain('<span>1月2日（三）</span>');
+    expect(html).toContain('<span>還可約 2 個時段</span>');
+    expect(html).not.toContain('is-banner');
     expect(renderTodaySummary(state)).not.toContain('位');
   });
   it('公休日寫「今天沒有門診」，沒有空時段就不寫那一行', () => {
     const monday = Date.parse('2029-12-31T04:00:00.000Z');
     vi.setSystemTime(monday);
     const html = renderNextUp(stateWith(), monday);
-    expect(html).toContain('今天沒有門診');
+    expect(html).toContain('<strong>今天<wbr>沒有門診</strong>');
     expect(html).not.toContain('還可約');
+    expect(html).not.toContain('<span></span>');
   });
   it('只剩爽約的那天不是沒有預約', () => {
     const html = renderNextUp(stateWith(['10:30', 'no_show']), NOW);
     expect(html).toContain('今天沒有下一位了。');
-    expect(html).not.toContain('今天沒有預約');
+    expect(html).not.toContain('data-clear');
   });
 });
 

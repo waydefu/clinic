@@ -61,8 +61,6 @@
   --weight-bold: 700;
 
   --canvas: #f5f6f3;
-  --canvas-top: #fbfcfb;
-  --canvas-glow: rgba(204, 229, 216, 0.85);
   --surface: #ffffff;
   --surface-soft: #f8f9f6;
   --surface-tint: #edf2ec;
@@ -81,7 +79,6 @@
   --forest-light: #e4f1ea;
   --accent-solid: #184f40;
   --accent-solid-strong: #103b30;
-  --accent-solid-soft: #2f7f68;
   /* 白字襯底的危險色：--danger 在深色主題會調亮，不能配白字。 */
   --danger-solid: #a83737;
   --on-accent: #ffffff;
@@ -224,6 +221,8 @@
   --radius-lg: 1rem;
   --radius-xl: 1rem;
   --radius-pill: 999px;
+  /* 一行高（2.75rem）的一半：一行時就是膠囊，折成兩行時角比膠囊小。 */
+  --radius-line: 1.375rem;
   --radius-circle: 50%;
 
   /* ---------------------------------------------------------------
@@ -253,14 +252,11 @@
    * --------------------------------------------------------------- */
   --surface-inverse: #123a31;
   --surface-inverse-soft: #195b49;
-  --surface-inverse-strong: #327863;
   --surface-inverse-deep: #122d26;
   --on-inverse: #f4fff8;
   --on-inverse-muted: #b9d1c4;
   --on-inverse-accent: #aee5c9;
-  --on-inverse-line: rgba(236, 255, 245, 0.16);
   --dot-live: #7ce0a9;
-  --dot-neutral: #718d81;
 
   /* ---------------------------------------------------------------
    * Brand Decorative Accent（香檳金）。
@@ -327,8 +323,6 @@
 /* 護眼暖色：整體移向低藍光的紙感暖白，品牌綠維持辨識。 */
 :root[data-theme='warm'] {
   --canvas: #f5efe3;
-  --canvas-top: #faf6ec;
-  --canvas-glow: rgba(226, 219, 195, 0.85);
   --surface: #fffdf6;
   --surface-soft: #faf5e9;
   --surface-tint: #f0e9d8;
@@ -356,14 +350,11 @@
   /* 深底也要低藍光：綠往橄欖移，淺字換成暖白。 */
   --surface-inverse: #26352a;
   --surface-inverse-soft: #35482f;
-  --surface-inverse-strong: #4d6440;
   --surface-inverse-deep: #232f26;
   --on-inverse: #f8f4e8;
   --on-inverse-muted: #cdd6bf;
   --on-inverse-accent: #d3e3ba;
-  --on-inverse-line: rgba(248, 244, 232, 0.16);
   --dot-live: #a7d98c;
-  --dot-neutral: #7f8b74;
   /* 香檳金在暖白紙感上要跟著移暖一點，否則會偏冷、看起來像沒調過。
      文字金同樣以「金字疊在金底」為最嚴格條件實測：#725e3c 最差 4.97:1。 */
   --brand-metallic-text: #725e3c;
@@ -378,8 +369,6 @@
 /* 深色：綠灰基底，文字用亮色；實心綠底白字沿用，對比維持 WCAG AA。 */
 :root[data-theme='dark'] {
   --canvas: #101714;
-  --canvas-top: #131b17;
-  --canvas-glow: rgba(30, 54, 44, 0.6);
   --surface: #18221d;
   --surface-soft: #141d18;
   --surface-tint: #1e2b25;
@@ -405,12 +394,8 @@
   --danger-light: #34201f;
   --danger-line: #5c3532;
   --focus-ring: #ecb662;
-  --action-face: linear-gradient(
-    112deg,
-    var(--amber-light),
-    var(--forest-light) 50%,
-    var(--info-soft)
-  );
+  /* 同淺色的三個色系，比次要按鈕的底亮一階；和字的對比至少 6。 */
+  --action-face: linear-gradient(112deg, #594823, #2c5b4a 50%, #2d4b68);
   --action-line: var(--forest);
   --action-ink: var(--ink);
   --action-line-strong: var(--forest-dark);
@@ -424,14 +409,11 @@
      否則 hero 與頁尾會比預約卡片更搶眼。`tests/e2e/theme.spec.ts` 釘住這個順序。 */
   --surface-inverse: #14201b;
   --surface-inverse-soft: #1b2e26;
-  --surface-inverse-strong: #26433a;
   --surface-inverse-deep: #111a16;
   --on-inverse: #e3ece6;
   --on-inverse-muted: #9db0a6;
   --on-inverse-accent: #7fd3ae;
-  --on-inverse-line: rgba(227, 236, 230, 0.14);
   --dot-live: #5cc39c;
-  --dot-neutral: #55655c;
   /* 深色主題的金必須整個翻過來：深底上要用**亮**金當文字，暗金只能當線。
      直接沿用淺色值會得到 2.5:1 的一團泥。金底改成極低不透明度的疊色，
      而不是一塊實心金——深色介面上大面積金會變成刺眼的黃斑。 */
@@ -677,7 +659,7 @@ h3 {
   font-size: var(--text-body);
   font-weight: var(--weight-bold);
   margin: var(--space-xs) 0 0;
-  padding: var(--space-xs) var(--space-xs);
+  padding: var(--space-xs);
 }
 .form-status[data-state='success'] {
   background: var(--success-soft);
@@ -885,13 +867,11 @@ textarea {
   background: var(--surface-tint);
   border-radius: var(--radius-circle);
   display: inline-flex;
-  font-size: var(--text-body);
   height: 1.7rem;
   justify-content: center;
   width: 1.7rem;
 }
 .booking-stepper li strong {
-  font-size: var(--text-body);
   font-weight: var(--weight-bold);
 }
 .booking-stepper li.is-active {
@@ -909,9 +889,6 @@ textarea {
 .booking-step-progress {
   display: none;
 }
-.booking-panel {
-  min-height: 0;
-}
 .patient-hero,
 #patient-status,
 .booking-stepper,
@@ -919,6 +896,7 @@ textarea {
   grid-column: 1 / -1;
 }
 .booking-panel {
+  min-height: 0;
   min-width: 0;
 }
 .booking-panel-heading {
@@ -963,6 +941,7 @@ textarea {
    改成用 gap 撐開內容、不再硬撐高度；卡片仍遠大於 44px 觸控目標。
    圖示、名稱、說明橫排（介面規則書 R-5），排不下才換行。 */
 .service-choice {
+  align-content: start;
   align-items: center;
   border: 1px solid var(--line);
   color: var(--ink);
@@ -998,15 +977,29 @@ textarea {
   font-size: var(--text-body);
   line-height: 1.6;
 }
-/* 看診項目：右邊寫「選時段」加箭頭，看得出按下去會到下一步；字放大排不下才換到下一行。 */
+/* 看診項目：右邊寫「選時段」加箭頭，看得出按下去會到下一步。手機或字放大時換到下一行，
+   撐滿卡片寬；同一行時多出來的寬度幾乎都給文字。 */
 .service-text {
   display: grid;
-  flex: 1 1 10rem;
+  flex: 99 1 14rem;
   gap: var(--space-2xs);
 }
+/* 整張卡都能按；右邊做成按鈕的樣子才看得出來。還在載入時只有字，不像按鈕。 */
 #patient-services .service-go {
+  align-items: center;
   color: var(--forest-dark);
+  display: flex;
+  flex: 1 0 auto;
   font-weight: var(--weight-bold);
+  justify-content: center;
+  min-height: var(--control-height-lg);
+}
+#patient-services .service-go:has(svg) {
+  background: var(--action-face);
+  border: 1px solid var(--action-line);
+  border-radius: var(--radius-pill);
+  color: var(--action-ink);
+  padding-inline: var(--space-sm);
 }
 .service-go .icon {
   margin-inline-start: var(--space-3xs);
@@ -1133,7 +1126,7 @@ textarea {
 .active-slot-date-heading h3 {
   margin: 0;
 }
-:is(.patient-slot-months, .patient-slot-dates):empty,
+:is(.patient-slot-months, .patient-slot-dates, .booking-context):empty,
 .active-slot-date-heading:has(h3:empty) {
   display: none;
 }
@@ -1142,7 +1135,7 @@ textarea {
 }
 .patient-slot-list {
   display: grid;
-  gap: var(--space-xs);
+  gap: var(--space-xs) var(--space-xl);
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
 }
 .slot-period {
@@ -1150,8 +1143,10 @@ textarea {
   display: grid;
   gap: var(--space-2xs);
 }
+/* 分隔線和左邊的留白往空隙裡退，不佔寬度：上午、下午、晚上的按鈕才會一樣寬。 */
 .slot-period + .slot-period {
   border-inline-start: 1px solid var(--line);
+  margin-inline-start: calc(-1px - var(--space-sm));
   padding-inline-start: var(--space-sm);
 }
 .slot-period h4 {
@@ -1180,7 +1175,7 @@ textarea {
 }
 .patient-form-section-fields {
   display: grid;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
   min-width: 0;
 }
 /* 同意條款是法律文字。用最小字級呈現要人同意的東西，形式上就不對。 */
@@ -1258,8 +1253,8 @@ textarea {
   font-weight: var(--weight-bold);
   white-space: nowrap;
 }
-/* 來電說明與行事曆失敗的提醒是有後果的句子，不跟旁邊的說明一樣淡。 */
-.booking-complete > :is(.booking-complete-reminder, #booking-complete-phone) {
+/* 來電說明是有後果的句子，不跟旁邊的說明一樣淡。 */
+.booking-complete > #booking-complete-phone {
   color: var(--ink);
   max-width: 40ch;
 }
@@ -1309,19 +1304,19 @@ textarea {
   }
 }
 /* 頁尾電話：號碼本身不在中間斷行（「0800-000-／913」），只在號碼和「（免付費）」
-   之間換行。畫面寬不到 12 個字寬（窄螢幕又放大字）時膠囊左右留白收到 0.1 個字寬，
-   號碼才放得下；一般字級照舊。連自己一行都放不下時才在「-」後面折。
+   之間換行；連自己一行都放不下時才在「-」後面折。左右留白放大時照樣留著（320 寬放大
+   兩倍也放得下號碼）。圓角是一行高的一半：一行時是膠囊，折成兩行時角小，不壓到字。
    「隱私權政策」是同一種框，一起處理。折成兩行時上下也要留白，字不貼著框。
    F-W12-16：a[href^='tel:'] 的 inline-block 在這裡改回 inline-flex，字才垂直置中。 */
 .patient-body
   .patient-footer
   > .booking-footer
   a:is([href^='tel:'], [href='/privacy']) {
+  border-radius: var(--radius-line);
   display: inline-flex;
   flex-wrap: wrap;
   overflow-wrap: anywhere;
   padding-block: var(--space-2xs);
-  padding-inline: clamp(0.1rem, (100vw - 12rem) * 0.1, var(--space-xs));
   word-break: keep-all;
 }
 .patient-body .patient-footer .phone-number {
@@ -1466,6 +1461,10 @@ textarea {
   flex-direction: column;
   width: min(100%, 24.5rem);
 }
+.booking-complete .actions p {
+  margin: 0;
+  word-break: keep-all;
+}
 .booking-complete .actions .button {
   flex: none;
   /* 放大文字時把寬度讓給字，「Google」才不會被切成兩段。 */
@@ -1502,12 +1501,6 @@ textarea {
     .form-status > .button-secondary
   ) {
   min-height: var(--control-height-lg);
-}
-/* 送出沒成功、下一步是「重試」或打電話時，「送出預約」退成次要（G1）。 */
-.patient-body .booking-submit:has(+ .form-status .button-primary) {
-  background: none;
-  border-color: var(--forest);
-  color: var(--forest-dark);
 }
 /* 訊息裡的主要按鈕、讀不到或沒有時段的說明：文字在上，按鈕各佔一整行。 */
 .patient-body
@@ -1600,23 +1593,13 @@ textarea {
   letter-spacing: var(--tracking-display);
   line-height: var(--leading-display);
 }
-/* 第三步的摘要：同一種大時間，小一號，不把第一個欄位推出首屏；320 寬日期仍是一行。 */
+/* 第三步的摘要：同一種大時間，小一號，不把第一個欄位推出首屏；320 寬日期仍是一行。
+   客人把字放大時不小於內文。 */
 .booking-context strong {
-  font-size: min(var(--text-lg), 6vw);
+  font-size: max(min(var(--text-lg), 6vw), var(--text-body));
 }
 .booking-context .when:last-child > :first-child {
   font-size: calc(var(--text-2xl) * 1.2);
-}
-.booking-result dl {
-  display: grid;
-  gap: var(--space-2xs) var(--space-sm);
-  grid-template-columns: auto 1fr;
-}
-.booking-result :is(dl, p) {
-  text-align: start;
-}
-.booking-result :is(dd, p) {
-  margin: 0;
 }
 .booking-management-dialog {
   background: var(--surface);
@@ -2022,13 +2005,7 @@ label:has(> input[type='radio']) {
     text-align: center;
   }
   .booking-stepper li strong {
-    display: block;
     line-height: 1.25;
-    white-space: normal;
-  }
-  .booking-stepper li.is-active,
-  .booking-stepper li:not(.is-active) {
-    flex: 1 1 0;
   }
   .booking-stepper li span {
     height: 1.9rem;
@@ -2045,9 +2022,8 @@ label:has(> input[type='radio']) {
   .slot-period + .slot-period {
     border-inline-start: 0;
     border-top: 1px solid var(--line);
-    margin-top: var(--space-xs);
-    padding-inline-start: 0;
-    padding-top: var(--space-sm);
+    margin: var(--space-xs) 0 0;
+    padding: var(--space-sm) 0 0;
   }
   #patient-booking-app:not([hidden]) {
     grid-template-columns: 1fr;
@@ -2122,9 +2098,7 @@ label:has(> input[type='radio']) {
 
 /* ---- 表單：必填標示與逐欄位錯誤 ---- */
 .form-required-note {
-  margin: 0 0 var(--space-xs);
-  font-size: var(--text-body);
-  opacity: 0.8;
+  margin-top: 0;
 }
 .required-mark {
   color: var(--danger);
@@ -2166,7 +2140,7 @@ label:has(> input[type='radio']) {
   flex-wrap: wrap;
   gap: var(--space-xs);
   margin: var(--space-2xs) 0;
-  padding: var(--space-xs) var(--space-xs);
+  padding: var(--space-xs);
 }
 .tag-option {
   align-items: center;
@@ -2261,33 +2235,19 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
 .inline-policy-link:hover {
   color: var(--forest-dark);
 }
-/* 患者自述欄位的分組。<fieldset> 的預設邊框在這個介面裡太重，改用與其他欄位
-   一致的細線，legend 則維持原生位置——它是這一組的名稱，報讀器靠它說明
-   「接下來這些勾選框是在問什麼」。 */
-.patient-fieldset {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  margin: 0;
-  min-width: 0;
-  padding: var(--space-xs) var(--space-sm) var(--space-sm);
-}
-/* 分組名稱預設是淡色（它在說「接下來這幾個勾選是在問什麼」）。
-   帶 .field-legend 的那一種例外：那是一個**必填欄位**的名稱，要與其他欄位的
-   標籤長得一樣，所以不套這組樣式。 */
-.patient-fieldset > legend:not(.field-legend) {
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-  font-weight: var(--weight-bold);
-  padding-inline: var(--space-3xs);
-}
-.patient-fieldset > legend.field-legend {
-  padding-inline: var(--space-3xs);
-}
-/* 分組裡的標籤清單不需要再一層外框——fieldset 已經是那個框了。 */
+/* 一組選項（國籍、生日）：不加外框，名稱和其他欄位的標籤同一種字、同一條左緣。
+   間距只有兩種：欄位之間一種，名稱到輸入格之間一種（和 label 的 gap 相同）。 */
+.patient-fieldset,
 .patient-fieldset .tag-picker {
   border: 0;
   margin: 0;
+  min-width: 0;
   padding: 0;
+}
+.patient-fieldset > legend {
+  color: var(--ink-muted);
+  font-weight: var(--weight-bold);
+  padding: 0 0 var(--space-2xs);
 }
 /* 生日的月、日兩格（GOV.UK date input），欄寬跟著兩位數的內容走。 */
 .date-input {
@@ -2660,18 +2620,17 @@ dialog {
 .patient-body .patient-header .patient-management-open {
   margin-inline-start: auto;
 }
-/* F-W12-14：國籍與電話並排（電話怎麼填看國籍）——每格至少 14rem，欄寬不夠就整列堆疊；
+/* F-W12-14：國籍與電話並排（電話怎麼填看國籍）——每格至少 13rem，欄寬不夠就整列堆疊；
    姓名、生日各佔一整列。 */
-.patient-body #patient-identity-section .patient-form-section-fields {
+#patient-identity-section .patient-form-section-fields {
   grid-template-columns: repeat(
     auto-fit,
-    minmax(min(100%, max(14rem, calc((100% - var(--space-xs)) / 2))), 1fr)
+    minmax(min(100%, max(13rem, (100% - 1rem) / 2)), 1fr)
   );
 }
-.patient-body
-  #patient-identity-section
+#patient-identity-section
   .patient-form-section-fields
-  > :is(label:first-child, label ~ fieldset:nth-of-type(n + 2)) {
+  > :is(:first-child, :nth-child(n + 4)) {
   grid-column: 1 / -1;
 }
 /* 放大字時主題選單換到標籤下面，不伸出畫面。 */
@@ -2765,7 +2724,8 @@ dialog {
   max-width: 24.5rem;
 }
 /* 320 寬時聯絡框裡只剩約 180px：電話按鈕照一般按鈕左右各留 24px，放大後的號碼會
-   斷成兩行。左右收成 8px，號碼不拆行（字再放大、容器變窄時由下面的容器查詢放開）。 */
+   斷成兩行。左右收成 8px，號碼不拆行；字放大兩倍時話筒圖示自己一行，號碼照樣
+   一行寫完。 */
 .patient-body :is(.patient-contact-phone, .booking-phone-fallback) {
   padding-inline: var(--space-2xs);
 }
@@ -2798,7 +2758,6 @@ dialog {
 }
 @container patient-form (width < 12rem) {
   .patient-body .patient-form-section,
-  .patient-body .patient-fieldset,
   .patient-body .patient-contact-options,
   .patient-body .consent-preview {
     border-inline: 0;
@@ -2812,9 +2771,6 @@ dialog {
   .patient-body .patient-contact-options {
     border-bottom: 0;
   }
-  .patient-body .patient-fieldset > legend {
-    padding-inline: 0;
-  }
   .patient-body .patient-form-section .button {
     padding-inline: var(--space-2xs);
   }
@@ -2822,11 +2778,14 @@ dialog {
     grid-template-columns: minmax(0, 1fr);
     overflow-wrap: anywhere;
   }
+  .patient-body .patient-contact-phone {
+    flex-wrap: wrap;
+    font-size: min(var(--text-body), 11cqi);
+  }
   /* keep-all：每一小塊（「2026年」「12月18日」「星期五」）放得下就整塊換行，比一整行
      還寬才在塊內斷（畫面驗收 12/18：曾拆成「2026年12／月18日 星／期五」）。 */
   .patient-body .booking-context .when,
-  .patient-body .booking-context .when > span,
-  .patient-body .patient-contact-phone > span {
+  .patient-body .booking-context .when > span {
     overflow-wrap: anywhere;
     white-space: normal;
     word-break: keep-all;

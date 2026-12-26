@@ -1,0 +1,61 @@
+/* 沒有事情要處理的畫面：工作臺「今天沒有預約」「回診都追完了」與日曆審核「目前沒有
+   要確認的」同一個樣子：診所標誌的那棵樹、一句大字、一行小字，後面一抹很淡的黃、綠、
+   藍，往四周淡出到頁面底色，沒有邊，不像可以按的卡片。由 admin-bootstrap.js 與
+   calendar-pilot-entry.js 跟著各自的樣式一起載入，不佔首屏；沒下載到只是少了裝飾。
+   樹取自預約頁標題帶同一張圖的右下角，寬高剛好框住它；放大文字或橫放時不跟著變大。 */
+:root {
+  --clear-tree: min(7.4rem, 30vw, 14vh);
+  --clear-tint: 34%;
+}
+[data-clear] {
+  align-content: center;
+  background:
+    radial-gradient(
+      closest-side at 37% 46%,
+      color-mix(in srgb, var(--tint-honey-2) var(--clear-tint), transparent),
+      transparent
+    ),
+    radial-gradient(
+      closest-side at 63% 44%,
+      color-mix(in srgb, var(--tint-mist-2) var(--clear-tint), transparent),
+      transparent
+    ),
+    radial-gradient(
+      closest-side at 50% 54%,
+      color-mix(in srgb, var(--tint-leaf-2) var(--clear-tint), transparent),
+      transparent
+    );
+  color: var(--ink-muted);
+  display: grid;
+  gap: var(--space-2xs);
+  justify-items: center;
+  margin: 0 auto;
+  max-width: 38rem;
+  overflow-wrap: anywhere;
+  padding: var(--space-xl) var(--space-2xs);
+  text-align: center;
+  word-break: keep-all;
+}
+[data-clear]::before {
+  background: url('/assets/booking-band.svg') right bottom /
+    calc(var(--clear-tree) * 16.2);
+  content: '';
+  height: calc(var(--clear-tree) * 1.27);
+  width: var(--clear-tree);
+}
+[data-clear] > strong {
+  color: var(--forest-dark);
+  font: var(--weight-regular) var(--text-2xl) / var(--leading-tight)
+    var(--font-serif-tc);
+}
+/* 小字放不下時整段換行，日期不拆開。 */
+[data-clear] span span {
+  display: inline-block;
+}
+/* 日曆審核沒有結果訊息時，那一行空位收掉；有訊息時照樣佔位，兩者分開。 */
+.cp-status-line:not([data-tone]):has(+ [data-clear]) {
+  position: absolute;
+}
+.cp-status-line[data-tone] + [data-clear] {
+  margin-top: var(--space-sm);
+}

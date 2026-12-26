@@ -356,7 +356,7 @@ const STATES: State[] = [
     fullPage: true,
     enter: async (page, review) => {
       await show(page, review, []);
-      await expect(page.getByText('目前沒有要確認的。')).toBeVisible();
+      await expect(page.getByText('目前沒有要確認的')).toBeVisible();
     }
   },
   {

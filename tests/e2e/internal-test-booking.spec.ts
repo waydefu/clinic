@@ -1875,7 +1875,9 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     await createVerifiedReturnBooking(page, 'slot_overlay_open');
     await openCreatedBookingManagement(page);
-    const cardTime = page.locator('.booking-lookup-card-heading strong');
+    const cardTime = page.locator(
+      '.booking-lookup-card .booking-context strong'
+    );
     const oldWhen = await cardTime.innerText();
     await pickRescheduleSlot(page, 'slot_overlay_alt');
     await page.getByRole('button', { name: '確認改期' }).click();
@@ -1887,12 +1889,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     const newWhen = await cardTime.innerText();
     expect(newWhen).not.toBe(oldWhen);
     await expect.soft(page.locator('#booking-result')).toContainText(newWhen);
+    // 和剛約好一樣精簡（COMPLETE-PAGE-2026-12-26）：不寫項目、地址與健保卡說明。
     await expect
-      .soft(page.locator('#booking-result dd'))
-      .toHaveText(['回診・止鼾', '臺北市松山區光復北路112號2樓']);
-    await expect
-      .soft(page.locator('#booking-result'))
-      .toContainText('看診請攜帶健保卡');
+      .soft(page.locator('[data-booking-result]'))
+      .not.toContainText(/項目|止鼾|光復北路|健保卡/);
     await expect
       .soft(page.locator('#booking-result'))
       .not.toContainText(oldWhen);
@@ -4505,8 +4505,10 @@ test.describe('patient booking page failure and result states', () => {
     // S1：初診查不到，不能引導去查詢；改請按重試或來電，電話是可撥的連結。
     await expect(status).not.toContainText('查詢／取消回診');
     await expect(status.locator('a[href="tel:+886225771314"]')).toBeVisible();
-    // N6：焦點回到送出鈕，不放在 live region（避免同一則訊息唸兩次）。
-    await expect(page.locator('#confirm-patient-booking')).toBeFocused();
+    // N6：焦點在下一步要按的「重試」，不放在整則訊息上（避免唸兩次）；「送出預約」這時
+    // 收起來，不並排兩顆一樣的（第四輪看圖後）。
+    await expect(status.locator('.inline-retry')).toBeFocused();
+    await expect(page.locator('#confirm-patient-booking')).toBeHidden();
     // 捲到訊息是平滑捲動（scroll-motion，未要求減少動態）：等它停下再量，整則都在視窗內。
     await expect(status).toBeInViewport({ ratio: 1 });
   });
@@ -4787,8 +4789,8 @@ test.describe('patient booking page failure and result states', () => {
     await context.setOffline(true);
     await status.getByRole('button', { name: '重試' }).click();
     await expect(status).toContainText('無法確認預約是否已建立');
-    // 不按重試、改按送出也一樣：前一次可能已經建立。
-    await page.locator('#confirm-patient-booking').click();
+    // 不按重試、在欄位裡按 Enter 送出也一樣：前一次可能已經建立。
+    await page.locator('#patient-name').press('Enter');
     await expect(status).toContainText('無法確認預約是否已建立');
     await expect(status).not.toContainText('未送出');
 
@@ -4808,7 +4810,7 @@ test.describe('patient booking page failure and result states', () => {
     );
     await expect(status).not.toContainText('不會重複預約');
     await context.setOffline(true);
-    await submit.click();
+    await page.locator('#patient-name').press('Enter');
     await expect(status).toContainText('這次沒有送出：目前沒有網路連線');
     await expect(status).toContainText(
       '前一次送出的結果還不確定，可能已經建立'
@@ -6246,9 +6248,34 @@ test.describe('patient booking page failure and result states', () => {
       '（台北時間）',
       { timeout: 10_000 }
     );
+    const reminder = page.locator('#booking-complete-reminder');
     await expect(page.locator('#add-to-google-calendar')).toBeHidden();
+    await expect(reminder).toBeHidden();
     release();
     await expect(page.locator('#add-to-google-calendar')).toBeVisible();
+    await expect(reminder).toHaveText('加入 Google 日曆，當天就會有提醒');
+  });
+  // 按鈕沒出現，就不能說加入之後會有提醒。
+  test('the reminder line never shows without the calendar button', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    await stubV1(page, slotsOf(true, startsAt), {
+      appointmentId: 'appointment_api_0042',
+      status: 'confirmed',
+      startsAt,
+      endsAt: upcomingIso(48.5)
+    });
+    await page.route(/\/modules\/calendar-export/, (route) => route.abort());
+    await reachSubmit(page);
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#booking-complete-reminder')).toHaveText(
+      '行事曆目前無法加入，請自行記下預約時間。'
+    );
+    await expect(page.locator('#add-to-google-calendar')).toBeHidden();
+    await expect(page.locator('[data-booking-result]')).not.toContainText(
+      '就會有提醒'
+    );
   });
   // U1d：時段還在讀取時，看診項目也要馬上有反應，資料到齊後自動接著走。
   test('a service chosen while slots are loading is shown at once and the flow continues when they arrive', async ({
@@ -6389,6 +6416,8 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
   });
 
+  const CALENDAR_DETAILS =
+    '看診請攜帶健保卡；未攜帶者本次看診須全額自費。要更改或取消，請來電 02-2577-1314。';
   // DEMO-FOLLOWUP-2026-12-15：Android 沒有 Google 日曆 App 時留在完成頁，只顯示一行提醒。
   test.describe('on an ordinary Android browser', () => {
     test.use({
@@ -6414,6 +6443,13 @@ test.describe('patient booking page failure and result states', () => {
         /^intent:\/\/calendar\.google\.com\/calendar\/render\?.*package=com\.google\.android\.calendar;/
       );
       await expect(link).toHaveAttribute('target', '_self');
+      // 說明裡的標點不能把 intent 切斷：到 #Intent; 之前仍是完整的一條網址。
+      const [head] = (await link.getAttribute('href'))!.split('#Intent;');
+      expect(
+        new URL(head!.replace('intent://', 'https://')).searchParams.get(
+          'details'
+        )
+      ).toBe(CALENDAR_DETAILS);
       await expect(page.locator('#calendar-app-missing')).toBeHidden();
       // Chrome 找不到 App 時會導回 browser_fallback_url（本頁加這個 hash）。
       await page.evaluate(() => {
@@ -6460,6 +6496,9 @@ test.describe('patient booking page failure and result states', () => {
         /^https:\/\/calendar\.google\.com\/calendar\/render\?/
       );
       await expect(link).toHaveAttribute('target', '_blank');
+      expect(
+        new URL((await link.getAttribute('href'))!).searchParams.get('details')
+      ).toBe(CALENDAR_DETAILS);
     });
   });
 

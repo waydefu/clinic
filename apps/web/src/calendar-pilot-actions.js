@@ -14,31 +14,31 @@ export function isLocked(button) {
   );
 }
 
+/** 按鈕上寫動作的地方：時間塊是最後一個元素（前面是來源與時間），其他就是按鈕。 */
+export const actionText = (button) => button.lastElementChild ?? button;
+
 /**
  * 鎖住按鈕並換成處理中文字；同一張卡的其他決定按鈕一起鎖住，不能在處理中
  * 再送出另一個決定。回傳解鎖函式，已鎖住（或同卡處理中）時回傳 undefined。
  */
 export function lockButton(button, pendingLabel) {
   const card = button.closest('li');
-  if (
-    button.getAttribute('aria-disabled') === 'true' ||
-    card?.getAttribute('aria-busy') === 'true'
-  )
-    return undefined;
-  // 節點原樣留著再放回：按鈕裡的時間是另一個元素。
-  const label = [...button.childNodes];
-  const others = [...(card?.querySelectorAll('.cp-actions button') ?? [])]
-    .filter((other) => other !== button)
-    .filter((other) => other.getAttribute('aria-disabled') !== 'true');
+  if (isLocked(button)) return undefined;
+  const label = actionText(button);
+  const text = label.textContent;
+  const others = [...(card?.querySelectorAll('button') ?? [])].filter(
+    (other) =>
+      other !== button && other.getAttribute('aria-disabled') !== 'true'
+  );
   button.setAttribute('aria-disabled', 'true');
   button.setAttribute('data-pending', '');
-  button.textContent = pendingLabel;
+  label.textContent = pendingLabel;
   for (const other of others) other.setAttribute('aria-disabled', 'true');
   card?.setAttribute('aria-busy', 'true');
   return () => {
     button.removeAttribute('aria-disabled');
     button.removeAttribute('data-pending');
-    button.replaceChildren(...label);
+    label.textContent = text;
     for (const other of others) other.removeAttribute('aria-disabled');
     card?.removeAttribute('aria-busy');
   };
@@ -115,20 +115,25 @@ export function createCandidateReview({
   onFailed
 }) {
   const send = createStickySend({ request, idempotency });
-  return function reviewCandidate(candidate, action, extra, button, wording) {
+  return (candidate, action, extra, button, wording) => {
     return runAction({
       button,
       wording,
       confirmAction,
       onSend,
-      send: () =>
-        send(
+      send() {
+        return send(
           `candidate_${action}`,
           `/calendar/candidates/${candidate.candidateId}/${action}`,
           { expectedVersion: candidate.expectedVersion, ...extra }
-        ),
-      onDone: (message, response) => onDecided(candidate, message, response),
-      onFailed: (error, control) => onFailed(candidate, error, control)
+        );
+      },
+      onDone(message, response) {
+        return onDecided(candidate, message, response);
+      },
+      onFailed(error, control) {
+        return onFailed(candidate, error, control);
+      }
     });
   };
 }
@@ -142,18 +147,21 @@ export function createAppointmentCancel({
   onFailed
 }) {
   const send = createStickySend({ request, idempotency });
-  return function cancelAppointment(appointment, button, wording) {
+  return (appointment, button, wording) => {
     return runAction({
       button,
       wording,
       confirmAction,
-      send: () =>
-        send(
+      send() {
+        return send(
           'cancel',
           `/calendar/synthetic-appointments/${appointment.appointmentId}/cancel`,
           { expectedVersion: appointment.version }
-        ),
-      onDone: (message) => onDone(message, button),
+        );
+      },
+      onDone(message) {
+        return onDone(message, button);
+      },
       onFailed
     });
   };
@@ -186,7 +194,7 @@ async function handOver(
  * 鎖住。detailOf 回傳要交給工作臺的內容，或 { refuse } 說明為什麼不能，留在卡片上。
  */
 function createFreshHandoff(deps, type, detailOf) {
-  return async function handOff(candidate, button) {
+  return async (candidate, button) => {
     const release = lockButton(button, '正在讀取…');
     if (release === undefined) return;
     const card = button.closest('li');
