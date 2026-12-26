@@ -17,7 +17,7 @@ import {
   reviewCard as card
 } from './support/calendar-review.js';
 import { ownFace, setTheme } from './support/ink.js';
-import { doubleText } from './support/text-size.js';
+import { doubleText, hiddenByMenu, onlyText } from './support/text-size.js';
 import { linesOf, textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
 import { CLEAR_LOOK, clearLook } from './support/clear-screen.js';
@@ -8590,6 +8590,27 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
     await ask.getByRole('button', { name: '離開' }).click();
     await expect(page.locator('.cp-shell')).toHaveCount(0);
     await expect(page.locator('#overview')).toBeVisible();
+  });
+
+  test.describe('only the text enlarged', () => {
+    test.use({ isMobile: true });
+    for (const text of [160, 200])
+      test(`the last card stays clear of the bottom menu (${text}%)`, async ({
+        page
+      }) => {
+        await mockReview(page);
+        await page.setViewportSize({ width: 390, height: 700 });
+        await page.goto('/staff?calendarPilot=1');
+        await expect(page.locator('[data-candidates] > li')).toHaveCount(9);
+        await onlyText(page.locator('[data-candidates] button').first(), text);
+        for (const width of [320, 340, 390]) {
+          await page.setViewportSize({ width, height: 700 });
+          expect(
+            await hiddenByMenu(page, '.cp-shell'),
+            `${width}px`
+          ).toBeLessThanOrEqual(0);
+        }
+      });
   });
 
   test('no bottom menu on a computer; the header keeps both buttons', async ({

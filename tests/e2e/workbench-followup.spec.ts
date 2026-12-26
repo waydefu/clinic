@@ -1854,11 +1854,7 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
     })
   ];
 
-  /**
-   * 每一顆按鈕：中心與四角點下去都是自己、彼此不重疊、字沒切掉、沒伸出畫面。固定在底部的選單
-   * 不算在這裡：只放大文字到 200%、寬 340 以下時它會變兩行，蓋到整頁最後 14px，是全工作臺
-   * 共用的另一件事。
-   */
+  /** 每一顆按鈕：中心與四角點下去都是自己、彼此不重疊、字沒切掉、沒伸出畫面，也沒被底部選單蓋住。 */
   const misplaced = (item: Locator) => {
     return item.evaluate((node) => {
       const parts = [
@@ -1882,12 +1878,9 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
           [right, bottom]
         ] as const;
         if (
-          spots.some(([x, y]) => {
-            const hit = document.elementFromPoint(x, y);
-            return !(
-              part.contains(hit) || hit?.closest('#workspace-navigation')
-            );
-          })
+          spots.some(
+            ([x, y]) => !part.contains(document.elementFromPoint(x, y))
+          )
         )
           out.push(`「${name(part)}」有地方點不到`);
         if (part.scrollWidth > part.clientWidth + 1)

@@ -12,6 +12,7 @@ import {
   waitForScrollIdle
 } from './support/workbench.js';
 import { serve, visit } from './support/followup.js';
+import { hiddenByMenu, onlyText } from './support/text-size.js';
 
 // 工作臺外框：每個頁面一個面板、舊網址仍可用、所有跳轉都先換到對的面板。
 
@@ -1105,6 +1106,45 @@ test.describe('手機底部導覽', () => {
       );
       expect(overflow, `${id} 不可橫向捲動`).toBeLessThanOrEqual(0);
     }
+  });
+
+  // 文字放大後選單的字會變兩行、選單變高：頁尾的留白要跟著它，不能寫死。
+  test.describe('只放大文字', () => {
+    test.use({ isMobile: true });
+    for (const text of [160, 200])
+      test(`每一個分頁捲到最底，最後的內容都不會被底部選單蓋住（${text}%）`, async ({
+        page
+      }) => {
+        await login(page);
+        await onlyText(
+          page.locator('main .workspace-section:not([hidden]) .button').first(),
+          text
+        );
+        const covered: string[] = [];
+        for (const width of [320, 340, 390]) {
+          await page.setViewportSize({ width, height: 700 });
+          for (const id of [
+            'overview',
+            'week-section',
+            'follow-up-section',
+            'appointments-section',
+            'booking-section',
+            'case-section',
+            'schedule-section',
+            'accounts-section',
+            'communications-section',
+            'audit-section',
+            'business-section',
+            'more-section'
+          ]) {
+            await showPanel(page, id);
+            await waitForScrollIdle(page);
+            const under = await hiddenByMenu(page, 'main');
+            if (under > 0) covered.push(`${width}px ${id}：${under}px`);
+          }
+        }
+        expect(covered).toEqual([]);
+      });
   });
 
   test('桌機的網址 #more-section 回到今天', async ({ page }) => {

@@ -713,6 +713,19 @@ new ResizeObserver(() =>
   )
 ).observe(elements.status);
 
+// 手機底部選單也一樣：只放大文字時它會變高，頁尾的留白跟著實際高度走。鍵盤叫出來、選單
+// 收起時（高度 0）維持原本的留白，頁面不會跳。電腦的側欄不算。
+const tabs = /** @type {HTMLElement} */ (
+  document.querySelector('#workspace-navigation')
+);
+new ResizeObserver(() => {
+  if (tabs.offsetHeight && getComputedStyle(tabs).position === 'fixed')
+    document.documentElement.style.setProperty(
+      '--tabs-space',
+      `${tabs.offsetHeight}px`
+    );
+}).observe(tabs);
+
 let statusSettle;
 function message(text, tone = 'info', anchorId, retry) {
   statusHash = window.location.hash;

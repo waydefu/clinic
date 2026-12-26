@@ -852,9 +852,7 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   }
 
   .st-dock {
-    bottom: calc(
-      var(--tabs-height) + env(safe-area-inset-bottom, 0px) + var(--space-2xs)
-    );
+    bottom: calc(var(--tabs-space) + var(--space-2xs));
     grid-template-columns: minmax(0, 1fr);
     max-height: 50dvh;
   }
@@ -965,9 +963,7 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   }
 
   html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
-    scroll-padding-bottom: calc(
-      var(--tabs-height) + var(--space-sm) + env(safe-area-inset-bottom)
-    );
+    scroll-padding-bottom: calc(var(--tabs-space) + var(--space-sm));
   }
 }
 

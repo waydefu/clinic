@@ -1334,14 +1334,10 @@
     flex: 1 1 0;
   }
   .appt-row {
-    scroll-margin-bottom: calc(
-      var(--tabs-height) + var(--space-sm) + env(safe-area-inset-bottom)
-    );
+    scroll-margin-bottom: calc(var(--tabs-space) + var(--space-sm));
   }
   .batch-bar {
-    bottom: calc(
-      var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom)
-    );
+    bottom: calc(var(--tabs-space) + var(--space-2xs));
     /* 字放大時不蓋滿整個畫面，也捲得到每一行；上面留得下換頁的按鈕。 */
     max-block-size: 60vh;
     overflow-y: auto;

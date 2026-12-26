@@ -58,3 +58,24 @@ export async function onlyText(probe: Locator, percent: number): Promise<void> {
   // 真的放大了才算數。
   expect(grown).toBeCloseTo(percent / 100, 1);
 }
+
+/**
+ * 捲到最底時，手機底部選單上緣下面還有多少內容（0 以下才對）。黏在底部的條也算在內。
+ */
+export const hiddenByMenu = (page: Page, shell: string) =>
+  page.evaluate((scope) => {
+    window.scrollTo({
+      top: document.documentElement.scrollHeight,
+      behavior: 'instant'
+    });
+    const menu = document
+      .querySelector('#workspace-navigation')!
+      .getBoundingClientRect();
+    if (menu.height === 0) throw new Error('底部選單沒有出現');
+    const lowest = Math.max(
+      ...[...document.querySelectorAll<HTMLElement>(`${scope} *`)]
+        .filter((node) => node.checkVisibility() && node.offsetHeight > 0)
+        .map((node) => node.getBoundingClientRect().bottom)
+    );
+    return Math.round(lowest - menu.top);
+  }, shell);
