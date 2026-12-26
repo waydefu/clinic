@@ -868,17 +868,24 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   }
 }
 
-/* 320px 的手機：五個字的標題和更新時間剛好排滿一行，時間靠右，不掉到下一行。 */
-#accounts-section {
+/* 320px 的手機：五個字的標題收小一點，才和更新時間排得進同一排；沒有粗體的中文字型
+   會再寬一些，所以留幾像素。文字放大時 rem 變大，不在這個範圍，標題照樣放大。 */
+#accounts-section,
+#business-section {
   container-type: inline-size;
 }
 
-@container (max-width: 19rem) {
-  #accounts-section .section-heading {
-    column-gap: var(--space-4xs);
+@container (16rem < width <= 19rem) {
+  :is(#accounts-section, #business-section) .section-heading {
+    column-gap: var(--space-3xs);
   }
 
-  #accounts-section .sync-line:not(.is-failed, .is-waiting) {
+  :is(#accounts-section, #business-section) .section-heading h2 {
+    font-size: min(var(--text-xl), 9cqi);
+  }
+
+  :is(#accounts-section, #business-section)
+    .sync-line:not(.is-failed, .is-waiting) {
     margin-inline-start: auto;
   }
 }
