@@ -1996,7 +1996,10 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
         await serve(page, { contacts: PEOPLE(), rows: WAITING() });
         await phone(page, 390);
         await open(page);
-        await onlyText(page, text);
+        await onlyText(
+          row(page, 'appointment_a').getByRole('button', { name: '沒接' }),
+          text
+        );
         expect(
           await pressable(page, [320, 340, 360, 390, 412, 480, 600, 768])
         ).toEqual([]);
