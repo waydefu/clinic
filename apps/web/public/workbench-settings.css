@@ -656,14 +656,60 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   padding: 0;
 }
 
-/* 分頁名稱已經是標題；面板標題只留給報讀。 */
-.st-biz .event-panel > h3 {
-  clip-path: inset(50%);
-  height: 1px;
-  overflow: hidden;
-  position: absolute;
-  white-space: nowrap;
-  width: 1px;
+/* 一段一個標題，段與段之間一條線；每一頁的第一段上面就是分頁，不畫線。 */
+.st-biz > .event-panel {
+  padding-top: var(--space-xs);
+}
+
+.st-biz h3 {
+  font-size: var(--text-md);
+  margin: 0 0 var(--space-xs);
+}
+
+.st-biz .list-section-heading,
+.st-biz h3:not(:first-child),
+.st-biz .card-list + div:not(.list-section-heading) > h3 {
+  border-top: 1px solid var(--line);
+  margin-top: var(--space-xl);
+  padding-top: var(--space-md);
+}
+
+.st-biz .list-section-heading {
+  align-items: center;
+  flex-flow: row wrap;
+  gap: var(--space-2xs) var(--space-sm);
+  margin-bottom: var(--space-xs);
+}
+
+.st-biz .list-section-heading > h3 {
+  margin: 0;
+}
+
+.st-biz .card-list + .card-list > h3:first-child {
+  margin-top: 0;
+}
+
+/* 最後一列的線交給下一段的標題畫；日期不從中間斷開；按鈕不貼著字。 */
+.st-biz .card-list > .event-panel:last-child {
+  border-bottom: 0;
+}
+
+.st-biz .card-list > .event-panel > :is(h4, p) {
+  white-space: pre-line;
+  word-break: keep-all;
+}
+
+.st-biz .event-panel > .result-summary + .button,
+.st-biz .card-list .actions,
+.st-biz .card-list > .event-panel > :is(.button, h4:not(:first-child)) {
+  margin-top: var(--space-2xs);
+}
+
+/* 手機：按鈕自己一整列，字不折成兩行；只有一欄時欄位也用整列。 */
+@media (max-width: 48rem) {
+  .st-biz .filter-bar > :is(.button, label:only-of-type) {
+    grid-column: 1 / -1;
+  }
 }
 
 .st-biz .card-list > .event-panel {
@@ -714,10 +760,6 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 
 .st-biz .event-panel > .section-description {
   margin-bottom: var(--space-md);
-}
-
-.st-biz .list-section-heading {
-  margin-top: var(--space-lg);
 }
 
 .st-month {
