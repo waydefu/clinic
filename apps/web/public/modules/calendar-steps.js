@@ -36,7 +36,7 @@ function loadStyles() {
 
 export async function createSteps(k) {
   await loadStyles();
-  const { textNode, newButton } = k;
+  const { assertRenderable, textNode, newButton } = k;
   let candidates = [];
   /** @type {any} */
   let context = {};
@@ -523,7 +523,7 @@ export async function createSteps(k) {
     form.dataset.busyForm = '';
     form.dataset.now = '';
     form.innerHTML =
-      k.assertRenderable(`<fieldset class="cp-why"><legend>為什麼不能約？</legend>${Object.entries(
+      assertRenderable(`<fieldset class="cp-why"><legend>為什麼不能約？</legend>${Object.entries(
         REASONS
       )
         .map(
