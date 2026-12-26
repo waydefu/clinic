@@ -8,6 +8,7 @@ import {
 import {
   CALENDAR_INBOUND_AUDIT_ACTIONS,
   canReviewCalendarCandidate,
+  DomainError,
   isOnBookingKindGrid,
   isUtcIsoTimestamp,
   planCalendarCandidateReview,
@@ -274,11 +275,18 @@ export class ClinicCalendarReviewApplicationService {
     if (!unlinkedUnmatched) {
       if (appointmentId === undefined || appointmentId === null)
         return { kind: 'defer' };
-      const record = await reads.readAppointment(appointmentId);
-      // Not a clinic booking: the CAL-PILOT repository owns this candidate,
-      // including its idempotent replay, so nothing below may run here.
-      if (record === undefined) return { kind: 'defer' };
-      linked = { appointmentId, record };
+      try {
+        const record = await reads.readAppointment(appointmentId);
+        // Not a clinic booking: the CAL-PILOT repository owns this candidate,
+        // including its idempotent replay, so nothing below may run here.
+        if (record === undefined) return { kind: 'defer' };
+        linked = { appointmentId, record };
+      } catch (error) {
+        // A clinic booking that cannot be read is what opens an unmatched card.
+        // Closing the card needs nothing from the booking, so it goes on as an
+        // event without one; every other card still needs the booking.
+        if (!unmatched || !(error instanceof DomainError)) throw error;
+      }
     }
 
     // A retry carries the version the first request saw, which that request
