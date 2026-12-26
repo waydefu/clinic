@@ -70,19 +70,19 @@ describe('formal launch preview', () => {
     expect(
       milestoneText({ startDate: '2028-02-01', endExclusiveDate: '2028-03-01' })
     ).toContain('至 2028-02-29');
-    // 證據編號不是日期，不改寫。
-    expect(zhDates('證據 ACC-20261214')).toBe('證據 ACC-20261214');
+    // 單據編號不是日期，不改寫。
+    expect(zhDates('單據 ACC-20261214')).toBe('單據 ACC-20261214');
     // 編號裡有日期、整個編號就是一個日期，都照原樣：照畫面抄才不會抄錯。
     for (const ref of ['ACC-2026-12-14', '2026-12-14', '2026-12-14-01']) {
-      expect(zhDates(`尾款已確認（證據 ${ref}）。`)).toBe(
-        `尾款已確認（證據 ${ref}）。`
+      expect(zhDates(`尾款已確認（單據 ${ref}）。`)).toBe(
+        `尾款已確認（單據 ${ref}）。`
       );
       // 同一行其他地方的日期照樣改寫。
-      expect(zhDates(`正式上線日已確認：2026-12-25（證據 ${ref}）。`)).toBe(
-        `正式上線日已確認：2026年12月25日（證據 ${ref}）。`
+      expect(zhDates(`正式上線日已確認：2026-12-25（單據 ${ref}）。`)).toBe(
+        `正式上線日已確認：2026年12月25日（單據 ${ref}）。`
       );
-      expect(zhDates(`證據 ${ref} · 匯出 2026-11-01 至 2026-11-30 3 筆`)).toBe(
-        `證據 ${ref} · 匯出 2026年11月1日 至 2026年11月30日 3 筆`
+      expect(zhDates(`單據 ${ref} · 匯出 2026-11-01 至 2026-11-30 3 筆`)).toBe(
+        `單據 ${ref} · 匯出 2026年11月1日 至 2026年11月30日 3 筆`
       );
     }
   });
@@ -1364,9 +1364,10 @@ describe('exports made earlier', () => {
         .all()
         .filter((node) => node.tag === 'button' && node.textContent === label);
 
-    const line = () =>
-      content.all().find((node) => 'exportSummary' in node.dataset)
-        ?.textContent;
+    // 日期是那一張的標題，其他（筆數、期限、讀取失敗）寫在下面。
+    const part = (name: string) =>
+      content.all().find((node) => name in node.dataset)?.textContent;
+    const line = () => part('exportPeriod');
 
     const readAgain = buttons('再讀一次匯出清單')[0]!;
     expect(readAgain.hidden).toBe(false);
@@ -1404,7 +1405,8 @@ describe('exports made earlier', () => {
     expect(reads).toHaveLength(1);
     reads[0]!(answer(500, {}));
     await settle();
-    expect(line()).toBe('合成匯出｜已到期：讀取失敗，請再按一次「開啟」');
+    expect(line()).toBe('合成匯出｜已到期');
+    expect(part('exportSummary')).toBe('讀取失敗，請再按一次「開啟」。');
 
     open.click();
     await settle();
@@ -1413,11 +1415,13 @@ describe('exports made earlier', () => {
     expect(buttons('下載 CSV')[0]?.hidden).toBe(false);
     expect(buttons('撤銷匯出')[0]?.hidden).toBe(false);
     expect(buttons('開啟')).toHaveLength(0);
-    expect(line()).toContain('2026年9月1日 至 2026年9月30日');
+    expect(line()).toBe('2026年9月1日 至 2026年9月30日');
+    expect(part('exportSummary')).toContain('2 筆 · 剩餘 3 次下載');
     // 開啟過的卡片在清單重讀後還在，內容不會退回只有名稱。
     readAgain.click();
     await settle();
     expect(buttons('下載 CSV')).toHaveLength(1);
-    expect(line()).toContain('2026年9月1日 至 2026年9月30日');
+    expect(line()).toBe('2026年9月1日 至 2026年9月30日');
+    expect(part('exportSummary')).toContain('2 筆 · 剩餘 3 次下載');
   });
 });

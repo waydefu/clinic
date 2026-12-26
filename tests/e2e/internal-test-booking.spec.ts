@@ -5477,10 +5477,13 @@ test.describe('patient booking page failure and result states', () => {
       await route.abort();
     });
     await page.goto('/booking?internalTestBooking=1');
-    // 載入說明放在之後會被等高內容取代的回診狀態列（不佔額外版面、不造成位移）。
-    const hint = page.locator('#follow-up-choice-status');
+    // 載入說明只寫在看診項目那顆按鈕的位置；讀完換成「選時段」，不造成位移。
+    const hint = page
+      .locator('#patient-services')
+      .getByText('載入中', { exact: true });
+    await expect(hint).toHaveCount(1);
     await expect(hint).toBeVisible();
-    await expect(hint).toHaveText('載入中…');
+    await expect(page.locator('#follow-up-choice-status')).toBeEmpty();
     await expect(page.locator('#booking-fallback')).toBeHidden();
   });
 
