@@ -542,9 +542,26 @@ test.describe('internal-test booking occupancy overlay', () => {
     ).toContainText('LOCAL TEST ONLY');
     await expect(
       page.locator('.patient-notice .environment-badge')
-    ).not.toContainText('INTERNAL TEST');
+    ).not.toContainText('內部測試');
     // 給客人看的標題上不放英文小標（測試版徽章與標誌除外）。
     await expect(page.locator('.eyebrow')).toHaveCount(0);
+  });
+
+  // test-only-sandbox-baseline.md 的 Hard boundaries 第 5 條：線上版一定要寫 ONLINE PREVIEW。
+  test('an online build says ONLINE PREVIEW', async ({ page, baseURL }) => {
+    const online = 'http://preview.example.invalid';
+    await page.route(`${online}/**`, async (route) => {
+      const { pathname, search } = new URL(route.request().url());
+      const response = await page.request.get(`${baseURL}${pathname}${search}`);
+      await route.fulfill({ response });
+    });
+    await page.goto(`${online}/booking`);
+    await expect(page.locator('.patient-notice .environment-badge')).toHaveText(
+      'ONLINE PREVIEW'
+    );
+    await expect(page.locator('#patient-env-boundary')).toContainText(
+      '公開網址持有人可存取'
+    );
   });
 
   test('opt-in with valid empty read arrays shows the successful empty state', async ({
@@ -567,7 +584,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await expect(
       page.locator('.patient-notice .environment-badge')
-    ).toContainText('INTERNAL TEST');
+    ).toContainText('內部測試');
   });
 
   const fixedReadSlot = {

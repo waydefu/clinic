@@ -30,14 +30,58 @@ for (const [type, where] of [
 const form = document.querySelector('#patient-booking-form');
 const left = document.createElement('p');
 left.className = 'patient-left';
+// 按過送出的人回到送出鈕時，看得到要補的是哪幾項。
+const lacks = document.createElement('p');
+lacks.className = 'patient-lacks';
+// 鍵是錯誤訊息 id 的第二段。
+const NAMES = {
+  name: '姓名',
+  nationality: '國籍',
+  phone: '電話',
+  birth: '生日',
+  confirmation: '勾選框'
+};
+// 按過送出才列；表單重設就從頭算。
+let asked = false;
 const countLeft = () => {
-  const count = form.querySelectorAll('.field-error:not([hidden])').length;
-  if (count === 0) left.remove();
-  else left.textContent = `還差 ${count} 項`;
+  const errors = [
+    // 走回診時身分那一塊整個收著：裡面的紅字看不到，不算。
+    ...form.querySelectorAll(
+      '.field-error:not([hidden], #patient-identity-section[hidden] *)'
+    )
+  ];
+  if (errors.length === 0) {
+    left.remove();
+    lacks.remove();
+  } else {
+    left.textContent = `還差 ${errors.length} 項`;
+    const last = errors.length - 1;
+    const words = errors.map(
+      ({ id }, at) => NAMES[id.split('-')[1]] + (at < last ? '、' : '')
+    );
+    // 一項一塊：放不下就整項換行，「生日」不拆成兩行。
+    lacks.replaceChildren(
+      '要補：',
+      ...words.flatMap((word) => {
+        const item = document.createElement('span');
+        item.className = 'hold';
+        item.textContent = word;
+        return [document.createElement('wbr'), item];
+      })
+    );
+    // 補完或改走回診時拿掉了：又有漏的（再選回初診）就放回去。
+    if (asked && !left.isConnected) {
+      form.before(left);
+      document.querySelector('#patient-submit-status').after(lacks);
+    }
+  }
 };
 form.addEventListener('submit', () => {
-  form.before(left);
+  asked = true;
   countLeft();
+});
+form.addEventListener('reset', () => {
+  asked = false;
 });
 new MutationObserver(countLeft).observe(form, {
   attributeFilter: ['hidden'],
