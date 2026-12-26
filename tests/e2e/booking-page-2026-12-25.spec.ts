@@ -2473,6 +2473,24 @@ test.describe('大按鍵：電腦靠右，手機撐滿', () => {
         )
       );
     });
+    test(`${width}px 送出結果不確定：「重新開始」不貼著上面那行字`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page, {
+        posts: [{ status: 503, code: 'SERVICE_UNAVAILABLE' }]
+      });
+      await send(page);
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        '還不確定有沒有約成'
+      );
+      await expect(page.getByRole('button', { name: '送出預約' })).toBeHidden();
+      const notice = (await page.locator('.privacy-line').boundingBox())!;
+      const restart = (await page
+        .getByRole('button', { name: '重新開始', exact: true })
+        .boundingBox())!;
+      expect(restart.y - notice.y - notice.height).toBeGreaterThanOrEqual(8);
+    });
     test(`${width}px 讀不到時段的「重試」和「打電話」`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await openBooking(page, { failReads: true });
