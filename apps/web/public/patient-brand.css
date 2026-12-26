@@ -141,19 +141,20 @@ button.patient-slot-date {
 }
 /* 粉紅提示框：驚嘆號掛在字的左邊，折行時每一行都對齊第一行的字。 */
 .patient-body .form-status[data-state='error']:not(:has(> strong)) {
-  padding-inline-start: calc(var(--space-xs) + 0.14em + var(--space-3xs));
+  padding-inline-start: calc(var(--space-xs) + 0.14em + var(--space-2xs));
 }
+/* 離字的距離和欄位下面的紅字一樣。 */
 .patient-body .form-status[data-state='error']::before {
-  margin-inline-start: calc(-0.14em - var(--space-3xs));
+  margin-inline: calc(-0.14em - var(--space-2xs)) var(--space-2xs);
 }
 /* 查詢視窗、「時段不見了」的紅框：按鈕撐滿，並補回替驚嘆號縮的那一段，左右一樣寬。 */
 .patient-body
   :is(.booking-management-dialog, .booking-panel-title)
   .form-status[data-state='error']:not(:has(> strong))
   > .button {
-  margin-inline-start: calc(-0.14em - var(--space-3xs));
+  margin-inline-start: calc(-0.14em - var(--space-2xs));
   max-width: none;
-  width: calc(100% + 0.14em + var(--space-3xs));
+  width: calc(100% + 0.14em + var(--space-2xs));
 }
 /* 國籍兩格也是要填的欄位：外框和輸入框同樣深。 */
 .choice-row .consent-preview {
@@ -256,9 +257,10 @@ button.patient-slot-date {
     flex: 1 1 auto;
     padding-inline: var(--space-2xs);
   }
-  /* 差幾個像素就放不下時，星號靠進句號右邊的空白，不單獨掉到下一行。 */
+  /* 星號不佔寬度，接在最後一個字後面，不會自己掉到下一行。 */
   .patient-body #synthetic-confirmation-text::after {
-    margin-inline-start: -0.35em;
+    margin-inline-start: 0;
+    position: absolute;
   }
 }
 /* 測試版本那一格也是必填。前面的 2060 讓星號不會自己掉到下一行。 */
@@ -437,5 +439,127 @@ button.patient-slot-date {
   }
   #patient-contact-options > :is(span, div) {
     grid-column: 2;
+  }
+}
+/* 第二步寬版：月份與日期在左、那一天的時段在右，右邊不空一大塊。用 @media 不用容器查詢：
+   這一欄加容器會讓資料到達時版面位移。 */
+@media not all and (width < 64rem) {
+  .patient-body
+    [data-booking-step='2']:has(.patient-slot-dates:not(:empty)):not([hidden]) {
+    align-content: start;
+    column-gap: var(--space-xl);
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    grid-template-rows: auto auto auto 1fr;
+  }
+  [data-booking-step='2'] > * {
+    min-width: 0;
+  }
+  [data-booking-step='2'] > .booking-panel-heading {
+    grid-column: 1 / -1;
+  }
+  .patient-slot-months {
+    grid-area: 2 / 1;
+  }
+  .patient-slot-dates {
+    align-self: start;
+    grid-area: 3 / 1 / span 2;
+  }
+  .active-slot-date-heading {
+    align-self: end;
+    grid-area: 2 / 2;
+    margin-top: 0;
+  }
+  [data-booking-step='2'] > #patient-read-status {
+    grid-area: 3 / 2;
+  }
+  #patient-slots {
+    grid-area: 4 / 2;
+  }
+}
+/* 第二步起的步驟列站在葉子上：墊一塊卡片底，進度線才不會被蓋淡（手機這兩步沒有步驟列）。 */
+.patient-body:is([data-booking-flow-step='2'], [data-booking-flow-step='3'])
+  .booking-stepper {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-xs) var(--space-2xs) 0;
+}
+/* 200% 文字時步驟列很擠，圓圈不壓扁。 */
+.patient-body .booking-stepper li span {
+  flex: none;
+}
+/* 深色主題第二步起：標題帶收起來了，同一片大葉子改掛在頁面上（手機這幾步沒有頁首）。 */
+@media not all and (max-width: 48rem) {
+  @media not (forced-colors: active) {
+    :root[data-theme='dark']
+      .patient-body:not([data-booking-flow-step='1'])::after {
+      background: url('/assets/booking-band.svg') right top / max(100%, 120rem);
+      content: '';
+      filter: var(--leaf-filter);
+      height: 26rem;
+      inset: 0 0 auto;
+      mask: linear-gradient(var(--ink) 45%, transparent);
+      pointer-events: none;
+      position: absolute;
+      z-index: -1;
+    }
+  }
+}
+/* 選中的掛號類別：圖示換成實心圓底（和步驟列同色），才不會像底色不見了。 */
+.patient-body .is-selected > .service-icon {
+  background: var(--accent-solid);
+  color: var(--on-accent);
+}
+/* 標題折行時每行字數接近，最後一行不只剩一個字。 */
+.patient-body :is(h1, h2, h3, .confirm-dialog-title) {
+  text-wrap: balance;
+}
+/* 流程和查詢視窗的標題只在詞與詞之間（<wbr>）換行。確認框與告知全文的標題沒有 <wbr>，
+   照上面平均分行。 */
+:is(#patient-main, .booking-management-dialog) :is(h1, h2, h3) {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+/* 月曆上面的「週三」不拆成兩行：字放大、欄位太窄時字級跟著畫面寬收小。 */
+.patient-body .patient-slot-dates > span {
+  font-size: min(var(--text-body), 6.5vw);
+  white-space: nowrap;
+}
+/* 字放大時電話整支一行：字級跟著畫面寬收小，話筒圖示和號碼不分家。 */
+.patient-body .patient-contact-options .patient-contact-phone {
+  flex-wrap: nowrap;
+  font-size: min(var(--text-body), 7.5vw);
+  padding-inline: var(--space-3xs);
+}
+.patient-body .patient-footer .phone-number,
+.patient-body #booking-lookup-guidance .phone {
+  font-size: min(var(--text-body), 7vw);
+  white-space: nowrap;
+}
+/* 寬版資訊卡：四欄照內容分寬，地址只在「松山區」後換行，「（免付費）」跟著號碼。量容器的
+   寬度：字放大時自然回到兩欄。 */
+@media not all and (width < 64rem) {
+  @container (width >= 58rem) {
+    .patient-body .booking-facts {
+      grid-template-columns:
+        minmax(0, 1fr) minmax(0, 1fr) minmax(17rem, 1.2fr)
+        auto;
+    }
+    .booking-facts .keep-phrase wbr,
+    .booking-facts .phone + wbr {
+      display: none;
+    }
+  }
+}
+/* 漏填時送出鈕下面列出要補哪幾項（modules/patient-history.js）。 */
+.patient-lacks {
+  color: var(--danger);
+  font-weight: var(--weight-bold);
+  margin: var(--space-2xs) 0 0;
+}
+@media not all and (max-width: 48rem) {
+  .patient-body #patient-booking-form > .patient-lacks {
+    grid-row: 9;
   }
 }

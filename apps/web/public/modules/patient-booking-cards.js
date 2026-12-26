@@ -59,7 +59,7 @@ export function managedCardHtml(
   const choosing = picking && !busy && targets.length > 0;
   // 挑選時整張卡只留一行原本的時間，時段才在畫面裡；「返回」在視窗的標題列。
   if (choosing)
-    return `<article class="booking-lookup-card"><div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼時候？</h3><p>${escapeHtml(appointment.maskedName ?? '')} 原本：${escapeHtml(shortWhen)}</p><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div></div></article>`;
+    return `<article class="booking-lookup-card"><div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼<wbr>時候？</h3><p>${escapeHtml(appointment.maskedName ?? '')} 原本：<wbr>${escapeHtml(shortWhen)}</p><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div></div></article>`;
   const rescheduleAction =
     targets.length > 0
       ? `<button class="button button-secondary" type="button" data-managed-reschedule="${id}" ${pending}>改期</button>`

@@ -2530,7 +2530,13 @@ dialog {
 /* 詞拆到兩行會讀錯（「健康資／料」，畫面驗收 12/18）：整個詞一起換行；放大字時自己
    一行都放不下才折開，不伸到隔壁欄。 */
 .patient-body .keep-phrase,
-.patient-body :is(.status-message, .form-status) {
+.patient-body
+  :is(
+    .status-message,
+    .form-status,
+    .patient-data-boundary,
+    .booking-footer__legal
+  ) {
   overflow-wrap: anywhere;
   word-break: keep-all;
 }

@@ -39,11 +39,11 @@ function setText(element, text) {
     text && `<span>${sentence(text)}</span>`
   );
 }
-// 測試版本那一句只在詞與詞之間換行（曾折成「填／寫的資料」）；字一個都不改。
+// 測試版本那兩句只在詞與詞之間換行（曾折成「填／寫的資料」「健／康資料」）；字一個都不改。
 const phrases = (element, text) => {
   element.innerHTML = assertRenderable(
     sentence(text).replace(
-      /(資料|會送到|保存在|診所的|我這台)(?![，。；])/g,
+      /([｜、]|勿填|患者或|虛構的|電話與|本機|資料|會送到|保存在|診所的|我這台)(?![，。；])/g,
       '$&<wbr>'
     )
   );

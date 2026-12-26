@@ -1055,7 +1055,7 @@ test.describe('internal-test booking on a phone', () => {
     });
   }
 
-  test('opt-in /booking labels INTERNAL TEST and does not overflow', async ({
+  test('opt-in /booking labels 內部測試 and does not overflow', async ({
     page
   }) => {
     await failClosedV1(page);
@@ -1065,7 +1065,7 @@ test.describe('internal-test booking on a phone', () => {
 
     await expect(
       page.locator('.patient-notice .environment-badge')
-    ).toContainText('INTERNAL TEST');
+    ).toContainText('內部測試');
     await expect(page.locator('#patient-env-boundary')).toHaveText(
       '內部測試頁面 · 非正式上線'
     );

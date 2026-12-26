@@ -181,10 +181,10 @@ for (const size of SIZES)
       await page.goto('/booking');
       await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
       await expectInk(page, {
-        titles: ['這次是初診還是回診？']
+        titles: ['這次是初診', '還是回診？']
       });
       await toSlots(page);
-      await expectInk(page, { titles: ['選擇日期與時段'] });
+      await expectInk(page, { titles: ['選擇日期', '與時段'] });
     });
 
     test('預約頁：填資料、完成', async ({ page }) => {
