@@ -895,13 +895,13 @@ function renderConfirmation() {
   );
   if (slot === undefined) {
     const id = selectedSlotId ?? clearedSlotId;
-    // 重讀會先清掉選取：讀完了、那一格也真的不在了，才說不能約。
+    // 重讀會先清掉選取：讀完了、那一格也真的不在了，才說被約走或過期。
     setText(
       elements['booking-slot-gone-text'],
       dataReady &&
         !state.slotsUnread &&
         !availableSlots().some((item) => item.id === id)
-        ? '這個時段已經不能約了，請重選。'
+        ? '這個時段被約走或過期了，請重選。'
         : '請再選一次時段。'
     );
     // 上下兩份摘要一起收掉，不留著剛才的日期時間。

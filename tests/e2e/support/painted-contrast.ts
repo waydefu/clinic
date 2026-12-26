@@ -41,8 +41,15 @@ export async function paintedContrast(
   });
   const shot = await page.screenshot();
   await page.evaluate(() => {
-    // 整份換掉：WebKit 對 pop() 不會重算樣式，字會一直是透明的。
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets].slice(0, -1);
+    // 「減少動態」只把過渡縮成 0.01ms，沒有關掉：顏色一層一層往內還原，WebKit 上最裡面的
+    // 字會停在透明。先關著過渡、把每個元素的顏色算完，再放回原本的樣式表。
+    const sheets = [...document.adoptedStyleSheets].slice(0, -1);
+    const still = new CSSStyleSheet();
+    still.replaceSync('*, *::before, *::after { transition: none !important }');
+    document.adoptedStyleSheets = [...sheets, still];
+    for (const node of document.querySelectorAll('*'))
+      void getComputedStyle(node).color;
+    document.adoptedStyleSheets = sheets;
   });
   // 截圖只截得到畫面裡的：有一段在畫面外就量不到，直接說，不當成量過了。
   const { width, height } = page.viewportSize()!;

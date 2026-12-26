@@ -1612,7 +1612,7 @@ test.describe('最後一批：放大文字、漏填與深色主題', () => {
     // 提醒用和其他錯誤同一個粉紅框，不是平常寫日期的那一塊。
     const gone = page.locator('.booking-panel-title [data-state="error"]');
     const words = gone.locator('#booking-slot-gone-text');
-    await expect(words).toHaveText('這個時段已經不能約了，請重選。');
+    await expect(words).toHaveText('這個時段被約走或過期了，請重選。');
     // 手機上折成兩行：第二行對齊第一行的字，不是對齊驚嘆號。
     await page.setViewportSize({ width: 320, height: 812 });
     const starts = await words.evaluate((node) => {
@@ -2892,10 +2892,10 @@ test.describe('第六輪：第三步的時段不見了，就地帶回去重選',
       slots.find((slot) => slot.kind === 'initial')!.available = false;
       await reread(page);
       await expect(gone(page).locator('#booking-slot-gone-text')).toHaveText(
-        '這個時段已經不能約了，請重選。'
+        '這個時段被約走或過期了，請重選。'
       );
       await expect(again(page)).toHaveAccessibleDescription(
-        '這個時段已經不能約了，請重選。'
+        '這個時段被約走或過期了，請重選。'
       );
       // 大按鍵 56px；電腦靠右、和文字同一排，手機撐滿。
       const [box, button, words] = [
