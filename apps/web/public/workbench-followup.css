@@ -16,14 +16,33 @@
   padding-top: 0;
 }
 
-#follow-up-summary {
-  color: var(--ink-muted);
+:is(.followup-block .subsection-title, .contact-aside) {
+  scroll-margin-top: var(--space-2xs);
 }
 
-#follow-up-summary > p {
-  margin: 0;
-  overflow-wrap: anywhere;
-  word-break: keep-all;
+/* 每一段幾件：按了捲到那一段。沒處理的用紅字，不上底色。 */
+#follow-up-summary:has(> button) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+#follow-up-summary > button {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font: inherit;
+  min-block-size: var(--control-height-md);
+  padding-inline: var(--space-2xs);
+}
+
+#follow-up-summary > button:hover {
+  border-color: var(--ink);
+}
+
+#follow-up-summary > [data-jump='contact-overdue'] {
+  color: var(--danger);
 }
 
 #follow-up-summary:empty {
@@ -190,6 +209,20 @@
 .contact-acts .button {
   min-block-size: var(--control-height-md);
   padding-inline: var(--space-2xs);
+}
+
+/* 打電話的結果：四顆在每一位都排在同一個位置，「聯絡到了」一定在最右；「約回診」另起
+   一行靠最右，手指不用每張卡重新找。 */
+.contact-acts:has(> [data-contact-outcome]) {
+  display: grid;
+  grid-template-columns: 1fr repeat(3, auto);
+}
+.contact-acts > [data-contact-outcome='do_not_contact'] {
+  justify-self: start;
+  margin-inline-end: 0;
+}
+.contact-acts > [data-contact-outcome='book'] {
+  grid-column: -2 / -1;
 }
 
 .contact-form,
@@ -364,7 +397,6 @@
   }
 
   .contact-acts {
-    container: acts / inline-size;
     /* 和上面的「誰在追」下拉拉開，手指才不會按錯。 */
     margin-block-start: var(--space-2xs);
   }
@@ -374,16 +406,12 @@
   }
 }
 
-@container acts (max-width: 21rem) {
-  .contact-acts > [data-contact-outcome] {
-    flex: 1 1 calc(50% - var(--space-2xs));
+@container contacts (max-width: 21rem) {
+  .contact-acts:has(> [data-contact-outcome]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-/* 多了「約回診」一行放不下五顆：第一行三顆、第二行兩顆，都排滿寬度。 */
-@container acts (21rem < width <= 34rem) {
-  .contact-acts:has([data-contact-outcome='book']) > [data-contact-outcome] {
-    flex: 1 1 calc(33% - var(--space-2xs));
+  .contact-acts > [data-contact-outcome] {
+    justify-self: stretch;
   }
 }
 
@@ -415,6 +443,13 @@
 
   .contact-acts .button {
     padding-inline: var(--space-sm);
+  }
+
+  /* 按鈕左右留白比手機多，四顆一行要寬一點才放得下。 */
+  @container contacts (max-width: 27rem) {
+    .contact-acts:has(> [data-contact-outcome]) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 }
 

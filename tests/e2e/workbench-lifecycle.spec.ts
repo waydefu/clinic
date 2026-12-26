@@ -503,6 +503,15 @@ test.describe('批次選取與批次操作', () => {
     const batchNoShow = page.locator('#appointment-batch-no-show');
     await firstBox.check();
     await expect(batchNoShow).toBeDisabled();
+    // 不能按的寫明原因，報讀也接在按鈕上；能按的「取消預約」沒有。
+    const batchCancel = page.locator('#appointment-batch-cancel');
+    const why = page.locator('#appointment-batch-why');
+    await expect(why).toHaveText('還沒開始的預約不能記爽約。');
+    await expect(batchNoShow).toHaveAccessibleDescription(
+      '還沒開始的預約不能記爽約。'
+    );
+    await expect(batchCancel).toBeEnabled();
+    await expect(batchCancel).toHaveAccessibleDescription('');
     await firstBox.uncheck();
     await expect(page.locator('#appointment-batch-bar')).toBeHidden();
     await travelPastAppointmentStart(
@@ -514,6 +523,8 @@ test.describe('批次選取與批次操作', () => {
       '本頁已選取 1 筆'
     );
     await expect(batchNoShow).toBeEnabled();
+    await expect(why).toBeHidden();
+    await expect(batchNoShow).toHaveAccessibleDescription('');
 
     await page.locator('#appointment-selection-clear').click();
     await expect(page.locator('#appointment-batch-bar')).toBeHidden();
@@ -563,6 +574,16 @@ test.describe('批次選取與批次操作', () => {
     const statuses = page.locator('#appointments .appt-status');
     await expect(statuses.filter({ hasText: '爽約' })).toHaveCount(1);
     await expect(statuses.filter({ hasText: '已約' })).toHaveCount(1);
+
+    // 一起勾：哪一種、幾筆擋住寫清楚，兩顆都接到同一句。
+    await page.locator('#appointment-select-all').check();
+    const reason = '已記爽約 1 筆，不能一起取消或記爽約。';
+    await expect(page.locator('#appointment-batch-why')).toHaveText(reason);
+    for (const key of ['cancel', 'no-show']) {
+      const button = page.locator(`#appointment-batch-${key}`);
+      await expect(button).toBeDisabled();
+      await expect(button).toHaveAccessibleDescription(reason);
+    }
   });
 });
 
@@ -1592,25 +1613,29 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
         const tagBox = el.getBoundingClientRect();
         const w = parseFloat(s.width) + parseFloat(s.borderRightWidth);
         const h = parseFloat(s.height) + parseFloat(s.borderBottomWidth);
-        const centre = parseFloat(s.left) + w / 2;
         const half = (w + h) / (2 * Math.SQRT2);
         const node = [...el.childNodes].find(
           (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()
         ) as Text;
         const range = document.createRange();
         range.selectNodeContents(node);
+        const text = range.getBoundingClientRect();
+        // left、top 從邊框內側算起；字的上緣扣掉行內留白的四分之一。
+        const centreY = parseFloat(s.top) + h / 2;
         const inner =
-          tagBox.left + parseFloat(getComputedStyle(el).borderLeftWidth);
+          tagBox.top + parseFloat(getComputedStyle(el).borderTopWidth);
         return {
-          toBorder: centre - half,
-          toText: range.getBoundingClientRect().left - inner - (centre + half),
+          toBorder: Math.min(
+            el.clientWidth - (parseFloat(s.left) + w / 2 + half),
+            centreY - half
+          ),
+          toText: text.top + text.height / 4 - inner - (centreY + half),
           lines: range.getClientRects().length
         };
       });
-      // 320 寬三個標籤擠一列，勾兩邊只剩約 3px；其餘寬度至少 4px。
-      const room = width === 320 ? 2.5 : 4;
-      expect(gaps.toBorder).toBeGreaterThanOrEqual(room);
-      expect(gaps.toText).toBeGreaterThanOrEqual(room);
+      // 勾在右上角，寬度多少都一樣：離邊框、離字都有空隙。
+      expect(gaps.toBorder).toBeGreaterThanOrEqual(2.5);
+      expect(gaps.toText).toBeGreaterThanOrEqual(0.5);
       expect(gaps.lines).toBe(1);
       expect(Math.abs((await textLeft()) - before)).toBeLessThan(1);
     });

@@ -182,15 +182,6 @@
   border-color: var(--action-line);
 }
 
-.st-chip[aria-pressed='true'],
-.st-chip:has(:checked) {
-  background: var(--action-face);
-  border-color: var(--action-line-strong);
-  box-shadow: inset 0 0 0 1px var(--action-line-strong);
-  color: var(--action-ink);
-  font-weight: var(--weight-bold);
-}
-
 /* 一週七天在手機上也排成一列。 */
 .weekday-picker .st-chips {
   gap: var(--space-3xs);

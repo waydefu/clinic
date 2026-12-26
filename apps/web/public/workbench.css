@@ -444,6 +444,37 @@ a.button {
   background: var(--action-face);
   border-color: var(--action-line-strong);
 }
+/* 已選（膠囊、日期、時間、備註標籤）：淺綠底、深綠細框加勾，和預約頁一樣；淡彩漸層
+   只給主要按鈕。勾在右上角、字重不變，選了寬度不會跳。 */
+:is(
+  .chip-set > .tag-option:has(:checked),
+  .appt-tags-pick .tag-option:has(:checked),
+  .st-chip[aria-pressed='true'],
+  .st-chip:has(:checked),
+  .sc button.is-selected
+) {
+  background: var(--forest-light);
+  border: 1px solid var(--forest);
+  box-shadow: inset 0 0 0 1px var(--forest);
+  color: var(--forest-dark);
+  position: relative;
+}
+:is(
+  .chip-set > .tag-option:has(:checked),
+  .appt-tags-pick .tag-option:has(:checked),
+  .st-chip[aria-pressed='true'],
+  .st-chip:has(:checked),
+  .sc button.is-selected
+)::before {
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  content: '';
+  height: 0.45em;
+  inset: 0.25em 0.35em auto auto;
+  position: absolute;
+  rotate: 45deg;
+  width: 0.22em;
+}
 /* 今日提醒彈窗：每種提醒一列，顏色與圖示不同。 */
 .notification-popover {
   background: var(--surface);

@@ -176,6 +176,63 @@ export function cardActions(
   return list;
 }
 
+const BLOCKED_WORD = {
+  arrived: '已到診',
+  completed: '已完成',
+  cancelled: '已取消',
+  no_show: '已記爽約'
+};
+/**
+ * 找預約勾選後不能按的原因。`closed`＝狀態不能一起處理的（擋兩顆），`early`＝還沒開始的
+ * （只擋爽約；時間規則沒載到是 undefined），`total`＝勾了幾筆。
+ */
+export function batchWhy(closed, early, total) {
+  const words = closed.map(({ status }) => BLOCKED_WORD[status]);
+  const [first] = words;
+  const both =
+    closed.length === 0
+      ? ''
+      : total > 1
+        ? `${[...new Set(words)].map((word) => `${word} ${words.filter((each) => each === word).length} 筆`).join('、')}，不能一起取消或記爽約。`
+        : first === BLOCKED_WORD.arrived
+          ? `這筆${first}，要取消或記爽約請打開它。`
+          : `這筆${first}，不能再取消或記爽約。`;
+  const noShow =
+    early === undefined
+      ? '「標記爽約」目前無法載入，請重新整理後再試。'
+      : early.length === 0
+        ? ''
+        : total > 1
+          ? `還沒開始 ${early.length} 筆，不能記爽約。`
+          : '還沒開始的預約不能記爽約。';
+  return { both, noShow };
+}
+
+/** 原因寫在按鈕上面，報讀接到被擋住的那一顆。 */
+export function drawBatchWhy(elements, closed, early, total) {
+  const { both, noShow } = batchWhy(closed, early, total);
+  const box = elements['appointment-batch-why'];
+  const button = elements['appointment-batch-no-show'];
+  box.hidden = button.hidden || both + noShow === '';
+  const html = [
+    ['batch-why-both', both],
+    ['batch-why-no-show', noShow]
+  ]
+    .filter(([, text]) => text !== '')
+    .map(([id, text]) => `<span id="${id}">${text}</span>`)
+    .join('');
+  // 沒變就不重寫：每分鐘重畫一次，不要重複報讀。
+  if (box.innerHTML !== html) box.innerHTML = assertRenderable(html);
+  elements['appointment-batch-cancel'].setAttribute(
+    'aria-describedby',
+    both && 'batch-why-both'
+  );
+  button.setAttribute(
+    'aria-describedby',
+    `${both && 'batch-why-both'} ${noShow && 'batch-why-no-show'}`.trim()
+  );
+}
+
 function factsHtml(state, appointment) {
   const record = patientOf(state, appointment);
   // 生日：新預約只有月日（`--05-20`），換成「5月20日」；舊紀錄可能帶年份，照原樣。

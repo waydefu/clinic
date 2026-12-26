@@ -10,7 +10,8 @@ import {
   openCard,
   openRescheduleFromCard,
   showAllAppointments,
-  showPanel
+  showPanel,
+  waitForScrollIdle
 } from './support/workbench';
 import {
   said,
@@ -104,10 +105,13 @@ test.describe('followup page: customers to call', () => {
     await expect(row(page, 'appointment_e')).toBeVisible();
     await expect(row(page, 'appointment_e')).toContainText('下次：');
     // 件數和畫面上一位一位數得到的一樣：要打電話 3（今天要打的、改期或取消的、要約回診的）、
-    // 還沒登錄 1、還沒約 1；過了時間的與之後再打的不算。側欄與這行同一個數字
-    await expect(page.locator('#follow-up-summary')).toHaveText(
-      '共 5 件要處理：要打電話\u00a03，還沒登錄\u00a01，還沒約\u00a01。過了時間還沒處理的、之後才要打的另外列，不算在內。'
-    );
+    // 還沒登錄 1、還沒約 1，加起來是側欄的數字；過了時間的不算在裡面，自己一個標籤。
+    await expect(page.locator('#follow-up-summary button')).toHaveText([
+      '要打 3',
+      '沒登錄 1',
+      '沒約 1',
+      '過了時間 1'
+    ]);
     await expect(page.locator('#nav-follow-up-count')).toHaveText('5');
     await expect(
       page.locator(
@@ -115,6 +119,63 @@ test.describe('followup page: customers to call', () => {
       )
     ).toHaveCount(4); // 3 位現在要打的，加上最後面剛展開的之後再打
   });
+
+  for (const { width, motion } of [
+    { width: 320, motion: 'reduce' },
+    { width: 1280, motion: 'no-preference' }
+  ] as const)
+    test(`上面的件數按了就捲到那一段，焦點在標題，不被結果訊息蓋住（${width}px，${motion}）`, async ({
+      page
+    }) => {
+      await page.emulateMedia({ reducedMotion: motion });
+      await page.setViewportSize({ width, height: 640 });
+      await serve(page, {
+        contacts: MANY,
+        rows: [
+          visit('appointment_v', {
+            followUp: { decision: 'required', dueAt: null, current: true }
+          }),
+          ...['w', 'x', 'y', 'z'].map((id) => visit(`appointment_${id}`))
+        ]
+      });
+      await open(page);
+      const summary = page.locator('#follow-up-summary');
+      await expect(summary.getByRole('button')).toHaveCount(4);
+      // 留一句結果訊息黏在上面：標題要讓開它。
+      await page.locator('#status').evaluate((status) => {
+        status.textContent = '合成客人a：聯絡到了。';
+      });
+      for (const [name, title] of [
+        ['沒登錄 4', '看完了，還沒登錄醫師指示'],
+        ['過了時間 1', '過了時間還沒處理的'],
+        ['沒約 1', '醫師要他回診，還沒約'],
+        ['要打 3', '要聯絡的客人']
+      ] as const) {
+        const jump = summary.getByRole('button', { name, exact: true });
+        const size = (await jump.boundingBox())!;
+        expect(size.height).toBeGreaterThanOrEqual(44);
+        await jump.click();
+        const target = page
+          .locator('#follow-up-section')
+          .getByText(title, { exact: true });
+        await expect(target).toBeFocused();
+        if (motion === 'no-preference') await page.waitForTimeout(100);
+        await waitForScrollIdle(page);
+        const place = await target.evaluate((node) => {
+          const at = node.getBoundingClientRect();
+          return {
+            hit:
+              document.elementFromPoint(at.left + 8, at.top + at.height / 2) ===
+              node,
+            clear:
+              at.top -
+              document.querySelector('#status')!.getBoundingClientRect().bottom
+          };
+        });
+        expect(place.hit, name).toBe(true);
+        expect(place.clear, name).toBeGreaterThanOrEqual(0);
+      }
+    });
 
   test('on a 390 wide phone the four results share one line and a row stays short', async ({
     page
@@ -723,7 +784,7 @@ test.describe('followup page: customers to call', () => {
       await expect(later).toBeHidden();
     });
 
-  test('只有「之後再打」的客人：上面寫要打電話 0，下面那一句不說名單裡有人', async ({
+  test('只有「之後再打」的客人：上面不列要打的，下面那一句不說名單裡有人', async ({
     page
   }) => {
     await serve(page, {
@@ -743,9 +804,8 @@ test.describe('followup page: customers to call', () => {
       ]
     });
     await open(page);
-    await expect(page.locator('#follow-up-summary')).toContainText(
-      '要打電話\u00a00，還沒登錄\u00a01，還沒約\u00a00。之後才要打的另外列，不算在內。'
-    );
+    // 0 件的不列；之後才要打的今天不用處理，也不列。
+    await expect(page.locator('#follow-up-summary')).toHaveText('沒登錄 1');
     await expect(page.locator('[data-also-listed]')).toHaveText(
       '還有 1 位也沒約回診，在「之後再打」裡。'
     );
@@ -2056,7 +2116,7 @@ test.describe('visits older than a week that nobody finished', () => {
       });
       await open(page);
       await expect(page.locator('#follow-up-summary')).toContainText(
-        '還沒登錄 1'
+        '沒登錄 1'
       );
       const form = await decide(page, 'appointment_old', 'required');
       await chooseCalendarSlot(form.locator('[data-slot-host]'));
@@ -2094,7 +2154,7 @@ test.describe('visits older than a week that nobody finished', () => {
       '[data-followup-pending-row="appointment_old"]'
     );
     await expect(waiting).toContainText('林雅婷');
-    await expect(page.locator('#follow-up-summary')).toContainText('還沒約 1');
+    await expect(page.locator('#follow-up-summary')).toContainText('沒約 1');
     await expect(waiting.getByRole('button', { name: '調整' })).toBeVisible();
     await waiting.getByRole('button', { name: '不用回診' }).click();
     await confirmDialog(page).click();

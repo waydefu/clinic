@@ -1018,6 +1018,14 @@
 .batch-who[hidden] {
   display: none;
 }
+/* 不能按的原因：電腦版接在筆數右邊，手機在按鈕上面自己一行。 */
+#appointment-batch-why {
+  color: var(--ink-muted);
+  flex: 1 1 20rem;
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 
 /* ---- 手機（48rem 以下）：另外排，不是把桌機那一列壓窄 ---- */
 @media (max-width: 48rem) {
@@ -1283,6 +1291,9 @@
       var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom)
     );
     inset-inline: var(--space-sm);
+    /* 字放大時不蓋滿整個畫面，也捲得到每一行。 */
+    max-block-size: 70vh;
+    overflow-y: auto;
     position: fixed;
     z-index: 8;
   }
@@ -1600,26 +1611,6 @@
   opacity: 0;
   position: absolute;
   width: 100%;
-}
-.appt-tags-pick .tag-option:has(input:checked) {
-  background: var(--tone-2);
-  border-color: var(--action-line);
-  font-weight: var(--weight-bold);
-}
-.appt-tags-pick .tag-option:has(input:checked)::before {
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  content: '';
-  height: 0.7em;
-  inset-block: 0;
-  /* 標籤字（三個字）在標籤裡置中，所以字的左緣在 50% - 1.5em；勾的中心放在
-     內側左緣與字之間的正中（25% - 0.75em），減去勾自身寬度的一半（0.35em 加
-     2px 邊框）。手機最窄時兩邊各約 3px，其餘寬度至少 4px。 */
-  inset-inline-start: calc(25% - 0.925em - 1px);
-  margin-block: auto;
-  position: absolute;
-  rotate: 45deg;
-  width: 0.35em;
 }
 .appt-tags-pick .tag-option:has(input:focus-visible) {
   outline: 3px solid var(--focus-ring);
