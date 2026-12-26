@@ -146,6 +146,15 @@ export function cardActions(
     );
   if (online && status === 'arrived' && isToday && supervisor)
     add('revert_arrival', '到診改回', 'refresh');
+  // 完成看診後補記或拿掉（與完成看診同一組權限）。
+  if (
+    online &&
+    status === 'completed' &&
+    own.includes(PERMISSIONS.COMPLETE_VISIT)
+  )
+    if (appointment.nhiCardMissing === true)
+      add('nhi_card_clear', '拿掉未帶卡', 'refresh');
+    else add('nhi_card_set', '補記未帶卡', 'check');
   // 櫃台、主管與維護者（與改備註同一組）。
   if (
     online &&
@@ -403,7 +412,8 @@ const signature = (state, appointment) => {
     appointment.patientFlagged === true,
     appointment.patientFlagReason,
     appointment.consultant?.consultantId,
-    appointment.identityReviewRequired === true
+    appointment.identityReviewRequired === true,
+    appointment.nhiCardMissing === true
   ])}\n${JSON.stringify([
     decision?.status,
     decision?.scheduledAppointmentId,

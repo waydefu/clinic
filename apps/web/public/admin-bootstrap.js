@@ -2245,6 +2245,22 @@ const CARD_ACTIONS = {
     failed: '未加上注意標記',
     body: ({ reason }) => ({ flagged: true, reason })
   },
+  nhi_card_set: {
+    path: 'nhi-card',
+    pending: '處理中…',
+    working: '正在更新健保卡註記，請稍候。',
+    done: (who) => `已補記${who}本次未帶健保卡。`,
+    failed: '未更新健保卡註記',
+    body: () => ({ nhiCardMissing: true })
+  },
+  nhi_card_clear: {
+    path: 'nhi-card',
+    pending: '處理中…',
+    working: '正在更新健保卡註記，請稍候。',
+    done: (who) => `已拿掉${who}的未帶健保卡註記。`,
+    failed: '未更新健保卡註記',
+    body: () => ({ nhiCardMissing: false })
+  },
   revert: {
     path: 'arrival-correction',
     pending: '處理中…',
@@ -2686,6 +2702,11 @@ onRows('click', async (event) => {
     // 先寫訊息再捲：訊息會把內容往下推，捲完才出現就會蓋住客人的名字。
     message('請在「回診」頁依醫師指示登錄回診指示。', 'info');
     await revealFollowUpForm(id);
+    return;
+  }
+  // 隨時可以改回來，不跳確認框。
+  if (action === 'nhi_card_set' || action === 'nhi_card_clear') {
+    await runCardAction(action, id, {}, button);
     return;
   }
   // 改期、取消、加上注意、到診改回、「待櫃台確認」：都在展開的卡片裡開一個面板，寫明原因再送出。

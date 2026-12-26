@@ -34,6 +34,9 @@ export type AuditAction =
   /** Staff operational note edited; the note content is never part of the event. */
   | 'appointment_completed_without_nhi_card'
   | 'appointment_notes_updated'
+  /** NHI-CARD-CORRECTION-2026-12-27: the missing-card mark set or taken off after the visit. */
+  | 'appointment_nhi_card_missing_recorded'
+  | 'appointment_nhi_card_missing_cleared'
   /** Resource is the schedule, not an appointment; state is version + slot count. */
   | 'schedule_published'
   /**

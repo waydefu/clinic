@@ -263,7 +263,7 @@
 - **未到**：過了預約時間 30 分鐘、還是「已約」的，系統自動顯示「未到」。只是顯示，不放出時段；客人晚到照常按「到診」，不需要主管。還沒超過 30 分鐘的照常顯示「已約」。（[NO-SHOW-SPLIT-2026-12-23](phase-1-decision-register.md#no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認)）
 - **爽約**：櫃台確認客人沒來才算，時段會放出。只能在預約開始時間之後標記。客人事前打電話說不來，走「取消」，不記爽約。（[NO-SHOW-SPLIT-2026-12-23](phase-1-decision-register.md#no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認)、[VISIT-TRANSITION-TIMING-2026-12-02](phase-1-decision-register.md#visit-transition-timing-2026-12-02爽約到診的時間規則與月報維護費)）
 - **爽約按錯**：主管與維護者可以在當天（台北時間）改回「預約成立」或「已到診」，原因只有「誤按」「客人遲到但已到」兩種。時段已被別人約走、客人的預約已達上限，或時段已不開放時，不能改回。（[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
-- **沒帶健保卡**：完成看診時，可以另外記下「這一次到診沒帶健保卡」。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
+- **沒帶健保卡**：完成看診時，可以另外記下「這一次到診沒帶健保卡」；完成之後也可以補記或拿掉，能按「完成看診」的人才能做，每次都留操作紀錄。（[NHI-CARD-CORRECTION-2026-12-27](phase-1-decision-register.md#nhi-card-correction-2026-12-27完成看診之後可以補記或拿掉未帶健保卡)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 
 ### 回診
 
@@ -869,6 +869,7 @@ df754c5aa7d3 ip-001-internal-preproduction-and-internal-test-route--2026-09-13
 191822ac647a legal-basis-2026-12-08預約資料定性與蒐集依據依法規原文
 afff78404164 maintainer-role-2026-12-15維護者角色維護者頁與它的權限
 a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診所用量
+c21f9a3deee4 nhi-card-correction-2026-12-27完成看診之後可以補記或拿掉未帶健保卡
 3a631002ae5b no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認
 667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
 c8dc9ed496c9 original-2026-07-23-record
