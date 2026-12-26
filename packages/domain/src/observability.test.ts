@@ -161,6 +161,19 @@ describe('evaluateOperationalHealth', () => {
     expect(config.readiness).toBe('not_ready');
   });
 
+  it('reports an unchecked configuration as unknown without stopping traffic', () => {
+    const result = evaluateOperationalHealth({
+      ...HEALTHY_INPUT,
+      requiredConfigPresent: 'not_probed'
+    });
+    expect(result.checks).toContainEqual({
+      id: 'required_config',
+      status: 'unknown'
+    });
+    expect(result.status).toBe('degraded');
+    expect(result.readiness).toBe('ready');
+  });
+
   it('does not treat not_probed Firestore as unreadiness', () => {
     const result = evaluateOperationalHealth({
       ...HEALTHY_INPUT,

@@ -231,28 +231,51 @@
 }
 
 /* 手機：外面只留常用的，靠右；少用的收在左邊那顆「更多」（樣子同預約卡），展開後在
-   這一排下面自己一塊。 */
+   這一排下面自己一塊。標記順序和畫面一樣是「更多」在前，所以兩個疊在同一排：「更多」
+   占整排寬，只有左邊那顆看得到。 */
 .contact-acts:has(> .contact-often) {
-  display: flow-root;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+}
+.contact-acts > .appt-more {
+  grid-area: 1 / 1 / auto / -1;
+  text-align: start;
+}
+/* 「約回診」那一行排在展開的內容前面：打開「更多」時留在原位，手指不會按到別的。
+   展開的部分從下一行開始，多出來的高度全給它。 */
+.contact-acts:has(> .contact-often + [data-contact-outcome='book']) {
+  grid-template-rows: auto 1fr;
+}
+.contact-acts:has(> .contact-often + [data-contact-outcome='book'])
+  > .appt-more {
+  grid-row: 1 / -1;
+}
+.contact-often + [data-contact-outcome='book'] {
+  align-self: start;
+  grid-row: 2;
 }
 .contact-often {
+  align-self: start;
   display: grid;
-  float: inline-end;
   gap: var(--space-2xs);
-  grid-template-columns: 1fr auto;
-  margin-inline-start: var(--space-2xs);
-}
-.contact-often > [data-contact-outcome='book'] {
-  grid-column: -2 / -1;
+  /* 兩欄借外面那一排的：下一行的「約回診」才和「聯絡到了」一樣寬、上下對齊。 */
+  grid-area: 1 / 2 / auto / -1;
+  grid-template-columns: subgrid;
 }
 .contact-acts > .appt-more > summary {
   border-color: var(--line-strong);
   width: auto;
 }
 .contact-acts .appt-more-list {
-  clear: both;
   flex-wrap: wrap;
   gap: var(--space-2xs);
+}
+/* 讓出「約回診」那一行。 */
+.contact-acts:has(> .contact-often + [data-contact-outcome='book'])
+  .appt-more-list {
+  margin-block-start: calc(
+    var(--space-xs) + var(--control-height-md) + var(--space-2xs)
+  );
 }
 .appt-more-list > .contact-owner {
   justify-content: flex-end;
@@ -467,7 +490,7 @@
 }
 
 @container contacts (max-width: 21rem) {
-  .contact-acts:has(> [data-contact-outcome]) {
+  .contact-acts:has(> [data-contact-outcome='reached']) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .contact-acts > [data-contact-outcome] {
@@ -479,15 +502,45 @@
   }
 }
 
-/* 字放大到兩倍：外面兩顆平分一排，「更多」在下面自己一排。 */
+/* 字放大、放不下一排：「更多」自己一排，下面兩顆一排。 */
 @container contacts (max-width: 14rem) {
-  .contact-often {
-    float: none;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin: 0 0 var(--space-2xs);
+  .contact-acts:has(> .contact-often) {
+    grid-template-rows: var(--control-height-md) 1fr;
   }
-  .contact-often > [data-contact-outcome='book'] {
-    grid-column: 1 / -1;
+  .contact-acts:has(> .contact-often + [data-contact-outcome='book']) {
+    grid-template-rows: var(--control-height-md) auto 1fr;
+  }
+  .contact-acts:has(> .contact-often) > .appt-more {
+    grid-row: 1 / -1;
+  }
+  /* 外面的按鈕各讓出一行。 */
+  .contact-acts:has(> .contact-often) .appt-more-list {
+    margin-block-start: calc(
+      var(--space-xs) + var(--control-height-md) + var(--space-2xs)
+    );
+  }
+  .contact-acts:has(> .contact-often + [data-contact-outcome='book'])
+    .appt-more-list {
+    margin-block-start: calc(
+      var(--space-xs) + 2 * (var(--control-height-md) + var(--space-2xs))
+    );
+  }
+  .contact-acts > :is(.contact-often, [data-contact-outcome='book']) {
+    grid-area: auto / 1 / auto / -1;
+  }
+  .contact-acts > .contact-often {
+    grid-row: 2;
+  }
+  .contact-acts > .contact-often + [data-contact-outcome='book'] {
+    grid-row: 3;
+  }
+  .contact-often {
+    grid-template-columns: 1fr auto;
+  }
+  /* 不折行，高度才固定：展開的內容從幾行下面開始是照高度算的。 */
+  .contact-acts > .contact-often > .button {
+    padding-inline: var(--space-3xs);
+    white-space: nowrap;
   }
   .contact-acts > .appt-more > summary,
   .appt-more-list > .button {

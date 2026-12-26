@@ -266,8 +266,9 @@ export interface HandmadeTitlePrefill {
   readonly birthMonthDay: string;
 }
 
+// Staff copy a follow-up reminder to book the visit, so its 「待約」 is skipped.
 const TITLE_PATTERN =
-  /^(止鼾|醫美)?(初診|回診)\/([^/\r\n\d]{1,30}?)(\d{8,20}) (\d{2})(\d{2})(?:\/.{0,200})?$/u;
+  /^(?:待約｜)?(止鼾|醫美)?(初診|回診)\/([^/\r\n\d]{1,30}?)(\d{8,20}) (\d{2})(\d{2})(?:\/.{0,200})?$/u;
 
 /**
  * The reverse of `formatClinicAppointmentTitle`, for the approval screen to

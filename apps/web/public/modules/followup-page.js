@@ -182,22 +182,21 @@ export function contactRowHtml(row, state, today) {
     `<button class="button ${outcome === 'do_not_contact' ? 'contact-quiet' : outcome === 'reached' && !bookable ? lead : 'button-secondary'}" type="button" data-contact-outcome="${outcome}"${open?.kind === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
   // 一列一顆主要的，在最右邊（拇指側）：能約的是下一行的「約回診」，過了時間的是「去處理
   // 這一筆」，其餘是「聯絡到了」。會結束這一件的「不要再聯絡」最淡，靠左和「沒接」分開。
-  // 畫面順序就是標記順序。
+  // 畫面順序就是標記順序；手機是「更多」、沒接、聯絡到了，「約回診」在它們下面一行，打開「更多」也不動。
   const name = patient.name ?? '這位客人';
   const owner = ownerParts(row, state);
   const rare = ['do_not_contact', 'call_later'].map(outcomeButton).join('');
-  const often =
-    ['no_answer', 'reached'].map(outcomeButton).join('') +
-    (bookable
-      ? `<button class="button ${lead}" type="button" data-contact-outcome="book" aria-label="幫${escapeHtml(name)}約回診">約回診</button>`
-      : '');
+  const often = ['no_answer', 'reached'].map(outcomeButton).join('');
+  const book = bookable
+    ? `<button class="button ${lead}" type="button" data-contact-outcome="book" aria-label="幫${escapeHtml(name)}約回診">約回診</button>`
+    : '';
   const folded = !overdue && phone?.matches === true;
   const more = folded ? moreHtml(owner.field + rare, name) : '';
   const acts = overdue
     ? `<button class="button ${lead}" type="button" data-contact-go="${escapeHtml(row.appointmentId ?? row.target.id)}">去處理這一筆</button>`
     : folded
-      ? `<div class="contact-often">${often}</div>${mores.has(keyOf(row)) ? more.replace('<details', '<details open') : more}`
-      : rare + often;
+      ? `${mores.has(keyOf(row)) ? more.replace('<details', '<details open') : more}<div class="contact-often">${often}</div>${book}`
+      : rare + often + book;
   return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(name)}</b>${call ? '<span class="contact-today">約好今天打</span>' : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>上次：${escapeHtml(lastResultText(row))}</span>${row.nextCallOn ? `<span>下次打電話：${escapeHtml(dayText(row.nextCallOn))}</span>` : ''}${folded ? owner.text : owner.field || owner.text}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
 }
 
@@ -608,6 +607,7 @@ export function bindFollowUpPage(ctx) {
   // 這一位送完了：別列還在送出或正在填，整張會先不重畫，就只換這一列，不能拿舊的再
   // 送一次。正按著滑鼠就等放開，按鈕不會在手指底下移走。
   const settling = new Set();
+  const owners = new Set(); // 等放開才換「誰在追」的列
   const settle = (key) => {
     if (pressing) {
       settling.add(key);
@@ -625,6 +625,7 @@ export function bindFollowUpPage(ctx) {
     }
   };
   // 「更多」（手機）：一次開一顆，按 Escape 或點外面收起。
+  let keyed; // 用鍵盤換到一半、還沒存的那個「誰在追」
   const openMore = () => section.querySelector('.contact-row .appt-more[open]');
   const closeMore = (more) => {
     mores.clear();
@@ -656,7 +657,11 @@ export function bindFollowUpPage(ctx) {
       event.preventDefault();
       // 用鍵盤換到一半、還沒存的人：退回原本的，不存。
       const select = more.querySelector('[data-contact-owner]');
-      if (select && !select.disabled) select.value = select.dataset.current;
+      if (select && !select.disabled) {
+        select.value = select.dataset.current;
+        select.nextElementSibling.textContent = '';
+        keyed = undefined;
+      }
       more.querySelector('summary').focus({ preventScroll: true });
       closeMore(more);
     },
@@ -707,6 +712,8 @@ export function bindFollowUpPage(ctx) {
       },
       onSuccess: async () => {
         forms.delete(key);
+        // 這一件記好了：之後同一位再列出來，「更多」是收著的。
+        mores.delete(key);
         await refreshContacts(ctx, { force: true });
         settle(key);
         ctx.message(done, 'success');
@@ -740,6 +747,10 @@ export function bindFollowUpPage(ctx) {
     window.clearTimeout(releasing);
     pressing = false;
     for (const key of [...settling]) settle(key);
+    for (const key of [...owners]) {
+      owners.delete(key);
+      showOwner(key);
+    }
     if (pendingDraw) redraw();
   };
   // 放開的事件被系統吃掉（右鍵選單、切到別的程式）時，離開視窗就算放開。
@@ -879,9 +890,10 @@ export function bindFollowUpPage(ctx) {
   );
 
   // 誰在追：改選就存；鍵盤在收合的選單上每按一次方向鍵就換值，先不存，按 Enter 或離開才存。
-  let keyed;
   // 正在填別列時整張不重畫：這一列的選單直接換成最新的人，之後再改才比得出來。
   const showOwner = (key) => {
+    // 手指正按著：等放開再換，按鈕不會在手指底下移走。
+    if (pressing) return void owners.add(key);
     const select = rowNode(key)?.querySelector('[data-contact-owner]');
     const row = contacts?.rows.find((item) => keyOf(item) === key);
     if (!select || !row) return;
@@ -904,15 +916,22 @@ export function bindFollowUpPage(ctx) {
     const owner = select.value;
     const chosen = select.selectedOptions[0].textContent;
     const note = select.nextElementSibling;
+    // 存的時候選單停用，焦點會掉：掉了才放回去，已經去做別的就不搶。
+    const refocus = (part) =>
+      (document.activeElement === document.body ||
+        document.activeElement === rowNode(key)?.querySelector('select')) &&
+      rowNode(key)?.querySelector(part)?.focus({ preventScroll: true });
     select.disabled = true;
     note.textContent = '儲存中…';
-    await ctx.runUiAction({
+    const saved = await ctx.runUiAction({
       pendingMessage: '正在記下是誰在追，請稍候。',
       action: guarded(() => reassignContact(ctx.request, row, owner)),
       onSuccess: async () => {
-        mores.delete(key);
+        // 「更多」照樣開著：這時候收起來，下面的人會整排往上跳，正要按的那一顆就跑掉了。
         await refreshContacts(ctx, { force: true });
         showOwner(key);
+        // 存好回到「更多」：留在選單上會被當成正在填，背景更新一直等它。
+        refocus('.appt-more > summary');
         ctx.message(
           owner === ''
             ? `${row.patient?.name ?? '這位客人'}現在沒人在追。`
@@ -923,11 +942,8 @@ export function bindFollowUpPage(ctx) {
       failureMessage: (error) => `沒有記下：${error.message}`
     });
     showOwner(key);
-    // 存的時候選單停用，焦點會掉：存好回到「更多」，沒存成回到選單。
-    if (document.activeElement === document.body)
-      rowNode(key)
-        ?.querySelector('.appt-more[open] select, .appt-more:not([open]) > *')
-        ?.focus({ preventScroll: true });
+    if (!saved) refocus('.appt-more[open] select, .appt-more:not([open]) > *');
+    if (pendingDraw) redraw();
   };
   section.addEventListener('keydown', (event) => {
     const select = event.target.closest('[data-contact-owner]');
@@ -942,6 +958,8 @@ export function bindFollowUpPage(ctx) {
   });
   section.addEventListener('focusout', (event) => {
     const select = event.target.closest('[data-contact-owner]');
+    // 送出時停用選單也會走到這裡：不能再送一次。
+    if (select?.disabled) return;
     if (select && select.value !== select.dataset.current) void save(select);
     else if (pendingDraw) window.setTimeout(redraw, 0);
   });

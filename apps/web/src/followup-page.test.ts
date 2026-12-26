@@ -312,8 +312,8 @@ describe('the rows', () => {
     const { contactRowHtml } = await load();
     const split = (state: any) => {
       const html = contactRowHtml(row(), state, TODAY);
-      const at = html.indexOf('<details');
-      return [html.slice(0, at), html.slice(at)] as const;
+      const more = /<details.*<\/details>/s.exec(html)![0];
+      return [html.replace(more, ''), more] as const;
     };
     const [outside, inside] = split(stateFor(FRONT));
     expect(outside).toContain('誰在追：還沒指派');

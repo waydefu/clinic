@@ -6734,6 +6734,19 @@ test.describe('consultants and the attention flag online', () => {
       const assign = /^\/v1\/bookings\/([^/]+)\/consultant$/.exec(path);
       const flag = /^\/v1\/bookings\/([^/]+)\/patient-flag$/.exec(path);
       const entry = /^\/v1\/consultants\/([^/]+)$/.exec(path);
+      const card = /^\/v1\/bookings\/([^/]+)\/nhi-card$/.exec(path);
+      if (card !== null) {
+        posted.push({ method, path, body });
+        const row = rows.find((item) => item.appointmentId === card[1])!;
+        if (body?.nhiCardMissing === true) row.nhiCardMissing = true;
+        else delete row.nhiCardMissing;
+        return route.fulfill({
+          json: {
+            appointmentId: row.appointmentId,
+            nhiCardMissing: body?.nhiCardMissing
+          }
+        });
+      }
       if (path === '/v1/consultants' && method === 'GET')
         return route.fulfill({ json: { consultants: roster } });
       if (
@@ -7094,6 +7107,53 @@ test.describe('consultants and the attention flag online', () => {
       row.locator('[data-appointment-action="cancel"]')
     ).toBeVisible();
     await expect(page.locator('[data-patient-flag]')).toHaveCount(0);
+  });
+
+  test('the counter adds the no-card mark after the visit, takes it off again, and sees when someone else did', async ({
+    page
+  }) => {
+    const server = await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: [confirmed('appointment_c1', { status: 'completed' })]
+    });
+    await open(page, 'front');
+    const card = page.locator('[data-appointment-card="appointment_c1"]');
+    const add = card.getByRole('button', { name: '補記未帶卡' });
+    const remove = card.getByRole('button', { name: '拿掉未帶卡' });
+    const updated = card.locator('[data-card-updated]');
+    await openCard(card);
+    await expect(remove).toHaveCount(0);
+    await add.click();
+    await expect(page.locator('#status')).toContainText('本次未帶健保卡');
+    await expect(add).toHaveCount(0);
+    await expect(updated).toBeHidden();
+    await remove.click();
+    await expect(page.locator('#status')).toContainText('已拿掉');
+    await expect(add).toBeVisible();
+    await expect(remove).toHaveCount(0);
+    expect(server.posted).toMatchObject([
+      { path: '/v1/bookings/appointment_c1/nhi-card' },
+      { path: '/v1/bookings/appointment_c1/nhi-card' }
+    ]);
+    expect(server.posted.map(({ body }) => body?.nhiCardMissing)).toEqual([
+      true,
+      false
+    ]);
+
+    server.rows[0]!.nhiCardMissing = true;
+    // The save above starts a refresh of its own. A press during that refresh joins it
+    // and can still show the older row, so press again until the change arrives.
+    await expect(async () => {
+      await page.evaluate(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        document.getElementById('sync-refresh')?.click();
+      });
+      await expect(updated).toHaveText(
+        '這筆預約剛被別人改過，已更新成最新的內容。',
+        { timeout: 1_000 }
+      );
+    }).toPass();
+    await expect(remove).toBeVisible();
   });
 
   test('a manager sets and clears the mark after the confirmation', async ({

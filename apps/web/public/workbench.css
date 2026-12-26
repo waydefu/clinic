@@ -2088,7 +2088,7 @@ select {
       background-image: var(--ink-tint), var(--face) !important;
       -webkit-text-fill-color: transparent !important;
     }
-    /* 標題與按鈕裡的小字維持原色。 */
+    /* 標題與按鈕裡的小字，和有自己底色的小標，維持原色。 */
     .heading-date,
     .wk-today-mark,
     :is(h2, h3, button) small {
@@ -2098,8 +2098,7 @@ select {
     :is(.appt-time, .next-up-time) .visually-hidden {
       inset-inline-start: -100vw;
     }
-    /* 維持實色：紅字、灰字、不能按的。 */
-    :disabled,
+    /* 維持實色：紅字、灰字。不能按的在 styles.css。 */
     [class*='danger'],
     #sync-title,
     #environment-label,

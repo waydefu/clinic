@@ -128,7 +128,10 @@ export function planCalendarCandidateReview(input) {
         return {
             outcome: 'noop',
             nextStatus: 'rejected',
-            restoreCalendar: input.candidate.appointmentId !== undefined,
+            // Nobody compared an unmatched event with the booking, so dismissing its
+            // card leaves Google as it is, which is what the card says.
+            restoreCalendar: input.candidate.appointmentId !== undefined &&
+                input.candidate.changeType !== 'unmatched',
             mutateAppointment: false,
             auditAction: CALENDAR_INBOUND_AUDIT_ACTIONS.rejected
         };

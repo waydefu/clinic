@@ -1666,7 +1666,8 @@ test.describe('最後一批：放大文字、漏填與深色主題', () => {
         return { backgroundImage, borderTopColor, color };
       });
     const first = await look(go);
-    expect(first.backgroundImage).toContain('gradient');
+    // 字也是漸層：要量按鈕自己的底，不然這一條永遠會過。
+    expect(await go.evaluate(ownFace)).toContain('gradient');
     await page.locator('#patient-services [data-service]').first().click();
     await page.locator('[data-patient-slot]').first().click();
     expect(first).toEqual(await look(page.locator('#confirm-patient-booking')));

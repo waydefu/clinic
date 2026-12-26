@@ -2,9 +2,8 @@ import { DomainError } from './errors.js';
 import type { Role } from './roles.js';
 
 /**
- * Browser-local synthetic shape. This is deliberately separate from the
- * server's hashed `DelegatedAuthorization`; it is never a production auth
- * boundary and must remain behind the synthetic-only UI switch.
+ * Browser-local synthetic shape. It is never a production auth boundary and
+ * must remain behind the synthetic-only UI switch.
  */
 export interface SyntheticDelegatedAuthorization {
   readonly id: string;
@@ -41,7 +40,7 @@ const MAXIMUM_LABEL_LENGTH = 30;
 
 /**
  * Synthetic browser input validation. The returned secret stays in the
- * current browser state only; production code must use the server adapter.
+ * current browser state only; it is not a production credential.
  */
 export function assertSyntheticAuthorizationShape(
   label: unknown,

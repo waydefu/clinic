@@ -26,6 +26,8 @@ export const AuditActionSchema = z.enum([
   // Staff operational note edited; carries no note content.
   'appointment_completed_without_nhi_card',
   'appointment_notes_updated',
+  'appointment_nhi_card_missing_recorded',
+  'appointment_nhi_card_missing_cleared',
   // The only action whose resource is the schedule rather than an appointment.
   'schedule_published',
   // Effective-dated case-manager assignment; the resource is the patient it
@@ -327,6 +329,8 @@ export const AuditEventV2Schema = z
       case 'appointment_completed':
       case 'appointment_completed_without_nhi_card':
       case 'appointment_notes_updated':
+      case 'appointment_nhi_card_missing_recorded':
+      case 'appointment_nhi_card_missing_cleared':
       case 'appointment_no_show':
       case 'appointment_rescheduled':
         requireResourceType('appointment');

@@ -122,7 +122,10 @@ async function openReview(page: Page) {
 }
 
 async function openDesk(page: Page) {
-  const today = taipeiDay(0);
+  // 固定用星期二到五：休診日的本週頁沒有「今天」那個小標，會量不到。
+  const today = [0, 1, 2, 3]
+    .map((offset) => taipeiDay(offset))
+    .find((day) => [2, 3, 4, 5].includes(new Date(day).getUTCDay()))!;
   const at = (time: string) =>
     new Date(`${today}T${time}:00+08:00`).toISOString();
   const row = (id: string, name: string, time: string, status: string) =>
@@ -197,6 +200,10 @@ for (const size of SIZES)
         ['follow-up-section', ['聯絡到了']]
       ] as const) {
         await showPanel(page, panel);
+        if (panel === 'week-section' && size.width < 768)
+          await expect(
+            page.locator('.wk-today-mark').filter({ hasText: '今天' })
+          ).toBeVisible();
         await expectInk(page, { titles: [...titles] });
       }
     });
@@ -209,6 +216,43 @@ for (const size of SIZES)
       await expectInk(page, { titles: ['先不要'] });
     });
   });
+
+test('還不能按的按鈕維持實色，和按得下去的看得出不同', async ({ page }) => {
+  /** 不能按的那幾顆裡，還是漸層的字。 */
+  const off = (scope: string) =>
+    page.locator(scope).evaluateAll((nodes) => ({
+      count: nodes.length,
+      tinted: nodes
+        .flatMap((node) => [node, ...node.querySelectorAll('*')])
+        .filter(
+          (node) =>
+            getComputedStyle(node).backgroundClip.startsWith('text') ||
+            /^rgba\(.*, 0\)$/.test(getComputedStyle(node).webkitTextFillColor)
+        )
+        .map((node) => node.textContent.trim())
+    }));
+  await openDesk(page);
+  await openCard(deskCard(page, '陳小安'));
+  const early = '#today-list [aria-disabled="true"]';
+  await expect(page.locator(early).filter({ hasText: '爽約' })).toBeVisible();
+  for (const theme of ['light', 'dark']) {
+    await setTheme(page, theme);
+    const { count, tinted } = await off(early);
+    expect(count, theme).toBeGreaterThan(0);
+    expect(tinted, theme).toEqual([]);
+  }
+  await page.goto('/booking');
+  const kind = page.locator('[data-booking-type="follow_up"]');
+  await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
+  await expect(kind).toBeDisabled();
+  for (const theme of ['light', 'dark']) {
+    await setTheme(page, theme);
+    expect(await off('[data-booking-type="follow_up"]'), theme).toEqual({
+      count: 1,
+      tinted: []
+    });
+  }
+});
 
 const PAGES = [
   [

@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import {
+  BusinessExportIdSchema,
   BusinessTerminationAcknowledgementRequestSchema,
   CancelBusinessTerminationRequestSchema,
   CloseBusinessTerminationRequestSchema,
@@ -33,8 +34,6 @@ export type BusinessTerminationRepositoryPort = Pick<
   FirestoreBusinessTerminationRepository,
   'create' | 'get' | 'list' | 'acknowledge' | 'close' | 'cancel'
 >;
-
-const EXPORT_ID = /^exp_[a-f0-9]{40}$/;
 
 function authorizeTermination(authentication: AuthenticationContext): void {
   const role: unknown = authentication.actorRole;
@@ -128,7 +127,7 @@ export class BusinessTerminationApplicationService {
     const request = BusinessTerminationAcknowledgementRequestSchema.parse(body);
     if (
       request.receiptKind === 'data_return' &&
-      !EXPORT_ID.test(request.exportId)
+      !BusinessExportIdSchema.safeParse(request.exportId).success
     ) {
       throw new ConflictError();
     }

@@ -125,6 +125,12 @@ const ROUTES: readonly Route[] = [
     body: KEY
   },
   {
+    route: `POST ${ONE}/nhi-card`,
+    allowed: COUNTER,
+    anonymous: 403,
+    body: { ...KEY, nhiCardMissing: true }
+  },
+  {
     route: `POST ${ONE}/no-show`,
     allowed: COUNTER,
     anonymous: 403,
@@ -242,6 +248,8 @@ const bookings = recorded<Partial<AppointmentRepositoryPort>>({
   correctNoShow: (request) =>
     Promise.resolve({ ...WRITTEN, status: request.restoreTo }),
   correctArrival: () => Promise.resolve({ ...WRITTEN, status: 'confirmed' }),
+  setNhiCardMissing: ({ nhiCardMissing }) =>
+    Promise.resolve({ ...WRITTEN, nhiCardMissing }),
   updateNotes: ({ noteTags, noteText }) =>
     Promise.resolve({ ...WRITTEN, noteTags, noteText }),
   recordFollowUp: ({ decision }) =>

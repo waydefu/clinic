@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ReviewCalendarCandidateResponse } from '@beauessence/contracts';
-import { assertSlotWithinHorizonFor } from '@beauessence/domain';
+import { assertSlotWithinHorizonFor, DomainError } from '@beauessence/domain';
 
 import {
   AuthorizationDeniedError,
@@ -600,6 +600,49 @@ describe('ClinicCalendarReviewApplicationService', () => {
     });
     expect(accepted?.candidate.status).toBe('conflict');
     expect(denied.reschedule).not.toHaveBeenCalled();
+  });
+
+  const unreadable = () =>
+    Promise.reject(
+      new DomainError('INVALID_VALUE', 'The appointment is unreadable.')
+    );
+  const reject = {
+    candidateId: 'candidate_001',
+    action: 'reject' as const,
+    command: {
+      idempotencyKey: 'calendar_candidate_0011',
+      expectedVersion: 1
+    },
+    authentication: { actorId: 'manager_001', actorRole: 'manager' as const }
+  };
+
+  it('closes an unmatched card while its booking still cannot be read', async () => {
+    const { service, committed, readAppointment } = harness({
+      candidate: { ...pending, kind: 'unmatched', status: 'unmatched' }
+    });
+    readAppointment.mockImplementation(unreadable);
+    const rejected = await service.tryReview(reject);
+    expect(rejected?.candidate.status).toBe('rejected');
+    expect(committed).toHaveBeenCalledWith(
+      expect.objectContaining({ restoreCalendar: false, status: 'rejected' })
+    );
+  });
+
+  it('does not take a failed read for an unreadable booking', async () => {
+    const { service, committed, readAppointment } = harness({
+      candidate: { ...pending, kind: 'unmatched', status: 'unmatched' }
+    });
+    const timeout = new Error('Synthetic deadline.');
+    readAppointment.mockRejectedValue(timeout);
+    await expect(service.tryReview(reject)).rejects.toBe(timeout);
+    expect(committed).not.toHaveBeenCalled();
+  });
+
+  it('still refuses to judge a time change on a booking it cannot read', async () => {
+    const { service, committed, readAppointment } = harness();
+    readAppointment.mockImplementation(unreadable);
+    await expect(service.tryReview(reject)).rejects.toBeInstanceOf(DomainError);
+    expect(committed).not.toHaveBeenCalled();
   });
 });
 

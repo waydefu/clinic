@@ -1,5 +1,6 @@
 # Luna local authorized playbook
 
+**2026-12-27：** 這份是歷史紀錄。文中的 `phase0-snapshot.mjs`、`luna-checkpoint.mjs`、`gen-cutover-fixture.mjs` 已從 `scripts/` 刪除，不能再照著執行。
 **Type:** 2026-09-12 的筆電 Luna 執行卡；執行者指派以 [decision register](phase-1-decision-register.md) 為準。Not a production grant.
 **Audience:** GPT-5.6 Luna on the owner’s laptop. Read **this file only**
 until Card 8 PASSes.

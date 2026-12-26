@@ -176,7 +176,7 @@ export function evaluateOperationalHealth(input) {
             : input.calendarAdapter === 'unavailable'
                 ? 'degraded'
                 : 'unknown'),
-        check('required_config', input.requiredConfigPresent ? 'ok' : 'unhealthy'),
+        check('required_config', probed(input.requiredConfigPresent, (present) => !present, 'unhealthy')),
         check('booking_gate', input.bookingGateEnabled ? 'ok' : 'disabled'),
         check('outbox_dead_letter', probed(input.outboxDeadLetterCount, (count) => count > 0)),
         check('outbox_age', probed(input.outboxOldestAgeSeconds, (seconds) => seconds >= OUTBOX_AGE_ALERT_SECONDS)),
@@ -188,7 +188,7 @@ export function evaluateOperationalHealth(input) {
     ];
     const liveness = input.processAlive ? 'alive' : 'dead';
     const readiness = input.processAlive &&
-        input.requiredConfigPresent &&
+        input.requiredConfigPresent !== false &&
         input.firestore !== 'unavailable'
         ? 'ready'
         : 'not_ready';
