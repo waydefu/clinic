@@ -4043,32 +4043,33 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
 
   // 負責人 2026-12-26：卡片用白卡；兩個日期選一個的那兩顆大按鍵用淡彩，只有一個時間的
   // 維持白底；「不要用單色，用漸層」。和主要動作同一個淡彩，是哪一種寫在標題裡。
-  test('cards are white and only the time choices wear the pastel gradient, in every theme', async ({
-    page
-  }) => {
-    const state = await mockReview(page);
-    // 看不懂的事件有主要按鈕「在 Google 日曆打開」。
-    state.candidates.push({
-      ...REVIEW_BASE,
-      candidateId: 'cand_inv_011',
-      kind: 'invalid_format',
-      status: 'pending',
-      displayLabel: '格式需修正',
-      startsAt: null,
-      endsAt: null,
-      before: null
-    });
-    await page.goto('/staff?calendarPilot=1');
-    await expect(
-      page.locator('[data-candidate-id="cand_inv_011"] .cp-button-primary')
-    ).toHaveText('在 Google 日曆打開');
-    // 換主題時顏色會慢慢變：關掉，量到的才是最後的顏色。
-    await page.evaluate(() => {
-      const still = new CSSStyleSheet();
-      still.replaceSync('*, *::before { transition: none !important; }');
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
-    });
-    for (const theme of ['light', 'warm', 'dark']) {
+  // 一個主題一支：三個主題放在同一支，在 CI 的 WebKit 上要 19 到 30 秒以上，會碰到 30 秒的上限。
+  for (const theme of ['light', 'warm', 'dark'])
+    test(`cards are white and only the time choices wear the pastel gradient (${theme})`, async ({
+      page
+    }) => {
+      const state = await mockReview(page);
+      // 看不懂的事件有主要按鈕「在 Google 日曆打開」。
+      state.candidates.push({
+        ...REVIEW_BASE,
+        candidateId: 'cand_inv_011',
+        kind: 'invalid_format',
+        status: 'pending',
+        displayLabel: '格式需修正',
+        startsAt: null,
+        endsAt: null,
+        before: null
+      });
+      await page.goto('/staff?calendarPilot=1');
+      await expect(
+        page.locator('[data-candidate-id="cand_inv_011"] .cp-button-primary')
+      ).toHaveText('在 Google 日曆打開');
+      // 換主題時顏色會慢慢變：關掉，量到的才是最後的顏色。
+      await page.evaluate(() => {
+        const still = new CSSStyleSheet();
+        still.replaceSync('*, *::before { transition: none !important; }');
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
+      });
       await page.evaluate(
         (name) => document.documentElement.setAttribute('data-theme', name),
         theme
@@ -4184,8 +4185,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         await expect
           .poll(() => paintedContrast(page, words), { message: theme })
           .toBeGreaterThanOrEqual(4.5);
-    }
-  });
+    });
 
   test('on the maintainer page, occupied times that cannot be read are not called none, and no time is offered', async ({
     page
