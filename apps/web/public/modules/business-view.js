@@ -529,11 +529,15 @@ const unchangedSince = (readPayload, payload) => ({
 });
 
 // 開頁時驗證碼模組沒載到、這次伺服器說要驗證碼：再載一次，問完用同一個 send
-// （同一把冪等鍵）重送。還是載不到就丟回原本的拒絕。
-async function retryWithStepUp(error, send, load, signal) {
+// （同一把冪等鍵）重送。模組檔沒抓到時瀏覽器會記住失敗，只能請使用者重新整理。
+// 等模組的期間頁面可以操作：check 在問驗證碼之前先核對對象。
+async function retryWithStepUp(error, send, load, signal, check = () => {}) {
   if (error?.code !== 'STEP_UP_REQUIRED') throw error;
   const stepUp = await load();
-  if (!stepUp || signal.aborted) throw error;
+  if (signal.aborted) throw error;
+  if (!stepUp)
+    throw new Error('驗證碼視窗載不到，這次沒有完成。請重新整理頁面再試一次。');
+  check();
   // 第一次不再送：把已收到的拒絕交給模組的 run()，它問驗證碼後才真的重送。
   let refused = error;
   return stepUp.run(
@@ -551,8 +555,8 @@ async function retryWithStepUp(error, send, load, signal) {
  * 商務寫入流程。writeLock 由整個分頁共用，同一時間只會有一筆寫入；失敗時保留
  * 冪等鍵並放開按鈕，重試沿用同一份 payload 與鍵，但每次都重新要求新的再驗證 token。
  *
- * 等待重新登入時畫面仍可操作。stillValid 在拿到驗證後、呼叫 API 前檢查畫面上的
- * 對象仍是按下時那一個；不是就不送出。這時鍵也保留：鍵綁定含對象的 payload，別人
+ * 等待重新登入、等第一次的回應時畫面仍可操作。stillValid 在每一次呼叫 API 前（含問完
+ * 驗證碼的重送）檢查畫面上的對象仍是按下時那一個；不是就不送出。這時鍵也保留：鍵綁定含對象的 payload，別人
  * 用不到；若同一對象先前有一次送出沒收到回應，清掉反而會讓重試變成第二次操作。
  */
 export function createBusinessWriteRunner({
@@ -611,13 +615,18 @@ export function createBusinessWriteRunner({
       }
       // 真的要送出才取鍵：取消重新登入時，不丟掉前一次待重試的鍵。
       const body = { idempotencyKey: nextKey(action, payload), ...payload };
-      const send = () =>
-        api(path, {
+      const check = () => {
+        if (!stillValid()) throw new Error(changedMessage);
+      };
+      const send = async () => {
+        check();
+        return api(path, {
           method: 'POST',
           body,
           signal: controller.signal,
           ...(reauthToken === undefined ? {} : { reauthToken })
         });
+      };
       // 新模式：先問驗證碼（對話框蓋住整頁，問的時候改不了表單），再送出；伺服器說
       // 還沒驗證（剛好到期等）就再問一次，用同一個鍵再送一次。
       const result = await (stepUp?.guard(send, {
@@ -626,7 +635,7 @@ export function createBusinessWriteRunner({
         say: setStatus
       }) ??
         send().catch((error) =>
-          retryWithStepUp(error, send, loadStepUp, controller.signal)
+          retryWithStepUp(error, send, loadStepUp, controller.signal, check)
         ));
       if (!isViewActive() || controller.signal.aborted) return false;
       clearKey(action, payload);

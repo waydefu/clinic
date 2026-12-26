@@ -29,7 +29,7 @@ function fakeNode(): any {
   return node;
 }
 
-async function open(reply: () => Promise<unknown>) {
+async function open(reply: () => Promise<unknown>, topMessage = '') {
   vi.resetModules();
   vi.stubGlobal('window', {
     location: { hash: '#communications-section' }
@@ -41,19 +41,26 @@ async function open(reply: () => Promise<unknown>) {
     get: (target, key: string) => (target[key] ??= fakeNode())
   });
   const status = elements['announcement-form-status'];
+  // 和 admin-bootstrap.js 的 message() 一樣：頂端那一條與表單旁那一行一起換。
+  const top = elements.status;
+  top.textContent = topMessage;
+  top.replaceChildren = () => (top.textContent = '');
   const message = vi.fn((text = '', _tone?: string, anchor?: string) => {
+    top.textContent = text;
     status.textContent = anchor === 'announcement-form-status' ? text : '';
   });
   const { renderSettingsPages } =
     await import('../public/modules/settings-page.js');
-  renderSettingsPages({
+  const context = {
     elements,
     state: { ...initialState(), online: true },
     message,
     countSummary() {},
     isAdminSession: () => true
-  });
-  return { elements, status, message };
+  };
+  const render = () => renderSettingsPages(context);
+  render();
+  return { elements, status, top, message, render };
 }
 
 const draft = {
@@ -98,6 +105,45 @@ describe('公告讀取中', () => {
     release(answer());
     await settle();
     expect(view.status.textContent).toBe('別的訊息');
+  });
+
+  it('別頁留下的錯誤還在，頂端也不留空白框', async () => {
+    const view = await open(
+      () => Promise.resolve(answer()),
+      '未刪除：連線失敗'
+    );
+    expect(view.top.textContent).toBe('未刪除：連線失敗');
+    await settle();
+    expect(view.top.textContent).toBe('未刪除：連線失敗');
+    expect(view.message).not.toHaveBeenCalled();
+    expect(view.status.hidden).toBe(true);
+  });
+
+  it('還在讀就離開再回來：仍寫著正在讀取', async () => {
+    let release!: (value: unknown) => void;
+    const view = await open(
+      () => new Promise((resolve) => (release = resolve))
+    );
+    view.message('');
+    view.render();
+    expect(view.status.textContent).toBe(READING);
+    expect(view.status.hidden).toBe(false);
+    release(answer());
+    await settle();
+    view.render();
+    expect(view.status.textContent).toBe('');
+  });
+
+  it('再讀一次就讀到：頂端那句讀不到一起收掉', async () => {
+    const replies = [() => Promise.reject(new TypeError('斷線')), answer];
+    const view = await open(async () => replies.shift()!());
+    await settle();
+    expect(view.top.textContent).toContain('公告暫時讀不到');
+    view.render();
+    await settle();
+    expect(view.top.textContent).toBe('');
+    expect(view.status.textContent).toBe('');
+    expect(view.elements['announcement-title'].value).toBe('存著的標題');
   });
 
   it('讀失敗說明原因', async () => {

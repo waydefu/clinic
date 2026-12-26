@@ -1460,8 +1460,10 @@ describe('開頁時驗證碼模組沒載到', () => {
 
   // 伺服器是新模式：沒驗證過的敏感請求一律回 STEP_UP_REQUIRED。
   function mount({
-    loads = ['fail', 'ok'] as ('fail' | 'ok' | 'wait')[],
-    terminations = 0
+    // fail：查不到模式；reject：模組檔抓不到（瀏覽器記住失敗，之後都一樣）。
+    loads = ['fail', 'ok'] as ('fail' | 'reject' | 'ok' | 'wait')[],
+    terminations = 0,
+    slowRefusal = false
   } = {}) {
     vi.stubGlobal('document', {
       createElement: (tag: string) => new FakeNode(tag),
@@ -1480,6 +1482,7 @@ describe('開頁時驗證碼模組沒載到', () => {
       }
     );
     let verified = false;
+    let answer = () => {};
     // allow()：舊模式，伺服器不要求驗證碼。
     const sent: { path: string; key: string | undefined }[] = [];
     const fetchImpl = vi.fn((path: string, init: RequestInit) => {
@@ -1509,7 +1512,8 @@ describe('開頁時驗證碼模組沒載到', () => {
         return Promise.resolve(
           reply(200, {
             patients: [
-              { patientId: 'patient_synthetic_1', label: '王小明', detail: '' }
+              { patientId: 'patient_synthetic_1', label: '王小明', detail: '' },
+              { patientId: 'patient_synthetic_2', label: '李小華', detail: '' }
             ]
           })
         );
@@ -1531,6 +1535,10 @@ describe('開頁時驗證碼模組沒載到', () => {
             ? JSON.parse(init.body as string).idempotencyKey
             : undefined
         });
+        if (!verified && slowRefusal)
+          return new Promise((resolve) => {
+            answer = () => resolve(refused());
+          });
         if (!verified) return Promise.resolve(refused());
         return Promise.resolve(
           reply(200, path.endsWith('/exports') ? job : { legalHold: true })
@@ -1553,6 +1561,7 @@ describe('開頁時驗證碼模組沒載到', () => {
     const loadStepUp = vi.fn(async () => {
       const load = loads.shift() ?? 'fail';
       if (load === 'fail') return undefined;
+      if (load === 'reject') throw new TypeError('Importing a module failed.');
       if (load === 'wait')
         await new Promise<void>((resolve) => (release = resolve));
       return { attachStaffStepUp: attach };
@@ -1611,12 +1620,21 @@ describe('開頁時驗證碼模組沒載到', () => {
       reauth,
       text: () => content.textContent,
       release: () => release(),
+      answer: () => answer(),
+      pick: (label: string) =>
+        nodes()
+          .find((node) => node.tag === 'strong' && node.textContent === label)!
+          .parent.all()
+          .find((node: any) => node.textContent === '選這位' && node.click)
+          .click(),
       dispose,
       allow: () => {
         verified = true;
       }
     };
   }
+
+  const NOT_LOADED = '驗證碼視窗載不到，這次沒有完成。請重新整理頁面再試一次。';
 
   const createExport = (view: ReturnType<typeof mount>) => {
     view.field('from').value = '2026-09-01';
@@ -1670,7 +1688,7 @@ describe('開頁時驗證碼模組沒載到', () => {
     await settle();
     createExport(view);
     await settle();
-    expect(view.status()).toBe('目前無法完成操作。');
+    expect(view.status()).toBe(NOT_LOADED);
     expect(view.button('重新登入並建立匯出').disabled).toBe(false);
     expect(view.sent).toHaveLength(1);
     createExport(view);
@@ -1678,6 +1696,53 @@ describe('開頁時驗證碼模組沒載到', () => {
     expect(view.attach).toHaveBeenCalledTimes(1);
     expect(view.sent.at(-1)!.key).toBe(view.sent[0]!.key);
     expect(view.status()).toContain('匯出檔已建立');
+  });
+
+  it('模組檔一直抓不到：請使用者重新整理，按鈕可再按', async () => {
+    const view = mount({ loads: ['reject', 'reject', 'reject'] });
+    await settle();
+    for (const presses of [1, 2]) {
+      createExport(view);
+      await settle();
+      expect(view.sent).toHaveLength(presses);
+      expect(view.status()).toBe(NOT_LOADED);
+      expect(view.button('重新登入並建立匯出').disabled).toBe(false);
+    }
+    expect(view.prompt).not.toHaveBeenCalled();
+  });
+
+  const holdFirstPatient = async (view: ReturnType<typeof mount>) => {
+    await settle();
+    view.field('patientSearch').value = '合成';
+    view.submit('找患者');
+    await settle();
+    view.pick('王小明');
+    view.field('hold').value = 'true';
+    view.submit('更新法律保全');
+    await settle();
+    expect(view.sent).toHaveLength(1);
+  };
+  const CHANGED = '對象已變更，沒有送出，請重新選擇並確認。';
+
+  it('等模組載入時換了人：不問驗證碼，也不送出原本那一位', async () => {
+    const view = mount({ loads: ['fail', 'wait'] });
+    await holdFirstPatient(view);
+    view.pick('李小華');
+    view.release();
+    await settle();
+    expect(view.prompt).not.toHaveBeenCalled();
+    expect(view.sent).toHaveLength(1);
+    expect(view.status()).toBe(CHANGED);
+  });
+
+  it('模組已載入、第一次還沒回應時換了人：不送出原本那一位', async () => {
+    const view = mount({ loads: ['ok'], slowRefusal: true });
+    await holdFirstPatient(view);
+    view.pick('李小華');
+    view.answer();
+    await settle();
+    expect(view.sent).toHaveLength(1);
+    expect(view.status()).toBe(CHANGED);
   });
 
   it('開頁那次還沒載完就按：等同一次，只掛一份', async () => {
@@ -1702,7 +1767,7 @@ describe('開頁時驗證碼模組沒載到', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     vi.useRealTimers();
     await settle();
-    expect(view.status()).toBe('目前無法完成操作。');
+    expect(view.status()).toBe(NOT_LOADED);
     expect(view.button('重新登入並建立匯出').disabled).toBe(false);
     view.release();
     await settle();
