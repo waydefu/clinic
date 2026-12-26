@@ -1223,14 +1223,15 @@ test.describe('步驟單怎麼開、怎麼關', () => {
     });
 });
 
-test('三個主題：步驟單與提醒的字都看得清楚，沒有無障礙的嚴重問題', async ({
-  page
-}) => {
-  test.setTimeout(60_000);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await open(page);
-  const check = async (scope: string, words: string[]) => {
-    for (const theme of ['light', 'warm', 'dark']) {
+// 一個主題一條：WebKit 上三個主題放在同一條要一分鐘，超過這條的時限。
+for (const theme of ['light', 'warm', 'dark'])
+  test(`步驟單與提醒的字都看得清楚，沒有無障礙的嚴重問題（${theme}）`, async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page);
+    const check = async (scope: string, words: string[]) => {
       await page.evaluate(
         (name) => document.documentElement.setAttribute('data-theme', name),
         theme
@@ -1253,25 +1254,27 @@ test('三個主題：步驟單與提醒的字都看得清楚，沒有無障礙�
         ),
         theme
       ).toEqual([]);
-    }
-  };
-  await check(`li[data-candidate-id="${ID}"]`, ['.cp-ask small', '.cp-ask h3']);
-  await row(page, '忙碌').click();
-  await sheet(page, '忙碌').getByText('會議', { exact: true }).click();
-  await check('.cp-steps', ['.cp-why label', '[data-busy-note]']);
-  await page.keyboard.press('Escape');
-  await toStepTwo(page);
-  await check('.cp-steps', [
-    'li[data-done] h3',
-    '[data-now] h3',
-    '[data-now] p',
-    '.cp-button-primary'
-  ]);
-  await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
-  await expect(now(page)).toContainText(STEP_3);
-  await guest(page).getByRole('button', { name: '關閉' }).click();
-  await check(`[data-remind="${ID}"]`, ['p']);
-});
+    };
+    await check(`li[data-candidate-id="${ID}"]`, [
+      '.cp-ask small',
+      '.cp-ask h3'
+    ]);
+    await row(page, '忙碌').click();
+    await sheet(page, '忙碌').getByText('會議', { exact: true }).click();
+    await check('.cp-steps', ['.cp-why label', '[data-busy-note]']);
+    await page.keyboard.press('Escape');
+    await toStepTwo(page);
+    await check('.cp-steps', [
+      'li[data-done] h3',
+      '[data-now] h3',
+      '[data-now] p',
+      '.cp-button-primary'
+    ]);
+    await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
+    await expect(now(page)).toContainText(STEP_3);
+    await guest(page).getByRole('button', { name: '關閉' }).click();
+    await check(`[data-remind="${ID}"]`, ['p']);
+  });
 
 test('樣式或程式抓不到：卡片上說明，可以重新整理', async ({ page }) => {
   await page.route('**/calendar-steps*.css', (route) => route.abort());
