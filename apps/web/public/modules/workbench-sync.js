@@ -180,6 +180,7 @@ export function startWorkbenchSync({
 }) {
   // 按下到放開之間不重畫：按鈕被換掉，瀏覽器就不會送出 click（點了沒反應）。
   let pressing = false;
+  let held; // 按著的時候讀完的結果，放開才寫
   const keepScroll = createScrollKeeper();
   const showStatus = (status) => {
     elements['sync-line'].hidden = false;
@@ -200,16 +201,25 @@ export function startWorkbenchSync({
         : [text.slice(0, cut), word, text.slice(cut + part.length)])
     );
   };
+  const report = (status) => {
+    // 標題列多一行，整頁會往下移，手指底下的按鈕就跑掉了：放開再寫。
+    held = pressing ? status : undefined;
+    if (pressing) return;
+    keepScroll(elements['sync-line'].parentElement, () => showStatus(status));
+    onStatus();
+  };
   const sync = createWorkbenchSync({
     read,
     apply: (next) => keepFocus(() => apply(next)),
     enabled,
     isEditing: () => pressing || hasUnsentEdits(document),
-    onStatus: (status) => {
-      keepScroll(elements['sync-line'].parentElement, () => showStatus(status));
-      onStatus();
-    }
+    onStatus: report
   });
+  const release = () => {
+    pressing = false;
+    sync.flush();
+    if (held !== undefined) report(held);
+  };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') sync.refreshIfStale(30_000);
   });
@@ -226,17 +236,9 @@ export function startWorkbenchSync({
   );
   document.addEventListener('pointerdown', () => (pressing = true), true);
   for (const type of ['pointerup', 'pointercancel'])
-    document.addEventListener(
-      type,
-      () =>
-        window.setTimeout(() => {
-          pressing = false;
-          sync.flush();
-        }, 0),
-      true
-    );
+    document.addEventListener(type, () => window.setTimeout(release, 0), true);
   // 放開的事件被系統吃掉（右鍵選單、切到別的程式）時，離開視窗就算放開。
-  window.addEventListener('blur', () => (pressing = false));
+  window.addEventListener('blur', release);
   // 只有自己按的更新才報讀結果；每兩分鐘的背景更新不出聲。
   elements['sync-refresh'].addEventListener('click', async () => {
     elements['sync-said'].textContent = '';
