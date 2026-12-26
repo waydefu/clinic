@@ -17,6 +17,7 @@ import {
   requestPendingDeletionPage,
   zhDates
 } from '../public/modules/business-view.js';
+import { createStaffStepUp } from '../public/modules/staff-step-up.js';
 import { calculateFormalOperationCheckpoint } from '../public/vendor/domain/business-delivery.js';
 import {
   assessMonthlyUsageCompleteness,
@@ -666,7 +667,9 @@ describe('createBusinessWriteRunner offline message', () => {
       target: {} as never,
       loadPendingDeletion: vi.fn()
     });
-    await run({ disabled: false }, 'archive', '/x', { patientId: 'p_1' });
+    await run({ disabled: false }, 'archive', '/x', () => ({
+      patientId: 'p_1'
+    }));
     const message = setStatus.mock.calls.at(-1)?.[0] as string;
     expect(message).not.toMatch(/Failed to fetch/);
     expect(message).toMatch(/[一-鿿]/);
@@ -761,9 +764,9 @@ describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
     });
     // undefined＝這次沒有開始（呼叫端靠它分辨「沒做」和「失敗」）。
     expect(
-      await run({ disabled: false }, 'archive', '/x', {
+      await run({ disabled: false }, 'archive', '/x', () => ({
         patientId: 'patient_wang_1'
-      })
+      }))
     ).toBeUndefined();
     expect(setStatus).toHaveBeenCalledWith('上一個動作還在送出，請稍候。');
     expect(api).not.toHaveBeenCalled();
@@ -787,7 +790,7 @@ describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
       control,
       'archive',
       '/x',
-      { patientId: 'patient_wang_1' },
+      () => ({ patientId: 'patient_wang_1' }),
       { reauthenticate: true }
     );
     expect(setStatus).toHaveBeenNthCalledWith(
@@ -826,13 +829,9 @@ describe('createBusinessWriteRunner focus after the code dialog closes (U8a)', (
         return Promise.reject(new Error('已取消重新登入'));
       }
     } as any);
-    await run(
-      control,
-      'archive',
-      '/x',
-      { patientId: 'patient_1' },
-      { reauthenticate: true }
-    );
+    await run(control, 'archive', '/x', () => ({ patientId: 'patient_1' }), {
+      reauthenticate: true
+    });
     return control;
   };
 
@@ -886,10 +885,10 @@ describe('createBusinessWriteRunner target check after re-authentication', () =>
         control,
         action,
         PATH,
-        { patientId },
+        () => ({ patientId: screen.patientId }),
         {
           reauthenticate: true,
-          stillValid: () => screen.patientId === patientId && screen.confirmed,
+          stillValid: () => screen.confirmed,
           responseLabel: () => `已刪除：${patientId}`
         }
       );
@@ -916,7 +915,8 @@ describe('createBusinessWriteRunner target check after re-authentication', () =>
     expect(view.writeLock.controller).toBeUndefined();
   });
 
-  it('explains edited fields with the message the caller gives', async () => {
+  it('says the fields changed when the same target has new content', async () => {
+    let launchDate = '2026-12-14';
     const setStatus = vi.fn();
     const api = vi.fn();
     const run = createBusinessWriteRunner({
@@ -928,21 +928,23 @@ describe('createBusinessWriteRunner target check after re-authentication', () =>
       api,
       target: {} as never,
       loadPendingDeletion: vi.fn(),
-      requestToken: () => Promise.resolve('token')
+      requestToken: () => {
+        launchDate = '2026-12-15';
+        return Promise.resolve('token');
+      }
     });
     await run(
       { disabled: false },
       'formal_launch',
       '/x',
-      { launchDate: '2026-12-14' },
-      {
-        reauthenticate: true,
-        stillValid: () => false,
-        changedMessage: '欄位內容已變更'
-      }
+      () => ({ launchDate }),
+      { reauthenticate: true }
     );
     expect(api).not.toHaveBeenCalled();
-    expect(setStatus).toHaveBeenLastCalledWith('欄位內容已變更', 'error');
+    expect(setStatus).toHaveBeenLastCalledWith(
+      '欄位內容已變更，沒有送出，請核對後再按一次。',
+      'error'
+    );
   });
 
   it('sends the pressed target once when the screen is unchanged', async () => {
@@ -1039,7 +1041,9 @@ describe('createBusinessWriteRunner conflict feedback', () => {
       loadPendingDeletion: vi.fn()
     });
     const control = { disabled: false };
-    await run(control, 'archive', '/x', { patientId: 'patient_wang_1' });
+    await run(control, 'archive', '/x', () => ({
+      patientId: 'patient_wang_1'
+    }));
     expect(setStatus).toHaveBeenLastCalledWith(message, 'error');
     expect(control.disabled).toBe(false);
   });
@@ -1106,9 +1110,9 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
       { disabled: false },
       'archive',
       '/x',
-      {
+      () => ({
         patientId: 'p_1'
-      },
+      }),
       { reauthenticate: true }
     );
     expect(requestToken).not.toHaveBeenCalled();
@@ -1131,7 +1135,7 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
       { disabled: false },
       'archive',
       '/x',
-      { patientId: 'p_1' },
+      () => ({ patientId: 'p_1' }),
       {
         reauthenticate: true
       }
@@ -1146,9 +1150,9 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
       { disabled: false },
       'archive',
       '/x',
-      {
+      () => ({
         patientId: 'p_1'
-      },
+      }),
       { reauthenticate: true }
     );
     expect(requestToken).toHaveBeenCalledOnce();
@@ -1167,9 +1171,9 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
         { disabled: false },
         'legal-hold',
         '/x',
-        {
+        () => ({
           patientId: 'p_1'
-        },
+        }),
         // business-view.js passes the mode it knows at click time.
         { reauthenticate: stepUp.serverMode }
       );
@@ -1190,9 +1194,9 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
       { disabled: false },
       'archive',
       '/x',
-      {
+      () => ({
         patientId: 'p_1'
-      },
+      }),
       { reauthenticate: true }
     );
     expect(api).not.toHaveBeenCalled();
@@ -1266,6 +1270,9 @@ class FakeNode {
     (this.listeners[type] ??= []).push(listener);
   }
   removeEventListener() {}
+  contains(node: FakeNode) {
+    return this.all().includes(node);
+  }
   setAttribute() {}
   removeAttribute() {}
   focus() {}
@@ -1423,5 +1430,481 @@ describe('exports made earlier', () => {
     expect(buttons('下載 CSV')).toHaveLength(1);
     expect(line()).toBe('2026年9月1日 至 2026年9月30日');
     expect(part('exportSummary')).toContain('2 筆 · 剩餘 3 次下載');
+  });
+});
+
+describe('開頁時驗證碼模組沒載到', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const reply = (status: number, body: unknown) => ({
+    ok: status < 400,
+    status,
+    headers: { get: () => null },
+    json: () => Promise.resolve(body),
+    text: () => Promise.resolve(JSON.stringify(body))
+  });
+  const refused = () => reply(403, { error: { code: 'STEP_UP_REQUIRED' } });
+  const settle = async () => {
+    for (let i = 0; i < 4; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const job = {
+    exportId: 'export_synthetic_002',
+    status: 'ready',
+    from: '2026-09-01',
+    to: '2026-09-30',
+    rowCount: 2,
+    byteLength: 100,
+    sha256: 'a'.repeat(64),
+    downloadExpiresAt: '2026-10-02T00:00:00.000Z',
+    downloadsRemaining: 3,
+    purgeAt: '2026-10-03T00:00:00.000Z'
+  };
+
+  // 伺服器是新模式：沒驗證過的敏感請求一律回 STEP_UP_REQUIRED。
+  function mount({
+    // fail：查不到模式；reject：模組檔抓不到（瀏覽器記住失敗，之後都一樣）。
+    loads = ['fail', 'ok'] as ('fail' | 'reject' | 'ok' | 'wait')[],
+    terminations = 0,
+    slowRefusal = false
+  } = {}) {
+    vi.stubGlobal('document', {
+      createElement: (tag: string) => new FakeNode(tag),
+      createTextNode: (text: string) =>
+        Object.assign(new FakeNode('#text'), { own: text }),
+      body: new FakeNode('body')
+    });
+    vi.stubGlobal(
+      'Option',
+      class extends FakeNode {
+        constructor(label: string, value: string) {
+          super('option');
+          this.own = label;
+          this.value = value;
+        }
+      }
+    );
+    let verified = false;
+    let answer = () => {};
+    // allow()：舊模式，伺服器不要求驗證碼。
+    const sent: { path: string; key: string | undefined }[] = [];
+    const fetchImpl = vi.fn((path: string, init: RequestInit) => {
+      if (path === '/v1/staff-step-up/verify') {
+        verified = true;
+        return Promise.resolve(
+          reply(200, {
+            mode: 'server',
+            enrolled: true,
+            verifiedUntil: new Date(Date.now() + 600_000).toISOString()
+          })
+        );
+      }
+      if (path.endsWith('/terminations'))
+        return Promise.resolve(
+          reply(200, {
+            terminations: Array.from({ length: terminations }, (_, i) => ({
+              terminationId: `termination_${i}`,
+              state: 'cancelled',
+              noticeDate: '2026-09-01',
+              noticeDueAt: '2026-10-01T00:00:00.000Z',
+              receipts: {}
+            }))
+          })
+        );
+      if (path.endsWith('/retention/patient-search'))
+        return Promise.resolve(
+          reply(200, {
+            patients: [
+              { patientId: 'patient_synthetic_1', label: '王小明', detail: '' },
+              { patientId: 'patient_synthetic_2', label: '李小華', detail: '' }
+            ]
+          })
+        );
+      if (path.endsWith(`/exports/${job.exportId}`))
+        return Promise.resolve(reply(200, job));
+      if (path.endsWith('/exports') && init.method !== 'POST')
+        return Promise.resolve(
+          reply(200, {
+            exports: [{ exportId: job.exportId, label: '合成匯出' }]
+          })
+        );
+      if (
+        init.method === 'POST' ||
+        path.endsWith(`/exports/${job.exportId}/download`)
+      ) {
+        sent.push({
+          path,
+          key: init.body
+            ? JSON.parse(init.body as string).idempotencyKey
+            : undefined
+        });
+        if (!verified && slowRefusal)
+          return new Promise((resolve) => {
+            answer = () => resolve(refused());
+          });
+        if (!verified) return Promise.resolve(refused());
+        return Promise.resolve(
+          reply(200, path.endsWith('/exports') ? job : { legalHold: true })
+        );
+      }
+      return Promise.resolve(reply(404, {}));
+    });
+    const prompt = vi.fn(
+      async ({ verify }: { verify: (code: string) => Promise<void> }) => {
+        await verify('123456');
+      }
+    );
+    const stepUp = createStaffStepUp({
+      fetchImpl: fetchImpl as never,
+      storage: storage() as never,
+      prompt: prompt as never
+    });
+    const attach = vi.fn(() => ({ stepUp, dispose() {} }));
+    let release = () => {};
+    const loadStepUp = vi.fn(async () => {
+      const load = loads.shift() ?? 'fail';
+      if (load === 'fail') return undefined;
+      if (load === 'reject') throw new TypeError('Importing a module failed.');
+      if (load === 'wait')
+        await new Promise<void>((resolve) => (release = resolve));
+      return { attachStaffStepUp: attach };
+    });
+    const content = new FakeNode();
+    const parts: Record<string, FakeNode> = {
+      '#business-availability': new FakeNode(),
+      '#business-content': content,
+      '#business-heading': new FakeNode()
+    };
+    const root = Object.assign(new FakeNode(), {
+      querySelector: (selector: string) => parts[selector]
+    });
+    const target = Object.assign(new EventTarget(), {
+      document: { querySelector: () => null },
+      location: { href: 'https://clinic.test/staff' },
+      history: { replaceState() {} }
+    });
+    // Google 重新登入：立刻回一個合成 token。
+    const reauth = vi.fn((event: any) => {
+      const done = Object.assign(new Event('beauessence:reauth-result'), {
+        detail: { requestId: event.detail.requestId, idToken: 'token' }
+      });
+      queueMicrotask(() => target.dispatchEvent(done));
+    });
+    target.addEventListener('beauessence:reauth-request', reauth);
+    const dispose = initializeBusinessView({
+      root,
+      target,
+      fetchImpl,
+      storage: storage(),
+      loadStepUp
+    } as any);
+    const nodes = () => content.all() as any[];
+    const button = (label: string) =>
+      nodes().find(
+        (node) => node.tag === 'button' && node.textContent === label
+      )!;
+    const submit = (label: string) => {
+      const form = button(label).parent!;
+      for (const listener of form.listeners.submit ?? [])
+        listener({ preventDefault() {} });
+    };
+    const field = (name: string) => nodes().find((node) => node.name === name)!;
+    const status = () =>
+      nodes().find((node) => node.className === 'form-status')!.textContent;
+    return {
+      sent,
+      prompt,
+      attach,
+      loadStepUp,
+      button,
+      submit,
+      field,
+      status,
+      reauth,
+      text: () => content.textContent,
+      release: () => release(),
+      answer: () => answer(),
+      pick: (label: string) =>
+        nodes()
+          .find((node) => node.tag === 'strong' && node.textContent === label)!
+          .parent.all()
+          .find((node: any) => node.textContent === '選這位' && node.click)
+          .click(),
+      dispose,
+      allow: () => {
+        verified = true;
+      }
+    };
+  }
+
+  const NOT_LOADED = '驗證碼視窗載不到，這次沒有完成。請重新整理頁面再試一次。';
+
+  const createExport = (view: ReturnType<typeof mount>) => {
+    view.field('from').value = '2026-09-01';
+    view.field('to').value = '2026-09-30';
+    view.submit('重新登入並建立匯出');
+  };
+
+  it('匯出收到要驗證碼：再載一次、問完用同一把鍵重送', async () => {
+    const view = mount();
+    await settle();
+    createExport(view);
+    await settle();
+    expect(view.loadStepUp).toHaveBeenCalledTimes(2);
+    expect(view.attach).toHaveBeenCalledTimes(1);
+    expect(view.prompt).toHaveBeenCalledTimes(1);
+    expect(view.sent).toHaveLength(2);
+    expect(view.sent[1]!.key).toBe(view.sent[0]!.key);
+    expect(view.status()).toContain('匯出檔已建立');
+  });
+
+  it('下載 CSV 收到要驗證碼：再載一次、問完重下載', async () => {
+    const view = mount();
+    await settle();
+    view.button('開啟').click();
+    await settle();
+    view.button('下載 CSV').click();
+    await settle();
+    expect(view.prompt).toHaveBeenCalledTimes(1);
+    expect(view.sent).toHaveLength(2);
+    expect(view.status()).toBe('CSV 已下載。');
+  });
+
+  it('法律保全收到要驗證碼：再載一次、問完用同一把鍵重送', async () => {
+    const view = mount();
+    await settle();
+    view.field('patientSearch').value = '王小明';
+    view.submit('找患者');
+    await settle();
+    view.button('選這位').click();
+    view.field('hold').value = 'true';
+    view.submit('更新法律保全');
+    await settle();
+    expect(view.prompt).toHaveBeenCalledTimes(1);
+    expect(view.sent).toHaveLength(2);
+    expect(view.sent[1]!.key).toBe(view.sent[0]!.key);
+    expect(view.status()).toContain('法律保全已設定');
+  });
+
+  it('第二次還是載不到：說明原因、按鈕可再按，下次再載', async () => {
+    const view = mount({ loads: ['fail', 'fail', 'ok'] });
+    await settle();
+    createExport(view);
+    await settle();
+    expect(view.status()).toBe(NOT_LOADED);
+    expect(view.button('重新登入並建立匯出').disabled).toBe(false);
+    expect(view.sent).toHaveLength(1);
+    createExport(view);
+    await settle();
+    expect(view.attach).toHaveBeenCalledTimes(1);
+    expect(view.sent.at(-1)!.key).toBe(view.sent[0]!.key);
+    expect(view.status()).toContain('匯出檔已建立');
+  });
+
+  it('模組檔一直抓不到：請使用者重新整理，按鈕可再按', async () => {
+    const view = mount({ loads: ['reject', 'reject', 'reject'] });
+    await settle();
+    for (const presses of [1, 2]) {
+      createExport(view);
+      await settle();
+      expect(view.sent).toHaveLength(presses);
+      expect(view.status()).toBe(NOT_LOADED);
+      expect(view.button('重新登入並建立匯出').disabled).toBe(false);
+    }
+    expect(view.prompt).not.toHaveBeenCalled();
+  });
+
+  const holdFirstPatient = async (view: ReturnType<typeof mount>) => {
+    await settle();
+    view.field('patientSearch').value = '合成';
+    view.submit('找患者');
+    await settle();
+    view.pick('王小明');
+    view.field('hold').value = 'true';
+    view.submit('更新法律保全');
+    await settle();
+    expect(view.sent).toHaveLength(1);
+  };
+  const CHANGED = '對象已變更，沒有送出，請重新選擇並確認。';
+
+  it('等模組載入時換了人：不問驗證碼，也不送出原本那一位', async () => {
+    const view = mount({ loads: ['fail', 'wait'] });
+    await holdFirstPatient(view);
+    view.pick('李小華');
+    view.release();
+    await settle();
+    expect(view.prompt).not.toHaveBeenCalled();
+    expect(view.sent).toHaveLength(1);
+    expect(view.status()).toBe(CHANGED);
+  });
+
+  it('模組已載入、第一次還沒回應時換了人：不送出原本那一位', async () => {
+    const view = mount({ loads: ['ok'], slowRefusal: true });
+    await holdFirstPatient(view);
+    view.pick('李小華');
+    view.answer();
+    await settle();
+    expect(view.sent).toHaveLength(1);
+    expect(view.status()).toBe(CHANGED);
+  });
+
+  // 每張表單的每個欄位：等待的期間改了，就不再送出按下時的那一份。
+  const EDITED = '欄位內容已變更，沒有送出，請核對後再按一次。';
+  const deleteForm = (view: ReturnType<typeof mount>) => {
+    const form = view.button('重新登入並永久刪除').parent;
+    return (name: string) => form.all().find((node: any) => node.name === name);
+  };
+  const pressDelete = async (view: ReturnType<typeof mount>) => {
+    await settle();
+    view.field('patientSearch').value = '合成';
+    view.submit('找患者');
+    await settle();
+    view.pick('王小明');
+    deleteForm(view)('reasonCode').value = 'retention_expired';
+    deleteForm(view)('confirmed').checked = true;
+    view.submit('重新登入並永久刪除');
+    await settle();
+    expect(view.sent).toHaveLength(1);
+  };
+  const pressExport = async (view: ReturnType<typeof mount>) => {
+    await settle();
+    createExport(view);
+    await settle();
+    expect(view.sent).toHaveLength(1);
+  };
+  type View = ReturnType<typeof mount>;
+  const EDITS: [
+    string,
+    (view: View) => Promise<void>,
+    (view: View) => void,
+    string
+  ][] = [
+    [
+      '法律保全：設定改成解除',
+      holdFirstPatient,
+      (view) => (view.field('hold').value = 'false'),
+      EDITED
+    ],
+    [
+      '法律保全：原因',
+      holdFirstPatient,
+      (view) => (view.field('reasonCode').value = 'other_reason'),
+      EDITED
+    ],
+    [
+      '永久刪除：原因',
+      pressDelete,
+      (view) => (deleteForm(view)('reasonCode').value = 'other_reason'),
+      EDITED
+    ],
+    [
+      '永久刪除：取消勾選',
+      pressDelete,
+      (view) => (deleteForm(view)('confirmed').checked = false),
+      CHANGED
+    ],
+    [
+      '建立匯出：起始日',
+      pressExport,
+      (view) => (view.field('from').value = '2026-08-01'),
+      EDITED
+    ],
+    [
+      '建立匯出：結束日',
+      pressExport,
+      (view) => (view.field('to').value = '2026-09-29'),
+      EDITED
+    ]
+  ];
+  it.each(EDITS)(
+    '%s，等模組載入時改了：不問驗證碼，也不再送',
+    async (_name, press, edit, said) => {
+      const view = mount({ loads: ['fail', 'wait'] });
+      await press(view);
+      edit(view);
+      view.release();
+      await settle();
+      expect(view.prompt).not.toHaveBeenCalled();
+      expect(view.sent).toHaveLength(1);
+      expect(view.status()).toBe(said);
+    }
+  );
+  it.each(EDITS)(
+    '%s，模組已載入、第一次還沒回應時改了：不再送',
+    async (_name, press, edit, said) => {
+      const view = mount({ loads: ['ok'], slowRefusal: true });
+      await press(view);
+      edit(view);
+      view.answer();
+      await settle();
+      expect(view.sent).toHaveLength(1);
+      expect(view.status()).toBe(said);
+    }
+  );
+
+  it('開頁那次還沒載完就按：等同一次，只掛一份', async () => {
+    const view = mount({ loads: ['wait'] });
+    await settle();
+    createExport(view);
+    await settle();
+    view.release();
+    await settle();
+    expect(view.loadStepUp).toHaveBeenCalledTimes(1);
+    expect(view.attach).toHaveBeenCalledTimes(1);
+    expect(view.sent).toHaveLength(2);
+  });
+
+  it('再載一次卻卡住：30 秒後當成沒載到，按鈕可再按；晚到的模組不掛', async () => {
+    const view = mount({ loads: ['fail', 'wait', 'ok'] });
+    await settle();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    createExport(view);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(view.button('重新登入並建立匯出').disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    vi.useRealTimers();
+    await settle();
+    expect(view.status()).toBe(NOT_LOADED);
+    expect(view.button('重新登入並建立匯出').disabled).toBe(false);
+    view.release();
+    await settle();
+    expect(view.attach).not.toHaveBeenCalled();
+    createExport(view);
+    await settle();
+    expect(view.attach).toHaveBeenCalledTimes(1);
+    expect(view.sent.at(-1)!.key).toBe(view.sent[0]!.key);
+  });
+
+  it('載入途中離開頁面：不掛模組、不問、不重送', async () => {
+    const view = mount({ loads: ['fail', 'wait'] });
+    await settle();
+    createExport(view);
+    await settle();
+    view.dispose();
+    view.release();
+    await settle();
+    expect(view.attach).not.toHaveBeenCalled();
+    expect(view.prompt).not.toHaveBeenCalled();
+    expect(view.sent).toHaveLength(1);
+  });
+
+  it('舊模式：不重載，Google 重新登入仍在按下當下就送出', async () => {
+    const view = mount();
+    await settle();
+    view.allow();
+    createExport(view);
+    // 還沒有任何 await：瀏覽器仍認得這是使用者按出來的。
+    expect(view.reauth).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(view.sent).toHaveLength(1);
+    expect(view.loadStepUp).toHaveBeenCalledTimes(1);
+    expect(view.prompt).not.toHaveBeenCalled();
+  });
+
+  it('終止個案剛好 20 筆只說最多列出幾筆', async () => {
+    const view = mount({ terminations: 20 });
+    await settle();
+    expect(view.text()).toContain('最多列出最近 20 筆。');
+    expect(view.text()).not.toContain('只顯示最近');
   });
 });

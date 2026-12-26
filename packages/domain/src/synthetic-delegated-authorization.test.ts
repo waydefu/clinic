@@ -63,6 +63,37 @@ describe('synthetic delegated authorization boundary', () => {
     ).toEqual({ authorised: false, reason: 'secret_not_recognised' });
   });
 
+  it('names what is missing before it compares any secret', () => {
+    const deny = (
+      overrides: Partial<SyntheticDelegationPolicy>,
+      role: 'front_desk' | 'consultant',
+      secret: unknown
+    ) => authoriseSyntheticDelegatedAction(policy(overrides), role, secret);
+    const [first] = policy().authorizations;
+    const off = { ...first!, enabled: false };
+    const spare = { ...first!, id: 'auth_synthetic_002', secret: 'spare-key' };
+
+    expect(deny({}, 'consultant', 'synthetic-key-001')).toEqual({
+      authorised: false,
+      reason: 'not_delegated_to_role'
+    });
+    expect(
+      deny({ authorizations: [] }, 'front_desk', 'synthetic-key-001')
+    ).toEqual({ authorised: false, reason: 'no_authorization_configured' });
+    expect(
+      deny({ authorizations: [off] }, 'front_desk', 'synthetic-key-001')
+    ).toEqual({ authorised: false, reason: 'no_authorization_configured' });
+    // One is off, another is on: the one that is off still does not count.
+    expect(
+      deny({ authorizations: [off, spare] }, 'front_desk', 'synthetic-key-001')
+    ).toEqual({ authorised: false, reason: 'secret_not_recognised' });
+    for (const secret of ['', undefined, 123456])
+      expect(deny({}, 'front_desk', secret)).toEqual({
+        authorised: false,
+        reason: 'secret_required'
+      });
+  });
+
   it('validates synthetic input before browser-local storage', () => {
     expect(
       assertSyntheticAuthorizationShape('  synthetic desk  ', ' synthetic-key ')

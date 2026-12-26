@@ -353,12 +353,35 @@ describe('token review', () => {
     'a { background: url(black.svg); }',
     "a::before { content: 'white'; }",
     "a:hover [data-x='white'] { color: var(--ink); }",
-    'a { background: rgb(from color-mix(in srgb, var(--ink) 50%, transparent) r g b); }'
+    'a { background: rgb(from color-mix(in srgb, var(--ink) 50%, transparent) r g b); }',
+    'a { animation: snow 1s, gold 2s; }',
+    'a { animation-name: snow; will-change: tan; }',
+    'a { grid-area: gold; grid-template-columns: [red] 1fr [tan] 2fr; }',
+    'a { container-name: gold; }',
+    'a { container: gold / inline-size; }',
+    'a { counter-reset: red; view-transition-name: gold; }',
+    'a { width: calc(1px * tan(30deg)); }',
+    'a:hover tan { color: var(--ink); }'
   ])('does not take %s for a fixed colour', (source) => {
     const review = planTokenReview(
       sheets([{ name: 'styles.css', source, scope: ['--ink'], full: true }])
     );
     expect(review.violations).toEqual([]);
+  });
+
+  it.each([
+    ['red', "a::before { content: '\\''; color: red; } b { content: ''; }"],
+    ['red', 'a::before { content: "\\""; color: red; } b { content: ""; }'],
+    ['gold', 'a { animation: snow 1s; color: gold; }'],
+    ['gold', 'a { grid-area: tan; border-color: gold }'],
+    ['tan', 'a { color: tan; width: calc(1px * tan(30deg)); }']
+  ])('still rejects %s in %s', (colour, source) => {
+    const { violations } = planTokenReview(
+      sheets([{ name: 'styles.css', source, full: true }])
+    );
+    expect(violations).toEqual([
+      expect.stringContaining(`寫死的顏色 ${colour}——`)
+    ]);
   });
 
   it('accepts a colour computed from a token', () => {
