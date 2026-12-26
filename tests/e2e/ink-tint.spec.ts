@@ -34,6 +34,10 @@ async function toForm(page: Page) {
   await toSlots(page);
   await page.locator('[data-patient-slot]').first().click();
   await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+  // 「需要其他協助？」另外載入，出現後整頁再長高約 220px：等它出現才量。
+  await expect(
+    page.locator('#patient-contact-options .patient-contact-phone')
+  ).toBeVisible();
 }
 
 async function book(page: Page) {

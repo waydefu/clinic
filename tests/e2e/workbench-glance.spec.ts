@@ -2594,6 +2594,10 @@ test.describe('手機版面', () => {
     [320, 200],
     [390, 200],
     [768, 200],
+    // 側欄收窄：主題選單也在這裡。
+    [820, 100],
+    [769, 200],
+    [1280, 100],
     [1280, 200]
   ] as const)
     test(`下拉選單的字不被切掉（${width}px，文字 ${percent}%）`, async ({
@@ -2624,7 +2628,7 @@ test.describe('手機版面', () => {
           .all())
           await more.click();
         cut.push(
-          ...(await cutOptions(page.locator(`#${panel}`))).map(
+          ...(await cutOptions(page.locator('body'))).map(
             (text) => `${panel}：${text}`
           )
         );

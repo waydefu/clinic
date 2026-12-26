@@ -355,17 +355,18 @@ a.button {
   text-decoration: none;
   width: 100%;
 }
+/* 側欄收窄時選單自己一行，字才放得下。 */
 .topbar-actions .session-picker {
   align-items: center;
-  display: grid;
+  display: flex;
+  flex-flow: row wrap;
   font-size: var(--text-body);
   gap: var(--space-2xs);
   grid-column: 1 / -1;
-  grid-template-columns: auto minmax(0, 1fr);
 }
 .topbar-actions .session-picker select {
+  flex: 1 1 5rem;
   min-width: 0;
-  width: 100%;
 }
 .dashboard {
   margin-inline: auto;

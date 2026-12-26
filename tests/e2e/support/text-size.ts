@@ -39,8 +39,34 @@ export async function doubleText(page: Page, percent = 200): Promise<void> {
 }
 
 /**
+ * 等畫面停好才量。「減少動態」把過渡縮成 0.01ms，沒有關掉：剛換寬度或剛展開時，內距與排列要到
+ * 下一格才開始走。先等一格，再把過渡走完；外層走完，內層可能才開始，所以走到沒有為止。
+ */
+export const settle = (page: Page) =>
+  page.evaluate(async () => {
+    // 用 ResizeObserver 等，不用計時器：測試常把時鐘停住。
+    await new Promise<void>((done) => {
+      const frame = new ResizeObserver(() => {
+        frame.disconnect();
+        done();
+      });
+      frame.observe(document.documentElement);
+    });
+    const moving = () =>
+      document
+        .getAnimations()
+        .filter(
+          (move) =>
+            move instanceof CSSTransition && move.playState !== 'finished'
+        );
+    for (let moves = moving(); moves.length > 0; moves = moving())
+      for (const move of moves) move.finish();
+  });
+
+/**
  * 只放大文字、間距不變：iPhone Safari 的「aA」就是這樣。要在 `isMobile` 的頁面用，桌面的瀏覽器
- * 不理會 `text-size-adjust`。Playwright 的 WebKit 沒有做這一項，改成把字級的 token 放大。
+ * 不理會 `text-size-adjust`。Playwright 的 WebKit 沒有做這一項，改成把字級的 token 和 body 的字級放大
+ * （按鈕常常沒有自己的字級，跟著 body）。
  * `probe` 是畫面上要跟著變大的一顆按鈕，用它確認真的放大了。
  */
 export async function onlyText(probe: Locator, percent: number): Promise<void> {
@@ -54,11 +80,15 @@ export async function onlyText(probe: Locator, percent: number): Promise<void> {
     document.adoptedStyleSheets = [...sheets, still];
     const before = px();
     root.style.setProperty('text-size-adjust', `${size}%`);
-    if (px() === before)
+    if (px() === before) {
+      const { body } = document;
+      const inherited = parseFloat(getComputedStyle(body).fontSize);
       for (const name of ['--text-body', '--text-md', '--text-lg']) {
         const rem = parseFloat(getComputedStyle(root).getPropertyValue(name));
         root.style.setProperty(name, `${(rem * size) / 100}rem`);
       }
+      body.style.fontSize = `${(inherited * size) / 100}px`;
+    }
     for (const node of document.querySelectorAll('*'))
       void getComputedStyle(node).fontSize;
     document.adoptedStyleSheets = sheets;
@@ -71,18 +101,10 @@ export async function onlyText(probe: Locator, percent: number): Promise<void> {
 /**
  * 捲到最底時，手機底部選單上緣下面還有多少內容（0 以下才對）。黏在底部的條也算在內。
  */
-export const hiddenByMenu = (page: Page, shell: string) =>
-  page.evaluate(async (scope) => {
-    // 剛換寬度時，頁尾的留白要到下一格才跟上選單的新高度：等那一格過完，過渡也走完。
-    await new Promise<void>((done) => {
-      const frame = new ResizeObserver(() => {
-        frame.disconnect();
-        done();
-      });
-      frame.observe(document.querySelector('#workspace-navigation')!);
-    });
-    for (const move of document.getAnimations())
-      if (move instanceof CSSTransition) move.finish();
+export const hiddenByMenu = async (page: Page, shell: string) => {
+  // 頁尾的留白要到下一格才跟上選單的新高度。
+  await settle(page);
+  return page.evaluate((scope) => {
     window.scrollTo({
       top: document.documentElement.scrollHeight,
       behavior: 'instant'
@@ -98,6 +120,7 @@ export const hiddenByMenu = (page: Page, shell: string) =>
     );
     return Math.round(lowest - menu.top);
   }, shell);
+};
 
 /**
  * 短詞從中間斷成兩行的地方：日期、星期、時間、「回診 10」這種帶數字的詞，以及欄位名、按鈕、標題等
@@ -142,11 +165,9 @@ export const splitWords = (page: Page, scope: string, sentence: string) =>
  * 下拉選單裡看不完整的字，每一個選項都量。用同樣的字、同樣的寬排一次：一行放不下又不換行，或
  * 換行後比選單高，就是被切掉。
  */
-export const cutOptions = (scope: Locator) =>
-  scope.locator('select').evaluateAll((all) => {
-    // 「減少動態」把過渡縮成 0.01ms，剛換寬度的那一刻排列還沒換完：先走完再量。
-    for (const move of document.getAnimations())
-      if (move instanceof CSSTransition) move.finish();
+export const cutOptions = async (scope: Locator) => {
+  await settle(scope.page());
+  return scope.locator('select').evaluateAll((all) => {
     return (all as HTMLSelectElement[])
       .filter((select) => select.checkVisibility())
       .flatMap((select) => {
@@ -178,3 +199,4 @@ export const cutOptions = (scope: Locator) =>
         return cut;
       });
   });
+};

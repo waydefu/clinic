@@ -275,7 +275,19 @@ describe('the rows', () => {
     expect(contactRowHtml(row({ nextCallOn: TODAY }), state, TODAY)).toContain(
       '約好今天打'
     );
-    expect(contactRowHtml(row(), state, TODAY)).not.toContain('約好今天打');
+    expect(contactRowHtml(row(), state, TODAY)).not.toContain('約好');
+    // 約好的那天沒打到：寫「過了」，不和「下次打電話：12月14日」互相矛盾；排法和底色一樣。
+    const missed = contactRowHtml(
+      row({ nextCallOn: '2026-12-14' }),
+      state,
+      TODAY
+    );
+    expect(missed).toContain(
+      '<span class="contact-today">約好的日子過了</span>'
+    );
+    expect(missed).toContain('下次打電話：12月14日');
+    expect(missed).not.toContain('約好今天打');
+    expect(missed).toContain('class="contact-row is-today"');
     const overdue = contactRowHtml(
       row({ reason: 'overdue', appointmentId: 'appointment_beta' }),
       state,

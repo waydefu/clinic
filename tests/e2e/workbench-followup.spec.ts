@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { inkOf, ownFace, setTheme } from './support/ink';
 import { expect, test } from './support/test';
-import { cutOptions, doubleText, onlyText } from './support/text-size';
+import { cutOptions, doubleText, onlyText, settle } from './support/text-size';
 import {
   chooseCalendarSlot,
   chooseWho,
@@ -1815,8 +1815,9 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
         row(page, 'appointment_a'),
         followRow(page, 'patient_c')
       ]) {
-        const outside = () =>
-          item.locator('.contact-acts').evaluate((acts) =>
+        const outside = async () => {
+          await settle(page);
+          return item.locator('.contact-acts').evaluate((acts) =>
             [
               ...acts.querySelectorAll(
                 '[data-contact-more], .contact-often > button'
@@ -1827,6 +1828,7 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
               return [left, right, top - from, bottom - from].map(Math.round);
             })
           );
+        };
         const before = await outside();
         await summary(item).click();
         await expect(rare(item)).toBeVisible();
@@ -1913,6 +1915,7 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
       const folded = width <= 768;
       for (const item of people)
         await expect(summary(item)).toHaveCount(folded ? 1 : 0);
+      await settle(page);
       wrong.push(
         ...(await misplaced(page.locator('#follow-up-section'))).map(
           (text) => `${width}px 整頁：${text}`
@@ -1921,8 +1924,9 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
       for (const [index, item] of people.entries())
         for (const open of folded ? [false, true] : [false]) {
           const where = `${width}px 第 ${index + 1} 種卡片${open ? '打開' : '收起'}`;
-          const outside = () =>
-            item.locator('.contact-acts').evaluate((acts) =>
+          const outside = async () => {
+            await settle(page);
+            return item.locator('.contact-acts').evaluate((acts) =>
               [
                 ...acts.querySelectorAll(
                   '[data-contact-more], [data-contact-outcome]'
@@ -1940,6 +1944,7 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
                   ].map(Math.round);
                 })
             );
+          };
           if (open) {
             const before = await outside();
             await summary(item).click();
@@ -1947,8 +1952,11 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
               'aria-expanded',
               'true'
             );
-            if (String(await outside()) !== String(before))
-              wrong.push(`${where}：外面的按鈕移動了`);
+            const after = await outside();
+            if (String(after) !== String(before))
+              wrong.push(
+                `${where}：外面的按鈕移動了，${JSON.stringify(before)} → ${JSON.stringify(after)}`
+              );
           }
           const found = await misplaced(item);
           wrong.push(...found.map((text) => `${where}：${text}`));
