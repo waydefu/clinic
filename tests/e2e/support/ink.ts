@@ -1,0 +1,172 @@
+import type { Page } from '@playwright/test';
+
+import { paintedWords, type PaintedWords } from './painted-contrast';
+import { expect } from './test';
+
+// 淡彩漸層字（INK-TINT-2026-12-26）：淺色、深色主題的標題與重點字，三個畫面共用這幾個檢查。
+
+/** 換主題，不等顏色慢慢變：量到的就是最後的樣子。 */
+async function setTheme(page: Page, theme: string): Promise<void> {
+  await page.evaluate((name) => {
+    const still = new CSSStyleSheet();
+    still.replaceSync('*, *::before, *::after { transition: none !important }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
+    document.documentElement.setAttribute('data-theme', name);
+  }, theme);
+}
+
+/** 字自己是透明的（漸層）那些元素：文字與標籤。 */
+export const tintedText = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('body *')]
+      .filter(
+        (node) =>
+          node.checkVisibility() &&
+          [...node.childNodes].some(
+            (part) => part.nodeType === 3 && part.textContent!.trim() !== ''
+          ) &&
+          /^rgba\(.*, 0\)$/.test(getComputedStyle(node).webkitTextFillColor)
+      )
+      .map((node) => node.textContent!.trim())
+  );
+
+/**
+ * 三個主題都量：漸層的每一個顏色對字底下真的顏色都要達標（一般字 4.5、大字 3）；護眼主題
+ * 沒有漸層。`titles` 一定要是漸層，`solid` 一定不是（紅色的「未到」、小字、內文）。
+ */
+export async function expectReadableInk(
+  page: Page,
+  { titles, solid = [] }: { titles: string[]; solid?: string[] }
+): Promise<void> {
+  // 一張截圖量整頁：畫面拉到和內容一樣高，不用一段一段捲。
+  const { width } = page.viewportSize()!;
+  const tall = await page.evaluate(
+    () =>
+      Math.max(
+        ...[...document.querySelectorAll('body, main')].map(
+          (n) => n.scrollHeight
+        )
+      ) + 200
+  );
+  await page.setViewportSize({ width, height: Math.min(tall, 6000) });
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  for (const theme of ['light', 'dark', 'warm']) {
+    await setTheme(page, theme);
+    const top = page.locator('dialog[open]');
+    const all = await paintedWords(
+      page,
+      (await top.count()) > 0 ? top.last() : page.locator('body')
+    );
+    const tinted = all.filter(({ gradient }) => gradient);
+    const wants = ({ large }: PaintedWords) => (large ? 3 : 4.5);
+    expect(
+      tinted.filter((piece) => !(piece.ratio >= wants(piece))),
+      `${theme}：看不清楚的漸層字`
+    ).toEqual([]);
+    const names = tinted.map(({ words }) => words);
+    if (theme === 'warm') expect(names, '護眼主題維持實色').toEqual([]);
+    else
+      for (const title of titles)
+        expect(names, `${theme}：${title}`).toContain(title);
+    for (const words of solid) {
+      expect(names, `${theme}：${words} 維持實色`).not.toContain(words);
+      expect(all.map((piece) => piece.words)).toContain(words);
+    }
+  }
+}
+
+/** 元素自己的底：漸層字多一層只畫在字上的背景，最後一層才是底；沒有底就是 none。 */
+export const ownFace = (node: Element): string => {
+  const { backgroundImage } = getComputedStyle(node);
+  return /(^|, )none$/.test(backgroundImage) ? 'none' : backgroundImage;
+};
+
+/** 給報讀聽、畫面上藏起來的字，不能落在漸層字的範圍裡：會被畫出來、疊在別的字上。 */
+export const paintedGhosts = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.visually-hidden')]
+      .filter((node) => {
+        if (node.textContent!.trim() === '') return false;
+        const own = node.getBoundingClientRect();
+        for (let up = node.parentElement; up; up = up.parentElement) {
+          if (!getComputedStyle(up).backgroundClip.includes('text')) continue;
+          const box = up.getBoundingClientRect();
+          if (
+            own.right > box.left &&
+            own.left < box.right &&
+            own.bottom > box.top &&
+            own.top < box.bottom
+          )
+            return true;
+        }
+        return false;
+      })
+      .map((node) => node.textContent!.trim())
+  );
+
+/**
+ * 漸層只換字的顏色：把漸層規則拿掉再比一次（瀏覽器不支援時就是這個樣子），每個元素自己的底
+ * 和每段字的位置都要一樣，而且字都看得見。回傳不一樣的那幾個。
+ */
+export const changedByInk = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const read = () =>
+      [...document.querySelectorAll('body *')]
+        .filter((node) => node.checkVisibility())
+        .map((node) => {
+          const style = getComputedStyle(node);
+          const text = [...node.childNodes].find(
+            (part) => part.nodeType === 3 && part.textContent!.trim() !== ''
+          );
+          const range = document.createRange();
+          if (text) range.selectNodeContents(text);
+          const { x, y, width } = range.getBoundingClientRect();
+          return {
+            name: `${node.tagName}.${node.getAttribute('class') ?? node.id}`,
+            words: node.textContent!.trim().slice(0, 20),
+            hidden: node.closest('.visually-hidden') !== null,
+            clear: /^rgba\(.*, 0\)$/.test(style.webkitTextFillColor),
+            face: /(^|, )none$/.test(style.backgroundImage)
+              ? 'none'
+              : style.backgroundClip.startsWith('text')
+                ? style.backgroundImage.replace(
+                    /^linear-gradient\((?:[^()]|\([^()]*\))*\), /,
+                    ''
+                  )
+                : style.backgroundImage,
+            spot: text ? [x, y, width].map(Math.round).join(' ') : ''
+          };
+        });
+    const still = new CSSStyleSheet();
+    still.replaceSync('*, *::before, *::after { transition: none !important }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
+    const on = read();
+    const taken: [CSSStyleSheet, number, string][] = [];
+    for (const sheet of document.styleSheets)
+      for (let at = sheet.cssRules.length - 1; at >= 0; at -= 1) {
+        const rule = sheet.cssRules[at]!;
+        if (
+          rule instanceof CSSSupportsRule &&
+          rule.conditionText.includes('background-clip')
+        ) {
+          taken.push([sheet, at, rule.cssText]);
+          sheet.deleteRule(at);
+        }
+      }
+    const off = read();
+    for (const [sheet, at, css] of taken.reverse()) sheet.insertRule(css, at);
+    if (taken.length === 0) return ['沒有找到漸層規則'];
+    return on.flatMap((piece, at) => {
+      const plain = off[at]!;
+      const wrong = [
+        ...(piece.face === plain.face
+          ? []
+          : [`底 ${plain.face} → ${piece.face}`]),
+        ...(piece.hidden || piece.spot === plain.spot
+          ? []
+          : [`位置 ${plain.spot} → ${piece.spot}`]),
+        ...(plain.clear ? ['拿掉漸層後字是透明的'] : [])
+      ];
+      return wrong.map((what) => `${piece.name}「${piece.words}」${what}`);
+    });
+  });

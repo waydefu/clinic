@@ -27,6 +27,15 @@
   border-color: var(--danger);
   color: var(--danger);
 }
+/* 紅字、紅底白字、輕一級的按鈕與畫掉的時間不套標題漸層（styles.css）。 */
+.booking-cancel,
+[data-lookup-again],
+.button-danger,
+.booking-complete[data-cancelled] strong {
+  background-clip: border-box !important;
+  background-image: none !important;
+  -webkit-text-fill-color: currentcolor !important;
+}
 .booking-complete[data-cancelled] .complete-mark {
   color: var(--neutral-text);
 }

@@ -142,4 +142,6 @@
 | CONSULTANT-AFTER-ARRIVAL-2026-12-26 到診後、看診完成前都可以補選諮詢師 | 2026-12-26 | approved |
 | CALENDAR-UNKNOWN-STEPS-2026-12-26 日曆審核看不懂的事件改成步驟單 | 2026-12-26 | approved |
 | PERF-CALENDAR-STEPS-2026-12-26 日曆審核的步驟單另立一桶 | 2026-12-26 | approved |
+| INK-TINT-2026-12-26 標題與重點字用淡彩漸層，三個畫面一起換 | 2026-12-26 | approved |
+| FOLLOWUP-PHONE-MORE-2026-12-26 回診頁手機版把少用的按鈕收進「更多」 | 2026-12-26 | approved |
 | Approval record template | — | （未標 Status） |

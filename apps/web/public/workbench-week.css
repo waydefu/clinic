@@ -509,9 +509,10 @@
 }
 /* 時間塊：和今天頁的時間牌同一種（襯線數字、淡彩底、細框）。 */
 .wk-time {
+  --face: linear-gradient(112deg, var(--tone-1), var(--tone-2));
   align-items: center;
   align-self: center;
-  background: linear-gradient(112deg, var(--tone-1), var(--tone-2));
+  background: var(--face);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   display: inline-flex;
@@ -524,10 +525,12 @@
   padding-inline: var(--space-3xs);
 }
 .wk-row.is-late .wk-time {
+  --face: none;
   background: var(--tint-alert-1);
   color: var(--danger);
 }
 .wk-row.is-ended .wk-time {
+  --face: none;
   background: var(--surface);
   border-color: var(--line);
 }

@@ -197,14 +197,16 @@
 
 /* 會結束這一件的（不要再聯絡、不用回診）：不上底色、只有一條淡框，字細一階，靠左和
    其他幾顆分開。 */
-.contact-acts > .contact-quiet {
+.contact-acts .contact-quiet {
   background: none;
   border: 1px solid var(--line);
   color: var(--ink-muted);
   font-weight: var(--weight-regular);
+}
+.contact-acts > .contact-quiet {
   margin-inline-end: auto;
 }
-.contact-acts > .contact-quiet:hover {
+.contact-acts .contact-quiet:hover {
   background: var(--tint-quiet-1);
   color: var(--ink);
 }
@@ -226,6 +228,39 @@
 }
 .contact-acts > [data-contact-outcome='book'] {
   grid-column: -2 / -1;
+}
+
+/* 手機：外面只留常用的，靠右；少用的收在左邊那顆「更多」（樣子同預約卡），展開後在
+   這一排下面自己一塊。 */
+.contact-acts:has(> .contact-often) {
+  display: flow-root;
+}
+.contact-often {
+  display: grid;
+  float: inline-end;
+  gap: var(--space-2xs);
+  grid-template-columns: 1fr auto;
+  margin-inline-start: var(--space-2xs);
+}
+.contact-often > [data-contact-outcome='book'] {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+.contact-acts > .appt-more > summary {
+  border-color: var(--line-strong);
+  width: auto;
+}
+.contact-acts .appt-more-list {
+  clear: both;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+.appt-more-list > .contact-owner {
+  justify-content: flex-end;
+}
+/* 還沒有字的說明不佔間距，下拉才和下面的按鈕對齊右邊。 */
+.appt-more-list .contact-owner-note:empty {
+  margin-inline-start: calc(var(--space-2xs) * -1);
 }
 
 .contact-form,
@@ -398,6 +433,9 @@
   .contact-owner {
     flex-basis: 100%;
   }
+  p.contact-owner {
+    gap: 0;
+  }
 
   .contact-acts {
     /* 和上面的「誰在追」下拉拉開，手指才不會按錯。 */
@@ -439,6 +477,22 @@
   /* 三個字的名字、電話和「登錄回診」才排得進同一行。 */
   .followup-tel {
     padding-inline: var(--space-2xs);
+  }
+}
+
+/* 字放大到兩倍：外面兩顆平分一排，「更多」在下面自己一排。 */
+@container contacts (max-width: 14rem) {
+  .contact-often {
+    float: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0 0 var(--space-2xs);
+  }
+  .contact-often > [data-contact-outcome='book'] {
+    justify-self: stretch;
+  }
+  .contact-acts > .appt-more > summary,
+  .appt-more-list > .button {
+    width: 100%;
   }
 }
 

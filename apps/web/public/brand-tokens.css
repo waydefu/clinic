@@ -12,7 +12,7 @@
  *
  * 命名空間 `--brand-*`：不與 styles.css 的無前綴 token、官網的 `--clinic-*` 撞名。
  * styles.css 已有 `--brand-metallic-*` 與 `--brand-mark-filter`（香檳金裝飾組），
- * 本檔刻意不使用那兩個名稱。香檳金只作裝飾；這裡的 gold 系列同樣只作色塊或底色。
+ * 本檔刻意不使用那兩個名稱。香檳金只作裝飾。
  *
  * 這是 token 定義檔：色值、圓角與陰影的字面值只寫在 `:root`，元件規則一律引用。
  * check:tokens 把它當成自成一體的樣式表掃描（它不載入 styles.css，所以只認自己的 token）。
@@ -26,36 +26,25 @@
  * 深色主題的焦點環仍由 styles.css 的 `--focus-ring`（淺琥珀）負責，不在本檔。
  *
  * 其餘小字配對（實算）：forest 對 白 9.41、對 sage-100 7.60；muted 對 白 6.17、
- * 對 #f8f7f2 5.75、對 sage-100 4.98；gold-ink 對 白 5.54、對 #f8f7f2 5.16。
+ * 對 #f8f7f2 5.75、對 sage-100 4.98。
+ *
+ * 只放有人用的：預約頁每次都下載這份，2026-12-26 刪掉 11 個從來沒有規則引用的色值
+ * （綠、金、米黃、白、墨與四階鼠尾草），換標題漸層的空間。要用時從版本紀錄找回來。
  */
 :root {
   /* 主色。forest 實心底配白字 9.41:1；forest-deep 是 hover 與標題色。 */
   --brand-forest: #184f40;
   --brand-forest-deep: #103b30;
-  --brand-green: #37664f;
 
-  /* 鼠尾草綠色階，取自診所自己的衛教圖。sage 是原本的單一鼠尾草色。 */
-  --brand-sage: #8eaa9c;
+  /* 鼠尾草綠色階，取自診所自己的衛教圖。 */
   --brand-sage-50: #f0f5ee;
   --brand-sage-100: #dfeadd;
-  --brand-sage-200: #c4d8c3;
-  --brand-sage-300: #a9c2a9;
-  --brand-sage-400: #8eac8f;
 
-  /* 畫布與底色：mist 是淡綠霧，mist-soft 是頁面畫布，cream 是米黃。 */
+  /* 畫布與底色：mist 是淡綠霧，mist-soft 是頁面畫布。 */
   --brand-mist: #eaf0e6;
   --brand-mist-soft: #f8f7f2;
-  --brand-cream: #f6f2e3;
-  --brand-white: #ffffff;
   --brand-line: #dbe7df;
 
-  /* 金色。gold／gold-soft 只當色塊或底色，上面一律放深綠字；gold-ink 是小字金，
-     白 5.54:1、#f8f7f2 5.16:1。三者都不承載狀態、焦點或互動。 */
-  --brand-gold: #e8a915;
-  --brand-gold-soft: #f6d98a;
-  --brand-gold-ink: #8a6100;
-
-  --brand-ink: #182e27;
   --brand-muted: #56655a;
 
   /* 社群平台官方色（2026-10-25，取自官方品牌檔，與官網 clinic-site.css 的

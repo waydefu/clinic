@@ -25,6 +25,7 @@ import {
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import { icon } from './icons.js';
+import { moreHtml } from './more-menu.js';
 import { scrollToElement } from './scroll-motion.js';
 import { escapeHtml, formatTime } from './ui-format.js';
 import { keepFocus } from './workbench-sync.js';
@@ -100,6 +101,9 @@ let phase = 'idle'; // idle | loading | ready | error | denied
 let reading;
 const forms = new Map(); // 展開中的結果表單：列 → { kind: 'no_answer' | 'call_later', value 選到一半的日期 }
 let laterOpen = false;
+const mores = new Set(); // 打開著的「更多」（手機）：列
+// 手機把少用的收進「更多」；電腦四顆都在外面。分界同 workbench-followup.css。
+const phone = globalThis.matchMedia?.('(max-width: 48rem)');
 let pendingDraw = false;
 // 按下到放開之間、正在送出時不重畫：按鈕被換掉，點了就沒有反應。
 let pressing = false;
@@ -125,7 +129,8 @@ const partsHtml = (parts) =>
 const option = (value, label, selected) =>
   `<option value="${escapeHtml(value)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
 
-function ownerHtml(row, state) {
+/** `text`：現在是誰（純文字）；`field`：改的選單，改不了的沒有。 */
+function ownerParts(row, state) {
   const roster = Array.isArray(state.consultants)
     ? state.consultants
     : undefined;
@@ -135,16 +140,18 @@ function ownerHtml(row, state) {
   );
   const name = current?.displayName ?? known?.displayName;
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
+  const text = `<p class="contact-owner">誰在追：${current === undefined ? shown : `<b>${escapeHtml(shown)}</b>`}</p>`;
   // 未到與過了時間還沒處理的：先處理那筆預約，這裡改不了誰在追。
   if (roster === undefined || row.reason === 'overdue')
-    return `<p class="contact-owner">誰在追：${current === undefined ? shown : `<b>${escapeHtml(shown)}</b>`}</p>`;
+    return { text, field: '' };
   const options = [option('', UNASSIGNED, current === undefined)];
   if (current !== undefined)
     options.push(option(current.consultantId, name ?? NAME_UNREADABLE, true));
   for (const item of roster)
     if (item.active && item.consultantId !== current?.consultantId)
       options.push(option(item.consultantId, item.displayName, false));
-  return `<label class="contact-owner">誰在追<select data-contact-owner data-current="${escapeHtml(current?.consultantId ?? '')}">${options.join('')}</select><span class="contact-owner-note" role="status"></span></label>`;
+  const field = `<label class="contact-owner">誰在追<select data-contact-owner data-current="${escapeHtml(current?.consultantId ?? '')}">${options.join('')}</select><span class="contact-owner-note" role="status"></span></label>`;
+  return { text, field };
 }
 
 function formHtml({ kind, value }, today) {
@@ -176,15 +183,22 @@ export function contactRowHtml(row, state, today) {
   // 一列一顆主要的，在最右邊（拇指側）：能約的是下一行的「約回診」，過了時間的是「去處理
   // 這一筆」，其餘是「聯絡到了」。會結束這一件的「不要再聯絡」最淡，靠左和「沒接」分開。
   // 畫面順序就是標記順序。
+  const name = patient.name ?? '這位客人';
+  const owner = ownerParts(row, state);
+  const rare = ['do_not_contact', 'call_later'].map(outcomeButton).join('');
+  const often =
+    ['no_answer', 'reached'].map(outcomeButton).join('') +
+    (bookable
+      ? `<button class="button ${lead}" type="button" data-contact-outcome="book" aria-label="幫${escapeHtml(name)}約回診">約回診</button>`
+      : '');
+  const folded = !overdue && phone?.matches === true;
+  const more = folded ? moreHtml(owner.field + rare, name) : '';
   const acts = overdue
     ? `<button class="button ${lead}" type="button" data-contact-go="${escapeHtml(row.appointmentId ?? row.target.id)}">去處理這一筆</button>`
-    : ['do_not_contact', 'call_later', 'no_answer', 'reached']
-        .map(outcomeButton)
-        .join('') +
-      (bookable
-        ? `<button class="button ${lead}" type="button" data-contact-outcome="book" aria-label="幫${escapeHtml(patient.name ?? '這位客人')}約回診">約回診</button>`
-        : '');
-  return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(patient.name ?? '這位客人')}</b>${call ? '<span class="contact-today">今天要打</span>' : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>上次：${escapeHtml(lastResultText(row))}</span>${row.nextCallOn ? `<span>下次：${escapeHtml(dayText(row.nextCallOn))}</span>` : ''}${ownerHtml(row, state)}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
+    : folded
+      ? `<div class="contact-often">${often}</div>${mores.has(keyOf(row)) ? more.replace('<details', '<details open') : more}`
+      : rare + often;
+  return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(name)}</b>${call ? '<span class="contact-today">今天要打</span>' : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>上次：${escapeHtml(lastResultText(row))}</span>${row.nextCallOn ? `<span>下次：${escapeHtml(dayText(row.nextCallOn))}</span>` : ''}${folded ? owner.text : owner.field || owner.text}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
 }
 
 const line = (text, retry) =>
@@ -294,6 +308,7 @@ export function refreshContacts(ctx, { force = false } = {}) {
     phase = 'idle';
     readAt = 0;
     forms.clear();
+    mores.clear();
   }
   if (phase === 'denied') return Promise.resolve();
   if (!force && Date.now() - readAt < REREAD_MS) return Promise.resolve();
@@ -609,6 +624,49 @@ export function bindFollowUpPage(ctx) {
       host.dataset.html = '';
     }
   };
+  // 「更多」（手機）：一次開一顆，按 Escape 或點外面收起。
+  const openMore = () => section.querySelector('.contact-row .appt-more[open]');
+  const closeMore = (more) => {
+    mores.clear();
+    if (more) more.open = false;
+  };
+  document.addEventListener(
+    'click',
+    (event) => {
+      const target = /** @type {Element} */ (event.target);
+      const more = openMore();
+      if (!more || more.contains(target) || target.closest('dialog')) return;
+      // 上面那一列收起來，手指底下的按鈕不能跟著往上跑。
+      const { top } = target.getBoundingClientRect();
+      closeMore(more);
+      window.scrollBy({
+        top: target.getBoundingClientRect().top - top,
+        behavior: 'instant'
+      });
+    },
+    true
+  );
+  // 先於預約卡的 Escape（appointment-card.js）；這一頁沒在畫面上時不管。
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      const more = event.key === 'Escape' && openMore();
+      const target = /** @type {Element} */ (event.target);
+      if (!more || !more.offsetHeight || target.closest('dialog')) return;
+      event.preventDefault();
+      // 用鍵盤換到一半、還沒存的人：退回原本的，不存。
+      const select = more.querySelector('[data-contact-owner]');
+      if (select && !select.disabled) select.value = select.dataset.current;
+      more.querySelector('summary').focus({ preventScroll: true });
+      closeMore(more);
+    },
+    true
+  );
+  // 手機轉橫、視窗拉寬：換成那個寬度的排法。
+  phone?.addEventListener('change', () => {
+    mores.clear();
+    redraw();
+  });
   const rowOf = (target) => {
     const key = target.closest('[data-contact-row]')?.dataset.contactRow;
     return contacts?.rows.find((row) => keyOf(row) === key);
@@ -736,6 +794,7 @@ export function bindFollowUpPage(ctx) {
           kind: outcome,
           value: forms.get(keyOf(row))?.value ?? ''
         });
+        mores.delete(keyOf(row));
         redrawRow(row).querySelector('input').focus();
         return;
       }
@@ -761,9 +820,14 @@ export function bindFollowUpPage(ctx) {
       const kind = forms.get(keyOf(row))?.kind;
       forms.delete(keyOf(row));
       // 等著填的時候過了預約時間：結果按鈕換成「去處理這一筆」。
-      redrawRow(row)
-        .querySelector(`[data-contact-outcome="${kind}"], [data-contact-go]`)
-        ?.focus();
+      const drawn = redrawRow(row);
+      const opener = drawn.querySelector(
+        `[data-contact-outcome="${kind}"], [data-contact-go]`
+      );
+      // 收在「更多」裡的那一顆看不到：焦點回到「更多」。
+      (
+        opener?.closest('.appt-more')?.querySelector('summary') ?? opener
+      )?.focus();
       return;
     }
     const send = target.closest('[data-contact-send]');
@@ -791,15 +855,24 @@ export function bindFollowUpPage(ctx) {
   section.addEventListener(
     'toggle',
     (event) => {
-      if (!event.target.matches('[data-contact-later]')) return;
-      laterOpen = event.target.open;
+      const { target } = event;
+      if (target.matches('.contact-row .appt-more')) {
+        const key = target.closest('[data-contact-row]').dataset.contactRow;
+        if (!target.open) mores.delete(key);
+        // 剛打開的（不是背景重畫接回來的）：整塊捲到底部選單列上面。
+        else if (target.isConnected && !mores.has(key)) {
+          mores.add(key);
+          scrollToElement(target, 'nearest', elements.status);
+        }
+        return;
+      }
+      if (!target.matches('[data-contact-later]')) return;
+      laterOpen = target.open;
       // 收起來後選到一半的日期看不到了，不能再算「正在填」：整個工作臺的更新會一直等它
       // （workbench-sync.js 的 hasUnsentEdits 比的是 defaultValue）。日期已經記在 forms，
       // 重畫、再打開都還在。
       if (!laterOpen)
-        for (const input of event.target.querySelectorAll(
-          '[name="nextCallOn"]'
-        ))
+        for (const input of target.querySelectorAll('[name="nextCallOn"]'))
           input.defaultValue = input.value;
     },
     true
@@ -812,6 +885,8 @@ export function bindFollowUpPage(ctx) {
     const select = rowNode(key)?.querySelector('[data-contact-owner]');
     const row = contacts?.rows.find((item) => keyOf(item) === key);
     if (!select || !row) return;
+    // 手機：外面那一行「誰在追：」也要換成最新的。
+    if (select.closest('.appt-more')) return keepFocus(() => redrawRow(row));
     const owner = row.consultant?.consultantId ?? '';
     select.value = owner;
     // 同事剛換成選單上沒有的人：整列重畫才看得到。
@@ -835,6 +910,7 @@ export function bindFollowUpPage(ctx) {
       pendingMessage: '正在記下是誰在追，請稍候。',
       action: guarded(() => reassignContact(ctx.request, row, owner)),
       onSuccess: async () => {
+        mores.delete(key);
         await refreshContacts(ctx, { force: true });
         showOwner(key);
         ctx.message(
@@ -847,6 +923,11 @@ export function bindFollowUpPage(ctx) {
       failureMessage: (error) => `沒有記下：${error.message}`
     });
     showOwner(key);
+    // 存的時候選單停用，焦點會掉：存好回到「更多」，沒存成回到選單。
+    if (document.activeElement === document.body)
+      rowNode(key)
+        ?.querySelector('.appt-more[open] select, .appt-more:not([open]) > *')
+        ?.focus({ preventScroll: true });
   };
   section.addEventListener('keydown', (event) => {
     const select = event.target.closest('[data-contact-owner]');

@@ -88,16 +88,20 @@
   color: var(--danger);
 }
 .task-pill.is-honey {
-  background: linear-gradient(112deg, var(--tint-honey-1), var(--tint-honey-2));
+  --face: linear-gradient(112deg, var(--tint-honey-1), var(--tint-honey-2));
+  background: var(--face);
 }
 .task-pill.is-mist {
-  background: linear-gradient(112deg, var(--tint-mist-1), var(--tint-mist-2));
+  --face: linear-gradient(112deg, var(--tint-mist-1), var(--tint-mist-2));
+  background: var(--face);
 }
 .task-pill.is-leaf {
-  background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
+  --face: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
+  background: var(--face);
 }
 .task-pill.is-quiet {
-  background: linear-gradient(112deg, var(--tint-quiet-1), var(--tint-quiet-2));
+  --face: linear-gradient(112deg, var(--tint-quiet-1), var(--tint-quiet-2));
+  background: var(--face);
 }
 .task-pill:hover,
 .task-pill:focus-visible {
@@ -205,6 +209,7 @@
   font-size: var(--text-lg);
   font-weight: var(--weight-bold);
   overflow-wrap: anywhere;
+  width: fit-content;
 }
 .next-up-meta {
   border-left: 1px solid var(--line-strong);
@@ -375,8 +380,9 @@
   }
 }
 .appt-time {
+  --face: linear-gradient(112deg, var(--tone-1), var(--tone-2));
   align-items: center;
-  background: linear-gradient(112deg, var(--tone-1), var(--tone-2));
+  background: var(--face);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   display: inline-flex;
@@ -389,6 +395,7 @@
   white-space: nowrap;
 }
 .appt-row.is-ended .appt-time {
+  --face: none;
   background: var(--surface);
   border-color: var(--line);
   color: var(--ink-muted);
@@ -396,6 +403,7 @@
   min-height: var(--control-height-sm);
 }
 .appt-row.is-late .appt-time {
+  --face: none;
   background: var(--tint-alert-1);
   color: var(--danger);
 }
@@ -403,6 +411,7 @@
   border: 2px solid var(--action-line-strong);
 }
 .appt-row.st-arrived .appt-time {
+  --face: none;
   background: var(--surface);
   border: 2px solid var(--action-line);
 }
@@ -838,6 +847,8 @@
 .appt-panel:has(.appt-who):not(:has(:checked)) [type='submit'],
 .reschedule-form:not(:has([name='slotId'][value]:not([value=''])))
   [type='submit'] {
+  --face: none;
+  --ink-tint: linear-gradient(currentcolor, currentcolor);
   background: var(--surface-soft);
   border-color: var(--line);
   box-shadow: none;

@@ -4,6 +4,7 @@ import {
   initialState,
   storageKey
 } from '../../apps/web/public/modules/state-schema.js';
+import { ownFace } from './support/ink';
 import { linesOf } from './support/line-breaks';
 import {
   chooseNationality,
@@ -206,10 +207,8 @@ const rowsOf = (target: Locator, words: string) =>
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 /** 主要按鈕是淡彩漸層；次要的沒有。 */
-const isPrimary = (page: Page, selector: string) =>
-  page
-    .locator(selector)
-    .evaluate((node) => getComputedStyle(node).backgroundImage !== 'none');
+const isPrimary = async (page: Page, selector: string) =>
+  (await page.locator(selector).evaluate(ownFace)) !== 'none';
 
 test.describe('沒有時段、讀不到時段', () => {
   for (const [width, height] of PHONES)

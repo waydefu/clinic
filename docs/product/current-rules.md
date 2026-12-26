@@ -287,6 +287,7 @@
 - **何時結束**：聯絡到就結束，沒接與之後再打會留著；同一筆預約只留最新一件；新舊時間都過了還沒聯絡到，自動以「沒聯絡到」結束。客人自己改期或取消、打電話來改、已到診，也一併結束（以上待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
 - **「不要再聯絡」**：只結束那一件，之後診所再改期仍會列出（待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
 - **誰在追**：預設是那筆預約的諮詢師，可以改；停用一位諮詢師時，列出他手上的客人一次轉交（待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
+- **手機上收起少用的**：外面只留「聯絡到了」「沒接」，原本就有的「約回診」也留著；「之後再打」「不要再聯絡」和改「誰在追」收進「更多」，現在是誰在追用文字寫在外面。電腦版四顆都在外面。（[FOLLOWUP-PHONE-MORE-2026-12-26](phase-1-decision-register.md#followup-phone-more-2026-12-26-回診頁手機版把少用的按鈕收進更多)）
 - **誰看得到**：主管、櫃台、維護者；約診小編看不到。系統不代發訊息，由員工打電話。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
 
 ### 提醒與待辦
@@ -713,6 +714,7 @@
 - **依據的標準**：三個介面照 `docs/design/art-layout-standard.md` 與 `docs/design/ui-ux-rules.md`。無障礙與速度的檢查不因設計目標放寬。（[PRODUCT-DIRECTION-2026-12-15](phase-1-decision-register.md#product-direction-2026-12-15第一期的定位設計標準與文件瘦身)、[PHASE1-ART-STANDARD-2026-12-02](phase-1-decision-register.md#phase1-art-standard-2026-12-02美術與版面標準重訂舊美術技能刪除手機版細項)）
 - **怎麼審**：手機優先；每一條各自判定並附量測或截圖，不打總分。審查技能用 `ui-art`。（[PHASE1-ART-STANDARD-2026-12-02](phase-1-decision-register.md#phase1-art-standard-2026-12-02美術與版面標準重訂舊美術技能刪除手機版細項)）
 - **文字與操作**：一看就懂、白話精簡，不出現工程用語、代碼或抽象設計；常用操作放在看得到的位置。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
+- **標題與重點字的顏色**：三個介面的標題、人名、時間與按鈕上的字用淡彩漸層：淺色主題用深的一組，深色主題用淡的一組，護眼主題維持實色。小字、內文與紅色的「未到」不用漸層；每一段顏色對底色都要達標（一般字 4.5:1、大字 3:1）；強制高對比與列印時退回實色。（[INK-TINT-2026-12-26](phase-1-decision-register.md#ink-tint-2026-12-26-標題與重點字用淡彩漸層三個畫面一起換)）
 - **圖示**：適合的地方用自己畫的圖示，不要只有純文字。（[PRODUCT-DIRECTION-2026-12-15](phase-1-decision-register.md#product-direction-2026-12-15第一期的定位設計標準與文件瘦身)）
 - **平板寬度**：768 寬算窄版，單欄排列，但不拉滿整個畫面。（[PHASE1-ART-STANDARD-2026-12-02](phase-1-decision-register.md#phase1-art-standard-2026-12-02美術與版面標準重訂舊美術技能刪除手機版細項)）
 - **預約頁的改動範圍**：只改演示時與演示後提出的項目，另由我方自行復審。建議若會改變業主看過的樣子或流程，先交負責人決定。（[PRODUCT-DIRECTION-2026-12-15](phase-1-decision-register.md#product-direction-2026-12-15第一期的定位設計標準與文件瘦身)）
@@ -855,6 +857,7 @@ b244ef306e9c demo-result-2026-12-14演示驗收記-defer1219-前完成產品hold
 52576e2f776a e2e-webkit-goto-allowance-2026-12-08webkit-首次導覽逾時重試通過時不擋-ci
 a794c450ff6a expansion-s-surgery-follow-up-payment-and-calendar-inbound---2026-07-28
 9939264a8fea follow-up-ends-with-visit-2026-12-23刪掉醫師說要回診的就診回診資格一起取消
+c83c0d8e29ec followup-phone-more-2026-12-26-回診頁手機版把少用的按鈕收進更多
 42030f1a4fca fonts-system-stack-retained---2026-07-27
 ff57e6b0ffdc fs-001-first-stage-product-scope--2026-09-11
 8336092b4777 gc-001-repository-visibility--2026-09-09
@@ -862,6 +865,7 @@ e57481f58c28 google-calendar-test-integration-authority---2026-07-23-scope-clari
 f0e642129b5c handmade-title-2026-12-14手建事件轉預約的標題格式ab
 3e709025b246 identity-print-full-id-2026-11-10
 63f45552bff4 identity-review-exits-2026-12-23待櫃台確認加不是同一人舊資料已刪除
+48f4a6f4a71a ink-tint-2026-12-26-標題與重點字用淡彩漸層三個畫面一起換
 0e1b3bddc953 intake-guess-guard-2026-12-21匿名初診不能拿來猜生日
 df754c5aa7d3 ip-001-internal-preproduction-and-internal-test-route--2026-09-13
 8bbc89e520e6 ip-001-scope-clarification--2026-09-15

@@ -98,7 +98,7 @@
 /* 送出沒成功、下一步是「重試」或打電話時，「送出預約」退成次要（G1）；結果不明時
    只留「重試」，客人改了內容才再出現。 */
 .patient-body .booking-submit:has(+ .form-status .button-primary) {
-  background: none;
+  --face: none;
   border-color: var(--forest);
   color: var(--forest-dark);
 }

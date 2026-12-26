@@ -478,12 +478,13 @@
   text-wrap: balance;
 }
 .cp-headline mark {
-  padding-inline: var(--space-4xs);
-  background: linear-gradient(
+  --face: linear-gradient(
     transparent 58%,
     var(--cp-mark) 58% 94%,
     transparent 94%
   );
+  padding-inline: var(--space-4xs);
+  background: var(--face);
   color: inherit;
   box-decoration-break: clone;
 }
