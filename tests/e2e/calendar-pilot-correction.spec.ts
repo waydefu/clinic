@@ -17,7 +17,12 @@ import {
   reviewCard as card
 } from './support/calendar-review.js';
 import { ownFace, setTheme } from './support/ink.js';
-import { doubleText, hiddenByMenu, onlyText } from './support/text-size.js';
+import {
+  doubleText,
+  hiddenByMenu,
+  onlyText,
+  settle
+} from './support/text-size.js';
 import { linesOf, textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
 import { CLEAR_LOOK, clearLook } from './support/clear-screen.js';
@@ -4005,12 +4010,15 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
             '.cp-head h1',
             '.cp-head .sync-line',
             '.cp-lead'
-          ])
-            await expect
-              .poll(() => paintedContrast(page, page.locator(words)), {
-                message: `${theme} ${width} ${words}`
-              })
-              .toBeGreaterThanOrEqual(4.5);
+          ]) {
+            await expect(page.locator(words)).toBeVisible();
+            // 等畫面停好只量一次：每量一次要截一張圖，慢的機器上一次就會超過 poll 的五秒。
+            await settle(page);
+            expect(
+              await paintedContrast(page, page.locator(words)),
+              `${theme} ${width} ${words}`
+            ).toBeGreaterThanOrEqual(4.5);
+          }
         }
       });
 
@@ -4156,10 +4164,14 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await choice.scrollIntoViewIfNeeded();
       for (const words of await choice
         .locator('.cp-when, span:last-child')
-        .all())
-        await expect
-          .poll(() => paintedContrast(page, words), { message: theme })
-          .toBeGreaterThanOrEqual(4.5);
+        .all()) {
+        await expect(words).toBeVisible();
+        await settle(page);
+        expect(
+          await paintedContrast(page, words),
+          theme
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     });
 
   test('on the maintainer page, occupied times that cannot be read are not called none, and no time is offered', async ({
@@ -7608,14 +7620,13 @@ test.describe('CAL-PILOT nothing is mistaken for something else', () => {
             document.documentElement.dataset['theme'] = value;
           }, theme);
           // 換主題與視窗打開都有過場：等它停下來才量。
-          await expect
-            .poll(() =>
-              paintedContrast(
-                page,
-                change.locator('> :last-child > :first-child')
-              )
-            )
-            .toBeGreaterThanOrEqual(4.5);
+          const was = change.locator('> :last-child > :first-child');
+          await expect(was).toBeVisible();
+          await settle(page);
+          expect(
+            await paintedContrast(page, was),
+            theme
+          ).toBeGreaterThanOrEqual(4.5);
         }
         await page.emulateMedia({ forcedColors: 'active' });
         // 強制高對比：顏色換成系統色，粗細與位置照樣分得出新舊。

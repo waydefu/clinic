@@ -5,7 +5,7 @@ import { expect, test } from './support/test';
 import { inkOf, setTheme } from './support/ink.js';
 import { textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
-import { doubleText } from './support/text-size.js';
+import { doubleText, settle } from './support/text-size.js';
 import { suppressDailyNotice } from './support/workbench.js';
 
 // CALENDAR-UNKNOWN-STEPS-2026-12-26：日曆審核「這個事件要看一下」的步驟單。
@@ -1621,14 +1621,16 @@ for (const theme of ['light', 'warm', 'dark'])
         (name) => document.documentElement.setAttribute('data-theme', name),
         theme
       );
-      for (const part of words)
-        await expect
-          .poll(
-            () =>
-              paintedContrast(page, page.locator(`${scope} ${part}`).first()),
-            { message: `${theme} ${scope} ${part}` }
-          )
-          .toBeGreaterThanOrEqual(4.5);
+      for (const part of words) {
+        const seen = page.locator(`${scope} ${part}`).first();
+        await expect(seen).toBeVisible();
+        // 等畫面停好只量一次：每量一次要截一張圖，慢的機器上一次就會超過 poll 的五秒。
+        await settle(page);
+        expect(
+          await paintedContrast(page, seen),
+          `${theme} ${scope} ${part}`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
       const { violations } = await new AxeBuilder({ page })
         .include(scope)
         .withTags(['wcag2a', 'wcag2aa'])
