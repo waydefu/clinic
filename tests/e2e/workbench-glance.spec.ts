@@ -296,10 +296,22 @@ test.describe('本週頁的顏色', () => {
       expect(follow.tint).toBe(today.tint);
       expect((await look(block('晚上客'))).tint).toBe(evening.tint);
       expect(evening.tint).not.toBe(today.tint);
-      const bar = (name: string) =>
-        width < 1024 ? event(name).locator('.wk-kind') : event(name);
-      expect((await look(bar('初診客'))).bar).toBe(false);
-      expect((await look(bar('回診客'))).bar).toBe(true);
+      // 電腦版回診的左邊線粗一點；手機是淺色小標籤，不畫直線，和今天頁同色。
+      if (width < 1024) {
+        const kind = (name: string) => event(name).locator('.wk-kind');
+        await expect(kind('初診客')).toHaveCSS(
+          'background-color',
+          'rgba(0, 0, 0, 0)'
+        );
+        await expect(kind('回診客')).not.toHaveCSS(
+          'background-color',
+          'rgba(0, 0, 0, 0)'
+        );
+        expect((await look(kind('回診客'))).bar).toBe(false);
+      } else {
+        expect((await look(event('初診客'))).bar).toBe(false);
+        expect((await look(event('回診客'))).bar).toBe(true);
+      }
       // 手機的時間塊和今天頁同一種數字字體，也一樣高。
       if (width < 1024) {
         expect(initial.font).toBe(today.font);
@@ -1395,10 +1407,16 @@ test.describe('手機第一屏與找預約', () => {
         guest.getByRole('button', { name: /到診|完成看診/ })
       ).toBeVisible();
     }
-    // 人數一行；更新時間、未到、回診合成一行。
-    const time = page.locator('#sync-text');
-    expect(await sameLine(time, pills.getByText('未到'))).toBe(true);
-    expect(await sameLine(time, pills.getByText('回診'))).toBe(true);
+    // 人數一行；未到、回診一行；更新時間在標題旁邊，不另外佔一行。
+    expect(
+      await sameLine(pills.getByText('未到'), pills.getByText('回診'))
+    ).toBe(true);
+    expect(
+      await sameLine(
+        page.locator('#sync-text'),
+        page.locator('#overview-heading')
+      )
+    ).toBe(true);
     expect((await box(page.locator('#today-summary'))).height).toBeLessThan(32);
     // 只剩圖示的重新整理，名稱照樣唸得出來。
     await expect(
@@ -1499,6 +1517,51 @@ test.describe('手機第一屏與找預約', () => {
             document.documentElement.clientWidth
         )
       ).toBeLessThanOrEqual(0);
+    });
+
+  for (const width of [320, 375, 1280])
+    test(`每一頁都在標題旁邊寫幾點更新，重新整理是同一顆圖示鈕（${width}px）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { width, role: 'admin' });
+      const refresh = page.getByRole('button', { name: '重新整理資料' });
+      const looks = new Set<string>();
+      for (const [panel, title] of [
+        ['overview', '#overview-heading'],
+        ['week-section', '#week-heading'],
+        ['follow-up-section', '#follow-up-heading'],
+        ['appointments-section', '#appointments-heading'],
+        ['booking-section', '#booking-heading'],
+        ['schedule-section', '#schedule-heading'],
+        ['accounts-section', '#accounts-heading']
+      ] as const) {
+        await showPanel(page, panel);
+        await expect(page.locator('#sync-line'), panel).toBeVisible();
+        await expect(page.locator(`${title} + #sync-line`)).toHaveCount(1);
+        // 本週的日期等資料來了才寫上去，寫好才量。
+        if (panel === 'week-section')
+          await expect(page.locator('#week-range')).not.toBeEmpty();
+        const at = await box(refresh);
+        const text = await box(page.locator('#sync-text'));
+        // 窄螢幕是日期自己換行，更新時間仍在標題旁邊。
+        const name = await box(page.locator(title));
+        expect(at.y, panel).toBeLessThan(name.bottom);
+        expect(at.x, panel).toBeGreaterThan(name.right);
+        expect(at.x - text.right, panel).toBeGreaterThanOrEqual(4);
+        expect(at.x - text.right, panel).toBeLessThan(16);
+        expect(at.width).toBeGreaterThanOrEqual(44);
+        expect(at.height).toBeGreaterThanOrEqual(44);
+        looks.add(`${Math.round(at.width)}×${Math.round(at.height)}`);
+        expect(
+          await page.evaluate(
+            () =>
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth
+          ),
+          panel
+        ).toBeLessThanOrEqual(0);
+      }
+      expect([...looks]).toHaveLength(1);
     });
 
   test('今天頁手機：日期與動作一組、狀況一組，組和組之間拉開', async ({

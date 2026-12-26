@@ -88,16 +88,12 @@ export function applyWorkspacePanel({
     else link.removeAttribute('aria-current');
   }
   const activePanel = document.getElementById(activeId);
-  // 同步列只有一份，跟著目前面板走：面板有 data-sync-slot（今天頁）就放進去，
-  // 否則放在頁首正下方一行。
+  // 同步列只有一份，跟著目前面板走：每一頁都緊接在標題後面。
   const syncLine = document.getElementById('sync-line');
-  const slot = activePanel?.querySelector('[data-sync-slot]');
-  const head = activePanel?.querySelector('.section-heading');
+  const title = activePanel?.querySelector('.section-heading h2');
   // 已經在位置上就不搬：搬動會讓按著的「重新整理資料」失去焦點。
-  if (slot != null) {
-    if (slot.lastElementChild !== syncLine) slot.append(syncLine);
-  } else if (head != null && head.nextElementSibling !== syncLine)
-    head.after(syncLine);
+  if (title != null && title.nextElementSibling !== syncLine)
+    title.after(syncLine);
   draw?.(activeId);
   // 換頁後把焦點帶到該區標題，鍵盤與報讀使用者才不會停在導覽列上。
   const heading = document.getElementById(

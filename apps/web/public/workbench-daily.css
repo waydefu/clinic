@@ -50,8 +50,7 @@
   gap: var(--space-2xs) var(--space-xs);
   margin-bottom: var(--space-sm);
 }
-.today-sub > p,
-.today-sub .sync-line {
+.today-sub > p {
   margin: 0;
 }
 #today-summary {
@@ -111,7 +110,16 @@
   border: 2px solid var(--danger);
   border-radius: var(--radius-md);
   color: var(--ink);
+  flex-wrap: wrap;
   padding: var(--space-xs) var(--space-sm);
+}
+/* 更新不了、有新資料要等：整句話自己一整排，排在標題與日期按鈕下面。 */
+.sync-line:is(.is-failed, .is-waiting) {
+  flex: 1 0 100%;
+  order: 1;
+}
+.is-failed .sync-icon {
+  display: none;
 }
 /* 米色和深色用 60% 會讓紅字對比不到或接近 4.5，少混一點。 */
 :root:is([data-theme='warm'], [data-theme='dark']) .sync-line.is-failed {
@@ -131,23 +139,6 @@
   margin-inline-start: auto;
   padding-inline: var(--space-sm);
   text-decoration: none;
-}
-/* 重新整理的圖示只在手機的今天頁和找預約露出（字收起來，名稱仍讀得到）。 */
-.sync-icon {
-  display: none;
-}
-/* 找預約：更新時間跟著標題，建立預約留在最右邊。 */
-.section-heading > [data-sync-slot] {
-  margin-inline-end: auto;
-}
-.section-heading > h2:has(+ [data-sync-slot]) {
-  margin-inline-end: 0;
-}
-.section-heading > span:has(> .is-failed) {
-  flex: 1 1 20rem;
-}
-.today-sub > span:has(> .is-failed) {
-  flex-basis: 100%;
 }
 
 /* ---- 下一位 ---- */
@@ -1043,14 +1034,6 @@
   .today-head {
     align-items: center;
   }
-  .today-head h2 {
-    flex: 1 0 100%;
-    margin: 0;
-  }
-  /* 「回到今天、回到本週」接在日期右邊，「建立預約」才不會被擠到下一行。 */
-  .today-head h2:has(+ .today-pick:not([hidden])) {
-    flex-basis: calc(100% - 7rem);
-  }
   .today-head .today-create {
     margin-left: auto;
   }
@@ -1666,18 +1649,18 @@
     padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
     width: 6.5rem;
   }
-  /* 人數一行；幾點更新、重新整理（只留圖示）、未到與回診接成一行。日期與動作一組、
-     狀況一組：組內貼緊，組和組之間拉開。 */
+  /* 人數一行，未到與回診一行。日期與動作一組、狀況一組：組內貼緊，組和組之間拉開。 */
   .today-head {
-    margin-bottom: var(--space-xs);
+    margin-bottom: calc(var(--space-2xs) + var(--space-4xs));
     row-gap: var(--space-3xs);
   }
   .today-sub {
-    gap: var(--space-3xs) var(--space-2xs);
+    gap: var(--space-4xs) var(--space-2xs);
     margin-bottom: var(--space-2xs);
   }
   .today-sub > p {
     flex-basis: 100%;
+    line-height: var(--leading-tight);
   }
   #next-up {
     margin-bottom: var(--space-3xs);
@@ -1685,20 +1668,6 @@
   /* 讓出「到診」和諮詢師選單之間多出來的高度，第一屏仍看得到兩位客人。 */
   .appt-ended > details > summary {
     margin-block: var(--space-3xs);
-  }
-  [data-sync-slot] .sync-line {
-    flex-wrap: nowrap;
-  }
-  /* 找預約：併在標題那一排。「更新於」和幾點疊成兩行才放得下；更窄時自己換到下一排。 */
-  .section-heading:has(> [data-sync-slot]) {
-    column-gap: var(--space-2xs);
-    margin-bottom: var(--space-2xs);
-  }
-  .section-heading .sync-line:not(.is-failed) {
-    gap: var(--space-2xs);
-    line-height: var(--leading-tight);
-    width: min-content;
-    word-break: keep-all;
   }
   /* 更新不了：標題一行、幾點的資料一行，按鈕在旁邊，客人才留在第一屏。 */
   .sync-line.sync-line.is-failed {
@@ -1712,7 +1681,6 @@
   .is-failed > #sync-refresh {
     grid-area: 1 / 2 / span 2;
   }
-  [data-sync-slot] .sync-line:not(.is-failed) .sync-word,
   .is-failed > #sync-text > .sync-word,
   #appointment-result-summary > span {
     clip-path: inset(50%);
@@ -1721,14 +1689,6 @@
     position: absolute;
     white-space: nowrap;
     width: 1px;
-  }
-  [data-sync-slot] .sync-line:not(.is-failed) > .text-button {
-    flex: none;
-    min-width: var(--control-height-md);
-    padding: 0;
-  }
-  [data-sync-slot] .sync-line:not(.is-failed) .sync-icon {
-    display: inline-flex;
   }
   #task-list {
     flex: 1 1 auto;
@@ -2074,6 +2034,15 @@
     column-gap: var(--space-2xs);
   }
 }
+/* 手機看別天、別週：「回到今天、回到本週」接在日期右邊，更新時間讓到按鈕下面。 */
+@container (max-width: 26rem) {
+  .today-head h2:has(~ .today-pick:not([hidden])) {
+    max-width: calc(100% - 6.25rem);
+  }
+  .sync-line:has(~ .today-pick:not([hidden])) {
+    order: 1;
+  }
+}
 @container (max-width: 19rem) {
   .today-word {
     clip-path: inset(50%);
@@ -2091,12 +2060,11 @@
   .today-head > .today-pick {
     padding: 0 var(--space-2xs);
   }
-  .today-head h2:has(+ .today-pick:not([hidden])) {
-    flex-basis: calc(100% - 5.8rem);
+  .today-head h2:has(~ .today-pick:not([hidden])) {
+    max-width: calc(100% - 5.8rem);
   }
   .today-head .heading-date {
     font-size: var(--text-body);
-    margin-left: var(--space-3xs);
   }
 }
 

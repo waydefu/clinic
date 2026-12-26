@@ -406,27 +406,65 @@ a.button {
   font-weight: var(--weight-regular);
   margin-left: var(--space-xs);
 }
-/* 同步列（資料更新於 HH:MM、重新整理）：頁首正下方一行，線上模式才出現。 */
+/* 同步列（更新於 HH:MM、重新整理）：每一頁都緊接在標題後面，線上模式才出現。 */
 .sync-line {
   align-items: center;
   color: var(--ink-muted);
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs) var(--space-xs);
-  margin: 0 0 var(--space-sm);
+  gap: var(--space-2xs);
+  margin: 0 auto 0 0;
 }
 .sync-line .text-button {
   margin: 0;
 }
+.section-heading h2:has(+ .sync-line:not([hidden])) {
+  margin-inline-end: 0;
+}
+/* 平常只露出「更新於 14:05」和圖示；字收起來，名稱仍讀得到。 */
+.sync-line:not(.is-failed) .sync-word {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+.sync-line:not(.is-failed) > .text-button {
+  min-width: var(--control-height-md);
+  padding: 0;
+}
+.sync-icon {
+  display: inline-flex;
+}
 /* 今天頁上面幾行的間距先寫好（和 workbench-daily.css 同值）：等那一份載入才改，
    減少動態時清單會多跳一格。 */
-#today-summary,
-[data-sync-slot] > .sync-line {
+#today-summary {
   margin: 0;
 }
 @media (max-width: 48rem) {
+  /* 「更新於」和幾點疊成兩行，才和標題放得進同一排；更窄時自己換到下一排。 */
+  .sync-line:not(.is-failed, .is-waiting) {
+    line-height: var(--leading-tight);
+    width: min-content;
+    word-break: keep-all;
+  }
+  .section-heading {
+    column-gap: var(--space-2xs);
+    margin-bottom: var(--space-2xs);
+  }
+  /* 標題那一排留位子給更新時間；不夠寬時日期自己換行，不把按鈕擠到下一排。 */
+  .today-head h2 {
+    align-items: baseline;
+    column-gap: var(--space-xs);
+    display: flex;
+    flex-wrap: wrap;
+    max-width: calc(100% - 7.25rem);
+  }
+  .today-head .heading-date {
+    margin: 0;
+  }
   .today-head {
-    margin-bottom: var(--space-xs);
+    margin-bottom: calc(var(--space-2xs) + var(--space-4xs));
     row-gap: var(--space-3xs);
   }
   .today-sub {

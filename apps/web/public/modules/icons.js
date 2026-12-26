@@ -19,9 +19,9 @@ const paths = {
   calendar:
     '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   day: '<path d="M5 6h3M5 12h3M5 18h3M11 6h8M11 12h8M11 18h5"/>',
-  week: '<path d="M5 5v14M12 5v14M19 5v14M5 9h7M12 14h7"/>',
+  week: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9.5h17M9.2 9.5V19M14.8 9.5V19"/>',
   ret: '<path d="M18.5 8.5A7.5 7.5 0 1 0 19.5 13"/><path d="M19 4v4.5h-4.5"/>',
-  sync: '<path d="M5 9h12l-3-3M19 15H7l3 3"/>',
+  sync: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M9 14.8l2.2 2.2 3.8-3.8"/>',
   find: '<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>',
   care: '<path d="M12 19.5S4.5 15 4.5 9.7A4 4 0 0 1 12 7.6a4 4 0 0 1 7.5 2.1C19.5 15 12 19.5 12 19.5z"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.3h4"/>',
