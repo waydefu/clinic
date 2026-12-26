@@ -690,7 +690,8 @@
 - **還沒核定的工程選擇**：W3 那批標示不需負責人核准的工作包，採拒絕、少揭露等保守做法，並在 PR 註明「Claude 裁定待負責人事後知悉」（暫行）。雲端、部署、權限、金鑰、真實資料與業務決定不適用，仍要另行授權。（[2026-11-09 W3 保守工程裁定](phase-1-decision-register.md#2026-11-09-w3-保守工程裁定待負責人知悉)）
 - **班表輸入上限**：日期例外最多 366 筆，不開放時段最多 500 筆，超過就拒收。（[2026-11-23 RC 剩餘項目負責人決定](phase-1-decision-register.md#2026-11-23-rc-剩餘項目負責人決定b-35b-25b-20rc-04)）
 - **營業時間核對**：自動檢查要連同給搜尋引擎讀的結構化資料一起核對，不只核對畫面上的文字。（[D-016 partial: Calendar must syn…](phase-1-decision-register.md#d-016-partial-calendar-must-synchronize-with-the-workbench---2026-07-28)）
-- **排在交付後的工程**：CI 加固，以及其餘的低優先項目與美術低優先項目，併入交付後的維運清單，交付後再做。（[PHASE1-DELIVERY-2026-12-02](phase-1-decision-register.md#phase1-delivery-2026-12-02交接完成日-1210窗口就緒即開)、[PHASE1-FIX-PLAN-DECISIONS-2026-12-02](phase-1-decision-register.md#phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13)、[DELIVERY-DATE-2026-12-15](phase-1-decision-register.md#delivery-date-2026-12-15交付日由-1219-改為-1225)）
+- **已記錄的瑕疵**：稽核與審查記下的瑕疵不留到下次，不論優先度（低優先與美術低優先也算），一起修完再做總稽核；修法會改預約規則、公開契約、儲存格式、索引、基礎設施或告知文字的，先問負責人。（[FIX-RECORDED-FLAWS-2026-12-27](phase-1-decision-register.md#fix-recorded-flaws-2026-12-27已記錄的瑕疵不留到下次)）
+- **排在交付後的工程**：CI 加固併入交付後的維運清單，交付後再做。（[PHASE1-DELIVERY-2026-12-02](phase-1-decision-register.md#phase1-delivery-2026-12-02交接完成日-1210窗口就緒即開)、[PHASE1-FIX-PLAN-DECISIONS-2026-12-02](phase-1-decision-register.md#phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13)、[DELIVERY-DATE-2026-12-15](phase-1-decision-register.md#delivery-date-2026-12-15交付日由-1219-改為-1225)）
 
 ### 文件與治理
 
@@ -854,6 +855,7 @@ f44ce14e551d d-010-infrastructure-and-resilience-target-approved---2026-07-28
 b244ef306e9c demo-result-2026-12-14演示驗收記-defer1219-前完成產品hold-pr-審查通過即合併
 52576e2f776a e2e-webkit-goto-allowance-2026-12-08webkit-首次導覽逾時重試通過時不擋-ci
 a794c450ff6a expansion-s-surgery-follow-up-payment-and-calendar-inbound---2026-07-28
+a429f815f76b fix-recorded-flaws-2026-12-27已記錄的瑕疵不留到下次
 9939264a8fea follow-up-ends-with-visit-2026-12-23刪掉醫師說要回診的就診回診資格一起取消
 42030f1a4fca fonts-system-stack-retained---2026-07-27
 ff57e6b0ffdc fs-001-first-stage-product-scope--2026-09-11
