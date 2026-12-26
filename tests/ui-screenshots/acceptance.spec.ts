@@ -581,6 +581,10 @@ for (const [width, height] of [
       await chooseCalendarSlot(page.locator('#slots'));
       await waitForScrollIdle(page);
       await shot(page, '工作臺建立預約-只選了時間');
+      await page.locator('#booking-form button[type="submit"]').click();
+      await expect(page.getByText(/還缺 \d+ 項/).first()).toBeVisible();
+      await waitForScrollIdle(page);
+      await shot(page, '工作臺建立預約-漏填按了建立', ALL);
     });
     test('工作臺 建立', async ({ page }) => {
       await staff(page, 'front');
