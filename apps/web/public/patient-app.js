@@ -2033,7 +2033,7 @@ if (apiMode) {
     API_STORAGE_NOTICE.confirmation
   );
 } else if (isOnline) {
-  environmentBadge.lastChild.textContent = '線上預覽';
+  environmentBadge.lastChild.textContent = 'ONLINE PREVIEW';
   elements['patient-env-boundary'].textContent =
     '公開網址持有人可存取 · 資料只保存在本機瀏覽器';
   applyLocalStorageNotices();
