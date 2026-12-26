@@ -25,7 +25,7 @@ const MESSAGES = {
   SCHEDULE_WEEKDAY_DUPLICATED: '星期設定重複或無效。',
   SCHEDULE_EXCEPTION_DUPLICATED: '日期例外重複或無效。',
   BLOCKED_TIME_OFF_GRID:
-    '固定不開放的時間：初診只能填整點或 30 分，回診只能填 15 分或 45 分。',
+    '固定不開放時間要選有開放的時間點：初診為整點或 30 分，回診為 15 分或 45 分。',
   SCHEDULE_VERSION_CONFLICT:
     '營業時間已被其他主管更新，請重新載入後再發布，以免覆蓋對方的變更。',
   SCHEDULE_ORPHANS_APPOINTMENTS:

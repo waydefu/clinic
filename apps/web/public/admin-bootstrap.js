@@ -171,7 +171,7 @@ async function activateBusinessView() {
   if (!isBusinessViewActivationCurrent(generation)) return;
   const root = elements['business-section'];
   const availability = root.querySelector('#business-availability');
-  availability.textContent = '正在載入商務與驗收…';
+  availability.textContent = '正在載入用量與匯出…';
   if (sessionStorage.getItem('calPilotCsrf')) {
     let prepareBusinessReauthentication;
     try {
@@ -199,7 +199,7 @@ async function activateBusinessView() {
       await import('./modules/business-view.js'));
   } catch {
     if (isBusinessViewActivationCurrent(generation))
-      availability.textContent = '商務與驗收目前無法載入，請稍後再試。';
+      availability.textContent = '用量與匯出目前無法載入，請稍後再試。';
     return;
   }
   if (!isBusinessViewActivationCurrent(generation)) return;
@@ -242,7 +242,7 @@ async function activateBusinessView() {
     }
   });
   if (!sessionStorage.getItem('calPilotCsrf'))
-    availability.textContent = '商務與驗收需連線診所測試伺服器才能使用。';
+    availability.textContent = '用量與匯出需連線診所測試伺服器才能使用。';
 }
 
 // 訊息列是常駐的：只有下一次 message() 才會換掉它。切換工作區或按「重新整理資料」
@@ -1761,14 +1761,19 @@ function maybeShowDailyNotice() {
 // 一台整天開著的櫃台機器上白白燒電。而且**只更新鈴鐺與首頁待辦**，不重畫整張
 // 清單——重畫會把使用者正在展開的改期或備註表單收起來。
 const OVERDUE_POLL_MS = 60_000;
-window.setInterval(() => {
+window.setInterval(async () => {
+  // 重畫後焦點放回原本那一顆；這個檔延後載入，載不到也照樣更新。
+  const { keepFocus = (redraw) => redraw() } =
+    await import('./modules/workbench-sync.js').catch(() => ({}));
   if (state === undefined) return;
-  syncBell();
-  tickToday();
-  // 開著的卡片：到了預約時間，「爽約」自己出現。
-  if (cardModule?.openCardId() !== undefined) applyVisitTiming();
-  tickWeek();
-  applyVisitTiming();
+  keepFocus(() => {
+    syncBell();
+    tickToday();
+    // 開著的卡片：到了預約時間，「爽約」自己出現。
+    if (cardModule?.openCardId() !== undefined) applyVisitTiming();
+    tickWeek();
+    applyVisitTiming();
+  });
 }, OVERDUE_POLL_MS);
 
 // 線上模式：其他櫃台或患者自助的預約，這台要看得到（見 workbench-sync.js）。

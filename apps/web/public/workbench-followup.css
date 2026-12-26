@@ -489,6 +489,14 @@
   }
 }
 
+/* 字放大到名字旁邊放不下電話和「登錄回診」：按鈕自己一排，不蓋到電話。 */
+@container contacts (max-width: 15rem) {
+  .contact-row[data-followup-row] > .contact-acts {
+    grid-area: auto / 1 / auto / -1;
+    justify-self: end;
+  }
+}
+
 @container contacts (max-width: 21rem) {
   .contact-acts:has(> [data-contact-outcome='reached']) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -499,6 +507,13 @@
   /* 三個字的名字、電話和「登錄回診」才排得進同一行。 */
   .followup-tel {
     padding-inline: var(--space-2xs);
+  }
+}
+
+/* 320px 的手機字放大到兩倍：電話不放圖示，號碼才排得進卡片。 */
+@container contacts (max-width: 10rem) {
+  .followup-tel > .icon {
+    display: none;
   }
 }
 

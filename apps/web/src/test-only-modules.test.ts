@@ -1054,7 +1054,7 @@ describe('櫃台處置', () => {
         followUpSlot.id,
         'admin_test_001'
       )
-    ).toThrow(/掛號別不符/);
+    ).toThrow(/和初診或回診對不上/);
   });
 
   it('目標時段已被占用時原預約不變', () => {

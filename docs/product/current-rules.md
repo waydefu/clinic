@@ -240,7 +240,7 @@
 - **已結束的收成一行**：今天頁把已經結束的預約收成一行「已結束 N 位」，按了才展開；沒有進行中的預約時直接展開。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
 - **人數怎麼算**：今天頁與本週頁同一個算法：爽約與取消不算進位數，爽約另外標「爽約 N」。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
 - **沒有事情要處理與更新不了**：今天沒有預約（或沒有門診）、要追的回診都處理完了，和日曆審核都處理完（標題寫「日曆的變更都處理完了」，中間寫「有新的變更會列在這裡」）同一個樣子：中間是診所的樹，下面一句大字、一行小字，淡彩襯底，沒有外框，不能按；約好了仍用橫幅寫。讀不到新資料時用紅框寫「現在更新不了」和這是幾點的資料，並留「重新整理資料」。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)、[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
-- **工作臺的寫法**：日期後面寫「（四）」，單獨說那一天寫「週四」；「工作臺」用臺，其他一般字用台；不寫「掛號別」，寫「看診」或「初診」「回診」；還能約多少一律寫「可約」。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
+- **工作臺的寫法**：日期後面寫「（四）」，單獨說那一天寫「週四」；「工作臺」用臺，其他一般字用台；不寫「掛號別」，欄名寫「看診」，找預約的篩選寫「初診或回診」，內容寫「初診」「回診」；還能約多少一律寫「可約」。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **今天頁的「回診待辦」**：膠囊寫「回診待辦」，不是今天有幾位回診客人；320px 的手機只寫「待辦」。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **本週頁看哪些時間可約**：手機上按那一天的「可約…」展開，列出可約與固定不開放的時間。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **確認框的按鈕**：放棄在左、執行在右；上下排時放棄在上、執行在下，鍵盤順序一樣。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
@@ -941,7 +941,7 @@ d28a157cc064 schedule-earliest-2026-12-08計畫上的日期是最晚期限可以
 fd9c1d70cfa9 shadow-trial-2026-12-08副本試營運真實資料診所內部日曆單向唯讀複製與-ai-去識別讀取界線
 983b0f9a1121 shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清
 e9beca959298 signout-clear-on-failure-2026-12-21伺服器結束登入失敗時照樣清掉這台的登入
-f1638bc9cc56 small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完
+e16a5cbdf8ea small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完
 9e392b86b888 sol-calendar-leased-05d-12選-a僅-gate-1
 edf466f42c82 sol-privacy9-findings僅工程準備
 ae96ecb4c053 staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機

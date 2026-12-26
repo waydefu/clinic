@@ -1882,7 +1882,7 @@
   .find-tools .find-search {
     flex: 1 1 100%;
   }
-  /* 狀態、掛號別、排序與方向一列；狀態的選項最長，讓它寬一點。放大文字時自己換行，
+  /* 狀態、初診或回診、排序與方向一列；狀態的選項最長，讓它寬一點。放大文字時自己換行，
      選項的字才看得完整。 */
   .find-tools {
     column-gap: calc(var(--space-2xs) - var(--space-4xs));
@@ -1892,6 +1892,10 @@
   }
   .find-tools label:has(#appointment-status-filter) {
     flex-basis: 6rem;
+  }
+  /* 欄名五個字，字放大也不折行。 */
+  .find-tools label:has(#appointment-kind-filter) {
+    min-width: max-content;
   }
   /* 「客人自己改期」「客人自己取消」比較長：選了才讓出一整行的一半。 */
   .find-tools label:has(option:is([value='moved'], [value='self']):checked) {

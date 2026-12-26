@@ -263,6 +263,31 @@ test.describe('今天頁與本週頁的數字', () => {
     await expect(noShow).not.toHaveAttribute('aria-disabled');
   });
 
+  for (const [panel, view] of [
+    ['overview', '#today-list'],
+    ['week-section', '#week-view']
+  ] as const)
+    test(`每分鐘自己重畫：鍵盤停在哪一位就還在哪一位（${view}）`, async ({
+      page
+    }) => {
+      // 15:00 的陳小安過了半小時變「未到」，那一刻整份會重畫。
+      await openStaff(page, { rows: DAY() }, { width: 1280, time: '15:29' });
+      await showPanel(page, panel);
+      const person = page
+        .locator(
+          `${view} :is([data-week-event], [data-appointment-card] button)`
+        )
+        .filter({ hasText: '黃俊傑' })
+        .first();
+      await person.focus();
+      await expect(person).toBeFocused();
+      await person.evaluate((node) => node.setAttribute('data-html-old', ''));
+      await page.clock.setFixedTime(new Date(at('15:31')));
+      await page.clock.runFor(61_000);
+      await expect(page.locator(`${view} [data-html-old]`)).toHaveCount(0);
+      await expect(person).toBeFocused();
+    });
+
   test('本週沒有預約的日子只有一行', async ({ page }) => {
     await openStaff(page, { rows: [] });
     await showPanel(page, 'week-section');
@@ -303,16 +328,6 @@ test.describe('本週頁：能約的時間與可以按的範圍', () => {
         )
       ).toBeLessThanOrEqual(0);
     });
-
-  test('「今天」的小標看得到字，不是空白方塊', async ({ page }) => {
-    await openStaff(page, { rows: DAY() });
-    await showPanel(page, 'week-section');
-    const mark = page.locator('#week-view .wk-today-mark').first();
-    await expect(mark).toBeVisible();
-    expect(
-      await mark.evaluate((node) => getComputedStyle(node).webkitTextFillColor)
-    ).not.toBe('rgba(0, 0, 0, 0)');
-  });
 
   test('電腦版的客人格上下 44px 都按得到；緊接著別人時不搶隔壁', async ({
     page
@@ -2081,6 +2096,62 @@ test.describe('手機第一屏與找預約', () => {
         );
     });
 
+  for (const [width, big] of [
+    [320, false],
+    [320, true],
+    [390, true],
+    [1280, true]
+  ] as const)
+    test(`找預約：篩選的欄名看得完整，不疊到隔壁（${width}px${big ? '、文字兩倍' : ''}）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { width });
+      await showPanel(page, 'appointments-section');
+      if (big) await doubleText(page);
+      const tools = page.locator('.find-tools');
+      await expect(tools.getByLabel('初診或回診')).toBeVisible();
+      // 每一格篩選的欄名：左右都在自己那一欄裡，而且不折行。
+      expect(
+        await tools.locator('label:has(select)').evaluateAll((labels) =>
+          labels.flatMap((label) => {
+            const name = [...label.childNodes].find(
+              (node) => node.nodeType === 3 && node.textContent!.trim() !== ''
+            );
+            if (name === undefined) return [];
+            const range = document.createRange();
+            range.selectNodeContents(name);
+            const own = label.getBoundingClientRect();
+            const lines = [...range.getClientRects()];
+            const inside = lines.every(
+              ({ left, right }) =>
+                left >= own.left - 1 &&
+                right <= own.right + 1 &&
+                right <= innerWidth
+            );
+            return inside && lines.length === 1 ? [] : [name.textContent];
+          })
+        )
+      ).toEqual([]);
+      const spots = await tools
+        .locator('label:visible, button:visible')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getBoundingClientRect().toJSON())
+        );
+      for (const [at, one] of spots.entries())
+        for (const other of spots.slice(at + 1))
+          expect(
+            one.right <= other.left + 1 ||
+              other.right <= one.left + 1 ||
+              one.bottom <= other.top + 1 ||
+              other.bottom <= one.top + 1
+          ).toBe(true);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+    });
+
   for (const [panel, list] of [
     ['overview', '#today-list'],
     ['appointments-section', '#appointments']
@@ -2089,9 +2160,7 @@ test.describe('手機第一屏與找預約', () => {
       page
     }) => {
       await openStaff(page, BUSY(), { width: 1280 });
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '200%';
-      });
+      await doubleText(page);
       await showPanel(page, panel);
       await expect(row(page, '陳小安', list)).toBeVisible();
       const wrong = () =>

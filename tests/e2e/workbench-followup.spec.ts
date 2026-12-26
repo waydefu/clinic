@@ -1653,6 +1653,32 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
       }
     });
 
+  for (const width of [320, 390])
+    test(`看完還沒登錄：「登錄回診」不蓋到電話，字放大也一樣（${width}px）`, async ({
+      page
+    }) => {
+      await phone(page, width);
+      await serve(page, { rows: [visit('appointment_done')] });
+      await open(page);
+      const item = page.locator('[data-followup-row="appointment_done"]');
+      const act = item.getByRole('button', { name: '登錄回診' });
+      const tel = item.locator('a[href^="tel:"]');
+      await expect(act).toBeVisible();
+      for (const text of [100, 130, 150, 160, 200]) {
+        if (text !== 100) await doubleText(page, text);
+        const [a, b, line] = await Promise.all(
+          [act, tel, item].map(async (node) => (await node.boundingBox())!)
+        );
+        const apart =
+          a!.x >= b!.x + b!.width ||
+          a!.y >= b!.y + b!.height ||
+          b!.y >= a!.y + a!.height;
+        expect(apart, `文字 ${text}%`).toBe(true);
+        expect(a!.x + a!.width).toBeLessThanOrEqual(line!.x + line!.width + 1);
+        expect(b!.x + b!.width).toBeLessThanOrEqual(line!.x + line!.width + 1);
+      }
+    });
+
   test('記好「不要再聯絡」的那一位之後又列出來：「更多」是收著的', async ({
     page
   }) => {
