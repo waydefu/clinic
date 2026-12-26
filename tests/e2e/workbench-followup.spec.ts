@@ -1466,14 +1466,42 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
       name: '沒接',
       exact: true
     });
-    await next.scrollIntoViewIfNeeded();
+    // 停在還沒捲到底的地方：捲到底時頁面一變短，瀏覽器自己就把位置補回來，量不出差別。
+    await next.evaluate((node) => {
+      const dock = document.querySelector('#workspace-navigation')!;
+      window.scrollBy({
+        top:
+          node.getBoundingClientRect().bottom +
+          16 -
+          dock.getBoundingClientRect().top,
+        behavior: 'instant'
+      });
+    });
     await waitForScrollIdle(page);
     const top = (await next.boundingBox())!.y;
+    // 量「更多」收起、按鈕收到點擊的那一刻：之後日期欄打開並拿到焦點，瀏覽器會為了露出
+    // 日期欄再捲，捲多少看瀏覽器，不算這一項。
+    await next.evaluate((node) =>
+      node.addEventListener(
+        'click',
+        () => {
+          document.body.dataset.pressedTop = String(
+            node.getBoundingClientRect().top
+          );
+          document.body.dataset.moreOpen = String(
+            document.querySelectorAll('.contact-row .appt-more[open]').length
+          );
+        },
+        { once: true }
+      )
+    );
     await next.click();
     await expect(more(item)).not.toHaveAttribute('open', '');
     const input = row(page, 'appointment_g').locator('input[type="date"]');
     await expect(input).toBeFocused();
-    expect(Math.abs((await next.boundingBox())!.y - top)).toBeLessThan(2);
+    const pressed = await page.evaluate(() => ({ ...document.body.dataset }));
+    expect(pressed['moreOpen']).toBe('0');
+    expect(Math.abs(Number(pressed['pressedTop']) - top)).toBeLessThan(2);
 
     await summary(item).click();
     await expect(more(item)).toHaveAttribute('open', '');
@@ -1656,8 +1684,11 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
         []
       );
       // 一顆一顆點得到：上面沒有別的東西。
+      // 捲到中間再量：WebKit 的 scrollIntoViewIfNeeded 不避開底部選單，頁尾留得夠才捲得上來。
       for (const part of await parts.all()) {
-        await part.scrollIntoViewIfNeeded();
+        await part.evaluate((node) =>
+          node.scrollIntoView({ block: 'center', behavior: 'instant' })
+        );
         expect(
           await part.evaluate((node) => {
             const box = node.getBoundingClientRect();
