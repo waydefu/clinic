@@ -364,7 +364,7 @@ function dayMessage(state, day, now) {
     : ['這天沒有門診', '營業時間沒有開這一天；要加開可以到「營業時間」。'];
 }
 
-/** 今天一位都沒有（取消的不算）：橫幅已經寫了，清單不再說一次。 */
+/** 今天一位都沒有（取消的不算）：上面已經寫了，清單不再說一次。 */
 const nothingToday = (state, day) => {
   const { total, noShow } = todaySummary(state, day);
   return day === taipeiTodayDate() && total + noShow === 0;
@@ -636,11 +636,14 @@ const awayText = (start, now) => {
 };
 
 /**
- * 和「下一位」同一個樣子的橫幅，只給人看、不能按：今天沒有預約、約好了、回診都追完了。
- * `lead` 是名稱上面那一行，`more` 是線下面那一行（可以沒有）。
+ * 沒有事情要處理的畫面：診所那棵樹、一句大字、一行小字（樣子在 clear-banner.css，
+ * 日曆審核頁同一套）。`title` 是寫死的文字，可以放 <wbr>；`notes` 放不下時整段換行。
  */
-export const bannerHtml = ({ figure, lead, day = '', title, more = '' }) =>
-  `<div class="next-up-open is-banner"><span class="next-up-time"><strong>${escapeHtml(figure)}</strong></span><span class="next-up-body"><span class="next-up-lead">${escapeHtml(lead)}<wbr><span class="nowrap">${escapeHtml(day)}</span></span><span class="next-up-name">${escapeHtml(title)}</span></span>${more === '' ? '' : `<span class="next-up-meta"><span>${escapeHtml(more)}</span></span>`}</div>`;
+export const clearHtml = (title, ...notes) =>
+  `<div data-clear><strong>${title}</strong><span>${notes
+    .filter(Boolean)
+    .map((note) => `<span>${escapeHtml(note)}</span>`)
+    .join('')}</span></div>`;
 
 export function renderNextUp(state, now = Date.now()) {
   const next = nextUpAppointment(state, now);
@@ -649,12 +652,11 @@ export function renderNextUp(state, now = Date.now()) {
     if (!nothingToday(state, today))
       return '<p class="next-up-empty">今天沒有下一位了。</p>';
     const { available } = todaySummary(state, today);
-    return bannerHtml({
-      figure: '0 位',
-      lead: dayLabel(new Date(now).toISOString()),
-      title: hasClinic(state, today) ? '今天沒有預約' : '今天沒有門診',
-      more: available > 0 ? `還可約 ${available} 個時段` : ''
-    });
+    return clearHtml(
+      `今天<wbr>沒有${hasClinic(state, today) ? '預約' : '門診'}`,
+      dayLabel(new Date(now).toISOString()),
+      available > 0 ? `還可約 ${available} 個時段` : ''
+    );
   }
   const record = patient(state, next.patientId);
   const [, tint, period] = periodOf(next.startsAt);

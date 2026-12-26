@@ -798,10 +798,6 @@ button.cp-side > :last-child {
   padding: var(--space-3xs) 0;
   color: var(--ink-muted);
 }
-/* 都處理完、也沒有結果訊息：橫幅一樣往上疊，不空一行。 */
-.cp-status-line:not([data-tone]) + [data-clear] {
-  margin-top: calc(var(--space-2xs) - var(--status-row));
-}
 .cp-status-line[data-tone] + .cp-lead:not([data-clear]) {
   visibility: hidden;
 }

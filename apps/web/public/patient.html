@@ -822,13 +822,6 @@
               <h2 id="booking-complete-heading">預約已建立</h2>
               <p id="booking-complete-description" hidden></p>
               <div id="booking-result" class="booking-result"></div>
-              <!-- P12（業主 2026-07-27）：系統不寄簡訊、不寄信、不推播，這句不得暗示
-               系統會發提醒。取消要求送出後會被隱藏（見 patient-app.js 的取消處理）。 -->
-              <p
-                id="booking-complete-reminder"
-                class="booking-complete-reminder"
-                hidden
-              ></p>
               <p id="calendar-app-missing" role="status" hidden>
                 沒有開啟 Google 日曆，請自行記下預約時間。
               </p>
@@ -839,6 +832,9 @@
                 >
               </p>
               <div class="actions">
+                <!-- P12（業主 2026-07-27）：系統不寄簡訊、不寄信、不推播，這句不得暗示
+                 系統會發提醒。和下面的按鈕一起出現（見 patient-app.js 的 setCalendarExports）。 -->
+                <p id="booking-complete-reminder" hidden></p>
                 <a
                   class="button button-primary"
                   id="add-to-google-calendar"

@@ -635,11 +635,16 @@ test('第一步：止鼾卡寫「選時段」，回診能做什麼只寫在回�
     await expect(step).not.toContainText(gone);
 });
 
-test('完成頁寫出約的是什麼', async ({ page }) => {
+// COMPLETE-PAGE-2026-12-26：約的項目不再寫在完成頁。
+test('完成頁只留日期時間，不寫約的是什麼', async ({ page }) => {
   await openBooking(page);
   await send(page);
-  await expect(page.locator('#booking-result')).toContainText(
-    /項目\s*初診・止鼾/
+  const result = page.locator('#booking-result');
+  await expect(result).toHaveText(
+    /^\d{4}年\d{1,2}月\d{1,2}日 星期.\s*\d{1,2}:\d{2}（台北時間）$/
+  );
+  await expect(page.locator('[data-booking-result]')).not.toContainText(
+    /項目|止鼾|初診/
   );
 });
 
@@ -880,13 +885,16 @@ test.describe('查詢改期視窗', () => {
 
   test('約好後改期，再改一次：月曆裡沒有打勾的舊時段', async ({ page }) => {
     await openPatientRescheduleControls(page);
-    await pickRescheduleSlot(page);
+    await expandReschedule(page);
+    const picker = page.locator('[data-managed-reschedule-slot]');
+    // 不挑第一天：那可能是今天，過了 10:00 就不能再自己改，下面會沒有「改期」可以按。
+    await picker.locator('[data-slot-date]').nth(2).click();
+    await picker.locator('[data-target-slot]').first().click();
     await page.getByRole('button', { name: '確認改期' }).click();
     await expect(page.locator('#booking-lookup-status')).toContainText(
       '預約已改期'
     );
     await expandReschedule(page);
-    const picker = page.locator('[data-managed-reschedule-slot]');
     await expect(picker.locator('[data-target-slot]').first()).toBeVisible();
     await expect(
       picker.locator('[data-target-slot][aria-pressed="true"]')

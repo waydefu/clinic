@@ -955,10 +955,8 @@ function setComplete(heading, description = '', cancelled = false) {
   elements['book-another'].textContent = '重新預約';
 }
 
-// 完成頁以日期時間為主；初診不能在網頁更改或取消，另寫來電說明。
-function showBookingCreated(startsAt, kind, serviceId) {
-  // 用回診身分約的，表單上沒有姓名可寫。
-  const name = hasReturnSession() ? '' : patientInput().name.trim();
+// 完成頁只寫日期時間（COMPLETE-PAGE-2026-12-26）；初診不能在網頁更改或取消，另寫來電說明。
+function showBookingCreated(startsAt, kind) {
   const initial = kind === 'initial';
   setComplete('預約已建立');
   elements['booking-complete-phone'].hidden = !initial;
@@ -966,7 +964,7 @@ function showBookingCreated(startsAt, kind, serviceId) {
   // 剛約好的人想改時間會誤按「重新預約」，所以寫明是替別人約。
   elements['book-another'].textContent = '幫其他人預約';
   elements['booking-result'].innerHTML = assertRenderable(
-    `<strong>${whenHtml(startsAt)}</strong><dl><dt>項目</dt><dd>${escapeHtml(kindText(kind, serviceId))}</dd>${name ? `<dt>姓名</dt><dd>${escapeHtml(name)}</dd>` : ''}<dt>地址</dt><dd>${escapeHtml(CLINIC.address)}</dd></dl><p>看診請攜帶健保卡；未攜帶者本次看診須全額自費。</p>`
+    `<strong>${whenHtml(startsAt)}</strong>`
   );
   message(`預約已建立：${shortWhen(startsAt)}。`, 'success');
 }
@@ -1427,11 +1425,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         );
         await atMost3s(setCalendarExports(completedAppointment, context));
         if (!currentPatientContext(context)) return;
-        showBookingCreated(
-          result.startsAt,
-          snapshot.bookingKind,
-          snapshot.serviceId
-        );
+        showBookingCreated(result.startsAt, snapshot.bookingKind);
         await refreshPublishedGrid(context);
         if (!currentPatientContext(context)) return;
         renderAll();
@@ -1454,11 +1448,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       await atMost3s(setCalendarExports(completedAppointment, context));
       if (!currentPatientContext(context)) return;
       rememberPatient(appointment.patientId);
-      showBookingCreated(
-        appointment.startsAt,
-        appointment.bookingKind,
-        snapshot.serviceId
-      );
+      showBookingCreated(appointment.startsAt, appointment.bookingKind);
       renderAll();
       showBookingResult();
       clearReturnContact();
@@ -1500,6 +1490,8 @@ async function setCalendarExports(appointment, context) {
   elements['booking-complete-reminder'].hidden = true;
   google.removeAttribute('href');
   if (appointment === undefined) return;
+  // 提醒來自客人自己的日曆：按鈕出現才說，也不說成診所或系統會提醒。
+  let note = '加入 Google 日曆，當天就會有提醒';
   try {
     const { googleCalendarTarget } =
       await import('./modules/calendar-export.js');
@@ -1509,10 +1501,10 @@ async function setCalendarExports(appointment, context) {
     google.hidden = false;
   } catch {
     if (completedAppointment !== appointment) return;
-    elements['booking-complete-reminder'].textContent =
-      '行事曆目前無法加入，請自行記下預約時間。';
-    elements['booking-complete-reminder'].hidden = false;
+    note = '行事曆目前無法加入，請自行記下預約時間。';
   }
+  elements['booking-complete-reminder'].textContent = note;
+  elements['booking-complete-reminder'].hidden = false;
 }
 
 // Android 沒有 Google 日曆 App 時，Chrome 會導回本頁並帶這個 hash：留在完成頁

@@ -216,7 +216,7 @@
   white-space: nowrap;
 }
 
-/* 只給人看的橫幅（今天沒有預約、約好了、回診都追完了）：三段漸層，和可以按的「下一位」分得出來。 */
+/* 只給人看的橫幅（約好了）：三段漸層，和可以按的「下一位」分得出來。 */
 .next-up-open.is-banner {
   --tone-1: var(--tint-honey-1);
   --tone-2: var(--tint-mist-2);

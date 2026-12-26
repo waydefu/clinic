@@ -170,6 +170,26 @@ const lookup = async (page) => {
   await page.locator('#booking-lookup-birth-day').fill('20');
   await page.locator('#booking-lookup-form button[type="submit"]').click();
 };
+const rescheduled = async (page) => {
+  await booking(page, { returning: true });
+  await ready(page);
+  await lookup(page);
+  await page.locator('[data-return-book]').click();
+  await expect(page.locator('#booking-management-dialog')).toBeHidden();
+  // 當天的不能自己改，選後面的日子。
+  await page.locator('[data-slot-date]:not([disabled])').nth(4).click();
+  await page.locator('[data-patient-slot]:not([disabled])').nth(1).click();
+  await page.locator('#confirm-patient-booking').click();
+  await expect(page.locator('#booking-result')).toContainText(/年/);
+  await page.locator('#booking-result-manage').click();
+  await page.locator('[data-managed-reschedule]').click();
+  await page.locator('[data-target-slot]').nth(2).click();
+  await page.getByRole('button', { name: '確認改期' }).click();
+  await expect(page.locator('#booking-complete-heading')).toHaveText(
+    '預約已改期'
+  );
+  await page.locator('#booking-management-close').click();
+};
 
 const staff = async (page, role, o = {}) => {
   await page.clock.setFixedTime(new Date(NOW));
@@ -183,6 +203,115 @@ const go = async (page, id) => {
   await waitForScrollIdle(page);
   await page.waitForTimeout(400);
 };
+
+const B = {
+  sourceVersion: 1,
+  expectedVersion: 0,
+  validationErrors: [],
+  createdAt: iso('2027-01-06', '09:20'),
+  appointmentId: null,
+  before: null,
+  status: 'pending',
+  startsAt: null,
+  endsAt: null
+};
+const at = (day, time) => ({
+  startsAt: iso(day, time),
+  endsAt: plus(iso(day, time), 30)
+});
+// 和工作臺同一位客人、同一筆預約；伺服器會附上診所登記的姓名。
+const moved = bookings().find(
+  (row) => row.startsAt === iso('2027-01-08', '16:00')
+);
+const LIST = () => [
+  {
+    ...B,
+    candidateId: 'c1',
+    kind: 'update_appointment',
+    displayLabel: '診所預約',
+    appointmentId: moved.appointmentId,
+    changedFields: ['startsAt', 'endsAt'],
+    appointmentPatientName: moved.patient.name,
+    ...at('2027-01-09', '14:30'),
+    before: {
+      kind: 'appointment',
+      displayLabel: '診所預約',
+      startsAt: moved.startsAt,
+      endsAt: moved.endsAt
+    }
+  },
+  {
+    ...B,
+    candidateId: 'c2',
+    kind: 'create_block',
+    displayLabel: '忙碌：會議',
+    ...at('2027-01-08', '12:30')
+  },
+  {
+    ...B,
+    candidateId: 'c3',
+    kind: 'invalid_format',
+    displayLabel: '格式需修正',
+    validationErrors: ['title_format_invalid', 'busy_reason_unknown'],
+    ...at('2027-01-13', '14:00')
+  }
+];
+async function review(page, list, patients = []) {
+  const r = { list };
+  await page.clock.setFixedTime(new Date(NOW));
+  await suppressDailyNotice(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+    sessionStorage.setItem('calPilotRole', 'front_desk');
+  });
+  await page.route(
+    (u) => u.hostname !== '127.0.0.1',
+    (x) => x.abort()
+  );
+  await page.route('**/v1/**', (route) => {
+    const p = new URL(route.request().url()).pathname,
+      m = route.request().method(),
+      j = (json, status = 200) => route.fulfill({ status, json });
+    if (p === '/v1/calendar-session/me')
+      return j({ actorId: 'opaque_server_staff', actorRole: 'front_desk' });
+    if (p === '/v1/calendar-session/client-config')
+      return j({
+        apiKey: 'test-api-key',
+        authDomain: 'example.invalid',
+        projectId: 'test-project',
+        appId: 'test-app-id'
+      });
+    if (p === '/v1/calendar/status')
+      return j({
+        health: 'healthy',
+        activeSource: null,
+        lastSuccessfulSyncAt: iso('2027-01-06', '14:00'),
+        nextScheduledSyncAt: iso('2027-01-06', '14:10'),
+        pendingCandidateCount: r.list.length,
+        conflictCount: 0,
+        expiresAt: iso('2027-02-05', '14:00')
+      });
+    if (p === '/v1/calendar/candidates' && m === 'GET') return j(r.list);
+    const d = /^\/v1\/calendar\/candidates\/([^/]+)\/[a-z]+$/.exec(p);
+    if (d && m === 'POST') {
+      r.list = r.list.filter((c) => c.candidateId !== d[1]);
+      return j({ candidate: {}, projection: null });
+    }
+    if (/delivery-failures|takeover-notices/.test(p))
+      return j({ items: [], truncated: false });
+    if (p === '/v1/calendar/availability')
+      return j({
+        generatedAt: iso('2027-01-06', '14:00'),
+        sourceVersion: 1,
+        blocks: []
+      });
+    if (p === '/v1/calendar/synthetic-patients') return j(patients);
+    return j({ error: { code: 'NOT_FOUND' } }, 404);
+  });
+  await page.goto('/staff?calendarPilot=1');
+  await expect(page.locator('[data-candidates]')).toBeAttached();
+  await page.waitForTimeout(700);
+}
 
 for (const [width, height] of [
   [375, 812],
@@ -311,6 +440,11 @@ for (const [width, height] of [
       await expect(page.locator('.confirm-dialog')).toBeVisible();
       await shot(page, '預約頁-改期確認', DIALOG);
     });
+    // 約好回診、再自己改到別天：完成頁寫的是改到的時間。
+    test('預約頁 改期完成', async ({ page }) => {
+      await rescheduled(page);
+      await shot(page, '預約頁-改期完成', ALL);
+    });
     test('預約頁 查詢找不到', async ({ page }) => {
       await booking(page, { notFound: true });
       await ready(page);
@@ -405,7 +539,7 @@ for (const [width, height] of [
       await staff(page, 'front', { contactsDone: true });
       await go(page, 'follow-up-section');
       await expect(page.getByText('回診都追完了')).toBeVisible();
-      await shot(page, '工作臺回診頁-全部完成');
+      await shot(page, '工作臺回診頁-全部完成', ALL);
     });
     test('工作臺 本週', async ({ page }) => {
       await staff(page, 'front');
@@ -547,114 +681,6 @@ for (const [width, height] of [
       await shot(page, '工作臺商務頁-驗收');
     });
 
-    const B = {
-      sourceVersion: 1,
-      expectedVersion: 0,
-      validationErrors: [],
-      createdAt: iso('2027-01-06', '09:20'),
-      appointmentId: null,
-      before: null,
-      status: 'pending',
-      startsAt: null,
-      endsAt: null
-    };
-    const at = (day, time) => ({
-      startsAt: iso(day, time),
-      endsAt: plus(iso(day, time), 30)
-    });
-    // 和工作臺同一位客人、同一筆預約；伺服器會附上診所登記的姓名。
-    const moved = bookings().find(
-      (row) => row.startsAt === iso('2027-01-08', '16:00')
-    );
-    const LIST = () => [
-      {
-        ...B,
-        candidateId: 'c1',
-        kind: 'update_appointment',
-        displayLabel: '診所預約',
-        appointmentId: moved.appointmentId,
-        changedFields: ['startsAt', 'endsAt'],
-        appointmentPatientName: moved.patient.name,
-        ...at('2027-01-09', '14:30'),
-        before: {
-          kind: 'appointment',
-          displayLabel: '診所預約',
-          startsAt: moved.startsAt,
-          endsAt: moved.endsAt
-        }
-      },
-      {
-        ...B,
-        candidateId: 'c2',
-        kind: 'create_block',
-        displayLabel: '忙碌：會議',
-        ...at('2027-01-08', '12:30')
-      },
-      {
-        ...B,
-        candidateId: 'c3',
-        kind: 'invalid_format',
-        displayLabel: '格式需修正',
-        validationErrors: ['title_format_invalid', 'busy_reason_unknown'],
-        ...at('2027-01-13', '14:00')
-      }
-    ];
-    async function review(page, list, patients = []) {
-      const r = { list };
-      await page.clock.setFixedTime(new Date(NOW));
-      await suppressDailyNotice(page);
-      await page.addInitScript(() => {
-        sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
-        sessionStorage.setItem('calPilotRole', 'front_desk');
-      });
-      await page.route(
-        (u) => u.hostname !== '127.0.0.1',
-        (x) => x.abort()
-      );
-      await page.route('**/v1/**', (route) => {
-        const p = new URL(route.request().url()).pathname,
-          m = route.request().method(),
-          j = (json, status = 200) => route.fulfill({ status, json });
-        if (p === '/v1/calendar-session/me')
-          return j({ actorId: 'opaque_server_staff', actorRole: 'front_desk' });
-        if (p === '/v1/calendar-session/client-config')
-          return j({
-            apiKey: 'test-api-key',
-            authDomain: 'example.invalid',
-            projectId: 'test-project',
-            appId: 'test-app-id'
-          });
-        if (p === '/v1/calendar/status')
-          return j({
-            health: 'healthy',
-            activeSource: null,
-            lastSuccessfulSyncAt: iso('2027-01-06', '14:00'),
-            nextScheduledSyncAt: iso('2027-01-06', '14:10'),
-            pendingCandidateCount: r.list.length,
-            conflictCount: 0,
-            expiresAt: iso('2027-02-05', '14:00')
-          });
-        if (p === '/v1/calendar/candidates' && m === 'GET') return j(r.list);
-        const d = /^\/v1\/calendar\/candidates\/([^/]+)\/[a-z]+$/.exec(p);
-        if (d && m === 'POST') {
-          r.list = r.list.filter((c) => c.candidateId !== d[1]);
-          return j({ candidate: {}, projection: null });
-        }
-        if (/delivery-failures|takeover-notices/.test(p))
-          return j({ items: [], truncated: false });
-        if (p === '/v1/calendar/availability')
-          return j({
-            generatedAt: iso('2027-01-06', '14:00'),
-            sourceVersion: 1,
-            blocks: []
-          });
-        if (p === '/v1/calendar/synthetic-patients') return j(patients);
-        return j({ error: { code: 'NOT_FOUND' } }, 404);
-      });
-      await page.goto('/staff?calendarPilot=1');
-      await expect(page.locator('[data-candidates]')).toBeAttached();
-      await page.waitForTimeout(700);
-    }
     test('日曆審核 清單', async ({ page }) => {
       await review(page, LIST());
       await expect(page.locator('[data-candidates] > li')).toHaveCount(3);
@@ -704,16 +730,16 @@ for (const [width, height] of [
       await expect(page.locator('dialog.cp-dialog[open]')).toBeVisible();
       await shot(page, '日曆審核-按了補上資料', DIALOG);
     });
-    // 最後一筆處理完：綠色提示和「0 筆」橫幅同時在。
+    // 最後一筆處理完：綠色提示和「目前沒有要確認的」同時在。
     test('日曆審核 處理完最後一筆', async ({ page }) => {
       await review(page, LIST().slice(1, 2));
       await reviewCard(page, '忙碌：會議')
         .getByRole('button', { name: '新增忙碌時段', exact: true })
         .click();
       await expect(page.locator('[data-candidates] > li')).toHaveCount(0);
-      await expect(page.locator('[data-clear]')).toBeVisible();
+      await expect(page.locator('[data-lead][data-clear]')).toBeVisible();
       await page.waitForTimeout(300);
-      await shot(page, '日曆審核-處理完最後一筆');
+      await shot(page, '日曆審核-處理完最後一筆', ALL);
     });
     test('日曆審核 沒有待審', async ({ page }) => {
       await review(page, []);
@@ -804,3 +830,53 @@ test('工作臺 放大 1280', async ({ page }) => {
   await go(page, 'appointments-section');
   await shot(page, '工作臺找預約-文字放大200%');
 });
+
+// 沒有事情要處理的三個畫面與兩個完成畫面：最窄的手機，以及手機把字放大兩倍。
+for (const [width, height, big] of [
+  [320, 568, false],
+  [375, 812, true]
+]) {
+  const wide = big ? '文字放大200%' : '';
+  const open = async (page, enter) => {
+    await page.setViewportSize({ width, height });
+    await enter();
+    if (big) await doubleText(page);
+    await page.waitForTimeout(300);
+  };
+  test.describe(`${width}${wide}`, () => {
+    if (!big)
+      test('預約頁 完成', async ({ page }) => {
+        await open(page, async () => {
+          await booking(page);
+          await ready(page);
+          await toForm(page);
+          await fill(page);
+          await page.locator('#confirm-patient-booking').click();
+          await expect(page.locator('#booking-result')).toContainText(/年/);
+        });
+        await shot(page, '預約頁-完成頁');
+      });
+    test('預約頁 改期完成', async ({ page }) => {
+      await open(page, () => rescheduled(page));
+      await shot(page, `預約頁-改期完成${wide}`);
+    });
+    test('工作臺 沒有預約', async ({ page }) => {
+      await open(page, () => staff(page, 'front', { empty: true }));
+      await shot(page, `工作臺今天頁-沒有預約${wide}`);
+    });
+    test('工作臺 回診完成', async ({ page }) => {
+      await open(page, async () => {
+        await staff(page, 'front', { contactsDone: true });
+        await go(page, 'follow-up-section');
+      });
+      await expect(
+        page.locator('#follow-up-summary [data-clear]')
+      ).toBeVisible();
+      await shot(page, `工作臺回診頁-全部完成${wide}`);
+    });
+    test('日曆審核 沒有待審', async ({ page }) => {
+      await open(page, () => review(page, []));
+      await shot(page, `日曆審核-沒有待審${wide}`);
+    });
+  });
+}

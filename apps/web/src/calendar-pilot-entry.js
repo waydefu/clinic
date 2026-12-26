@@ -309,17 +309,9 @@ function promptTotp({ enrollmentKey, error: retryReason } = {}) {
   return new Promise((resolve) => {
     const region = root.querySelector('[data-otp-region]');
     region.hidden = false;
-    region.innerHTML = assertRenderable(`
-      <div class="cp-otp">
-        <h2>${enrollmentKey ? '設定手機驗證器' : '輸入 6 位數驗證碼'}</h2>
-        ${enrollmentKey ? `<p>請把下面這串金鑰加進驗證器 App，它只出現一次，設好前別關這頁。</p><code class="cp-secret">${escapeHtml(enrollmentKey)}</code>` : ''}
-        ${totpHelp}
-        <div data-client-form data-otp-form class="cp-form">
-          <label class="cp-full">驗證碼<input name="code" inputmode="numeric" autocomplete="one-time-code" aria-describedby="cp-otp-error" required /></label>
-          <p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-otp-error" data-otp-error hidden></p>
-          <button class="cp-button cp-button-primary cp-full" type="submit">驗證並繼續</button>
-        </div>
-      </div>`);
+    region.innerHTML = assertRenderable(
+      `<div class="cp-otp"><h2>${enrollmentKey ? '設定手機驗證器' : '輸入 6 位數驗證碼'}</h2>${enrollmentKey ? `<p>請把下面這串金鑰加進驗證器 App，它只出現一次，設好前別關這頁。</p><code class="cp-secret">${escapeHtml(enrollmentKey)}</code>` : ''}${totpHelp}<div data-client-form data-otp-form class="cp-form"><label class="cp-full">驗證碼<input name="code" inputmode="numeric" autocomplete="one-time-code" aria-describedby="cp-otp-error" required /></label><p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-otp-error" data-otp-error hidden></p><button class="cp-button cp-button-primary cp-full" type="submit">驗證並繼續</button></div></div>`
+    );
     activateFormPlaceholders(region);
     const form = region.querySelector('[data-otp-form]');
     // 負責人要求（F-W12-07）：進到驗證碼這一步就能直接輸入。
@@ -715,12 +707,12 @@ function candidateDecisions(candidate) {
       `${name}${google}\n診所：${clinic}\nGoogle 日曆：${theirs}\n`
     );
   if (candidate.kind === 'invalid_format')
-    // 卡片請人先刪掉那一格：刪了或還沒刪，這兩句都成立。
+    // 卡片請人在這之後才刪那一格；已經先刪了，這兩句也成立。
     return [
       reject(
         '不採用這筆事件',
         '不會新增預約或忙碌，工作臺建好的預約不受影響',
-        '系統不會動它'
+        '系統不會動它，要刪請自己刪'
       )
     ];
   // 已到診或看完的不能改時間：不給一顆按了一定失敗的「採用」。
@@ -1283,23 +1275,15 @@ function applicationShell({ view, denied, showMaintainerLink }) {
     )
     .join('');
   const reviewBody = `<section class="cp-undelivered" data-undelivered hidden></section><section class="cp-review"><h2 class="cp-sr-heading" id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><div class="cp-chips" role="group" aria-label="看哪一類" data-candidate-filter data-value="all">${chips}</div><p class="cp-status-line" role="status" data-status-line></p><p class="cp-lead" data-lead></p><ul class="cp-list" data-candidates></ul></section>`;
-  // 待審清單排在最前面：手機上先看到要決定的那一筆（A1）。
-  template.innerHTML = assertRenderable(`
-    <div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}>
-      <a class="skip-link" href="#cp-main">跳至主要內容</a>
-      <header class="cp-topbar">
-        <div class="cp-brand"><img src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><span>日曆審核</span></div></div>
-        <div class="cp-actions"><span class="cp-badge">測試資料</span>${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div>
-      </header>
-      <main class="cp-grid" id="cp-main">
-        ${
-          reviewPage
-            ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view)}</h1><div class="cp-reread"><span class="cp-read" data-read-at></span><button class="cp-button" type="button" data-refresh>重新讀取</button></div></div><div class="cp-syncbox" data-sync-box>${syncDetails}</div></section>${reviewBody}`
-            : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert">${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`
-        }
-      </main>
-      ${reviewPage ? '<dialog class="cp-dialog" data-correction-dialog></dialog>' : ''}
-    </div>`);
+  // 待審清單排在最前面：手機上先看到要決定的那一筆（A1）。標籤之間不留空白：下載量
+  // 上限很緊，縮排也算在內。
+  const topbar = `<header class="cp-topbar"><div class="cp-brand"><img src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><span>日曆審核</span></div></div><div class="cp-actions"><span class="cp-badge">測試資料</span>${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div></header>`;
+  const body = reviewPage
+    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view)}</h1><div class="cp-reread"><span class="cp-read" data-read-at></span><button class="cp-button" type="button" data-refresh>重新讀取</button></div></div><div class="cp-syncbox" data-sync-box>${syncDetails}</div></section>${reviewBody}`
+    : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert">${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`;
+  template.innerHTML = assertRenderable(
+    `<div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}><a class="skip-link" href="#cp-main">跳至主要內容</a>${topbar}<main class="cp-grid" id="cp-main">${body}</main>${reviewPage ? '<dialog class="cp-dialog" data-correction-dialog></dialog>' : ''}</div>`
+  );
   const shell = template.firstElementChild;
   activateFormPlaceholders(shell);
   return shell;
@@ -1479,11 +1463,12 @@ async function renderApplication({ rereadUnsent = false } = {}) {
       );
     else {
       lead.textContent = sync ? emptyListText(sync) : '';
-      const clear = sync !== undefined && allClear(sync);
-      lead.toggleAttribute('data-clear', clear);
-      if (clear) {
-        // 橫幅的樣子在 clear-banner.css，和「今天沒有預約」同一條；窄的時候在這裡換行。
-        lead.innerHTML = assertRenderable('<span>目前沒有<wbr>要確認的</span>');
+      if (sync && allClear(sync)) {
+        lead.setAttribute('data-clear', '');
+        // 樣子在 clear-banner.css，和「今天沒有預約」同一套；窄的時候在這裡換行。
+        lead.innerHTML = assertRenderable(
+          `<strong>目前沒有<wbr>要確認的</strong>${sync.lastSuccessfulSyncAt ? `<span>上次同步 ${displayTime(sync.lastSuccessfulSyncAt)}</span>` : ''}`
+        );
         // 都處理完：只留一個標題，焦點也回到它。還有沒送到或要看一下的（或這個角色
         // 讀不到有沒有）就不說「都一致」。
         const heading = shell.querySelector('h1');

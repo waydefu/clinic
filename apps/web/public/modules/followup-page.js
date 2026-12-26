@@ -1,4 +1,4 @@
-import { bannerHtml, renderFollowUps, statusIcon } from './admin-view.js';
+import { clearHtml, renderFollowUps, statusIcon } from './admin-view.js';
 import { NAME_UNREADABLE, UNASSIGNED } from './consultant-ui.js';
 import { NOTICE_CHANNELS, PERMISSIONS } from './constants.js';
 import {
@@ -455,12 +455,11 @@ export function summaryHtml(
   )
     return '';
   const next = nextCallDay(list.rows, today);
-  return bannerHtml({
-    figure: '0 位',
-    lead: '要打電話的',
-    title: '回診都追完了',
-    more: next === undefined ? '' : `下一位要追的：${dayText(next)}`
-  });
+  return clearHtml(
+    '回診<wbr>都追完了',
+    `要打電話的 0 位${next === undefined ? '' : '，'}`,
+    next === undefined ? '' : `下一位要追的：${dayText(next)}`
+  );
 }
 
 /**
@@ -515,8 +514,8 @@ export function drawSummary(ctx) {
     box.dataset.ready = 'true';
     summary = html;
   }
-  // 橫幅已經說都追完了：下面每一段不再各說一次「沒有」。
-  const done = html.includes('is-banner');
+  // 上面已經說都追完了：下面每一段不再各說一次「沒有」。
+  const done = html.includes('data-clear');
   elements['follow-up-workflow'].hidden = done;
   elements['follow-up-pending'].hidden = done;
   // 還有一列在送出或正在填（pendingDraw）就先留著，畫好才收。

@@ -226,6 +226,8 @@ export type Opt = {
   noShow?: boolean;
   contactsDone?: boolean;
   notFound?: boolean;
+  /** 查到的是「可以約回診」，約好後還能自己改期。 */
+  returning?: boolean;
   empty?: boolean;
   noSlots?: boolean;
   slotsHold?: boolean;
@@ -362,6 +364,13 @@ export async function api(page: Page, o: Opt = {}) {
     }
     if (p === '/v1/return-lookup' && o.notFound)
       return j({ error: { code: 'NOT_FOUND' } }, 404);
+    if (p === '/v1/return-lookup' && o.returning)
+      return j({
+        outcome: 'schedule',
+        sessionId: 'return_session_test_001',
+        maskedName: '陳○安',
+        expiresAt: new Date(Date.parse(NOW) + 9e5).toISOString()
+      });
     if (p === '/v1/return-lookup')
       return j({
         outcome: 'existing',
@@ -382,6 +391,18 @@ export async function api(page: Page, o: Opt = {}) {
         cancel: 'cancelled'
       };
       if (to[step[2]]) r.status = to[step[2]];
+      if (step[2] === 'self-reschedule') {
+        const { targetSlotId } = route.request().postDataJSON();
+        const next = slots(taken(), undefined, role()).slots.find(
+          (x) => x.slotId === targetSlotId
+        );
+        return j({
+          appointmentId: r.appointmentId,
+          status: 'confirmed',
+          startsAt: next.startsAt,
+          endsAt: plus(next.startsAt, 30)
+        });
+      }
       return j(r);
     }
     return j({ error: { code: 'NOT_FOUND' } }, 404);
