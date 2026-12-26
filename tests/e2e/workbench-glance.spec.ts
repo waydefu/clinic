@@ -2318,6 +2318,29 @@ test.describe('諮詢師與時間底色', () => {
       ).toBeLessThanOrEqual(0);
     });
 
+  test('電腦版文字放大到兩倍：今天、打開的卡片、找預約都不超出畫面', async ({
+    page
+  }) => {
+    await doubleText(page);
+    await openStaff(page, { rows: assigned() }, { width: 1280 });
+    const outside = () =>
+      page.evaluate(() => {
+        const room = document.documentElement.clientWidth;
+        return [
+          ...document.querySelectorAll('main :is(button, a, p, span, select)')
+        ]
+          .filter((node) => node.getClientRects().length > 0)
+          .filter((node) => node.getBoundingClientRect().right > room + 1)
+          .map((node) => node.textContent?.trim().slice(0, 12));
+      });
+    expect(await outside()).toEqual([]);
+    await openCard(row(page, '陳小安'));
+    expect(await outside()).toEqual([]);
+    await showPanel(page, 'appointments-section');
+    await expect(page.locator('#appointments .appt-row').first()).toBeVisible();
+    expect(await outside()).toEqual([]);
+  });
+
   for (const panel of ['overview', 'week-section'])
     test(`時間底色在清單下面寫著是下午還是晚上，只寫有出現的（${panel}）`, async ({
       page

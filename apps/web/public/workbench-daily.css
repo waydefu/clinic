@@ -1618,7 +1618,6 @@
 .appt-open,
 .appt-row.is-open .appt-open {
   background: var(--tint-quiet-1);
-  border: 0;
   padding: 0 var(--space-sm);
 }
 .appt-row.is-open .appt-open {

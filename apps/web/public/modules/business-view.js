@@ -512,6 +512,14 @@ export function milestoneText(value) {
     : status;
 }
 
+/** 尾款還不能確認時寫差什麼：先確認上線日，再滿一個月（同伺服器的條件）。 */
+export function finalPaymentText({ formalLaunch, finalPayment }) {
+  if (finalPayment.status !== 'blocked') return milestoneText(finalPayment);
+  return formalLaunch.launchDate === undefined
+    ? '還不能確認，要先確認正式上線日。'
+    : `還不能確認，要等正式營運滿一個月（${monthAfter(formalLaunch.launchDate)}）。`;
+}
+
 // 伺服器的安全訊息（含中文）原樣顯示；瀏覽器英文原文（Failed to fetch）換成
 // 一句白話中文。不 import api-client.js：它會把整串依賴拉進延後載入的商務分頁。
 function reportError(error) {
@@ -937,7 +945,12 @@ export function initializeBusinessView({
       // 沒有網址可寫（測試用的假視窗）就只切換畫面。
     }
   }
-  tabRow.append(...tabButtons);
+  // 刪除、終止不和每天會用的排在一起：另外一組，前面寫「少用」。
+  const rareTabs = element('div', 'st-chips st-rare');
+  rareTabs.setAttribute('role', 'group');
+  rareTabs.setAttribute('aria-label', '少用');
+  rareTabs.append(element('span', '', '少用'), ...tabButtons.slice(3));
+  tabRow.append(...tabButtons.slice(0, 3), rareTabs);
   layout.append(...TABS.map(([, , panel]) => panel));
   content.replaceChildren(headingRow, tabRow, status, layout);
   let firstTab = 'use';
@@ -1010,16 +1023,13 @@ export function initializeBusinessView({
         ['試營運', data.trial],
         ['正式上線', data.formalLaunch],
         ['正式營運', data.formalOperation],
-        ['尾款', data.finalPayment],
+        ['尾款', data.finalPayment, finalPaymentText(data)],
         ['維護期', data.maintenance]
       ];
       milestoneOutput.replaceChildren(
-        ...rows.map(([label, value]) => {
+        ...rows.map(([label, value, text = milestoneText(value)]) => {
           const item = element('article', 'event-panel');
-          item.append(
-            element('h4', '', label),
-            element('p', '', milestoneText(value))
-          );
+          item.append(element('h4', '', label), element('p', '', text));
           return item;
         })
       );
@@ -1556,6 +1566,11 @@ export function initializeBusinessView({
       'p',
       'section-description',
       '封存後清單上看不到，隨時可以復原；系統不會自動刪除。永久刪除不能復原，設了法律保全的不能刪。'
+    ),
+    element(
+      'p',
+      'section-description',
+      '封存或永久刪除後，Google 日曆上這位客人的預約會一起移除；復原後，只把還沒到時間的加回日曆。'
     ),
     archiveForm,
     restoreForm,

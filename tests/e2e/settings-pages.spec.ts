@@ -324,6 +324,36 @@ test.describe('設定頁既有操作都還在', () => {
     );
   });
 
+  for (const [width, doubled] of [
+    [320, false],
+    [390, true],
+    [1280, false]
+  ] as const)
+    test(`確認框：放棄在左（上下排時在上）、執行在右（在下），Tab 順序一樣（${width}px${doubled ? '，文字兩倍' : ''}）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      if (doubled) await doubleText(page);
+      await login(page);
+      await page.goto('/staff#schedule-section');
+      await settingsReady(page);
+      await page.locator('[data-remove-weekly="3:0"]').click();
+      const buttons = page.locator('.confirm-dialog-actions button');
+      await expect(buttons).toHaveCount(2);
+      await expect(buttons.last()).toHaveText('刪除');
+      const [leave, run] = [
+        (await buttons.first().boundingBox())!,
+        (await buttons.last().boundingBox())!
+      ];
+      expect(
+        run.x >= leave.x + leave.width || run.y >= leave.y + leave.height
+      ).toBe(true);
+      // 一打開停在放棄鍵，下一站才是執行鍵。
+      await expect(buttons.first()).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(buttons.last()).toBeFocused();
+    });
+
   // #864 r1-web-8
   test('確認刪除時那一段已經被換掉：不會刪到別段，也說出來', async ({
     page

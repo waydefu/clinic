@@ -657,6 +657,24 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 }
 
 /* ---------- 用量與匯出 ---------- */
+/* 封存與刪除、合作終止：和前面隔一條線，放不下就整組換行。 */
+.st-rare {
+  align-items: center;
+  border-inline-start: 1px solid var(--line-strong);
+  color: var(--ink-muted);
+  margin-inline-start: var(--space-2xs);
+  padding-inline-start: var(--space-xs);
+}
+
+@media (max-width: 48rem) {
+  .st-rare {
+    border: 0;
+    flex-basis: 100%;
+    margin: 0;
+    padding: 0;
+  }
+}
+
 #business-content > .st-chips {
   margin: var(--space-xs) 0 var(--space-md);
 }

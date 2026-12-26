@@ -578,6 +578,10 @@ test.describe('商務與驗收工作區', () => {
     };
     await open();
     await expect(panel).toContainText('已確認 · 2026年9月10日');
+    // 尾款還不能確認：寫差什麼。
+    await expect(panel).toContainText(
+      '還不能確認，要等正式營運滿一個月（2026年10月10日）。'
+    );
     // 平常收著，不擋住里程碑；要更正才打開。
     const submit = page.getByRole('button', { name: '重新登入並更正' });
     await expect(submit).toBeHidden();
@@ -782,6 +786,14 @@ test.describe('商務與驗收工作區', () => {
     await page.getByRole('button', { name: '查看這一案' }).click();
     await expect(section).toContainText('單據 ACC-2026-10-02');
 
+    // 每天會用的和刪除、終止分開放：另外一組，前面寫「少用」。
+    const rare = section.getByRole('group', { name: '少用' });
+    await expect(rare).toContainText('少用');
+    await expect(rare.getByRole('button')).toHaveText([
+      '封存與刪除',
+      '合作終止'
+    ]);
+
     for (const [key, titles] of [
       ['use', ['每個月用了多少']],
       ['ms', ['現在走到哪一步', '確認正式上線日', '確認尾款']],
@@ -794,10 +806,24 @@ test.describe('商務與驗收工作區', () => {
       await expect(panel.locator('h3').filter({ visible: true })).toHaveText([
         ...titles
       ]);
+      // 標題一層一層往下，不跳級。
+      const levels = await page.evaluate(() =>
+        [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')]
+          .filter((node) => node.getClientRects().length > 0)
+          .map((node) => Number(node.tagName[1]))
+      );
+      expect(levels[0]).toBe(1);
+      expect(
+        levels.filter((level, index) => level > (levels[index - 1] ?? 0) + 1)
+      ).toEqual([]);
       // 不寫「證據」「台北」，也不寫只有寫程式的人才懂的字。
       await expect(panel).not.toContainText(
         /證據|台北|里程碑|匯出工作|候選|資料層/
       );
+      if (key === 'arc')
+        await expect(panel).toContainText(
+          '封存或永久刪除後，Google 日曆上這位客人的預約會一起移除；復原後，只把還沒到時間的加回日曆。'
+        );
       for (const width of [320, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         // 剛換寬度的那一格字級還是舊的：等換好再量，標準不變。

@@ -8,6 +8,7 @@ import {
   clearBusinessWriteIdempotencyKey,
   clearBusinessWriteIdempotencyKeys,
   getBusinessWriteIdempotencyKey,
+  finalPaymentText,
   milestoneText,
   monthAfter,
   monthNote,
@@ -51,6 +52,28 @@ describe('formal launch preview', () => {
       );
     }
     expect(monthAfter('2030-01-31')).toBe('2030-02-28');
+  });
+
+  it('尾款還不能確認時寫差什麼條件，其他狀態照舊', () => {
+    const wait = { status: 'blocked' };
+    expect(
+      finalPaymentText({
+        formalLaunch: { status: 'awaiting_acknowledgement' },
+        finalPayment: wait
+      })
+    ).toBe('還不能確認，要先確認正式上線日。');
+    expect(
+      finalPaymentText({
+        formalLaunch: { status: 'acknowledged', launchDate: '2030-01-31' },
+        finalPayment: wait
+      })
+    ).toBe('還不能確認，要等正式營運滿一個月（2030-02-28）。');
+    expect(
+      finalPaymentText({
+        formalLaunch: { status: 'acknowledged', launchDate: '2030-01-31' },
+        finalPayment: { status: 'awaiting_acknowledgement' }
+      })
+    ).toBe('等待主管確認');
   });
 
   it('期間寫最後一天，日期都寫成年月日', () => {
