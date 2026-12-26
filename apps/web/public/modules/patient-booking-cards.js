@@ -57,14 +57,12 @@ export function managedCardHtml(
   // 選新時段用第二步同一套月曆（patient-managed-actions.js 畫進去）；挑選時先收起取消鍵，
   // 免得按錯。送出中不能再挑，只留停用的按鈕。
   const choosing = picking && !busy && targets.length > 0;
-  const toggle = (label) =>
-    `<button class="button button-secondary" type="button" data-managed-reschedule="${id}" aria-expanded="${choosing}" ${pending}>${label}</button>`;
-  // 挑選時整張卡只留一行原本的時間，時段才在畫面裡。
+  // 挑選時整張卡只留一行原本的時間，時段才在畫面裡；「返回」在視窗的標題列。
   if (choosing)
-    return `<article class="booking-lookup-card"><div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼時候？</h3><p>${escapeHtml(appointment.maskedName ?? '')} 原本：${escapeHtml(shortWhen)}</p><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div>${toggle('返回')}</div></article>`;
+    return `<article class="booking-lookup-card"><div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼時候？</h3><p>${escapeHtml(appointment.maskedName ?? '')} 原本：${escapeHtml(shortWhen)}</p><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div></div></article>`;
   const rescheduleAction =
     targets.length > 0
-      ? toggle('改期')
+      ? `<button class="button button-secondary" type="button" data-managed-reschedule="${id}" ${pending}>改期</button>`
       : // 先說清楚，免得想改期的人先取消而失去名額。時段讀取失敗時清單是空的，
         // 不能說「沒有時段」；真的額滿時清單裡仍有已占用的時段。
         eligibility.allowed && canManage && state?.slots.length > 0

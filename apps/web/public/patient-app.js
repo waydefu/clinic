@@ -896,7 +896,7 @@ function renderConfirmation() {
     `<strong>${whenHtml(slot.startsAt)}</strong>${kind} <span class="keep-phrase">${escapeHtml(CLINIC.name)}</span>`
   );
   elements['booking-summary'].innerHTML = assertRenderable(
-    `<strong>${escapeHtml(shortWhen(slot.startsAt))}</strong>${kind}`
+    `<strong>${escapeHtml(shortWhen(slot.startsAt)).replace(/\S+$/, '<span class="when"><span>$&</span></span>')}</strong>${kind}`
   );
   updateSubmitState();
 }

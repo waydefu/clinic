@@ -1102,7 +1102,7 @@ test.describe('第四輪：看得清楚、按得準', () => {
       await expect(card).toContainText('原本：1月14日（四） 15:00');
 
       // 收起來就回到原本的卡片。
-      await card.getByRole('button', { name: '返回' }).click();
+      await page.getByRole('button', { name: '返回', exact: true }).click();
       await expect(time).toBeVisible();
       await expect(page.locator('#booking-lookup-status')).toBeVisible();
     });
@@ -1808,6 +1808,153 @@ test.describe('最後一批：放大文字、漏填與深色主題', () => {
       500
     );
     expect(await rowsOf(note, '改到：')).toBe(1);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  });
+});
+
+// 第五輪（2026-12-26 評分）：先是避免按錯或看錯，再來是對齊與一致。
+test.describe('第五輪：改期的退路、還差幾項、對齊', () => {
+  const dialog = '#booking-management-dialog';
+  const font = (target: Locator) =>
+    target.evaluate((node) => {
+      const { fontFamily, fontSize } = getComputedStyle(node);
+      return { family: fontFamily, size: parseFloat(fontSize) };
+    });
+
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [1280, 800]
+  ] as const)
+    test(`${width}px 改期：標題寫「改期」，「返回」一直看得到，按了什麼都沒改`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page);
+      const moves: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().endsWith('/reschedule')) moves.push(request.url());
+      });
+      await lookup(page);
+      const lookupDialog = page.getByRole('dialog', {
+        name: '查詢／取消回診',
+        exact: true
+      });
+      await expect(lookupDialog).toBeVisible();
+      await lookupDialog.getByRole('button', { name: '改期' }).click();
+
+      const moving = page.getByRole('dialog', { name: '改期', exact: true });
+      await expect(moving).toBeVisible();
+      await expect(
+        moving.getByRole('button', { name: '關閉改期' })
+      ).toBeVisible();
+      await expect(
+        moving.getByRole('heading', { name: '改到什麼時候？' })
+      ).toBeFocused();
+      // 只有一顆「返回」，捲到最後一個時段也還在。
+      const back = moving.getByRole('button', { name: '返回', exact: true });
+      await expect(back).toHaveCount(1);
+      await expect(back).toBeInViewport({ ratio: 1 });
+      expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await moving
+        .locator('[data-target-slot]')
+        .last()
+        .scrollIntoViewIfNeeded();
+      await expect(back).toBeInViewport({ ratio: 1 });
+      // 標題、返回、關閉同一列。
+      const middle = async (target: Locator) => {
+        const box = (await target.boundingBox())!;
+        return box.y + box.height / 2;
+      };
+      const title = moving.getByRole('heading', { name: '改期', exact: true });
+      const close = page.locator('#booking-management-close');
+      expect(
+        Math.abs((await middle(title)) - (await middle(back)))
+      ).toBeLessThan(4);
+      expect(
+        Math.abs((await middle(close)) - (await middle(back)))
+      ).toBeLessThan(4);
+
+      await back.click();
+      await expect(lookupDialog).toBeVisible();
+      await expect(back).toHaveCount(0);
+      await expect(
+        lookupDialog.getByRole('button', { name: '改期', exact: true })
+      ).toBeFocused();
+      await expect(
+        lookupDialog.getByRole('button', { name: '取消這筆預約' })
+      ).toBeVisible();
+      expect(moves).toEqual([]);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    });
+
+  test('改期途中關掉、改好了、身分過期：標題都換回來', async ({ page }) => {
+    await openBooking(page);
+    await lookup(page);
+    const title = page.locator('#booking-management-heading');
+    // 手機的返回鍵照舊是關掉視窗。
+    await expandReschedule(page);
+    await expect(title).toHaveText('改期');
+    await page.goBack();
+    await expect(page.locator(dialog)).toBeHidden();
+    await page.locator('#booking-management-open').click();
+    await expect(title).toHaveText('查詢／取消回診');
+
+    // 不挑第一天：那是今天，過了 10:00 就不能再自己改。
+    await pickRescheduleSlot(page, 'last');
+    await page.getByRole('button', { name: '確認改期' }).click();
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '預約已改期'
+    );
+    await expect(title).toHaveText('查詢／取消回診');
+
+    await page.route('**/reschedule', (route) =>
+      route.fulfill({
+        status: 401,
+        json: { error: { code: 'UNAUTHENTICATED' } }
+      })
+    );
+    await pickRescheduleSlot(page);
+    await expect(title).toHaveText('改期');
+    await page.getByRole('button', { name: '確認改期' }).click();
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '回診身分確認已過期'
+    );
+    await expect(title).toHaveText('查詢／取消回診');
+    await expect(
+      page.getByRole('button', { name: '返回', exact: true })
+    ).toHaveCount(0);
+  });
+
+  test('送出前的摘要與改期確認框：時間和第三步同一種大字，「原本」維持小字', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBooking(page);
+    await lookup(page);
+    await expandReschedule(page);
+    await page.locator(`${dialog} [data-target-slot]`).last().click();
+    const note = page.locator('.confirm-dialog-message');
+    await expect(note).toContainText('原本：1月14日（四） 15:00');
+    const [before, after] = [
+      await font(note.getByText('15:00', { exact: true })),
+      await font(note.getByText('17:00', { exact: true }))
+    ];
+    expect(before.size).toBeLessThan(20);
+
+    // 查到的回診身分會留到下次打開；這裡要從頭約一次。
+    await page.evaluate(() => sessionStorage.clear());
+    await openBooking(page);
+    await toForm(page);
+    const [above, below] = [
+      await font(
+        page.locator('#booking-confirmation-summary').getByText('15:00')
+      ),
+      await font(page.locator('#booking-summary').getByText('15:00'))
+    ];
+    expect(above.size).toBeGreaterThanOrEqual(32);
+    expect(below).toEqual(above);
+    expect(after).toEqual(above);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   });
 });

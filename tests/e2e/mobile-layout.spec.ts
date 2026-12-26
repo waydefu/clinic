@@ -363,7 +363,7 @@ test.describe('改期表面在 360 與 390 不溢位', () => {
       await openPatientRescheduleControls(page);
       await expandReschedule(page);
       await expect(
-        page.getByRole('heading', { name: '查詢／取消回診' })
+        page.getByRole('heading', { name: '改期', exact: true })
       ).toBeVisible();
       expect(
         await pageOverflow(page),
