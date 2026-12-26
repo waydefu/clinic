@@ -2970,18 +2970,10 @@ onRows('submit', async (event) => {
   const form = event.target.closest('[data-reschedule-form]');
   if (form === null) return;
   event.preventDefault();
+  // 漏了哪一欄由卡片自己攔（appointment-card.js 的 rescheduleReady）。
   const data = new FormData(form);
   const slotId = data.get('slotId');
   const changeRequestedBy = data.get('changeRequestedBy');
-  // 要寫明是客人要改還是診所要改；沒選就停在這裡，焦點給第一個選項。
-  if (changeRequestedBy === null) {
-    form.querySelector('[data-card-error]').textContent =
-      '請先選是客人要改，還是診所要改。';
-    form.querySelector('input[type="radio"]').focus();
-    return;
-  }
-  form.querySelector('[data-card-error]').textContent = '';
-  if (!slotId) return message('請先選好新的時段。', 'error');
   const id = form.dataset.rescheduleForm;
   const done = await runUiAction({
     control: event.submitter,

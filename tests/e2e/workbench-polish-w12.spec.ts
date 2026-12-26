@@ -497,6 +497,40 @@ for (const theme of ['light', 'warm', 'dark'])
     }
   });
 
+for (const width of [375, 1280])
+  test(`「還沒指派」：能改的是下拉，不能改的只是灰字、沒有框和底（${width}px）`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openOnline(page, 'overview');
+    for (const [panel, list] of [
+      ['overview', '#today-list'],
+      ['appointments-section', '#appointments']
+    ] as const) {
+      await showPanel(page, panel);
+      const card = (index: number) =>
+        page.locator(`${list} [data-appointment-card="appointment_${index}"]`);
+      // 1 已到診，不能再指派；2 還能。手機的找預約打開才看得到。
+      if (panel === 'appointments-section' && width === 375)
+        await openCard(card(1));
+      const text = card(1).locator('.consultant-name').first();
+      await expect(text).toHaveText('還沒指派');
+      await expect(text).toBeVisible();
+      const plain = await text.evaluate((node) => {
+        const { backgroundColor, borderTopWidth } = getComputedStyle(node);
+        return [backgroundColor, borderTopWidth];
+      });
+      expect(plain, panel).toEqual(['rgba(0, 0, 0, 0)', '0px']);
+      if (panel === 'appointments-section' && width === 375)
+        await openCard(card(2));
+      const pick = card(2).locator('.consultant-select').first();
+      await expect(pick).toBeVisible();
+      expect(
+        await pick.evaluate((node) => getComputedStyle(node).borderTopWidth)
+      ).toBe('1px');
+    }
+  });
+
 test('電腦版找預約：清單不橫捲，打開的卡片沒有被切掉；側欄滑過有底色、字不移動', async ({
   page
 }) => {

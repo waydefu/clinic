@@ -518,13 +518,7 @@
   max-width: 100%;
   text-overflow: ellipsis;
 }
-.appt-consultant .consultant-name.is-muted {
-  background: var(--tint-honey-1);
-  border: 1px solid var(--tint-honey-2);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  padding: var(--space-4xs) var(--space-2xs);
-}
+/* 底色與框只給能按的下拉；不能再指派的「還沒指派」是灰字（consultant-ui.css）。 */
 .appt-consultant .consultant-select[data-current=''] {
   background-color: var(--tint-honey-1);
   border-color: var(--field-border);
@@ -624,6 +618,11 @@
 }
 .appt-detail > * {
   grid-column: 1 / -1;
+}
+/* 列上的「改期」：表單接在按鈕下面，中間不隔線。 */
+.appt-detail:has(> .appt-updated[hidden] + .appt-panel:not([hidden])) {
+  border-top: 0;
+  padding-top: 0;
 }
 @media (min-width: 48.0625rem) {
   /* 從姓名那一欄開始：左邊只空時間那一格。找預約的姓名在日期後面，寬度本來就對到。 */
@@ -756,7 +755,7 @@
   border: 1px solid var(--danger);
   color: var(--danger);
 }
-/* 爽約、取消預約：畫一條線和一般動作分開；不能按的原因寫在爽約左邊（手機在下面）。 */
+/* 爽約、取消預約：畫一條線和一般動作分開；不能按的原因寫在爽約左邊（手機在上面）。 */
 .appt-risk {
   border-inline-start: 1px solid var(--line-strong);
   display: flex;
@@ -823,9 +822,26 @@
   gap: var(--space-2xs);
   justify-content: flex-end;
 }
-/* 選了是誰要取消，提示就收起來（改期的那一句由程式換字）。 */
-.appt-who:has(:checked) + .appt-panel-actions > [data-cancel-hint] {
+/* 選了是誰要取消，提示就收起來（改期的那一句由程式換字）；紅字已經說了的也收起來。 */
+.appt-who:is(:has(:checked), :has(.appt-error:not(:empty)))
+  + .appt-panel-actions
+  > [data-cancel-hint],
+.appt-panel:has([data-slot-error]:not(:empty))
+  [data-reschedule-hint]
+  > :first-child,
+.appt-panel:has(.appt-who .appt-error:not(:empty))
+  [data-reschedule-hint]
+  > :last-child:not(:first-child) {
   display: none;
+}
+/* 還沒填完：確認鍵淡色，但按得到，按了會說漏了什麼。 */
+.appt-panel:has(.appt-who):not(:has(:checked)) [type='submit'],
+.reschedule-form:not(:has([name='slotId'][value]:not([value=''])))
+  [type='submit'] {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  box-shadow: none;
+  color: color-mix(in srgb, var(--ink) 72%, var(--surface));
 }
 .appt-panel-actions > p {
   align-self: center;
@@ -837,6 +853,7 @@
   display: inline-block;
 }
 .appt-who {
+  align-items: center;
   border: 0;
   display: flex;
   flex-wrap: wrap;
@@ -1242,11 +1259,16 @@
     margin: var(--space-3xs) 0 0;
     padding: var(--space-xs) 0 0;
   }
+  /* 原因自己一行在按鈕上面：取消的表單才能緊接在按鈕下面。 */
   .appt-risk > span {
-    align-items: stretch;
+    display: contents;
+  }
+  .appt-risk .appt-card-btn {
     flex: 1 1 calc(var(--space-3xl) * 2);
-    flex-direction: column;
-    gap: var(--space-4xs);
+  }
+  .appt-risk .visit-not-due-hint {
+    flex: 1 0 100%;
+    order: -1;
   }
   .appt-more > summary,
   .appt-more-list,
