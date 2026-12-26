@@ -48,7 +48,20 @@ const countLeft = () => {
     lacks.remove();
   } else {
     left.textContent = `還差 ${errors.length} 項`;
-    lacks.textContent = `要補：${errors.map(({ id }) => NAMES[id.split('-')[1]]).join('、')}`;
+    const last = errors.length - 1;
+    const words = errors.map(
+      ({ id }, at) => NAMES[id.split('-')[1]] + (at < last ? '、' : '')
+    );
+    // 一項一塊：放不下就整項換行，「生日」不拆成兩行。
+    lacks.replaceChildren(
+      '要補：',
+      ...words.flatMap((word) => {
+        const item = document.createElement('span');
+        item.className = 'hold';
+        item.textContent = word;
+        return [document.createElement('wbr'), item];
+      })
+    );
   }
 };
 form.addEventListener('submit', () => {

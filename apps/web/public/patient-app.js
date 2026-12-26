@@ -388,6 +388,31 @@ function recoverExpiredReturnSession(anchorId) {
 // 手機返回鍵跟著步驟走（modules/patient-history.js，用到才載入）。
 let followHistory = () => {};
 
+function settle(panel, behavior) {
+  // F-W12-13：上緣停在頁首底（手機二、三步沒有頁首時是視窗頂）下方 1.25rem。
+  // 自己量、自己捲：WebKit 不一定理 scroll-padding，各瀏覽器的空隙才會一致。
+  // 上緣是步驟列（手機是「第 2 步，共 3 步」），不是卡片：只對齊卡片時，步驟列會被
+  // 頁首切掉一半（A3）。
+  const style = getComputedStyle(header);
+  const headerBottom =
+    style.position === 'sticky'
+      ? parseFloat(style.top) + header.getBoundingClientRect().height
+      : 0;
+  const want =
+    headerBottom +
+    1.25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const top = Math.min(
+    ...[document.querySelector('.booking-stepper'), progress, panel]
+      .filter((element) => element.offsetHeight > 0)
+      .map((element) => element.getBoundingClientRect().top)
+  );
+  if (top < want || top > window.innerHeight * 0.72)
+    window.scrollTo({
+      top: window.scrollY + top - want,
+      behavior: behavior ?? scrollBehavior()
+    });
+}
+
 function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
   // 回診 session 有效時第 3 步不要身分欄位（送出時本來就略過）。
   elements['patient-identity-section'].hidden = hasReturnSession();
@@ -410,35 +435,13 @@ function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
     else indicator.removeAttribute('aria-current');
   });
   // D7：手機二、三步以這行取代被收起的步驟列；桌機以 CSS 隱藏。
-  progress.textContent = step > 1 ? `第 ${step} 步，共 3 步` : '';
+  progress.textContent =
+    step > 1 ? `第\u00a0${step}\u00a0步，共\u00a03\u00a0步` : '';
   if (step === 3) void fillContact();
   // 讀不到之後換了步驟：說明和「重試」「打電話」跟著到這一步。
   if (readFailure !== undefined) loadFailed(readFailure);
   const panel = document.querySelector(`[data-booking-step="${step}"]`);
-  if (scroll && panel !== null) {
-    // F-W12-13：上緣停在頁首底（手機二、三步沒有頁首時是視窗頂）下方 1.25rem。
-    // 自己量、自己捲：WebKit 不一定理 scroll-padding，各瀏覽器的空隙才會一致。
-    // 上緣是步驟列（手機是「第 2 步，共 3 步」），不是卡片：只對齊卡片時，步驟列會被
-    // 頁首切掉一半（A3）。
-    const style = getComputedStyle(header);
-    const headerBottom =
-      style.position === 'sticky'
-        ? parseFloat(style.top) + header.getBoundingClientRect().height
-        : 0;
-    const want =
-      headerBottom +
-      1.25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const top = Math.min(
-      ...[document.querySelector('.booking-stepper'), progress, panel]
-        .filter((element) => element.offsetHeight > 0)
-        .map((element) => element.getBoundingClientRect().top)
-    );
-    if (top < want || top > window.innerHeight * 0.72)
-      window.scrollTo({
-        top: window.scrollY + top - want,
-        behavior: behavior ?? scrollBehavior()
-      });
-  }
+  if (scroll && panel !== null) settle(panel, behavior);
   if (!focusHeading || panel === null) return;
   // 換步驟後把鍵盤焦點帶到新步驟的標題，鍵盤與報讀使用者才不會停在原地。
   const heading = document.getElementById(
@@ -809,7 +812,7 @@ function drawCalendar(view, slots) {
       `${weekOf(key) - weekOf(monthGroups[0].key) + 2} / ${weekdays.indexOf(weekdayOf(key)) + 1}`;
   });
   // 年份在月份鈕上；這裡短一點，手機上不會只剩「時段」兩個字換行。
-  view.label.textContent = `${active.label.replace(/^\d+年/, '')} · ${active.slots.length} 個時段`;
+  view.label.textContent = `${active.label.replace(/^\d+年/, '')}\u00a0· ${active.slots.length}\u00a0個時段`;
   view.list.innerHTML = assertRenderable(dayPeriodsHtml(active, view));
 }
 
@@ -1703,6 +1706,7 @@ async function loadBookingCards() {
     runUiAction,
     setCalendarExports,
     setComplete,
+    settleResult: () => settle(bookingResultPanel, 'instant'),
     shortWhen,
     whenHtml,
     get client() {
@@ -1777,7 +1781,9 @@ function renderManagedAppointments() {
 
 function openBookingManagement(trigger, title = '查詢／取消回診') {
   if (bookingSubmissionPending) return;
-  elements['booking-management-heading'].textContent = title;
+  elements['booking-management-heading'].innerHTML = assertRenderable(
+    title.replace('／', '／<wbr>')
+  );
   elements['booking-management-close'].setAttribute(
     'aria-label',
     `關閉${title}`
@@ -2010,8 +2016,7 @@ window.addEventListener('storage', async (event) => {
 });
 
 function applyLocalStorageNotices() {
-  elements['patient-preview-warning'].textContent =
-    LOCAL_STORAGE_NOTICE.warning;
+  phrases(elements['patient-preview-warning'], LOCAL_STORAGE_NOTICE.warning);
   phrases(
     elements['synthetic-confirmation-text'],
     LOCAL_STORAGE_NOTICE.confirmation
@@ -2022,7 +2027,7 @@ const environmentBadge = document.querySelector('.environment-badge');
 if (apiMode) {
   environmentBadge.lastChild.textContent = '內部測試';
   elements['patient-env-boundary'].textContent = '內部測試頁面 · 非正式上線';
-  elements['patient-preview-warning'].textContent = API_STORAGE_NOTICE.warning;
+  phrases(elements['patient-preview-warning'], API_STORAGE_NOTICE.warning);
   phrases(
     elements['synthetic-confirmation-text'],
     API_STORAGE_NOTICE.confirmation

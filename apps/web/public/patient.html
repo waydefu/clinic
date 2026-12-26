@@ -267,7 +267,7 @@
           aria-labelledby="patient-title"
         >
           <div class="patient-hero-inner">
-            <h1 id="patient-title">線上門診預約</h1>
+            <h1 id="patient-title">線上<wbr />門診預約</h1>
             <!-- 2026-11-16：手機不顯示資訊卡，卡住的人要捲到頁尾才找得到電話；
                  這行只在手機顯示，純文字不是連結（2026-10-20 決定）。 -->
             <p class="booking-hero-phone">
@@ -374,7 +374,7 @@
             >
               <div class="booking-choice-flow">
                 <div class="booking-panel-heading">
-                  <h2 id="booking-type-heading">這次是初診還是回診？</h2>
+                  <h2 id="booking-type-heading">這次是初診<wbr />還是回診？</h2>
                 </div>
                 <div class="service-choice-grid">
                   <button
@@ -481,7 +481,7 @@
                   </button>
                 </div>
                 <div class="booking-panel-title">
-                  <h2 id="slot-choice-heading">選擇日期與時段</h2>
+                  <h2 id="slot-choice-heading">選擇日期<wbr />與時段</h2>
                 </div>
               </div>
               <div
@@ -528,7 +528,7 @@
                   </button>
                 </div>
                 <div class="booking-panel-title">
-                  <h2 id="confirmation-heading">填寫基本資料</h2>
+                  <h2 id="confirmation-heading">填寫<wbr />基本資料</h2>
                   <!-- 字緊接在標籤後面：中間有換行的話，第一行會比第二行多一格空白。 -->
                   <!-- prettier-ignore -->
                   <div id="booking-slot-gone" class="form-status" data-state="error" hidden><span id="booking-slot-gone-text"></span>
@@ -538,8 +538,8 @@
                     id="booking-confirmation-summary"
                     class="booking-context"
                   ></p>
-                  <p id="patient-test-note" class="field-hint">
-                    測試版本：請勿填真實患者或健康資料。
+                  <p id="patient-test-note" class="field-hint keep-phrase">
+                    測試版本：<wbr />請勿填<wbr />真實患者或<wbr />健康資料。
                   </p>
                 </div>
               </div>
@@ -727,8 +727,8 @@
                      存成 `patientNote`，否則櫃台修改備註時會把患者寫的話蓋掉，
                      而且沒有任何痕跡。上限 120 字，與工作臺的 noteText 一致。 -->
                         <label
-                          ><span class="field-label"
-                            >想先告訴診所的事（選填）</span
+                          ><span class="field-label keep-phrase"
+                            >想先告訴<wbr />診所的事<wbr />（選填）</span
                           >
                           <textarea
                             id="patient-note"
@@ -878,7 +878,7 @@
     >
       <div class="booking-management-heading-row">
         <div>
-          <h2 id="booking-management-heading">查詢／取消回診</h2>
+          <h2 id="booking-management-heading">查詢／<wbr />取消回診</h2>
         </div>
         <button
           id="booking-management-close"

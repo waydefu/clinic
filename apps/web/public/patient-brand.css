@@ -141,19 +141,20 @@ button.patient-slot-date {
 }
 /* 粉紅提示框：驚嘆號掛在字的左邊，折行時每一行都對齊第一行的字。 */
 .patient-body .form-status[data-state='error']:not(:has(> strong)) {
-  padding-inline-start: calc(var(--space-xs) + 0.14em + var(--space-3xs));
+  padding-inline-start: calc(var(--space-xs) + 0.14em + var(--space-2xs));
 }
+/* 離字的距離和欄位下面的紅字一樣。 */
 .patient-body .form-status[data-state='error']::before {
-  margin-inline-start: calc(-0.14em - var(--space-3xs));
+  margin-inline: calc(-0.14em - var(--space-2xs)) var(--space-2xs);
 }
 /* 查詢視窗、「時段不見了」的紅框：按鈕撐滿，並補回替驚嘆號縮的那一段，左右一樣寬。 */
 .patient-body
   :is(.booking-management-dialog, .booking-panel-title)
   .form-status[data-state='error']:not(:has(> strong))
   > .button {
-  margin-inline-start: calc(-0.14em - var(--space-3xs));
+  margin-inline-start: calc(-0.14em - var(--space-2xs));
   max-width: none;
-  width: calc(100% + 0.14em + var(--space-3xs));
+  width: calc(100% + 0.14em + var(--space-2xs));
 }
 /* 國籍兩格也是要填的欄位：外框和輸入框同樣深。 */
 .choice-row .consent-preview {
@@ -442,7 +443,7 @@ button.patient-slot-date {
 }
 /* 第二步寬版：月份與日期在左、那一天的時段在右，右邊不空一大塊。用 @media 不用容器查詢：
    這一欄加容器會讓資料到達時版面位移。 */
-@media (min-width: 64rem) {
+@media not all and (width < 64rem) {
   .patient-body
     [data-booking-step='2']:has(.patient-slot-dates:not(:empty)):not([hidden]) {
     align-content: start;
@@ -514,6 +515,17 @@ button.patient-slot-date {
 .patient-body :is(h1, h2, h3, .confirm-dialog-title) {
   text-wrap: balance;
 }
+/* 流程和查詢視窗的標題只在詞與詞之間（<wbr>）換行。確認框與告知全文的標題沒有 <wbr>，
+   照上面平均分行。 */
+:is(#patient-main, .booking-management-dialog) :is(h1, h2, h3) {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+/* 月曆上面的「週三」不拆成兩行：字放大、欄位太窄時字級跟著畫面寬收小。 */
+.patient-body .patient-slot-dates > span {
+  font-size: min(var(--text-body), 6.5vw);
+  white-space: nowrap;
+}
 /* 字放大時電話整支一行：字級跟著畫面寬收小，話筒圖示和號碼不分家。 */
 .patient-body .patient-contact-options .patient-contact-phone {
   flex-wrap: nowrap;
@@ -527,7 +539,7 @@ button.patient-slot-date {
 }
 /* 寬版資訊卡：四欄照內容分寬，地址只在「松山區」後換行，「（免付費）」跟著號碼。量容器的
    寬度：字放大時自然回到兩欄。 */
-@media (min-width: 64rem) {
+@media not all and (width < 64rem) {
   @container (width >= 58rem) {
     .patient-body .booking-facts {
       grid-template-columns:

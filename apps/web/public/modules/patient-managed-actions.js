@@ -256,6 +256,7 @@ export async function createManagedCards(app) {
           elements['booking-result'].innerHTML = assertRenderable(
             `<strong>${app.whenHtml(appointment.startsAt)}</strong><span>已取消</span>`
           );
+          app.settleResult();
         }
         app.renderSlots();
         message('預約已取消。', 'success', STATUS);
@@ -314,6 +315,8 @@ export async function createManagedCards(app) {
             // data-changed：改期沒有那三步，步驟條收掉（patient-managed.css）。
             `<strong data-changed>${app.whenHtml(startsAt)}</strong>`
           );
+          // 步驟條收掉後卡片往上移：捲到和前兩步一樣的位置，不藏在頁首後面。
+          app.settleResult();
         }
         app.renderSlots();
         message('預約已改期，請以新的時間為準。', 'success', STATUS);

@@ -23,6 +23,10 @@
   .booking-stepper {
   display: none;
 }
+/* 步驟條收掉後，卡片和頁首之間留前兩步一樣的距離，不貼著頁首。 */
+.booking-complete:is([data-cancelled], :has([data-changed])):not([hidden]) {
+  margin-top: var(--space-md);
+}
 /* 取消是不可逆動作：外框加危險色字。 */
 .button.booking-cancel {
   border-color: var(--danger);
@@ -143,6 +147,11 @@
 .booking-lookup-reschedule h3 {
   font-size: var(--text-md);
 }
+/* 「1月14日」「星期六」「3 個時段」整組換行，不從中間拆開。 */
+.patient-body .booking-lookup-reschedule p {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
 .booking-lookup-reschedule .slot-day {
   border-bottom: 1px solid var(--line);
   font-weight: var(--weight-bold);
@@ -153,6 +162,10 @@
   color: var(--ink);
   overflow-wrap: anywhere;
   word-break: keep-all;
+}
+/* 320 寬、字放大兩倍時「確認改期」還是一行：左右內距收小；一般字級照舊（上限）。 */
+.patient-body .confirm-dialog-actions .button {
+  padding-inline: clamp(var(--space-xs), (100vw - 8rem) * 0.2, var(--space-lg));
 }
 @media (max-width: 30rem) {
   .booking-management-dialog {
