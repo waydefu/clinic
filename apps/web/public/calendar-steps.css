@@ -1,0 +1,353 @@
+/* 日曆審核的步驟單（modules/calendar-steps.js）：按了卡片上「這是什麼？」的一列才載入，
+   一定在 workbench.css 與 calendar-pilot.css 之後，視窗的底與邊沿用 .cp-dialog。「補上資料」視窗只從步驟單打開，欄位的樣子也在這裡。 */
+
+/* 日期和時間同一列；放不下就上下排。 */
+.cp-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.cp-pair > label {
+  flex: 1 8.5rem;
+}
+.cp-pair > label + label {
+  flex-basis: 6rem;
+}
+/* 沒填好的那一格：紅框在欄位上，紅字在它正下方。 */
+.cp-form [aria-invalid='true'] {
+  border: 2px solid var(--danger);
+}
+.cp-error,
+.cp-pair {
+  grid-column: 1 / -1;
+}
+.cp-error {
+  margin: calc(-1 * var(--space-2xs)) 0 0;
+  color: var(--danger);
+}
+/* 送出鍵黏在視窗底部，捲到說明時讓開它。 */
+.cp-steps .cp-error {
+  scroll-margin-block-end: 8rem;
+}
+.cp-half + .cp-half + .cp-error {
+  grid-column: 2;
+}
+.cp-correction .cp-full {
+  margin: 0;
+}
+/* 說明與後面的按鈕同一列，放不下就換行；兩種都隔開。 */
+.cp-correction > .cp-subtle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-xs);
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+/* 送出鍵固定在視窗底部：手機上欄位比視窗高，不捲到底也看得到。 */
+.cp-correction-send {
+  position: sticky;
+  bottom: 0;
+  margin: 0 calc(-1 * var(--space-md)) calc(-1 * var(--space-md));
+  padding: var(--space-sm) var(--space-md);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.cp-correction-send .cp-button {
+  width: 100%;
+}
+.cp-correction fieldset {
+  margin: 0;
+  padding: var(--space-sm);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.cp-correction legend {
+  color: var(--forest);
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+}
+.cp-correction > .cp-row:first-child {
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: calc(-1 * var(--space-md)) calc(-1 * var(--space-md)) 0;
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.cp-correction > .cp-row:first-child > .cp-button {
+  flex: none;
+}
+
+/* 橫放的手機只有幾行高：標題列跟著捲，把高度留給內容。 */
+@media (max-height: 30rem) {
+  .cp-correction > .cp-row:first-child {
+    position: static;
+  }
+}
+/* 放大字：視窗只剩十個字寬，拿掉內框與多餘留白給欄位，標題列不再黏住。 */
+@container cp-dialog (width < 14em) {
+  .cp-form > * {
+    grid-column: 1 / -1;
+  }
+  .cp-correction {
+    padding: var(--space-2xs);
+  }
+  /* 下拉左邊的內距也跟著字放大，收小；右邊留給箭頭。選到的名字才放得下。 */
+  .cp-correction select {
+    padding-inline-start: var(--space-3xs);
+  }
+  .cp-correction fieldset {
+    padding: 0;
+    border: 0;
+  }
+  .cp-correction > .cp-row:first-child {
+    position: static;
+    margin: 0;
+    padding: 0 0 var(--space-2xs);
+  }
+  .cp-correction-send {
+    margin: 0;
+    padding: var(--space-2xs) 0;
+  }
+}
+/* 電腦：置中，一行字不拉太長。 */
+.cp-steps {
+  max-width: 32rem;
+}
+.cp-steps[open] {
+  animation: dialog-enter var(--motion-base) var(--ease-decelerate);
+}
+.cp-steps::backdrop {
+  animation: backdrop-enter var(--motion-fast) var(--ease-standard);
+}
+/* 手機：從下面拉出來，貼著底邊；底部選單在它後面。別的視窗靠上是為了讓出鍵盤（styles.css 的
+   dialog[open]），這裡沒有要打字的欄位，不需要讓。 */
+@media (max-width: 48rem) {
+  .cp-steps[open] {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+  .cp-steps > .cp-correction {
+    padding-bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
+  }
+  .cp-steps .cp-correction-send {
+    bottom: 0;
+    margin-bottom: calc(
+      -1 * (var(--space-md) + env(safe-area-inset-bottom, 0px))
+    );
+    padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
+  }
+}
+.cp-steps :is(p, h3) {
+  margin: 0;
+}
+.cp-steps .cp-alert {
+  margin-top: var(--space-xs);
+}
+.cp-steps [data-now],
+.cp-steps li > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--space-xs);
+}
+.cp-steps :is(h2, h3):focus-visible {
+  outline-offset: 2px;
+}
+
+/* 三步：左邊一排圓點連成線，目前那一步加底色，做完的打勾。 */
+.cp-step-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cp-step-list > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-xs);
+  position: relative;
+  padding-bottom: var(--space-sm);
+}
+.cp-step-list > li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  inset: 1.75rem auto 0 0.875rem;
+  border-inline-start: 1px solid var(--line-strong);
+}
+.cp-dot {
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-circle);
+  color: var(--ink-muted);
+  font-weight: var(--weight-bold);
+  line-height: 1;
+  place-items: center;
+}
+.cp-step-list h3 {
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+  line-height: 1.75rem;
+}
+[aria-current] > .cp-dot {
+  border-color: var(--amber);
+  background: var(--cp-mark);
+  color: var(--ink);
+}
+.cp-step-list [aria-current] h3 {
+  color: var(--ink);
+  font-size: var(--text-md);
+}
+[data-done] > .cp-dot {
+  border-color: var(--forest);
+  background: var(--forest-light);
+  color: var(--forest-dark);
+}
+[data-done] > .cp-dot::before {
+  width: 0.4em;
+  height: 0.75em;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  content: '';
+  rotate: 45deg;
+  translate: 0 -15%;
+}
+
+/* 放大字：圓點只佔標題那一行，說明與按鈕用整個寬度，不排成一排。 */
+@container cp-dialog (width < 14em) {
+  .cp-step-list > li::before {
+    display: none;
+  }
+  .cp-steps .cp-step-list > li > div {
+    display: contents;
+  }
+  .cp-steps li > div > :not(h3) {
+    grid-column: 1 / -1;
+  }
+  /* 一句話比一行長時，整句不拆會把逗號、句號擠到行首：改成照一般中文換行。 */
+  .cp-steps :is(p, h3) {
+    word-break: normal;
+    text-wrap: balance;
+  }
+  .cp-steps .cp-actions .cp-button {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+}
+
+/* 為什麼不能約：四顆一樣大，選到的和工作臺的膠囊同一種樣子（淺綠底、深框、打勾）。 */
+.cp-steps fieldset {
+  min-width: 0;
+}
+.cp-steps .cp-why {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2xs);
+  padding: 0;
+  border: 0;
+}
+@container cp-dialog (width < 14em) {
+  .cp-steps .cp-why {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container cp-dialog (width > 28em) {
+  .cp-steps .cp-why {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.cp-why > legend {
+  padding: 0;
+  margin-bottom: var(--space-2xs);
+  color: var(--ink);
+  font-size: var(--text-md);
+}
+.cp-correction .cp-why > label {
+  display: grid;
+  position: relative;
+  min-height: var(--control-height-md);
+  padding: var(--space-2xs);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  color: var(--forest-dark);
+  cursor: pointer;
+  place-content: center;
+  text-align: center;
+}
+.cp-why > label > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+.cp-steps .cp-why:has([aria-invalid]) > label {
+  border-color: var(--danger);
+}
+.cp-correction .cp-why > label:has(:checked) {
+  border-color: var(--forest);
+  background: var(--forest-light);
+  box-shadow: inset 0 0 0 1px var(--forest);
+}
+.cp-why > label:has(:checked)::before {
+  position: absolute;
+  inset: 0.25em 0.45em auto auto;
+  width: 0.22em;
+  height: 0.45em;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  content: '';
+  rotate: 45deg;
+}
+.cp-why > label:has(:focus-visible) {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 還沒按「刪好了」就關掉：原位留一句，和卡片同一種框、淡黃底。 */
+.cp-remind {
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-lg);
+  border-color: var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--amber-light);
+}
+.cp-remind p {
+  margin: 0;
+  color: var(--ink);
+}
+.cp-remind p:first-child {
+  font-weight: var(--weight-bold);
+}
+:is(.cp-steps, .cp-remind) .cp-button {
+  text-align: center;
+}
+@media (min-width: 48.01rem) {
+  .cp-remind {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+    align-items: center;
+  }
+}
+@media (max-width: 48rem) {
+  .cp-remind {
+    padding-inline: min(var(--space-xs), 4vw);
+  }
+}
+@media (forced-colors: active) {
+  .cp-why > label:has(:checked),
+  [aria-current] > .cp-dot {
+    border-color: Highlight;
+  }
+}

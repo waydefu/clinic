@@ -64,7 +64,8 @@ let sentSlot;
 // 上次送出不知道有沒有成功：那一格變成已占用，多半就是自己約到的。
 let unsure = false;
 // 從日曆審核帶來的：{ patientId, patientName, candidateId, startsAt, takeover }。
-// takeover：審核頁確認過伺服器會接手那一格（時間不改的話）。
+// takeover：審核頁確認過伺服器會接手那一格（時間不改的話）。看不懂的事件沒有客人
+// （patientId、patientName 是 undefined），時段不能約時也沒有 startsAt。
 let suggestion;
 // 接手日曆上手打的事件：{ candidateId, startsAt, read }。時間鎖定為事件的時間；
 // 預填的姓名電話只放在表單欄位裡，不進網址、瀏覽器儲存或 log，離開就清掉。
@@ -96,9 +97,10 @@ const SOURCES = [
 ];
 
 /** 帶著日曆來的客人或事件：一般的「建立預約」要先丟掉。 */
-const carried = () => known() !== undefined || takeover !== undefined;
+const carried = () => (suggestion ?? followUp ?? takeover) !== undefined;
 /** 身分已經由伺服器認得的客人：不再問姓名電話，只送患者 id。 */
-const known = () => suggestion ?? followUp;
+const known = () =>
+  suggestion?.patientId === undefined ? followUp : suggestion;
 /** 選好的那一格；手上的時段裡沒有時，用送出那時候的。 */
 const chosenSlot = ({ slots }) =>
   slots.find(({ id }) => id === slotId) ??
@@ -483,7 +485,8 @@ function draw(ctx) {
   // 只剩一種就不用選，寫在時間那一行。
   elements['booking-kind'].hidden = takeover !== undefined;
   const returning = elements['booking-returning'];
-  returning.hidden = kind !== 'follow_up' || suggestion !== undefined;
+  returning.hidden =
+    kind !== 'follow_up' || suggestion?.patientId !== undefined;
   if (!returning.hidden) {
     const focused = document.activeElement?.closest('#booking-returning');
     const key = /** @type {any} */ (document.activeElement)?.value;
@@ -517,12 +520,14 @@ function draw(ctx) {
       ? takeoverNote(takeover)
       : suggestion === undefined
         ? ''
-        : `來自 Google 日曆：${suggestion.patientName} ${slotWhen(suggestion.startsAt)}。資料已經在系統裡，選好看什麼和告知方式就能建立。${
-            slot !== undefined &&
-            Date.parse(slot.startsAt) !== Date.parse(suggestion.startsAt)
-              ? '時間和日曆上不一樣，建立後 Google 上那一筆要自己刪掉。'
-              : ''
-          }`;
+        : suggestion.patientId === undefined
+          ? `來自 Google 日曆${suggestion.startsAt ? `：${slotWhen(suggestion.startsAt)}` : ''}。請看日曆上的標題，填上客人資料；建好會回到日曆審核的下一步。`
+          : `來自 Google 日曆：${suggestion.patientName} ${slotWhen(suggestion.startsAt)}。資料已經在系統裡，選好看什麼和告知方式就能建立。${
+              slot !== undefined &&
+              Date.parse(slot.startsAt) !== Date.parse(suggestion.startsAt)
+                ? '時間和日曆上不一樣，建立後 Google 上那一筆要自己刪掉。'
+                : ''
+            }`;
   // 接手的時間照 Google 日曆，不能改：月曆收起來，只留一行時間。
   elements.slots.hidden = takeover !== undefined;
   const group = elements['booking-slot-group'];
@@ -694,14 +699,15 @@ function fromVisit(state, sourceId) {
 
 /**
  * 客人、看什麼、上次的告知方式先帶好。`keepTakeover`：接手日曆事件時在同一頁從名單選
- * 這位客人，鎖定的時間要留著；從別頁進來的一律不留，免得沾到另一位客人。
+ * 這位客人，鎖定的時間要留著；從別頁進來的一律不留，免得沾到另一位客人。看不懂的事件
+ * 帶來的時間也一樣留著。
  */
 function fillFollowUp(ctx, customer, keepTakeover = false) {
   const { elements } = ctx;
   if (customer === undefined) return;
-  const carriedTakeover = keepTakeover ? takeover : undefined;
+  const kept = keepTakeover ? [takeover, suggestion, suggestion && slotId] : [];
   clear(ctx);
-  takeover = carriedTakeover;
+  [takeover, suggestion, slotId] = kept;
   kind = 'follow_up';
   followUp = customer;
   for (const input of elements['booking-items'].querySelectorAll('input'))
@@ -730,6 +736,7 @@ export async function openSuggestion(ctx, detail) {
   ctx.open();
   showForm(ctx);
   draw(ctx);
+  if (detail.startsAt === undefined) return;
 
   // 事件可能在還沒讀到的月份；不先讀回來，會把空著的時段說成不可預約。
   const month = taipeiDate(detail.startsAt).slice(0, 7);
@@ -1084,8 +1091,16 @@ async function leave(ctx) {
     }))
   )
     return;
+  const left = suggestion;
   clear(ctx);
   ctx.back();
+  // 看不懂的事件：回到日曆審核同一筆的步驟單。
+  if (left !== undefined && left.patientId === undefined)
+    window.dispatchEvent(
+      new CustomEvent('beauessence:calendar-booking-left', {
+        detail: { candidateId: left.candidateId }
+      })
+    );
 }
 
 let bound = false;

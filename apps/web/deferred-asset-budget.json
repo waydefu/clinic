@@ -15,6 +15,10 @@
     "budgetBytes": 2048,
     "justification": "日曆審核頁最上面的通知區（還沒送到 Google 日曆的預約、日曆上要看一下的接手）：有一筆要列才載入的 modules/calendar-notices.js。實測 1,822 B 加約 12% 餘裕；從日曆 session 桶與 calendarOnDemand 桶搬出來，兩桶都不因此調高，見 PERF-CALENDAR-NOTICES-2026-12-18。"
   },
+  "calendarSteps": {
+    "budgetBytes": 8704,
+    "justification": "日曆審核「這個事件要看一下」的步驟單（modules/calendar-steps.js 與 calendar-steps.css）：按了那張卡的一列、或這個分頁還有沒走完的一筆才載入。實測 8,066 B 加約 8% 餘裕；日曆 session 桶與 calendarOnDemand 桶都不因此調高，見 PERF-CALENDAR-STEPS-2026-12-26。"
+  },
   "signIn": {
     "budgetBytes": 11264,
     "justification": "登入頁的標誌檔與描繪、登入後的展開動畫（modules/signin-motion.js 與它用的 assets/brand-lockup.svg）；只有看得到登入頁、或剛登入重新載入的人才下載，不進工作臺首次載入。"

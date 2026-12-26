@@ -866,7 +866,8 @@ async function main() {
     intakePrint,
     patientManaged,
     patientBrand,
-    clearBanner
+    clearBanner,
+    calendarSteps
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -886,7 +887,8 @@ async function main() {
     read('intake-print.css'),
     read('patient-managed.css'),
     read('patient-brand.css'),
-    read('clear-banner.css')
+    read('clear-banner.css'),
+    read('calendar-steps.css')
   ]);
 
   const base = definedTokens(styles);
@@ -1039,6 +1041,19 @@ async function main() {
         scope: new Set([
           ...withBase(workbench),
           ...definedTokens(calendarPilot)
+        ]),
+        full: true
+      }
+    ],
+    // calendar-steps.css 是按了「這是什麼？」才載入的步驟單，在 calendar-pilot.css 之後。
+    [
+      'calendar-steps.css',
+      {
+        source: calendarSteps,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(calendarPilot),
+          ...definedTokens(calendarSteps)
         ]),
         full: true
       }

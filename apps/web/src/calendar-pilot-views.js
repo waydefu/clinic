@@ -42,6 +42,8 @@ export function planCalendarScreen({ search = '', role, isPatient = false }) {
       showDeliveryFailures: CALENDAR_DELIVERY_FAILURE_ROLES.includes(role),
       // 伺服器權限同日曆審核：櫃檯也看得到，也能按「知道了」；其他角色不發請求。
       showTakeoverNotices: CALENDAR_REVIEW_ROLES.includes(role),
+      // 能審核日曆的角色都能建立預約（和 modules/permissions.js 的一致由測試對齊）。
+      mayBook: CALENDAR_REVIEW_ROLES.includes(role),
       requests: [STATUS, CANDIDATES, AVAILABILITY, PATIENTS]
     };
   return maintainer

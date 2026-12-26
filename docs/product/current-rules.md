@@ -379,7 +379,8 @@
 - **審核卡片顯示什麼**：只顯示病人姓名，不帶電話、生日、國籍、備註與代碼；只給有日曆審核權限的人，由伺服器檢查。姓名不存進審核紀錄。（[STAFF-LIST-PATIENT-DISPLAY-2026-11-23](phase-1-decision-register.md#staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
 - **審核清單的分類**：「兩邊都改過」與「在 Google 日曆被刪除」的預約，都算在「預約」；「要看一下」只放看不懂、找不到是哪位客人的事件。（[UI-RESCORE-FIXES-2026-12-25](phase-1-decision-register.md#ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核)）
 - **手機的選單**：日曆審核在手機上和工作臺用同一條底部選單，標在「日曆」；登出在「更多」。電腦維持頁首的「返回工作臺」與「登出」。離開審核頁時，工作臺有沒存的內容才先問。（[CALENDAR-MOBILE-NAV-2026-12-26](phase-1-decision-register.md#calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單)）
-- **看不懂的日曆事件**：不顯示原標題，因為可能有個人資料；改放「在 Google 日曆打開」按鈕，開到那一天。（[UI-RESCORE-FIXES-2026-12-25](phase-1-decision-register.md#ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核)）
+- **看不懂的日曆事件**：不顯示原標題，因為可能有個人資料；改放按鈕，開到 Google 日曆那一天。（[UI-RESCORE-FIXES-2026-12-25](phase-1-decision-register.md#ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核)）
+- **看不懂的事件怎麼處理**：先選是客人預約、忙碌還是都不是。客人預約照三步走：到工作臺建立預約、按「不採用這筆事件」、最後才刪 Google 日曆那一格；前一步沒完成就不出現後一步的按鈕。還沒刪的會留一句提醒，按「刪好了」才收。（[CALENDAR-UNKNOWN-STEPS-2026-12-26](phase-1-decision-register.md#calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單)）
 - **日曆上的忙碌**：不會自己生效，員工按「採用」後才會關閉那段時間。那段時間已有客人就不採用，項目留在待審清單；不採用則照舊開放。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
 - **櫃台採用忙碌**：櫃台也可以採用，等於能經由日曆關閉時段（待確認）。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
 - **採用日曆時間不限多遠**：員工審核時採用日曆上的時間，不受客人自己預約的期限限制。（[BOOKING-HORIZON-2026-12-17](phase-1-decision-register.md#booking-horizon-2026-12-17客人自己約最遠-3-個月櫃台不限)）
@@ -835,6 +836,7 @@ a2f308dfd15c cal-sync-dir-2026-09-11-calendar-sync-product-slo
 effb573a4489 calendar-expiry-2026-12-23c1-日曆同步的使用期限延到-2027-03-31
 fca9862f9098 calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊
 97c935434484 calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單
+3db15e3524cf calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單
 9c58ba80019d complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面
 e994dd7718b6 consultant-after-arrival-2026-12-26-到診後看診完成前都可以補選諮詢師
 6b229ce7a17f contact-tasks-2026-12-17要聯絡的客人清單
@@ -884,6 +886,7 @@ d2c7617bbde7 owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13
 70026a43d0ad perf-calendar-notices-2026-12-18日曆審核頁的通知區另立一桶
 3438f2f12157 perf-calendar-on-demand-2026-12-17日曆審核用到才載入的部分另立一桶
 4ae8c79e4b76 perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib
+91c2206fffe5 perf-calendar-steps-2026-12-26-日曆審核的步驟單另立一桶
 d8dc87418dbc perf-deferred-budget-2026-12-02延後載入預算拆成日曆-session-與商務分頁兩桶
 819f47755806 perf-e2b-budget-2026-12-03e2b-後重評-indexhtml-scripttotal-與-patienthtml-stylesheet
 d1f513305106 perf-e3-budget-2026-12-03e3-預約頁收尾後重評-patienthtml-stylesheettotal-與-indexhtml-scripttotal

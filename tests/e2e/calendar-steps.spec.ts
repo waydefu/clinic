@@ -1,0 +1,1060 @@
+import AxeBuilder from '@axe-core/playwright';
+
+import { initialState } from '../../apps/web/public/modules/state-schema.js';
+import { expect, test } from './support/test';
+import { paintedContrast } from './support/painted-contrast.js';
+import { doubleText } from './support/text-size.js';
+import { suppressDailyNotice } from './support/workbench.js';
+
+// CALENDAR-UNKNOWN-STEPS-2026-12-26：日曆審核「這個事件要看一下」的步驟單。
+// 合成資料；每一條路由都是假的。這裡是正式環境的樣子：讀不到測試客人名單（503）。
+
+type Page = import('@playwright/test').Page;
+type Route = import('@playwright/test').Route;
+type Json = Record<string, unknown>;
+
+const REVIEW = '/staff?calendarPilot=1&internalTestBooking=1';
+const START = '2030-09-04T06:00:00.000Z';
+const END = '2030-09-04T06:30:00.000Z';
+const ID = 'cand_unknown_001';
+const NAME = '合成患者甲';
+const PHONE = '0912345678';
+const STEP_1 = '到工作臺建立預約';
+const STEP_2 = '不採用這筆事件';
+const STEP_3 = '刪掉 Google 日曆那一格';
+const REMIND = '記得到 Google 日曆刪掉原本那一格';
+
+const unknown = (extra: Json = {}): Json => ({
+  candidateId: ID,
+  kind: 'invalid_format',
+  status: 'pending',
+  displayLabel: '格式需修正',
+  sourceVersion: 1,
+  expectedVersion: 3,
+  validationErrors: ['title_format_invalid'],
+  createdAt: '2030-09-01T00:00:00.000Z',
+  appointmentId: null,
+  startsAt: START,
+  endsAt: END,
+  before: null,
+  ...extra
+});
+const busy = (id: string, day: number): Json => ({
+  ...unknown(),
+  candidateId: id,
+  kind: 'create_block',
+  displayLabel: '忙碌：會議',
+  validationErrors: [],
+  startsAt: `2030-09-0${day}T01:00:00.000Z`,
+  endsAt: `2030-09-0${day}T02:00:00.000Z`
+});
+
+/** 日曆審核與工作臺，同一位登入的員工。 */
+async function open(
+  page: Page,
+  options: {
+    candidates?: Json[];
+    blocks?: Json[] | null;
+    patients?: boolean;
+    role?: string;
+    /** 回答決定（reject／correct）；回傳 true 表示已經回答。 */
+    decide?: (count: number, route: Route) => Promise<boolean>;
+    booking?: (count: number, route: Route) => Promise<boolean>;
+  } = {}
+) {
+  const role = options.role ?? 'front_desk';
+  const state = {
+    candidates: options.candidates ?? [
+      busy('cand_before', 3),
+      unknown(),
+      busy('cand_after', 5)
+    ],
+    decisions: [] as { path: string; body: Json }[],
+    bookings: [] as Json[]
+  };
+  await suppressDailyNotice(page);
+  await page.addInitScript((value) => {
+    if (sessionStorage.getItem('e2eSeeded')) return;
+    sessionStorage.setItem('e2eSeeded', '1');
+    sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+    sessionStorage.setItem('calPilotRole', value);
+  }, role);
+  await page.route('**/v1/**', async (route) => {
+    const request = route.request();
+    const { pathname: path, searchParams } = new URL(request.url());
+    const json = (body: unknown) => route.fulfill({ json: body });
+    if (path === '/v1/calendar-session/me')
+      return json({ actorId: 'opaque_server_staff', actorRole: role });
+    if (path === '/v1/calendar-session/client-config')
+      return json({
+        apiKey: 'test-api-key',
+        authDomain: 'example.invalid',
+        projectId: 'test-project',
+        appId: 'test-app-id'
+      });
+    if (path === '/v1/calendar-session' && request.method() === 'DELETE')
+      return json({ signedOut: true });
+    if (path === '/v1/calendar/status')
+      return json({
+        health: 'healthy',
+        activeSource: null,
+        lastSuccessfulSyncAt: new Date().toISOString(),
+        nextScheduledSyncAt: null,
+        pendingCandidateCount: state.candidates.length,
+        conflictCount: 0,
+        expiresAt: '2030-09-30T00:00:00.000Z'
+      });
+    if (path === '/v1/calendar/candidates') return json(state.candidates);
+    if (path === '/v1/calendar/availability')
+      return options.blocks === null
+        ? route.fulfill({ status: 503, json: {} })
+        : json({
+            generatedAt: '2030-09-01T00:00:00.000Z',
+            sourceVersion: 1,
+            blocks: options.blocks ?? []
+          });
+    if (path === '/v1/calendar/synthetic-patients')
+      return options.patients === true
+        ? json([{ patientCode: 'A17' }])
+        : route.fulfill({ status: 503, json: {} });
+    if (/calendar-(takeover-notices|delivery-failures)$/.test(path))
+      return json({ items: [], truncated: false });
+    const decision = /^\/v1\/calendar\/candidates\/([^/]+)\/[a-z]+$/.exec(path);
+    if (decision !== null) {
+      state.decisions.push({ path, body: request.postDataJSON() as Json });
+      if (await options.decide?.(state.decisions.length, route)) return;
+      state.candidates = state.candidates.filter(
+        (item) => item['candidateId'] !== decision[1]
+      );
+      return json({ candidate: {}, projection: null });
+    }
+    if (path === '/v1/slots')
+      return json({
+        slots: ['06:00', '07:00'].map((at, index) => ({
+          slotId: `slot_${index}`,
+          kind: 'initial',
+          startsAt: `2030-09-04T${at}:00.000Z`,
+          available: true
+        }))
+      });
+    if (path === '/v1/schedule')
+      return json({
+        publishedVersion: 1,
+        publishedAt: '2030-01-01T00:00:00.000Z',
+        schedule: initialState().schedule
+      });
+    if (path === '/v1/bookings' && request.method() === 'GET')
+      return json({ appointments: [], range: searchParams.get('range') });
+    if (path === '/v1/bookings') {
+      state.bookings.push(request.postDataJSON() as Json);
+      if (await options.booking?.(state.bookings.length, route)) return;
+      return route.fulfill({
+        status: 201,
+        json: {
+          appointmentId: 'appointment_steps_001',
+          status: 'confirmed',
+          startsAt: START,
+          endsAt: END
+        }
+      });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto(REVIEW);
+  await expect(card(page)).toBeVisible();
+  return state;
+}
+
+const card = (page: Page) =>
+  page.locator(`[data-candidates] > li[data-candidate-id="${ID}"]`);
+const row = (page: Page, name: string) =>
+  card(page).getByRole('button', { name });
+const sheet = (page: Page, name: string) => page.getByRole('dialog', { name });
+const guest = (page: Page) => sheet(page, '客人預約');
+const now = (page: Page) => page.locator('dialog [aria-current="step"]');
+const reminder = (page: Page) =>
+  page.locator(`[data-candidates] > [data-remind="${ID}"]`);
+const stored = (page: Page) =>
+  page.evaluate(() => JSON.stringify([{ ...sessionStorage }, location.href]));
+
+async function toWorkbench(page: Page) {
+  await row(page, '客人預約').click();
+  await guest(page).getByRole('button', { name: '去建立預約' }).click();
+  await expect(page.locator('#booking-section')).toBeVisible();
+  await expect(page.locator('#booking-suggestion')).toBeVisible();
+}
+
+async function fillAndBook(page: Page) {
+  await page.locator('#booking-name').fill(NAME);
+  await page.locator('#booking-phone').fill(PHONE);
+  await page.locator('#booking-birth-month').fill('3');
+  await page.locator('#booking-birth-day').fill('8');
+  await page.locator('#booking-nationality [value="domestic"]').check();
+  await page
+    .locator('#booking-items [data-booking-item="service_snoring"]')
+    .check();
+  await page.locator('#booking-notice-channel [value="front_desk"]').check();
+  await page.locator('#booking-form button[type="submit"]').click();
+}
+
+/** 三步裡的第 2 步：預約已經在別的地方建好。 */
+async function toStepTwo(page: Page) {
+  await row(page, '客人預約').click();
+  await guest(page).getByRole('button', { name: '已經建好了' }).click();
+  await expect(now(page)).toContainText(STEP_2);
+}
+
+test.describe('這個事件要看一下：卡片', () => {
+  test('寫一句原因、時間、看標題的按鈕與三列選項，不再列一長串說明', async ({
+    page
+  }) => {
+    await open(page);
+    const item = card(page);
+    await expect(item.locator('.cp-headline')).toHaveText('這個事件要看一下');
+    await expect(item).toContainText('標題看不出是哪一種。');
+    await expect(item.locator('.cp-diff')).toContainText('14:00');
+    const look = item.getByRole('link', { name: '看 Google 上的標題' });
+    await expect(look).toHaveAttribute(
+      'href',
+      'https://calendar.google.com/calendar/r/day/2030/9/4'
+    );
+    await expect(look).toHaveAttribute('target', '_blank');
+    await expect(
+      item.getByRole('heading', { name: '這是什麼？' })
+    ).toBeVisible();
+    await expect(item.getByRole('button')).toHaveText([
+      '客人預約到工作臺建立，分三步',
+      '忙碌這段時間不給客人約',
+      '都不是從清單拿掉'
+    ]);
+    await expect(item).not.toContainText('先看 Google 日曆上的標題');
+    await expect(item).not.toContainText('不採用這筆事件');
+    // 原標題可能有個資：伺服器沒有給，畫面也不說。
+    await expect(item).not.toContainText('格式需修正');
+  });
+
+  // 圖示以前借工作臺選單裡的：櫃台看不到「營業時間」，那一格拿掉後，重畫的卡片就變成禁止符號。
+  test('三列各有自己的圖示，清單重讀後也一樣', async ({ page }) => {
+    await open(page);
+    const icons = () =>
+      card(page)
+        .locator('[data-ask] > svg:first-child')
+        .evaluateAll((all) => all.map((one) => one.innerHTML));
+    const before = await icons();
+    expect(new Set(before).size).toBe(3);
+    await page.evaluate(() => {
+      for (const node of document.querySelectorAll('[data-icon]'))
+        if (!node.closest('.cp-shell')) node.remove();
+    });
+    await page.locator('[data-refresh]').click();
+    await expect(page.getByRole('status')).toContainText('已讀取最新的清單');
+    expect(await icons()).toEqual(before);
+    await expect(
+      card(page).locator('[data-ask] > svg:last-child path')
+    ).toHaveCount(3);
+  });
+
+  test('沒有建立預約權限的角色看不到「客人預約」', async ({ page }) => {
+    await open(page, { role: 'consultant' });
+    await expect(card(page).locator('[data-ask]')).toHaveCount(2);
+    await expect(row(page, '客人預約')).toHaveCount(0);
+    await expect(row(page, '忙碌')).toBeVisible();
+  });
+});
+
+test.describe('客人預約：三步', () => {
+  test('建立預約、不採用、刪掉 Google 那一格，一次只出現目前那一步的按鈕', async ({
+    page
+  }) => {
+    const state = await open(page);
+    await row(page, '客人預約').click();
+    const dialog = guest(page);
+    await expect(dialog).toContainText('9月4日（三）');
+    await expect(dialog.getByRole('listitem')).toHaveCount(3);
+    await expect(now(page)).toContainText('時間會先帶好，補上客人資料就行。');
+    await expect(dialog.getByRole('button')).toHaveText([
+      '關閉',
+      '已經建好了',
+      '去建立預約'
+    ]);
+    await expect(dialog.getByRole('link')).toHaveCount(0);
+    await dialog.getByRole('button', { name: '去建立預約' }).click();
+
+    // 工作臺：只帶時間，客人資料空著等人填。
+    await expect(page.locator('#booking-suggestion-label')).toContainText(
+      '來自 Google 日曆：2030年9月4日（三）14:00。'
+    );
+    await expect(page.locator('#booking-slot-hint')).not.toContainText('時間');
+    await expect(page.locator('#booking-name')).toBeVisible();
+    await expect(page.locator('#booking-name')).toHaveValue('');
+    expect(await stored(page)).not.toContain('2030-09-04');
+    await fillAndBook(page);
+    await expect.poll(() => state.bookings.length).toBe(1);
+    // 和一般的「建立預約」一模一樣的內容：不走接手，也不多帶候選編號。
+    const [body] = state.bookings;
+    expect(body).toMatchObject({ slotId: 'slot_0', bookingKind: 'initial' });
+    expect(JSON.stringify(body)).not.toContain(ID);
+    expect(body).not.toHaveProperty('calendarCandidateId');
+    expect(body).not.toHaveProperty('onBehalfPatientId');
+
+    // 建好自動回來，停在第 2 步；第 1 步打勾，還沒有送出任何決定。
+    await expect(now(page)).toContainText(STEP_2);
+    await expect(dialog.getByRole('listitem').first()).toContainText('已完成');
+    await expect(dialog.getByRole('button')).toHaveText([
+      '關閉',
+      '不採用這筆事件'
+    ]);
+    expect(state.decisions).toEqual([]);
+    for (const secret of [NAME, PHONE])
+      expect(await stored(page)).not.toContain(secret);
+
+    // 直接送出，不再跳一次確認框；走原本的決定路徑與識別碼。
+    await dialog.getByRole('button', { name: '不採用這筆事件' }).click();
+    await expect(now(page)).toContainText(STEP_3);
+    expect(state.decisions).toHaveLength(1);
+    expect(state.decisions[0]?.path).toBe(
+      `/v1/calendar/candidates/${ID}/reject`
+    );
+    expect(state.decisions[0]?.body).toEqual({
+      idempotencyKey: expect.any(String),
+      expectedVersion: 3
+    });
+    await expect(card(page)).toHaveCount(0);
+    await expect(
+      dialog.getByRole('link', { name: '去 Google 日曆刪' })
+    ).toHaveAttribute(
+      'href',
+      'https://calendar.google.com/calendar/r/day/2030/9/4'
+    );
+    await dialog.getByRole('button', { name: '刪好了' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(reminder(page)).toHaveCount(0);
+    expect(await stored(page)).not.toContain(ID);
+    // 焦點到接下來的那一張，不掉回頁面最上面。
+    await expect(
+      page.locator('[data-candidate-id="cand_after"] .cp-headline')
+    ).toBeFocused();
+  });
+
+  test('「已經建好了」只往下走，不送出任何決定；關掉重開可以改', async ({
+    page
+  }) => {
+    const state = await open(page);
+    await toStepTwo(page);
+    expect(state.decisions).toEqual([]);
+    await guest(page).getByRole('button', { name: '關閉' }).click();
+    await row(page, '客人預約').click();
+    await expect(now(page)).toContainText(STEP_1);
+    expect(state.decisions).toEqual([]);
+  });
+
+  test('連按「不採用這筆事件」只送出一次', async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const state = await open(page, {
+      decide: async () => {
+        await held;
+        return false;
+      }
+    });
+    await toStepTwo(page);
+    const send = guest(page).getByRole('button', { name: /不採用|正在送出/u });
+    await send.click();
+    await expect(send).toHaveText('正在送出…');
+    // 鎖住的按鈕用 aria-disabled，按了還是會收到 click。
+    await send.click({ force: true });
+    release();
+    await expect(now(page)).toContainText(STEP_3);
+    expect(state.decisions).toHaveLength(1);
+  });
+
+  const block = { kind: 'busy', displayLabel: '忙碌', startsAt: START };
+  for (const { name, extra, blocks, reason } of [
+    {
+      name: '已經過了',
+      extra: {
+        startsAt: '2020-09-04T06:00:00.000Z',
+        endsAt: '2020-09-04T06:30:00.000Z'
+      },
+      reason: '這個時間已經過了。'
+    },
+    {
+      name: '不是 30 分鐘',
+      extra: { endsAt: '2030-09-04T07:00:00.000Z' },
+      reason: '這一格不是 30 分鐘。'
+    },
+    {
+      name: '已經有人約',
+      blocks: [{ ...block, endsAt: END }],
+      reason: '這段時間已經設成不開放。'
+    },
+    {
+      name: '讀不到已約時段',
+      blocks: null,
+      reason: '現在讀不到哪些時段已經約了。'
+    },
+    {
+      name: '讀不到事件時間',
+      extra: { startsAt: null, endsAt: null },
+      reason: '請自己選時間'
+    }
+  ] as { name: string; extra?: Json; blocks?: Json[] | null; reason: string }[])
+    test(`${name}：不說時間會帶好，但照樣可以去建立`, async ({ page }) => {
+      await open(page, {
+        candidates: [unknown(extra)],
+        ...(blocks === undefined ? {} : { blocks })
+      });
+      await row(page, '客人預約').click();
+      await expect(now(page)).toContainText(reason);
+      await expect(now(page)).toContainText('請自己選時間，再補上客人資料。');
+      await expect(guest(page)).not.toContainText('時間會先帶好');
+      await guest(page).getByRole('button', { name: '去建立預約' }).click();
+      await expect(page.locator('#booking-name')).toBeVisible();
+      await expect(page.locator('#booking-suggestion-label')).toContainText(
+        '來自 Google 日曆。'
+      );
+      // 沒有替他選時間：還是要自己選。
+      await expect(page.locator('#booking-slot-hint')).toContainText('時');
+      await expect(page.locator('#slots .is-selected')).toHaveCount(0);
+    });
+});
+
+test.describe('中途返回：回到同一筆，停在對的那一步', () => {
+  test('按「先不要」回到第 1 步', async ({ page }) => {
+    const state = await open(page);
+    await toWorkbench(page);
+    await page.locator('#booking-leave').click();
+    await expect(now(page)).toContainText(STEP_1);
+    await expect(card(page)).toBeVisible();
+    // 可以再去一次，時間照樣帶好。
+    await guest(page).getByRole('button', { name: '去建立預約' }).click();
+    await fillAndBook(page);
+    await expect(now(page)).toContainText(STEP_2);
+    expect(state.bookings).toHaveLength(1);
+  });
+
+  test('從選單按「日曆」回來（整頁重新載入）', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    await toWorkbench(page);
+    await page
+      .getByRole('navigation')
+      .getByRole('link', { name: /日曆/u })
+      .click();
+    await expect(now(page)).toContainText(STEP_1);
+  });
+
+  test('瀏覽器上一頁', async ({ page }) => {
+    await open(page);
+    await toWorkbench(page);
+    await page.goBack();
+    await expect(now(page)).toContainText(STEP_1);
+    await expect(card(page)).toBeVisible();
+  });
+
+  test('有沒存的內容先問，選「繼續填」就留在原地', async ({ page }) => {
+    await open(page);
+    await toWorkbench(page);
+    await page.locator('#booking-name').fill(NAME);
+    await page.locator('#booking-leave').click();
+    const ask = page.locator('.confirm-dialog');
+    await expect(ask).toContainText('這一筆還沒建立');
+    await ask.getByRole('button', { name: '繼續填' }).click();
+    await expect(page.locator('#booking-name')).toHaveValue(NAME);
+    await expect(guest(page)).toHaveCount(0);
+    await page.locator('#booking-leave').click();
+    await ask.getByRole('button', { name: '清掉並離開' }).click();
+    await expect(now(page)).toContainText(STEP_1);
+  });
+
+  test('在工作臺的時候被別人處理掉：說明，不再打開步驟單', async ({ page }) => {
+    const state = await open(page);
+    await toWorkbench(page);
+    state.candidates = [busy('cand_after', 5)];
+    await page.locator('#booking-leave').click();
+    await expect(page.locator('[data-status-line]')).toContainText(
+      '剛才那一筆已經不在清單上'
+    );
+    await expect(guest(page)).toHaveCount(0);
+  });
+
+  test('預約建好後重新整理，還是第 2 步', async ({ page }) => {
+    await open(page);
+    await toWorkbench(page);
+    await fillAndBook(page);
+    await expect(now(page)).toContainText(STEP_2);
+    await page.goto(REVIEW);
+    await expect(now(page)).toContainText(STEP_2);
+    // 自己關掉的不再跳出來；按那一列還是接著第 2 步。
+    await guest(page).getByRole('button', { name: '關閉' }).click();
+    await page.reload();
+    await expect(card(page)).toBeVisible();
+    await expect(guest(page)).toHaveCount(0);
+    await row(page, '客人預約').click();
+    await expect(now(page)).toContainText(STEP_2);
+  });
+});
+
+test.describe('還沒刪 Google 那一格的提醒', () => {
+  test('沒按「刪好了」就關掉：原位留一句，重新整理還在，按了才收', async ({
+    page
+  }) => {
+    await open(page);
+    await toStepTwo(page);
+    await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
+    await expect(now(page)).toContainText(STEP_3);
+    await page.keyboard.press('Escape');
+    await expect(reminder(page)).toContainText(REMIND);
+    // 在原本的位置：前一張與後一張的中間；焦點留在這一格。
+    expect(
+      await page
+        .locator('[data-candidates] > li')
+        .evaluateAll((items) =>
+          items.map(
+            (item) =>
+              (item as HTMLElement).dataset['candidateId'] ??
+              (item as HTMLElement).dataset['remind']
+          )
+        )
+    ).toEqual(['cand_before', ID, 'cand_after']);
+    await expect(reminder(page).getByRole('link')).toBeFocused();
+    // 處理完的結果四秒後會收掉，這一句不會。
+    await page.waitForTimeout(5_000);
+    await expect(reminder(page)).toBeVisible();
+
+    const saved = await stored(page);
+    expect(saved).toContain(ID);
+    expect(saved).not.toContain('2030-09');
+    expect(saved).not.toContain('9月');
+    await page.reload();
+    await expect(reminder(page)).toContainText(REMIND);
+    await expect(
+      reminder(page).getByRole('link', { name: '去 Google 日曆刪' })
+    ).toHaveAttribute('href', 'https://calendar.google.com/calendar/r');
+    await reminder(page).getByRole('button', { name: '刪好了' }).click();
+    await expect(reminder(page)).toHaveCount(0);
+    await page.reload();
+    await expect(
+      page.locator('[data-candidate-id="cand_after"]')
+    ).toBeVisible();
+    await expect(reminder(page)).toHaveCount(0);
+  });
+
+  test('清單空了提醒還在，也不說兩邊都一致', async ({ page }) => {
+    await open(page, { candidates: [unknown()], role: 'manager' });
+    await toStepTwo(page);
+    await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
+    await guest(page).getByRole('button', { name: '關閉' }).click();
+    await expect(reminder(page)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      '日曆的變更都處理完了'
+    );
+  });
+
+  test('登出就清掉', async ({ page }) => {
+    await open(page);
+    await toStepTwo(page);
+    await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
+    await guest(page).getByRole('button', { name: '關閉' }).click();
+    await expect(reminder(page)).toBeVisible();
+    expect(await stored(page)).toContain(ID);
+    await page.locator('[data-logout]').click();
+    await expect.poll(() => stored(page).catch(() => ID)).not.toContain(ID);
+  });
+});
+
+test.describe('忙碌', () => {
+  test('原因不先選、沒選不送出；照原本的時間設成忙碌', async ({ page }) => {
+    const state = await open(page);
+    await row(page, '忙碌').click();
+    const dialog = sheet(page, '忙碌');
+    await expect(dialog.getByRole('radio')).toHaveCount(4);
+    await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(dialog.locator('[name="busyStartDate"]')).toBeHidden();
+    const send = dialog.getByRole('button', { name: '設成忙碌時段' });
+    await send.click();
+    await expect(dialog.getByRole('alert')).toHaveText('請選原因。');
+    expect(state.decisions).toEqual([]);
+    await dialog.getByText('會議', { exact: true }).click();
+    await expect(dialog.getByRole('radio', { name: '會議' })).toBeChecked();
+    await send.click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.decisions).toEqual([
+      {
+        path: `/v1/calendar/candidates/${ID}/correct`,
+        body: {
+          idempotencyKey: expect.any(String),
+          expectedVersion: 3,
+          kind: 'busy',
+          busyReason: 'meeting',
+          timeRange: { kind: 'timed', startsAt: START, endsAt: END }
+        }
+      }
+    ]);
+    await expect(page.locator('[data-status-line]')).toContainText(
+      '客人不能再預約這段時間'
+    );
+  });
+
+  test('「改時間」打開時間欄位，改過的才送出去', async ({ page }) => {
+    const state = await open(page);
+    await row(page, '忙碌').click();
+    const dialog = sheet(page, '忙碌');
+    await dialog.getByRole('button', { name: '改時間' }).click();
+    await expect(dialog.locator('[name="busyStartDate"]')).toBeFocused();
+    await expect(dialog.locator('[name="busyStartDate"]')).toHaveValue(
+      '2030-09-04'
+    );
+    await expect(dialog.getByLabel('開始時間')).toHaveValue('14:00');
+    await dialog.getByText('休假', { exact: true }).click();
+    await dialog.getByLabel('結束時間').selectOption('13:00');
+    await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText(
+      '忙碌結束時間必須晚於開始時間。'
+    );
+    await expect(dialog.getByLabel('結束時間')).toBeFocused();
+    await dialog.getByLabel('結束時間').selectOption('16:15');
+    await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.decisions[0]?.body['timeRange']).toEqual({
+      kind: 'timed',
+      startsAt: START,
+      endsAt: '2030-09-04T08:15:00.000Z'
+    });
+  });
+
+  test('讀不到時間：直接給時間欄位，整天也可以', async ({ page }) => {
+    const state = await open(page, {
+      candidates: [unknown({ startsAt: null, endsAt: null })]
+    });
+    await row(page, '忙碌').click();
+    const dialog = sheet(page, '忙碌');
+    await expect(dialog.locator('[name="busyStartDate"]')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '改時間' })).toHaveCount(0);
+    await dialog.getByText('其他', { exact: true }).click();
+    await dialog.getByLabel('時間類型').selectOption('all_day');
+    await dialog.locator('[name="startDate"]').fill('2030-09-10');
+    await dialog.locator('[name="endDate"]').fill('2030-09-12');
+    await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.decisions[0]?.body).toMatchObject({
+      busyReason: 'other',
+      timeRange: {
+        kind: 'all_day',
+        startDate: '2030-09-10',
+        endDate: '2030-09-12'
+      }
+    });
+  });
+});
+
+test.describe('都不是', () => {
+  test('寫清楚後果，按一次就送出；「先不要」什麼都不做', async ({ page }) => {
+    const state = await open(page);
+    await row(page, '都不是').click();
+    const dialog = sheet(page, '都不是');
+    await expect(dialog).toContainText(
+      '不會新增預約或忙碌，Google 日曆那一格會留著。'
+    );
+    await dialog.getByRole('button', { name: '先不要' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.decisions).toEqual([]);
+    await row(page, '都不是').click();
+    await dialog.getByRole('button', { name: '不採用這筆事件' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(card(page)).toHaveCount(0);
+    expect(state.decisions).toEqual([
+      {
+        path: `/v1/calendar/candidates/${ID}/reject`,
+        body: { idempotencyKey: expect.any(String), expectedVersion: 3 }
+      }
+    ]);
+    // 沒有預約要刪，所以不留提醒。
+    await expect(reminder(page)).toHaveCount(0);
+  });
+});
+
+test.describe('沒有成功', () => {
+  for (const { name, answer, message } of [
+    {
+      name: '斷線',
+      answer: (route: Route) => route.abort(),
+      message: '網路斷了，不確定「不採用這筆事件」有沒有完成'
+    },
+    {
+      name: '500',
+      answer: (route: Route) => route.fulfill({ status: 500, json: {} }),
+      message: '不確定「不採用這筆事件」有沒有完成'
+    },
+    {
+      name: '伺服器拒絕',
+      answer: (route: Route) =>
+        route.fulfill({
+          status: 400,
+          json: { error: { code: 'INVALID', message: '這筆資料不完整。' } }
+        }),
+      message: '「不採用這筆事件」沒有完成，資料沒有變。這筆資料不完整。'
+    }
+  ])
+    test(`${name}：說明寫在步驟單裡，再按一次沿用同一個識別碼`, async ({
+      page
+    }) => {
+      const state = await open(page, {
+        decide: async (count, route) => {
+          if (count > 1) return false;
+          await answer(route);
+          return true;
+        }
+      });
+      await toStepTwo(page);
+      const send = guest(page).getByRole('button', {
+        name: '不採用這筆事件'
+      });
+      await send.click();
+      const alert = guest(page).getByRole('alert');
+      await expect(alert).toContainText(message);
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      await expect(send).toBeInViewport({ ratio: 1 });
+      await expect(send).toBeFocused();
+      await send.click();
+      await expect(now(page)).toContainText(STEP_3);
+      const [first, second] = state.decisions.map(
+        ({ body }) => body['idempotencyKey']
+      );
+      if (name === '伺服器拒絕') expect(second).not.toBe(first);
+      else expect(second).toBe(first);
+    });
+
+  test('第 2 步被別人先處理：說明，接著看 Google 那一格', async ({ page }) => {
+    const state = await open(page, {
+      decide: async (_count, route) => {
+        state.candidates = [busy('cand_after', 5)];
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: 'CONFLICT', message: '資料已更新。' } }
+        });
+        return true;
+      }
+    });
+    await toStepTwo(page);
+    await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
+    await expect(now(page)).toContainText(STEP_3);
+    await expect(guest(page).getByRole('alert')).toContainText(
+      '這筆剛被別人處理過，已經不在清單上。'
+    );
+  });
+
+  for (const [kind, send] of [
+    ['都不是', '不採用這筆事件'],
+    ['忙碌', '設成忙碌時段']
+  ] as const)
+    test(`「${kind}」被別人先處理：說明，按「知道了」關掉`, async ({
+      page
+    }) => {
+      const state = await open(page, {
+        decide: async (_count, route) => {
+          state.candidates = [busy('cand_after', 5)];
+          await route.fulfill({
+            status: 409,
+            json: { error: { code: 'CONFLICT', message: '資料已更新。' } }
+          });
+          return true;
+        }
+      });
+      await row(page, kind).click();
+      const dialog = sheet(page, kind);
+      if (kind === '忙碌')
+        await dialog.getByText('會議', { exact: true }).click();
+      await dialog.getByRole('button', { name: send }).click();
+      await expect(dialog.getByRole('alert')).toContainText(
+        '這筆剛被別人處理過，已經不在清單上。'
+      );
+      await expect(dialog.getByRole('button', { name: send })).toHaveCount(0);
+      await dialog.getByRole('button', { name: '知道了' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(card(page)).toHaveCount(0);
+    });
+
+  test('Google 上又改過：換成新的時間，請人看過再按', async ({ page }) => {
+    const state = await open(page, {
+      decide: async (count, route) => {
+        if (count > 1) return false;
+        state.candidates = [
+          unknown({
+            expectedVersion: 4,
+            startsAt: '2030-09-04T07:00:00.000Z',
+            endsAt: '2030-09-04T07:30:00.000Z'
+          })
+        ];
+        await route.fulfill({ status: 409, json: {} });
+        return true;
+      }
+    });
+    await toStepTwo(page);
+    const send = guest(page).getByRole('button', { name: '不採用這筆事件' });
+    await send.click();
+    await expect(guest(page).getByRole('alert')).toHaveText(
+      '這筆剛更新過。請看過時間再按一次。'
+    );
+    await expect(guest(page)).toContainText('15:00');
+    await expect(now(page)).toContainText(STEP_2);
+    await send.click();
+    await expect(now(page)).toContainText(STEP_3);
+    expect(state.decisions[1]?.body['expectedVersion']).toBe(4);
+  });
+
+  test('送出途中關掉步驟單：失敗寫在那張卡片上', async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await open(page, {
+      decide: async (_count, route) => {
+        await held;
+        await route.fulfill({ status: 500, json: {} });
+        return true;
+      }
+    });
+    await row(page, '都不是').click();
+    const dialog = sheet(page, '都不是');
+    await dialog.getByRole('button', { name: '不採用這筆事件' }).click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    release();
+    await expect(card(page).getByRole('alert')).toContainText(
+      '不確定「不採用這筆事件」有沒有完成'
+    );
+  });
+
+  test('去工作臺之前這一筆已經不在：留在步驟單裡說明', async ({ page }) => {
+    const state = await open(page);
+    await row(page, '客人預約').click();
+    state.candidates = [];
+    await guest(page).getByRole('button', { name: '去建立預約' }).click();
+    await expect(guest(page).getByRole('alert')).toContainText(
+      '已經不在清單上'
+    );
+    await expect(page.locator('#booking-section')).toBeHidden();
+  });
+});
+
+test.describe('步驟單怎麼開、怎麼關', () => {
+  for (const kind of ['客人預約', '忙碌', '都不是'])
+    test(`${kind}：焦點進得去，Esc 關掉回到原本那一列`, async ({ page }) => {
+      await open(page);
+      await row(page, kind).focus();
+      await page.keyboard.press('Enter');
+      const dialog = sheet(page, kind);
+      await expect(dialog).toBeVisible();
+      // 報讀器：步驟單的名稱之後，唸目前那一步。
+      const heading =
+        kind === '客人預約'
+          ? dialog.getByRole('heading', {
+              name: '第 1 步，共 3 步： 到工作臺建立預約'
+            })
+          : dialog.getByRole('heading', { name: kind });
+      await expect(heading).toBeFocused();
+      // Tab 只在步驟單裡走。
+      for (let press = 0; press < 12; press += 1) {
+        await page.keyboard.press('Tab');
+        expect(
+          await page.evaluate(
+            () =>
+              document.activeElement === document.body ||
+              document.activeElement?.closest('dialog') !== null
+          )
+        ).toBe(true);
+      }
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect(row(page, kind)).toBeFocused();
+    });
+
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+    [390, 844],
+    [1280, 800]
+  ] as const)
+    for (const zoom of [1, 2])
+      test(`${width}×${height}${zoom === 2 ? '、文字 200%' : ''}：主要按鈕看得到，蓋在底部選單上面`, async ({
+        page
+      }) => {
+        await page.setViewportSize({ width, height });
+        await open(page);
+        if (zoom === 2) await doubleText(page);
+        for (const [kind, primary] of [
+          ['客人預約', '去建立預約'],
+          ['忙碌', '設成忙碌時段'],
+          ['都不是', '不採用這筆事件']
+        ] as const) {
+          await row(page, kind).click();
+          const dialog = sheet(page, kind);
+          const button = dialog.getByRole('button', { name: primary });
+          await expect(button).toBeInViewport({ ratio: 0.99 });
+          // 按得到的就是它：沒有被底部選單或別的東西蓋住。
+          await expect
+            .poll(() =>
+              button.evaluate((node) => {
+                const box = node.getBoundingClientRect();
+                return document
+                  .elementFromPoint(
+                    box.x + box.width / 2,
+                    box.y + box.height / 2
+                  )
+                  ?.closest('button')?.textContent;
+              })
+            )
+            .toBe(primary);
+          // 進場時會往上移 4px：等它停下來再量。
+          await dialog.evaluate((node) =>
+            Promise.all(node.getAnimations().map(({ finished }) => finished))
+          );
+          const box = await dialog.evaluate((node) => {
+            const { left, right, bottom } = node.getBoundingClientRect();
+            return {
+              left,
+              right,
+              gap: window.innerHeight - bottom,
+              spill: node.scrollWidth - node.clientWidth
+            };
+          });
+          expect(box.spill).toBeLessThanOrEqual(0);
+          if (width <= 768) {
+            expect(box.left).toBe(0);
+            expect(Math.abs(box.gap)).toBeLessThan(1);
+          } else {
+            // 電腦：置中，不超過其他視窗的寬度。
+            expect(Math.abs(box.left - (width - box.right))).toBeLessThan(20);
+            expect(box.right - box.left).toBeLessThanOrEqual(680);
+          }
+          await page.keyboard.press('Escape');
+        }
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth
+          )
+        ).toBeLessThanOrEqual(0);
+      });
+
+  for (const width of [320, 390])
+    test(`${width}px、文字 200%：說明的逗號、句號不跑到行首，步驟標題不剩一個字`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      await doubleText(page);
+      for (const kind of ['客人預約', '都不是']) {
+        await row(page, kind).click();
+        // 每一行的字：同一個高度的算一行。
+        const lines = await sheet(page, kind).evaluate((node) =>
+          [...node.querySelectorAll('[data-now] p, [data-now] h3')].flatMap(
+            (block) => {
+              const walk = document.createTreeWalker(
+                block,
+                NodeFilter.SHOW_TEXT
+              );
+              const found = new Map<number, string>();
+              while (walk.nextNode()) {
+                const text = walk.currentNode as Text;
+                if (text.parentElement!.closest('.cp-sr')) continue;
+                for (let at = 0; at < text.length; at += 1) {
+                  const range = document.createRange();
+                  range.setStart(text, at);
+                  range.setEnd(text, at + 1);
+                  const { bottom } = range.getBoundingClientRect();
+                  const line = Math.round(bottom / 8);
+                  found.set(line, (found.get(line) ?? '') + text.data[at]);
+                }
+              }
+              return [...found.values()];
+            }
+          )
+        );
+        expect(lines.length).toBeGreaterThan(1);
+        for (const line of lines) {
+          expect(line).not.toMatch(/^[，。、；：」）]/);
+          expect(line.length, line).toBeGreaterThan(1);
+        }
+        await page.keyboard.press('Escape');
+      }
+    });
+});
+
+test('三個主題：步驟單與提醒的字都看得清楚，沒有無障礙的嚴重問題', async ({
+  page
+}) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const check = async (scope: string, words: string[]) => {
+    for (const theme of ['light', 'warm', 'dark']) {
+      await page.evaluate(
+        (name) => document.documentElement.setAttribute('data-theme', name),
+        theme
+      );
+      for (const part of words)
+        await expect
+          .poll(
+            () =>
+              paintedContrast(page, page.locator(`${scope} ${part}`).first()),
+            { message: `${theme} ${scope} ${part}` }
+          )
+          .toBeGreaterThanOrEqual(4.5);
+      const { violations } = await new AxeBuilder({ page })
+        .include(scope)
+        .withTags(['wcag2a', 'wcag2aa'])
+        .analyze();
+      expect(
+        violations.filter(({ impact }) =>
+          ['serious', 'critical'].includes(impact ?? '')
+        ),
+        theme
+      ).toEqual([]);
+    }
+  };
+  await check(`li[data-candidate-id="${ID}"]`, ['.cp-ask small', '.cp-ask h3']);
+  await row(page, '忙碌').click();
+  await sheet(page, '忙碌').getByText('會議', { exact: true }).click();
+  await check('.cp-steps', ['.cp-why label', '[data-busy-note]']);
+  await page.keyboard.press('Escape');
+  await toStepTwo(page);
+  await check('.cp-steps', [
+    'li[data-done] h3',
+    '[data-now] h3',
+    '[data-now] p',
+    '.cp-button-primary'
+  ]);
+  await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
+  await expect(now(page)).toContainText(STEP_3);
+  await guest(page).getByRole('button', { name: '關閉' }).click();
+  await check(`[data-remind="${ID}"]`, ['p']);
+});
+
+test('樣式或程式抓不到：卡片上說明，可以重新整理', async ({ page }) => {
+  await page.route('**/calendar-steps*.css', (route) => route.abort());
+  await open(page);
+  await row(page, '都不是').click();
+  await expect(card(page).getByRole('alert')).toContainText(
+    '這個功能目前無法載入'
+  );
+  await expect(
+    card(page).getByRole('button', { name: '重新整理頁面' })
+  ).toBeVisible();
+});
+
+test('合成測試環境：第 1 步多一條「補上資料」，直接補成預約', async ({
+  page
+}) => {
+  const state = await open(page, { patients: true });
+  await row(page, '客人預約').click();
+  await guest(page).getByRole('button', { name: '補上資料' }).click();
+  const drawer = sheet(page, '補上資料');
+  await expect(drawer).toBeVisible();
+  await expect(guest(page)).toHaveCount(0);
+  await expect(drawer.locator('[name="patientCode"]')).toBeFocused();
+  await drawer.locator('[name="patientCode"]').selectOption('A17');
+  await drawer.locator('[name="bookingKind"]').selectOption('initial');
+  await drawer.locator('[name="serviceId"]').selectOption('service_snoring');
+  await page.keyboard.press('Escape');
+  await expect(row(page, '客人預約')).toBeFocused();
+  expect(state.decisions).toEqual([]);
+});

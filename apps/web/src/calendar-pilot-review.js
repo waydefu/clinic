@@ -337,12 +337,23 @@ const BUSY_EFFECT = {
 
 const KIND_WORDS = { initial: '初診', follow_up: '回診' };
 
+const VALIDATION_LABELS = {
+  title_missing: '缺少標題',
+  title_format_invalid: '標題看不出是哪一種',
+  patient_code_unknown: '客人代碼不存在',
+  time_missing: '缺少開始或結束時間',
+  time_invalid: '開始或結束時間不對',
+  appointment_all_day: '預約不能設為整天',
+  appointment_duration_invalid: '預約必須為 30 分鐘',
+  appointment_off_grid: '時間沒有對到時段',
+  appointment_outside_hours: '那個時間沒有開放預約',
+  busy_reason_unknown: '看不出忙碌的原因'
+};
+
 /**
  * takeable：卡片上有「新增這筆預約」可以按，下一步就是按它。
- * busyOnly：現在只能設成忙碌，預約要到工作臺建立。「不採用」只記下這筆處理過，診所與
- * Google 日曆都不動，所以另外約好之後用它結掉這張卡。
  */
-export function candidateDetail(candidate, takeable = false, busyOnly = false) {
+export function candidateDetail(candidate, takeable = false) {
   const label = readableLabel(candidate.displayLabel);
   const prefill = candidate.titlePrefill;
   if (prefill !== undefined)
@@ -371,10 +382,15 @@ export function candidateDetail(candidate, takeable = false, busyOnly = false) {
     : candidate.status === 'conflict' && candidate.kind !== 'conflict'
       ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
       : '';
+  // 只寫一句為什麼看不懂；怎麼處理由卡片下面的「這是什麼？」接著問。
   if (candidate.displayLabel === '格式需修正')
     return (
       clinicOnly ||
-      `先看 Google 日曆上的標題。${busyOnly ? '\n忙碌：按「設成忙碌時段」\n客人的預約：到工作臺建立，再按「不採用這筆事件」，最後刪 Google 那一格\n都不是：按「不採用這筆事件」' : '預約或忙碌就補上資料，都不是就不採用'}`
+      `${
+        candidate.validationErrors
+          ?.map((code) => VALIDATION_LABELS[code] ?? '有一項內容看不懂')
+          .join('，') || VALIDATION_LABELS.title_format_invalid
+      }。`
     );
   const what = candidate.appointmentPatientName
     ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。
@@ -644,107 +660,6 @@ export function syncMetrics(sync, healthLabel) {
     ],
     ['測試結束', timeParts(sync.expiresAt)]
   ];
-}
-
-/** 時段依台北日期分天，每天再分上午、下午、晚上。 */
-export function slotDays(slots) {
-  const days = new Map();
-  for (const slot of slots) {
-    const day = taipeiDay(slot.startsAt);
-    if (!days.has(day.key)) days.set(day.key, { ...day, slots: [] });
-    const clock = taipeiClock(slot.startsAt);
-    const hour = Number(clock.slice(0, 2));
-    days.get(day.key).slots.push({
-      startsAt: slot.startsAt,
-      clock,
-      period: hour < 12 ? '上午' : hour < 18 ? '下午' : '晚上'
-    });
-  }
-  return [...days.values()];
-}
-
-// 整組填好才一次放進選單：WebKit 只在選單自己的子節點變動時重算 required，先放空的
-// 組再補選項，只有一組時會一直記成「沒選」，按送出沒有反應。
-function grouped(select, items, groupOf, fill) {
-  const groups = [];
-  for (const item of items) {
-    if (groups.at(-1)?.label !== groupOf(item))
-      groups.push(
-        Object.assign(document.createElement('optgroup'), {
-          label: groupOf(item)
-        })
-      );
-    const option = document.createElement('option');
-    fill(option, item);
-    groups.at(-1).append(option);
-  }
-  select.append(...groups);
-}
-
-/**
- * 先選日期、再選當天時段，取代一個 200 多項的下拉。preferredIso 所在那天
- * 有時段就預設選它（例如候選原本的日期）。
- */
-export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
-  const days = slotDays(slots);
-  daySelect.replaceChildren();
-  grouped(
-    daySelect,
-    days,
-    (day) => `${day.month} 月`,
-    (option, day) => {
-      option.value = day.key;
-      option.textContent = day.label;
-    }
-  );
-  const preferred = preferredIso ? taipeiDay(preferredIso).key : undefined;
-  // 原本的那一天不能約時，退到離它最近的一天，不退到最早的一天。
-  const nearest = (items, distance) =>
-    items.reduce(
-      (best, item) =>
-        best === undefined || distance(item) < distance(best) ? item : best,
-      undefined
-    );
-  daySelect.value =
-    (
-      days.find((day) => day.key === preferred) ??
-      (preferred === undefined
-        ? days[0]
-        : nearest(days, (day) =>
-            Math.abs(Date.parse(day.key) - Date.parse(preferred))
-          ))
-    )?.key ?? '';
-  const renderTimes = () => {
-    timeSelect.replaceChildren();
-    const day = days.find((item) => item.key === daySelect.value);
-    if (day === undefined) {
-      const option = document.createElement('option');
-      option.value = '';
-      option.textContent = '目前沒有可預約時段';
-      timeSelect.append(option);
-    } else
-      grouped(
-        timeSelect,
-        day.slots,
-        (slot) => slot.period,
-        (option, slot) => {
-          option.value = slot.startsAt;
-          option.textContent = slot.clock;
-        }
-      );
-    // 預設選離原本那個時間最近的一格，不是當天最早的一格。
-    if (day !== undefined && preferredIso) {
-      const wanted = Date.parse(preferredIso);
-      timeSelect.value =
-        nearest(day.slots, (slot) =>
-          Math.abs(Date.parse(slot.startsAt) - wanted)
-        )?.startsAt ?? '';
-    }
-    timeSelect.disabled = day === undefined;
-    daySelect.disabled = day === undefined;
-  };
-  daySelect.onchange = renderTimes;
-  renderTimes();
 }
 
 const CONFLICT_TAIL =

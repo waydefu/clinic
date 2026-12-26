@@ -140,4 +140,6 @@
 | PATIENT-COPY-2026-12-26 客人預約頁的說明文字：不寫台北時間、健保卡照法規改、其餘縮短 | 2026-12-26 | approved |
 | CALENDAR-MOBILE-NAV-2026-12-26 日曆審核的手機版加上工作臺的底部選單 | 2026-12-26 | approved |
 | CONSULTANT-AFTER-ARRIVAL-2026-12-26 到診後、看診完成前都可以補選諮詢師 | 2026-12-26 | approved |
+| CALENDAR-UNKNOWN-STEPS-2026-12-26 日曆審核看不懂的事件改成步驟單 | 2026-12-26 | approved |
+| PERF-CALENDAR-STEPS-2026-12-26 日曆審核的步驟單另立一桶 | 2026-12-26 | approved |
 | Approval record template | — | （未標 Status） |
