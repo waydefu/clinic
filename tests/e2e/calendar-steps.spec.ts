@@ -233,6 +233,27 @@ test.describe('這個事件要看一下：卡片', () => {
     await expect(item).not.toContainText('格式需修正');
   });
 
+  // 圖示以前借工作臺選單裡的：櫃台看不到「營業時間」，那一格拿掉後，重畫的卡片就變成禁止符號。
+  test('三列各有自己的圖示，清單重讀後也一樣', async ({ page }) => {
+    await open(page);
+    const icons = () =>
+      card(page)
+        .locator('[data-ask] > svg:first-child')
+        .evaluateAll((all) => all.map((one) => one.innerHTML));
+    const before = await icons();
+    expect(new Set(before).size).toBe(3);
+    await page.evaluate(() => {
+      for (const node of document.querySelectorAll('[data-icon]'))
+        if (!node.closest('.cp-shell')) node.remove();
+    });
+    await page.locator('[data-refresh]').click();
+    await expect(page.getByRole('status')).toContainText('已讀取最新的清單');
+    expect(await icons()).toEqual(before);
+    await expect(
+      card(page).locator('[data-ask] > svg:last-child path')
+    ).toHaveCount(3);
+  });
+
   test('沒有建立預約權限的角色看不到「客人預約」', async ({ page }) => {
     await open(page, { role: 'consultant' });
     await expect(card(page).locator('[data-ask]')).toHaveCount(2);

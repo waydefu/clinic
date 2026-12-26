@@ -821,25 +821,36 @@ function openInGoogle(candidate, label = '在 Google 日曆打開') {
 const svg = (paths) =>
   `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 const ASKS = [
-  ['book', 'me', '客人預約', '到工作臺建立，分三步'],
-  ['busy', 'clock', '忙碌', '這段時間不給客人約'],
-  ['none', '', '都不是', '從清單拿掉']
+  [
+    'book',
+    '<circle cx="12" cy="8.5" r="3.7"/><path d="M5 19.5c.6-3.8 3-5.5 7-5.5s6.4 1.7 7 5.5"/>',
+    '客人預約',
+    '到工作臺建立，分三步'
+  ],
+  [
+    'busy',
+    '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.3h4"/>',
+    '忙碌',
+    '這段時間不給客人約'
+  ],
+  [
+    'none',
+    '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+    '都不是',
+    '從清單拿掉'
+  ]
 ];
 
 /** 「這是什麼？」與三列選項：選了才打開步驟單，這裡不送出任何決定。 */
 function askWhat(item, candidate, context) {
-  // 圖示借用工作臺選單裡已經畫好的，不另外下載。
-  const icon = (name) =>
-    document.querySelector(`[data-icon="${name}"]`)?.innerHTML ??
-    svg('<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>');
   const ask = textNode('div', 'cp-ask', '');
   ask.innerHTML = assertRenderable(
     `<h3>這是什麼？</h3>${ASKS.filter(
       ([kind]) => kind !== 'book' || context.mayBook
     )
       .map(
-        ([kind, name, title, hint]) =>
-          `<button class="cp-button" type="button" data-ask="${kind}">${icon(name)}<span>${title}<small>${hint}</small></span>${icon('chevronRight')}</button>`
+        ([kind, paths, title, hint]) =>
+          `<button class="cp-button" type="button" data-ask="${kind}">${svg(paths)}<span>${title}<small>${hint}</small></span>${svg('<path d="m9 6 6 6-6 6"/>')}</button>`
       )
       .join('')}`
   );
