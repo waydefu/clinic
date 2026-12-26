@@ -3324,13 +3324,13 @@ test.describe('客人預約頁的零星小瑕疵', () => {
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test('送出結果不明：說重試不行就來電', async ({ page }) => {
+  test('送出結果不明：寫明不會重複，離開了就來電', async ({ page }) => {
     await openBooking(page, {
       posts: [{ status: 503, code: 'SERVICE_UNAVAILABLE' }]
     });
     await send(page);
     await expect(page.locator('#patient-submit-status')).toContainText(
-      '不會重複；如果重試還是不行，請來電 02-2577-1314。'
+      '不會重複；離開了請來電 02-2577-1314。'
     );
   });
 

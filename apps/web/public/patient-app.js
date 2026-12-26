@@ -1487,7 +1487,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         ? `還不確定有沒有約成。請按「重試」，不會重複${
             snapshot.bookingKind === 'follow_up'
               ? '，或先用「查詢／取消回診」確認。'
-              : `；如果重試還是不行，請來電 ${CLINIC.phoneDisplay}。`
+              : `；離開了請來電 ${CLINIC.phoneDisplay}。`
           }`
         : isSlotTaken(error)
           ? notSent('沒約到', '這個時段不能約了，請選別的。')
@@ -2020,7 +2020,7 @@ function applyLocalStorageNotices() {
 
 const environmentBadge = document.querySelector('.environment-badge');
 if (apiMode) {
-  environmentBadge.lastChild.textContent = 'INTERNAL TEST';
+  environmentBadge.lastChild.textContent = '內部測試';
   elements['patient-env-boundary'].textContent = '內部測試頁面 · 非正式上線';
   elements['patient-preview-warning'].textContent = API_STORAGE_NOTICE.warning;
   phrases(
@@ -2028,7 +2028,7 @@ if (apiMode) {
     API_STORAGE_NOTICE.confirmation
   );
 } else if (isOnline) {
-  environmentBadge.lastChild.textContent = 'ONLINE PREVIEW';
+  environmentBadge.lastChild.textContent = '線上預覽';
   elements['patient-env-boundary'].textContent =
     '公開網址持有人可存取 · 資料只保存在本機瀏覽器';
   applyLocalStorageNotices();

@@ -542,7 +542,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     ).toContainText('LOCAL TEST ONLY');
     await expect(
       page.locator('.patient-notice .environment-badge')
-    ).not.toContainText('INTERNAL TEST');
+    ).not.toContainText('內部測試');
     // 給客人看的標題上不放英文小標（測試版徽章與標誌除外）。
     await expect(page.locator('.eyebrow')).toHaveCount(0);
   });
@@ -567,7 +567,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await expect(
       page.locator('.patient-notice .environment-badge')
-    ).toContainText('INTERNAL TEST');
+    ).toContainText('內部測試');
   });
 
   const fixedReadSlot = {
