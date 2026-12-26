@@ -4552,6 +4552,7 @@ clinic's own site. The owner selected the repository schedule later on
 | 2026-12-27 | 日曆 session（`calendarSession`） | 69,632 B | 71,680 B | 69,640 B | 標題與重點字的淡彩漸層 |
 | 2026-12-27 | 預約頁樣式（`/patient.html` stylesheet） | 12,800 B（12.5 KiB） | 13,824 B（13.5 KiB） | 12,801 B | 同上 |
 | 2026-12-27 | 日曆審核步驟單（`calendarSteps`） | 8,704 B | 9,216 B | 8,738 B | 關掉步驟單的當下就記好，馬上重新整理不會再跳出來 |
+| 2026-12-27 | 工作臺程式（`/index.html` script） | 73,728 B（72 KiB） | 77,824 B（76 KiB） | 73,898 B | 每分鐘重畫後焦點留在原位；本週打開一筆時不搶焦點 |
 
 - Status: approved
 

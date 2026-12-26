@@ -383,7 +383,11 @@
 
 .st-row > .st-fields {
   align-items: center;
-  flex-wrap: nowrap;
+}
+
+/* 放大字放不下時按鈕換到下一行，「加入」不拆成兩行。 */
+.st-row .button {
+  white-space: nowrap;
 }
 
 .st-row > .st-fields > input {
@@ -946,14 +950,6 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 
   .st-hours {
     grid-column: 1 / -1;
-  }
-
-  .st-row > .st-fields {
-    flex-wrap: wrap;
-  }
-
-  .st-row .button {
-    white-space: nowrap;
   }
 
   html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {

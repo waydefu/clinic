@@ -1763,17 +1763,18 @@ function maybeShowDailyNotice() {
 const OVERDUE_POLL_MS = 60_000;
 window.setInterval(async () => {
   // 重畫後焦點放回原本那一顆；這個檔延後載入，載不到也照樣更新。
-  const { keepFocus = (redraw) => redraw() } =
-    await import('./modules/workbench-sync.js').catch(() => ({}));
+  const tools = await import('./modules/workbench-sync.js').catch(() => {});
   if (state === undefined) return;
-  keepFocus(() => {
+  const redraw = () => {
     syncBell();
     tickToday();
     // 開著的卡片：到了預約時間，「爽約」自己出現。
     if (cardModule?.openCardId() !== undefined) applyVisitTiming();
     tickWeek();
     applyVisitTiming();
-  });
+  };
+  if (tools) tools.keepFocus(redraw);
+  else redraw();
 }, OVERDUE_POLL_MS);
 
 // 線上模式：其他櫃台或患者自助的預約，這台要看得到（見 workbench-sync.js）。

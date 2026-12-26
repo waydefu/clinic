@@ -218,6 +218,24 @@ for (const [label, width, height, zoom] of [
       expect(bad).toEqual([]);
     });
 
+test('文字放大 200% 時，不開放時段的「加入」不拆成兩行', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.goto('/staff#schedule-section');
+  await settingsReady(page);
+  await doubleText(page);
+  const lines = await page
+    .locator('#blocked-times-form button[type="submit"]')
+    .evaluateAll((all) =>
+      all.map((button) => {
+        const text = document.createRange();
+        text.selectNodeContents(button);
+        return new Set([...text.getClientRects()].map((box) => box.top)).size;
+      })
+    );
+  expect(lines).toEqual([1, 1]);
+});
+
 // 逐項確認：舊版有的操作，新版面都還在而且送得出去。
 test.describe('設定頁既有操作都還在', () => {
   test('新增每週時段、放棄草稿', async ({ page }) => {
