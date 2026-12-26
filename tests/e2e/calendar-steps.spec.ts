@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { expect, test } from './support/test';
+import { inkOf, setTheme } from './support/ink.js';
 import { textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
 import { doubleText } from './support/text-size.js';
@@ -283,6 +284,27 @@ test.describe('這個事件要看一下：卡片', () => {
 });
 
 test.describe('客人預約：三步', () => {
+  test('只有目前這一步的標題最醒目：做完的和還沒輪到的是灰字，三個主題都一樣', async ({
+    page
+  }) => {
+    await open(page);
+    await toStepTwo(page);
+    const titles = guest(page).locator('.cp-step-list h3');
+    await expect(titles).toHaveCount(3);
+    for (const theme of ['light', 'dark', 'warm']) {
+      await setTheme(page, theme);
+      const [done, current, later] = await Promise.all(
+        [0, 1, 2].map((at) => inkOf(titles.nth(at)))
+      );
+      expect({ theme, done, current, later }).toEqual({
+        theme,
+        done: '--ink-muted',
+        current: theme === 'warm' ? '--ink' : '漸層',
+        later: '--ink-muted'
+      });
+    }
+  });
+
   test('建立預約、不採用、刪掉 Google 那一格，一次只出現目前那一步的按鈕', async ({
     page
   }) => {

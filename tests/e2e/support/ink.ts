@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { paintedWords, type PaintedWords } from './painted-contrast';
 import { expect } from './test';
@@ -19,6 +19,21 @@ export async function setTheme(page: Page, theme: string): Promise<void> {
     document.documentElement.setAttribute('data-theme', name);
   }, theme);
 }
+
+/** 畫面上看到的字色：漸層、哪一個顏色變數，或（都不是）算出來的顏色。 */
+export const inkOf = (target: Locator): Promise<string> =>
+  target.evaluate((node) => {
+    const seen = getComputedStyle(node).webkitTextFillColor;
+    if (/^rgba\(.*, 0\)$/.test(seen)) return '漸層';
+    const probe = node.appendChild(document.createElement('i'));
+    probe.style.webkitTextFillColor = 'currentcolor';
+    const name = ['--ink', '--ink-muted'].find((token) => {
+      probe.style.color = `var(${token})`;
+      return getComputedStyle(probe).color === seen;
+    });
+    probe.remove();
+    return name ?? seen;
+  });
 
 /** 字自己是透明的（漸層）那些元素：文字與標籤。 */
 export const tintedText = (page: Page): Promise<string[]> =>
