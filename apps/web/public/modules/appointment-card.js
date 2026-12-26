@@ -74,6 +74,23 @@ export const IDENTITY_ACTIONS = Object.freeze({
     submit: '確定已刪除'
   })
 });
+const nhiCardAction = (nhiCardMissing, done) => ({
+  path: 'nhi-card',
+  pending: '處理中…',
+  working: '正在更新健保卡註記，請稍候。',
+  done,
+  failed: '未更新健保卡註記',
+  body: () => ({ nhiCardMissing })
+});
+/** 只有卡片裡按得到的動作怎麼送出：放在這裡，工作臺第一次打開不用下載。 */
+export const CARD_PLANS = Object.freeze({
+  ...IDENTITY_ACTIONS,
+  nhi_card_set: nhiCardAction(true, (who) => `已補記${who}本次未帶健保卡。`),
+  nhi_card_clear: nhiCardAction(
+    false,
+    (who) => `已拿掉${who}的未帶健保卡註記。`
+  )
+});
 
 const NATIONALITY = { domestic: '本國', foreign: '外國' };
 const segmenter =

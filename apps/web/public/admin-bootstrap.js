@@ -2245,22 +2245,6 @@ const CARD_ACTIONS = {
     failed: '未加上注意標記',
     body: ({ reason }) => ({ flagged: true, reason })
   },
-  nhi_card_set: {
-    path: 'nhi-card',
-    pending: '處理中…',
-    working: '正在更新健保卡註記，請稍候。',
-    done: (who) => `已補記${who}本次未帶健保卡。`,
-    failed: '未更新健保卡註記',
-    body: () => ({ nhiCardMissing: true })
-  },
-  nhi_card_clear: {
-    path: 'nhi-card',
-    pending: '處理中…',
-    working: '正在更新健保卡註記，請稍候。',
-    done: (who) => `已拿掉${who}的未帶健保卡註記。`,
-    failed: '未更新健保卡註記',
-    body: () => ({ nhiCardMissing: false })
-  },
   revert: {
     path: 'arrival-correction',
     pending: '處理中…',
@@ -2273,7 +2257,7 @@ const CARD_ACTIONS = {
   }
 };
 function runCardAction(kind, id, payload, control) {
-  const plan = CARD_ACTIONS[kind] ?? cardModule.IDENTITY_ACTIONS[kind];
+  const plan = CARD_ACTIONS[kind] ?? cardModule.CARD_PLANS[kind];
   const who = appointmentTarget(state, id);
   return runUiAction({
     control,
