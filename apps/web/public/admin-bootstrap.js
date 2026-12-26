@@ -2587,7 +2587,11 @@ async function revealFollowUpForm(id) {
     'start',
     elements.status
   );
-  form?.querySelector('select, input, button')?.focus({ preventScroll: true });
+  // 等版面停下來的時候，人可能已經在表單裡操作：不把焦點搶走。
+  if (!form?.contains(document.activeElement))
+    form
+      ?.querySelector('select, input, button')
+      ?.focus({ preventScroll: true });
 }
 
 // 回診頁「還沒約」那份清單的按鈕沿用今天與找預約同一組處理。
