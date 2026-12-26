@@ -226,6 +226,11 @@ button.patient-slot-date {
   .patient-left {
     padding-inline: var(--space-3xs);
   }
+  /* 有些裝置的字型空白較寬，兩邊會碰到。 */
+  .patient-left,
+  .form-required-note {
+    word-spacing: -0.15em;
+  }
 }
 /* 上面的說明自己有下邊距，標題區不用再加。 */
 .patient-body [data-booking-step='3'] .booking-panel-heading {

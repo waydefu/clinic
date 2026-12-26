@@ -4060,6 +4060,12 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(
       page.locator('[data-candidate-id="cand_inv_011"] .cp-button-primary')
     ).toHaveText('在 Google 日曆打開');
+    // 換主題時顏色會慢慢變：關掉，量到的才是最後的顏色。
+    await page.evaluate(() => {
+      const still = new CSSStyleSheet();
+      still.replaceSync('*, *::before { transition: none !important; }');
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
+    });
     for (const theme of ['light', 'warm', 'dark']) {
       await page.evaluate(
         (name) => document.documentElement.setAttribute('data-theme', name),
@@ -4070,8 +4076,12 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
           const pen = document
             .createElement('canvas')
             .getContext('2d', { willReadFrequently: true })!;
-          // 經過畫布：color-mix 算出來的 color(srgb …) 也能換成 0–255。
+          // 經過畫布：color-mix 算出來的 color(srgb …) 也能換成 0–255。同一個顏色只畫一次，
+          // 不然整份清單在慢的機器上要好幾秒。
+          const known = new Map<string, number>();
           const luminance = (colour: string) => {
+            const seen = known.get(colour);
+            if (seen !== undefined) return seen;
             pen.fillStyle = colour;
             pen.fillRect(0, 0, 1, 1);
             const [r = 0, g = 0, b = 0] = [
@@ -4080,7 +4090,9 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
               const v = raw / 255;
               return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
             });
-            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            const value = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            known.set(colour, value);
+            return value;
           };
           const contrast = (a: string, b: string) => {
             const [x, y] = [luminance(a), luminance(b)];

@@ -405,7 +405,8 @@ test.describe('底部的條寫出還缺什麼', () => {
     const text = (await dock.innerText()).replace(/\s+/g, ' ').trim();
     expect(text).toBe('還缺時間和 6 項資料 建立預約');
     expect((await dock.boundingBox())!.height).toBeLessThanOrEqual(height + 1);
-    expect(await ink()).not.toBe(plain);
+    // 樣式在下一個畫格才套上：量到變了為止。
+    await expect.poll(ink).not.toBe(plain);
     // 同一句由頁面唯一的公告區唸出來。
     await expect(page.locator('#status')).toHaveText('還缺時間和 6 項資料');
     await expect(page.locator('#status')).toHaveAttribute('role', 'status');

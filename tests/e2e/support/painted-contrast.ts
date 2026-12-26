@@ -36,12 +36,13 @@ export async function paintedContrast(
     plain.replaceSync(
       '* { color: transparent !important; transition: none !important; }'
     );
-    document.adoptedStyleSheets.push(plain);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, plain];
     return inks;
   });
   const shot = await page.screenshot();
   await page.evaluate(() => {
-    document.adoptedStyleSheets.pop();
+    // 整份換掉：WebKit 對 pop() 不會重算樣式，字會一直是透明的。
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets].slice(0, -1);
   });
   // 截圖只截得到畫面裡的：有一段在畫面外就量不到，直接說，不當成量過了。
   const { width, height } = page.viewportSize()!;

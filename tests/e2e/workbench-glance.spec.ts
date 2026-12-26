@@ -1211,6 +1211,10 @@ test.describe('預約卡片', () => {
       expect(await look()).toBe('none');
       // 換主題時顏色會慢慢變：關掉，量到的才是最後的顏色。
       await send.evaluate((node) => (node.style.transition = 'none'));
+      // 只量得到畫面裡的：字型較寬時，320 寬的按鈕會在畫面下面。
+      await send.evaluate((node) =>
+        node.scrollIntoView({ block: 'center', behavior: 'instant' })
+      );
       for (const theme of ['dark', 'warm', 'light']) {
         await page.evaluate(
           (name) => document.documentElement.setAttribute('data-theme', name),

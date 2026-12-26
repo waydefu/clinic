@@ -887,8 +887,10 @@ test.describe('查詢改期視窗', () => {
     await openPatientRescheduleControls(page);
     await expandReschedule(page);
     const picker = page.locator('[data-managed-reschedule-slot]');
-    // 不挑第一天：那可能是今天，過了 10:00 就不能再自己改，下面會沒有「改期」可以按。
-    await picker.locator('[data-slot-date]').nth(2).click();
+    // 挑最後一個月：今天那一天過了 10:00 就不能再自己改，下面會沒有「改期」可以按；月底
+    // 時這個月也可能只剩一兩天，挑「第三天」會找不到。
+    await picker.locator('[data-slot-month]').last().click();
+    await picker.locator('[data-slot-date]').first().click();
     await picker.locator('[data-target-slot]').first().click();
     await page.getByRole('button', { name: '確認改期' }).click();
     await expect(page.locator('#booking-lookup-status')).toContainText(
