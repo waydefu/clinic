@@ -641,10 +641,11 @@ export function planTokenReview(sheets) {
         `${name}: 寫死的顏色 ${match[0]}——主題切換不會影響它，請改用 token`
       );
     }
-    // `rgb(from var(--x) …)` 是從 token 算出來的，主題切換會跟著變，不算寫死。
+    // `rgb(from var(--x) …)` 是從 token 算出來的，主題切換會跟著變，不算寫死；
+    // 從寫死的顏色算出來的還是寫死。
     const frozen = [...(FROZEN_COLOURS.get(name) ?? [])];
     for (const match of body.matchAll(
-      /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\((?!\s*from\b)[^)]*\)/gi
+      /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\((?!\s*from\s+var\()[^)]*\)|(?<=:[^;{}]*)(?<![\w.#-])(?:black|white)(?![\w-])/gi
     )) {
       if (frozen.includes(match[0])) {
         frozen.splice(frozen.indexOf(match[0]), 1);

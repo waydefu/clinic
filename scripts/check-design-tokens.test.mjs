@@ -297,8 +297,11 @@ describe('token review', () => {
     'rgba(9, 18, 14, 0.55)',
     'rgb(0 0 0 / 25%)',
     'hsl(160 30% 20%)',
-    'oklch(60% 0.1 160)'
-  ])('rejects the colour function %s outside :root', (color) => {
+    'oklch(60% 0.1 160)',
+    'color(display-p3 1 0 0)',
+    'rgb(from white r g b)',
+    'black'
+  ])('rejects the colour %s outside :root', (color) => {
     const review = planTokenReview(
       sheets([
         {
@@ -326,6 +329,21 @@ describe('token review', () => {
     expect(violations('clinic-site.css', 1)).toBe(0);
     expect(violations('clinic-site.css', 2)).toBe(1);
     expect(violations('styles.css', 1)).toBe(1);
+  });
+
+  it('rejects a fixed colour inside color-mix, not a name that only contains one', () => {
+    const { violations } = planTokenReview(
+      sheets([
+        {
+          name: 'styles.css',
+          source:
+            '.white { white-space: nowrap; color: var(--clinic-white); }\na { background: color-mix(in srgb, white 55%, transparent); }',
+          scope: ['--clinic-white'],
+          full: true
+        }
+      ])
+    );
+    expect(violations).toEqual([expect.stringContaining('寫死的顏色 white')]);
   });
 
   it('accepts a colour computed from a token', () => {

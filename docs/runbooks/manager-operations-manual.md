@@ -93,7 +93,7 @@ CP-05 API 只接受單筆患者（畫面以選取帶入，不手打代碼）；�
 
 ## 7. 員工預約與爽約規則（C-02、C-03、C-07）
 
-依據：決策登記簿 `PHASE1-DECISIONS-2026-12-01`；工作臺畫面 `apps/web/public/modules/admin-view.js` 的 `renderTasks`、`modules/no-show-correction.js`。
+依據：決策登記簿 `PHASE1-DECISIONS-2026-12-01`；工作臺畫面 `apps/web/public/modules/appointment-card.js` 的 `cardActions`、`modules/no-show-correction.js`。
 
 - **C-02 員工預約不受 2 小時前置限制。** 櫃台與主管在工作臺建立或改期，不套用「至少 2 小時前」，只拒絕已經開始或過去的時段；患者自己在預約頁預約仍維持 2 小時。權限只取自登入驗證結果。時段被別人訂走時，系統應報「時段已被占用」，不應誤報成「不足 2 小時」。
 - **C-03 爽約只有主管能更正。** 打開那一筆預約的卡片，按 **更正爽約**（只有主管看得到），選要恢復的狀態與原因後送出，結果會寫入操作紀錄。限制：只能更正當天（台北時間）的爽約；原時段已被訂走、客人未結預約已達上限或時段不在可約格網時會被拒絕並說明原因；櫃台不可更正。到診按錯則用同一張卡片上的 **到診改回**（原因：按錯人、客人其實還沒到）。「爽約只記錄、不自動限制後續預約」（D-005）不變。這兩個按鈕只在連線到診所測試伺服器時出現（`apps/web/public/modules/appointment-card.js` 的 `cardActions`）。

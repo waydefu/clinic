@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { PATIENT_COLLECTIONS } from '../apps/api/src/patients/patient-directory.ts';
 import { BUSINESS_EXPORT_FIELDS } from '../packages/domain/src/business-delivery-export.ts';
 import { sectionText } from './check-docs-links.mjs';
 
@@ -34,7 +35,8 @@ function withoutFencedCode(markdown) {
 function collectionTableValues(section) {
   return [
     ...withoutFencedCode(section).matchAll(
-      /^\|[ \t]*`([^`]+)`(?:[ \t]*\([^|]*\))?[ \t]*\|/gm
+      // A row for keys added later does not say what the collection holds.
+      /^\|[ \t]*`([^`]+)`(?:[ \t]*\((?!additional key)[^|]*\))?[ \t]*\|/gm
     )
   ].map(([, name]) => name);
 }
@@ -46,9 +48,11 @@ function missingCollections(required, section) {
 
 describe('data-field inventory collection baseline', () => {
   it('documents every registered collection', () => {
-    const required = Object.keys(
+    const registered = Object.keys(
       JSON.parse(readFileSync(new URL(REGISTRY, import.meta.url), 'utf8'))
     );
+    // The code no longer uses the first lookup index, but its rows are kept.
+    const required = [...registered, PATIENT_COLLECTIONS.legacyLookupIndex];
     const inventory = readFileSync(
       new URL(
         '../docs/security/data-classification-and-field-inventory-2026-07-29.md',
@@ -57,7 +61,7 @@ describe('data-field inventory collection baseline', () => {
       'utf8'
     );
 
-    expect(required.length).toBeGreaterThan(0);
+    expect(registered.length).toBeGreaterThan(0);
     expect(
       missingCollections(required, sectionText(inventory, SECTION))
     ).toEqual([]);
@@ -100,6 +104,15 @@ describe('data-field inventory collection baseline', () => {
         '| `takeovers` (DECISION-2026-12-14) | x |\n| `slots` and `rows` | x |\n'
       )
     ).toEqual(['takeovers']);
+  });
+
+  it('does not take a row of later keys for the row of the collection', () => {
+    const section =
+      '| `patients` (additional key, 2026-12-17) | x |\n| `states` (additional keys, 2026-12-17) | x |\n';
+    expect(missingCollections(['patients', 'states'], section)).toEqual([
+      'patients',
+      'states'
+    ]);
   });
 
   it('keeps rows after a fence closed only by a matching marker', () => {
