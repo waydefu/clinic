@@ -2097,8 +2097,7 @@ select {
     :is(.appt-time, .next-up-time) .visually-hidden {
       inset-inline-start: -100vw;
     }
-    /* 維持實色：紅字、灰字、不能按的。 */
-    :disabled,
+    /* 維持實色：紅字、灰字。不能按的在 styles.css。 */
     [class*='danger'],
     #sync-title,
     #environment-label,

@@ -210,6 +210,43 @@ for (const size of SIZES)
     });
   });
 
+test('還不能按的按鈕維持實色，和按得下去的看得出不同', async ({ page }) => {
+  /** 不能按的那幾顆裡，還是漸層的字。 */
+  const off = (scope: string) =>
+    page.locator(scope).evaluateAll((nodes) => ({
+      count: nodes.length,
+      tinted: nodes
+        .flatMap((node) => [node, ...node.querySelectorAll('*')])
+        .filter(
+          (node) =>
+            getComputedStyle(node).backgroundClip.startsWith('text') ||
+            /^rgba\(.*, 0\)$/.test(getComputedStyle(node).webkitTextFillColor)
+        )
+        .map((node) => node.textContent.trim())
+    }));
+  await openDesk(page);
+  await openCard(deskCard(page, '陳小安'));
+  const early = '#today-list [aria-disabled="true"]';
+  await expect(page.locator(early).filter({ hasText: '爽約' })).toBeVisible();
+  for (const theme of ['light', 'dark']) {
+    await setTheme(page, theme);
+    const { count, tinted } = await off(early);
+    expect(count, theme).toBeGreaterThan(0);
+    expect(tinted, theme).toEqual([]);
+  }
+  await page.goto('/booking');
+  const kind = page.locator('[data-booking-type="follow_up"]');
+  await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
+  await expect(kind).toBeDisabled();
+  for (const theme of ['light', 'dark']) {
+    await setTheme(page, theme);
+    expect(await off('[data-booking-type="follow_up"]'), theme).toEqual({
+      count: 1,
+      tinted: []
+    });
+  }
+});
+
 const PAGES = [
   [
     '預約頁',
