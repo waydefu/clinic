@@ -231,26 +231,28 @@
 }
 
 /* 手機：外面只留常用的，靠右；少用的收在左邊那顆「更多」（樣子同預約卡），展開後在
-   這一排下面自己一塊。 */
+   這一排下面自己一塊。標記順序和畫面一樣是「更多」在前，所以兩個疊在同一排：「更多」
+   占整排寬，只有左邊那顆看得到。 */
 .contact-acts:has(> .contact-often) {
-  display: flow-root;
+  display: grid;
+  grid-template-columns: 1fr auto;
+}
+.contact-acts > .appt-more {
+  grid-area: 1 / 1 / auto / -1;
+  text-align: start;
 }
 .contact-often {
+  align-self: start;
   display: grid;
-  float: inline-end;
   gap: var(--space-2xs);
+  grid-area: 1 / 2;
   grid-template-columns: 1fr auto;
-  margin-inline-start: var(--space-2xs);
-}
-.contact-often > [data-contact-outcome='book'] {
-  grid-column: -2 / -1;
 }
 .contact-acts > .appt-more > summary {
   border-color: var(--line-strong);
   width: auto;
 }
 .contact-acts .appt-more-list {
-  clear: both;
   flex-wrap: wrap;
   gap: var(--space-2xs);
 }
@@ -479,15 +481,13 @@
   }
 }
 
-/* 字放大到兩倍：外面兩顆平分一排，「更多」在下面自己一排。 */
+/* 字放大、放不下一排：「更多」自己一排，下面兩顆平分一排。 */
 @container contacts (max-width: 14rem) {
-  .contact-often {
-    float: none;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin: 0 0 var(--space-2xs);
+  .contact-acts > :is(.contact-often, [data-contact-outcome='book']) {
+    grid-area: auto / 1 / auto / -1;
   }
-  .contact-often > [data-contact-outcome='book'] {
-    grid-column: 1 / -1;
+  .contact-often {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .contact-acts > .appt-more > summary,
   .appt-more-list > .button {

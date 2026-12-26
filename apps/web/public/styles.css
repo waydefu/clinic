@@ -2633,6 +2633,17 @@ dialog {
       background-image: var(--ink-tint), var(--face) !important;
       -webkit-text-fill-color: transparent !important;
     }
+    /* 還不能按的維持實色，看得出和按得下去的不一樣；三個畫面都算。 */
+    :is(:disabled, [aria-disabled='true']) {
+      background-clip: border-box !important;
+      background-image: var(--face) !important;
+      -webkit-text-fill-color: currentcolor !important;
+    }
+    :is(:disabled, [aria-disabled='true']) strong {
+      background-clip: border-box !important;
+      background-image: none !important;
+      -webkit-text-fill-color: currentcolor !important;
+    }
     /* 漸層從第一個字走到最後一個字，不是走到整欄的右邊。 */
     :where(h1, h2, h3, h4, strong, .booking-step-progress) {
       width: min(100%, max-content);

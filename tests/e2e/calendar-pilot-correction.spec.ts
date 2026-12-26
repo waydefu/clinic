@@ -16,7 +16,7 @@ import {
   openSteps,
   reviewCard as card
 } from './support/calendar-review.js';
-import { ownFace } from './support/ink.js';
+import { ownFace, setTheme } from './support/ink.js';
 import { doubleText } from './support/text-size.js';
 import { linesOf, textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
@@ -7801,23 +7801,23 @@ test.describe('CAL-PILOT nothing is mistaken for something else', () => {
         ['light', 'active']
       ] as const) {
         await page.emulateMedia({ forcedColors });
-        // 框＝看得見的邊線，或和卡片不同的底色。
-        const framed = await page.evaluate((name) => {
-          document.documentElement.dataset['theme'] = name;
-          const seen = (node: Element) => {
+        await setTheme(page, theme);
+        // 框＝看得見的邊線，或自己的底（漸層字那一層不算）。
+        const framed = { shown: [] as boolean[], pressed: [] as boolean[] };
+        for (const side of await page.locator('.cp-side').all()) {
+          const { line, pressable } = await side.evaluate((node) => {
             const style = getComputedStyle(node);
-            return (
-              (parseFloat(style.borderTopWidth) > 0 &&
-                style.borderTopStyle !== 'none') ||
-              style.backgroundImage !== 'none'
-            );
-          };
-          const all = [...document.querySelectorAll('.cp-side')];
-          return {
-            shown: all.filter((node) => node.matches('div')).map(seen),
-            pressed: all.filter((node) => node.matches('button')).map(seen)
-          };
-        }, theme);
+            return {
+              line:
+                parseFloat(style.borderTopWidth) > 0 &&
+                style.borderTopStyle !== 'none',
+              pressable: node.matches('button')
+            };
+          });
+          framed[pressable ? 'pressed' : 'shown'].push(
+            line || (await side.evaluate(ownFace)) !== 'none'
+          );
+        }
         expect(framed.shown.length).toBeGreaterThan(0);
         expect(framed.pressed.length).toBeGreaterThan(0);
         expect(framed.shown, `${width} ${theme}`).not.toContain(true);
