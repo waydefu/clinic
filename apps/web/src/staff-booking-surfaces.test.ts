@@ -119,6 +119,12 @@ describe('public booking vs staff surfaces', () => {
       ),
       'utf8'
     );
+    const sendKeys = readFileSync(
+      fileURLToPath(
+        new URL('../public/modules/booking-send-keys.js', import.meta.url)
+      ),
+      'utf8'
+    );
     expect(patient).not.toContain('calendar-pilot-entry.js');
     expect(patient).not.toContain('用 Google 帳號登入');
     expect(loader).toContain("location.pathname === '/booking'");
@@ -141,7 +147,7 @@ describe('public booking vs staff surfaces', () => {
         })
       ).toBe(false);
     }
-    expect(transport).toContain("path === '/booking'");
+    expect(sendKeys).toContain("path === '/booking'");
     expect(transport).toContain("publicBooking ? 'omit' : 'same-origin'");
     const client = readFileSync(
       fileURLToPath(new URL('./calendar-pilot-entry.js', import.meta.url)),
