@@ -1,8 +1,8 @@
 /* 日曆審核頁（延後載入，不佔工作臺首屏）。顏色、字級、字重、間距、圓角與陰影
  * 一律用 styles.css 的 token，跟著淺色／護眼／深色主題；元件外觀對齊工作臺；
  * 斷點只用 48rem／30rem（CAL-UI-2）。 */
-/* 白卡片，裡面能按的時間塊用淡彩：預約＝綠、忙碌＝霧藍、要看一下＝蜜黃；提醒＝淡紅。標題後面
- * 的葉蔭在 clear-banner.css（負責人 2026-12-26）。色值只有一份，就是
+/* 白卡片，裡面能按的時間塊用淡彩漸層，是哪一種由標題寫；提醒＝淡紅。標題後面的葉蔭在
+ * clear-banner.css（負責人 2026-12-26）。色值只有一份，就是
  * workbench.css 的 --tint-*（同一頁先載入，三個主題都在那裡定）；這裡不另外調色，
  * 員工在工作臺與審核頁看到的才是同一組顏色。 */
 :root {
@@ -584,15 +584,9 @@ a.cp-button {
   font-weight: var(--weight-medium);
   text-align: center;
 }
-/* 能按的（兩個日期選一個）用淡彩；只有一個時間的維持白底。負責人 2026-12-26。 */
+/* 能按的（兩個日期選一個）用淡彩漸層；只有一個時間的維持白底。負責人 2026-12-26。 */
 button.cp-side {
-  background: var(--tint-leaf-1);
-}
-[data-candidate-group='busy'] button.cp-side {
-  background: var(--tint-mist-1);
-}
-[data-candidate-group='look'] button.cp-side {
-  background: var(--tint-honey-1);
+  background: var(--action-face);
 }
 /* 不能按的那一種：同樣的塊，框比較淡，沒有動作。 */
 div.cp-side {
