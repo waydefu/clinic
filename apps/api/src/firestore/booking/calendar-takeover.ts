@@ -20,15 +20,12 @@ import {
   ConflictError,
   ServiceUnavailableError
 } from '../../platform/errors/api-error.js';
+import { CALENDAR_PILOT_COLLECTIONS } from '../calendar-pilot/collections.js';
 import type { BookingContext } from './booking-context.js';
 
 export const CALENDAR_TAKEOVER_COLLECTIONS = {
   links: 'calendar_event_takeovers',
-  claims: 'calendar_event_takeover_events',
-  candidates: 'calendar_pilot_candidates',
-  mirrors: 'calendar_pilot_mirrors',
-  configuration: 'calendar_pilot_configuration',
-  audits: 'calendar_pilot_audit_events'
+  claims: 'calendar_event_takeover_events'
 } as const;
 
 const REASON_BY_REFUSAL: Record<TakeoverRefusal, ApiErrorReason> = {
@@ -72,7 +69,7 @@ export async function readTakeover(
 ): Promise<TakeoverPlan> {
   const { db } = booking;
   const candidateDocument = await transaction.get(
-    db.collection(CALENDAR_TAKEOVER_COLLECTIONS.candidates).doc(candidateId)
+    db.collection(CALENDAR_PILOT_COLLECTIONS.candidates).doc(candidateId)
   );
   const candidate = CalendarPilotCandidateRecordSchema.safeParse(
     candidateDocument.data()
@@ -83,7 +80,7 @@ export async function readTakeover(
   // The same live authority the review path checks: an expired or paused
   // Calendar window takes no new takeover.
   const configurationDocument = await transaction.get(
-    db.collection(CALENDAR_TAKEOVER_COLLECTIONS.configuration).doc('active')
+    db.collection(CALENDAR_PILOT_COLLECTIONS.configuration).doc('active')
   );
   const configuration = CalendarPilotSourceConfigurationSchema.safeParse(
     configurationDocument.data()
@@ -98,7 +95,7 @@ export async function readTakeover(
 
   const mirrorDocument = await transaction.get(
     db
-      .collection(CALENDAR_TAKEOVER_COLLECTIONS.mirrors)
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
       .doc(candidate.data.mirrorId)
   );
   const mirror = CalendarPilotMirrorRecordSchema.safeParse(
@@ -204,9 +201,7 @@ export function writeTakeover(
     claim
   );
   transaction.update(
-    db
-      .collection(CALENDAR_TAKEOVER_COLLECTIONS.candidates)
-      .doc(plan.candidateId),
+    db.collection(CALENDAR_PILOT_COLLECTIONS.candidates).doc(plan.candidateId),
     {
       status: 'accepted',
       expectedVersion: plan.candidateVersion + 1,
@@ -218,7 +213,7 @@ export function writeTakeover(
     }
   );
   transaction.create(
-    db.collection(CALENDAR_TAKEOVER_COLLECTIONS.audits).doc(randomUUID()),
+    db.collection(CALENDAR_PILOT_COLLECTIONS.audits).doc(randomUUID()),
     {
       action: CALENDAR_INBOUND_AUDIT_ACTIONS.approved,
       actorId: input.actorId,
