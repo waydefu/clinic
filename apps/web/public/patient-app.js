@@ -8,7 +8,8 @@ import {
   syncStatusVisibility,
   UNREAD,
   clearMessage,
-  phrases
+  phrases,
+  setText
 } from './modules/patient-app/notices.js';
 import {
   clearUnconfirmed,
@@ -96,6 +97,7 @@ let state;
 let selectedBookingType = 'initial';
 let selectedServiceId;
 let selectedSlotId;
+let clearedSlotId;
 let completedAppointmentId;
 let completedAppointment;
 let managedAppointments = [];
@@ -882,10 +884,26 @@ const kindText = (kind, serviceId) =>
     .filter(Boolean)
     .join('・');
 
+const chosenSlot = () => state.slots.find(({ id }) => id === selectedSlotId);
 function renderConfirmation() {
-  const slot = state.slots.find((item) => item.id === selectedSlotId);
+  const slot = chosenSlot();
   elements['booking-slot-gone'].toggleAttribute('hidden', slot !== undefined);
+  // 看起來不能按，但按了會帶到「重選時段」。
+  elements['confirm-patient-booking'].setAttribute(
+    'aria-disabled',
+    String(slot === undefined)
+  );
   if (slot === undefined) {
+    const id = selectedSlotId ?? clearedSlotId;
+    // 重讀會先清掉選取：讀完了、那一格也真的不在了，才說不能約。
+    setText(
+      elements['booking-slot-gone-text'],
+      dataReady &&
+        !state.slotsUnread &&
+        !availableSlots().some((item) => item.id === id)
+        ? '這個時段已經不能約了，請重選。'
+        : '請再選一次時段。'
+    );
     // 上下兩份摘要一起收掉，不留著剛才的日期時間。
     elements['booking-confirmation-summary'].textContent = '';
     elements['booking-summary'].textContent = '';
@@ -953,7 +971,7 @@ function setComplete(heading, description = '', cancelled = false) {
   elements['booking-complete-heading'].textContent = heading;
   elements['booking-complete-description'].textContent = description;
   elements['booking-complete-description'].hidden = !description;
-  elements['book-another'].textContent = '重新預約';
+  elements['book-another'].textContent = cancelled ? '重新預約' : '再約一筆';
 }
 
 // 完成頁只寫日期時間（COMPLETE-PAGE-2026-12-26）；初診不能在網頁更改或取消，另寫來電說明。
@@ -962,7 +980,7 @@ function showBookingCreated(startsAt, kind) {
   setComplete('預約已建立');
   elements['booking-complete-phone'].hidden = !initial;
   elements['booking-result-manage'].hidden = initial;
-  // 剛約好的人想改時間會誤按「重新預約」，所以寫明是替別人約。
+  // 剛約好的人想改時間會誤按「再約一筆」，所以寫明是替別人約。
   elements['book-another'].textContent = '幫其他人預約';
   elements['booking-result'].innerHTML = assertRenderable(
     `<strong>${whenHtml(startsAt)}</strong>`
@@ -1014,6 +1032,7 @@ async function requestPatientState({ retry = false } = {}) {
   if (apiMode) {
     stateReadPending = true;
     dataReady = false;
+    clearedSlotId = selectedSlotId ?? clearedSlotId;
     selectedSlotId = undefined;
     if (state !== undefined) {
       state = { ...state, slots: [], appointments: [] };
@@ -1131,14 +1150,16 @@ elements['patient-services'].addEventListener('click', (event) => {
   );
 });
 
-document.querySelectorAll('[data-booking-back]').forEach((button) =>
-  button.addEventListener('click', (event) => {
-    if (!bookingSubmissionPending)
-      showStep(Number(button.dataset.bookingBack), {
-        behavior: instantIfKeyboard(event)
-      });
-  })
-);
+document
+  .querySelectorAll('[data-booking-back], #booking-slot-again')
+  .forEach((button) =>
+    button.addEventListener('click', (event) => {
+      if (!bookingSubmissionPending)
+        showStep(Number(button.dataset.bookingBack ?? 2), {
+          behavior: instantIfKeyboard(event)
+        });
+    })
+  );
 
 elements['patient-slots'].addEventListener('click', (event) => {
   if (bookingSubmissionPending) return;
@@ -1286,13 +1307,12 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     recoverExpiredReturnSession();
     return;
   }
-  if (apiMode && (!dataReady || selectedSlotId === undefined)) {
-    message(
-      notSent('未送出預約', '請重新載入門診時段後再選擇。'),
-      'error',
-      'patient-submit-status',
-      () => requestPatientState({ retry: true })
-    );
+  if (chosenSlot() === undefined) {
+    const again = /** @type {HTMLElement} */ (elements['booking-slot-again']);
+    again.focus({ preventScroll: true });
+    scrollToElement(again, 'center', header);
+    if (unsureSends.size > 0)
+      message(EARLIER_SEND, 'error', 'patient-submit-status');
     return;
   }
   const reuseReturn = hasReturnSession();
