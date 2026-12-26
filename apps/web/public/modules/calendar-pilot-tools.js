@@ -86,6 +86,7 @@ export function createTools(k) {
     timeParts,
     whenSpans,
     GENERIC_ERROR_MESSAGE,
+    isRefusal,
     UNDOABLE
   } = k;
   /**
@@ -421,8 +422,7 @@ export function createTools(k) {
         const field = error?.field;
         // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。
         // 記在這張卡片的資料上：關掉視窗再打開還記得，重讀後就是新的一份。
-        candidate.unsure ||=
-          !field && !(error?.status < 500 && error.status !== 429);
+        candidate.unsure ||= !field && !isRefusal(error);
         const message = field
           ? reason
           : candidate.unsure

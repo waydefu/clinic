@@ -44,7 +44,7 @@
   width: var(--clear-tree);
 }
 /* 字級封頂：放大文字時一句仍斷在詞之間，不會只掉一個字。 */
-[data-clear] > strong {
+[data-clear] > :is(strong, h1) {
   color: var(--forest-dark);
   font: var(--weight-regular) min(var(--text-2xl), 13vw) / var(--leading-tight)
     var(--font-serif-tc);

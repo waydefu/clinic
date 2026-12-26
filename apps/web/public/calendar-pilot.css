@@ -86,6 +86,13 @@
   color: var(--ink-muted);
   font-size: var(--text-body);
 }
+/* 這是哪一頁與「測試資料」同一排：手機頁首和工作臺一樣只有一排。 */
+.cp-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4xs) var(--space-2xs);
+}
 .cp-badge {
   display: inline-flex;
   align-items: center;
@@ -705,6 +712,11 @@ button.cp-side > :last-child {
   color: var(--ink);
   font-weight: var(--weight-bold);
 }
+/* 取消客人的預約不能復原：日期時間放大，按之前看得到是哪一天。字放大兩倍時不再加大，
+   日期才不會從中間斷開。 */
+.cp-dialog:has(.cp-button-danger) .cp-plan > :last-child {
+  font-size: min(var(--text-lg), 9vw);
+}
 /* 視窗裡的字靠左，放不下折行時日期與時間也靠左。 */
 .cp-dialog .cp-value {
   justify-content: start;
@@ -797,7 +809,10 @@ button.cp-side > :last-child {
 .cp-correction h2 {
   flex: 1;
   margin: 0;
-  /* 放大字時最後一行不會只剩「？」。 */
+}
+/* 放大字時照一般中文換行、每行差不多長，最後一行不會只剩「？」。 */
+.cp-dialog h2 {
+  word-break: normal;
   text-wrap: balance;
 }
 /* 同步指標：手機上收成一行摘要（點開看時間），桌機預設展開。 */
@@ -895,6 +910,7 @@ button.cp-side > :last-child {
   }
   .cp-topbar .cp-badge {
     background: var(--surface);
+    padding-block: 0;
   }
   /* 標題與「不得輸入真實資料」同一列；第一張待審卡才進得了第一屏。 */
   .cp-overview .cp-row > div:first-child {

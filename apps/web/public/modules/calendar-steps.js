@@ -761,7 +761,7 @@ export async function createSteps(k) {
       }
       // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。記在這
       // 張卡片的資料上：關掉再打開還記得，重讀後就是新的一份。
-      candidate.unsure ||= waiting.has(id) || !(status < 500 && status !== 429);
+      candidate.unsure ||= waiting.has(id) || !k.isRefusal(error);
       if (done) mark(id, candidate.unsure ? -6 : -2);
       if (status === 409 && !candidate.unsure)
         return refused(candidate, error, '設成忙碌時段', send);

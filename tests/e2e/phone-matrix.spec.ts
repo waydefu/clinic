@@ -928,6 +928,10 @@ function calendarSurface(review: Review): Surface {
           await reviewCard(page, '忙碌：會議')
             .getByRole('button', { name: '新增忙碌時段', exact: true })
             .click();
+          await page
+            .getByRole('dialog')
+            .getByRole('button', { name: '新增忙碌時段', exact: true })
+            .click();
           await expect(reviewCard(page, '忙碌：會議')).toHaveCount(0);
         },
         anchor: (page) =>
@@ -938,6 +942,10 @@ function calendarSurface(review: Review): Surface {
         enter: async (page) => {
           review.decisionFails = true;
           await reviewCard(page, '忙碌：休假')
+            .getByRole('button', { name: '新增忙碌時段', exact: true })
+            .click();
+          await page
+            .getByRole('dialog')
             .getByRole('button', { name: '新增忙碌時段', exact: true })
             .click();
         },

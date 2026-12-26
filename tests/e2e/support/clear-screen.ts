@@ -9,7 +9,7 @@ export const clearLook = (clear: Locator) =>
     const box = node.getBoundingClientRect();
     const style = getComputedStyle(node);
     const tree = getComputedStyle(node, '::before');
-    const title = node.querySelector('strong')!;
+    const title = node.querySelector('strong, h1')!;
     const textOf = (element: Element) => {
       const range = document.createRange();
       range.selectNodeContents(element);

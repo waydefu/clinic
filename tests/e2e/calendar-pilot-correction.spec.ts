@@ -647,6 +647,14 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
 });
 
 // CAL-UI-1: review feedback. Synthetic candidates only; every route is mocked.
+/** 新增忙碌時段會先問一次；按下確認框右邊那一顆才送出。 */
+async function confirmBusy(page: import('@playwright/test').Page) {
+  await page
+    .getByRole('dialog', { name: '新增忙碌時段？' })
+    .getByRole('button', { name: '新增忙碌時段', exact: true })
+    .click();
+}
+
 const REVIEW_BASE = {
   sourceVersion: 1,
   expectedVersion: 0,
@@ -1048,6 +1056,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
             node.getBoundingClientRect().top
         );
       await page.keyboard.press('Enter');
+      await confirmBusy(page);
       await expect(approve).toHaveText('正在送出…');
       await expect(approve).toHaveAttribute('aria-disabled', 'true');
       await expect(decided).toHaveAttribute('aria-busy', 'true');
@@ -1181,13 +1190,13 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(open).toHaveAttribute('rel', 'noopener noreferrer');
     // The server keeps no title for it, so the card says where to look.
     await expect(unmatched.locator('.cp-detail')).toHaveText(
-      '請打開 Google 日曆，看這一筆寫的是誰，再到工作臺幫客人約'
+      '請打開 Google 日曆，看這一筆寫的是誰，再到工作臺幫客人約。'
     );
     // The one-button conflict says why, and where a change is made.
     await expect(
       card(page, '測試患者 20 回診 止鼾').locator('.cp-detail')
     ).toContainText(
-      '以診所的為準，要改時間請到工作臺改期；已到診或已完成的不能改'
+      '以診所的為準，要改時間請到工作臺改期；已到診或已完成的不能改。'
     );
   });
 
@@ -1324,6 +1333,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     });
 
     await approve.click();
+    await confirmBusy(page);
     const alert = target.getByRole('alert');
     // A non-Chinese server message is never shown to staff.
     // One sentence: what is not known, and that pressing again is safe.
@@ -1337,6 +1347,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
 
     mode = 'offline';
     await approve.click();
+    await confirmBusy(page);
     await expect(alert).toContainText(
       '網路斷了，不確定「新增忙碌時段」有沒有完成'
     );
@@ -1347,6 +1358,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     mode = 'conflict';
     const reads = state.candidateReads;
     await approve.click();
+    await confirmBusy(page);
     await expect.poll(() => state.candidateReads).toBe(reads + 1);
     await expect(card(page, '忙碌：會議').getByRole('alert')).toContainText(
       '清單已重新讀取'
@@ -1444,7 +1456,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await first.getByRole('button', { name: '取消這筆預約' }).click();
     let dialog = page.getByRole('dialog', { name: '取消這筆預約？' });
     await expect(dialog).toContainText(
-      '「合成患者甲」的預約 9月18日（三）10:00'
+      '「合成患者甲」的預約會取消，時段會空出來。時間 9月18日（三）10:00'
     );
     await expect(dialog).not.toContainText('「診所預約」');
     await page.keyboard.press('Escape');
@@ -1829,6 +1841,123 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     expect(state.decisions).toEqual([]);
   });
 
+  test('adding or changing busy time asks first, says how to take it back, and sends nothing until then', async ({
+    page
+  }) => {
+    const change = {
+      ...REVIEW_BASE,
+      candidateId: 'cand_busy_change',
+      kind: 'update_block',
+      status: 'pending',
+      displayLabel: '忙碌：盤點',
+      appointmentId: 'block_opaque_01',
+      ...slot(18, 3),
+      before: { kind: 'busy', displayLabel: '忙碌：盤點', ...slot(18, 2) }
+    };
+    const state = await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({ json: [...reviewCandidates(), change] });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    for (const [who, label, effect, undo] of [
+      [
+        '忙碌：會議',
+        '新增忙碌時段',
+        '這段時間不給客人約',
+        '要拿掉，請刪 Google 日曆那一格。'
+      ],
+      [
+        '忙碌：盤點',
+        '採用 Google 的忙碌時間',
+        '改成9月18日（三）11:00–11:30',
+        '要再改，請改 Google 日曆那一格。'
+      ]
+    ] as const) {
+      // 改時間的那一顆是整個時間塊，名稱前面還有日期。
+      const button = card(page, who).getByRole('button', {
+        name: new RegExp(`(^|[^不])${label}$`)
+      });
+      await button.click();
+      const dialog = page.getByRole('dialog', { name: `${label}？` });
+      await expect(dialog).toContainText(effect);
+      await expect(dialog).toContainText(undo);
+      await dialog.getByRole('button', { name: '先不要' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(button).toBeFocused();
+    }
+    expect(state.decisions).toEqual([]);
+  });
+
+  for (const [form, option, send, named] of [
+    ['the busy sheet', '忙碌', '設成忙碌時段', '設成忙碌時段'],
+    ['補上資料', '補上資料', '建立這筆預約', '補上資料']
+  ] as const)
+    test(`${form}: a refusal for pressing too fast says nothing changed, and is not remembered as unknown`, async ({
+      page
+    }) => {
+      let answer: { status: number; json: object } = {
+        status: 429,
+        json: { error: { code: 'RATE_LIMITED' } }
+      };
+      await mockReview(page, {
+        candidatesGet: async (_count, route) => {
+          await route.fulfill({
+            json: [
+              {
+                ...REVIEW_BASE,
+                candidateId: 'cand_inv_012',
+                kind: 'invalid_format',
+                status: 'pending',
+                displayLabel: '格式需修正',
+                ...slot(19, 6),
+                validationErrors: ['title_format_invalid'],
+                before: null
+              }
+            ]
+          });
+          return true;
+        },
+        decide: async (_decision, route) => {
+          await route.fulfill(answer);
+          return true;
+        }
+      });
+      await page.goto('/staff?calendarPilot=1');
+      const dialog =
+        option === '忙碌'
+          ? await openSteps(page, option)
+          : await openCorrection(page);
+      if (option === '忙碌')
+        await dialog.getByText('會議', { exact: true }).click();
+      else {
+        await dialog.getByLabel('客人').selectOption({ index: 1 });
+        await dialog.locator('[name="bookingKind"]').selectOption('initial');
+        await dialog.locator('[name="serviceId"]').selectOption({ index: 1 });
+        await dialog.locator('[name="day"]').selectOption({ index: 1 });
+        await dialog.locator('[name="startsAt"]').selectOption({ index: 1 });
+      }
+      const button = dialog.getByRole('button', { name: send });
+      const said = dialog.getByRole('alert');
+      const slow = `「${named}」沒有完成，資料沒有變。操作太快了，請等一分鐘再按。`;
+      await button.click();
+      await expect(said).toHaveText(slow);
+      await expect(button).toBeEnabled();
+      await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+      // 接著的 409 是真的有人先處理了，不是「上一次有沒有做到」。
+      answer = { status: 409, json: {} };
+      const answered = page.waitForResponse('**/correct');
+      await button.click();
+      await answered;
+      const refused = page
+        .locator('.calendar-pilot-root')
+        .getByRole('alert')
+        .filter({ hasNotText: '操作太快了' });
+      await expect(refused).toBeVisible();
+      await expect(refused).not.toContainText('不確定');
+    });
+
   test('設成忙碌時段 after an unknown outcome: a later refusal never says nothing changed', async ({
     page
   }) => {
@@ -2155,10 +2284,12 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await training
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .click();
+    await confirmBusy(page);
     await expect.poll(() => state.decisions.length).toBe(1);
     await card(page, '忙碌：會議')
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .click();
+    await confirmBusy(page);
     // The other decision redraws the whole list.
     await expect(card(page, '忙碌：會議')).toHaveCount(0);
     await expect(training).not.toHaveAttribute('aria-busy');
@@ -2168,6 +2299,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await card(page, '忙碌：休假')
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .click();
+    await confirmBusy(page);
     await expect(card(page, '忙碌：休假')).toHaveCount(0);
     await expect(training.getByRole('alert')).toBeVisible();
   });
@@ -2189,11 +2321,29 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       exact: true
     });
     await add.click();
+    await confirmBusy(page);
     await expect(first.getByRole('alert')).toHaveText(
       '「新增忙碌時段」沒有完成，資料沒有變。目前無法完成操作，請稍後再試。'
     );
+    // 伺服器自己擋下來的 429：還沒開始做，不說「不確定」，按鈕馬上可以再按。
+    answer = { status: 429, json: { error: { code: 'RATE_LIMITED' } } };
+    await add.click();
+    await confirmBusy(page);
+    await expect(first.getByRole('alert')).toHaveText(
+      '「新增忙碌時段」沒有完成，資料沒有變。操作太快了，請等一分鐘再按。'
+    );
+    await expect(add).toBeEnabled();
+    await expect(add).not.toHaveAttribute('aria-disabled', 'true');
+    // 沒有那個代碼的 429 可能是中間的代理，結果不明。
+    answer = { status: 429, json: {} };
+    await add.click();
+    await confirmBusy(page);
+    await expect(first.getByRole('alert')).toContainText(
+      '不確定「新增忙碌時段」有沒有完成。'
+    );
     answer = { status: 503, json: {} };
     await add.click();
+    await confirmBusy(page);
     await expect(first.getByRole('alert')).toContainText(
       '不確定「新增忙碌時段」有沒有完成。'
     );
@@ -2859,6 +3009,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await decided
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .click();
+    await confirmBusy(page);
     await expect.poll(() => state.decisions.length).toBe(1);
     await expect(decided).toHaveAttribute('data-decided', '');
     release();
@@ -2869,9 +3020,12 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       '已新增忙碌時段 9月10日（二）11:00–11:30。'
     );
     await expect(clear).toBeVisible();
-    // 標題說都處理完了，這裡說接下來：不把同一件事講兩次。
-    await expect(clear.locator('strong')).toHaveText('有新的變更會列在這裡');
-    await expect(clear.locator('span')).toHaveText(/^上次同步 .*09:00$/);
+    // 最大的那一句就是結論，全頁只有這一個標題；接下來會怎樣是下面的小字。
+    await expect(clear.locator('h1')).toHaveText('日曆的變更都處理完了');
+    await expect(clear.locator('> span')).toHaveText([
+      '有新的變更會列在這裡',
+      /^上次同步 .*09:00$/
+    ]);
     // Same screen as the workbench's 「今天沒有預約」, clearly apart from the result
     // message above it.
     const gap = () =>
@@ -3005,12 +3159,14 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await card(page, '忙碌：教育訓練')
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .click();
+    await confirmBusy(page);
     await expect(status).toContainText('已新增忙碌時段');
     refuse = true;
     const failing = card(page, '忙碌：休假');
     await failing
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .click();
+    await confirmBusy(page);
     await expect(failing.getByRole('alert')).toContainText('不確定');
     // Green 「已新增」 above a red failure would say two opposite things. The
     // earlier result only stays in its own place, with its own day and time.
@@ -3056,7 +3212,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await page.goto('/staff?calendarPilot=1');
     const done = page.locator('[data-candidate-id="cand_done"]');
     await expect(done.locator('.cp-detail')).toContainText(
-      '已經看完，時間不能再改'
+      '已經看完，時間不能再改。'
     );
     await expect(done.getByRole('button')).toHaveCount(1);
     // Still open, or the booking could not be read: both choices stay.
@@ -3141,7 +3297,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     statuses.set('two', 'arrived');
     await decide('two', '採用 Google 的時間');
     await expect(cardOf('two').locator('.cp-detail')).toContainText(
-      '已經到診，時間不能再改'
+      '已經到診，時間不能再改。'
     );
     await expect(
       cardOf('two').getByRole('button', { name: '採用 Google 的時間' })
@@ -3152,7 +3308,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     statuses.set('three', 'completed');
     await page.getByRole('button', { name: '重新整理資料' }).click();
     await expect(cardOf('three').locator('.cp-detail')).toContainText(
-      '已經看完，時間不能再改'
+      '已經看完，時間不能再改。'
     );
     expect(takeReads()).toEqual(['four', 'three', 'two']);
   });
@@ -3216,7 +3372,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     const again = cardOf('later').getByRole('button', { name: '重新讀取' });
     await expect(again).toHaveClass(/cp-button-primary/u);
     await expect(cardOf('later')).toContainText(
-      '請先按「重新讀取」，讀到時間再決定'
+      '請先按「重新讀取」，讀到時間再決定。'
     );
     // Both decisions stay usable: the server still refuses what cannot change.
     for (const name of ['保留診所的時間', '採用 Google 的時間'])
@@ -3373,10 +3529,10 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       const line = document.querySelector('[data-status-line]')!;
       const seen: string[] = [];
       Object.assign(window, { statusTexts: seen });
-      new MutationObserver(() => seen.push(line.textContent ?? '')).observe(
-        line,
-        { childList: true, characterData: true, subtree: true }
-      );
+      // 句子裡有看不見的可換行記號，比對時不算。
+      new MutationObserver(() =>
+        seen.push(line.textContent.replaceAll('\u200b', ''))
+      ).observe(line, { childList: true, characterData: true, subtree: true });
     });
     const statusTexts = () =>
       page.evaluate(
@@ -3426,6 +3582,66 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       page.getByRole('button', { name: '用 Google 帳號登入' })
     ).toBeVisible({ timeout: 15_000 });
   });
+
+  // 連上了卻一直沒有回答，或回答到一半就停：都不能讓畫面永遠停在「讀取中」。
+  for (const stuck of ['no answer', 'half an answer'] as const)
+    test(`a read with ${stuck} for 30 seconds says the network failed and can be tried again`, async ({
+      page
+    }) => {
+      await page.addInitScript((half) => {
+        const waits: number[] = [];
+        Object.assign(window, { waits });
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = (ms) => {
+          waits.push(ms);
+          return timeout(200);
+        };
+        const real = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          const { stuck = false } = window as unknown as { stuck?: boolean };
+          if (!stuck) return real(input, init);
+          const { signal } = init!;
+          if (!half)
+            return new Promise((_, reject) =>
+              signal!.addEventListener('abort', () =>
+                reject(signal!.reason as Error)
+              )
+            );
+          return Promise.resolve(
+            new Response(
+              new ReadableStream({
+                start: (body) =>
+                  signal!.addEventListener('abort', () =>
+                    body.error(signal!.reason)
+                  )
+              })
+            )
+          );
+        };
+      }, stuck === 'half an answer');
+      const state = await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
+      const refresh = page.getByRole('button', { name: '重新整理資料' });
+      const stop = (on: boolean) =>
+        page.evaluate((value) => Object.assign(window, { stuck: value }), on);
+      await stop(true);
+      await refresh.click();
+      await expect(page.locator('.cp-head').getByRole('alert')).toContainText(
+        '網路連線中斷'
+      );
+      await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { waits: number[] }).waits
+        )
+      ).toContain(30_000);
+      await stop(false);
+      const reads = state.candidateReads;
+      await refresh.click();
+      await expect.poll(() => state.candidateReads).toBeGreaterThan(reads);
+      await expect(page.getByRole('status')).toContainText('已讀取最新的');
+    });
 
   test('names the page, skips to the content without changing the address and counts a filter', async ({
     page
@@ -3568,6 +3784,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         })
       );
       await approve.click();
+      await confirmBusy(page);
       await expect(page.getByRole('status')).toHaveText(
         '已新增忙碌時段 9月10日（二）11:00–11:30。'
       );
@@ -3596,6 +3813,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await decided
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .click();
+    await confirmBusy(page);
     await expect(page.getByRole('status')).toHaveText(
       '已新增忙碌時段 9月10日（二）11:00–11:30。'
     );
@@ -3734,6 +3952,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await first
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .click();
+    await confirmBusy(page);
     await expect(page.getByRole('status')).toHaveText(
       '已新增忙碌時段 9月4日（三）09:00–09:30。'
     );
@@ -3774,6 +3993,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await settledScroll(page);
     // Click it where it is; Playwright would scroll it into view first.
     await approve.evaluate((node) => (node as HTMLButtonElement).click());
+    await confirmBusy(page);
     await expect(page.getByRole('status')).toHaveText(
       '已新增忙碌時段 9月10日（二）11:00–11:30。'
     );
@@ -4377,7 +4597,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await page.goto('/staff?calendarPilot=1');
       const busy = card(page, '忙碌：教育訓練');
       await expect(busy).toBeVisible();
-      await expect(busy).toContainText('新增後，客人約不到這段時間');
+      await expect(busy).toContainText('新增後，客人約不到這段時間。');
       await expect(page.locator('[data-candidates]')).not.toContainText(
         '還沒接到'
       );
@@ -4494,6 +4714,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await card(page, '忙碌：會議')
         .getByRole('button', { name: '新增忙碌時段', exact: true })
         .click();
+      await confirmBusy(page);
       await expect(page.getByRole('status')).toHaveText(
         '已新增忙碌時段 9月4日（三）09:00–09:30。'
       );
@@ -4926,6 +5147,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .first()
       .click();
+    await confirmBusy(page);
     await expect(cards).toHaveCount(8);
     await expect(unread).toBeVisible();
     expect(state.deliveryReads).toBe(1);
@@ -4962,6 +5184,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .first()
       .click();
+    await confirmBusy(page);
     await expect(cards).toHaveCount(8);
     const result = page.locator('[data-status-line]');
     await expect(result).toContainText('已新增忙碌時段');
@@ -5004,6 +5227,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .first()
       .click();
+    await confirmBusy(page);
     await expect.poll(() => send !== undefined).toBe(true);
     await page.getByRole('button', { name: '登出' }).click();
     await expect(page.getByRole('button', { name: '重試登出' })).toBeVisible();
@@ -5038,6 +5262,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .first()
       .click();
+    await confirmBusy(page);
     await expect(cards).toHaveCount(8);
     await expect(section).toBeHidden();
   });
@@ -5441,6 +5666,27 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     }, calendarBookingRole);
   });
 
+  test('a clinic booking the system cannot read is never offered as a new booking', async ({
+    page
+  }) => {
+    await mockTakeover(page, {
+      candidates: [takeCandidate({ appointmentId: 'apt_opaque_001' })]
+    });
+    await page.goto(TAKE_REVIEW);
+    const unread = takeCard(page);
+    await expect(unread.locator('strong')).toHaveText(
+      '診所自己的一筆預約現在讀不到'
+    );
+    await expect(unread).toContainText('請先通知維護者');
+    await expect(unread).not.toContainText(/新增|多了|合成患者甲/);
+    await expect(unread.getByRole('button')).toHaveText(['標記已處理']);
+    await expect(unread.locator('.cp-button-primary')).toHaveCount(0);
+    await unread.getByRole('button', { name: '標記已處理' }).click();
+    await expect(page.getByRole('dialog')).toContainText(
+      'Google 日曆和診所都不會變'
+    );
+  });
+
   test('a read title fills the form, the time is locked and the booking takes the event over', async ({
     page
   }) => {
@@ -5453,7 +5699,7 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     // One primary action on the card; 不新增預約 is the plain one.
     await expect(card.locator('.cp-headline')).toHaveText('日曆上多了一筆預約');
     await expect(card.locator('.cp-detail')).toHaveText(
-      `標題寫的是${TAKE_NAME}，初診`
+      `標題寫的是${TAKE_NAME}，初診。`
     );
     await expect(card).not.toContainText('標題看不出是哪位客人、初診還是回診');
     await expect(
@@ -6841,6 +7087,7 @@ test.describe('CAL-PILOT time blocks', () => {
     await card(page, '忙碌：教育訓練')
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .click();
+    await confirmBusy(page);
     await expect(
       page.locator('[data-candidate-id="cand_new_020"]')
     ).toHaveCount(1);
@@ -7021,6 +7268,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     const box = (await button.boundingBox())!;
     const point = [box.x + box.width / 2, box.y + box.height / 2] as const;
     await page.mouse.click(...point);
+    await confirmBusy(page);
     return point;
   };
   const underPoint = (
@@ -7384,6 +7632,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     await page.clock.runFor(1_000);
     expect(await underPoint(page, point)).toBe('cand_blk_004');
     await page.mouse.click(...point);
+    await confirmBusy(page);
     await expect.poll(() => state.decisions.length).toBe(2);
   });
 
@@ -8330,12 +8579,17 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
           };
         };
         return [
-          look('.cp-topbar', '.brand strong', '.brand strong + *'),
+          look('.cp-topbar', '.brand strong', '.cp-page > span'),
           look('.app-shell .topbar', '.brand strong', '.brand small')
         ];
       });
       expect(looks[0]).toEqual(looks[1]);
       expect(looks[0]!.band[0]).toContain('gradient');
+      // 高度也一樣：「測試資料」跟在頁名後面，不另外占一排。
+      if (width >= 375)
+        expect(
+          (await page.locator('.cp-topbar').boundingBox())!.height
+        ).toBeLessThanOrEqual(72);
       // 滿版，貼齊畫面最上面。
       const band = (await page.locator('.cp-topbar').boundingBox())!;
       expect([band.x, band.y, band.width].map(Math.round)).toEqual([
