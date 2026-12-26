@@ -42,7 +42,12 @@ const NAMES = {
   confirmation: '勾選框'
 };
 const countLeft = () => {
-  const errors = [...form.querySelectorAll('.field-error:not([hidden])')];
+  const errors = [
+    // 走回診時身分那一塊整個收著：裡面的紅字看不到，不算。
+    ...form.querySelectorAll(
+      '.field-error:not([hidden], #patient-identity-section[hidden] *)'
+    )
+  ];
   if (errors.length === 0) {
     left.remove();
     lacks.remove();

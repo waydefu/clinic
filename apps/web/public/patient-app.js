@@ -1706,7 +1706,11 @@ async function loadBookingCards() {
     runUiAction,
     setCalendarExports,
     setComplete,
-    settleResult: () => settle(bookingResultPanel, 'instant'),
+    // 等結果時關掉視窗、自己捲走的人，不把他拉回來。
+    settleResult: () => {
+      if (document.querySelector('#booking-management-dialog[open]'))
+        settle(bookingResultPanel, 'instant');
+    },
     shortWhen,
     whenHtml,
     get client() {
