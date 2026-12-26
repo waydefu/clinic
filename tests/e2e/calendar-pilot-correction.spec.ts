@@ -4022,30 +4022,37 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         .toBe('none');
     });
 
-  test('the words over the leaf shade stay readable in every theme', async ({
-    page
-  }) => {
-    test.slow();
-    await mockReview(page);
-    await page.goto('/staff?calendarPilot=1');
-    await expect(card(page, '忙碌：會議')).toBeVisible();
-    // 標題旁的更新時間在每個寬度壓到的葉子不同。
-    for (const [theme, width] of ['light', 'warm', 'dark'].flatMap((theme) =>
-      [320, 390, 768, 1280].map((width) => [theme, width] as const)
-    )) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.evaluate(
-        (name) => document.documentElement.setAttribute('data-theme', name),
-        theme
-      );
-      for (const words of ['.cp-head h1', '.cp-head .sync-line', '.cp-lead'])
-        await expect
-          .poll(() => paintedContrast(page, page.locator(words)), {
-            message: `${theme} ${width} ${words}`
-          })
-          .toBeGreaterThanOrEqual(4.5);
-    }
-  });
+  // 一個主題一支，手機與電腦分開：每次量都要截一張圖，全部放在同一支，在 CI 的 WebKit 上
+  // 要一分多鐘。標題旁的更新時間在每個寬度壓到的葉子不同，所以四個寬度都量。
+  for (const theme of ['light', 'warm', 'dark'])
+    for (const widths of [
+      [320, 390],
+      [768, 1280]
+    ])
+      test(`the words over the leaf shade stay readable (${theme}, ${widths.join(' and ')}px)`, async ({
+        page
+      }) => {
+        await mockReview(page);
+        await page.goto('/staff?calendarPilot=1');
+        await expect(card(page, '忙碌：會議')).toBeVisible();
+        await page.evaluate(
+          (name) => document.documentElement.setAttribute('data-theme', name),
+          theme
+        );
+        for (const width of widths) {
+          await page.setViewportSize({ width, height: 844 });
+          for (const words of [
+            '.cp-head h1',
+            '.cp-head .sync-line',
+            '.cp-lead'
+          ])
+            await expect
+              .poll(() => paintedContrast(page, page.locator(words)), {
+                message: `${theme} ${width} ${words}`
+              })
+              .toBeGreaterThanOrEqual(4.5);
+        }
+      });
 
   // 負責人 2026-12-26：卡片用白卡；兩個日期選一個的那兩顆大按鍵用淡彩，只有一個時間的
   // 維持白底；「不要用單色，用漸層」。和主要動作同一個淡彩，是哪一種寫在標題裡。
@@ -7155,7 +7162,9 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
           document.querySelector<HTMLElement>('[data-status-line]')!
         ];
         for (const node of both) {
-          node.style.cssText = 'padding-inline: 0; border-inline-width: 0';
+          // Safari 上說明句整句不拆、狀態列照一般換行：斷行一樣，量的才是框與內距。
+          node.style.cssText =
+            'padding-inline: 0; border-inline-width: 0; word-break: normal';
           node.style.fontWeight = '400';
           node.textContent = '已新增忙碌時段九月十日。'.repeat(4);
         }
@@ -7163,6 +7172,89 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       });
       expect(line).toBe(lead);
     });
+
+  // 結果疊在說明句的位置、不佔高度：結果比說明句多折一行時（480 到 680 寬、文字 200%），
+  // 以前會把清單往下推一到五行。
+  for (const [width, big] of [
+    [320, false],
+    [390, false],
+    [560, false],
+    [680, false],
+    [1280, false],
+    [320, true],
+    [390, true],
+    [768, true]
+  ] as const)
+    test(`a longer result does not push the list at ${width}px${big ? ' with doubled text' : ''}`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      await expect(page.locator('.cp-lead')).toBeVisible();
+      if (big) await doubleText(page);
+      const measured = await page.evaluate(async () => {
+        const settled = () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+          );
+        const line = document.querySelector<HTMLElement>('[data-status-line]')!;
+        const first = document.querySelector('[data-candidates] > *')!;
+        const at = () => first.getBoundingClientRect().top + window.scrollY;
+        await settled();
+        const from = at();
+        const seen = [];
+        for (const text of [
+          '已讀取最新的清單。',
+          '測試患者 17 初診 止鼾已改到 12月10日（四）11:00–11:30。',
+          '預約已建立。請先按「標記已處理」，最後再到 Google 日曆刪掉原本那一格。'
+        ]) {
+          line.dataset.tone = 'info';
+          line.textContent = text;
+          await settled();
+          // 結果的字不蓋到第一張卡的字。
+          const words = document.createRange();
+          words.selectNodeContents(first.querySelector('strong')!);
+          seen.push({
+            moved: Math.abs(at() - from),
+            clear:
+              words.getBoundingClientRect().top >=
+              line.getBoundingClientRect().bottom - 1
+          });
+        }
+        return seen;
+      });
+      for (const { moved, clear } of measured) {
+        expect(moved).toBeLessThanOrEqual(1);
+        expect(clear).toBe(true);
+      }
+    });
+
+  // 工作臺的聚焦監聽等下一個畫面才量，這時按鈕可能已經隨清單重畫換掉、那一條又藏著：
+  // 兩邊都量到 0，頁面就自己往上捲 8px，下面的卡跑到手指下（WebKit 上偶爾發生）。
+  test('a button replaced right after it gets the focus does not scroll the page', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const decided = card(page, '忙碌：教育訓練');
+    await centre(page, decided);
+    const scrolled = await add(decided).evaluate(async (button) => {
+      const from = window.scrollY;
+      for (let round = 0; round < 5; round += 1) {
+        const own = button.cloneNode(true) as HTMLElement;
+        button.after(own);
+        own.focus({ preventScroll: true });
+        own.remove();
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        );
+      }
+      return window.scrollY - from;
+    });
+    expect(scrolled).toBe(0);
+  });
 
   test('the moment the place closes, a press there reaches nobody’s decision, also with reduced motion', async ({
     page

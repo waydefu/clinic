@@ -982,6 +982,7 @@
   justify-content: center;
   margin-top: var(--space-sm);
 }
+/* 黏在底部、自己佔一格：捲到底時它停在換頁列後面，不蓋住「下一頁」。 */
 .batch-bar {
   align-items: center;
   background: var(--surface);
@@ -1295,15 +1296,10 @@
     bottom: calc(
       var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom)
     );
-    inset-inline: var(--space-sm);
-    /* 字放大時不蓋滿整個畫面，也捲得到每一行。 */
-    max-block-size: 70vh;
+    /* 字放大時不蓋滿整個畫面，也捲得到每一行；上面留得下換頁的按鈕。 */
+    max-block-size: 60vh;
     overflow-y: auto;
-    position: fixed;
     z-index: 8;
-  }
-  .dashboard:has(.batch-bar:not([hidden])) #appointments {
-    padding-bottom: calc(var(--space-3xl) * 2.5);
   }
   /* 三顆四個字的按鈕同一列。 */
   .batch-actions > * {
@@ -1317,9 +1313,6 @@
 @media (max-height: 34rem) {
   .batch-bar {
     position: static;
-  }
-  .dashboard:has(.batch-bar:not([hidden])) #appointments {
-    padding-bottom: 0;
   }
 }
 /* 比 375px 窄的手機：狀態排到姓名下面，諮詢師寫在下拉上面，按鈕留在同一側。 */
