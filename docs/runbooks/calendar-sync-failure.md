@@ -270,7 +270,7 @@ upsert 工作重試時會重讀預約狀態：`confirmed` 與 `cancelled` 都寫
   減 5 分鐘，再不行用設定的 `createdAt`；三者都讀不到時直接告警。
 - **排程暫停（Scheduler PAUSED）或維護期間，若 `inboundEnabled`／`outboundEnabled` 仍為
   true，出現 `sync_stale` 屬預期**，不代表新故障：判斷只看這兩個開關為 true 且最後一次成功
-  同步已超過 10 分鐘（`calendar-pilot-health.ts:29`、`:143-149`），不看排程是否開著。
+  同步已超過 10 分鐘（`calendar-pilot-health.ts` 的 `SYNC_STALE_AFTER_MS`），不看排程是否開著。
   要確認是不是真故障，先確認排程狀態；排程恢復後下一輪成功同步，告警自然消失。
   兩個開關為 false 時不判 `sync_stale`。
 
