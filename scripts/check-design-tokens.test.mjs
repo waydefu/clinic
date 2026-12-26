@@ -293,6 +293,39 @@ describe('token review', () => {
     expect(standaloneSheet.violations).toEqual([]);
   });
 
+  it.each([
+    'rgba(9, 18, 14, 0.55)',
+    'rgb(0 0 0 / 25%)',
+    'hsl(160 30% 20%)',
+    'oklch(60% 0.1 160)'
+  ])('rejects the colour function %s outside :root', (color) => {
+    const review = planTokenReview(
+      sheets([
+        {
+          name: 'styles.css',
+          source: `:root { --shade: ${color}; }\na { background: ${color}; }`,
+          full: true
+        }
+      ])
+    );
+    expect(review.violations).toEqual([expect.stringContaining(color)]);
+  });
+
+  it('accepts a colour computed from a token', () => {
+    const review = planTokenReview(
+      sheets([
+        {
+          name: 'styles.css',
+          source:
+            'a { background: rgb(from var(--ink) r g b / 0.15); color: color-mix(in srgb, var(--ink) 55%, transparent); }',
+          scope: ['--ink'],
+          full: true
+        }
+      ])
+    );
+    expect(review.violations).toEqual([]);
+  });
+
   // 2026-10-19：brand-tokens.css 是官網與預約頁共用的 token 定義檔，以 full 樣式表
   // 掃描。慣例與 styles.css 相同——色值、圓角、陰影的字面值只能寫在 :root（那裡就是
   // 定義處），元件規則裡出現字面值照樣要擋；而它自成一體（官網也載入它、不載入

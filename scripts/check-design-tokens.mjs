@@ -633,6 +633,14 @@ export function planTokenReview(sheets) {
         `${name}: 寫死的顏色 ${match[0]}——主題切換不會影響它，請改用 token`
       );
     }
+    // `rgb(from var(--x) …)` 是從 token 算出來的，主題切換會跟著變，不算寫死。
+    for (const match of body.matchAll(
+      /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\((?!\s*from\b)[^)]*\)/gi
+    )) {
+      violations.push(
+        `${name}: 寫死的顏色 ${match[0]}——主題切換不會影響它，請改用 token`
+      );
+    }
     for (const match of body.matchAll(/font-weight: *([0-9]+)/g)) {
       violations.push(
         `${name}: 寫死的字重 ${match[1]}——請用 --weight-regular/medium/bold`
