@@ -750,8 +750,16 @@ export class CalendarSyncEngine {
             identity.logicalKind === undefined;
           if (unknownDeletion) kind = 'unmatched';
           // Without the booking nothing can be compared, deletion included:
-          // staff decide, and the rest of the batch goes on.
-          if (unreadableAppointment !== undefined) kind = 'unmatched';
+          // staff decide, and the rest of the batch goes on. An event that is
+          // still what the clinic wrote has nothing to decide; the warning
+          // above names the record to repair.
+          if (
+            unreadableAppointment !== undefined &&
+            clinicAppointmentId !== undefined
+          )
+            kind = isUntouchedProjection(event, clinicAppointmentId, range)
+              ? undefined
+              : 'unmatched';
           // Nothing changed since the mirror and its candidate were committed
           // together: only the mirror is rewritten.
           if (unchanged) kind = undefined;

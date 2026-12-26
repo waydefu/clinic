@@ -1,5 +1,8 @@
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
-import { calendarEventIdForAppointment } from '@beauessence/domain';
+import {
+  buildClinicCalendarEventBody,
+  calendarEventIdForAppointment
+} from '@beauessence/domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FirestoreCalendarSyncRepository } from './firestore-calendar-sync.repository.js';
@@ -859,6 +862,47 @@ describe('one unreadable clinic appointment in a sync batch', () => {
       warn.mockRestore();
     }
   );
+
+  it('opens no card for an event that is still exactly what the clinic wrote', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { db, store } = memory();
+    const written = {
+      ...event(broken, 'confirmed'),
+      extendedProperties: buildClinicCalendarEventBody({
+        eventId: broken,
+        appointmentId: APPOINTMENT,
+        appointmentStatus: 'confirmed',
+        bookingKind: 'initial',
+        startsAt: '2030-01-03T06:00:00.000Z',
+        endsAt: '2030-01-03T06:30:00.000Z',
+        colorId: '1',
+        clinicName: '合成診所',
+        clinicAddress: '合成地址',
+        correlationId: 'synthetic_correlation'
+      }).extendedProperties
+    };
+
+    await expect(sync(db, [written])).resolves.toMatchObject({
+      candidates: 0,
+      malformed: 1
+    });
+    expect(candidates(store)).toEqual([]);
+
+    const moved = {
+      ...written,
+      etag: '"moved"',
+      start: { dateTime: '2030-01-03T15:00:00+08:00' },
+      end: { dateTime: '2030-01-03T15:30:00+08:00' }
+    };
+    const other = memory();
+    await expect(sync(other.db, [moved])).resolves.toMatchObject({
+      candidates: 1
+    });
+    expect(candidates(other.store)).toEqual([
+      expect.objectContaining({ kind: 'unmatched' })
+    ]);
+    warn.mockRestore();
+  });
 
   it('does not hand a legacy link to an unreadable clinic appointment', async () => {
     const { db, store } = memory();
