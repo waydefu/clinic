@@ -59,6 +59,8 @@ import { calendarBlockTakesSlot } from '../public/vendor/domain/calendar-slot-oc
 import {
   allClear,
   byDate,
+  CLINIC_SOURCE,
+  GOOGLE_SOURCE,
   NO_CLINIC,
   candidateDetail,
   candidateGroup,
@@ -203,7 +205,7 @@ function errorText(error) {
  * 回傳 true 才送出；關閉後焦點回到原按鈕。卡片上要先「重新讀取」的，主要的是「返回」。
  */
 function confirmAction(
-  { title, detail, change, after, confirmLabel, plain },
+  { title, detail, change = [], after = '', confirmLabel, plain },
   opener
 ) {
   const unsure = opener.closest('li')?.querySelector('.cp-main > button');
@@ -212,20 +214,29 @@ function confirmAction(
     const body = textNode('div', 'cp-correction', '');
     const heading = textNode('h2', '', title);
     heading.id = 'cp-confirm-heading';
-    const text = textNode('p', '', detail);
+    const text = textNode('div', '', '');
     text.id = 'cp-confirm-detail';
-    // 時間（陣列）和清單同一種大字，其他照寫。日期一定寫：結束拖到隔天時，只寫後半會
-    // 把隔天的結束當成新的開始。
-    for (const piece of change || []) {
-      const value = textNode(
-        'span',
-        Array.isArray(piece) ? 'cp-value' : '',
-        ''
-      );
-      value.append(...whenSpans(piece));
-      text.append(value);
+    text.append(textNode('p', '', detail));
+    // 診所與 Google 日曆各一列，順序固定：會變的寫「原本 → 改成」，每一
+    // 個時間是一整塊，放不下就整塊換行。日期一定寫：結束拖到
+    // 隔天時，只寫後半會把隔天的結束當成新的開始。
+    for (const [side, ...values] of change) {
+      const row = textNode('p', 'cp-plan', '');
+      const cell = textNode('span', '', '');
+      for (const [index, value] of values.entries()) {
+        const part = textNode('span', '', '');
+        part.append(...whenSpans(value));
+        if (index < values.length - 1) {
+          const arrow = textNode('span', '', ' →');
+          arrow.ariaHidden = 'true';
+          part.append(arrow, textNode('span', 'cp-sr', '改成'));
+        }
+        cell.append(part, ' ');
+      }
+      row.append(textNode('span', '', side), ' ', cell);
+      text.append(row);
     }
-    text.append(...textNode('p', '', after).childNodes);
+    if (after) text.append(textNode('p', 'cp-subtle', after));
     dialog.setAttribute('aria-labelledby', heading.id);
     dialog.setAttribute('aria-describedby', text.id);
     const actions = textNode('div', 'cp-actions', '');
@@ -649,34 +660,31 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
   const clinic = at(candidate.before);
   const ours = clinic || '診所的時間';
   const theirs = google || ' Google 的時間';
-  // 選哪一個時間：一行寫會變的那一邊從幾點改成幾點，一行寫另一邊不變。有一邊的時間
-  // 讀不到就兩邊各寫一行文字。
-  const known = Array.isArray(from) && Array.isArray(to);
-  const sides = (changing, ours, google) =>
-    known
-      ? `${name}\n${changing}：從 `
-      : `${name}\n診所：${clinic ? '' : '現在讀不到時間，'}${ours}\nGoogle 日曆：${google}\n${clinic ? '' : '可以先返回，按「重新讀取」，讀到時間再決定。\n'}`;
+  /** 確認框的兩列：每一列是一個值（不變），或原本的與改成的。 */
+  const plan = (clinic, google) => [
+    [CLINIC_SOURCE, ...clinic],
+    [GOOGLE_SOURCE, ...google]
+  ];
+  const [reread, later] = clinic
+    ? ['', CHANGEABLE]
+    : ['可以先返回，按「重新讀取」，讀到時間再決定。', ''];
   // 門診預約採用後，系統會把那一格寫成 30 分鐘，並在診所原本的時間留一格「改期」；
   // 只改開始時間，Google 拖長的結束時間不算。合成預約（測試日曆）不會寫回 Google。
   const managed = candidate.displayLabel === '診所預約';
-  const stays = managed
-    ? `這一格${isOneSlot(candidate) ? '不動' : '改成 30 分鐘'}，診所原本的時間會留一格「改期」`
-    : '不變';
-  const time = (item, parts) => (managed ? timeParts(item.startsAt) : parts);
+  const time = (item, parts) =>
+    managed && Array.isArray(parts) ? timeParts(item.startsAt) : parts;
   const useGoogle = (action, after) =>
     decision(
       action,
       '採用 Google 的時間',
       `${name}已改到${theirs}。`,
-      sides('診所', `${clinic && `從${clinic} `}改成${theirs}`, stays),
+      name,
       true,
-      after,
-      known && [
-        time(candidate.before, from),
-        ' 改成 ',
-        time(candidate, to),
-        `\nGoogle 日曆：${stays}\n`
-      ]
+      `${reread}${managed ? '診所原本的時間會留一格「改期」。' : ''}${after}`,
+      plan(
+        [time(candidate.before, from), time(candidate, to)],
+        [managed && !isOneSlot(candidate) ? '改成 30 分鐘' : '不變']
+      )
     );
   const deleted = candidate.kind === 'cancel_appointment';
   // 要選哪一邊的卡片，「保留診所」一律排在前面。
@@ -691,19 +699,16 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
         'reject',
         '保留診所的時間',
         `${name}維持${ours}。`,
-        sides(
-          'Google 日曆',
-          clinic ? `維持${clinic}` : '不會改',
-          `從${theirs} 改回${ours}`
-        ),
+        name,
         true,
-        // 還沒到診的，之後在工作臺仍可改期。
-        candidate.kind === 'update_appointment' &&
+        reread +
+          // 還沒到診的，之後在工作臺仍可改期。
+          (candidate.kind === 'update_appointment' &&
           candidate.status === 'pending' &&
           !candidate.visit
-          ? CHANGEABLE
-          : UNDOABLE,
-        known && [to, ' 改回 ', from, '\n診所：不變\n']
+            ? later
+            : UNDOABLE),
+        plan(['不變'], [to, clinic ? from : ours])
       );
   // 兩邊都沒有東西會變：不用紅字。伺服器不收「放回來」，「無法復原」照實留著。
   if (isGone(candidate) || neverClosed(candidate))
@@ -751,14 +756,17 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
       'reject',
       label,
       handled,
-      `${name}${google}\n診所：${clinic}\nGoogle 日曆：${theirs}\n`
+      name + google,
+      false,
+      UNDOABLE,
+      plan([clinic], [theirs])
     );
   // 看不懂的事件：在步驟單裡決定（modules/calendar-steps.js）。
   if (candidate.kind === 'invalid_format') return [];
   // 已到診或看完的不能改時間：不給一顆按了一定失敗的「採用」。
   if (candidate.visit) return [keepClinic];
   if (candidate.kind === 'update_appointment')
-    return [keepClinic, useGoogle('accept', CHANGEABLE)];
+    return [keepClinic, useGoogle('accept', later)];
   if (deleted)
     return [
       keepClinic,
@@ -1617,7 +1625,8 @@ async function renderApplication({ rereadUnsent = false } = {}) {
       lead.append(
         ...withBreaks(
           `${candidates.length} 筆要確認${candidates.length > 1 ? '，照日期排，讀不到時間的在最後' : ''}。Google\u00a0已經改了，診所等確認後才改。`.match(
-            /.+?[，。]/g
+            // 「時間的」後面那一個換行點，只在放大字時用（calendar-pilot.css）。
+            /.+?([，。]|時間的)/g
           )
         )
       );

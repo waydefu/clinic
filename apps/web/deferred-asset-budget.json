@@ -17,7 +17,7 @@
   },
   "calendarSteps": {
     "budgetBytes": 8704,
-    "justification": "日曆審核「這個事件要看一下」的步驟單（modules/calendar-steps.js 與 calendar-steps.css）：按了那張卡的一列、或這個分頁還有沒走完的一筆才載入。實測 8,066 B 加約 8% 餘裕；日曆 session 桶與 calendarOnDemand 桶都不因此調高，見 PERF-CALENDAR-STEPS-2026-12-26。"
+    "justification": "日曆審核「這個事件要看一下」的步驟單（modules/calendar-steps.js 與 calendar-steps.css）：按了那張卡的一列、或這個分頁還有沒走完的一筆才載入。第一版實測 8,066 B 加約 8% 餘裕，審查修正後實測 8,693 B；日曆 session 桶與 calendarOnDemand 桶都不因此調高，見 PERF-CALENDAR-STEPS-2026-12-26。"
   },
   "signIn": {
     "budgetBytes": 11264,

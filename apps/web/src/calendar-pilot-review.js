@@ -338,16 +338,16 @@ const BUSY_EFFECT = {
 const KIND_WORDS = { initial: '初診', follow_up: '回診' };
 
 const VALIDATION_LABELS = {
-  title_missing: '缺少標題',
-  title_format_invalid: '標題看不出是哪一種',
-  patient_code_unknown: '客人代碼不存在',
-  time_missing: '缺少開始或結束時間',
+  title_missing: '這一格沒有寫標題',
+  title_format_invalid: '系統看不懂這個標題',
+  patient_code_unknown: '標題上的客人代碼找不到',
+  time_missing: '沒有開始或結束時間',
   time_invalid: '開始或結束時間不對',
-  appointment_all_day: '預約不能設為整天',
-  appointment_duration_invalid: '預約必須為 30 分鐘',
+  appointment_all_day: '預約不能設成整天',
+  appointment_duration_invalid: '預約要剛好 30 分鐘',
   appointment_off_grid: '時間沒有對到時段',
   appointment_outside_hours: '那個時間沒有開放預約',
-  busy_reason_unknown: '看不出忙碌的原因'
+  busy_reason_unknown: '忙碌的原因看不懂'
 };
 
 /**
@@ -382,16 +382,22 @@ export function candidateDetail(candidate, takeable = false) {
     : candidate.status === 'conflict' && candidate.kind !== 'conflict'
       ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
       : '';
-  // 只寫一句為什麼看不懂；怎麼處理由卡片下面的「這是什麼？」接著問。
-  if (candidate.displayLabel === '格式需修正')
+  // 一句為什麼、一句接下來做什麼。標題整個看不懂的，就不再說看不懂忙碌的原因。
+  if (candidate.displayLabel === '格式需修正') {
+    const codes = candidate.validationErrors ?? [];
+    const why = codes
+      .filter(
+        (code) =>
+          code !== 'busy_reason_unknown' ||
+          !codes.includes('title_format_invalid')
+      )
+      .map((code) => VALIDATION_LABELS[code] ?? '有一項內容看不懂')
+      .join('，');
     return (
       clinicOnly ||
-      `${
-        candidate.validationErrors
-          ?.map((code) => VALIDATION_LABELS[code] ?? '有一項內容看不懂')
-          .join('，') || VALIDATION_LABELS.title_format_invalid
-      }。`
+      `${why || VALIDATION_LABELS.title_format_invalid}。先看 Google 上寫什麼，再選下面一項。`
     );
+  }
   const what = candidate.appointmentPatientName
     ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。
       label.split(/^測試患者 \d+[，\s]*/)[1]?.replaceAll('，', ' ')
@@ -477,13 +483,13 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
 export function textNode(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
-  // 「Google 日曆」、「1月9日（六）14:30」（含到幾點）與引號裡的字整塊換行，不從
-  // 中間拆開；一塊比整行還寬時才在塊內換行。
+  // 「Google 日曆」、「1月9日（六）14:30」（含到幾點）與引號裡的字（連後面的逗號、句號）
+  // 整塊換行，不從中間拆開；一塊比整行還寬時才在塊內換行。
   if (tag !== 'p') node.textContent = text;
   else
     node.append(
       ...String(text)
-        .split(/(「[^」]+」|Google 日曆|\d+月\d+日（.）[\d:–]+)/)
+        .split(/(「[^」]+」[，。]?|Google 日曆|\d+月\d+日（.）[\d:–]+)/)
         .map((part, index) =>
           index % 2 ? textNode('span', 'cp-when', part) : part
         )

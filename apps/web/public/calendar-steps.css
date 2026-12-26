@@ -25,9 +25,13 @@
   margin: calc(-1 * var(--space-2xs)) 0 0;
   color: var(--danger);
 }
-/* 送出鍵黏在視窗底部，捲到說明時讓開它。 */
+/* 標題列與送出鍵黏在視窗上下，捲到問題或說明時讓開它們。 */
+.cp-steps fieldset {
+  min-width: 0;
+  scroll-margin-top: calc(2 * var(--space-2xl));
+}
 .cp-steps .cp-error {
-  scroll-margin-block-end: 8rem;
+  scroll-margin-bottom: calc(2 * var(--space-2xl));
 }
 .cp-half + .cp-half + .cp-error {
   grid-column: 2;
@@ -139,7 +143,6 @@
     padding-bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
   }
   .cp-steps .cp-correction-send {
-    bottom: 0;
     margin-bottom: calc(
       -1 * (var(--space-md) + env(safe-area-inset-bottom, 0px))
     );
@@ -149,23 +152,15 @@
 .cp-steps :is(p, h3) {
   margin: 0;
 }
-.cp-steps .cp-alert {
-  margin-top: var(--space-xs);
-}
 .cp-steps [data-now],
 .cp-steps li > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
   gap: var(--space-xs);
-}
-.cp-steps :is(h2, h3):focus-visible {
-  outline-offset: 2px;
 }
 
 /* 三步：左邊一排圓點連成線，目前那一步加底色，做完的打勾。 */
 .cp-step-list {
-  display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -191,7 +186,6 @@
   border-radius: var(--radius-circle);
   color: var(--ink-muted);
   font-weight: var(--weight-bold);
-  line-height: 1;
   place-items: center;
 }
 .cp-step-list h3 {
@@ -234,32 +228,29 @@
   .cp-steps li > div > :not(h3) {
     grid-column: 1 / -1;
   }
-  /* 一句話比一行長時，整句不拆會把逗號、句號擠到行首：改成照一般中文換行。 */
-  .cp-steps :is(p, h3) {
-    word-break: normal;
-    text-wrap: balance;
-  }
   .cp-steps .cp-actions .cp-button {
     flex-basis: 100%;
     min-width: 0;
   }
+  .cp-steps .cp-error {
+    scroll-margin-bottom: calc(3 * var(--space-2xl));
+  }
+}
+/* 一句話比一行長時，整句不拆會把逗號、句號擠到行首：改成照一般中文換行。 */
+@container cp-dialog (width < 19em) {
+  .cp-steps :is(p, h3) {
+    word-break: normal;
+    text-wrap: balance;
+  }
 }
 
 /* 為什麼不能約：四顆一樣大，選到的和工作臺的膠囊同一種樣子（淺綠底、深框、打勾）。 */
-.cp-steps fieldset {
-  min-width: 0;
-}
 .cp-steps .cp-why {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2xs);
   padding: 0;
   border: 0;
-}
-@container cp-dialog (width < 14em) {
-  .cp-steps .cp-why {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 @container cp-dialog (width > 28em) {
   .cp-steps .cp-why {
@@ -276,11 +267,10 @@
   display: grid;
   position: relative;
   min-height: var(--control-height-md);
-  padding: var(--space-2xs);
+  padding: var(--space-2xs) 0;
   border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   color: var(--forest-dark);
-  cursor: pointer;
   place-content: center;
   text-align: center;
 }
@@ -326,7 +316,6 @@
 }
 .cp-remind p {
   margin: 0;
-  color: var(--ink);
 }
 .cp-remind p:first-child {
   font-weight: var(--weight-bold);

@@ -532,13 +532,27 @@ describe('candidate headline: one sentence for every kind', () => {
       kind: 'invalid_format',
       displayLabel: '格式需修正'
     };
-    expect(candidateDetail(unread)).toBe('標題看不出是哪一種。');
+    expect(candidateDetail(unread)).toBe(
+      '系統看不懂這個標題。先看 Google 上寫什麼，再選下面一項。'
+    );
     expect(
       candidateDetail({
         ...unread,
         validationErrors: ['time_missing', 'code_from_a_newer_server']
       })
-    ).toBe('缺少開始或結束時間，有一項內容看不懂。');
+    ).toBe(
+      '沒有開始或結束時間，有一項內容看不懂。先看 Google 上寫什麼，再選下面一項。'
+    );
+    // 標題整個看不懂，就不再說看不懂忙碌的原因：同一件事不說兩次。
+    expect(
+      candidateDetail({
+        ...unread,
+        validationErrors: ['title_format_invalid', 'busy_reason_unknown']
+      })
+    ).toBe(candidateDetail(unread));
+    expect(
+      candidateDetail({ ...unread, validationErrors: ['busy_reason_unknown'] })
+    ).toContain('忙碌的原因看不懂。');
     const moved = { ...named, kind: 'update_appointment' };
     expect(candidateDetail({ ...moved, before })).toBe('初診 止鼾');
     // 讀不到診所的時間：先叫人重新讀取，不叫人直接選。

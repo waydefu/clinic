@@ -458,6 +458,7 @@
  * 兩邊各一份；只有一個時間的，另一份放按鈕。欄距和兩個時間塊之間一樣，每張卡的直線
  * 才對得齊。 */
 .cp-event[data-candidate-group] {
+  container-type: inline-size;
   padding: var(--space-md) var(--space-lg);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -515,6 +516,22 @@
   flex: 100%;
   margin: var(--space-3xs) 0 0;
   font-size: var(--text-md);
+}
+/* 放大字，一行只剩十來個字：整句照一般中文換行，不拆的話逗號、句號會被擠到行首。 */
+.cp-review {
+  container-type: inline-size;
+}
+@container (width >= 14em) {
+  .cp-lead wbr:nth-of-type(3) {
+    display: none;
+  }
+}
+@container (width < 14em) {
+  .cp-detail,
+  .cp-ask small,
+  #cp-confirm-detail p {
+    word-break: normal;
+  }
 }
 /* 留白不跟著放大的字加倍：320 寬放大兩倍時字才排得成行。 */
 .cp-ask .cp-button {
@@ -607,22 +624,24 @@
 button.cp-side {
   background: var(--action-face);
 }
-/* 不能按的那一種：同樣的塊，框比較淡，沒有動作。 */
+/* 只給看的時間沒有框：有框的都能按。手機上只有一個時間的，和標題一起靠左。 */
 div.cp-side {
   padding-bottom: var(--space-2xs);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+}
+@media (max-width: 48rem) {
+  dd:only-of-type > div.cp-side {
+    align-items: start;
+    padding: 0;
+  }
+  dd:only-of-type > div > .cp-value {
+    align-self: start;
+    justify-content: start;
+    text-align: start;
+  }
 }
 /* 兩塊高度不同時，來源在最上、動作在最下，時間在中間。 */
 .cp-side > :nth-child(2) {
   margin-block: auto;
-}
-/* 讀不到診所的時間：先按「重新讀取」，兩個選項一樣重、但比它輕。 */
-.cp-main:has(> .cp-button) ~ .cp-diff :is(.cp-side, .cp-side *) {
-  background: none;
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-  font-weight: var(--weight-regular);
 }
 button.cp-side > :last-child {
   margin: var(--space-2xs) calc(-1 * var(--space-2xs)) 0;
@@ -643,6 +662,32 @@ button.cp-side > :last-child {
   justify-content: center;
   gap: 0 var(--space-2xs);
   font-weight: var(--weight-medium);
+}
+/* 確認框的兩列：左邊寫哪一邊，右邊的時間對齊；放大字排不下就上下排。 */
+#cp-confirm-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2xs);
+}
+#cp-confirm-detail p {
+  margin: 0;
+}
+.cp-plan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2xs);
+}
+.cp-plan > :first-child {
+  min-width: 6.5em;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.cp-plan > :last-child {
+  flex: 1 9em;
+  font-weight: var(--weight-bold);
+}
+.cp-plan > :last-child > span {
+  display: inline-block;
 }
 /* 視窗裡的字靠左，放不下折行時日期與時間也靠左。 */
 .cp-dialog .cp-value {

@@ -982,6 +982,12 @@ function failed(ctx, error) {
     : `沒有建立：${reason}。${next}`;
 }
 
+/** 日曆審核要知道帶過來的那一筆送出了、建好了、沒建成，還是人先離開了。 */
+const tellReview = (what, detail) =>
+  window.dispatchEvent(
+    new CustomEvent(`beauessence:calendar-booking-${what}`, { detail })
+  );
+
 async function submit(ctx, event) {
   event.preventDefault();
   if (picking()) return;
@@ -1032,6 +1038,7 @@ async function submit(ctx, event) {
           );
         }
         submitting = true;
+        tellReview('sending', { candidateId: suggested });
         return ctx.post('/bookings', bookingBody(ctx));
       },
       onSuccess: async () => {
@@ -1062,17 +1069,19 @@ async function submit(ctx, event) {
           );
         // 接手的由員工按「回日曆審核頁」：那一格不用再標記已處理。
         if (suggested !== undefined && takenOver === undefined)
-          window.dispatchEvent(
-            new CustomEvent('beauessence:calendar-booking-created', {
-              detail: { candidateId: suggested }
-            })
-          );
+          tellReview('created', { candidateId: suggested });
       },
       failureMessage: (error) => {
         submitting = false;
+        const unknown = unsent || error.retryable === true;
+        tellReview('failed', {
+          candidateId: suggested,
+          unknown,
+          reason: error.message
+        });
         return round === mine
           ? failed(ctx, error)
-          : `${name || '剛才那一筆'}${unsent || error.retryable === true ? '不確定有沒有建立，請到「找預約」看一下' : '沒有建立'}：${error.message.replace(/[。.]$/, '')}。${takenOver === undefined ? '' : '沒有的話，請到日曆審核頁再試一次。'}`;
+          : `${name || '剛才那一筆'}${unknown ? '不確定有沒有建立，請到「找預約」看一下' : '沒有建立'}：${error.message.replace(/[。.]$/, '')}。${takenOver === undefined ? '' : '沒有的話，請到日曆審核頁再試一次。'}`;
       }
     });
   } finally {
@@ -1096,11 +1105,7 @@ async function leave(ctx) {
   ctx.back();
   // 看不懂的事件：回到日曆審核同一筆的步驟單。
   if (left !== undefined && left.patientId === undefined)
-    window.dispatchEvent(
-      new CustomEvent('beauessence:calendar-booking-left', {
-        detail: { candidateId: left.candidateId }
-      })
-    );
+    tellReview('left', { candidateId: left.candidateId });
 }
 
 let bound = false;
@@ -1184,14 +1189,10 @@ export function bindBookingPage(ctx) {
     const back = target.closest('[data-booking-back-review]');
     if (back !== null)
       // 回審核頁：那裡會重讀清單，這一筆已經不在待確認裡。
-      window.dispatchEvent(
-        new CustomEvent('beauessence:calendar-booking-created', {
-          detail: {
-            candidateId: back.dataset.bookingBackReview,
-            takeover: true
-          }
-        })
-      );
+      tellReview('created', {
+        candidateId: back.dataset.bookingBackReview,
+        takeover: true
+      });
     else if (see !== null) ctx.goToAppointment(see.dataset.bookingSee);
     else if (target.closest('[data-booking-again]') !== null) startOver();
   });
