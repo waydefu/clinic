@@ -3204,9 +3204,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await expect(
         page.locator('#booking-nationality')
       ).toHaveAccessibleDescription('請選擇國籍。');
-      await expect(page.locator('#booking-form-status')).toContainText(
-        '有 7 處要補上或修正'
-      );
+      await expect(page.locator('#status')).toContainText('還缺 6 項資料');
       await expect(page.locator('#booking-name-error')).toBeVisible();
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
       // 補上之後說明與 aria-invalid 一起拿掉。
@@ -3500,9 +3498,7 @@ test.describe('W2 第二輪', () => {
       await expect(
         page.locator('#slots [data-slot-day][tabindex="0"]')
       ).toBeFocused();
-      await expect(page.locator('#booking-form-status')).toContainText(
-        '有 8 處要補上或修正，都標了紅字。'
-      );
+      await expect(page.locator('#status')).toHaveText('還缺時間和 6 項資料');
       expectUnder(await placement(), [
         'booking-slot-group',
         'booking-name',

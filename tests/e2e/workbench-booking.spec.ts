@@ -178,9 +178,7 @@ test.describe('填表', () => {
       const miss = async () => {
         await toEnd();
         await submit(page).click();
-        await expect(page.locator('#booking-form-status')).toContainText(
-          '要補上或修正'
-        );
+        await expect(page.locator('#status')).toContainText('還缺');
       };
 
       await miss();
@@ -304,6 +302,45 @@ test.describe('底部的條寫出還缺什麼', () => {
       await page.locator('#booking-phone').fill('');
       await expect(hint).toHaveText(/\d\d:\d\d，還缺電話$/);
     });
+
+  test('漏填按了建立：只寫一個數字，變紅字也唸得到，補上跟著減少', async ({
+    page
+  }) => {
+    await openOnline(page);
+    const dock = page.locator('#booking-dock');
+    const hint = page.locator('#booking-slot-hint');
+    const ink = () => hint.evaluate((node) => getComputedStyle(node).color);
+    const plain = await ink();
+    const { height } = (await dock.boundingBox())!;
+    await submit(page).click();
+    await expect(page.locator('#booking-name-error')).toBeVisible();
+    // 條裡看得到的字只剩這一句和按鈕，條也沒有變高。
+    const text = (await dock.innerText()).replace(/\s+/g, ' ').trim();
+    expect(text).toBe('還缺時間和 6 項資料 建立預約');
+    expect((await dock.boundingBox())!.height).toBeLessThanOrEqual(height + 1);
+    expect(await ink()).not.toBe(plain);
+    // 同一句由頁面唯一的公告區唸出來。
+    await expect(page.locator('#status')).toHaveText('還缺時間和 6 項資料');
+    await expect(page.locator('#status')).toHaveAttribute('role', 'status');
+
+    await page.locator('#booking-name').fill('合成客人甲');
+    await expect(hint).toHaveText('還缺時間和 5 項資料');
+    // 生日的月、日算一項：只補月份，數字不變。
+    await page.locator('#booking-birth-month').fill('5');
+    await expect(hint).toHaveText('還缺時間和 5 項資料');
+    await page.locator('#booking-birth-day').fill('20');
+    await expect(hint).toHaveText('還缺時間和 4 項資料');
+    // 選了時段，其他還沒補：仍是紅字。
+    await chooseCalendarSlot(page.locator('#slots'));
+    await expect(hint).toHaveText(/\d\d:\d\d，還缺 4 項資料$/);
+    expect(await ink()).not.toBe(plain);
+    await page.locator('#booking-phone').fill('0912000999');
+    await chip(page, 'nationality', 'domestic').check();
+    await fillVisit(page);
+    await expect(hint).toHaveText(/\d\d:\d\d 初診$/);
+    await expect.poll(ink).toBe(plain);
+    await expect(page.locator('#status')).toBeEmpty();
+  });
 
   test('選了名單上的客人：只算還要填的，不算已經有的資料', async ({ page }) => {
     await openOnline(page, { rows: [due('appointment_due', '合成客人早', 5)] });
