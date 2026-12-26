@@ -104,6 +104,11 @@ import {
 } from '../auth/step-up/sensitive-operation-gate.js';
 import { assertWriteLimit } from './transaction-write-limit.js';
 const OPAQUE_REQUEST_PREFIX = 'retention_';
+/** Lists on a patient record that hold other patient ids. */
+const PATIENT_REFERENCE_LISTS = [
+  'pendingArchivedPatientIds',
+  'rejectedArchivedPatientIds'
+] as const;
 
 interface RetentionCommand {
   /** What the sensitive-operation check recorded; absent in `firebase` mode. */
@@ -1146,9 +1151,8 @@ export class FirestoreBusinessRetentionRepository {
     const logRef = this.db
       .collection(RETENTION_COLLECTIONS.log)
       .doc(logId(action, command.idempotencyKey));
-    const patientRef = this.db
-      .collection(PATIENT_COLLECTIONS.patients)
-      .doc(command.patientId);
+    const patients = this.db.collection(PATIENT_COLLECTIONS.patients);
+    const patientRef = patients.doc(command.patientId);
     const appointmentsQuery = this.db
       .collection(COLLECTIONS.appointments)
       .where('patientId', '==', command.patientId);
@@ -1217,21 +1221,90 @@ export class FirestoreBusinessRetentionRepository {
           { removesEvents: true, at: command.now }
         ))
       });
+      // Adds every record retired into these ids, through earlier merges too
+      // (a Set visits what is added to it), and returns the ones it found.
+      const collectRetired = async (
+        ids: Set<string>
+      ): Promise<DocumentSnapshot[]> => {
+        const records: DocumentSnapshot[] = [];
+        for (const id of ids) {
+          const found = await transaction.get(
+            patients.where('retiredIntoPatientId', '==', id)
+          );
+          for (const record of found.docs) {
+            if (ids.has(record.id)) continue;
+            ids.add(record.id);
+            records.push(record);
+          }
+        }
+        return records;
+      };
+      // Records retired into this one go with it.
+      const deletedIds = new Set([command.patientId]);
+      const retired = await collectRetired(deletedIds);
+      // Every record joined with this one counts for the hold, also when a
+      // retired record is deleted on its own: up to the last survivor, then
+      // down to everything retired into it.
+      const joinedIds = new Set(deletedIds);
+      const joined: DocumentSnapshot[] = [patientSnapshot, ...retired];
+      let survivorId = stringField(patient, 'retiredIntoPatientId');
+      while (survivorId !== undefined && !joinedIds.has(survivorId)) {
+        joinedIds.add(survivorId);
+        const survivor = await transaction.get(patients.doc(survivorId));
+        joined.push(survivor);
+        survivorId = stringField(survivor.data() ?? {}, 'retiredIntoPatientId');
+      }
+      if (joinedIds.size > deletedIds.size)
+        joined.push(...(await collectRetired(joinedIds)));
+      // Anything but an absent or false hold keeps every one of them.
+      if (
+        joined.some((record) => {
+          const hold: unknown = record.data()?.['legalHold'];
+          return hold !== undefined && hold !== false;
+        })
+      ) {
+        throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
+      }
+      // Other records that name a deleted id, once each.
+      const referencing = new Map<string, DocumentSnapshot>();
+      for (const id of deletedIds) {
+        // Literal field names, so the index matrix check can read the queries.
+        for (const query of [
+          patients.where('pendingArchivedPatientIds', 'array-contains', id),
+          patients.where('rejectedArchivedPatientIds', 'array-contains', id)
+        ]) {
+          const found = await transaction.get(query);
+          for (const record of found.docs) {
+            if (!deletedIds.has(record.id)) referencing.set(record.id, record);
+          }
+        }
+      }
+      // A return session opened before a record was retired stays on it.
+      const sessions = [...returnSessions.docs];
+      for (const record of retired) {
+        const found = await transaction.get(
+          this.db
+            .collection(PATIENT_COLLECTIONS.returnSessions)
+            .where('patientId', '==', record.id)
+        );
+        sessions.push(...found.docs);
+      }
       const layers = {
-        patients: 1,
+        patients: deletedIds.size,
         appointments: appointments.size,
         patient_booking_guards: patientBookingGuard.exists ? 1 : 0,
         patient_follow_up_states: patientFollowUpState.exists ? 1 : 0,
-        return_sessions: returnSessions.size,
+        return_sessions: sessions.length,
         follow_ups: followUps.size,
         patient_lookup_index_v2: lookupIndexes.size
       };
       const writeCount =
-        1 +
+        deletedIds.size +
+        referencing.size +
         appointments.size +
         layers.patient_booking_guards +
         layers.patient_follow_up_states +
-        returnSessions.size +
+        sessions.length +
         followUps.size +
         lookupIndexes.size +
         calendarJobs.length +
@@ -1247,6 +1320,25 @@ export class FirestoreBusinessRetentionRepository {
 
       releasePhone();
       transaction.delete(patientRef);
+      for (const record of retired) {
+        transaction.delete(record.ref);
+      }
+      for (const record of referencing.values()) {
+        const changes: Record<string, unknown> = {};
+        for (const field of PATIENT_REFERENCE_LISTS) {
+          const values: unknown = record.data()?.[field];
+          if (!Array.isArray(values)) continue;
+          const kept = (values as unknown[]).filter(
+            (value) => typeof value !== 'string' || !deletedIds.has(value)
+          );
+          if (kept.length === values.length) continue;
+          changes[field] = kept.length === 0 ? FieldValue.delete() : kept;
+        }
+        transaction.update(record.ref, {
+          ...changes,
+          updatedAt: command.now
+        });
+      }
       for (const appointment of appointments.docs) {
         transaction.delete(appointment.ref);
       }
@@ -1256,7 +1348,7 @@ export class FirestoreBusinessRetentionRepository {
       if (patientFollowUpState.exists) {
         transaction.delete(patientFollowUpStateRef);
       }
-      for (const session of returnSessions.docs) {
+      for (const session of sessions) {
         transaction.delete(session.ref);
       }
       for (const followUp of followUps.docs) {

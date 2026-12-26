@@ -107,6 +107,9 @@ Google 官方防重複的做法是由我們自行指定 event ID，這樣「後�
   （`OutboxProcessor` 的 `startsAt` 判斷）。
 - 目標改成「目前無需回診」，或已建立正式回診預約時，會以同一個回診 event ID
   排入 `cancel`，不能只刪除 outbox 工作紀錄。
+- 提醒還不是正式預約：標題開頭寫「待約」，事件設為空閒
+  （`transparency: transparent`）（`CALENDAR-REMINDER-TITLE-2026-12-27`）。同步靠
+  事件編號與隱藏標記認出提醒，不看標題。
 - 週檢視會直接投影尚未正式掛號的回診決定；正式回診預約建立後，由該預約自己的
   日曆事件取代提醒，避免同一回診顯示兩次。
 
@@ -129,7 +132,7 @@ worker 依**執行當下**的預約狀態決定動作，而不是工作排入時
 | 一般預約：`confirmed`／`arrived`／`completed`／`cancellation_requested` | `upsert` | `events.insert`（自訂 ID）；回 **409 就改 `events.patch`** | 409 = 事件已存在 → **冪等成功**，不是失敗。WP-B10：到診／完成不得刪除事件 |
 | 一般預約：`cancelled`／`no_show` | `upsert` | 同上，標題開頭寫「取消」／「爽約」（2026-12-23 前寫「未到」），`transparency: transparent`（空閒） | 事件不刪（`CALENDAR-KEEP-EVENTS-2026-12-15`）。狀態改回時前綴消失、`transparency: opaque`；每次寫入都明確帶 `transparency` |
 | 一般預約：`deleted`（永久刪除、封存） | `cancel` | `events.delete`，另刪除所有「改期」事件 | 410／404 = 早就沒了 → **視為成功**，目標狀態已達成 |
-| 回診提醒：`follow_up_required` | `upsert` | 使用獨立的回診 event ID | 來源預約此時雖是 `completed`，不得因此誤判為刪除 |
+| 回診提醒：`follow_up_required` | `upsert` | 使用獨立的回診 event ID；標題開頭寫「待約」，`transparency: transparent`（空閒） | 來源預約此時雖是 `completed`，不得因此誤判為刪除 |
 | 回診提醒：`follow_up_not_required`／`follow_up_scheduled` | `cancel` | 刪除同一個回診 event ID | 正式回診預約另有自己的事件 |
 
 為什麼是 upsert 而不是分開的 create／update：worker 手上只有預約狀態，無法

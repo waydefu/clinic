@@ -294,6 +294,25 @@ describe('calendar candidate approve and reject', () => {
     });
   });
 
+  it('leaves Calendar alone when an unmatched card is dismissed', () => {
+    expect(
+      planCalendarCandidateReview({
+        role: 'manager',
+        action: 'reject',
+        candidate: {
+          ...PENDING,
+          status: 'unmatched',
+          changeType: 'unmatched'
+        },
+        liveAppointment: APPOINTMENT
+      })
+    ).toMatchObject({
+      outcome: 'noop',
+      nextStatus: 'rejected',
+      restoreCalendar: false
+    });
+  });
+
   it('detects a stale candidate when the workbench moved the slot first', () => {
     expect(
       planCalendarCandidateReview({

@@ -486,7 +486,7 @@ export function checkCalendarInvariants(
         : undefined;
     judge(
       'follow_up_events',
-      event !== undefined && shapeOk(event, r.dueStartsAt, 'opaque'),
+      event !== undefined && shapeOk(event, r.dueStartsAt, 'transparent'),
       r.sourceId
     );
   }

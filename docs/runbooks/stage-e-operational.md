@@ -69,6 +69,8 @@ exact-SHA isolated 包內驗證。缺少接線、控制或證據時為 **BLOCKED
 `GET /v1/health/operational`。operational 只量 process、必要設定與預約 gate，
 其餘是 `unknown`，看不出 Firestore、備份、outbox 或日曆同步是否正常。`checks`
 要帶員工登入的 session（用已登入工作臺的瀏覽器開）才有，否則是空陣列。
+`required_config` 只認得 C1 專案的必要設定清單；其他雲端專案顯示 `unknown`，
+代表沒有檢查，不代表齊全。
 
 **Immediate containment.** 不要重啟只因 degraded。確認 liveness 與 readiness
 分開：非致命 backlog 不得讓 probe 殺掉程序。若需要停寫，先滿足上述
