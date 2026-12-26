@@ -1901,17 +1901,40 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       );
       await page.goto('/staff?calendarPilot=1');
       const item = card(page, '格式需修正');
-      // 一行寫一種情況。
+      // 一行寫一種情況。讀原文，不讀 innerText：WebKit 在自動換行的地方會丟掉行尾的空白。
       const detail = item.locator('.cp-detail');
-      const said = async () =>
-        (await detail.innerText()).replaceAll('\u00a0', ' ').split('\n');
-      expect(await said()).toEqual([
+      const said = (await detail.evaluate((node) => node.textContent))
+        .replaceAll('\u00a0', ' ')
+        .split('\n');
+      expect(said).toEqual([
         '請先看 Google 日曆上的標題。',
         '是忙碌：按「設成忙碌時段」',
         // 先刪的話，同步之後這張卡片可能自己消失，就按不到了。
         '是客人的預約：到工作臺建立，再按「不採用這筆事件」，最後刪掉 Google 日曆那一格',
         '都不是：按「不採用這筆事件」'
       ]);
+      // 每一種情況真的從新的一行開始：開頭的字貼齊左邊。
+      const starts = await detail.evaluate((node, lines) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        const { left } = node.getBoundingClientRect();
+        const found: number[] = [];
+        while (walker.nextNode()) {
+          const text = walker.currentNode.nodeValue ?? '';
+          for (const line of lines) {
+            const at = text.indexOf(line.slice(0, 3));
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(walker.currentNode, at);
+            range.setEnd(walker.currentNode, at + 1);
+            const box = [...range.getClientRects()].find(
+              (rect) => rect.width > 0
+            )!;
+            found.push(Math.round(box.left - left));
+          }
+        }
+        return found;
+      }, said);
+      expect(starts).toEqual([0, 0, 0, 0]);
       // 手機要折行時不把詞拆開。
       await page.setViewportSize({ width: 375, height: 812 });
       for (const words of [
