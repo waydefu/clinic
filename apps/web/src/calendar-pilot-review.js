@@ -494,7 +494,7 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
 export function textNode(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
-  // 「Google 日曆」、「1月9日（六）14:30」（含到幾點）與引號裡的字（連後面的逗號、句號）
+  // 「Google 日曆」、「1月9日（六）14:30」（含到幾點）與引號裡的字，連後面的逗號、句號，
   // 整塊換行，不從中間拆開；一塊比整行還寬時才在塊內換行。
   // 好幾句的：一句一塊，放不下就在句號後面換行。
   const sentences = String(text).split(/(?<=。)(?=.)/);
@@ -508,7 +508,7 @@ export function textNode(tag, className, text) {
   else
     node.append(
       ...String(text)
-        .split(/(「[^」]+」[，。]?|Google 日曆|\d+月\d+日（.）[\d:–]+)/)
+        .split(/(「[^」]+」[，。]?|Google 日曆|\d+月\d+日（.）[\d:–]+[，。]?)/)
         .map((part, index) =>
           index % 2 ? textNode('span', 'cp-when', part) : part
         )

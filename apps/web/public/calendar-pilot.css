@@ -522,6 +522,17 @@
 .cp-review {
   container-type: inline-size;
 }
+/* 放大字時結果比說明句多一兩行：說明句先留好位置，清單才不會被往下推。320 寬、一般字級是 18.5em，不算。 */
+@container (width < 17em) {
+  .cp-lead:not([data-clear]) {
+    min-height: calc(4lh + 2 * var(--space-3xs) + 2px);
+  }
+}
+@container (width < 10em) {
+  .cp-lead:not([data-clear]) {
+    min-height: calc(6lh + 2 * var(--space-3xs) + 2px);
+  }
+}
 @container (width < 14em) {
   .cp-detail,
   .cp-ask small,

@@ -4497,9 +4497,9 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await expect(page.getByRole('status')).toHaveText(
         '已新增忙碌時段 9月4日（三）09:00–09:30。'
       );
-      // 日期和時間是一整塊，不拆成兩行。
+      // 日期、時間和句號是一整塊，不拆成兩行；放大字時句號不會自己一行。
       const when = page.getByRole('status').locator('.cp-when');
-      await expect(when).toHaveText('9月4日（三）09:00–09:30');
+      await expect(when).toHaveText('9月4日（三）09:00–09:30。');
       expect(
         await when.evaluate(
           (node) =>
