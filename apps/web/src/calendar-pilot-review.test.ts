@@ -193,7 +193,7 @@ describe('calendar review per-field comparison', () => {
         startsAt: null,
         endsAt: null
       })[0]?.google
-    ).toBe('時間無法判讀');
+    ).toBe('讀不到時間');
   });
 
   it('never says the clinic has no record for a linked clinic appointment (F-W12-02)', () => {

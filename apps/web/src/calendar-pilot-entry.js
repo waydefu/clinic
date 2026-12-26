@@ -68,6 +68,7 @@ import {
   candidateSubject,
   compareRows,
   lacksClinicTime,
+  lacksGoogleTime,
   needsBooking,
   neverClosed,
   displayTime,
@@ -91,8 +92,7 @@ import {
   takeoverBlock,
   textNode,
   timeParts,
-  whenSpans,
-  withBreaks
+  whenSpans
 } from './calendar-pilot-review.js';
 
 const API = '/v1';
@@ -741,7 +741,9 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
       extra: { resolution: 'system' }
     };
     // 門診預約經審核變成衝突時，只能保留診所這一邊（伺服器拒絕採用 Google）。
-    if (candidate.kind !== 'conflict') return [keep];
+    // Google 上沒有寫幾點的也一樣。
+    if (candidate.kind !== 'conflict' || lacksGoogleTime(candidate))
+      return [keep];
     return [
       keep,
       {
@@ -762,8 +764,13 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
     );
   // 看不懂的事件：在步驟單裡決定（modules/calendar-steps.js）。
   if (candidate.kind === 'invalid_format') return [];
-  // 已到診或看完的不能改時間：不給一顆按了一定失敗的「採用」。
-  if (candidate.visit) return [keepClinic];
+  // 已到診或看完的不能改時間；Google 上沒有寫幾點的沒有時間可以採用：不給一顆按了一定
+  // 失敗的「採用」。
+  if (
+    candidate.visit ||
+    (candidate.kind === 'update_appointment' && lacksGoogleTime(candidate))
+  )
+    return [keepClinic];
   if (candidate.kind === 'update_appointment')
     return [keepClinic, useGoogle('accept', later)];
   if (deleted)
@@ -1621,12 +1628,11 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     const lead = shell.querySelector('[data-lead]');
     if (candidates.length > 0)
       lead.append(
-        ...withBreaks(
-          `${candidates.length} 筆要確認${candidates.length > 1 ? '，照日期排，讀不到時間的在最後' : ''}。Google\u00a0已經改了，診所等確認後才改。`.match(
-            // 「時間的」後面那一個換行點，只在放大字時用（calendar-pilot.css）。
-            /.+?([，。]|時間的)/g
-          )
-        )
+        ...textNode(
+          'p',
+          '',
+          `${candidates.length} 筆要確認${candidates.length > 1 ? '，照日期排' : ''}。Google\u00a0已經改了，診所等確認後才改。`
+        ).childNodes
       );
     else {
       lead.textContent = sync ? emptyListText(sync) : '';

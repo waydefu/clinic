@@ -326,7 +326,7 @@ export function createTools(k) {
       value.className = 'cp-value';
       value.append(...whenSpans(rangeParts(known.startsAt, known.endsAt)));
       original.append(known === candidate ? 'Google 日曆：' : '診所：', value);
-    } else original.append('Google 日曆上的時間無法判讀');
+    } else original.append('讀不到時間');
     original.append(' ', openInGoogle(candidate));
     dialog.querySelector('[data-correction-form] > .cp-row').after(original);
     /** @type {any} */

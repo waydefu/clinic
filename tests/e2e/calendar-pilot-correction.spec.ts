@@ -1108,7 +1108,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     // Only the side that changes, and a plain button: nothing is being deleted.
     await expect(use.locator('p')).toHaveText([
       '「測試患者 17 初診 止鼾」',
-      '診所 9月8日（日）14:00 →改成 9月9日（一）10:00',
+      '診所 9月8日（日）14:00 → 改成9月9日（一）10:00',
       'Google 日曆 不變',
       '之後要再改，請到工作臺改期。'
     ]);
@@ -1155,7 +1155,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(
       page.getByRole('dialog', { name: '採用 Google 的時間？' })
     ).toContainText(
-      /診所\s*9月12日（四）\s*13:00 →改成\s*9月12日（四）\s*10:00\s*Google 日曆\s*不變/u
+      /診所\s*9月12日（四）\s*13:00 →\s*改成\s*9月12日（四）\s*10:00\s*Google 日曆\s*不變/u
     );
     await page.keyboard.press('Escape');
     await expect(
@@ -1584,11 +1584,11 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       [
         '保留診所的時間',
         '診所 不變',
-        'Google 日曆 9月18日（三）10:00 →改成 診所的時間'
+        'Google 日曆 9月18日（三）10:00 → 改成診所的時間'
       ],
       [
         '採用 Google 的時間',
-        '診所 現在讀不到時間 →改成 9月18日（三）10:00',
+        '診所 現在讀不到時間 → 改成9月18日（三）10:00',
         'Google 日曆 不變'
       ]
     ] as const) {
@@ -5705,23 +5705,23 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     await page.goto(TAKE_REVIEW);
     // 不是 30 分鐘的：兩列都寫到幾點結束，看得出 Google 多出來的那一段會收回。
     for (const [id, clinic, google] of [
-      ['same', '9月9日（一）10:00 →改成 9月10日（二）11:00', '不變'],
+      ['same', '9月9日（一）10:00 → 改成9月10日（二）11:00', '不變'],
       [
         'long',
-        '9月9日（一）10:00–10:30 →改成 9月11日（三）11:00–11:30',
-        '9月11日（三）11:00–12:00 →改成 11:00–11:30'
+        '9月9日（一）10:00–10:30 → 改成9月11日（三）11:00–11:30',
+        '9月11日（三）11:00–12:00 → 改成11:00–11:30'
       ],
       [
         'night',
-        '9月9日（一）10:00–10:30 →改成 9月12日（四）23:30–9月13日（五）00:00',
-        '9月12日（四）23:30–9月13日（五）01:00 →改成 23:30–9月13日（五）00:00'
+        '9月9日（一）10:00–10:30 → 改成9月12日（四）23:30–9月13日（五）00:00',
+        '9月12日（四）23:30–9月13日（五）01:00 → 改成23:30–9月13日（五）00:00'
       ],
-      ['stretched', '不變', '9月9日（一）10:00–11:00 →改成 10:00–10:30'],
-      ['gone', '現在讀不到時間 →改成 9月13日（五）11:00', '不變'],
+      ['stretched', '不變', '9月9日（一）10:00–11:00 → 改成10:00–10:30'],
+      ['gone', '現在讀不到時間 → 改成9月13日（五）11:00', '不變'],
       [
         'gone_long',
-        '現在讀不到時間 →改成 9月13日（五）11:00–11:30',
-        '9月13日（五）11:00–12:00 →改成 11:00–11:30'
+        '現在讀不到時間 → 改成9月13日（五）11:00–11:30',
+        '9月13日（五）11:00–12:00 → 改成11:00–11:30'
       ]
     ] as const) {
       await page
@@ -6741,13 +6741,11 @@ test.describe('CAL-PILOT time blocks', () => {
           return [style.fontFamily, style.fontSize, style.fontWeight];
         });
     expect(await face(kept, '已刪除')).toEqual(
-      await face(card(page, '未對應事件'), '時間無法判讀')
+      await face(card(page, '未對應事件'), '讀不到時間')
     );
   });
 
-  test('cards are listed by date, unreadable times last, and the page says so', async ({
-    page
-  }) => {
+  test('cards are listed by date, unreadable times last', async ({ page }) => {
     const state = await mockReview(page);
     state.candidates.reverse();
     await page.goto('/staff?calendarPilot=1');
@@ -6769,7 +6767,7 @@ test.describe('CAL-PILOT time blocks', () => {
       'cand_unm_007'
     ]);
     await expect(page.locator('[data-lead]')).toContainText(
-      '照日期排，讀不到時間的在最後'
+      '9 筆要確認，照日期排。'
     );
   });
 
@@ -6798,7 +6796,7 @@ test.describe('CAL-PILOT time blocks', () => {
     await mockReview(page);
     await page.goto('/staff?calendarPilot=1');
     await expect(lead).toHaveText(
-      '9 筆要確認，照日期排，讀不到時間的在最後。Google 已經改了，診所等確認後才改。'
+      '9 筆要確認，照日期排。Google 已經改了，診所等確認後才改。'
     );
     for (const width of [320, 375, 390]) {
       await page.setViewportSize({ width, height: 812 });
@@ -6806,6 +6804,8 @@ test.describe('CAL-PILOT time blocks', () => {
       expect(shown.length, `${width}`).toBeGreaterThan(1);
       // 換行只在標點後面。
       for (const line of shown) expect(line, `${width}`).toMatch(/[，。]$/u);
+      // 兩句各自從新的一行開始。
+      expect(shown[0], `${width}`).toMatch(/^9 筆要確認，照日期排。$/u);
     }
 
     await mockReview(page, {
@@ -7506,12 +7506,12 @@ test.describe('CAL-PILOT nothing is mistaken for something else', () => {
         '測試患者 17 初診 止鼾',
         '保留診所的時間',
         '診所 不變',
-        'Google 日曆 9月9日（一）10:00 →改成 9月8日（日）14:00'
+        'Google 日曆 9月9日（一）10:00 → 改成9月8日（日）14:00'
       ],
       [
         '測試患者 19 初診 止鼾',
         '採用 Google 的時間',
-        '診所 9月12日（四）13:00 →改成 9月12日（四）10:00',
+        '診所 9月12日（四）13:00 → 改成9月12日（四）10:00',
         'Google 日曆 不變'
       ]
     ] as const) {
@@ -7523,7 +7523,7 @@ test.describe('CAL-PILOT nothing is mistaken for something else', () => {
       // 只給看的，報讀器聽到「改成」。
       const rows = dialog.locator('.cp-plan');
       await expect(rows).toHaveText([clinic, google]);
-      await expect(rows.locator('[aria-hidden="true"]')).toHaveText(' →');
+      await expect(rows.locator('[aria-hidden="true"]')).toHaveText('→\u00a0');
       // 同一種字級，兩列的時間從同一條線開始。
       const cells = await rows.evaluateAll((all) =>
         all.map((one) => ({
@@ -7543,6 +7543,248 @@ test.describe('CAL-PILOT nothing is mistaken for something else', () => {
       await page.keyboard.press('Escape');
     }
   });
+
+  for (const width of [390, 375, 320])
+    test(`改時間的確認框：舊時間灰細，新時間粗黑在下一行，箭頭跟著新時間（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      for (const [title, name] of [
+        ['測試患者 17 初診 止鼾', '保留診所的時間'],
+        ['測試患者 19 初診 止鼾', '採用 Google 的時間']
+      ] as const) {
+        await card(page, title).getByRole('button', { name }).click();
+        const dialog = page.getByRole('dialog', { name: `${name}？` });
+        const change = dialog.locator('.cp-plan').filter({ hasText: '→' });
+        const found = await change.evaluate((row) => {
+          const [was, next] = [...row.lastElementChild!.children] as [
+            HTMLElement,
+            HTMLElement
+          ];
+          const arrow = next.querySelector('[aria-hidden]')!;
+          const text = document
+            .createTreeWalker(arrow, NodeFilter.SHOW_TEXT)
+            .nextNode()!;
+          const range = document.createRange();
+          range.selectNode(text);
+          // 箭頭後面第一個看得到的字：日期。
+          const date = [...next.querySelectorAll('span')].find(
+            (one) =>
+              !one.children.length &&
+              one !== arrow &&
+              !one.matches('.cp-sr') &&
+              one.textContent
+          );
+          const after = document.createRange();
+          after.selectNodeContents(date ?? arrow.parentElement!);
+          const weight = (node: Element) =>
+            Number(getComputedStyle(node).fontWeight);
+          return {
+            arrow: range.getBoundingClientRect().toJSON() as DOMRect,
+            date: [...after.getClientRects()].at(-1)!.toJSON() as DOMRect,
+            wasBottom: was.getBoundingClientRect().bottom,
+            nextTop: next.getBoundingClientRect().top,
+            weights: [weight(was), weight(next)],
+            colours: [getComputedStyle(was).color, getComputedStyle(next).color]
+          };
+        });
+        expect(found.nextTop).toBeGreaterThanOrEqual(found.wasBottom - 1);
+        // 同一行：箭頭的中線落在日期那一行裡，日期在它右邊。
+        const middle = found.arrow.y + found.arrow.height / 2;
+        expect(middle).toBeGreaterThan(found.date.y);
+        expect(middle).toBeLessThan(found.date.y + found.date.height);
+        expect(found.date.x + found.date.width).toBeGreaterThan(
+          found.arrow.x + found.arrow.width + 40
+        );
+        expect(found.weights[0]).toBeLessThan(500);
+        expect(found.weights[1]).toBeGreaterThanOrEqual(700);
+        expect(found.colours[0]).not.toBe(found.colours[1]);
+        for (const theme of ['light', 'warm', 'dark'] as const) {
+          await page.evaluate((value) => {
+            document.documentElement.dataset['theme'] = value;
+          }, theme);
+          // 換主題與視窗打開都有過場：等它停下來才量。
+          await expect
+            .poll(() =>
+              paintedContrast(
+                page,
+                change.locator('> :last-child > :first-child')
+              )
+            )
+            .toBeGreaterThanOrEqual(4.5);
+        }
+        await page.emulateMedia({ forcedColors: 'active' });
+        // 強制高對比：顏色換成系統色，粗細與位置照樣分得出新舊。
+        const seen = await change
+          .locator('> :last-child > *')
+          .evaluateAll((all) =>
+            all.map((one) => {
+              const style = getComputedStyle(one);
+              return [style.color, style.fontWeight];
+            })
+          );
+        expect(seen[0]![1]).not.toBe(seen[1]![1]);
+        await page.emulateMedia({ forcedColors: 'none' });
+        await page.keyboard.press('Escape');
+      }
+    });
+
+  for (const width of [390, 375, 320])
+    test(`文字 200%、${width}px：確認框捲得到兩顆按鈕，還沒捲到底時下緣有影子`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 667 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      const target = card(page, '測試患者 17 初診 止鼾');
+      await expect(target).toBeVisible();
+      await doubleText(page);
+      for (const name of ['保留診所的時間', '採用 Google 的時間']) {
+        await target.getByRole('button', { name }).click();
+        const dialog = page.getByRole('dialog', { name: `${name}？` });
+        // 最下面一條的顏色：捲到底時是框的底色，還有內容時比較深。
+        const edge = async () => {
+          const box = (await dialog.boundingBox())!;
+          const shot = await page.screenshot({
+            clip: {
+              x: box.x + box.width / 2,
+              y: box.y + box.height - 3,
+              width: 1,
+              height: 1
+            }
+          });
+          return page.evaluate(
+            async (bytes) => {
+              const image = await createImageBitmap(
+                new Blob([new Uint8Array(bytes)])
+              );
+              const canvas = new OffscreenCanvas(1, 1);
+              const context = canvas.getContext('2d')!;
+              context.drawImage(image, 0, 0);
+              return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+            },
+            [...shot]
+          );
+        };
+        await expect
+          .poll(() => dialog.evaluate((node) => node.scrollTop))
+          .toBe(0);
+        const room = await dialog.evaluate(
+          (node) => node.scrollHeight - node.clientHeight
+        );
+        await dialog.evaluate((node) =>
+          Promise.all(node.getAnimations().map(({ finished }) => finished))
+        );
+        const start = await edge();
+        await dialog.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+        for (const label of ['先不要', name])
+          await expect(
+            dialog.getByRole('button', { name: label })
+          ).toBeInViewport({ ratio: 1 });
+        const end = await edge();
+        const darker = end.reduce((sum, at, i) => sum + at - start[i]!, 0);
+        expect(room).toBeGreaterThan(24);
+        expect(darker).toBeGreaterThan(45);
+        await page.keyboard.press('Escape');
+      }
+    });
+
+  // Google 改成整天、或讀不到幾點：伺服器沒有時間可以採用，一定拒絕。
+  for (const [what, extra] of [
+    ['待確認', { kind: 'update_appointment', status: 'pending' }],
+    ['兩邊都改過', { kind: 'conflict', status: 'conflict' }]
+  ] as const)
+    test(`門診預約在 Google 沒有寫幾點（${what}）：不給「採用」，說明原因與去哪裡改`, async ({
+      page
+    }) => {
+      const state = await mockReview(page, {
+        candidatesGet: async (count, route) => {
+          await route.fulfill({
+            json:
+              count > 1
+                ? []
+                : [
+                    {
+                      ...REVIEW_BASE,
+                      ...extra,
+                      candidateId: 'cand_allday_001',
+                      displayLabel: '診所預約',
+                      appointmentId: 'apt_allday_001',
+                      appointmentPatientName: '王小明',
+                      startsAt: null,
+                      endsAt: null,
+                      before: {
+                        kind: 'appointment',
+                        displayLabel: '診所預約',
+                        ...slot(8, 2)
+                      }
+                    }
+                  ]
+          });
+          return true;
+        }
+      });
+      await page.goto('/staff?calendarPilot=1');
+      const item = card(page, '王小明');
+      await expect(item.getByRole('button')).toHaveText([
+        '診所 9月8日（日）10:00 保留診所的時間'
+      ]);
+      await expect(item.locator('.cp-diff')).toContainText('讀不到時間');
+      await expect(item.locator('.cp-detail')).toHaveText(
+        'Google 上沒有寫幾點。要改時間請到工作臺改期'
+      );
+      await item.getByRole('button').click();
+      await page
+        .getByRole('dialog', { name: '保留診所的時間？' })
+        .getByRole('button', { name: '保留診所的時間' })
+        .click();
+      await expect
+        .poll(() => state.decisions)
+        .toMatchObject([
+          {
+            candidateId: 'cand_allday_001',
+            action: what === '待確認' ? 'reject' : 'resolve'
+          }
+        ]);
+    });
+
+  for (const width of [390, 1280])
+    test(`處理完的提示條：和卡片同寬、字從同一條線開始、黏住時上面留空（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      const target = card(page, '忙碌：會議');
+      await target.getByRole('button', { name: '不新增忙碌時段' }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: '不新增忙碌時段' })
+        .click();
+      const status = page.getByRole('status');
+      await page.mouse.move(1, 1);
+      await expect(status).toHaveAttribute('data-tone', 'info', {
+        timeout: 15_000
+      });
+      const inside = (node: Element) => {
+        const box = node.getBoundingClientRect();
+        const { paddingLeft, paddingRight } = getComputedStyle(node);
+        return [box.left, box.right, paddingLeft, paddingRight];
+      };
+      expect(await status.evaluate(inside)).toEqual(
+        await page.locator('[data-candidates] > li').first().evaluate(inside)
+      );
+      await page.evaluate(() => window.scrollTo(0, 700));
+      await expect
+        .poll(() =>
+          status.evaluate((node) =>
+            Math.round(node.getBoundingClientRect().top)
+          )
+        )
+        .toBe(8);
+    });
 
   test('只給看的時間沒有框，有框的都按得下去', async ({ page }) => {
     await mockReview(page);
