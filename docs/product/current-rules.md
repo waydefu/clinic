@@ -383,7 +383,7 @@
 - **看不懂的日曆事件**：不顯示原標題，因為可能有個人資料；改放按鈕，開到 Google 日曆那一天。（[UI-RESCORE-FIXES-2026-12-25](phase-1-decision-register.md#ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核)）
 - **看不懂的事件怎麼處理**：先選是客人預約、忙碌還是都不是。客人預約照三步走：到工作臺建立預約、按「不採用這筆事件」、最後才刪 Google 日曆那一格；前一步沒完成就不出現後一步的按鈕。預約送出後還沒有結果就回來，畫面寫正在建立或不確定，不推薦再建一次；不確定的，之後再送被拒絕也維持不確定。還沒刪的會留一句提醒，按「刪好了」才收。（[CALENDAR-UNKNOWN-STEPS-2026-12-26](phase-1-decision-register.md#calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單)）
 - **帶入的時間**：事件自己的那個時間剛被約走，才不再帶入；櫃台改選的時間被約走不算。讀不到哪些時段已經約了時，只請人自己選時間，不說「別的」。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
-- **設成忙碌還不知道結果**：重新整理後那一筆還在清單上，先不當作沒有設成；過了一分鐘重讀還在，才照沒有設成處理。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
+- **設成忙碌還不知道結果**：重讀後那一筆還在清單上，先不當作沒有設成；在同一頁重讀、過了一分鐘還在，才照沒有設成處理。再送一次或整頁重新載入，一分鐘都重新算，結果維持「不確定」。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
 - **Google 上沒有寫幾點的預約**：被改成整天或讀不到時間的，只能保留診所的時間；要改時間請到工作臺改期。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
 - **會寫入的都先問一次**：新增忙碌時段、採用 Google 的忙碌時間也一樣，先跳確認框，寫出會變成什麼、按錯了去哪裡改。看不懂的事件在步驟單裡已經寫明，不另外問。（[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)）
 - **操作太快被擋下**：寫「沒有完成，資料沒有變」，請人等一分鐘再按；伺服器錯誤或斷線才寫「不確定」。（[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)）
@@ -847,8 +847,8 @@ effb573a4489 calendar-expiry-2026-12-23c1-日曆同步的使用期限延到-2027
 fca9862f9098 calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊
 df6d7677c400 calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵
 97c935434484 calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單
-69357488fdbb calendar-tail-2026-12-27-日曆審核剩下的幾項
 da04f9e148f2 calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒
+ba3bc9d58c3d calendar-tail-2026-12-27-日曆審核剩下的幾項
 4cd1a477094c calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單
 9c58ba80019d complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面
 e994dd7718b6 consultant-after-arrival-2026-12-26-到診後看診完成前都可以補選諮詢師

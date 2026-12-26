@@ -1085,6 +1085,89 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     expect(await stored(page)).not.toContain(ID);
   });
 
+  test.describe('建好預約後設成忙碌、結果不明，在同一頁重讀', () => {
+    /** 建好預約，按一次「設成忙碌時段」，伺服器沒有給結果；時鐘可以往前撥。 */
+    async function unsure(page: Page) {
+      const answers = { fail: true };
+      await page.clock.install();
+      const state = await open(page, {
+        decide: async (_count, route) => {
+          if (answers.fail) await route.abort();
+          return answers.fail;
+        }
+      });
+      await toWorkbench(page);
+      await fillAndBook(page);
+      await expect(now(page)).toContainText(STEP_2);
+      await guest(page).getByRole('button', { name: '關閉' }).click();
+      const set = async () => {
+        await row(page, '忙碌').click();
+        const dialog = sheet(page, '忙碌');
+        await dialog.getByText('會議', { exact: true }).click();
+        await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+        await expect(dialog.getByRole('alert')).toContainText('不確定');
+        await dialog.getByRole('button', { name: '關閉' }).click();
+      };
+      /** 按標題旁邊的「重新整理」，等新的清單畫好。 */
+      const reread = async () => {
+        const answered = page.waitForResponse('**/v1/calendar/candidates');
+        await page.locator('[data-refresh]').click();
+        await answered;
+        await expect(page.locator('[data-refresh]')).toBeEnabled();
+      };
+      await set();
+      await reread();
+      await expect(card(page)).toBeVisible();
+      return { answers, reread, set, state };
+    }
+    const gone = (state: { candidates: Json[] }) => {
+      state.candidates = [busy('cand_after', 5)];
+    };
+
+    test('過了一分鐘還在清單上，才當作沒有設成', async ({ page }) => {
+      const { reread, state } = await unsure(page);
+      await page.clock.fastForward(61_000);
+      await reread();
+      await expect(card(page)).toBeVisible();
+      gone(state);
+      await reread();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toContainText(REMIND);
+    });
+
+    test('改按「都不是」拿掉它：提醒要留著，重新整理也不跳出步驟單', async ({
+      page
+    }) => {
+      const { answers } = await unsure(page);
+      answers.fail = false;
+      await row(page, '都不是').click();
+      await sheet(page, '都不是')
+        .getByRole('button', { name: '不採用這筆事件' })
+        .click();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toContainText(REMIND);
+      await page.reload();
+      await expect(reminder(page)).toContainText(REMIND);
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+    });
+
+    test('再送一次又斷線：那一分鐘重新算，寫好以後不叫人去刪', async ({
+      page
+    }) => {
+      const { reread, set, state } = await unsure(page);
+      await page.clock.fastForward(50_000);
+      await set();
+      await page.clock.fastForward(15_000);
+      await reread();
+      await expect(card(page)).toBeVisible();
+      gone(state);
+      await reread();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toHaveCount(0);
+      expect(await stored(page)).not.toContain(ID);
+    });
+  });
+
   test('步驟單第 3 步和清單上的提醒：同一個順序，「去 Google 日曆刪」都是主要的', async ({
     page
   }) => {
