@@ -26,7 +26,9 @@ import {
   SetPatientFlagRequestSchema,
   SetPatientFlagResponseSchema,
   TransitionAppointmentResponseSchema,
-  UpdateAppointmentNotesRequestSchema
+  UpdateAppointmentNotesRequestSchema,
+  SetNhiCardMissingRequestSchema,
+  SetNhiCardMissingResponseSchema
 } from './index.js';
 
 const unapprovedFields: ReadonlyArray<[string, Record<string, unknown>]> = [
@@ -1134,6 +1136,44 @@ describe('changeRequestedBy (CONTACT-TASKS-2026-12-17)', () => {
         ...row,
         patientRescheduledAt: 'x'
       }).success
+    ).toBe(false);
+  });
+});
+
+describe('no-card correction command (NHI-CARD-CORRECTION-2026-12-27)', () => {
+  const valid = {
+    idempotencyKey: 'nhi_card_request_0001',
+    nhiCardMissing: true
+  };
+
+  it('accepts recording and clearing', () => {
+    expect(SetNhiCardMissingRequestSchema.parse(valid)).toEqual(valid);
+    expect(
+      SetNhiCardMissingRequestSchema.safeParse({
+        ...valid,
+        nhiCardMissing: false
+      }).success
+    ).toBe(true);
+  });
+
+  it.each([
+    ['missing value', { nhiCardMissing: undefined }],
+    ['non-boolean', { nhiCardMissing: 'true' }],
+    ['missing key', { idempotencyKey: undefined }],
+    ['extra field', { patientId: 'patient_001' }]
+  ])('rejects %s', (_label, override) => {
+    expect(
+      SetNhiCardMissingRequestSchema.safeParse({ ...valid, ...override })
+        .success
+    ).toBe(false);
+  });
+
+  it('answers with the appointment and the value only', () => {
+    const answer = { appointmentId: 'appointment_001', nhiCardMissing: false };
+    expect(SetNhiCardMissingResponseSchema.parse(answer)).toEqual(answer);
+    expect(
+      SetNhiCardMissingResponseSchema.safeParse({ ...answer, status: 'x' })
+        .success
     ).toBe(false);
   });
 });

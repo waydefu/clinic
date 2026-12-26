@@ -7,6 +7,7 @@ import {
   assignConsultantIdempotency,
   createAppointmentIdempotency,
   createConsultantIdempotency,
+  nhiCardAppointmentIdempotency,
   updateConsultantIdempotency
 } from '../idempotency/appointment-idempotency.js';
 import { FirestoreBookingRepository } from './booking.repository.js';
@@ -503,5 +504,108 @@ describe('consultant roster', () => {
       errorCode: 'CONSULTANT_RECORD_MISSING'
     });
     expect(JSON.stringify(logs)).not.toMatch(/consultant_missing/);
+  });
+});
+
+describe('record or clear the missing NHI card after the visit', () => {
+  const path = `appointments/${APPOINTMENT}`;
+  const set = (nhiCardMissing: boolean, key = 'nhi_card_request_0001') =>
+    bookings.setNhiCardMissing({
+      appointmentId: APPOINTMENT,
+      nhiCardMissing,
+      audit: audit(),
+      requestedAt: NOW,
+      idempotency: nhiCardAppointmentIdempotency({
+        key,
+        actorId: ACTOR,
+        appointmentId: APPOINTMENT,
+        nhiCardMissing
+      })
+    });
+  const actions = () =>
+    db.in('audit_events').map((e) => AuditEventV2Schema.parse(e).action);
+
+  beforeEach(() => {
+    db.docs.set(path, {
+      ...db.docs.get(path),
+      status: 'completed',
+      completedAt: STARTS_AT
+    });
+  });
+
+  it('records it without moving the visit or queueing calendar work', async () => {
+    await expect(set(true)).resolves.toEqual({
+      appointmentId: APPOINTMENT,
+      replayed: false,
+      nhiCardMissing: true
+    });
+    expect(db.docs.get(path)).toMatchObject({
+      nhiCardMissing: true,
+      status: 'completed',
+      completedAt: STARTS_AT,
+      slotId: SLOT,
+      updatedAt: NOW
+    });
+    expect(actions()).toEqual(['appointment_nhi_card_missing_recorded']);
+    expect(db.in('audit_events')[0]).toMatchObject({
+      before: { status: 'completed', slotId: SLOT },
+      after: { status: 'completed', slotId: SLOT }
+    });
+    expect(db.in('outbox_jobs')).toEqual([]);
+    expect(db.in('bd_usage_events')).toEqual([]);
+  });
+
+  it('clears by removing the field, never by writing false', async () => {
+    await set(true, 'nhi_card_request_0001');
+    await set(false, 'nhi_card_request_0002');
+    expect(db.docs.get(path)).not.toHaveProperty('nhiCardMissing');
+    expect(actions().sort()).toEqual([
+      'appointment_nhi_card_missing_cleared',
+      'appointment_nhi_card_missing_recorded'
+    ]);
+    expect(db.in('outbox_jobs')).toEqual([]);
+  });
+
+  it.each([true, false])(
+    'writes no appointment and no audit when it already is %s',
+    async (value) => {
+      if (value)
+        db.docs.set(path, { ...db.docs.get(path), nhiCardMissing: true });
+      const before = db.docs.get(path);
+      await expect(set(value)).resolves.toMatchObject({
+        replayed: false,
+        nhiCardMissing: value
+      });
+      expect(db.docs.get(path)).toBe(before);
+      expect(db.in('audit_events')).toEqual([]);
+      expect(db.in('idempotency_keys')).toHaveLength(1);
+    }
+  );
+
+  it.each(['confirmed', 'arrived', 'cancelled', 'no_show'])(
+    'refuses a %s appointment and writes nothing',
+    async (status) => {
+      db.docs.set(path, { ...db.docs.get(path), status });
+      await expect(set(true)).rejects.toMatchObject({
+        code: 'TRANSITION_NOT_ALLOWED'
+      });
+      expect(db.in('audit_events')).toEqual([]);
+      expect(db.in('idempotency_keys')).toEqual([]);
+    }
+  );
+
+  it('reports a missing appointment', async () => {
+    db.docs.delete(path);
+    await expect(set(true)).rejects.toMatchObject({
+      code: 'APPOINTMENT_NOT_FOUND'
+    });
+  });
+
+  it('replays the same key once, and refuses it with another value', async () => {
+    await set(true);
+    await expect(set(true)).resolves.toMatchObject({ replayed: true });
+    expect(actions()).toHaveLength(1);
+    await expect(set(false)).rejects.toThrow();
+    expect(db.docs.get(path)).toMatchObject({ nhiCardMissing: true });
   });
 });

@@ -270,6 +270,12 @@ describe('accountless booking and return lookup HTTP', () => {
           appointmentId: request.appointmentId,
           replayed: false
         }),
+      setNhiCardMissing: (request) =>
+        Promise.resolve({
+          appointmentId: request.appointmentId,
+          replayed: false,
+          nhiCardMissing: request.nhiCardMissing
+        }),
       updateNotes: () =>
         Promise.resolve({
           appointmentId: 'appointment_unused',

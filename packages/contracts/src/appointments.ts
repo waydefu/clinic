@@ -235,6 +235,24 @@ export const UpdateAppointmentNotesResponseSchema = z
   .strict();
 
 /**
+ * Records or takes off the missing-card mark after the visit
+ * (NHI-CARD-CORRECTION-2026-12-27).
+ */
+export const SetNhiCardMissingRequestSchema = z
+  .object({
+    idempotencyKey: IdempotencyKeySchema,
+    nhiCardMissing: z.boolean()
+  })
+  .strict();
+
+export const SetNhiCardMissingResponseSchema = z
+  .object({
+    appointmentId: OpaqueIdentifierSchema,
+    nhiCardMissing: z.boolean()
+  })
+  .strict();
+
+/**
  * The one sentence a manager writes when marking someone (OWNER-ANSWERS-2026-12-17):
  * 1-40 characters as a person counts them (not bytes), one line, something
  * visible in it, no control or text-direction characters. The stored length is
@@ -658,6 +676,12 @@ export type ReturnLookupRequest = z.infer<typeof ReturnLookupRequestSchema>;
 export type ReturnLookupResponse = z.infer<typeof ReturnLookupResponseSchema>;
 export type UpdateAppointmentNotesRequest = z.infer<
   typeof UpdateAppointmentNotesRequestSchema
+>;
+export type SetNhiCardMissingRequest = z.infer<
+  typeof SetNhiCardMissingRequestSchema
+>;
+export type SetNhiCardMissingResponse = z.infer<
+  typeof SetNhiCardMissingResponseSchema
 >;
 export type UpdateAppointmentNotesResponse = z.infer<
   typeof UpdateAppointmentNotesResponseSchema
