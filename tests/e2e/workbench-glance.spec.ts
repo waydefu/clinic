@@ -642,9 +642,10 @@ test.describe('回診頁', () => {
       ]
     });
     await showPanel(page, 'follow-up-section');
-    await expect(page.locator('#follow-up-summary')).toContainText(
-      /共 2 件要處理：要打電話\s2，.*過了時間還沒處理的、之後才要打的另外列，不算在內。/
-    );
+    await expect(page.locator('#follow-up-summary button')).toHaveText([
+      '要打 2',
+      '過了時間 1'
+    ]);
     const list = page.locator('#contact-list');
     await expect(list.locator('.contact-aside')).toHaveText([
       '過了時間還沒處理的'
@@ -652,10 +653,8 @@ test.describe('回診頁', () => {
     // 「之後才要打的」今天不用處理：排在整頁最後，在「還沒登錄」「還沒約」之後。
     const last = page.locator('#contact-later');
     await expect(last.locator('.subsection-title')).toHaveText('之後才要打的');
-    // 「不算在件數裡」整頁只在上面說一次。
-    expect(
-      (await page.locator('#follow-up-section').innerText()).match(/不算/g)
-    ).toHaveLength(1);
+    // 標籤自己分得開，整頁不用再解釋哪些不算在內。
+    await expect(page.locator('#follow-up-section')).not.toContainText('不算');
     const above = await box(page.locator('#follow-up-pending'));
     const later = await box(last);
     expect(later.y - above.bottom).toBeGreaterThanOrEqual(24);

@@ -16,14 +16,33 @@
   padding-top: 0;
 }
 
-#follow-up-summary {
-  color: var(--ink-muted);
+:is(.followup-block .subsection-title, .contact-aside) {
+  scroll-margin-top: var(--space-2xs);
 }
 
-#follow-up-summary > p {
-  margin: 0;
-  overflow-wrap: anywhere;
-  word-break: keep-all;
+/* 每一段幾件：按了捲到那一段。沒處理的用紅字，不上底色。 */
+#follow-up-summary:has(> button) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+#follow-up-summary > button {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font: inherit;
+  min-block-size: var(--control-height-md);
+  padding-inline: var(--space-2xs);
+}
+
+#follow-up-summary > button:hover {
+  border-color: var(--ink);
+}
+
+#follow-up-summary > [data-jump='contact-overdue'] {
+  color: var(--danger);
 }
 
 #follow-up-summary:empty {
