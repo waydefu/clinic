@@ -141,6 +141,11 @@ codes. The `sources` routes and the `synthetic-appointments` routes are
 `CalendarWatchController` (`POST /v1/calendar-watch`) exists in source but is not
 in any module's `controllers` list, so it is not routed.
 
+`BookPilotController` (`POST /v1/book-pilot/bookings`,
+`POST /v1/book-pilot/bookings/:id/reschedule`,
+`POST /v1/book-pilot/bookings/:id/delete`) is an early synthetic trial. Only
+tests import its module, so none of the three is routed.
+
 ## Reserved booking contracts
 
 The following `/v1/appointments` paths are reserved and **not routed**. Their
