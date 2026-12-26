@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * 把文字放大到 200%（或 `percent`），等整頁都放大完才回來。「減少動態」只把過渡縮成 0.01ms，沒有關掉：
@@ -19,21 +19,26 @@ export async function doubleText(page: Page, percent = 200): Promise<void> {
     // 放回原本的樣式表，過渡照舊。上面存的是複本：adoptedStyleSheets 本身會跟著變。
     document.adoptedStyleSheets = sheets;
   }, percent);
-  await expect(page.locator('html')).toHaveCSS(
-    'font-size',
-    `${(16 * percent) / 100}px`
-  );
+  // 比數字，不比字串：WebKit 把 20.8px 存成 20.799999px。
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        parseFloat(getComputedStyle(document.documentElement).fontSize)
+      )
+    )
+    .toBeCloseTo((16 * percent) / 100, 3);
 }
 
 /**
  * 只放大文字、間距不變：iPhone Safari 的「aA」就是這樣。要在 `isMobile` 的頁面用，桌面的瀏覽器
  * 不理會 `text-size-adjust`。Playwright 的 WebKit 沒有做這一項，改成把字級的 token 放大。
+ * `probe` 是畫面上要跟著變大的一顆按鈕，用它確認真的放大了。
  */
-export async function onlyText(page: Page, percent: number): Promise<void> {
-  const grown = await page.evaluate((size) => {
+export async function onlyText(probe: Locator, percent: number): Promise<void> {
+  await expect(probe).toBeVisible();
+  const grown = await probe.evaluate((button, size) => {
     const root = document.documentElement;
-    const probe = document.querySelector('main button')!;
-    const px = () => parseFloat(getComputedStyle(probe).fontSize);
+    const px = () => parseFloat(getComputedStyle(button).fontSize);
     const still = new CSSStyleSheet();
     still.replaceSync('*, *::before, *::after { transition: none !important }');
     const sheets = [...document.adoptedStyleSheets];
