@@ -2527,3 +2527,44 @@ test.describe('第六輪：完成頁最後一顆按鈕', () => {
     await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
   });
 });
+
+test.describe('第六輪：頁尾和主卡片同一條左右緣', () => {
+  const edges = async (target: Locator) => {
+    const box = (await target.boundingBox())!;
+    return [box.x, box.x + box.width] as const;
+  };
+  for (const width of [1280, 1100, 800])
+    test(`${width}px：每一步和完成頁都對齊`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openBooking(page);
+      await expect(page.locator('#patient-status')).toContainText('已載入');
+      const aligned = async (step: string) => {
+        const [left, right] = await edges(
+          page.locator('.booking-panel:visible')
+        );
+        const footer = await edges(page.locator('.booking-footer__legal'));
+        expect(Math.abs(footer[0] - left), step).toBeLessThanOrEqual(1);
+        expect(Math.abs(footer[1] - right), step).toBeLessThanOrEqual(1);
+        const [logo] = await edges(
+          page.locator('.booking-footer__brand > img')
+        );
+        expect(Math.abs(logo - left), step).toBeLessThanOrEqual(1);
+        // 四欄排成一列時，最右邊那一格的內容也貼齊卡片右緣。
+        if (width > 1024) {
+          const [, theme] = await edges(page.locator('#theme-picker'));
+          expect(Math.abs(theme - right), step).toBeLessThanOrEqual(1);
+        }
+      };
+      await aligned('第一步');
+      await toSlots(page);
+      await aligned('第二步');
+      await page.locator('[data-booking-back="1"]').click();
+      await send(page);
+      await expect(page.locator('#booking-result')).toBeVisible();
+      await aligned('完成頁');
+      await page.getByRole('button', { name: '幫其他人預約' }).click();
+      await toForm(page);
+      await aligned('第三步');
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    });
+});

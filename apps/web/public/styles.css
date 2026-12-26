@@ -1425,6 +1425,15 @@ textarea {
 .patient-body .booking-footer {
   container-type: inline-size;
 }
+/* 頁尾和上面的卡片同一條左右緣；電腦四欄時，最右邊那一欄的內容也貼齊右緣。 */
+.patient-body footer.patient-footer > .booking-footer {
+  width: var(--booking-column);
+}
+@media not all and (max-width: 64rem) {
+  .patient-body .booking-footer__grid {
+    grid-template-columns: 1fr repeat(3, auto);
+  }
+}
 @container (width < 40rem) {
   .patient-body :is(.booking-facts, .booking-footer__grid) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
