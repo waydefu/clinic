@@ -394,6 +394,13 @@ function drawHint(ctx) {
   elements['booking-slot-hint'].innerHTML = assertRenderable(
     parts.map((part) => `<span>${part}</span>`).join('')
   );
+  // 都補好了：頂端唸過的那句「還缺…」一起收掉。
+  if (
+    count === 0 &&
+    slot &&
+    elements['booking-form-status'].dataset.state === 'missing'
+  )
+    ctx.clearStatus();
 }
 
 /** 接手時表單上方那句話：資料從哪來（時間寫在「什麼時候」那一欄）。 */
@@ -952,17 +959,12 @@ async function submit(ctx, event) {
     ctx.showFieldError(elements[id], issueOf(elements[id], ctx))
   );
   if (issues.length > 0) {
-    // 生日的月、日各自標紅字，也各算一處：寫的數字要和畫面上的紅字一樣多。
-    const names = [...new Set(issues.map((id) => CHECKS[id][0]))];
-    // 很多處時不逐一列：手機上會占掉三行，蓋住正要補的欄位。
+    // 條上那一行已經寫還缺什麼，補上會跟著減少：它轉成紅字，這裡只把同一句唸出來。
     ctx.message(
-      names.length > 3
-        ? `有 ${issues.length} 處要補上或修正，都標了紅字。`
-        : `還沒建立，有 ${issues.length} 處要補上或修正：${names.join('、')}。`,
-      'error',
+      elements['booking-slot-hint'].textContent,
+      'missing',
       'booking-form-status'
     );
-    // 底部的條寫上原因後會變高，寫好才量得準。
     focusField(elements[issues[0]], elements.status);
     return;
   }

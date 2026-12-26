@@ -170,7 +170,7 @@ export function nowLineIndex(starts, now) {
 
 // 時間牌的底色：上午蜜黃、下午葉綠、晚上霧藍；牌上的字寫明是哪一段（不只靠顏色）。
 /** @type {[number, string, string][]} */
-const PERIODS = [
+export const PERIODS = [
   [720, 'honey', '上午'],
   [1020, 'leaf', '下午'],
   [1440, 'mist', '晚上']

@@ -73,13 +73,13 @@ export const DEFAULT_BLOCKED_TIMES = Object.freeze({
   follow_up: ['13:15', '15:15', '17:15']
 });
 
-// 客戶端可自行選擇的項目。D-004 已記錄兩類服務的實際時間都要到診後確認，
-// 不能把預約格或先前的療程估時顯示成治療時間。
+// 客戶端可自行選擇的項目。D-004：實際時間到診後才知道，不能把預約格或先前的療程
+// 估時顯示成治療時間，所以這裡不寫時間（PATIENT-COPY-2026-12-26）。
 //
 // 醫美暫時移出患者可見目錄（Q10／T1-BOOK-02）：患者端只留止鼾；契約層的
 // service enum 保留，舊合成資料的顯示相容不受影響。
 export const PATIENT_SERVICES = Object.freeze([
-  { id: 'service_snoring', label: '止鼾', note: '實際時間到診後確認' }
+  { id: 'service_snoring', label: '止鼾' }
 ]);
 
 // 工作臺建立預約時登記的療程／看診項目。

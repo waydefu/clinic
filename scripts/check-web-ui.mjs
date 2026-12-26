@@ -343,8 +343,8 @@ requireText(
 );
 requireText(
   files.constants,
-  "{ id: 'service_snoring', label: '止鼾', note: '實際時間到診後確認' }",
-  'The stop-snoring service no longer says its actual duration is confirmed at the visit.'
+  "{ id: 'service_snoring', label: '止鼾' }",
+  'The stop-snoring service is missing, or shows a note again (PATIENT-COPY-2026-12-26).'
 );
 refuseText(
   files.constants,

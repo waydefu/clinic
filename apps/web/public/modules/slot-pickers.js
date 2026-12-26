@@ -88,7 +88,9 @@ export async function bookingPicker(ctx, { kind, selectedSlotId, from }) {
 export async function reschedulePicker(ctx, form, appointmentId) {
   if (!(await stylesReady(form.querySelector('[data-slot-host]')))) return;
   mountReschedule(ctx, form, appointmentId);
-  form.querySelector('[data-slot-host] [tabindex="0"]')?.focus();
+  // 載得慢時，人可能已經在選是誰要改的：不搶走焦點。
+  if (!form.contains(document.activeElement))
+    form.querySelector('[data-slot-host] [tabindex="0"]')?.focus();
 }
 
 /** 選好的時段剛被約走：放掉它、重讀那個月，只把月曆換上最新的，其他填好的留著。 */

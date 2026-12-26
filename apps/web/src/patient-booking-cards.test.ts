@@ -18,7 +18,6 @@ const appointment = {
   slotId: 'slot_old'
 };
 const options = {
-  code: '預約末碼 T001',
   state: undefined,
   canManage: true,
   busy: false,
@@ -47,13 +46,14 @@ describe('return invite card', () => {
 });
 
 describe('managed booking card', () => {
-  it('shows the masked name, status, kind, code and a cancel button', () => {
+  it('shows the masked name, status, kind and a cancel button, no booking code', () => {
     const html = managedCardHtml(
       { ...appointment, maskedName: '王○傑' },
       options
     );
-    for (const text of ['王○傑', '預約成立', '回診 · 一般門診', 'T001'])
+    for (const text of ['王○傑', '預約成立', '回診 · 一般門診'])
       expect(html).toContain(text);
+    expect(html).not.toMatch(/末碼|class="code/);
     expect(html).toContain('data-managed-cancel="appointment_test_001"');
     expect(html).not.toContain('data-managed-reschedule');
   });
@@ -79,16 +79,16 @@ describe('managed booking card', () => {
     };
     const none = { ...options, state: { slots: [taken] } };
     expect(managedCardHtml(appointment, none)).toContain(
-      '目前沒有其他可改的時段。'
+      '沒有別的時段可改。先別取消，'
     );
     // 資料還沒載入、時段讀取失敗，或不能線上管理時，不能說「沒有時段」。
     expect(
       managedCardHtml(appointment, { ...options, state: { slots: [] } })
-    ).not.toContain('可改的時段');
-    expect(managedCardHtml(appointment, options)).not.toContain('可改的時段');
+    ).not.toContain('別的時段可改');
+    expect(managedCardHtml(appointment, options)).not.toContain('別的時段可改');
     expect(
       managedCardHtml(appointment, { ...none, canManage: false })
-    ).not.toContain('可改的時段');
+    ).not.toContain('別的時段可改');
   });
 
   it('lists other open slots of the same kind once the data is loaded', () => {

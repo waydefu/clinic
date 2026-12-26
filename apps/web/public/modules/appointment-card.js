@@ -271,14 +271,14 @@ const panelsHtml = (appointment) => {
   const close = (label) =>
     `<button class="button button-tertiary" type="button" data-card-panel-close>${label}</button>`;
   return [
-    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden><p class="appt-panel-who">改期，原本是：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><div class="appt-panel-actions"><p data-reschedule-hint></p><button class="button button-primary" type="submit">確認改期</button>${close('不改期')}</div></div>`,
-    `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden><p class="appt-panel-who">取消這一筆：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><p data-cancel-hint>還沒選是誰要取消的</p><button class="button is-danger" type="submit">確認取消</button>${close('不要取消')}</div></div>`,
-    `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>${countText(FLAG_REASON_MAX)}</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">加上注意</button>${close('先不加')}</div></div>`,
+    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden><p class="appt-panel-who">改期，原本是：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><div class="appt-panel-actions"><p data-reschedule-hint></p>${close('不改期')}<button class="button button-primary" type="submit">確認改期</button></div></div>`,
+    `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden><p class="appt-panel-who">取消這一筆：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><p data-cancel-hint>還沒選是誰要取消的</p>${close('不要取消')}<button class="button is-danger" type="submit">確認取消</button></div></div>`,
+    `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>${countText(FLAG_REASON_MAX)}</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('先不加')}<button class="button button-primary" type="submit">加上注意</button></div></div>`,
     ...Object.entries(IDENTITY_ACTIONS).map(
       ([kind, { hint, ask, reasons, submit }]) =>
-        `<div data-client-form class="appt-panel" data-appointment-form="${kind}" hidden><p class="appt-hint">${hint}</p><label class="appt-revert-field">${ask}${reasonSelect(reasons)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">${submit}</button>${close('先不處理')}</div></div>`
+        `<div data-client-form class="appt-panel" data-appointment-form="${kind}" hidden><p class="appt-hint">${hint}</p><label class="appt-revert-field">${ask}${reasonSelect(reasons)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('先不處理')}<button class="button button-primary" type="submit">${submit}</button></div></div>`
     ),
-    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？${reasonSelect(REVERT_REASONS)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">改回${APPOINTMENT_STATUS_LABELS.confirmed}</button>${close('不改回')}</div></div>`
+    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？${reasonSelect(REVERT_REASONS)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('不改回')}<button class="button button-primary" type="submit">改回${APPOINTMENT_STATUS_LABELS.confirmed}</button></div></div>`
   ].join('');
 };
 
@@ -838,14 +838,14 @@ export async function showCardPanel(kind, opener) {
   current.detail.querySelector('[data-card-more]')?.removeAttribute('open');
   clearError(form);
   current.opener = opener;
-  if (kind === 'reschedule') {
-    const host = form.querySelector('[data-slot-host]');
-    if (!host.hasChildNodes()) current.deps.mountReschedule(form, current.id);
-  }
+  const host = form.querySelector('[data-slot-host]:empty');
+  if (host !== null) current.deps.mountReschedule(form, current.id);
   form.scrollIntoView({ block: 'nearest' });
-  form.querySelector('input:not([type="hidden"]), select')?.focus({
-    preventScroll: true
-  });
+  // 第一次改期由月曆接手焦點；先放進表單，就分不出是不是人自己點的。
+  if (host === null)
+    form.querySelector('input:not([type="hidden"]), select')?.focus({
+      preventScroll: true
+    });
   return form;
 }
 

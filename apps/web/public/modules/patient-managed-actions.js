@@ -1,33 +1,28 @@
 // 查詢視窗裡查到預約之後的事：畫卡片、改期、取消。查到或約好之後才用到，和
 // patient-booking-cards.js 一起延後載入，不進首屏。`app` 是 patient-app.js 交出來的
 // 目前狀態與共用動作；狀態仍只有那一份，這裡不另存。
-import { isSlotLost, userErrorMessage } from './api-client.js';
+import { isSlotLost, isSlotTaken, userErrorMessage } from './api-client.js';
 import { BOOKING_KIND_LABELS, CLINIC } from './constants.js';
 import { managedCardHtml, returnInviteHtml } from './patient-booking-cards.js';
 import { patientRescheduleTargets } from './patient-booking-management.js';
 import { assertRenderable } from './trusted-html.js';
-import { groupSlotsByDate } from './ui-format.js';
+import { groupSlotsByDate, spriteIcon } from './ui-format.js';
 
 const STATUS = 'booking-lookup-status';
-
-// 對外只給可照唸的 4 碼英數（去掉底線等符號、大寫），不露出內部 id 的樣子。
-const codeLabel = (id) =>
-  `預約末碼 ${id
-    .replace(/[^a-z0-9]/gi, '')
-    .slice(-4)
-    .toUpperCase()}`;
 
 // 暫時性錯誤與名額被搶顯示伺服器的中文訊息；「請來電」只留給其餘被拒的情況。
 const managedFailure = (verb) => (error) =>
   error.message.includes('已取消')
     ? '這筆預約已取消。'
-    : error.retryable ||
-        // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
-        // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
-        isSlotLost(error, error.message) ||
-        error.message.includes('3 個月')
-      ? userErrorMessage(error)
-      : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
+    : isSlotTaken(error)
+      ? '這個時段不能約了，請選別的。'
+      : error.retryable ||
+          // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
+          // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
+          isSlotLost(error) ||
+          error.message.includes('3 個月')
+        ? userErrorMessage(error)
+        : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
 
 let styles;
 // 只有查到預約才用得到的樣式，跟著這個模組一起到，不佔首屏。沒下載到就不記住，
@@ -57,6 +52,35 @@ export async function createManagedCards(app) {
   let confirming = false;
   // 正在挑新時段的那一筆，與看到哪個月、哪一天；重畫卡片不會跳回第一天。
   let picking;
+
+  // 挑新時段時，視窗的標題是「改期」，左邊多一顆一直看得到的「返回」；離開就換回來。
+  // 看卡片裡有沒有月曆：關掉、改好了、身分過期而清空，都是同一條路。
+  const title = elements['booking-management-heading'];
+  const back = document.createElement('button');
+  back.className = 'booking-back';
+  back.type = 'button';
+  back.innerHTML = assertRenderable(
+    `<span class="back-arrow">${spriteIcon('back')}</span>返回`
+  );
+  back.addEventListener('click', () => pick());
+  let entryTitle;
+  new MutationObserver(() => {
+    const choosing = box.querySelector('[data-managed-reschedule-slot]');
+    if (choosing === null) back.remove();
+    else title.parentElement.before(back);
+    // 送出中月曆先收起來，還是在改期。
+    const moving =
+      choosing !== null ||
+      (picking !== undefined && app.managedOperationPending(picking.id));
+    if (moving === (entryTitle !== undefined)) return;
+    const text = moving ? '改期' : entryTitle;
+    entryTitle = moving ? title.textContent : undefined;
+    title.textContent = text;
+    elements['booking-management-close'].setAttribute(
+      'aria-label',
+      `關閉${text}`
+    );
+  }).observe(box, { childList: true });
 
   // 確認句寫出原時段與項目，患者才知道動的是哪一筆。
   const original = (appointment) =>
@@ -113,7 +137,6 @@ export async function createManagedCards(app) {
         : app.managed
             .map((appointment) =>
               managedCardHtml(appointment, {
-                code: codeLabel(appointment.id),
                 when: app.whenHtml(appointment.startsAt),
                 shortWhen: app.shortWhen(appointment.startsAt),
                 state: app.dataReady ? app.state : undefined,
@@ -130,6 +153,21 @@ export async function createManagedCards(app) {
     drawPicker();
   }
 
+  // 開始挑新時段；不給 id 就是返回，焦點回到那一筆的「改期」。
+  function pick(id) {
+    const from = picking?.id;
+    picking = id === undefined ? undefined : { id };
+    render();
+    const next = /** @type {HTMLElement | null} */ (
+      box.querySelector(
+        id === undefined
+          ? `[data-managed-reschedule="${from}"]`
+          : '.booking-lookup-reschedule h3'
+      )
+    );
+    next?.focus();
+  }
+
   async function confirmed(context, control, text, options) {
     if (confirming) return false;
     confirming = true;
@@ -143,8 +181,8 @@ export async function createManagedCards(app) {
       const note = document.querySelector('.confirm-dialog-message');
       note.innerHTML = assertRenderable(
         note.innerHTML.replace(
-          /\d+月\d+日（.） \d\d:\d\d/g,
-          '<strong>$&</strong>'
+          /(\d+月\d+日（.） )(\d\d:\d\d)/g,
+          '<strong>$1<span>$2</span></strong>'
         )
       );
       // WebKit 在另一個 modal 內第二次開啟時，焦點會留在對話框本身；明確放到「取消」。
@@ -212,7 +250,7 @@ export async function createManagedCards(app) {
         const patch = { status: result.status };
         if (!(await applied(appointment, result, patch, context))) return;
         if (appointment.id === app.completedId) {
-          app.setComplete('預約已取消', '這個時間會開放給其他人約。', true);
+          app.setComplete('預約已取消', '', true);
           elements['booking-complete-phone'].hidden = true;
           app.setCalendarExports(undefined, context);
           elements['booking-result'].innerHTML = assertRenderable(
@@ -220,7 +258,7 @@ export async function createManagedCards(app) {
           );
         }
         app.renderSlots();
-        message('預約已取消，這個時間會開放給其他人約。', 'success', STATUS);
+        message('預約已取消。', 'success', STATUS);
       },
       failureMessage: managedFailure('取消')
     });
@@ -312,19 +350,7 @@ export async function createManagedCards(app) {
     if (managedCancel !== undefined) void cancel(button, appointment);
     else if (targetSlot !== undefined)
       void reschedule(button, appointment, targetSlot);
-    else {
-      const opening = picking?.id !== id;
-      picking = opening ? { id } : undefined;
-      render();
-      const next = /** @type {HTMLElement | null} */ (
-        box.querySelector(
-          opening
-            ? '.booking-lookup-reschedule h3'
-            : `[data-managed-reschedule="${id}"]`
-        )
-      );
-      next?.focus();
-    }
+    else pick(id);
   });
   dialog.addEventListener('close', () => {
     if (picking === undefined) return;

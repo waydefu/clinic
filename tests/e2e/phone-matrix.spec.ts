@@ -264,7 +264,9 @@ const booking: Surface = {
         await page.locator('#confirm-patient-booking').click();
       },
       anchor: (page) =>
-        page.locator('#patient-submit-status').filter({ hasText: '未送出預約' })
+        page
+          .locator('#patient-submit-status')
+          .filter({ hasText: /未送出預約|沒約到/ })
     },
     {
       id: 'step2-no-slots',

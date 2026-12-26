@@ -10,7 +10,7 @@ const SHOWN: Readonly<Record<string, string>> = {
 };
 
 export const reviewCard = (page: Page, label: string) =>
-  page.locator('[data-candidates] > li').filter({
+  page.locator('[data-candidates] > li[data-candidate-id]').filter({
     hasText:
       SHOWN[label] ??
       (label.startsWith('忙碌：') ? `原因：${label.slice(3)}` : label)

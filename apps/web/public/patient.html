@@ -227,10 +227,6 @@
         aria-labelledby="noscript-heading"
       >
         <h1 id="noscript-heading">線上預約暫時無法顯示</h1>
-        <p>
-          這個頁面需要 JavaScript 才能顯示預約流程。您的瀏覽器可能停用了
-          JavaScript，或頁面資源未能完整載入。
-        </p>
         <p><strong>請直接來電，由櫃台為您安排時段：</strong></p>
         <p class="noscript-contact">
           <a href="tel:+886225771314">02-2577-1314</a
@@ -431,7 +427,7 @@
                   id="follow-up-choice-status"
                   class="field-hint booking-type-hint"
                 >
-                  正在載入，有事請來電 <span class="phone">02-2577-1314</span>
+                  載入中…
                 </p>
                 <button
                   id="booking-initial-again"
@@ -452,7 +448,7 @@
                   aria-labelledby="service-choice-heading"
                 ></div>
                 <p class="field-hint booking-service-hint keep-phrase">
-                  本診所為<wbr />全民健康保險<wbr />特約醫事服務機構，<wbr />門診看診<wbr />依健保規定辦理；<wbr />自費項目<wbr />由醫師於門診時說明。
+                  健保門診。<wbr />自費項目<wbr />由醫師說明。
                 </p>
               </div>
             </section>
@@ -465,13 +461,10 @@
             >
               <div class="booking-panel-heading booking-panel-heading-inline">
                 <div class="booking-back-row">
-                  <!-- <wbr> 只管折行位置；Chromium 會把它算成名稱裡的空格（「返回 類型
-                       與項目」），語音操控比對不到看得到的字，所以名稱寫明。 -->
                   <button
                     class="booking-back"
                     type="button"
                     data-booking-back="1"
-                    aria-label="返回類型與項目"
                   >
                     <span class="back-arrow"
                       ><svg
@@ -481,12 +474,11 @@
                         aria-hidden="true"
                       >
                         <use href="#back" /></svg></span
-                    >返回<wbr />類型<wbr />與項目
+                    >上一步
                   </button>
                 </div>
                 <div class="booking-panel-title">
                   <h2 id="slot-choice-heading">選擇日期與時段</h2>
-                  <p id="slot-choice-description">所有時間均以台北時間顯示。</p>
                 </div>
               </div>
               <div
@@ -514,7 +506,7 @@
               hidden
               aria-labelledby="confirmation-heading"
             >
-              <div class="booking-panel-heading booking-panel-heading-inline">
+              <div class="booking-panel-heading">
                 <div class="booking-back-row">
                   <button
                     class="booking-back"
@@ -530,13 +522,6 @@
                       >
                         <use href="#back" /></svg></span
                     >上一步
-                  </button>
-                  <button
-                    id="booking-restart"
-                    class="button button-secondary booking-restart"
-                    type="button"
-                  >
-                    重新開始
                   </button>
                 </div>
                 <div class="booking-panel-title">
@@ -558,8 +543,7 @@
               <form id="patient-booking-form" novalidate>
                 <div class="booking-confirmation-grid">
                   <p class="form-required-note">
-                    標示 <span class="required-mark" aria-hidden="true">*</span>
-                    的欄位為必填。
+                    <span class="required-mark">*</span> 必填
                   </p>
                   <div class="patient-form-grid">
                     <section
@@ -567,7 +551,9 @@
                       class="patient-form-section"
                       aria-labelledby="patient-identity-heading"
                     >
-                      <h3 id="patient-identity-heading">本人基本資料</h3>
+                      <h3 id="patient-identity-heading" class="visually-hidden">
+                        本人基本資料
+                      </h3>
                       <div class="patient-form-section-fields">
                         <label
                           ><span class="field-label"
@@ -672,7 +658,7 @@
                             >
                           </legend>
                           <p id="patient-birth-hint" class="field-hint">
-                            只需要月與日，不必填年份。
+                            不用填年份
                           </p>
                           <div class="date-input">
                             <label
@@ -722,11 +708,15 @@
                       class="patient-form-section"
                       aria-labelledby="visit-supplement-heading"
                     >
-                      <h3 id="visit-supplement-heading">本次門診補充</h3>
+                      <h3 id="visit-supplement-heading" class="visually-hidden">
+                        本次門診補充
+                      </h3>
                       <div class="patient-form-section-fields">
                         <!-- 健保卡：預約時不再詢問（BOOKING-MINIMIZATION-2026-09-22）。
-                     自費的後果仍然要事先講清楚，只是不收一個勾選值。 -->
-                        <p>看診請攜帶健保卡；未攜帶者本次看診須全額自費。</p>
+                     沒帶會怎樣仍然要事先講清楚，只是不收一個勾選值。 -->
+                        <p class="keep-phrase">
+                          請帶健保卡。沒帶先付費，補卡再退。
+                        </p>
 
                         <!-- P7（業主 2026-07-27）：患者自己的備註。與櫃台的營運備註分開
                      存成 `patientNote`，否則櫃台修改備註時會把患者寫的話蓋掉，
@@ -745,7 +735,7 @@
                           <span
                             id="patient-note-hint"
                             class="field-hint keep-phrase"
-                            >最多 120 字。<wbr />請不要在這裡寫<wbr />病情細節或<wbr />其他健康資料，<wbr />看診時再<wbr />當面告訴醫師。</span
+                            >最多 120 字。<wbr />不要寫病情<wbr />或健康資料，<wbr />看診時再說。</span
                           >
                         </label>
 
@@ -802,6 +792,13 @@
                   class="booking-cancel-contact patient-contact-options"
                   aria-label="診所聯絡方式"
                 ></section>
+                <button
+                  id="booking-restart"
+                  class="button button-tertiary booking-restart"
+                  type="button"
+                >
+                  重新開始
+                </button>
               </form>
             </section>
 
@@ -888,9 +885,7 @@
         </button>
       </div>
       <p id="booking-lookup-guidance" class="keep-phrase">
-        請輸入<wbr />預約時留的<wbr />電話與<span class="whole"
-          >生日（月、日）。</span
-        ><wbr />這裡只查得到回診；<wbr />初診要改時間<wbr />或取消，<wbr />請來電
+        這裡只查得到回診；<wbr />初診請來電
         <a class="phone" href="tel:+886225771314">02-2577-1314</a>。
       </p>
       <form id="booking-lookup-form" class="booking-lookup-form" novalidate>
@@ -904,7 +899,7 @@
             aria-describedby="booking-lookup-phone-hint"
           />
           <span id="booking-lookup-phone-hint" class="field-hint"
-            >請填 09 開頭的手機；外國電話照預約時留的填。</span
+            >填預約時留的電話</span
           >
         </label>
         <fieldset class="patient-fieldset">

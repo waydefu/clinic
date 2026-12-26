@@ -384,10 +384,14 @@ export function loadStaffServerAuthority() {
 
 const SLOT_REASONS = ['SLOT_TAKEN', 'SLOT_TOO_SOON', 'SLOT_KIND_MISMATCH'];
 // 時段被搶／太近／類型不符；無 reason 時退回訊息比對。
-export const isSlotLost = (error, text) =>
+export const isSlotLost = (error, text = error?.message) =>
   error?.reason === undefined
     ? /另選時段|改選對應/.test(text)
     : SLOT_REASONS.includes(error?.reason);
+
+// 時段剛被別人約走：預約頁自己說一句短的（PATIENT-COPY-2026-12-26）。
+export const isSlotTaken = (error) =>
+  error?.reason === 'SLOT_TAKEN' || /剛被預約走/.test(error?.message);
 
 // 預約頁一開始就要用的兩句放在這裡：自助改期與取消的模組才能等用到再下載。
 export const PATIENT_LOOKUP_ERROR =

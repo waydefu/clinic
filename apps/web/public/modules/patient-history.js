@@ -25,6 +25,25 @@ for (const [type, where] of [
       document.querySelector('[data-only]')?.removeAttribute('data-only');
   });
 
+// 送出後有漏填：表單上緣寫「還差 N 項」，和紅字一樣多，補好一項就少一項。不設成
+// 會自動唸的區塊：「尚未送出」那句已經唸過。
+const form = document.querySelector('#patient-booking-form');
+const left = document.createElement('p');
+left.className = 'patient-left';
+const countLeft = () => {
+  const count = form.querySelectorAll('.field-error:not([hidden])').length;
+  if (count === 0) left.remove();
+  else left.textContent = `還差 ${count} 項`;
+};
+form.addEventListener('submit', () => {
+  form.before(left);
+  countLeft();
+});
+new MutationObserver(countLeft).observe(form, {
+  attributeFilter: ['hidden'],
+  subtree: true
+});
+
 /**
  * @param {{ allow: (step: number) => boolean, show: (step: number) => void }} options
  *   `allow`：現在可不可以換到這一步；`show`：換到這一步

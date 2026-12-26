@@ -485,7 +485,6 @@ describe('nothing reaches the patient side or the audit list unlabelled', () => 
         patientFlagged: true
       },
       {
-        code: '預約末碼 T001',
         state: undefined,
         canManage: true,
         busy: false,

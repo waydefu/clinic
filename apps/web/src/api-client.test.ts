@@ -6,6 +6,7 @@ import {
   createApiClient,
   httpTransportError,
   isSlotLost,
+  isSlotTaken,
   INTERNAL_TEST_HTTP_TIMEOUT_MS,
   resolveApiClient,
   userErrorMessage
@@ -380,6 +381,17 @@ describe('userErrorMessage', () => {
     expect(userErrorMessage(httpTransportError({ status: 409 }))).toBe(
       '資料狀態已變更，請重新整理後再試。'
     );
+  });
+
+  // PATIENT-COPY-2026-12-26：預約頁自己說「這個時段不能約了」；沒帶原因的回應也認得。
+  it('tells a taken slot from the other slot conflicts, with or without a reason', () => {
+    const taken = '這個時段剛被預約走或已無法預約，請另選時段。';
+    expect(isSlotTaken({ reason: 'SLOT_TAKEN', message: '' })).toBe(true);
+    expect(isSlotTaken(new Error(taken))).toBe(true);
+    expect(
+      isSlotTaken(new Error('這個時段已過或距現在不足 2 小時，請另選時段。'))
+    ).toBe(false);
+    expect(isSlotTaken(undefined)).toBe(false);
   });
 
   it('keeps a Chinese server message and replaces any English one', () => {

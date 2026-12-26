@@ -33,8 +33,10 @@ test.describe('JavaScript 未執行時的後備', () => {
     expect(text).toContain('臺北市松山區光復北路112號2樓');
     expect(text).toContain('門診時間');
     expect(text).not.toContain('正在載入');
-    // 而且要說清楚為什麼看不到預約流程，不能只是一塊聯絡資訊。
-    expect(text).toContain('JavaScript');
+    // 說清楚現在怎麼辦就好，不寫看不懂的原因（PATIENT-COPY-2026-12-26）。
+    expect(text).toContain('線上預約暫時無法顯示');
+    expect(text).toContain('請直接來電');
+    expect(text).not.toContain('JavaScript');
   });
 
   // 門診時間先前是「讀取中」，靠 JS 填。JS 沒跑就永遠停在讀取中——那是一個
@@ -145,7 +147,7 @@ test.describe('預約後備文案不閃現', () => {
     await expect(page.getByText('正在載入預約頁，請稍候。')).toBeHidden();
   });
 
-  // booking-7：JS 已經在跑時，後備區塊那句「需要 JavaScript」是錯的；
+  // booking-7：JS 已經在跑時，後備區塊那句「暫時無法顯示」是錯的；
   // 改在狀態區用中文說明並給電話。
   test('JS 有執行但載入失敗時不開後備文案，狀態區給中文說明與電話', async ({
     page
@@ -164,6 +166,8 @@ test.describe('預約後備文案不閃現', () => {
       page.locator('#patient-status a[href="tel:+886225771314"]')
     ).toBeVisible();
     await expect(page.locator('#booking-fallback')).toBeHidden();
-    expect(await page.locator('body').innerText()).not.toContain('JavaScript');
+    expect(await page.locator('body').innerText()).not.toContain(
+      '線上預約暫時無法顯示'
+    );
   });
 });

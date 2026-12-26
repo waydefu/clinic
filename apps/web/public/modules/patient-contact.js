@@ -47,10 +47,10 @@ function socialIconLinks() {
 }
 
 export function contactOptionsHtml() {
-  return `<strong>需要其他協助？</strong><p>急事請直接來電；社群訊息可能無法即時回覆，也不會自動送出或更改預約。</p><a class="button button-secondary patient-contact-link patient-contact-phone" href="${escapeHtml(CLINIC.phoneHref)}">${patientContactIcon('電話')}&nbsp;<span>${escapeHtml(CLINIC.phoneDisplay)}</span></a><span>其他聯絡方式</span><div class="booking-social-fallback patient-contact-socials" data-contact-layout="icons" role="group" aria-label="其他聯絡方式">${socialIconLinks()}</div>`;
+  return `<strong>需要其他協助？</strong><p>急事請來電，傳訊息不會更改預約。</p><a class="button button-secondary patient-contact-link patient-contact-phone" href="${escapeHtml(CLINIC.phoneHref)}">${patientContactIcon('電話')}&nbsp;<span>${escapeHtml(CLINIC.phoneDisplay)}</span></a><span>其他聯絡方式</span><div class="booking-social-fallback patient-contact-socials" data-contact-layout="icons" role="group" aria-label="其他聯絡方式">${socialIconLinks()}</div>`;
 }
 
 // 取消窗口截止後的聯絡區塊內容（外層容器由 patient-app.js 放在卡片裡）。
 export function cancellationContactHtml() {
-  return `<strong>預約當日 10:00 後如需取消或更改，建議直接來電診所。</strong><a class="button button-primary booking-phone-fallback" href="${escapeHtml(CLINIC.phoneHref)}">立即撥打&nbsp;<span class="phone">${escapeHtml(CLINIC.phoneDisplay)}</span></a><span>其他聯絡方式：</span><div class="booking-social-fallback patient-contact-socials" role="group" aria-label="其他聯絡方式">${socialIconLinks()}</div><p class="booking-contact-disclaimer">社群訊息不保證即時回覆；急件請直接來電。以上連結會開啟外部網站，且不會自動取消預約。</p>`;
+  return `<strong>當天 10:00 後要取消或更改，請來電。</strong><a class="button button-primary booking-phone-fallback" href="${escapeHtml(CLINIC.phoneHref)}">立即撥打&nbsp;<span class="phone">${escapeHtml(CLINIC.phoneDisplay)}</span></a><span>其他聯絡方式：</span><div class="booking-social-fallback patient-contact-socials" role="group" aria-label="其他聯絡方式">${socialIconLinks()}</div><p class="booking-contact-disclaimer">傳訊息不會自動取消預約。</p>`;
 }

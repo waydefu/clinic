@@ -9,6 +9,7 @@ import {
   visit
 } from './support/followup';
 import { CLEAR_LOOK, clearLook } from './support/clear-screen';
+import { paintedContrast } from './support/painted-contrast';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
 import {
@@ -102,6 +103,23 @@ async function sameLine(one: Locator, other: Locator) {
   const [a, b] = [await box(one), await box(other)];
   const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
   return overlap > Math.min(a.height, b.height) / 2;
+}
+
+/** 主要的那顆排在最後、也在最右邊：和確認框一樣，鍵盤順序就是看到的順序。 */
+async function expectPrimaryLast(actions: Locator, name: string) {
+  const buttons = actions.getByRole('button');
+  await expect(buttons.last()).toHaveText(name);
+  // 這一頁的樣式可能剛載入：等排好再比。
+  await expect(async () => {
+    const places = await Promise.all((await buttons.all()).map(box));
+    expect(places.length).toBeGreaterThan(1);
+    const last = places.at(-1)!;
+    for (const other of places.slice(0, -1))
+      expect(last.y >= other.bottom - 1 || last.x >= other.right).toBe(true);
+    expect(last.right).toBeGreaterThanOrEqual(
+      Math.max(...places.map(({ right }) => right)) - 1
+    );
+  }).toPass({ timeout: 5000 });
 }
 
 async function fillNewPatient(page: Page, name = '游雅琪') {
@@ -673,6 +691,55 @@ test.describe('回診頁', () => {
       ).toBe(1);
   });
 
+  test('下次哪天打：焦點框細一階、貼著欄位，對兩側底色仍有 3', async ({
+    page
+  }) => {
+    await openStaff(page, { contacts: [contact('appointment_a')] });
+    await showPanel(page, 'follow-up-section');
+    for (const theme of ['light', 'warm', 'dark']) {
+      await page.evaluate((value) => {
+        document.documentElement.dataset.theme = value;
+      }, theme);
+      const open = page.getByRole('button', { name: '沒接', exact: true });
+      await open.first().click();
+      const field = page.locator('[data-contact-form] input[type="date"]');
+      await expect(field).toBeFocused();
+      await expect(field).toHaveCSS('outline-width', '2px');
+      await expect(field).toHaveCSS('outline-offset', '0px');
+      const contrast = await field.evaluate((node) => {
+        const context = document.createElement('canvas').getContext('2d')!;
+        const luminance = (color: string) => {
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data]
+            .slice(0, 3)
+            .map((value) => value / 255)
+            .map((value) =>
+              value <= 0.04045
+                ? value / 12.92
+                : ((value + 0.055) / 1.055) ** 2.4
+            )
+            .reduce(
+              (sum, value, index) =>
+                sum + value * [0.2126, 0.7152, 0.0722][index]!,
+              0
+            );
+        };
+        const style = getComputedStyle(node);
+        const line = luminance(style.outlineColor);
+        let around: Element = node.parentElement!;
+        while (getComputedStyle(around).backgroundColor === 'rgba(0, 0, 0, 0)')
+          around = around.parentElement!;
+        return [node, around].map((ground) => {
+          const back = luminance(getComputedStyle(ground).backgroundColor);
+          return (Math.max(line, back) + 0.05) / (Math.min(line, back) + 0.05);
+        });
+      });
+      for (const ratio of contrast) expect(ratio).toBeGreaterThan(3);
+      await page.getByRole('button', { name: '先不要' }).last().click();
+    }
+  });
+
   test('沒選日期就記下：紅字緊貼在日期欄位下面', async ({ page }) => {
     await openStaff(page, { contacts: [contact('appointment_a')] });
     await showPanel(page, 'follow-up-section');
@@ -729,6 +796,118 @@ test.describe('回診頁', () => {
 });
 
 test.describe('預約卡片', () => {
+  for (const theme of ['light', 'warm', 'dark'])
+    test(`打開的卡片，每顆按鈕的字對真正的底色都有 4.5（${theme}）`, async ({
+      page
+    }) => {
+      await page.addInitScript(
+        (value) => localStorage.setItem('beauessence_theme', value),
+        theme
+      );
+      await openStaff(
+        page,
+        {
+          rows: [
+            ...DAY(),
+            booking('appointment_8', '林志明', '13:15', 'confirmed')
+          ]
+        },
+        { role: 'admin' }
+      );
+      const card = row(page, '林志明');
+      await openCard(card);
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const name of ['爽約', '取消預約', '更多'])
+          await expect(card.getByText(name, { exact: true })).toBeVisible();
+        const parts = card
+          .locator('.appt-detail :is(a, button:enabled, summary, .tag-option)')
+          .filter({ visible: true });
+        const low: string[] = [];
+        for (const part of await parts.all()) {
+          await part.evaluate((node) =>
+            node.scrollIntoView({ block: 'center', behavior: 'instant' })
+          );
+          const ratio = await paintedContrast(page, part);
+          if (ratio < 4.5)
+            low.push(`${width} ${await part.innerText()} ${ratio.toFixed(2)}`);
+        }
+        expect(await parts.count()).toBeGreaterThan(5);
+        expect(low).toEqual([]);
+      }
+    });
+
+  for (const width of [320, 390, 1280])
+    test(`主要的按鈕都在最右邊、排在最後（${width}px）`, async ({ page }) => {
+      await openStaff(
+        page,
+        { rows: DAY(), contacts: [contact('appointment_a')] },
+        { width }
+      );
+      await showPanel(page, 'appointments-section');
+      const card = row(page, '黃俊傑', '#appointments');
+      await openCard(card);
+      await card.getByRole('button', { name: '取消預約' }).click();
+      await expectPrimaryLast(
+        card.locator('[data-appointment-form="cancel"] .appt-panel-actions'),
+        '確認取消'
+      );
+      await card.getByRole('button', { name: '不要取消' }).click();
+      await card.locator('[data-card-reschedule]').click();
+      const form = card.locator('[data-reschedule-form]');
+      await expect(form.locator('[data-sc-month]')).toBeVisible();
+      await expectPrimaryLast(form.locator('.appt-panel-actions'), '確認改期');
+      // 還沒選完也按得下去，會說缺什麼。
+      await form.getByRole('button', { name: '確認改期' }).click();
+      await expect(form.locator('.appt-error')).not.toBeEmpty();
+      await form.getByRole('button', { name: '不改期' }).click();
+
+      await showPanel(page, 'follow-up-section');
+      const call = page.locator('#contact-list .contact-row').first();
+      await expectPrimaryLast(call.locator('.contact-acts'), '聯絡到了');
+      for (const [open, send] of [
+        ['沒接', '記下沒接'],
+        ['之後再打', '記下，之後再打']
+      ]) {
+        await call.getByRole('button', { name: open, exact: true }).click();
+        await expectPrimaryLast(call.locator('[data-contact-form]'), send!);
+      }
+
+      await showPanel(page, 'booking-section');
+      await fillNewPatient(page);
+      await page.locator('#booking-form button[type="submit"]').click();
+      await expectPrimaryLast(
+        page.locator('#booking-done .booking-done-acts'),
+        '看這一筆'
+      );
+    });
+
+  for (const touched of [true, false])
+    test(`改期的月曆載入較慢：${touched ? '已經在選「是誰要改的」就不搶走焦點' : '沒有人動，焦點照樣進月曆'}`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { width: 1280 });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(/\/slot-calendar[^/]*\.css/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      const asked = page.waitForRequest(/\/slot-calendar[^/]*\.css/);
+      const card = row(page, '黃俊傑');
+      await card.getByRole('button', { name: '改期' }).first().click();
+      await asked;
+      const form = card.locator('[data-reschedule-form]');
+      const who = form.getByRole('radio', { name: '客人要改的' });
+      await expect(who).toBeVisible();
+      const day = form.locator('[data-slot-host] [tabindex="0"]').first();
+      await expect(day).toHaveCount(0);
+      if (touched) await who.focus();
+      release();
+      await expect(day).toBeVisible();
+      await expect(touched ? who : day).toBeFocused();
+    });
+
   test('自己存的備註不會說成別人改的', async ({ page }) => {
     const server = await openStaff(page, { rows: DAY() });
     // 和真的伺服器一樣：沒選的常用備註、清空的字，重讀清單時沒有那一欄。
@@ -1260,6 +1439,58 @@ test.describe('手機第一屏與找預約', () => {
       expect(await besideArrow(one)).toBeGreaterThanOrEqual(6);
   });
 
+  for (const width of [320, 375, 390])
+    test(`找預約：更新時間和標題同一排，重新整理只留圖示（${width}px）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { width });
+      await showPanel(page, 'appointments-section');
+      const refresh = page.getByRole('button', { name: '重新整理資料' });
+      const title = page.locator('#appointments-heading');
+      const tools = page.locator('#appointments-section .find-tools');
+      await expect(page.locator('#sync-text')).toContainText('更新於 14:05');
+      expect(await sameLine(title, refresh)).toBe(true);
+      const { width: wide, height } = await box(refresh);
+      expect(wide).toBeGreaterThanOrEqual(44);
+      expect(wide).toBeLessThan(64);
+      expect(height).toBeGreaterThanOrEqual(44);
+      // 放得下的寬度，標題底下就是搜尋，不再多一排。
+      if (width > 320)
+        expect((await box(tools)).y - (await box(refresh)).bottom).toBeLessThan(
+          height
+        );
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        )
+      ).toBeLessThanOrEqual(0);
+    });
+
+  test('今天頁手機：日期與動作一組、狀況一組，組和組之間拉開', async ({
+    page
+  }) => {
+    await openStaff(page, BUSY());
+    const [nav, summary, pill, banner, ended] = [
+      await box(page.locator('#overview .today-nav')),
+      await box(page.locator('#today-summary')),
+      await box(page.locator('#task-list a').last()),
+      await box(page.locator('#next-up')),
+      await box(page.locator('#today-list [data-ended] summary'))
+    ];
+    const within = pill.y - summary.bottom;
+    const between = summary.y - nav.bottom;
+    expect(between).toBeGreaterThan(within + 4);
+    // 橫幅和下面的框不相貼。
+    expect(ended.y - banner.bottom).toBeGreaterThanOrEqual(8);
+    const create = await box(page.locator('#overview .today-create'));
+    for (const part of [summary, banner, ended])
+      expect(Math.abs(part.x - nav.x)).toBeLessThanOrEqual(1);
+    for (const part of [pill, banner, ended])
+      expect(Math.abs(part.right - create.right)).toBeLessThanOrEqual(1);
+  });
+
   test('找預約：說明一行，第一位客人更早出現', async ({ page }) => {
     await openStaff(page, { rows: DAY() }, { width: 375 });
     await showPanel(page, 'appointments-section');
@@ -1419,6 +1650,20 @@ test.describe('手機第一屏與找預約', () => {
   });
 
   for (const width of [1024, 1280])
+    test(`今天頁電腦版打開的卡片從姓名那一欄開始，右緣和剛按的按鈕對齊（${width}px）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { width });
+      const card = row(page, '黃俊傑');
+      await openCard(card);
+      const name = await box(card.locator('.appt-name').first());
+      const detail = await box(card.locator('.appt-detail'));
+      const arrive = await box(card.locator('.appt-act').first());
+      expect(Math.abs(detail.x - name.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(detail.right - arrive.right)).toBeLessThanOrEqual(2);
+    });
+
+  for (const width of [1024, 1280])
     test(`電腦版打開的卡片靠右成一塊，左右對齊不排成階梯（${width}px）`, async ({
       page
     }) => {
@@ -1539,6 +1784,39 @@ test.describe('手機版面', () => {
       expect(await sameLine(name, stop)).toBe(true);
     });
   }
+
+  test('諮詢師名單電腦版：姓名、狀態、動作排在一起、對齊成欄，左緣對齊標題', async ({
+    page
+  }) => {
+    await openStaff(page, {}, { width: 1280, role: 'admin' });
+    await showPanel(page, 'accounts-section');
+    await settingsReady(page);
+    const people = page.locator('#accounts-section .consultant-row');
+    const title = await box(
+      page.getByRole('heading', { name: '諮詢師', exact: true })
+    );
+    const columns = [];
+    for (const person of await people.all()) {
+      const name = person.getByLabel('諮詢師姓名');
+      const inset = await name.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return (
+          parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth)
+        );
+      });
+      const text = (await box(name)).x + inset;
+      expect(Math.abs(text - title.x)).toBeLessThanOrEqual(1);
+      const state = await box(person.locator('.st-mute'));
+      const toggle = await box(person.locator('[data-consultant-toggle]'));
+      const rename = await box(person.getByRole('button', { name: '改名' }));
+      // 三樣之間沒有一大段空白。
+      expect(state.x - rename.right).toBeLessThan(48);
+      expect(toggle.x - state.right).toBeLessThan(96);
+      columns.push([rename.x, state.x, toggle.x].map(Math.round));
+    }
+    expect(columns.length).toBeGreaterThan(1);
+    for (const column of columns) expect(column).toEqual(columns[0]);
+  });
 
   test('找預約寫明先列今天和之後的；打了字就換成別的說明', async ({ page }) => {
     await openStaff(page, { rows: DAY() });

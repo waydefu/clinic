@@ -132,9 +132,19 @@
   padding-inline: var(--space-sm);
   text-decoration: none;
 }
-/* 重新整理的圖示只在手機的今天頁露出（字收起來，名稱仍讀得到）。 */
+/* 重新整理的圖示只在手機的今天頁和找預約露出（字收起來，名稱仍讀得到）。 */
 .sync-icon {
   display: none;
+}
+/* 找預約：更新時間跟著標題，建立預約留在最右邊。 */
+.section-heading > [data-sync-slot] {
+  margin-inline-end: auto;
+}
+.section-heading > h2:has(+ [data-sync-slot]) {
+  margin-inline-end: 0;
+}
+.section-heading > span:has(> .is-failed) {
+  flex: 1 1 20rem;
 }
 .today-sub > span:has(> .is-failed) {
   flex-basis: 100%;
@@ -625,6 +635,11 @@
   grid-column: 1 / -1;
 }
 @media (min-width: 48.0625rem) {
+  /* 從姓名那一欄開始：左邊只空時間那一格。找預約的姓名在日期後面，寬度本來就對到。 */
+  .appt-row:not(.is-find) > .appt-detail {
+    margin-inline-start: calc(5.5rem + var(--space-xs));
+    max-width: none;
+  }
   .appt-detail > .appt-primary {
     align-self: start;
     grid-column: 2;
@@ -1221,9 +1236,6 @@
     grid-template-columns: minmax(0, 1fr);
     max-width: none;
   }
-  .appt-panel-actions {
-    justify-content: flex-start;
-  }
   .appt-actions > :is(.appt-card-btn, .appt-more),
   .appt-panel-actions > .button {
     flex: 1 1 calc(var(--space-3xl) * 2);
@@ -1663,9 +1675,11 @@
     padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
     width: 6.5rem;
   }
-  /* 人數一行；幾點更新、重新整理（只留圖示）、未到與回診接成一行。 */
+  /* 人數一行；幾點更新、重新整理（只留圖示）、未到與回診接成一行。日期與動作一組、
+     狀況一組：組內貼緊，組和組之間拉開。 */
   .today-head {
-    margin-bottom: var(--space-3xs);
+    margin-bottom: var(--space-xs);
+    row-gap: var(--space-3xs);
   }
   .today-sub {
     gap: var(--space-3xs) var(--space-2xs);
@@ -1675,14 +1689,25 @@
     flex-basis: 100%;
   }
   #next-up {
-    margin-bottom: 0;
+    margin-bottom: var(--space-3xs);
   }
   /* 讓出「到診」和諮詢師選單之間多出來的高度，第一屏仍看得到兩位客人。 */
   .appt-ended > details > summary {
     margin-block: var(--space-3xs);
   }
-  .today-sub .sync-line {
+  [data-sync-slot] .sync-line {
     flex-wrap: nowrap;
+  }
+  /* 找預約：併在標題那一排。「更新於」和幾點疊成兩行才放得下；更窄時自己換到下一排。 */
+  .section-heading:has(> [data-sync-slot]) {
+    column-gap: var(--space-2xs);
+    margin-bottom: var(--space-2xs);
+  }
+  .section-heading .sync-line:not(.is-failed) {
+    gap: var(--space-2xs);
+    line-height: var(--leading-tight);
+    width: min-content;
+    word-break: keep-all;
   }
   /* 更新不了：標題一行、幾點的資料一行，按鈕在旁邊，客人才留在第一屏。 */
   .sync-line.sync-line.is-failed {
@@ -1696,7 +1721,7 @@
   .is-failed > #sync-refresh {
     grid-area: 1 / 2 / span 2;
   }
-  .today-sub .sync-line:not(.is-failed) .sync-word,
+  [data-sync-slot] .sync-line:not(.is-failed) .sync-word,
   .is-failed > #sync-text > .sync-word,
   #appointment-result-summary > span {
     clip-path: inset(50%);
@@ -1706,12 +1731,12 @@
     white-space: nowrap;
     width: 1px;
   }
-  .today-sub .sync-line:not(.is-failed) > .text-button {
+  [data-sync-slot] .sync-line:not(.is-failed) > .text-button {
     flex: none;
     min-width: var(--control-height-md);
     padding: 0;
   }
-  .today-sub .sync-line:not(.is-failed) .sync-icon {
+  [data-sync-slot] .sync-line:not(.is-failed) .sync-icon {
     display: inline-flex;
   }
   #task-list {
@@ -1800,12 +1825,11 @@
         )
     );
   }
-  /* 主要動作整列寬；其他動作不上底色、字細一階。 */
+  /* 主要動作整列寬；其他動作字細一階。留著白底：卡片的漸層上紅字不到 4.5。 */
   .appt-primary > .appt-card-btn {
     flex: 1 1 100%;
   }
   .appt-actions .appt-card-btn {
-    background: none;
     font-weight: var(--weight-regular);
   }
   .appt-row.is-find .appt-open {
