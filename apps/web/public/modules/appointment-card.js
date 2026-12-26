@@ -804,12 +804,17 @@ function rescheduleReady(panel) {
 function resetPanel(panel) {
   panel.hidden = true;
   clearError(panel);
-  for (const field of panel.querySelectorAll('input, select'))
+  // 月曆的年份與月份不是填的東西：清掉會變成一格空白。
+  for (const field of panel.querySelectorAll(
+    'input, select:not([data-sc-month])'
+  ))
     if (field.type === 'radio') field.checked = false;
     else if (field.localName !== 'input' || field.type !== 'hidden')
       field.value = '';
   const count = panel.querySelector('[data-card-count]');
   if (count !== null) count.textContent = countText(FLAG_REASON_MAX);
+  // 清掉了，「還沒選…」那一句要跟著改。
+  panel.dispatchEvent(new Event('change'));
 }
 
 /** 收起面板，焦點還給打開卡片的按鈕。 */

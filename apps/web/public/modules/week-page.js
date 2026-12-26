@@ -573,7 +573,7 @@ function freeHtml(day, text) {
   // 一格都不能約的那天不必展開。
   return slots.length === 0
     ? `<p class="wk-meta">${text}</p>`
-    : `<details class="wk-free" data-free-day="${day.date}"><summary class="wk-meta"><span>${text}</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary>${body}</details>`;
+    : `<details class="wk-free" data-free-day="${day.date}"><summary class="wk-meta" data-free-more="${day.date}"><span>${text}</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary>${body}</details>`;
 }
 
 function listHtml(model, openId, cell) {

@@ -652,7 +652,7 @@ a.button {
     text-align: center;
   }
   .topbar-actions {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .topbar-actions .button {
     padding-inline: 0;

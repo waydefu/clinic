@@ -383,12 +383,19 @@ export function bindSettingsPages(ctx) {
     elements['weekly-form-status'].hidden = true;
     elements['weekly-start'].focus();
   };
-  // 按完回到那一天的橫條；那一天沒有了就回到每週時段。
+  // 按完回到那一天的橫條；那一天沒有了就回到「每週固定時段」的標題。
   const leaveEditing = (weekday) => {
     setEditing(undefined);
-    elements['schedule-weekly']
-      .querySelector(`[data-weekly-row^="${weekday}:"]`)
-      ?.focus();
+    // 「還沒改…」說的是剛才那一段，跟著收掉；「改成…了」留著。
+    const status = elements['weekly-form-status'];
+    if (status.dataset.state === 'error') status.hidden = true;
+    const title = document.querySelector('#st-weekly-title');
+    title.setAttribute('tabindex', '-1');
+    (
+      elements['schedule-weekly'].querySelector(
+        `[data-weekly-row^="${weekday}:"]`
+      ) ?? title
+    ).focus();
   };
   elements['schedule-weekly'].addEventListener('click', ({ target }) => {
     const [weekday, index] = (
