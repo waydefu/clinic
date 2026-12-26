@@ -25,7 +25,6 @@ import {
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import { icon } from './icons.js';
-import { moreHtml } from './more-menu.js';
 import { scrollToElement } from './scroll-motion.js';
 import { escapeHtml, formatTime } from './ui-format.js';
 import { keepFocus } from './workbench-sync.js';
@@ -166,6 +165,13 @@ const REASON_STATUS = {
   follow_up_unbooked: 'followup'
 };
 
+/** 手機：「更多」、常用的、展開的內容各占一格，放不下就換行；哪一格都不疊在別的上面。 */
+function foldedHtml(key, name, often, rare) {
+  const open = mores.has(key);
+  const id = `contact-rare-${escapeHtml(key)}`;
+  return `<button class="button contact-more" type="button" data-contact-more aria-expanded="${open}" aria-controls="${id}" aria-label="更多，${escapeHtml(name)}">更多<span class="contact-caret" aria-hidden="true">${icon('chevronDown')}</span></button><div class="contact-often">${often}</div><div class="contact-rare" id="${id}" data-contact-rare${open ? '' : ' hidden'}>${rare}</div>`;
+}
+
 /** 一列：姓名電話、為什麼、上次結果、下次哪天、誰在追，與記結果的按鈕。 */
 export function contactRowHtml(row, state, today) {
   const patient = row.patient ?? {};
@@ -182,7 +188,8 @@ export function contactRowHtml(row, state, today) {
     `<button class="button ${outcome === 'do_not_contact' ? 'contact-quiet' : outcome === 'reached' && !bookable ? lead : 'button-secondary'}" type="button" data-contact-outcome="${outcome}"${open?.kind === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
   // 一列一顆主要的，在最右邊（拇指側）：能約的是下一行的「約回診」，過了時間的是「去處理
   // 這一筆」，其餘是「聯絡到了」。會結束這一件的「不要再聯絡」最淡，靠左和「沒接」分開。
-  // 畫面順序就是標記順序；手機是「更多」、沒接、聯絡到了，「約回診」在它們下面一行，打開「更多」也不動。
+  // 畫面順序就是標記順序；手機是「更多」、沒接、聯絡到了，「約回診」在它們下面一行，展開的內容在最後，
+  // 打開「更多」時前面的都不動。
   const name = patient.name ?? '這位客人';
   const owner = ownerParts(row, state);
   const rare = ['do_not_contact', 'call_later'].map(outcomeButton).join('');
@@ -191,11 +198,10 @@ export function contactRowHtml(row, state, today) {
     ? `<button class="button ${lead}" type="button" data-contact-outcome="book" aria-label="幫${escapeHtml(name)}約回診">約回診</button>`
     : '';
   const folded = !overdue && phone?.matches === true;
-  const more = folded ? moreHtml(owner.field + rare, name) : '';
   const acts = overdue
     ? `<button class="button ${lead}" type="button" data-contact-go="${escapeHtml(row.appointmentId ?? row.target.id)}">去處理這一筆</button>`
     : folded
-      ? `${mores.has(keyOf(row)) ? more.replace('<details', '<details open') : more}<div class="contact-often">${often}</div>${book}`
+      ? foldedHtml(keyOf(row), name, often + book, owner.field + rare)
       : rare + often + book;
   return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(name)}</b>${call ? '<span class="contact-today">今天要打</span>' : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>上次：${escapeHtml(lastResultText(row))}</span>${row.nextCallOn ? `<span>下次：${escapeHtml(dayText(row.nextCallOn))}</span>` : ''}${folded ? owner.text : owner.field || owner.text}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
 }
@@ -626,20 +632,31 @@ export function bindFollowUpPage(ctx) {
   };
   // 「更多」（手機）：一次開一顆，按 Escape 或點外面收起。
   let keyed; // 用鍵盤換到一半、還沒存的那個「誰在追」
-  const openMore = () => section.querySelector('.contact-row .appt-more[open]');
-  const closeMore = (more) => {
+  const openMore = () =>
+    section.querySelector('[data-contact-more][aria-expanded="true"]');
+  const rareOf = (more) =>
+    more.parentElement.querySelector('[data-contact-rare]');
+  const showMore = (more, open) => {
     mores.clear();
-    if (more) more.open = false;
+    if (open) mores.add(more.closest('[data-contact-row]').dataset.contactRow);
+    more.setAttribute('aria-expanded', String(open));
+    rareOf(more).hidden = !open;
   };
   document.addEventListener(
     'click',
     (event) => {
       const target = /** @type {Element} */ (event.target);
       const more = openMore();
-      if (!more || more.contains(target) || target.closest('dialog')) return;
+      if (
+        !more ||
+        more.contains(target) ||
+        rareOf(more).contains(target) ||
+        target.closest('dialog')
+      )
+        return;
       // 上面那一列收起來，手指底下的按鈕不能跟著往上跑。
       const { top } = target.getBoundingClientRect();
-      closeMore(more);
+      showMore(more, false);
       window.scrollBy({
         top: target.getBoundingClientRect().top - top,
         behavior: 'instant'
@@ -656,14 +673,14 @@ export function bindFollowUpPage(ctx) {
       if (!more || !more.offsetHeight || target.closest('dialog')) return;
       event.preventDefault();
       // 用鍵盤換到一半、還沒存的人：退回原本的，不存。
-      const select = more.querySelector('[data-contact-owner]');
+      const select = rareOf(more).querySelector('[data-contact-owner]');
       if (select && !select.disabled) {
         select.value = select.dataset.current;
         select.nextElementSibling.textContent = '';
         keyed = undefined;
       }
-      more.querySelector('summary').focus({ preventScroll: true });
-      closeMore(more);
+      more.focus({ preventScroll: true });
+      showMore(more, false);
     },
     true
   );
@@ -781,6 +798,14 @@ export function bindFollowUpPage(ctx) {
       title.focus({ preventScroll: true });
       return scrollToElement(title, 'start', elements.status);
     }
+    const more = target.closest('[data-contact-more]');
+    if (more) {
+      const open = more.getAttribute('aria-expanded') !== 'true';
+      showMore(more, open);
+      // 剛打開：整塊捲到底部選單列上面。
+      if (open) scrollToElement(more.parentElement, 'nearest', elements.status);
+      return;
+    }
     const go = target.closest('[data-contact-go]');
     if (go) return ctx.goToAppointment(go.dataset.contactGo);
     const outcomeButton = target.closest('[data-contact-outcome]');
@@ -836,8 +861,9 @@ export function bindFollowUpPage(ctx) {
         `[data-contact-outcome="${kind}"], [data-contact-go]`
       );
       // 收在「更多」裡的那一顆看不到：焦點回到「更多」。
-      (
-        opener?.closest('.appt-more')?.querySelector('summary') ?? opener
+      (opener?.closest('[data-contact-rare]')
+        ? drawn.querySelector('[data-contact-more]')
+        : opener
       )?.focus();
       return;
     }
@@ -867,16 +893,6 @@ export function bindFollowUpPage(ctx) {
     'toggle',
     (event) => {
       const { target } = event;
-      if (target.matches('.contact-row .appt-more')) {
-        const key = target.closest('[data-contact-row]').dataset.contactRow;
-        if (!target.open) mores.delete(key);
-        // 剛打開的（不是背景重畫接回來的）：整塊捲到底部選單列上面。
-        else if (target.isConnected && !mores.has(key)) {
-          mores.add(key);
-          scrollToElement(target, 'nearest', elements.status);
-        }
-        return;
-      }
       if (!target.matches('[data-contact-later]')) return;
       laterOpen = target.open;
       // 收起來後選到一半的日期看不到了，不能再算「正在填」：整個工作臺的更新會一直等它
@@ -898,7 +914,8 @@ export function bindFollowUpPage(ctx) {
     const row = contacts?.rows.find((item) => keyOf(item) === key);
     if (!select || !row) return;
     // 手機：外面那一行「誰在追：」也要換成最新的。
-    if (select.closest('.appt-more')) return keepFocus(() => redrawRow(row));
+    if (select.closest('[data-contact-rare]'))
+      return keepFocus(() => redrawRow(row));
     const owner = row.consultant?.consultantId ?? '';
     select.value = owner;
     // 同事剛換成選單上沒有的人：整列重畫才看得到。
@@ -931,7 +948,7 @@ export function bindFollowUpPage(ctx) {
         await refreshContacts(ctx, { force: true });
         showOwner(key);
         // 存好回到「更多」：留在選單上會被當成正在填，背景更新一直等它。
-        refocus('.appt-more > summary');
+        refocus('[data-contact-more]');
         ctx.message(
           owner === ''
             ? `${row.patient?.name ?? '這位客人'}現在沒人在追。`
@@ -942,7 +959,10 @@ export function bindFollowUpPage(ctx) {
       failureMessage: (error) => `沒有記下：${error.message}`
     });
     showOwner(key);
-    if (!saved) refocus('.appt-more[open] select, .appt-more:not([open]) > *');
+    if (!saved)
+      refocus(
+        '[data-contact-more][aria-expanded="false"], [data-contact-rare]:not([hidden]) select'
+      );
     if (pendingDraw) redraw();
   };
   section.addEventListener('keydown', (event) => {
