@@ -2162,20 +2162,27 @@ test.describe('第五輪：改期的退路、還差幾項、對齊', () => {
     });
 
   for (const width of [390, 768, 1280])
-    test(`${width}px 讀不到時段：說明卡的字和下面那張卡同一條左緣`, async ({
+    test(`${width}px 讀不到時段：說明卡的字和下面那張卡同一條左緣，按鍵同一條右緣`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 844 });
       await openBooking(page, { failReads: true });
       const card = page.locator('#patient-status');
       await expect(card.getByRole('button', { name: '重試' })).toBeVisible();
-      const edge = await leftOf(page.locator('#booking-type-heading'));
+      expect(await leftOf(card.locator('strong'))).toBe(
+        await leftOf(page.locator('#booking-type-heading'))
+      );
+      // 大按鍵靠右（負責人 2026-12-26）：和下面最右邊那一格同一條右緣。
+      const rightOf = async (target: Locator) => {
+        const box = (await target.boundingBox())!;
+        return Math.round(box.x + box.width);
+      };
+      const end = await rightOf(page.locator('[data-booking-type]').last());
       for (const target of [
-        card.locator('strong'),
         card.getByRole('button', { name: '重試' }),
         card.getByRole('link', { name: /打電話/ })
       ])
-        expect(await leftOf(target)).toBe(edge);
+        expect(await rightOf(target)).toBe(end);
     });
 
   test('還在載入：初診、回診照原本的深淺，只是不能按；讀不到才變淡', async ({
