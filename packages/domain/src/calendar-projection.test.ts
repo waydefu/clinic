@@ -19,6 +19,7 @@ import {
   isSelfProjectedFollowUpReminder,
   resolveCalendarEventIdentity
 } from './calendar-projection.js';
+import { planCalendarInboundDetection } from './calendar-inbound-review.js';
 
 const EVENT_ID = calendarEventIdForAppointment('appointment_001');
 
@@ -276,6 +277,44 @@ describe('clinic Calendar identity and echo skip', () => {
         startsAt: '2030-01-02T04:00:00.000Z'
       })
     ).toBe(false);
+  });
+
+  // CALENDAR-REMINDER-TITLE-2026-12-27: not a booking yet, and staff can tell.
+  it('writes a follow-up reminder as free and 待約, and still takes it for an echo', () => {
+    for (const title of ['止鼾回診/合成患者', undefined]) {
+      const reminder = buildClinicCalendarEventBody({
+        eventId: calendarEventIdForFollowUp('appointment_001'),
+        appointmentId: 'appointment_001',
+        appointmentStatus: 'follow_up_required',
+        bookingKind: 'follow_up',
+        startsAt: '2030-02-02T04:00:00.000Z',
+        endsAt: '2030-02-02T04:30:00.000Z',
+        colorId: '10',
+        clinicName: '一森渼診所',
+        clinicAddress: 'synthetic-location',
+        correlationId: 'corr_followup_001',
+        ...(title === undefined ? {} : { title })
+      });
+      expect(reminder.summary).toBe(
+        title === undefined
+          ? '待約｜一森渼診所｜回診'
+          : '待約｜止鼾回診/合成患者'
+      );
+      expect(reminder.transparency).toBe('transparent');
+      const selfProjectedEcho = isSelfProjectedFollowUpReminder({
+        event: reminder,
+        sourceAppointmentId: 'appointment_001'
+      });
+      expect(selfProjectedEcho).toBe(true);
+      expect(
+        planCalendarInboundDetection({
+          selfProjectedEcho,
+          appointmentId: 'appointment_001',
+          logicalKind: 'follow_up_reminder',
+          eventCancelled: false
+        })
+      ).toEqual({ action: 'skip_echo' });
+    }
   });
 
   // domain-calendar-auth-2: a reminder links to the finished source visit, so
