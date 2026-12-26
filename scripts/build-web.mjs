@@ -310,11 +310,12 @@ async function bundleCalendarPilot(files, repoRoot) {
           // tools：維護者頁與修正格式抽屜，第一次用到才 import()，也不併進來
           //（沒有這條，esbuild 會把動態 import 的檔案直接內嵌）。
           // notices：審核頁最上面的通知區，有東西要列才載入。
+          // steps：「這個事件要看一下」的步驟單，按了才載入。
           // signin-motion：登入頁的標誌與動畫，看得到登入頁才載入，工作臺也用同一份。
           plugin.onResolve(
             {
               filter:
-                /\/(?:calendar-(?:notices|pilot-(?:authority|tools))|signin-motion)\.js$/
+                /\/(?:calendar-(?:notices|steps|pilot-(?:authority|tools))|signin-motion)\.js$/
             },
             (args) => ({
               path: `./modules/${args.path.split('/').pop()}`,

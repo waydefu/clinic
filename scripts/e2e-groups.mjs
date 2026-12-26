@@ -35,6 +35,7 @@ export const E2E_GROUPS = {
     'business-step-up.spec.ts',
     'settings-pages.spec.ts',
     'calendar-pilot-correction.spec.ts',
+    'calendar-steps.spec.ts',
     'workbench-followup.spec.ts'
   ],
   appointments: [

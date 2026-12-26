@@ -189,18 +189,24 @@ function askSlotList(slot, block) {
     value: slot.bookingKind,
     dataset: {},
     append: () => undefined,
+    replaceChildren: () => undefined,
     insertAdjacentHTML: () => undefined,
     addEventListener: () => undefined,
     querySelector: () => node
   };
   vi.stubGlobal('document', { createElement: () => node });
-  let offered = [];
+  // 每一格要交給選單的時段都會問一次台北日期。
+  const offered = [];
   createTools({
     activateFormPlaceholders: () => undefined,
     assertRenderable: (html) => html,
     takesSlot: calendarBlockTakesSlot,
     empty: () => undefined,
-    fillSlotPicker: (_day, _time, slots) => (offered = slots),
+    taipeiClock: () => '09:00',
+    taipeiDay(startsAt) {
+      offered.push(startsAt);
+      return { key: '', month: '', label: '' };
+    },
     rangeParts: () => [],
     readableLabel: String,
     whenSpans: () => []
@@ -211,9 +217,7 @@ function askSlotList(slot, block) {
     patients: [],
     sync: { expiresAt: EXPIRES }
   });
-  return offered.some(({ startsAt }) => startsAt === slot.from)
-    ? 'free'
-    : 'taken';
+  return offered.includes(slot.from) ? 'free' : 'taken';
 }
 
 const askTakeover = (slot, block) =>

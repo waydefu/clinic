@@ -23,16 +23,18 @@ import {
   patientLabel,
   rangeParts,
   readableLabel,
-  slotDays,
   incompleteListNotice,
   oldestWait,
   shownCandidate,
   staleSyncNotice,
   syncMetrics,
+  taipeiClock,
+  taipeiDay,
   takeoverBlock,
   whenChunks
 } from './calendar-pilot-review.js';
 import {
+  slotDays,
   sourceLabel,
   sourceLabels
 } from '../public/modules/calendar-pilot-tools.js';
@@ -524,13 +526,19 @@ describe('candidate headline: one sentence for every kind', () => {
       '原因：會議。診所本來就沒有這段忙碌，不會變動'
     );
     expect(compareRows(shownCandidate(never))[0]?.clinic).toBe('診所沒有這筆');
+    // CALENDAR-UNKNOWN-STEPS-2026-12-26：只寫一句原因，怎麼做在下面三列選項。
+    const unread = {
+      ...base,
+      kind: 'invalid_format',
+      displayLabel: '格式需修正'
+    };
+    expect(candidateDetail(unread)).toBe('標題看不出是哪一種。');
     expect(
       candidateDetail({
-        ...base,
-        kind: 'invalid_format',
-        displayLabel: '格式需修正'
+        ...unread,
+        validationErrors: ['time_missing', 'code_from_a_newer_server']
       })
-    ).toBe('先看 Google 日曆上的標題。預約或忙碌就補上資料，都不是就不採用');
+    ).toBe('缺少開始或結束時間，有一項內容看不懂。');
     const moved = { ...named, kind: 'update_appointment' };
     expect(candidateDetail({ ...moved, before })).toBe('初診 止鼾');
     // 讀不到診所的時間：先叫人重新讀取，不叫人直接選。
@@ -775,13 +783,16 @@ describe('incomplete candidate list', () => {
 
 describe('calendar review slot picker data', () => {
   it('groups slots by Taipei day, then morning, afternoon and evening', () => {
-    const days = slotDays([
-      { startsAt: '2030-09-04T01:00:00.000Z' },
-      { startsAt: '2030-09-04T06:30:00.000Z' },
-      { startsAt: '2030-09-04T10:00:00.000Z' },
-      // 00:30 Taipei on the 5th, although the UTC date is the 4th.
-      { startsAt: '2030-09-04T16:30:00.000Z' }
-    ]);
+    const days = slotDays(
+      [
+        { startsAt: '2030-09-04T01:00:00.000Z' },
+        { startsAt: '2030-09-04T06:30:00.000Z' },
+        { startsAt: '2030-09-04T10:00:00.000Z' },
+        // 00:30 Taipei on the 5th, although the UTC date is the 4th.
+        { startsAt: '2030-09-04T16:30:00.000Z' }
+      ],
+      { taipeiDay, taipeiClock }
+    );
     expect(days.map((day) => day.label)).toEqual([
       '9月4日（三）',
       '9月5日（四）'

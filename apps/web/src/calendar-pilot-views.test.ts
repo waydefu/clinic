@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { PERMISSIONS } from '../public/modules/constants.js';
+import { permissionsFor } from '../public/modules/permissions.js';
 import { ROLES } from '../public/vendor/domain/roles.js';
 
 import {
@@ -32,6 +34,23 @@ describe('planCalendarScreen', () => {
         expect(plan.requests).not.toContain(path);
     }
   );
+
+  // CALENDAR-UNKNOWN-STEPS-2026-12-26：能進審核頁的角色，和能建立預約的對得起來；哪天只
+  // 改了其中一邊，「客人預約」那一列就會帶人去一個按不動的地方。
+  it.each(ROLES)('offers 客人預約 to %s only with CREATE_BOOKING', (role) => {
+    const permissions = permissionsFor({
+      workspace: {
+        authenticated: true,
+        currentAccountId: 'account',
+        accounts: [{ id: 'account', role, status: 'active' }]
+      }
+    });
+    const { mayBook } = planCalendarScreen({ search: REVIEW, role });
+    if (mayBook) expect(permissions).toContain(PERMISSIONS.CREATE_BOOKING);
+    expect(mayBook).toBe(
+      ['manager', 'front_desk', 'system_admin'].includes(role)
+    );
+  });
 
   it('shows the maintainer link to system_admin only', () => {
     for (const role of ['manager', 'front_desk', undefined])
