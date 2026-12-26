@@ -93,6 +93,9 @@
   align-items: center;
   gap: var(--space-4xs) var(--space-2xs);
 }
+.cp-brand strong {
+  color: var(--ink);
+}
 .cp-badge {
   display: inline-flex;
   align-items: center;
@@ -905,7 +908,6 @@ button.cp-side > :last-child {
     height: 2.75rem;
   }
   .cp-brand strong {
-    color: var(--ink);
     font-size: var(--text-md);
   }
   .cp-topbar .cp-badge {
