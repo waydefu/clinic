@@ -82,15 +82,25 @@ for (const [width, height] of [
   });
 
 if (AFTER) {
-  test('回診 放大 390', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await staff(page, 'front');
-    await go(page, 'follow-up-section');
-    await expect(
-      page.locator('#contact-list .contact-row').first()
-    ).toBeVisible();
-    await doubleText(page);
-    await more(page, true);
-    await shot(page, '工作臺-回診-更多打開文字放大200%', ALL);
-  });
+  // 剛好在分界上的寬度（手機版的排法），和字放大兩倍。
+  for (const [width, height, big] of [
+    [768, 1024, false],
+    [390, 844, true]
+  ] as const)
+    test(`回診 ${width}${big ? ' 放大' : ''}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await staff(page, 'front');
+      await go(page, 'follow-up-section');
+      await expect(
+        page.locator('#contact-list .contact-row').first()
+      ).toBeVisible();
+      if (big) await doubleText(page);
+      const zoom = big ? '文字放大200%' : '';
+      await shot(page, `工作臺-回診-更多收起${zoom}`, ALL);
+      await more(page, true);
+      await shot(page, `工作臺-回診-更多打開有約回診${zoom}`, ALL);
+      await page.keyboard.press('Escape');
+      await more(page, false);
+      await shot(page, `工作臺-回診-更多打開沒有約回診${zoom}`, ALL);
+    });
 }

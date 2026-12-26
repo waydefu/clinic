@@ -318,10 +318,10 @@ export async function more(page, withBook) {
   const rows = page.locator('#contact-list .contact-row');
   const book = page.locator('[data-contact-outcome="book"]');
   const row = rows
-    .filter({ has: page.locator('.appt-more') })
+    .filter({ has: page.locator('[data-contact-more]') })
     .filter(withBook ? { has: book } : { hasNot: book })
     .first();
-  await row.locator('.appt-more > summary').click();
+  await row.locator('[data-contact-more]').click();
   await waitForScrollIdle(page);
   await page.waitForTimeout(300);
 }

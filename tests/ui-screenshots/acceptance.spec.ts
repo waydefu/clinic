@@ -533,7 +533,7 @@ for (const [width, height] of [
         page.locator('#contact-list .contact-row').first()
       ).toBeVisible();
       await shot(page, '工作臺回診頁-有名單', ALL);
-      const rare = page.locator('#contact-list .appt-more > summary');
+      const rare = page.locator('#contact-list [data-contact-more]');
       if ((await rare.count()) > 0) {
         await rare.first().click();
         await waitForScrollIdle(page);
@@ -990,7 +990,7 @@ for (const [width, height, big] of [
         ).toBeVisible();
       });
       await shot(page, `工作臺回診頁-有名單${wide}`);
-      await page.locator('#contact-list .appt-more > summary').last().click();
+      await page.locator('#contact-list [data-contact-more]').last().click();
       await waitForScrollIdle(page);
       await shot(page, `工作臺回診頁-更多打開${wide}`);
     });
