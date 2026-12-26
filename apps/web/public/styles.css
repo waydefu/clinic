@@ -2534,6 +2534,7 @@ dialog {
   :is(
     .status-message,
     .form-status,
+    .patient-announcement,
     .patient-data-boundary,
     .booking-footer__legal
   ) {
