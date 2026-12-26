@@ -7833,13 +7833,27 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
         await page.locator('#sync-refresh svg').innerHTML()
       );
       await expect(line).toHaveText(/^更新於 \d\d:\d\d/u);
-      // 375 寬以上和標題同一排；更窄的在標題下面。
+      // 更新時間寫成一行，不折。放得下就和標題同一排；手機放不下，整行在標題下面。
+      expect((await line.boundingBox())!.height).toBeLessThanOrEqual(45);
+      expect(
+        await line.evaluate((node) => {
+          const text = document.createRange();
+          text.setStart(node, 0);
+          text.setEndBefore(node.querySelector('button')!);
+          return new Set(
+            [...text.getClientRects()].map((rect) => Math.round(rect.top))
+          ).size;
+        })
+      ).toBe(1);
       const title = (await page.locator('.cp-head h1').boundingBox())!;
-      if (width >= 375)
+      if (width >= 600)
         expect(
           Math.abs(title.y + title.height / 2 - (box.y + box.height / 2))
         ).toBeLessThanOrEqual(2);
-      else expect(box.y).toBeGreaterThanOrEqual(title.y + title.height);
+      else {
+        expect(box.y).toBeGreaterThanOrEqual(title.y + title.height);
+        expect((await line.boundingBox())!.x).toBeCloseTo(title.x, 0);
+      }
     });
 
   test('on a computer the header card stays, and the update time is written the same way', async ({

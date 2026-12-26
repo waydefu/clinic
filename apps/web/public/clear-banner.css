@@ -99,7 +99,8 @@
 .cp-head .text-button {
   background: var(--surface);
 }
-/* 手機和工作臺的標題差不多大，更新時間才排得進同一排。 */
+/* 手機和工作臺的標題差不多大。九個字加更新時間放不進一排時，更新時間整行到標題下面，
+   不把標題縮得比下面卡片的標題還小。 */
 @media (max-width: 48rem) {
   .cp-head h1 {
     font-size: clamp(var(--text-lg), 0.6rem + 4.3vw, var(--text-xl));
