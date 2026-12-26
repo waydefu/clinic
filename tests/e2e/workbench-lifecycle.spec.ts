@@ -503,6 +503,15 @@ test.describe('批次選取與批次操作', () => {
     const batchNoShow = page.locator('#appointment-batch-no-show');
     await firstBox.check();
     await expect(batchNoShow).toBeDisabled();
+    // 不能按的寫明原因，報讀也接在按鈕上；能按的「取消預約」沒有。
+    const batchCancel = page.locator('#appointment-batch-cancel');
+    const why = page.locator('#appointment-batch-why');
+    await expect(why).toHaveText('還沒開始的預約不能記爽約。');
+    await expect(batchNoShow).toHaveAccessibleDescription(
+      '還沒開始的預約不能記爽約。'
+    );
+    await expect(batchCancel).toBeEnabled();
+    await expect(batchCancel).toHaveAccessibleDescription('');
     await firstBox.uncheck();
     await expect(page.locator('#appointment-batch-bar')).toBeHidden();
     await travelPastAppointmentStart(
@@ -514,6 +523,8 @@ test.describe('批次選取與批次操作', () => {
       '本頁已選取 1 筆'
     );
     await expect(batchNoShow).toBeEnabled();
+    await expect(why).toBeHidden();
+    await expect(batchNoShow).toHaveAccessibleDescription('');
 
     await page.locator('#appointment-selection-clear').click();
     await expect(page.locator('#appointment-batch-bar')).toBeHidden();
@@ -563,6 +574,16 @@ test.describe('批次選取與批次操作', () => {
     const statuses = page.locator('#appointments .appt-status');
     await expect(statuses.filter({ hasText: '爽約' })).toHaveCount(1);
     await expect(statuses.filter({ hasText: '已約' })).toHaveCount(1);
+
+    // 一起勾：哪一種、幾筆擋住寫清楚，兩顆都接到同一句。
+    await page.locator('#appointment-select-all').check();
+    const reason = '已記爽約 1 筆，不能一起取消或記爽約。';
+    await expect(page.locator('#appointment-batch-why')).toHaveText(reason);
+    for (const key of ['cancel', 'no-show']) {
+      const button = page.locator(`#appointment-batch-${key}`);
+      await expect(button).toBeDisabled();
+      await expect(button).toHaveAccessibleDescription(reason);
+    }
   });
 });
 

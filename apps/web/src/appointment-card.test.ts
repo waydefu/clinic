@@ -11,6 +11,7 @@ import {
   todayEntries
 } from '../public/modules/admin-view.js';
 import {
+  batchWhy,
   cardActions,
   IDENTITY_ACTIONS,
   renderCardBody,
@@ -56,6 +57,44 @@ const ids = (state: any, appointment: any, options = {}) =>
   cardActions(state, appointment, { today: DAY, ...options }).map(
     (action: any) => action.id
   );
+
+// 找預約勾選後不能按的原因：條件由工具列算好傳進來，這裡只管怎麼說。
+describe('batchWhy', () => {
+  const of = (...statuses: string[]) =>
+    statuses.map((status, index) => row(`b${index}`, '15:00', status));
+
+  it('每一筆都能處理就不說話', () => {
+    expect(batchWhy([], [], 3)).toEqual({ both: '', noShow: '' });
+  });
+
+  it('只勾一筆：直接說這一筆怎麼了', () => {
+    const one = (status: string) => batchWhy(of(status), [], 1);
+    expect(one('no_show').both).toBe('這筆已記爽約，不能再取消或記爽約。');
+    expect(one('cancelled').both).toBe('這筆已取消，不能再取消或記爽約。');
+    expect(one('completed').both).toBe('這筆已完成，不能再取消或記爽約。');
+    // 已到診的單筆還能處理，只是不能在這裡一起做。
+    expect(one('arrived').both).toBe('這筆已到診，要取消或記爽約請打開它。');
+    expect(batchWhy([], of('confirmed'), 1)).toEqual({
+      both: '',
+      noShow: '還沒開始的預約不能記爽約。'
+    });
+  });
+
+  it('多筆混在一起：說清楚是哪一種、幾筆擋住', () => {
+    expect(
+      batchWhy(of('no_show', 'completed', 'no_show'), of('confirmed'), 5)
+    ).toEqual({
+      both: '已記爽約 2 筆、已完成 1 筆，不能一起取消或記爽約。',
+      noShow: '還沒開始 1 筆，不能記爽約。'
+    });
+  });
+
+  it('時間規則沒載到：說是載入問題，不說時間未到', () => {
+    expect(batchWhy([], undefined, 2).noShow).toBe(
+      '「標記爽約」目前無法載入，請重新整理後再試。'
+    );
+  });
+});
 
 const FRONT = [
   PERMISSIONS.CREATE_BOOKING,

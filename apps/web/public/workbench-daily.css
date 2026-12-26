@@ -1018,6 +1018,14 @@
 .batch-who[hidden] {
   display: none;
 }
+/* 不能按的原因：電腦版接在筆數右邊，手機在按鈕上面自己一行。 */
+#appointment-batch-why {
+  color: var(--ink-muted);
+  flex: 1 1 20rem;
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 
 /* ---- 手機（48rem 以下）：另外排，不是把桌機那一列壓窄 ---- */
 @media (max-width: 48rem) {
@@ -1283,6 +1291,9 @@
       var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom)
     );
     inset-inline: var(--space-sm);
+    /* 字放大時不蓋滿整個畫面，也捲得到每一行。 */
+    max-block-size: 70vh;
+    overflow-y: auto;
     position: fixed;
     z-index: 8;
   }
