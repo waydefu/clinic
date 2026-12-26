@@ -1881,7 +1881,11 @@ test.describe('手機第一屏與找預約', () => {
           await page.locator('#appointment-batch-cancel').click();
           await expect(page.locator('#appointment-batch-who')).toBeVisible();
         }
-        const reached = await next.evaluate((button) => {
+        const reached = await next.evaluate(async (button) => {
+          // 剛放大文字或多出選項的那一格，版面還在換：等兩格再捲。
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+          );
           const root = document.documentElement;
           window.scrollTo({ top: root.scrollHeight, behavior: 'instant' });
           // 字很大時條比較高，捲到底換頁列會在上緣外：往回捲到它剛好整顆露出來。

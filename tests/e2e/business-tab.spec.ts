@@ -680,21 +680,24 @@ test.describe('商務與驗收工作區', () => {
     await show();
     for (const width of [320, 375, 1280]) {
       await page.setViewportSize({ width, height: 800 });
-      const [title, line] = await page
-        .locator('#business-section')
-        .evaluate(() =>
-          ['#business-heading', '#sync-line'].map((id) => {
-            const { left, right, top, bottom } = document
-              .querySelector(id)!
-              .getBoundingClientRect();
-            return { left, right, middle: (top + bottom) / 2 };
-          })
-        );
-      expect(line!.left, `${width}px`).toBeGreaterThanOrEqual(title!.right);
-      expect(
-        Math.abs(line!.middle - title!.middle),
-        `${width}px`
-      ).toBeLessThanOrEqual(2);
+      // 視窗剛變寬窄的那一格，標題的字級和左右邊距還是舊的（減少動態時過渡是 0.01ms，
+      // 不是沒有）：等換好再量，標準不變。
+      await expect
+        .poll(
+          () =>
+            page.locator('#business-section').evaluate(() => {
+              const [title, line] = ['#business-heading', '#sync-line'].map(
+                (id) => document.querySelector(id)!.getBoundingClientRect()
+              );
+              const middle = ({ top, bottom }: DOMRect) => (top + bottom) / 2;
+              return {
+                beside: line!.left >= title!.right,
+                level: Math.abs(middle(line!) - middle(title!)) <= 2
+              };
+            }),
+          { message: `${width}px` }
+        )
+        .toEqual({ beside: true, level: true });
     }
     // 這一列整個工作臺只有一份：離開、回來都跟著標題走，不會不見。
     await page.getByRole('link', { name: '操作紀錄' }).click();
@@ -797,34 +800,37 @@ test.describe('商務與驗收工作區', () => {
       );
       for (const width of [320, 1280]) {
         await page.setViewportSize({ width, height: 900 });
-        const look = await panel.evaluate((node) => {
-          const size = (item: Element) =>
-            parseFloat(getComputedStyle(item).fontSize);
-          const seen = (item: Element) => item.getClientRects().length > 0;
-          const all = (selector: string) =>
-            [...node.querySelectorAll(selector)].filter(seen);
-          return {
-            title: Math.min(...all('h3').map(size)),
-            small: Math.max(...all('h4, strong, p, label').map(size)),
-            // 標題真的看得到，不是只留給報讀。
-            low: Math.min(
-              ...all('h3').map((item) => item.getBoundingClientRect().height)
-            ),
-            // 清單裡的按鈕不貼著上面的字。
-            tight: all('.card-list > .event-panel > .button')
-              .map(
-                (item) =>
-                  item.getBoundingClientRect().top -
-                  item.previousElementSibling!.getBoundingClientRect().bottom
-              )
-              .filter((gap) => gap < 8).length,
-            over: node.scrollWidth - node.clientWidth
-          };
-        });
-        expect(look.title, `${key} ${width}px`).toBeGreaterThan(look.small);
-        expect(look.low, `${key} ${width}px`).toBeGreaterThan(16);
-        expect(look.tight, `${key} ${width}px`).toBe(0);
-        expect(look.over, `${key} ${width}px`).toBeLessThanOrEqual(0);
+        // 剛換寬度的那一格字級還是舊的：等換好再量，標準不變。
+        await expect(async () => {
+          const look = await panel.evaluate((node) => {
+            const size = (item: Element) =>
+              parseFloat(getComputedStyle(item).fontSize);
+            const seen = (item: Element) => item.getClientRects().length > 0;
+            const all = (selector: string) =>
+              [...node.querySelectorAll(selector)].filter(seen);
+            return {
+              title: Math.min(...all('h3').map(size)),
+              small: Math.max(...all('h4, strong, p, label').map(size)),
+              // 標題真的看得到，不是只留給報讀。
+              low: Math.min(
+                ...all('h3').map((item) => item.getBoundingClientRect().height)
+              ),
+              // 清單裡的按鈕不貼著上面的字。
+              tight: all('.card-list > .event-panel > .button')
+                .map(
+                  (item) =>
+                    item.getBoundingClientRect().top -
+                    item.previousElementSibling!.getBoundingClientRect().bottom
+                )
+                .filter((gap) => gap < 8).length,
+              over: node.scrollWidth - node.clientWidth
+            };
+          });
+          expect(look.title, `${key} ${width}px`).toBeGreaterThan(look.small);
+          expect(look.low, `${key} ${width}px`).toBeGreaterThan(16);
+          expect(look.tight, `${key} ${width}px`).toBe(0);
+          expect(look.over, `${key} ${width}px`).toBeLessThanOrEqual(0);
+        }).toPass({ timeout: 5_000 });
       }
     }
   });
