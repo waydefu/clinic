@@ -151,4 +151,5 @@
 | PERF-BUDGET-RELAX-2026-12-27 下載量上限可以放寬，每次都要留紀錄 | 2026-12-27 | approved |
 | PERF-BUSINESS-TAB-2026-12-27：商務桶放寬到 16 KiB | 2026-12-27 | approved |
 | SMALL-LEFTOVERS-2026-12-27 工作臺以前記下的小瑕疵一次清完 | 2026-12-27 | approved |
+| CALENDAR-TAIL-2026-12-27 日曆審核剩下的幾項 | 2026-12-27 | approved |
 | Approval record template | — | （未標 Status） |

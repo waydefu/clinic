@@ -51,8 +51,11 @@ export async function createSteps(k) {
   const handed = new Map();
   /** 建立預約送出去、還沒有回答的那幾筆：離開工作臺以後，晚到的結果還是要接。 */
   const sending = new Set();
-  /** 事件的時間剛被約走的：不再帶那個時間。 */
+  /** 剛被約走的時間：事件自己就是那個時間才不再帶；改選別的時間被約走不算。 */
   const full = new Set();
+  const isFull = ({ startsAt }) => full.has(Date.parse(startsAt));
+  /** 不知道有沒有設成忙碌、重讀後還在清單上的：第一次看到是什麼時候。 */
+  const waiting = new Map();
   /** 正在回來、清單還沒重讀好：這時到的結果等它畫好再說。 */
   let returning;
   /** 從清單拿掉的那一筆：它的資料（只在記憶體）與排在它前面的卡，提醒才放得回原位。 */
@@ -84,10 +87,14 @@ export async function createSteps(k) {
     row.append(...buttons);
     return row;
   }
-  function googleLink(candidate, primary) {
+  /** 步驟單第 3 步和清單上的提醒同一排：「刪好了」在前，「去 Google 日曆刪」是主要的。 */
+  function deleteOld(candidate) {
     const link = k.openInGoogle(candidate, '去 Google 日曆刪');
-    if (primary) link.classList.add('cp-button-primary');
-    return link;
+    link.classList.add('cp-button-primary');
+    return actions(
+      button('刪好了', false, () => finish(candidate.candidateId)),
+      link
+    );
   }
 
   /** 說明寫在步驟單裡、按鈕下面；步驟單已經關掉就寫到那張卡片上，不會沒有人看到。 */
@@ -163,7 +170,7 @@ export async function createSteps(k) {
     const clinic = google ? undefined : timeOf(candidate.before ?? {});
     if (clinic) when.append('診所：');
     if (google ?? clinic) when.append(...k.whenSpans(google ?? clinic));
-    else when.append('讀不到 Google 日曆上的時間');
+    else when.append('讀不到時間');
     box.replaceChildren(head, when, BODY[kind](candidate));
   }
 
@@ -229,9 +236,11 @@ export async function createSteps(k) {
     if (sending.has(id))
       return [textNode('p', '', '正在建立預約，請等一下。結果會寫在這裡。')];
     const unknown = stepOf(id) === 4;
-    const block = full.has(id)
+    const block = isFull(candidate)
       ? { reason: '' }
       : k.takeoverBlock(candidate, context.availability);
+    // 讀不到哪些時段已經約了：原本的時間可能沒問題，不叫人選「別的」。
+    const other = candidate.startsAt && !block?.unread ? '別的' : '';
     const parts = [
       textNode(
         'p',
@@ -240,7 +249,7 @@ export async function createSteps(k) {
           ? `${UNSURE}有的話按「已經建好了」，沒有再去建立。`
           : block === undefined
             ? '時間會先帶好，補上客人資料就行。'
-            : `${candidate.startsAt ? `${block.reason}請自己選別的` : '請自己選'}時間，再補上客人資料。`
+            : `${candidate.startsAt ? block.reason : ''}請自己選${other}時間，再補上客人資料。`
       ),
       k.seeTitle(candidate),
       actions(
@@ -280,10 +289,7 @@ export async function createSteps(k) {
     ],
     (candidate) => [
       textNode('p', '', '刪掉 Google 日曆上舊的那一格，避免重複。'),
-      actions(
-        button('刪好了', false, () => finish(candidate.candidateId)),
-        googleLink(candidate, true)
-      )
+      deleteOld(candidate)
     ]
   ];
 
@@ -313,9 +319,7 @@ export async function createSteps(k) {
       (fresh) => ({
         look: k.seeTitle(fresh).href,
         startsAt:
-          full.has(fresh.candidateId) || k.handoff.blockOf(fresh)
-            ? undefined
-            : fresh.startsAt
+          isFull(fresh) || k.handoff.blockOf(fresh) ? undefined : fresh.startsAt
       })
     )(candidate, node);
 
@@ -386,7 +390,7 @@ export async function createSteps(k) {
   });
   on('failed', (id, detail) => {
     detail.unknown ||= handed.get(id);
-    if (detail.taken) full.add(id);
+    if (detail.taken) full.add(Date.parse(detail.taken));
     if (id !== awaiting) return settled(id, false, detail);
     sending.delete(id);
     if (!detail.unknown) mark(id, 1);
@@ -437,7 +441,7 @@ export async function createSteps(k) {
         reminder(id, scope)
       )
         continue;
-      const { candidate = { startsAt: null }, before = [] } =
+      const { candidate = { candidateId: id }, before = [] } =
         taken.get(id) ?? {};
       const time = timeOf(candidate);
       const place = textNode('li', 'cp-list-item cp-remind', '');
@@ -450,13 +454,7 @@ export async function createSteps(k) {
       note.append(textNode('p', '', '記得到 Google 日曆刪掉原本那一格。'));
       // 重新整理後就不知道時間了：編號以外的都不記。
       if (time) note.append(textNode('p', '', time.join('')));
-      place.append(
-        note,
-        actions(
-          googleLink(candidate),
-          button('刪好了', false, () => finish(id))
-        )
-      );
+      place.append(note, deleteOld(candidate));
       const after = before
         .map((cardId) => k.candidateCard(cardId, scope))
         .findLast(Boolean);
@@ -508,7 +506,9 @@ export async function createSteps(k) {
         const { candidate, kind } = sheet;
         hold(candidate);
         // 回答可能收不到：先記下來，重新整理後才知道日曆上還有一格要刪。
-        if (kind === 'book') booked(candidate.candidateId);
+        // 重讀過還在的，人已經決定拿掉它：以這一次為準。
+        const id = candidate.candidateId;
+        if (kind === 'book') waiting.has(id) ? mark(id, 2) : booked(id);
       },
       onDecided,
       onFailed(candidate, error, node) {
@@ -550,6 +550,8 @@ export async function createSteps(k) {
     const mine = sheet?.candidate === candidate;
     const fresh = find(id);
     if (fresh === undefined) {
+      // 可能就是自己剛才那次「設成忙碌」寫好了：不叫人去刪。
+      if (waiting.has(id)) mark(id);
       if (!mine) k.announce(GONE, 'error');
       else if (step === 2 && stepOf(id)) {
         // 預約已經建好，不管是誰拿掉的，日曆上那一格都還要看一下。
@@ -764,7 +766,7 @@ export async function createSteps(k) {
       }
       // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。記在這
       // 張卡片的資料上：關掉再打開還記得，重讀後就是新的一份。
-      candidate.unsure ||= !(status < 500 && status !== 429);
+      candidate.unsure ||= waiting.has(id) || !(status < 500 && status !== 429);
       if (done) mark(id, candidate.unsure ? -6 : -2);
       if (status === 409 && !candidate.unsure)
         return refused(candidate, error, '設成忙碌時段', send);
@@ -821,8 +823,15 @@ export async function createSteps(k) {
       context = next;
       let left;
       for (const [id, step] of Object.entries(progress())) {
-        // 還在清單上：沒有設成忙碌，照原本的第 2 步。
-        if (find(id) && step === -6) mark(id, -2);
+        // 還在清單上，可能只是還沒寫完：過了一分鐘還在，才當作沒有設成、照原本的第 2 步。
+        // 太早當作沒設成，寫完以後會叫人刪掉剛設好的那一格。
+        if (find(id) && step === -6) {
+          if (!waiting.has(id)) waiting.set(id, Date.now());
+          else if (Date.now() - waiting.get(id) > 60_000) {
+            waiting.delete(id);
+            mark(id, -2);
+          }
+        }
         if (find(id) || step === 3) continue;
         // 不在清單上了：預約已經建好的，日曆上那一格還要刪；還沒建的就不用接著做。
         mark(id, stepOf(id) === 2 && 3);

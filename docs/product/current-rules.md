@@ -332,7 +332,7 @@
 ### 用量、匯出與封存頁
 
 - **用量與月報**：放在工作臺裡，主管與維護者可以看；確認正式上線與尾款只有主管可以按。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
-- **少用的分頁分開放**：「封存與刪除」「合作終止」和每天會用的分頁分開，前面寫「少用」；尾款還不能確認時寫出差什麼。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
+- **少用的分頁分開放**：「封存與刪除」「合作終止」和每天會用的分頁分開，前面寫「少用」；尾款還不能確認時寫出差什麼；封存與刪除的說明寫出 Google 日曆上的預約和回診提醒會一起移除。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **匯出預約**：主管與維護者可以匯出，要再驗證一次身分。只提供 CSV 檔；24 小時內可下載，最多 3 次，檔案 7 天後清除。員工驗證切換到新模式後，下載時也要輸入驗證碼（待確認）。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **下載次數怎麼算**：系統真的開始送檔才算一次。下載中斷後短時間內重試同一筆不另扣；短時間是多久（待定）。（[2026-10-10～11 Sol 開工前問答的其餘業主決定](phase-1-decision-register.md#2026-10-1011-sol-開工前問答的其餘業主決定2026-10-14-補登)）
 - **找回之前的匯出檔**：重新整理頁面後，仍要找得到之前的匯出檔，可以開啟、下載或撤銷。（[PERF-BUSINESS-TAB-2026-12-23](phase-1-decision-register.md#perf-business-tab-2026-12-23商務桶放寬到-15-kib)）
@@ -389,6 +389,10 @@
 - **手機的選單**：日曆審核在手機上和工作臺用同一條底部選單，標在「日曆」；登出在「更多」。電腦維持頁首的「返回工作臺」與「登出」。離開審核頁時，工作臺有沒存的內容才先問。（[CALENDAR-MOBILE-NAV-2026-12-26](phase-1-decision-register.md#calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單)）
 - **看不懂的日曆事件**：不顯示原標題，因為可能有個人資料；改放按鈕，開到 Google 日曆那一天。（[UI-RESCORE-FIXES-2026-12-25](phase-1-decision-register.md#ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核)）
 - **看不懂的事件怎麼處理**：先選是客人預約、忙碌還是都不是。客人預約照三步走：到工作臺建立預約、按「不採用這筆事件」、最後才刪 Google 日曆那一格；前一步沒完成就不出現後一步的按鈕。預約送出後還沒有結果就回來，畫面寫正在建立或不確定，不推薦再建一次；不確定的，之後再送被拒絕也維持不確定。還沒刪的會留一句提醒，按「刪好了」才收。（[CALENDAR-UNKNOWN-STEPS-2026-12-26](phase-1-decision-register.md#calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單)）
+- **帶入的時間**：事件自己的那個時間剛被約走，才不再帶入；櫃台改選的時間被約走不算。讀不到哪些時段已經約了時，只請人自己選時間，不說「別的」。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
+- **設成忙碌還不知道結果**：重新整理後那一筆還在清單上，先不當作沒有設成；過了一分鐘重讀還在，才照沒有設成處理。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
+- **Google 上沒有寫幾點的預約**：被改成整天或讀不到時間的，只能保留診所的時間；要改時間請到工作臺改期。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
+- **改時間的確認框**：原本的時間用灰色細字，新的時間用粗黑字寫在下一行，前面加箭頭。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
 - **日曆上的忙碌**：不會自己生效，員工按「採用」後才會關閉那段時間。那段時間已有客人就不採用，項目留在待審清單；不採用則照舊開放。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
 - **櫃台採用忙碌**：櫃台也可以採用，等於能經由日曆關閉時段（待確認）。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
 - **採用日曆時間不限多遠**：員工審核時採用日曆上的時間，不受客人自己預約的期限限制。（[BOOKING-HORIZON-2026-12-17](phase-1-decision-register.md#booking-horizon-2026-12-17客人自己約最遠-3-個月櫃台不限)）
@@ -847,6 +851,7 @@ effb573a4489 calendar-expiry-2026-12-23c1-日曆同步的使用期限延到-2027
 fca9862f9098 calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊
 97c935434484 calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單
 da04f9e148f2 calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒
+69357488fdbb calendar-tail-2026-12-27-日曆審核剩下的幾項
 4cd1a477094c calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單
 9c58ba80019d complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面
 e994dd7718b6 consultant-after-arrival-2026-12-26-到診後看診完成前都可以補選諮詢師
@@ -942,7 +947,7 @@ d28a157cc064 schedule-earliest-2026-12-08計畫上的日期是最晚期限可以
 fd9c1d70cfa9 shadow-trial-2026-12-08副本試營運真實資料診所內部日曆單向唯讀複製與-ai-去識別讀取界線
 983b0f9a1121 shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清
 e9beca959298 signout-clear-on-failure-2026-12-21伺服器結束登入失敗時照樣清掉這台的登入
-e16a5cbdf8ea small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完
+41f8209d38eb small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完
 9e392b86b888 sol-calendar-leased-05d-12選-a僅-gate-1
 edf466f42c82 sol-privacy9-findings僅工程準備
 ae96ecb4c053 staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機

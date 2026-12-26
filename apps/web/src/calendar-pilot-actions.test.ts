@@ -128,7 +128,7 @@ describe('createCandidateReview', () => {
     finish();
     await pending;
     expect(keep.getAttribute('aria-disabled')).toBeNull();
-    expect(accept.getAttribute('data-pending')).toBeNull();
+    expect(accept.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('sends nothing when the confirmation is declined', async () => {
