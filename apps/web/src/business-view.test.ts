@@ -1692,6 +1692,27 @@ describe('開頁時驗證碼模組沒載到', () => {
     expect(view.sent).toHaveLength(2);
   });
 
+  it('再載一次卻卡住：30 秒後當成沒載到，按鈕可再按；晚到的模組不掛', async () => {
+    const view = mount({ loads: ['fail', 'wait', 'ok'] });
+    await settle();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    createExport(view);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(view.button('重新登入並建立匯出').disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    vi.useRealTimers();
+    await settle();
+    expect(view.status()).toBe('目前無法完成操作。');
+    expect(view.button('重新登入並建立匯出').disabled).toBe(false);
+    view.release();
+    await settle();
+    expect(view.attach).not.toHaveBeenCalled();
+    createExport(view);
+    await settle();
+    expect(view.attach).toHaveBeenCalledTimes(1);
+    expect(view.sent.at(-1)!.key).toBe(view.sent[0]!.key);
+  });
+
   it('載入途中離開頁面：不掛模組、不問、不重送', async () => {
     const view = mount({ loads: ['fail', 'wait'] });
     await settle();

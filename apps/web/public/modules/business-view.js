@@ -775,7 +775,11 @@ export function initializeBusinessView({
   // 開頁載一次；沒載到的話，下次伺服器要驗證碼時再載。進行中的那次共用，不掛兩份。
   const loadStepUpView = () => {
     if (stepUpView) return Promise.resolve(stepUpView.stepUp);
-    stepUpLoading ??= loadStepUp()
+    // 卡住 30 秒就當成沒載到，按鈕才不會一直停用。
+    stepUpLoading ??= Promise.race([
+      loadStepUp(),
+      new Promise((resolve) => setTimeout(resolve, 30_000))
+    ])
       .then((module) => {
         if (module && isViewActive())
           stepUpView = module.attachStaffStepUp({
