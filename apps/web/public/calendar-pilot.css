@@ -770,6 +770,10 @@ button.cp-side > :last-child {
   margin-bottom: calc(-1 * var(--space-xs));
   shape-outside: inset(50%);
 }
+/* 清單上方有「還有 N 筆沒有列出來」時不疊上去：提示的框和字都要看得到。 */
+.cp-status-line:has(+ .cp-lead + .cp-alert) {
+  margin-bottom: var(--space-xs);
+}
 .cp-lead ~ * {
   clear: left;
 }

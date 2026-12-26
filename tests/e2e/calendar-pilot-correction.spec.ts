@@ -7166,6 +7166,104 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       }
     });
 
+  // 原位的結果收起後，上面那一條還在原本的位置、沒有黏住：以前仍當成蓋住下一張卡，頁面往上捲 7px。
+  for (const [width, height, big] of [
+    [430, 500, false],
+    [390, 500, true]
+  ] as const)
+    test(`the last card stays put when the result shows up in place, at ${width}px${big ? ' with doubled text' : ''}`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      const state = await mockReview(page);
+      state.candidates = state.candidates.filter(({ candidateId }) =>
+        ['cand_blk_003', 'cand_blk_004'].includes(String(candidateId))
+      );
+      await page.goto('/staff?calendarPilot=1');
+      const decided = card(page, '忙碌：教育訓練');
+      const next = card(page, '忙碌：休假');
+      await expect(next).toBeVisible();
+      if (big) await doubleText(page);
+      await press(page, add(decided));
+      await expect(place(page)).toHaveCount(1);
+      await page.mouse.move(1, 1);
+      // 每次捲動都記下來：收起那一格之後，頁面不該自己再捲。
+      await page.evaluate(() => {
+        const seen: number[] = [];
+        (window as unknown as { nudges: number[] }).nudges = seen;
+        const scrollBy = window.scrollBy.bind(window);
+        window.scrollBy = ((options: ScrollToOptions) => {
+          if (options.top) seen.push(options.top);
+          scrollBy(options);
+        }) as typeof window.scrollBy;
+      });
+      await page.clock.runFor(8_000);
+      await expect(place(page)).toHaveCount(0);
+      await expect(next.locator('strong')).toBeFocused();
+      await settledScroll(page);
+      await page.clock.runFor(100);
+      expect(
+        await page.evaluate(() => [
+          (window as unknown as { nudges: number[] }).nudges,
+          document.querySelector('[data-status-line]')!.getBoundingClientRect()
+            .top > 1
+        ])
+      ).toEqual([[], true]);
+    });
+
+  // 清單上方多一段「還有 N 筆沒有列出來」：結果比說明句高時，不蓋到提示的框和字。
+  for (const [width, big] of [
+    [390, false],
+    [320, true],
+    [390, true]
+  ] as const)
+    test(`a result does not cover the notice above the list at ${width}px${big ? ' with doubled text' : ''}`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const state = await mockReview(page, {
+        statusGet: async (_, route) => {
+          await route.fulfill({
+            json: {
+              health: 'healthy',
+              activeSource: null,
+              lastSuccessfulSyncAt: '2030-09-01T01:59:00.000Z',
+              nextScheduledSyncAt: null,
+              pendingCandidateCount: state.candidates.length + 3,
+              conflictCount: 0,
+              expiresAt: '2030-09-30T00:00:00.000Z'
+            }
+          });
+          return true;
+        }
+      });
+      await page.goto('/staff?calendarPilot=1');
+      const notice = page.locator('.cp-review > .cp-alert');
+      await expect(notice).toContainText('筆沒有列出來');
+      if (big) await doubleText(page);
+      for (const text of [
+        '已讀取最新的清單。',
+        '測試患者 17 初診 止鼾已改到 12月10日（四）11:00–11:30。',
+        '預約已建立，但清單暫時無法重新讀取。請先按「標記已處理」，最後再到 Google 日曆刪掉原本那一格。'
+      ])
+        expect(
+          await notice.evaluate(async (node, words) => {
+            const line =
+              document.querySelector<HTMLElement>('[data-status-line]')!;
+            line.dataset.tone = 'info';
+            line.textContent = words;
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve))
+            );
+            return (
+              node.getBoundingClientRect().top -
+              line.getBoundingClientRect().bottom
+            );
+          }, text),
+          text
+        ).toBeGreaterThanOrEqual(0);
+    });
+
   // 工作臺的聚焦監聽等下一個畫面才量，這時按鈕可能已經隨清單重畫換掉、那一條又藏著：
   // 兩邊都量到 0，頁面就自己往上捲 8px，下面的卡跑到手指下（WebKit 上偶爾發生）。
   test('a button replaced right after it gets the focus does not scroll the page', async ({
@@ -8061,6 +8159,78 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
       .getByRole('button', { name: '登出' })
       .click({ trial: true });
   });
+
+  // 字放大兩倍時，這一句比說明句多好幾行：頁面跟著捲一樣多，手指下的卡不動。有的瀏覽器
+  // 上方變高時會自己捲回來，有的不會（iPhone）：關掉它，量的才是我們自己做的。
+  for (const [width, height] of [
+    [320, 1300],
+    [560, 900]
+  ] as const)
+    test(`a long result after booking keeps the card where it was, at ${width}px with doubled text`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await mockTakeover(page, {
+        candidates: [
+          takeCandidate({
+            kind: 'invalid_format',
+            status: 'pending',
+            titlePrefill: undefined,
+            suggestedPatientId: 'patient_opaque_001',
+            suggestedPatientName: TAKE_NAME
+          })
+        ]
+      });
+      await page.goto(TAKE_REVIEW);
+      await doubleText(page);
+      await page.evaluate(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('* { overflow-anchor: none !important; }');
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      });
+      await page
+        .getByRole('button', { name: `為${TAKE_NAME}建立預約` })
+        .click();
+      await expect(page.locator('#booking-slot-hint')).toContainText('14:00');
+      await page.locator('#booking-items [data-booking-item]').first().check();
+      await page
+        .locator('#booking-notice-channel [value="front_desk"]')
+        .check();
+      await page.route('**/v1/calendar/candidates', (route) =>
+        route.fulfill({ status: 503, json: {} })
+      );
+      // 訊息寫上去的前後，卡片在畫面上的位置。
+      await page.evaluate(() => {
+        const at: number[] = [];
+        (window as unknown as { at: number[] }).at = at;
+        new MutationObserver(() => {
+          const list = document.querySelector('[data-candidates]');
+          const line = document.querySelector('[data-status-line]');
+          if (!list || !line?.hasAttribute('data-tone')) return;
+          at.push(list.getBoundingClientRect().top);
+        }).observe(document, {
+          childList: true,
+          subtree: true,
+          attributes: true
+        });
+      });
+      await page.locator('#booking-form button[type="submit"]').click();
+      const line = page.locator('[data-status-line]');
+      await expect(line).toContainText('預約已建立，但清單暫時無法重新讀取。');
+      await settledScroll(page);
+      const [before, after, taller] = await page.evaluate(() => [
+        (window as unknown as { at: number[] }).at[0]!,
+        document.querySelector('[data-candidates]')!.getBoundingClientRect()
+          .top,
+        document.querySelector<HTMLElement>('[data-status-line]')!
+          .offsetHeight -
+          document.querySelector<HTMLElement>('.cp-lead')!.offsetHeight
+      ]);
+      // 真的比說明句高很多，不然這一條沒有測到東西。
+      expect(taller).toBeGreaterThan(24);
+      expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+      await expect(line).toBeInViewport();
+    });
 
   test('leaving the booking half way: the menu works in the workbench and 日曆 goes back', async ({
     page

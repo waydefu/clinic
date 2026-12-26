@@ -270,21 +270,38 @@ function afterNextFrame(callback) {
 }
 
 /**
+ * 字放大又遇到長的一句，結果會比說明句多好幾行、把清單往下推：看得到卡片時，頁面跟著捲
+ * 一樣多，手指下的卡不動。
+ */
+function holdList(change) {
+  const top = () =>
+    root.querySelector('[data-candidates]')?.getBoundingClientRect().top ?? 0;
+  const was = top();
+  change();
+  if (was < window.innerHeight)
+    window.scrollBy({ top: top() - was, behavior: 'instant' });
+}
+
+/**
  * 樣式（黏住與否）馬上換，文字先清空、隔一個畫面才寫入：狀態列剛被搬進新畫面，
  * 或和上一則訊息相同時，報讀器（尤其 VoiceOver）才會播報。
  */
 function paintStatus() {
   const line = statusLine();
   if (!line) return;
-  if (statusMessage) line.dataset.tone = statusMessage.tone;
-  else delete line.dataset.tone;
-  line.textContent = '';
+  holdList(() => {
+    if (statusMessage) line.dataset.tone = statusMessage.tone;
+    else delete line.dataset.tone;
+    line.textContent = '';
+  });
   // 同一段時間內連續更新只寫最後一次，同一則訊息不會被寫入兩遍。
   const paint = ++statusPaint;
   afterNextFrame(() => {
     if (paint === statusPaint)
-      line.append(
-        ...textNode('p', '', statusMessage?.text ?? filterSummary).childNodes
+      holdList(() =>
+        line.append(
+          ...textNode('p', '', statusMessage?.text ?? filterSummary).childNodes
+        )
       );
   });
 }
@@ -307,7 +324,14 @@ function keepFocusClearOfStatus(event) {
   const line = statusLine();
   if (line?.dataset.tone === undefined) return;
   const target = event.target;
-  afterNextFrame(() => clearCoverForFocus(target, line));
+  afterNextFrame(() => {
+    // 還在原位、沒有黏在畫面上緣，就沒有蓋住誰：不捲，不然下面的卡會移 7px。
+    if (
+      line.getBoundingClientRect().top <=
+      parseFloat(getComputedStyle(line).top) + 1
+    )
+      clearCoverForFocus(target, line);
+  });
 }
 
 function idempotency(prefix) {
@@ -1063,7 +1087,8 @@ function closePlaces() {
   list.style.pointerEvents = 'none';
   setTimeout(() => (list.style.pointerEvents = ''), 500);
   // 原位的收起了，同一句話留在上面那一條；報讀器已經唸過，不會再唸。
-  if (statusMessage) statusLine().dataset.tone = statusMessage.tone;
+  if (statusMessage)
+    holdList(() => (statusLine().dataset.tone = statusMessage.tone));
   const card = focused.closest('.cp-event');
   if (card?.getBoundingClientRect().top < 0) showWhole(card);
   keepFocusClearOfStatus({ target: focused });
