@@ -1221,31 +1221,41 @@ export class FirestoreBusinessRetentionRepository {
           { removesEvents: true, at: command.now }
         ))
       });
-      // Records retired into this one go with it, including those retired
-      // into them by an earlier merge (a Set visits what is added to it).
-      const deletedIds = new Set([command.patientId]);
-      const retired: DocumentSnapshot[] = [];
-      for (const id of deletedIds) {
-        const found = await transaction.get(
-          patients.where('retiredIntoPatientId', '==', id)
-        );
-        for (const record of found.docs) {
-          if (deletedIds.has(record.id)) continue;
-          deletedIds.add(record.id);
-          retired.push(record);
+      // Adds every record retired into these ids, through earlier merges too
+      // (a Set visits what is added to it), and returns the ones it found.
+      const collectRetired = async (
+        ids: Set<string>
+      ): Promise<DocumentSnapshot[]> => {
+        const records: DocumentSnapshot[] = [];
+        for (const id of ids) {
+          const found = await transaction.get(
+            patients.where('retiredIntoPatientId', '==', id)
+          );
+          for (const record of found.docs) {
+            if (ids.has(record.id)) continue;
+            ids.add(record.id);
+            records.push(record);
+          }
         }
-      }
-      // A retired record is not deleted on its own while the one that replaced
-      // it is held.
+        return records;
+      };
+      // Records retired into this one go with it.
+      const deletedIds = new Set([command.patientId]);
+      const retired = await collectRetired(deletedIds);
+      // Every record joined with this one counts for the hold, also when a
+      // retired record is deleted on its own: up to the last survivor, then
+      // down to everything retired into it.
+      const joinedIds = new Set(deletedIds);
       const joined: DocumentSnapshot[] = [patientSnapshot, ...retired];
-      const seen = new Set(deletedIds);
       let survivorId = stringField(patient, 'retiredIntoPatientId');
-      while (survivorId !== undefined && !seen.has(survivorId)) {
-        seen.add(survivorId);
+      while (survivorId !== undefined && !joinedIds.has(survivorId)) {
+        joinedIds.add(survivorId);
         const survivor = await transaction.get(patients.doc(survivorId));
         joined.push(survivor);
         survivorId = stringField(survivor.data() ?? {}, 'retiredIntoPatientId');
       }
+      if (joinedIds.size > deletedIds.size)
+        joined.push(...(await collectRetired(joinedIds)));
       // Anything but an absent or false hold keeps every one of them.
       if (
         joined.some((record) => {

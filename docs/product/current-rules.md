@@ -917,7 +917,7 @@ ff693dc0d06c phase2-backlog-2026-12-01-第二期未來規劃
 b64bdcdd5819 publish-merge-2026-12-25三個大的網頁程式檔分小檔寫發布時併回一個檔
 41a1548cebb5 ratify-727-2026-12-09追認-727-在凍結前合併
 67100de92a1e recorded-inputs
-b83ca9f2313f retention-delete-merged-2026-12-27永久刪除的範圍包含合併過的紀錄
+c778b14cc08a retention-delete-merged-2026-12-27永久刪除的範圍包含合併過的紀錄
 82d1facecbd8 schedule-closure-2026-12-17某天某段不開放預約
 d28a157cc064 schedule-earliest-2026-12-08計畫上的日期是最晚期限可以提前做
 58f64ff16f10 scope-governance-2026-12-15衝突時的先後範圍加減同一本帳交付前的攻擊者檢查

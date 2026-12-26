@@ -218,16 +218,51 @@ describe('permanent deletion scope', () => {
     }
   );
 
+  it.each([
+    ['patient_sibling', { legalHold: true }, {}],
+    ['patient_below', {}, { legalHold: true }]
+  ])(
+    'refuses a retired record while %s, joined through the same survivor, is held',
+    async (_held, sibling, below) => {
+      const { db, writes } = fakeDb({
+        [`patients/${ID}`]: {
+          ...ARCHIVED,
+          retiredIntoPatientId: 'patient_kept'
+        },
+        'patients/patient_kept': {},
+        'patients/patient_sibling': retiredRecord('patient_kept', sibling),
+        'patients/patient_below': retiredRecord('patient_sibling', below)
+      });
+
+      await expect(remove(db)).rejects.toMatchObject({
+        reason: 'PATIENT_LEGAL_HOLD'
+      });
+      expect(writes).toEqual([]);
+    }
+  );
+
+  it('ends when retired records point at each other', async () => {
+    const { db, store } = fakeDb({
+      [`patients/${ID}`]: { ...ARCHIVED, retiredIntoPatientId: RETIRED },
+      [`patients/${RETIRED}`]: retiredRecord(ID)
+    });
+
+    expect((await remove(db)).layers.patients).toBe(2);
+    expect(store.has(`patients/${RETIRED}`)).toBe(false);
+  });
+
   it('deletes a retired record when the one that replaced it is not held', async () => {
     const { db, store } = fakeDb({
       [`patients/${ID}`]: { ...ARCHIVED, retiredIntoPatientId: 'patient_kept' },
-      'patients/patient_kept': { name: '合成乙' }
+      'patients/patient_kept': { name: '合成乙' },
+      'patients/patient_sibling': retiredRecord('patient_kept')
     });
 
     const result = await remove(db);
 
     expect(store.has(`patients/${ID}`)).toBe(false);
     expect(store.get('patients/patient_kept')).toEqual({ name: '合成乙' });
+    expect(store.has('patients/patient_sibling')).toBe(true);
     expect(result.layers.patients).toBe(1);
   });
 
