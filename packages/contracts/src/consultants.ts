@@ -19,9 +19,9 @@ export const ConsultantDisplayNameSchema = z
   .refine((value) => [...value].length <= MAX_NAME_CHARACTERS);
 
 /**
- * Staff roster entry (DEMO-FOLLOWUP-2026-12-15). A consultant is assigned
- * before the visit; this is not the case manager assigned after it, and it is
- * not a login account or a role. Never sent to a patient.
+ * Staff roster entry (DEMO-FOLLOWUP-2026-12-15). A consultant is assigned until
+ * the visit is completed (CONSULTANT-AFTER-ARRIVAL-2026-12-26); this is not the
+ * case manager assigned after it, and it is not a login account or a role. Never sent to a patient.
  */
 export const ConsultantSchema = z
   .object({

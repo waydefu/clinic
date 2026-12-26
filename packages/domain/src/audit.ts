@@ -49,7 +49,7 @@ export type AuditAction =
    */
   | 'payroll_period_closed'
   | 'payroll_adjustment_recorded'
-  /** Consultant assigned, changed or cleared before the visit; not a case manager. */
+  /** Consultant assigned, changed or cleared until the visit is completed; not a case manager. */
   | 'appointment_consultant_assigned'
   /** Roster entry; the resource is the consultant and the name is never included. */
   | 'consultant_created'

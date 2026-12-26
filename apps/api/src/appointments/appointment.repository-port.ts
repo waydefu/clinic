@@ -46,7 +46,7 @@ export interface AppointmentRecord {
   /** Staff-only counter note (STAFF-NOTE-2026-11-28). */
   readonly noteTags?: readonly AppointmentNoteTag[];
   readonly noteText?: string;
-  /** Staff-only: roster id of the consultant assigned before the visit. */
+  /** Staff-only: roster id of the consultant assigned until the visit is completed. */
   readonly consultantId?: string;
   /** Staff-only follow-up decision read back from the appointment row. */
   readonly followUp?: {
