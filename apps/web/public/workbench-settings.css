@@ -540,6 +540,14 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   border-color: var(--field-border);
 }
 
+/* 電腦版：正在改哪一段，和旁邊的時間欄同一個高度。 */
+@media (min-width: 48.0625rem) {
+  .st-edit-what {
+    line-height: var(--leading-body);
+    padding-bottom: calc((var(--control-height-md) - 1lh) / 2);
+  }
+}
+
 /* 電腦版：姓名、改名、狀態、停用各自成欄，和下面的「新增」同寬，不散到整頁。 */
 @media (min-width: 48.0625rem) {
   #accounts-section .consultant-list {

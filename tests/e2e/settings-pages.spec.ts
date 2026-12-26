@@ -290,6 +290,25 @@ test.describe('設定頁既有操作都還在', () => {
       await expect(start).toHaveValue('12:00');
       await expect(page.locator('#weekly-end')).toHaveValue('20:00');
       await expect(page.locator('#weekday-3')).toBeHidden();
+      if (width === 1280)
+        // 「改週三 …」和時間欄同一列，字要對齊。
+        expect(
+          await page.evaluate(() => {
+            const middle = (box: DOMRect) => box.top + box.height / 2;
+            const text = document.createRange();
+            text.selectNodeContents(
+              document.querySelector('#weekly-edit-what')!
+            );
+            return Math.abs(
+              middle(text.getBoundingClientRect()) -
+                middle(
+                  document
+                    .querySelector('#weekly-start')!
+                    .getBoundingClientRect()
+                )
+            );
+          })
+        ).toBeLessThan(2);
       // 「先不改」在前、「改成這個時間」在後；文字兩倍也不超出畫面。
       await doubleText(page);
       const [leave, run] = [
