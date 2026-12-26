@@ -1815,11 +1815,14 @@ test.describe('最後一批：放大文字、漏填與深色主題', () => {
 // 第五輪（2026-12-26 評分）：先是避免按錯或看錯，再來是對齊與一致。
 test.describe('第五輪：改期的退路、還差幾項、對齊', () => {
   const dialog = '#booking-management-dialog';
+  const leftOf = async (target: Locator) =>
+    Math.round((await target.boundingBox())!.x);
   const font = (target: Locator) =>
     target.evaluate((node) => {
       const { fontFamily, fontSize } = getComputedStyle(node);
       return { family: fontFamily, size: parseFloat(fontSize) };
     });
+  const left = (page: Page) => page.getByText(/^還差 \d+ 項$/);
 
   for (const [width, height] of [
     [320, 568],
@@ -1926,6 +1929,110 @@ test.describe('第五輪：改期的退路、還差幾項、對齊', () => {
     ).toHaveCount(0);
   });
 
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 800]
+  ] as const)
+    test(`${width}px 第三步：「重新開始」離「上一步」「送出預約」都很遠，也比較輕`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page);
+      await toForm(page);
+      const box = async (name: string) =>
+        (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+      const [back, restart, submit] = [
+        await box('上一步'),
+        await box('重新開始'),
+        await box('送出預約')
+      ];
+      const apart = (one: typeof back, other: typeof back) =>
+        Math.max(
+          one.x - (other.x + other.width),
+          other.x - (one.x + one.width),
+          one.y - (other.y + other.height),
+          other.y - (one.y + one.height)
+        );
+      expect(apart(back, restart)).toBeGreaterThanOrEqual(48);
+      expect(apart(submit, restart)).toBeGreaterThanOrEqual(48);
+      expect(restart.height).toBeGreaterThanOrEqual(44);
+      await expect(page.getByRole('button', { name: '重新開始' })).toHaveCSS(
+        'border-top-color',
+        'rgba(0, 0, 0, 0)'
+      );
+    });
+
+  for (const [width, height] of [
+    [320, 568],
+    [390, 664],
+    [1280, 800]
+  ] as const)
+    test(`${width}px 漏填：看得到還差幾項，和紅字一樣多，補一項少一項`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page);
+      await toForm(page);
+      await expect(left(page)).toHaveCount(0);
+      const submit = page.locator('#confirm-patient-booking');
+      const errors = page.locator('#patient-booking-form .field-error:visible');
+      await submit.click();
+      await expect(page.locator('#patient-name')).toBeFocused();
+      await expect(left(page)).toHaveText('還差 5 項');
+      await expect(left(page)).toBeInViewport({ ratio: 1 });
+      await expect(errors).toHaveCount(5);
+      // 送出旁邊那句照舊；這句不另外唸出來。
+      await expect(page.locator('#patient-submit-status')).toHaveText(
+        '尚未送出：有欄位需要修正，請看欄位下方的提示。'
+      );
+      expect(
+        await left(page).evaluate(
+          (node) =>
+            node.closest('[aria-live], [role="alert"], [role="status"]') ===
+            null
+        )
+      ).toBe(true);
+
+      await page.locator('#patient-name').fill('測試患者甲');
+      await expect(left(page)).toHaveText('還差 4 項');
+      await chooseNationality(page);
+      // 填錯的也算一項；生日月、日合起來算一項。
+      await page.locator('#patient-phone').fill('0912');
+      await page.locator('#patient-birth-month').fill('05');
+      await expect(left(page)).toHaveText('還差 3 項');
+      await expect(errors).toHaveCount(3);
+      // 填到下面時還是看得到，不用捲回去。
+      await expect(left(page)).toBeInViewport({ ratio: 1 });
+      await page.locator('#patient-birth-day').fill('20');
+      await page.locator('#patient-phone').fill('0912345678');
+      await expect(left(page)).toHaveText('還差 1 項');
+      await submit.click();
+      await expect(page.locator('#synthetic-confirmation')).toBeFocused();
+      await expect(left(page)).toHaveText('還差 1 項');
+      await expect(left(page)).toBeInViewport({ ratio: 1 });
+      await page.locator('#synthetic-confirmation').check();
+      await expect(left(page)).toHaveCount(0);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    });
+
+  test('還沒按送出，只是離開空的欄位：不寫還差幾項', async ({ page }) => {
+    await openBooking(page);
+    await toForm(page);
+    await page.locator('#patient-name').focus();
+    await page.locator('#patient-phone').focus();
+    await expect(page.locator('#patient-name-error')).toBeVisible();
+    await expect(left(page)).toHaveCount(0);
+    // 送出過、重新開始，再走到這一步也不留著。
+    await page.locator('#confirm-patient-booking').click();
+    await expect(left(page)).toBeVisible();
+    await page.getByRole('button', { name: '重新開始' }).click();
+    await toForm(page);
+    await page.locator('#patient-name').focus();
+    await page.locator('#patient-phone').focus();
+    await expect(page.locator('#patient-name-error')).toBeVisible();
+    await expect(left(page)).toHaveCount(0);
+  });
+
   test('送出前的摘要與改期確認框：時間和第三步同一種大字，「原本」維持小字', async ({
     page
   }) => {
@@ -1957,4 +2064,42 @@ test.describe('第五輪：改期的退路、還差幾項、對齊', () => {
     expect(after).toEqual(above);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   });
+
+  for (const [width, height] of [
+    [768, 1024],
+    [1280, 800]
+  ] as const)
+    test(`${width}px 第三步：按鈕自己一行，標題、時間、必填說明和表單同一條左緣`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page);
+      await toForm(page);
+      const back = page.getByRole('button', { name: '上一步' });
+      const title = page.getByRole('heading', { name: '填寫基本資料' });
+      const summary = page.locator('#booking-confirmation-summary');
+      const section = page.locator('#patient-booking-form .patient-form-grid');
+      const edge = await leftOf(section);
+      for (const target of [
+        back,
+        title,
+        summary,
+        page.locator('.form-required-note'),
+        page.locator('#booking-summary'),
+        page.locator('#confirm-patient-booking')
+      ])
+        expect(await leftOf(target)).toBe(edge);
+      const [above, below] = [
+        (await back.boundingBox())!,
+        (await title.boundingBox())!
+      ];
+      expect(below.y).toBeGreaterThanOrEqual(above.y + above.height);
+      // 右緣也和表單對齊。
+      const right = async (target: Locator) => {
+        const box = (await target.boundingBox())!;
+        return Math.round(box.x + box.width);
+      };
+      expect(await right(summary)).toBe(await right(section));
+    });
+
 });

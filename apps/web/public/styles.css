@@ -1337,7 +1337,8 @@ textarea {
   );
   word-break: keep-all;
 }
-.patient-body .booking-back-row .booking-restart {
+.patient-body .booking-restart {
+  margin-top: var(--space-xl);
   padding-inline: clamp(
     var(--space-3xs),
     (100vw - 8rem) * 0.2,

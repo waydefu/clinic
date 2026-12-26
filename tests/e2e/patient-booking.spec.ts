@@ -426,21 +426,14 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#patient-status')).toHaveClass(
       /visually-hidden/
     );
-    expect(
-      await page.locator('[data-booking-step="3"]').evaluate((panel) => {
-        const actions = panel.querySelector('.booking-back-row');
-        const title = panel.querySelector('.booking-panel-title');
-        return {
-          display: getComputedStyle(
-            panel.querySelector('.booking-panel-heading')!
-          ).display,
-          topDifference: Math.abs(
-            actions!.getBoundingClientRect().top -
-              title!.getBoundingClientRect().top
-          )
-        };
-      })
-    ).toEqual({ display: 'grid', topDifference: 0 });
+    // 第三步：按鈕自己一行，標題在下面，和表單同一條左緣。
+    const step = page.locator('[data-booking-step="3"]');
+    const [actions, title] = [
+      (await step.locator('.booking-back-row').boundingBox())!,
+      (await step.locator('.booking-panel-title').boundingBox())!
+    ];
+    expect(title.y).toBeGreaterThanOrEqual(actions.y + actions.height);
+    expect(title.x).toBe(actions.x);
     await expect(page.getByRole('button', { name: '上一步' })).toHaveCount(1);
     await expect(page.getByRole('button', { name: '重新開始' })).toBeVisible();
     await expect(page.locator('.patient-form-section')).toHaveCount(2);
