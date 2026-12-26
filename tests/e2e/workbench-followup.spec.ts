@@ -987,10 +987,7 @@ test.describe('followup page: customers to call', () => {
       );
     // 一般字級照舊：按鈕在右邊。
     expect((await lines())[0]).toEqual({ lines: 1, beside: true });
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '200%';
-    });
-    // 減少動態時樣式晚一格才到位，等它排好再看。
+    await doubleText(page);
     await expect
       .poll(lines)
       .toEqual(Array(2).fill({ lines: 1, beside: false }));
@@ -1624,9 +1621,7 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
       await phone(page, width);
       await serve(page, { contacts: PEOPLE() });
       await open(page);
-      await page.evaluate((size) => {
-        document.documentElement.style.fontSize = `${size}%`;
-      }, text);
+      if (text !== 100) await doubleText(page, text);
       for (const item of [
         row(page, 'appointment_a'),
         followRow(page, 'patient_c')
@@ -1757,9 +1752,7 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
       await phone(page, width);
       await serve(page, { contacts: PEOPLE() });
       await open(page);
-      await page.evaluate((size) => {
-        document.documentElement.style.fontSize = `${size}%`;
-      }, text);
+      if (text !== 100) await doubleText(page, text);
       for (const item of [
         row(page, 'appointment_a'),
         followRow(page, 'patient_c')
