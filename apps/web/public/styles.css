@@ -2315,7 +2315,7 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
   flex-direction: column;
 }
 .policy-dialog::backdrop {
-  background: rgba(9, 18, 14, 0.55);
+  background: color-mix(in srgb, var(--surface-inverse-deep) 55%, transparent);
   animation: backdrop-enter var(--motion-fast) var(--ease-standard);
 }
 .policy-dialog-title {
@@ -2439,7 +2439,7 @@ dialog {
   }
 }
 .confirm-dialog::backdrop {
-  background: rgba(9, 18, 14, 0.55);
+  background: color-mix(in srgb, var(--surface-inverse-deep) 55%, transparent);
   animation: backdrop-enter var(--motion-fast) var(--ease-standard);
 }
 @keyframes backdrop-enter {
