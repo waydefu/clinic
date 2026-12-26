@@ -837,10 +837,16 @@ export class CalendarSyncEngine {
             continue;
           }
 
-          const titlePrefill =
-            kind === 'unmatched' && event.status !== 'cancelled'
-              ? parseHandmadeTitle(event.summary)
-              : undefined;
+          // An event that belongs to a booking now, readable or not, is no new
+          // booking: its card offers neither a pre-fill nor a patient to book
+          // for. An event whose takeover was given up is hand-made again.
+          const bookable =
+            kind === 'unmatched' &&
+            event.status !== 'cancelled' &&
+            clinicAppointmentId === undefined;
+          const titlePrefill = bookable
+            ? parseHandmadeTitle(event.summary)
+            : undefined;
           const candidateId = opaqueId(
             configuration.pseudonymKey,
             'candidate',
@@ -881,9 +887,7 @@ export class CalendarSyncEngine {
               : {})
           };
           const suggestionContact =
-            kind === 'unmatched' &&
-            event.status !== 'cancelled' &&
-            typeof event.summary === 'string'
+            bookable && typeof event.summary === 'string'
               ? extractCalendarContact(event.summary)
               : undefined;
           mutations.push({

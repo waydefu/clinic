@@ -37,7 +37,10 @@ export function apiCloudRequiredConfigPresent(
     env['GCLOUD_PROJECT_ID'] ??
     ''
   ).trim();
-  if (project === '') return true;
+  // Cloud Run sets K_SERVICE itself, so without a project name only a process
+  // outside Cloud Run has nothing to check.
+  // https://docs.cloud.google.com/run/docs/container-contract#services-env-vars
+  if (project === '') return (env['K_SERVICE'] ?? '').trim() === '';
   if (!isIsolatedC1ProjectId(project)) return 'not_probed';
   if (
     !API_CLOUD_ALWAYS_REQUIRED_ENV.every(
