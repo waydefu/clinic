@@ -81,9 +81,9 @@ describe('openPolicyDialog', () => {
     const hang = vi.fn(
       (_: string, init: RequestInit) =>
         new Promise((_resolve, reject) => {
-          if (init.signal?.aborted) reject(init.signal.reason);
+          if (init.signal?.aborted) reject(init.signal.reason as Error);
           init.signal?.addEventListener('abort', () =>
-            reject(init.signal?.reason)
+            reject(init.signal?.reason as Error)
           );
         })
     );

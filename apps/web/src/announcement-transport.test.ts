@@ -129,9 +129,9 @@ describe('卡住的連線', () => {
     const hang = vi.fn((_: string, init: RequestInit) => {
       keys.push(JSON.parse(init.body as string).idempotencyKey);
       return new Promise((_resolve, reject) => {
-        if (init.signal?.aborted) reject(init.signal.reason);
+        if (init.signal?.aborted) reject(init.signal.reason as Error);
         init.signal?.addEventListener('abort', () =>
-          reject(init.signal?.reason)
+          reject(init.signal?.reason as Error)
         );
       });
     });

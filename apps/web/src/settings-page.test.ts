@@ -24,9 +24,8 @@ function fakeNode(): any {
     querySelector: () => child,
     querySelectorAll: () => []
   };
-  let child: any;
   Object.defineProperty(node, 'innerHTML', { set() {} });
-  child = { ...node, querySelector: () => null };
+  const child: any = { ...node, querySelector: () => null };
   return node;
 }
 
@@ -53,7 +52,7 @@ async function open(reply: () => Promise<unknown>) {
     message,
     countSummary() {},
     isAdminSession: () => true
-  } as never);
+  });
   return { elements, status, message };
 }
 
