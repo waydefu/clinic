@@ -460,6 +460,9 @@ test.describe('用量與匯出工作區', () => {
           '[name="evidenceRef"]',
           'button'
         ].map((name) => form.querySelector(name)!.getBoundingClientRect());
+        const hints = [
+          ...form.querySelectorAll('label > .section-description')
+        ].map((hint) => hint.getBoundingClientRect().top);
         const box = form.querySelector<HTMLInputElement>(
           '[name="evidenceRef"]'
         )!;
@@ -469,6 +472,8 @@ test.describe('用量與匯出工作區', () => {
         return {
           date: Math.round(date!.top),
           dateBottom: date!.bottom,
+          bottoms: Math.abs(date!.bottom - evidence!.bottom),
+          hints: Math.max(...hints) - Math.min(...hints),
           evidence: Math.round(evidence!.top),
           button: Math.round(button!.top),
           wide: evidence!.width / form.getBoundingClientRect().width,
@@ -483,6 +488,9 @@ test.describe('用量與匯出工作區', () => {
       if (width === 1280) {
         expect(at.evidence, '1280px 單據編號').toBe(at.date);
         expect(at.button, '1280px 按鈕').toBe(at.date);
+        // 兩格一樣高，下面的說明才會在同一條線上。
+        expect(at.bottoms, '1280px 兩格的下緣').toBeLessThan(0.5);
+        expect(at.hints, '1280px 兩行說明').toBeLessThan(0.5);
       } else {
         expect(at.evidence, `${width}px 單據編號`).toBeGreaterThan(
           at.dateBottom
@@ -850,7 +858,7 @@ test.describe('用量與匯出工作區', () => {
       );
       if (key === 'arc')
         await expect(panel).toContainText(
-          '封存或永久刪除後，Google 日曆上這位客人的預約會一起移除；復原後，只把還沒到時間的加回日曆。'
+          '封存或永久刪除後，Google 日曆上這位客人的預約和回診提醒會一起移除；復原後，只把還沒到時間的加回日曆。'
         );
       for (const width of [320, 1280]) {
         await page.setViewportSize({ width, height: 900 });

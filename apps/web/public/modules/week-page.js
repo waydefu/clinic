@@ -602,7 +602,7 @@ function listHtml(model, openId, cell) {
             ? closures && `<p class="wk-meta">${closures.slice(1)}</p>`
             : freeHtml(
                 day,
-                `可約初診 ${free.initial}、回診 ${free.follow_up}${closures}`
+                `可約初診&nbsp;${free.initial}、回診&nbsp;${free.follow_up}${closures}`
               );
       // 沒有預約的日子縮成一行：日期、可約幾格；加開的那天才寫時間，平常的看營業時間。
       if (rows === '') {
@@ -612,7 +612,7 @@ function listHtml(model, openId, cell) {
               '沒有預約',
               left === ''
                 ? ''
-                : `可約初診 ${free.initial}、回診 ${free.follow_up}`
+                : `可約初診&nbsp;${free.initial}、回診&nbsp;${free.follow_up}`
             ];
         if (day.extraOpen) line.splice(1, 0, hoursHtml(day.intervals));
         const text = `${line.filter(Boolean).join('，')}${closures}`;

@@ -956,6 +956,7 @@ a.button {
 @media (max-width: 48rem) {
   .operations-announcement {
     margin-block: 0 var(--space-xs);
+    padding-block: var(--space-2xs);
   }
 }
 .operations-announcement[hidden] {
@@ -2113,4 +2114,11 @@ select {
       -webkit-text-fill-color: currentcolor !important;
     }
   }
+}
+
+/* 標題、日期、欄位名這類短詞整組換行，不從中間斷；一組比整行還寬時才在裡面斷。 */
+.workspace-section
+  :is(h2, h3, h4, summary, .appt-phone, .contact-meta, .contact-why, .wk-meta) {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
 }

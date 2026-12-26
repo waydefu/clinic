@@ -274,7 +274,7 @@ function appointmentRow(state, entry, options) {
   const phoneHtml = `<span class="appt-phone">${
     phone === ''
       ? ''
-      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">電話末三碼 ${escapeHtml(lastDigits(phone))}</span>`
+      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">電話末三碼&nbsp;${escapeHtml(lastDigits(phone))}</span>`
   }</span>`;
   const consultant = options.cell?.(appointment) ?? '';
   const consultantHtml =
@@ -388,7 +388,7 @@ function endedTodo(ended) {
       count(({ appointment, decision }) =>
         needsInstruction(appointment, decision)
       ),
-      '還沒登錄回診'
+      '還沒<wbr>登錄回診'
     ],
     [
       count(({ appointment }) => appointment.identityReviewRequired === true),

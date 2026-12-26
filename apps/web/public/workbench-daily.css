@@ -1357,26 +1357,11 @@
     position: static;
   }
 }
-/* 比 375px 窄的手機：狀態排到姓名下面，諮詢師寫在下拉上面，按鈕留在同一側。 */
+/* 比 375px 窄的手機：狀態排到姓名下面，諮詢師自己一行：擠在右邊那一欄，名字會被裁掉。 */
 @container (max-width: 21rem) {
   .appt-row.appt-row.appt-row.appt-row:not(.is-find):not(.is-ended) .appt-line,
   .appt-row.appt-row.appt-row.appt-row.is-open:not(.is-find) .appt-line {
     column-gap: var(--space-2xs);
-    grid-template-areas:
-      'time name act'
-      'time stat cons'
-      'time what cons'
-      'time phone cons'
-      'time tags tags';
-    grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 7rem);
-  }
-}
-/* 指派了諮詢師的，名字自己一行：擠在右邊那一欄會被裁掉。 */
-@container (max-width: 21rem) {
-  .appt-row.appt-row.appt-row.appt-row:not(.is-find):not(.is-ended):has(
-      .consultant-select:not([data-current=''])
-    )
-    .appt-line {
     grid-template-areas:
       'time name act'
       'time stat act'
@@ -1384,14 +1369,15 @@
       'time phone phone'
       'time cons cons'
       'time tags tags';
+    grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 7rem);
+    grid-template-rows: none;
   }
-  .appt-row.appt-row:not(.is-find):not(.is-ended)
-    .appt-consultant:has(.consultant-select:not([data-current=''])) {
+  .appt-row.appt-row:not(.is-find) .appt-consultant:has(.consultant-select) {
+    justify-content: flex-start;
     justify-self: start;
     max-width: 100%;
   }
-  .appt-row.appt-row:not(.is-find):not(.is-ended)
-    .consultant-select:not([data-current='']) {
+  .appt-row.appt-row:not(.is-find) .consultant-select {
     width: 9rem;
   }
 }
@@ -1437,11 +1423,11 @@
     .appt-line {
     grid-template-areas:
       'sel name'
-      'sel when'
-      'sel phone'
-      'sel what'
-      'sel stat'
-      'sel open';
+      'when when'
+      'phone phone'
+      'what what'
+      'stat stat'
+      'open open';
     grid-template-columns: var(--control-height-md) minmax(0, 1fr);
   }
   /* 打開時多了諮詢師下拉：給它自己的一列，不擠到姓名與日期。 */
@@ -1449,12 +1435,12 @@
     .appt-line {
     grid-template-areas:
       'sel name'
-      'sel when'
-      'sel phone'
-      'sel what'
-      'sel stat'
-      'sel cons'
-      'sel open';
+      'when when'
+      'phone phone'
+      'what what'
+      'stat stat'
+      'cons cons'
+      'open open';
   }
   .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.is-find.is-open
     .appt-consultant {
@@ -1468,6 +1454,9 @@
   }
   .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row .appt-when {
     white-space: normal;
+  }
+  .appt-list .appt-time {
+    padding-inline: var(--space-2xs);
   }
   .appt-now span {
     width: auto;
@@ -1701,6 +1690,8 @@
       'time phone cons cons'
       'time tags tags tags';
     grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+    /* 右邊的諮詢師比較高：多出來的高度放在電話下面，電話緊接著初診。 */
+    grid-template-rows: auto auto 1fr;
   }
   .appt-row:not(.is-find):is(:not(.is-ended), .is-open) {
     padding-block: var(--space-3xs);
@@ -1721,20 +1712,14 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    /* 和上面的「到診」拉開，手指才不會按錯。 */
-    padding-block-start: calc(var(--space-2xs) - var(--space-4xs));
+    line-height: var(--leading-tight);
   }
-  /* 箭頭靠到右邊，「還沒指派」不貼著它。 */
+  /* 六個字的名字加箭頭放得下；標題寫在上面，不擠到電話。指派了誰都一樣寬，每一列才對得齊。 */
   .appt-row:not(.is-find) .consultant-select {
     padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
-    width: 6.5rem;
-  }
-  /* 指派了的寫名字：六個字加箭頭放得下；標題換到上面，不擠到電話。 */
-  .appt-row:not(.is-find) .consultant-select:not([data-current='']) {
     width: 8rem;
   }
-  .appt-row:not(.is-find)
-    .appt-consultant:has(.consultant-select:not([data-current=''])) {
+  .appt-row:not(.is-find) .appt-consultant:has(.consultant-select) {
     max-width: 8rem;
   }
   /* 人數在左、未到與回診在右，同一行；人數寫不下就在自己那一邊折行。日期與動作一組、
@@ -1892,9 +1877,10 @@
   .find-tools label:has(#appointment-status-filter) {
     flex-basis: 6rem;
   }
-  /* 欄名五個字，字放大也不折行。 */
+  /* 欄名五個字，字放大也不折行；右邊多留一點，才不會和「排序」連成一句。 */
   .find-tools label:has(#appointment-kind-filter) {
-    min-width: max-content;
+    min-width: 5.4em;
+    white-space: nowrap;
   }
   /* 「客人自己改期」「客人自己取消」比較長：選了才讓出一整行的一半。 */
   .find-tools label:has(option:is([value='moved'], [value='self']):checked) {

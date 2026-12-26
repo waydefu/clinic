@@ -12,7 +12,7 @@ import { CLEAR_LOOK, clearLook } from './support/clear-screen';
 import { ownFace } from './support/ink';
 import { paintedContrast } from './support/painted-contrast';
 import { expect, test } from './support/test';
-import { doubleText } from './support/text-size';
+import { doubleText, splitWords } from './support/text-size';
 import {
   chooseCalendarSlot,
   login,
@@ -55,6 +55,7 @@ const booking = (
     ...extra
   });
 
+const ASSIGNED = { consultantId: 'consultant_a', displayName: '方怡婷' };
 const DECIDED = { followUp: { decision: 'not_required', dueAt: null } };
 const DAY = () => [
   booking('appointment_1', '王美玲', '12:00', 'completed', DECIDED),
@@ -310,7 +311,7 @@ test.describe('本週頁：能約的時間與可以按的範圍', () => {
       await showPanel(page, 'week-section');
       const free = page.locator('#week-view .wk-free').first();
       const more = free.locator('summary');
-      await expect(more).toContainText(/可約初診 \d+、回診 \d+/);
+      await expect(more).toContainText(/可約初診\s\d+、回診\s\d+/);
       expect((await box(more)).height).toBeGreaterThanOrEqual(44);
       await expect(free.locator('p').first()).toBeHidden();
       await more.click();
@@ -1714,7 +1715,7 @@ test.describe('手機第一屏與找預約', () => {
     rows: [
       ...DAY(),
       booking('appointment_8', '林志明', '13:15', 'confirmed', {
-        consultantId: 'consultant_alpha'
+        consultant: ASSIGNED
       }),
       booking('appointment_9', '吳淑芬', '17:15', 'confirmed')
     ],
@@ -1834,10 +1835,11 @@ test.describe('手機第一屏與找預約', () => {
     const guest = row(page, '陳小安');
     const select = guest.locator('.consultant-select');
     await expect(select).toBeVisible();
+    // 中間隔著「諮詢師」三個字，再多就把下一位推出第一屏。
     const act = await box(guest.getByRole('button', { name: '到診' }));
     const gap = (await box(select)).y - act.bottom;
-    expect(gap).toBeGreaterThanOrEqual(7.5);
-    expect(gap).toBeLessThanOrEqual(10);
+    expect(gap).toBeGreaterThanOrEqual(20);
+    expect(gap).toBeLessThanOrEqual(28);
     for (const one of await page
       .locator('#today-list .consultant-select:visible')
       .all())
@@ -2331,10 +2333,10 @@ test.describe('手機第一屏與找預約', () => {
 test.describe('諮詢師與時間底色', () => {
   const assigned = () => [
     booking('appointment_1', '蔡雅婷', '14:30', 'arrived', {
-      consultantId: 'consultant_a'
+      consultant: ASSIGNED
     }),
     booking('appointment_2', '陳小安', '15:00', 'confirmed', {
-      consultantId: 'consultant_a'
+      consultant: ASSIGNED
     }),
     booking('appointment_3', '林怡君', '18:15', 'confirmed')
   ];
@@ -2385,6 +2387,42 @@ test.describe('諮詢師與時間底色', () => {
             document.documentElement.clientWidth
         )
       ).toBeLessThanOrEqual(0);
+    });
+
+  for (const width of [320, 340, 375, 390, 430])
+    test(`指派了誰、還沒指派，每一列的排法都一樣（${width}px）`, async ({
+      page
+    }) => {
+      const phone = '0912345678';
+      await openStaff(
+        page,
+        {
+          rows: [
+            booking('appointment_1', '蔡雅婷', '14:30', 'confirmed', {
+              consultant: ASSIGNED
+            }),
+            booking('appointment_2', '陳小安', '15:00', 'confirmed')
+          ]
+        },
+        { width }
+      );
+      const layout = async (name: string) => {
+        const card = row(page, name);
+        const top = await box(card.locator('.appt-act'));
+        const kind = await box(card.locator('.appt-kindline'));
+        const tel = await box(card.getByText(phone, { exact: true }));
+        // 電話緊接在初診下面，不被旁邊的選單往下推。
+        expect(tel.y - kind.bottom, name).toBeLessThan(8);
+        return Promise.all(
+          ['.consultant-label', '.consultant-select', '.phone-full'].map(
+            async (part) => {
+              const { x, y, right, bottom } = await box(card.locator(part));
+              return [x, y - top.y, right, bottom - top.y].map(Math.round);
+            }
+          )
+        );
+      };
+      expect(await layout('陳小安')).toEqual(await layout('蔡雅婷'));
     });
 
   test('電腦版文字放大到兩倍：今天、打開的卡片、找預約都不超出畫面', async ({
@@ -2445,6 +2483,111 @@ test.describe('諮詢師與時間底色', () => {
 });
 
 test.describe('手機版面', () => {
+  for (const width of [320, 375, 390])
+    test(`文字放大到兩倍，時間小方塊的字不頂到左右邊框（${width}px）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { width });
+      await doubleText(page);
+      await openEnded(page);
+      const room = await page
+        .locator('#today-list .appt-time:visible')
+        .evaluateAll((chips) =>
+          chips.map((chip) => {
+            const text = document.createRange();
+            // 前面有只給報讀的「下午」，不算。
+            text.selectNode(chip.lastChild!);
+            const [word, frame] = [text, chip].map((part) =>
+              part.getBoundingClientRect()
+            );
+            return Math.min(
+              word!.left - frame!.left,
+              frame!.right - word!.right
+            );
+          })
+        );
+      expect(room.length).toBeGreaterThanOrEqual(5);
+      expect(Math.min(...room)).toBeGreaterThanOrEqual(8);
+    });
+
+  for (const width of [360, 375, 390, 430])
+    test(`找預約的欄位名各自分開，讀起來不像一句（${width}px）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { width });
+      await showPanel(page, 'appointments-section');
+      const words = await page
+        .locator('#appointment-filters label')
+        .evaluateAll((labels) =>
+          labels.map((label) => {
+            const text = document.createRange();
+            text.selectNode(label.firstChild!);
+            const { left, right, top } = text.getBoundingClientRect();
+            return { left, right, top, name: label.firstChild!.textContent };
+          })
+        );
+      const close = words.flatMap((one, at) => {
+        const next = words[at + 1];
+        return next && Math.abs(next.top - one.top) < 4
+          ? next.left - one.right < 12
+            ? [`${one.name}${next.name}：${next.left - one.right}px`]
+            : []
+          : [];
+      });
+      expect(close).toEqual([]);
+    });
+
+  // 日期、時間、「電話末三碼 104」、欄位名這類短詞不能從中間斷成兩行，放不下就整組換行。
+  for (const [width, percent] of [
+    [320, 100],
+    [375, 200],
+    [390, 200]
+  ] as const)
+    test(`短詞不從中間斷成兩行（${width}px，文字 ${percent}%）`, async ({
+      page
+    }) => {
+      const lastResult = {
+        lastOutcome: 'no_answer',
+        lastOutcomeAt: at('16:00', -1)
+      };
+      await openStaff(
+        page,
+        {
+          rows: [
+            ...DAY(),
+            booking('appointment_8', '周怡君', '12:15', 'completed')
+          ],
+          contacts: [
+            contact('appointment_a', { reason: 'overdue' }),
+            contact('appointment_b', lastResult),
+            contact('appointment_c', {
+              ...lastResult,
+              nextCallOn: taipeiDay(1)
+            })
+          ]
+        },
+        { width }
+      );
+      if (percent > 100) await doubleText(page, percent);
+      const split: string[] = [];
+      for (const panel of [
+        'overview',
+        'week-section',
+        'follow-up-section',
+        'appointments-section'
+      ]) {
+        await showPanel(page, panel);
+        await waitForScrollIdle(page);
+        for (const word of await splitWords(
+          page,
+          `#${panel}`,
+          '.result-summary'
+        ))
+          split.push(`${panel}：${word}`);
+      }
+      expect(split).toEqual([]);
+    });
+
   for (const width of [320, 375, 390]) {
     test(`看別天時「回到今天」跟著日期、「建立預約」和翻日期同一行（${width}px）`, async ({
       page

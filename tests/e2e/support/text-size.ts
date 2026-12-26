@@ -6,12 +6,21 @@ import { expect, type Locator, type Page } from '@playwright/test';
  * 移動的途中按下去，按空了。放大的那一刻先關掉過渡，整頁一次到位。
  */
 export async function doubleText(page: Page, percent = 200): Promise<void> {
-  await page.evaluate((size) => {
+  await page.evaluate(async (size) => {
     const still = new CSSStyleSheet();
     still.replaceSync('*, *::before, *::after { transition: none !important }');
     const sheets = [...document.adoptedStyleSheets];
     document.adoptedStyleSheets = [...sheets, still];
     document.documentElement.style.fontSize = `${size}%`;
+    // 有的留白跟著別人的高度走（底部選單），下一格才改寫：等那一格過完。用 ResizeObserver
+    // 等，不用計時器：測試常把時鐘停住。
+    await new Promise<void>((done) => {
+      const frame = new ResizeObserver(() => {
+        frame.disconnect();
+        done();
+      });
+      frame.observe(document.documentElement);
+    });
     // 趁過渡關著，讀每個元素的字級，讓整頁現在就算完。收合的 <details> 裡面平常不算，
     // 只讀版面會漏掉，之後才開始變大。
     for (const node of document.querySelectorAll('*'))
@@ -79,3 +88,42 @@ export const hiddenByMenu = (page: Page, shell: string) =>
     );
     return Math.round(lowest - menu.top);
   }, shell);
+
+/**
+ * 短詞從中間斷成兩行的地方：日期、星期、時間、「回診 10」這種帶數字的詞，以及欄位名、按鈕、標題等
+ * 八個字以內、中間沒有標點和空白的字。`sentence` 是整句話的地方，一般句子不管。
+ */
+export const splitWords = (page: Page, scope: string, sentence: string) =>
+  page.evaluate(
+    ([root, skip]) => {
+      const lines = (range: Range) => {
+        const tops: number[] = [];
+        for (const box of range.getClientRects())
+          if (
+            box.width > 1 &&
+            !tops.some((top) => Math.abs(top - box.top) < box.height / 2)
+          )
+            tops.push(box.top);
+        return tops.length;
+      };
+      const words =
+        /\d+月\d+日|（[一二三四五六日]）|[週星期]+[一二三四五六日]|\d{1,2}:\d{2}(?:–\d{1,2}:\d{2})?|(?:初診|回診|電話末三碼) \d+|\d+ (?:位|筆|個時段|分鐘)|(?<![^，。、；：？！（）「」\s])[^，。、；：？！（）「」\s]{2,8}(?![^，。、；：？！（）「」\s])/g;
+      const split = new Set<string>();
+      for (const part of document.querySelectorAll(root)) {
+        const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) {
+          const node = walk.currentNode as Text;
+          const holder = node.parentElement!;
+          if (!holder.checkVisibility() || holder.closest(skip)) continue;
+          for (const found of node.data.matchAll(words)) {
+            const range = document.createRange();
+            range.setStart(node, found.index);
+            range.setEnd(node, found.index + found[0].length);
+            if (lines(range) > 1) split.add(found[0]);
+          }
+        }
+      }
+      return [...split];
+    },
+    [scope, sentence] as const
+  );

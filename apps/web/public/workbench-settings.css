@@ -786,6 +786,11 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   align-items: start;
 }
 
+/* 日期格的字比較高，會把格子撐高一點點，旁邊兩行說明就對不齊；高度由最小高度決定。 */
+.st-biz .filter-bar input[type='date'] {
+  padding-block: 0;
+}
+
 /* 行高寫定：字型要另外找中文字時，標題那行會變高，1lh 就對不到輸入框。 */
 .st-biz .filter-bar:has(> label > .section-description) > :is(label, .button) {
   line-height: var(--leading-body);

@@ -1619,7 +1619,7 @@ export function initializeBusinessView({
     element(
       'p',
       'section-description',
-      '封存或永久刪除後，Google 日曆上這位客人的預約會一起移除；復原後，只把還沒到時間的加回日曆。'
+      '封存或永久刪除後，Google 日曆上這位客人的預約和回診提醒會一起移除；復原後，只把還沒到時間的加回日曆。'
     ),
     archiveForm,
     restoreForm,
