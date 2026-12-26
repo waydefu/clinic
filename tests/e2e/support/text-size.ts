@@ -24,3 +24,32 @@ export async function doubleText(page: Page, percent = 200): Promise<void> {
     `${(16 * percent) / 100}px`
   );
 }
+
+/**
+ * 只放大文字、間距不變：iPhone Safari 的「aA」就是這樣。要在 `isMobile` 的頁面用，桌面的瀏覽器
+ * 不理會 `text-size-adjust`。Playwright 的 WebKit 沒有做這一項，改成把字級的 token 放大。
+ */
+export async function onlyText(page: Page, percent: number): Promise<void> {
+  const grown = await page.evaluate((size) => {
+    const root = document.documentElement;
+    const probe = document.querySelector('main button')!;
+    const px = () => parseFloat(getComputedStyle(probe).fontSize);
+    const still = new CSSStyleSheet();
+    still.replaceSync('*, *::before, *::after { transition: none !important }');
+    const sheets = [...document.adoptedStyleSheets];
+    document.adoptedStyleSheets = [...sheets, still];
+    const before = px();
+    root.style.setProperty('text-size-adjust', `${size}%`);
+    if (px() === before)
+      for (const name of ['--text-body', '--text-md', '--text-lg']) {
+        const rem = parseFloat(getComputedStyle(root).getPropertyValue(name));
+        root.style.setProperty(name, `${(rem * size) / 100}rem`);
+      }
+    for (const node of document.querySelectorAll('*'))
+      void getComputedStyle(node).fontSize;
+    document.adoptedStyleSheets = sheets;
+    return px() / before;
+  }, percent);
+  // 真的放大了才算數。
+  expect(grown).toBeCloseTo(percent / 100, 1);
+}
