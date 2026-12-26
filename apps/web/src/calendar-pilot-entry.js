@@ -288,7 +288,7 @@ function confirmAction(
 let statusMessage = null;
 let filterSummary = '';
 let statusPaint = 0;
-/** @type {ResizeObserver | undefined} */
+/** @type {(() => void) | undefined} 不再跟著捲。 */
 let settling;
 const statusLine = (scope = root) => scope.querySelector('[data-status-line]');
 
@@ -310,7 +310,8 @@ function holdList(change) {
     window.scrollBy({ top: listTop() - was, behavior: 'instant' });
 }
 /**
- * WebKit 偶爾文字已經寫上去、樣式隔一兩個畫面才套上，那時候才變高：一秒內照樣跟著捲。
+ * WebKit 偶爾文字已經寫上去、樣式隔一兩個畫面才套上，那時候才變高：一秒內照樣跟著捲。往下
+ * 捲過的頁面，瀏覽器可能已經自己捲回來（捲動錨定）：只補畫面上真的還差的那一段。
  */
 function holdWhileSettling(line) {
   // 人已經去工作臺（整頁不在畫面上）、或這一頁沒有清單：量不到位置。
@@ -319,17 +320,35 @@ function holdWhileSettling(line) {
   const page = () =>
     window.innerWidth + getComputedStyle(document.documentElement).fontSize;
   const was = page();
-  let at = listTop() + window.scrollY;
+  let seen = listTop(); // 在畫面上的位置
+  let at = seen + window.scrollY; // 在整頁裡的位置
   const own = new ResizeObserver(() => {
-    if (!line.isConnected || page() !== was) return own.disconnect();
-    const now = listTop() + window.scrollY;
-    if (at - window.scrollY < window.innerHeight)
-      window.scrollBy({ top: now - at, behavior: 'instant' });
-    at = now;
+    if (!line.isConnected || page() !== was) return done();
+    const now = listTop();
+    const grown = now + window.scrollY - at;
+    // 差的不會比長高的多：多出來的是人自己捲的。
+    const moved = Math.max(
+      Math.min(grown, 0),
+      Math.min(Math.max(grown, 0), now - seen)
+    );
+    if (seen < window.innerHeight)
+      window.scrollBy({ top: moved, behavior: 'instant' });
+    seen = listTop();
+    at = seen + window.scrollY;
   });
-  settling = own;
+  // 人自己捲的不算：清單在整頁裡沒有移動，記下新的位置就好。
+  const follow = () => {
+    const now = listTop();
+    if (Math.abs(now + window.scrollY - at) < 1) seen = now;
+  };
+  const done = () => {
+    own.disconnect();
+    window.removeEventListener('scroll', follow);
+  };
+  settling = done;
   own.observe(line);
-  setTimeout(() => own.disconnect(), 1_000);
+  window.addEventListener('scroll', follow, { passive: true });
+  setTimeout(done, 1_000);
 }
 
 /**
@@ -338,7 +357,7 @@ function holdWhileSettling(line) {
  */
 function paintStatus() {
   const line = statusLine();
-  settling?.disconnect();
+  settling?.();
   if (!line) return;
   holdList(() => {
     if (statusMessage) line.dataset.tone = statusMessage.tone;
