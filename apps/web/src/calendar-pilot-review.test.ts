@@ -909,7 +909,7 @@ describe('takeoverBlock', () => {
   it('lets a half-hour event on a clinic slot through', () => {
     expect(takeoverBlock(base, none)).toBeUndefined();
     // 讀不到已約的時段時不能當成沒有人約。
-    expect(takeoverBlock(base, undefined)?.next).toContain('重新讀取');
+    expect(takeoverBlock(base, undefined)?.next).toContain('重新整理');
   });
   it('says a time that has passed cannot be added, and names the button on the card', () => {
     const at = Date.parse(base.startsAt);

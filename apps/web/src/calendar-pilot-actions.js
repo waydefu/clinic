@@ -205,7 +205,7 @@ function createFreshHandoff(deps, type, detailOf) {
       const detail =
         fresh === undefined
           ? {
-              refuse: '這一筆日曆事件已經不在清單上。請按「重新讀取」更新清單。'
+              refuse: '這一筆日曆事件已經不在清單上。請重新整理。'
             }
           : detailOf(fresh);
       if (detail.refuse !== undefined) deps.showError(card, detail.refuse);
@@ -233,7 +233,7 @@ export function createBookingHandoff(deps) {
     'beauessence:calendar-booking-suggestion',
     (fresh) =>
       fresh.suggestedPatientId === undefined || fresh.startsAt === null
-        ? { refuse: '這一筆剛更新過。請按「重新讀取」更新清單。' }
+        ? { refuse: '這一筆剛更新過。請重新整理。' }
         : {
             patientId: fresh.suggestedPatientId,
             patientName: fresh.suggestedPatientName,

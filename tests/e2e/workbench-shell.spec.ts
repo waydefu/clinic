@@ -714,9 +714,7 @@ test.describe('線上資料', () => {
       '只列近 3 天內取消的，更早的請選「已取消」。'
     );
     await page.locator(FIND).selectOption('all');
-    await expect(summary).toHaveText(
-      '找到 2 筆。找了最近一週和之後的；更早的只找還沒處理完的。'
-    );
+    await expect(summary).toHaveText('找到 2 筆。一週前的只列還沒處理完的。');
   });
 
   test('兩種提醒一起看之後，回到找預約看得到「清除條件」', async ({ page }) => {

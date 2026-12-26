@@ -25,12 +25,17 @@ export const motionMs = (name, node = document.documentElement) => {
   return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
 };
 
-/** target 上緣被黏住的 cover 蓋住幾 px（含間距）；沒蓋住或不適用時 ≤ 0。 */
+/**
+ * target 上緣被黏住的 cover 蓋住幾 px（含間距）；沒蓋住或不適用時 ≤ 0。
+ * 量的時候按鈕可能已經換掉、cover 可能藏著（日曆審核蓋住工作臺時）：位置全是 0，
+ * 拿來算會讓頁面自己往上捲 8px，所以兩邊都要有高度。=== 也排除 cover 裡面的東西。
+ */
 const coveredBy = (target, cover) =>
-  cover?.textContent.trim() &&
-  !cover.contains(target) &&
+  cover?.offsetHeight &&
+  target.offsetHeight &&
+  cover.textContent.trim() &&
   target.closest('dialog') === null &&
-  cover.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING &&
+  cover.compareDocumentPosition(target) === Node.DOCUMENT_POSITION_FOLLOWING &&
   getComputedStyle(cover).position === 'sticky'
     ? cover.getBoundingClientRect().bottom +
       CLEARANCE -
@@ -71,8 +76,8 @@ export function clearCoverForFocus(target, cover) {
 /**
  * 聚焦後讓開黏在或固定在底部的條。樣式的 scroll-padding-bottom 已經預留位置，但 WebKit 的
  * 聚焦捲動不理會它。膠囊量整顆，不量裡面那個看不見的 input。
- * @param {Element} target
- * @param {Element | null | undefined} dock
+ * @param {HTMLElement} target
+ * @param {HTMLElement | null | undefined} dock
  */
 export function clearDockForFocus(target, dock) {
   if (
@@ -86,6 +91,7 @@ export function clearDockForFocus(target, dock) {
       (target.closest('label') ?? target).getBoundingClientRect().bottom +
       CLEARANCE -
       dock.getBoundingClientRect().top;
-    if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' });
+    if (target.offsetHeight && dock.offsetHeight && overlap > 0)
+      window.scrollBy({ top: overlap, behavior: 'instant' });
   });
 }

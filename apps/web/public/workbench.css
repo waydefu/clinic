@@ -46,18 +46,17 @@ html:not(.calendar-pilot-active):not(.synthetic-workbench-ready) body {
   background: var(--signin-wash) fixed;
   min-height: 100dvh;
 }
-.cp-boot-status {
-  color: var(--ink);
-  margin: 0;
-  padding: calc(var(--space-2xl) + var(--space-sm)) var(--space-sm)
-    var(--space-sm);
-  text-align: center;
-  text-wrap: balance;
+/* 很快就開好的時候不閃一下標誌。 */
+.cp-boot-status .login-mark {
+  animation: backdrop-enter var(--motion-fast) var(--motion-slow) backwards;
 }
 .cp-boot-status .button {
   display: block;
   margin: var(--space-sm) auto 0;
 }
+/* 改由別的說明接手（[hidden]），或 JavaScript 沒有執行（noscript 才有內容）：一起收掉。 */
+.cp-boot-status:has(#cal-pilot-boot-status[hidden]),
+body:has(.noscript-fallback) .cp-boot-status,
 html.calendar-pilot-active .cp-boot-status,
 html.synthetic-workbench-ready .cp-boot-status {
   display: none !important;
@@ -442,11 +441,16 @@ a.button {
   margin: 0;
 }
 @media (max-width: 48rem) {
-  /* 「更新於」和幾點疊成兩行，才和標題放得進同一排；更窄時自己換到下一排。 */
   .sync-line:not(.is-failed, .is-waiting) {
-    line-height: var(--leading-tight);
-    width: min-content;
+    gap: var(--space-3xs);
     word-break: keep-all;
+  }
+  /* 找預約的「建立預約」不放加號、少留一點白，375 寬才和標題、更新時間排得進同一行。 */
+  .section-heading > .button {
+    padding-inline: var(--space-xs);
+  }
+  #appointments-section .section-heading > a > span {
+    display: none;
   }
   .section-heading {
     column-gap: var(--space-2xs);
@@ -455,12 +459,13 @@ a.button {
   /* 標題那一排留位子給更新時間；不夠寬時日期自己換行，不把按鈕擠到下一排。 */
   .today-head h2 {
     align-items: baseline;
-    column-gap: var(--space-xs);
+    column-gap: var(--space-2xs);
     display: flex;
     flex-wrap: wrap;
-    max-width: calc(100% - 7.25rem);
+    max-width: calc(100% - 10rem);
   }
   .today-head .heading-date {
+    font-size: var(--text-body);
     margin: 0;
   }
   .today-head {
@@ -1243,6 +1248,15 @@ a.button {
 }
 .case-form select {
   width: 100%;
+}
+/* 還沒指派：和今天頁的諮詢師同一種黃底。 */
+.case-form:has([value='']:checked) > select {
+  background-color: var(--tint-honey-1);
+}
+@media (min-width: 48.0625rem) {
+  .case-list {
+    max-width: 36rem;
+  }
 }
 .case-form:has([data-current]:checked) > .button {
   display: none;

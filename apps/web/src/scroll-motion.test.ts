@@ -20,7 +20,9 @@ function harness({
   text = '已記錄到診。',
   inDialog = false,
   following = true,
-  targetTop = 10
+  targetTop = 10,
+  targetHeight = 44,
+  coverHeight = 60
 } = {}) {
   let scrollY = 300;
   const scrolls: Array<{
@@ -53,13 +55,15 @@ function harness({
       scrollY = 1200;
     }),
     getBoundingClientRect: () => ({ top: targetTop }),
+    offsetHeight: targetHeight,
     closest: () => (inDialog ? {} : null)
   };
   const cover = {
     textContent: text,
     contains: () => false,
     compareDocumentPosition: () => (following ? 4 : 2),
-    getBoundingClientRect: () => ({ bottom: 60 })
+    getBoundingClientRect: () => ({ bottom: coverHeight }),
+    offsetHeight: coverHeight
   };
   return { target, cover, scrolls, frames, scrollY: () => scrollY };
 }
@@ -151,6 +155,18 @@ describe('clearCoverForFocus', () => {
     }
   });
 
+  // 位置全是 0：0＋8−0 會讓頁面自己往上捲 8px，下面的卡跟著跑到手指下。
+  it.each([
+    ['按鈕在量之前就被換掉', { targetTop: 0, targetHeight: 0 }],
+    ['訊息藏著', { targetTop: 0, coverHeight: 0 }],
+    ['兩邊都量不到', { targetTop: 0, targetHeight: 0, coverHeight: 0 }]
+  ])('%s時不捲', (_name, options) => {
+    const { target, cover, scrolls, frames } = harness(options);
+    clearCoverForFocus(target, cover);
+    for (const frame of frames) frame();
+    expect(scrolls).toEqual([]);
+  });
+
   it('目標還在視窗上方時不讓開，不打斷正在平滑捲過去的 scrollToElement', () => {
     // focus({ preventScroll: true }) 之後才平滑捲動：下一個 frame 目標仍在上方。
     const { target, cover, scrolls, frames } = harness({ targetTop: -500 });
@@ -169,11 +185,13 @@ describe('clearDockForFocus', () => {
     const { scrolls, frames } = harness({ position });
     const field = {
       closest: () => null,
-      getBoundingClientRect: () => ({ bottom })
+      getBoundingClientRect: () => ({ bottom }),
+      offsetHeight: 44
     };
     const dock = {
       contains: () => inside,
-      getBoundingClientRect: () => ({ top: 650 })
+      getBoundingClientRect: () => ({ top: 650 }),
+      offsetHeight: 44
     };
     clearDockForFocus(field, dock);
     for (const frame of frames) frame();
@@ -182,7 +200,7 @@ describe('clearDockForFocus', () => {
 
   it('欄位被底部的條蓋住時往上讓開 8px（WebKit 聚焦不理會 scroll-padding）', () => {
     expect(setup()).toEqual([{ top: 58, behavior: 'instant', by: true }]);
-    // 手機的批次列是固定在底部導覽上方，不是黏住。
+    // 固定在畫面底部的條也一樣。
     expect(setup({ position: 'fixed' })).toEqual([
       { top: 58, behavior: 'instant', by: true }
     ]);
@@ -193,6 +211,21 @@ describe('clearDockForFocus', () => {
     expect(setup({ inside: true })).toEqual([]);
     expect(setup({ position: 'static' })).toEqual([]);
     expect(() => clearDockForFocus({}, undefined)).not.toThrow();
+  });
+});
+
+describe('clearDockForFocus，量之前整頁換掉', () => {
+  it('欄位和底部的條都量不到時不捲', () => {
+    const { scrolls, frames } = harness();
+    const gone = {
+      closest: () => null,
+      contains: () => false,
+      getBoundingClientRect: () => ({ top: 0, bottom: 0 }),
+      offsetHeight: 0
+    };
+    clearDockForFocus(gone, { ...gone });
+    for (const frame of frames) frame();
+    expect(scrolls).toEqual([]);
   });
 });
 

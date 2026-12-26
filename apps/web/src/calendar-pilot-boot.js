@@ -6,12 +6,9 @@ import {
   isCalendarPilotLogoutInProgress
 } from '../public/modules/pilot-google-totp-session.js';
 
-function isPublicBookingPath(pathname = '') {
-  return pathname === '/booking' || pathname.endsWith('/patient.html');
-}
-
-function wantsCalendarPilotOverlay(search = '') {
-  return new URLSearchParams(String(search)).get('calendarPilot') === '1';
+/** 網址是日曆審核頁：登入卡與讀取失敗也用它，只有這個入口才寫日曆、給返回工作臺。 */
+export function wantsCalendarPilotOverlay() {
+  return new URLSearchParams(location.search).get('calendarPilot') === '1';
 }
 
 const CLOSED_WINDOW_MESSAGE =
@@ -208,14 +205,17 @@ export function showBootFailure() {
  */
 export async function bootCalendarPilot(ops) {
   const bootGeneration = calendarPilotAuthenticationGeneration();
-  if (isPublicBookingPath(location.pathname)) {
+  if (
+    location.pathname === '/booking' ||
+    location.pathname.endsWith('/patient.html')
+  ) {
     document.documentElement.classList.add('synthetic-workbench-ready');
     return;
   }
   if (isCalendarPilotLogoutInProgress(sessionStorage)) {
     failPendingReauthentication();
     // 登出沒完成時重新登入一定會被這裡擋下；日曆畫面改提供重試登出。
-    if (wantsCalendarPilotOverlay(location.search)) {
+    if (wantsCalendarPilotOverlay()) {
       document.documentElement.classList.add('calendar-pilot-active');
       ops.mountRoot();
       ops.showLogoutLocked();
@@ -245,7 +245,7 @@ export async function bootCalendarPilot(ops) {
   // 讀取期間登入過期（工作臺收到 401）：畫面還沒掛上，從頭再走一次，進到登入。
   if (bootGeneration !== calendarPilotAuthenticationGeneration())
     return bootCalendarPilot(ops);
-  const calendarPilotWorkbench = wantsCalendarPilotOverlay(location.search);
+  const calendarPilotWorkbench = wantsCalendarPilotOverlay();
   document.documentElement.classList.add('calendar-pilot-active');
   ops.mountRoot();
   let auth;

@@ -26,7 +26,6 @@
   min-width: var(--control-height-md);
 }
 .today-head .heading-date {
-  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 /* 日期只在「到」的後面換行，不拆開月日。 */
@@ -45,6 +44,7 @@
 .today-sub {
   align-items: center;
   color: var(--ink-muted);
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs) var(--space-xs);
@@ -982,6 +982,7 @@
   justify-content: center;
   margin-top: var(--space-sm);
 }
+/* 黏在底部、自己佔一格：捲到底時它停在換頁列後面，不蓋住「下一頁」。 */
 .batch-bar {
   align-items: center;
   background: var(--surface);
@@ -1295,15 +1296,10 @@
     bottom: calc(
       var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom)
     );
-    inset-inline: var(--space-sm);
-    /* 字放大時不蓋滿整個畫面，也捲得到每一行。 */
-    max-block-size: 70vh;
+    /* 字放大時不蓋滿整個畫面，也捲得到每一行；上面留得下換頁的按鈕。 */
+    max-block-size: 60vh;
     overflow-y: auto;
-    position: fixed;
     z-index: 8;
-  }
-  .dashboard:has(.batch-bar:not([hidden])) #appointments {
-    padding-bottom: calc(var(--space-3xl) * 2.5);
   }
   /* 三顆四個字的按鈕同一列。 */
   .batch-actions > * {
@@ -1317,9 +1313,6 @@
 @media (max-height: 34rem) {
   .batch-bar {
     position: static;
-  }
-  .dashboard:has(.batch-bar:not([hidden])) #appointments {
-    padding-bottom: 0;
   }
 }
 /* 比 375px 窄的手機：狀態排到姓名下面，諮詢師寫在下拉上面，按鈕留在同一側。 */
@@ -1671,7 +1664,8 @@
     padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
     width: 6.5rem;
   }
-  /* 人數一行，未到與回診一行。日期與動作一組、狀況一組：組內貼緊，組和組之間拉開。 */
+  /* 人數在左、未到與回診在右，同一行；人數寫不下就在自己那一邊折行。日期與動作一組、
+     狀況一組：組內貼緊，組和組之間拉開。 */
   .today-head {
     margin-bottom: calc(var(--space-2xs) + var(--space-4xs));
     row-gap: var(--space-3xs);
@@ -1681,7 +1675,7 @@
     margin-bottom: var(--space-2xs);
   }
   .today-sub > p {
-    flex-basis: 100%;
+    flex: 1 1 8rem;
     line-height: var(--leading-tight);
   }
   #next-up {
@@ -1703,8 +1697,7 @@
   .is-failed > #sync-refresh {
     grid-area: 1 / 2 / span 2;
   }
-  .is-failed > #sync-text > .sync-word,
-  #appointment-result-summary > span {
+  .is-failed > #sync-text > .sync-word {
     clip-path: inset(50%);
     height: 1px;
     overflow: hidden;
@@ -1713,8 +1706,8 @@
     width: 1px;
   }
   #task-list {
-    flex: 1 1 auto;
     justify-content: flex-end;
+    margin-inline-start: auto;
   }
   .task-pill {
     justify-content: center;
@@ -1849,6 +1842,16 @@
   }
   .appt-row.is-find .phone-tail {
     white-space: normal;
+  }
+}
+/* 320px 的手機：膠囊窄一點，旁邊的人數少折一行。 */
+@container (max-width: 19rem) {
+  .today-sub > #task-list {
+    gap: var(--space-3xs);
+  }
+  .today-sub .task-pill {
+    gap: var(--space-3xs);
+    padding: 0 var(--space-2xs);
   }
 }
 @media (min-width: 48.0625rem) {
@@ -2085,8 +2088,18 @@
   .today-head h2:has(~ .today-pick:not([hidden])) {
     max-width: calc(100% - 5.8rem);
   }
+}
+/* 文字放大到兩倍：標題一行、日期一行，不從括號中間斷。 */
+@container (max-width: 15rem) {
+  .today-head.today-head.today-head h2 {
+    flex: 1 0 100%;
+    max-width: none;
+  }
   .today-head .heading-date {
-    font-size: var(--text-body);
+    flex: 1 0 100%;
+  }
+  #overview-date {
+    white-space: nowrap;
   }
 }
 

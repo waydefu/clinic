@@ -77,6 +77,9 @@
   margin-inline: calc(var(--space-xs) * -1);
   padding-inline: var(--space-xs);
 }
+.contact-row.is-today .contact-quiet {
+  background: var(--surface);
+}
 
 .contact-who {
   align-items: center;
@@ -404,6 +407,26 @@
   .contact-when {
     flex: 1 0 100%;
   }
+
+  /* 看完了還沒登錄：「登錄回診」在名字同一行的右邊；放不下時電話換到名字下面。 */
+  .contact-row[data-followup-row]:has(> .contact-acts > button) {
+    align-items: start;
+    column-gap: var(--space-2xs);
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .contact-row[data-followup-row] > .contact-acts {
+    grid-area: 1 / 2;
+    margin-block-start: 0;
+  }
+
+  .contact-row[data-followup-row] > .contact-acts:empty {
+    display: none;
+  }
+
+  .contact-row[data-followup-row] > :is(.contact-why, .followup-form) {
+    grid-column: 1 / -1;
+  }
 }
 
 @container contacts (max-width: 21rem) {
@@ -412,6 +435,10 @@
   }
   .contact-acts > [data-contact-outcome] {
     justify-self: stretch;
+  }
+  /* 三個字的名字、電話和「登錄回診」才排得進同一行。 */
+  .followup-tel {
+    padding-inline: var(--space-2xs);
   }
 }
 

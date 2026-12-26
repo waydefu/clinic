@@ -459,15 +459,15 @@ test.describe('商務與驗收工作區', () => {
           Math.round(form.querySelector(name)!.getBoundingClientRect().top)
         )
       );
-      expect(evidence, `${width}px 證據編號`).toBe(date);
+      expect(evidence, `${width}px 單據編號`).toBe(date);
       if (width === 1280) expect(button, '1280px 按鈕').toBe(date);
     }
     await page.setViewportSize(size);
 
-    await page.getByLabel('尾款證據編號').fill('evidence_synthetic_007');
+    await page.getByLabel('尾款單據編號').fill('evidence_synthetic_007');
     await page.getByRole('button', { name: '重新登入並確認尾款' }).click();
     await expect(page.locator('#business-section')).toContainText(
-      '尾款已確認（證據 evidence_synthetic_007）'
+      '尾款已確認（單據 evidence_synthetic_007）'
     );
     expect(writes).toHaveLength(1);
     expect(writes[0]?.body).toEqual({
@@ -664,6 +664,177 @@ test.describe('商務與驗收工作區', () => {
     await expect(panel).not.toContainText('更正');
   });
 
+  test('標題旁邊寫幾點更新，換頁與登出權限後那一列都還在', async ({ page }) => {
+    await enableServerSession(page);
+    await page.route('**/v1/business-delivery/**', (route) =>
+      json(route, { error: { message: '找不到指定的資料。' } }, 404)
+    );
+    await page.goto('/staff#business-section');
+    await expect(page.locator('#business-section')).toContainText('月用量');
+    // 更新時間只有線上模式才寫；這裡只量它擺在哪裡。
+    const show = () =>
+      page.locator('#sync-line').evaluate((line) => {
+        (line as HTMLElement).hidden = false;
+        line.querySelector('#sync-text')!.textContent = '更新於 14:05';
+      });
+    await show();
+    for (const width of [320, 375, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      // 視窗剛變寬窄的那一格，標題的字級和左右邊距還是舊的（減少動態時過渡是 0.01ms，
+      // 不是沒有）：等換好再量，標準不變。
+      await expect
+        .poll(
+          () =>
+            page.locator('#business-section').evaluate(() => {
+              const [title, line] = ['#business-heading', '#sync-line'].map(
+                (id) => document.querySelector(id)!.getBoundingClientRect()
+              );
+              const middle = ({ top, bottom }: DOMRect) => (top + bottom) / 2;
+              return {
+                beside: line!.left >= title!.right,
+                level: Math.abs(middle(line!) - middle(title!)) <= 2
+              };
+            }),
+          { message: `${width}px` }
+        )
+        .toEqual({ beside: true, level: true });
+    }
+    // 這一列整個工作臺只有一份：離開、回來都跟著標題走，不會不見。
+    await page.getByRole('link', { name: '操作紀錄' }).click();
+    await expect(page.locator('#audit-heading + #sync-line')).toBeVisible();
+    await page.getByRole('link', { name: '用量與匯出' }).click();
+    await expect(page.locator('#business-heading + #sync-line')).toBeVisible();
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new CustomEvent('beauessence:workbench-access-change', {
+          detail: { authorized: false }
+        })
+      )
+    );
+    await expect(page.locator('#business-section')).toHaveCount(0);
+    await expect(page.locator('#sync-line')).toHaveCount(1);
+  });
+
+  test('每一頁內容分段，段落標題比裡面的小標題大，用字白話', async ({
+    page
+  }) => {
+    await enableServerSession(page);
+    const record = {
+      terminationId: 'term_synthetic_sections',
+      state: 'termination_pending',
+      noticeDate: '2026-10-01',
+      noticeStartedAt: '2026-10-01T02:00:00.000Z',
+      noticeDueAt: '2026-10-31T02:00:00.000Z',
+      controlledRetentionUntil: null,
+      version: 1,
+      receipts: [
+        {
+          receiptKind: 'backup_disposition',
+          evidenceRef: 'ACC-2026-10-02',
+          actorRef: 'actor_synthetic_001',
+          acknowledgedAt: '2026-10-02T02:00:00.000Z'
+        }
+      ],
+      closeReadiness: { ready: false, missingSteps: ['data_return'] }
+    };
+    const month = {
+      ...MONTHLY_USAGE,
+      timeZone: 'Asia/Taipei'
+    };
+    await page.route('**/v1/business-delivery/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, month);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/exports'))
+        return json(route, {
+          exports: [
+            {
+              exportId: `exp_${'e'.repeat(40)}`,
+              label: '2026-09-01 至 2026-09-30'
+            }
+          ]
+        });
+      if (path.endsWith('/terminations'))
+        return json(route, { terminations: [record] });
+      if (path.includes('/terminations/')) return json(route, record);
+      if (
+        path.endsWith('/pending-deletion') ||
+        path.endsWith('/identity-reviews')
+      )
+        return json(route, {
+          patients: [
+            {
+              patientId: 'patient_test_archived_001',
+              archivedAt: '2026-09-01T00:00:00.000Z',
+              restorableUntil: '2026-10-01T00:00:00.000Z',
+              legalHold: false,
+              ...(path.endsWith('/identity-reviews')
+                ? { label: '測試丁　電話末 3 碼 444', detail: '待櫃台確認' }
+                : {})
+            }
+          ]
+        });
+      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+    });
+    await page.goto('/staff#business-section');
+    const section = page.locator('#business-section');
+    await page.getByRole('button', { name: '合作終止', exact: true }).click();
+    await page.getByRole('button', { name: '查看這一案' }).click();
+    await expect(section).toContainText('單據 ACC-2026-10-02');
+
+    for (const [key, titles] of [
+      ['use', ['每個月用了多少']],
+      ['ms', ['現在走到哪一步', '確認正式上線日', '確認尾款']],
+      ['ex', ['匯出預約資料', '最近的匯出']],
+      ['arc', ['找患者', '處理選好的患者', '待確認的新紀錄', '待永久刪除清單']],
+      ['ter', ['開啟終止通知', '合作終止個案', '這一案的內容', '登記這一案']]
+    ] as const) {
+      await page.locator(`[data-business-tab="${key}"]`).click();
+      const panel = page.locator(`[data-business-panel="${key}"]`);
+      await expect(panel.locator('h3').filter({ visible: true })).toHaveText([
+        ...titles
+      ]);
+      // 不寫「證據」「台北」，也不寫只有寫程式的人才懂的字。
+      await expect(panel).not.toContainText(
+        /證據|台北|里程碑|匯出工作|候選|資料層/
+      );
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        // 剛換寬度的那一格字級還是舊的：等換好再量，標準不變。
+        await expect(async () => {
+          const look = await panel.evaluate((node) => {
+            const size = (item: Element) =>
+              parseFloat(getComputedStyle(item).fontSize);
+            const seen = (item: Element) => item.getClientRects().length > 0;
+            const all = (selector: string) =>
+              [...node.querySelectorAll(selector)].filter(seen);
+            return {
+              title: Math.min(...all('h3').map(size)),
+              small: Math.max(...all('h4, strong, p, label').map(size)),
+              // 標題真的看得到，不是只留給報讀。
+              low: Math.min(
+                ...all('h3').map((item) => item.getBoundingClientRect().height)
+              ),
+              // 清單裡的按鈕不貼著上面的字。
+              tight: all('.card-list > .event-panel > .button')
+                .map(
+                  (item) =>
+                    item.getBoundingClientRect().top -
+                    item.previousElementSibling!.getBoundingClientRect().bottom
+                )
+                .filter((gap) => gap < 8).length,
+              over: node.scrollWidth - node.clientWidth
+            };
+          });
+          expect(look.title, `${key} ${width}px`).toBeGreaterThan(look.small);
+          expect(look.low, `${key} ${width}px`).toBeGreaterThan(16);
+          expect(look.tight, `${key} ${width}px`).toBe(0);
+          expect(look.over, `${key} ${width}px`).toBeLessThanOrEqual(0);
+        }).toPass({ timeout: 5_000 });
+      }
+    }
+  });
+
   test('synthetic manager sees the closed mode message and sends no business request', async ({
     page
   }) => {
@@ -820,15 +991,18 @@ test.describe('商務與驗收工作區', () => {
 
     await page.goto('/staff#business-section');
     await page.getByRole('button', { name: '匯出預約', exact: true }).click();
-    await page.getByLabel('起始日期（台北）').fill('2026-09-01');
-    await page.getByLabel('結束日期（台北）').fill('2026-09-30');
+    await page.getByLabel('起始日期').fill('2026-09-01');
+    await page.getByLabel('結束日期').fill('2026-09-30');
     await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
     // 日期只有一種寫法：訊息、卡片都是年月日。
     await expect(page.locator('#business-section')).toContainText(
-      '匯出工作已建立（2026年9月1日 至 2026年9月30日）。'
+      '匯出檔已建立（2026年9月1日 至 2026年9月30日）。'
     );
-    await expect(page.locator('#business-section')).toContainText(
-      /2026年9月1日 至 2026年9月30日 · \d+ 列 · 剩餘 3 次下載/
+    await expect(page.locator('[data-export-period]')).toHaveText(
+      '2026年9月1日 至 2026年9月30日'
+    );
+    await expect(page.locator('[data-export-summary]')).toHaveText(
+      /^2 筆 · 剩餘 3 次下載 · 約 1 KB\s下載期限 2026年10月2日 08:00\s清除期限 2026年10月3日 08:00$/
     );
     await expect(page.locator('[data-business-panel="ex"]')).not.toContainText(
       /\d{4}[-/]\d/
@@ -924,8 +1098,8 @@ test.describe('商務與驗收工作區', () => {
     await page.getByRole('button', { name: '匯出預約', exact: true }).click();
     const choices = page.locator('select[name="recentExport"] option');
     await expect(choices).toHaveCount(1);
-    await page.getByLabel('起始日期（台北）').fill('2026-09-01');
-    await page.getByLabel('結束日期（台北）').fill('2026-09-30');
+    await page.getByLabel('起始日期').fill('2026-09-01');
+    await page.getByLabel('結束日期').fill('2026-09-30');
     await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
     await expect(choices).toHaveCount(2);
   });
@@ -1011,7 +1185,7 @@ test.describe('商務與驗收工作區', () => {
     await page.getByLabel('姓名或電話').fill('測試');
     await page.getByRole('button', { name: '找患者' }).click();
     await expect(
-      page.locator('#business-content [role="status"]')
+      page.locator('#business-content > .form-status')
     ).toContainText(/[一-鿿]/);
     await expect(page.locator('#business-section')).not.toContainText(
       'Failed to fetch'
@@ -1062,8 +1236,8 @@ test.describe('商務與驗收工作區', () => {
     await page.goto('/staff#business-section');
     await page.getByRole('button', { name: '匯出預約', exact: true }).click();
     const fillExportDates = async () => {
-      await page.getByLabel('起始日期（台北）').fill('2026-09-01');
-      await page.getByLabel('結束日期（台北）').fill('2026-09-30');
+      await page.getByLabel('起始日期').fill('2026-09-01');
+      await page.getByLabel('結束日期').fill('2026-09-30');
     };
     const submitExport = () =>
       page.getByRole('button', { name: '重新登入並建立匯出' }).click();
@@ -1082,7 +1256,7 @@ test.describe('商務與驗收工作區', () => {
     await fillExportDates();
     await submitExport();
     await expect(page.locator('#business-section')).toContainText(
-      '匯出工作已建立'
+      '匯出檔已建立'
     );
 
     expect(writes[1]?.['idempotencyKey']).toBe(writes[0]?.['idempotencyKey']);
@@ -1198,11 +1372,11 @@ test.describe('商務與驗收工作區', () => {
 
       const { baseline } = await openBusinessViewWithListenerBaseline(page);
       await page.getByRole('button', { name: '匯出預約', exact: true }).click();
-      await page.getByLabel('起始日期（台北）').fill('2026-09-01');
-      await page.getByLabel('結束日期（台北）').fill('2026-09-30');
+      await page.getByLabel('起始日期').fill('2026-09-01');
+      await page.getByLabel('結束日期').fill('2026-09-30');
       await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
       await expect(page.locator('#business-section')).toContainText(
-        '匯出工作已建立'
+        '匯出檔已建立'
       );
 
       let downloadObserved = false;
@@ -1737,7 +1911,7 @@ test.describe('商務與驗收工作區', () => {
     await expect(section).toContainText(
       '通知日已改成今天（2026年10月2日），請再按一次。'
     );
-    await expect(page.getByLabel('通知日期（台北）')).toHaveValue('2026-10-02');
+    await expect(page.getByLabel('通知日期')).toHaveValue('2026-10-02');
     expect(notices).toEqual([]);
     await submit.click();
     await expect.poll(() => notices).toEqual(['2026-10-02']);
@@ -1853,19 +2027,19 @@ test.describe('商務與驗收工作區', () => {
 
     await page.goto('/staff#business-section');
     await page.getByRole('button', { name: '封存與刪除', exact: true }).click();
-    await page.getByRole('button', { name: '查詢候選' }).click();
+    await page.getByRole('button', { name: '找封存的資料' }).click();
     await expect(page.locator('#business-section')).toContainText(
       '新紀錄：測試新紀錄'
     );
-    // ADR-0010：候選封存身分不顯示姓名或代碼，只用順序與封存時間。
-    await expect(page.locator('#business-section')).toContainText('候選 1');
+    // ADR-0010：找到的封存資料不顯示姓名或代碼，只用順序與封存時間。
+    await expect(page.locator('#business-section')).toContainText('封存資料 1');
     await expect(page.locator('#business-section')).not.toContainText(
       'patient_test_candidate_001'
     );
     await expect(page.locator('#business-section')).not.toContainText('王小明');
-    await page.getByRole('button', { name: '選用此候選' }).click();
+    await page.getByRole('button', { name: '選這一筆' }).click();
     await expect(page.locator('#business-section')).toContainText(
-      '已選候選 1（封存時間'
+      '已選：封存資料 1（封存時間'
     );
     await page.getByLabel('確認原因').selectOption('duplicate_record');
     await expect(
@@ -2410,7 +2584,7 @@ test.describe('商務與驗收工作區', () => {
     await expect(
       page.getByLabel('已簽收的匯出（只列最近 10 筆）')
     ).toContainText('2026年10月1日 至 2026年10月1日（已下載）');
-    const noticeDate = await page.getByLabel('通知日期（台北）').inputValue();
+    const noticeDate = await page.getByLabel('通知日期').inputValue();
     expect(noticeDate).toBe('2026-10-01');
     await page.getByRole('button', { name: '重新登入並開啟終止通知' }).click();
     await expect(page.locator('#business-section')).toContainText(
@@ -2478,10 +2652,10 @@ test.describe('商務與驗收工作區', () => {
       ['access_revocation', 'access_evidence_001']
     ]) {
       await page.getByLabel('確認項目').selectOption(kind);
-      await page.getByLabel('人工核對證據編號').fill(evidence);
+      await page.getByLabel('核對單據編號').fill(evidence);
       await page.getByRole('button', { name: '重新登入並記錄確認' }).click();
       // 記錄完成並重讀後，收據列才會出現；在那之前再按會被寫入鎖擋下。
-      await expect(section).toContainText(`證據 ${evidence}`);
+      await expect(section).toContainText(`單據 ${evidence}`);
     }
     expect(record.controlledRetentionUntil).toBe('2026-11-30T00:00:00.000Z');
     expect(record.receipts[0]?.acknowledgedAt).toBe('2026-10-31T00:00:00.000Z');

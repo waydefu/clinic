@@ -437,7 +437,7 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
   if (availability === undefined)
     return {
       reason: '現在讀不到哪些時段已經約了。',
-      next: '請按「重新讀取」再試一次。'
+      next: '請重新整理。'
     };
   // 開始的分鐘數就決定是初診還是回診，標題沒寫也一樣。
   const bookingKind = SLOT_MINUTE_MARKS.initial.includes(minute)
@@ -562,9 +562,9 @@ export function incompleteListNotice(sync, candidates) {
   ).length;
   const missing = sync.pendingCandidateCount + sync.conflictCount - listed;
   if (candidates.length >= CANDIDATE_LIST_LIMIT)
-    return `這裡一次最多列出 ${CANDIDATE_LIST_LIMIT} 筆，可能還有其他變更。處理後按「重新讀取」會接著顯示。`;
+    return `這裡一次最多列出 ${CANDIDATE_LIST_LIMIT} 筆，可能還有其他變更。處理後重新整理，會接著顯示。`;
   if (missing > 0)
-    return `還有 ${missing} 筆沒有列出來。請按「重新讀取」；如果還是一樣，請通知管理者。`;
+    return `還有 ${missing} 筆沒有列出來。請重新整理；如果還是一樣，請通知管理者。`;
   return '';
 }
 

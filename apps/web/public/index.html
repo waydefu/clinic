@@ -25,14 +25,20 @@
   </head>
   <body>
     <a class="skip-link" href="#main-content">跳至主要內容</a>
-    <p
-      id="cal-pilot-boot-status"
-      class="cp-boot-status"
-      role="status"
-      aria-live="polite"
-    >
-      正在開啟診所工作臺…
-    </p>
+    <!-- 和日曆審核的 bootStatusView 同一個樣子；標誌由 admin-bootstrap 畫。 -->
+    <div class="login-view cp-boot-status">
+      <div class="login-card">
+        <img
+          class="login-mark"
+          alt="一森渼 Beau Essence"
+          width="760"
+          height="1480"
+        />
+        <p id="cal-pilot-boot-status" role="status" aria-live="polite">
+          正在讀取工作臺資料…
+        </p>
+      </div>
+    </div>
     <!-- JavaScript 沒有執行時唯一會顯示的內容。登入閘門與工作臺一開始都是
          hidden，由模組載入後才顯示，所以少了 JS 這一頁原本是全白——沒有任何
          說明，也看不出是壞了還是還在載。 -->
@@ -812,6 +818,11 @@
                 <button class="button button-primary" type="submit">
                   建立預約
                 </button>
+                <div
+                  id="booking-lacks"
+                  role="group"
+                  aria-label="還缺的，按了到那一欄"
+                ></div>
                 <p id="booking-form-status" class="form-status" hidden></p>
               </div>
             </form>
@@ -839,7 +850,7 @@
           <div class="section-heading">
             <h2 id="schedule-heading">營業時間</h2>
             <span id="schedule-version-chip" class="status-chip is-available"
-              >營業時間版本載入中</span
+              >已發布</span
             >
             <p class="section-description">
               改完後下面會出現「發布」，按了客人才看得到新的時段。
@@ -1093,7 +1104,9 @@
         >
           <div class="section-heading">
             <h2 id="accounts-heading">人員與權限</h2>
-            <p class="section-description">目前只在這個瀏覽器模擬帳號。</p>
+            <p class="section-description">
+              在這裡新增或停用員工帳號，也可以設定櫃台能不能刪除預約。
+            </p>
           </div>
           <section
             class="st-block governance-grid"

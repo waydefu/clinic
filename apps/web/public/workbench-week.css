@@ -323,9 +323,6 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
-.wk-ev.is-follow {
-  border-inline-start: 0.25rem solid var(--field-border);
-}
 .wk-ev.is-late {
   background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
   border-color: var(--danger-line);
@@ -602,9 +599,6 @@
   .wk-open,
   .wk-headcell {
     border: 1px solid CanvasText;
-  }
-  .wk-ev.is-follow {
-    border-inline-start-width: 0.25rem;
   }
   .wk-now {
     border-top-color: Highlight;

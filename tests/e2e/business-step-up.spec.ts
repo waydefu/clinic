@@ -235,10 +235,10 @@ test.describe('員工驗證碼：商務頁', () => {
       verifiedUntil: null
     });
     await expect(page.locator('[data-step-up-panel]')).toBeHidden();
-    await page.getByLabel('尾款證據編號').fill('evidence_synthetic_101');
+    await page.getByLabel('尾款單據編號').fill('evidence_synthetic_101');
     await page.getByRole('button', { name: '重新登入並確認尾款' }).click();
     await expect(page.locator('#business-section')).toContainText(
-      '尾款已確認（證據 evidence_synthetic_101）'
+      '尾款已確認（單據 evidence_synthetic_101）'
     );
     await expect(page.locator('[data-step-up-dialog]')).toHaveCount(0);
     expect(modules).toEqual([]);
@@ -252,7 +252,7 @@ test.describe('員工驗證碼：商務頁', () => {
     const modules = stepUpModuleRequests(page);
     const { writes } = await openBusiness(page, undefined);
     await expect(page.locator('[data-step-up-panel]')).toBeHidden();
-    await page.getByLabel('尾款證據編號').fill('evidence_synthetic_102');
+    await page.getByLabel('尾款單據編號').fill('evidence_synthetic_102');
     await page.getByRole('button', { name: '重新登入並確認尾款' }).click();
     await expect(page.locator('#business-section')).toContainText('尾款已確認');
     expect(modules).toEqual([]);
@@ -276,7 +276,7 @@ test.describe('員工驗證碼：商務頁', () => {
     await expect(panel).toContainText('送出前要輸入手機驗證器上的 6 位數字');
     expect(statusReads(stepUpCalls)).toBe(1);
     // 按鈕不再寫「重新登入」。
-    await page.getByLabel('尾款證據編號').fill('evidence_synthetic_103');
+    await page.getByLabel('尾款單據編號').fill('evidence_synthetic_103');
     await expect(
       page.getByRole('button', { name: '重新登入並確認尾款' })
     ).toHaveCount(0);
@@ -313,7 +313,7 @@ test.describe('員工驗證碼：商務頁', () => {
 
     await expect(dialog).toBeHidden();
     await expect(page.locator('#business-section')).toContainText(
-      '尾款已確認（證據 evidence_synthetic_103）'
+      '尾款已確認（單據 evidence_synthetic_103）'
     );
     expect(await googleReauths(page)).toBe(0);
     expect(writes).toHaveLength(1);
@@ -342,7 +342,7 @@ test.describe('員工驗證碼：商務頁', () => {
     await panel.getByRole('button', { name: '現在結束' }).click();
     // 區塊的訊息顯示在商務頁原本的狀態列。
     await expect(
-      page.locator('#business-content [role="status"]')
+      page.locator('#business-content > .form-status')
     ).toContainText('已結束');
     expect(stepUpCalls.at(-1)?.path).toBe('/v1/staff-step-up/end');
   });
@@ -354,14 +354,14 @@ test.describe('員工驗證碼：商務頁', () => {
       verifiedUntil: new Date(Date.now() + 600_000).toISOString()
     });
     state.ackFails = 1;
-    await page.getByLabel('尾款證據編號').fill('evidence_synthetic_104');
+    await page.getByLabel('尾款單據編號').fill('evidence_synthetic_104');
     await page.getByRole('button', { name: '確認尾款', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '輸入驗證碼' });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('6 位數字').fill(GOOD_CODE);
     await dialog.getByRole('button', { name: '確認' }).click();
     await expect(page.locator('#business-section')).toContainText(
-      '尾款已確認（證據 evidence_synthetic_104）'
+      '尾款已確認（單據 evidence_synthetic_104）'
     );
     expect(writes).toHaveLength(2);
     expect((writes[1]?.body as { idempotencyKey: string }).idempotencyKey).toBe(
@@ -378,7 +378,7 @@ test.describe('員工驗證碼：商務頁', () => {
       enrolled: true,
       verifiedUntil: null
     });
-    await page.getByLabel('尾款證據編號').fill('evidence_synthetic_105');
+    await page.getByLabel('尾款單據編號').fill('evidence_synthetic_105');
     await page.getByRole('button', { name: '確認尾款', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '輸入驗證碼' });
     await expect(dialog.getByRole('button', { name: '確認' })).toBeInViewport();
@@ -405,7 +405,7 @@ test.describe('員工驗證碼：商務頁', () => {
     });
     const panel = page.locator('[data-step-up-panel]');
     await expect(panel).toContainText('你還沒有設定驗證碼');
-    await page.getByLabel('尾款證據編號').fill('evidence_synthetic_106');
+    await page.getByLabel('尾款單據編號').fill('evidence_synthetic_106');
     await page.getByRole('button', { name: '確認尾款', exact: true }).click();
     await expect(page.locator('[data-step-up-dialog]')).toHaveCount(0);
     await expect(page.locator('#business-section')).toContainText(
@@ -439,7 +439,7 @@ test.describe('員工驗證碼：商務頁', () => {
     await panel.getByRole('button', { name: '完成設定' }).click();
     await expect(panel.locator('.field-error')).toBeHidden();
     await expect(
-      page.locator('#business-content [role="status"]')
+      page.locator('#business-content > .form-status')
     ).toContainText('之後做刪除、匯出這類操作，輸入驗證器上的 6 位數字就好');
     await expect(panel.locator('[data-step-up-key]')).toHaveText('');
     const confirm = stepUpCalls.findLast((call) =>
@@ -484,7 +484,7 @@ test.describe('員工驗證碼：商務頁', () => {
     });
     await expect.poll(() => statusReads(stepUpCalls)).toBe(2);
     expect(modules).not.toEqual([]);
-    await page.getByLabel('尾款證據編號').fill('evidence_synthetic_109');
+    await page.getByLabel('尾款單據編號').fill('evidence_synthetic_109');
     await page.getByRole('button', { name: '重新登入並確認尾款' }).click();
     await expect(page.locator('#business-section')).toContainText('尾款已確認');
     expect(await googleReauths(page)).toBe(1);

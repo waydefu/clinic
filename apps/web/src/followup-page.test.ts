@@ -294,8 +294,10 @@ describe('the rows', () => {
     const may = stateFor([...FRONT, PERMISSIONS.CREATE_BOOKING]);
     const html = contactRowHtml(unbooked, may, TODAY);
     expect(html).toContain('aria-label="幫合成客人甲約回診">約回診</button>');
-    // 一列只有一顆主要的鈕。
-    expect(html.match(/button-primary/g)).toHaveLength(1);
+    // 漸層只給今天要打的那一列，一列只有一顆；其他列都是白底。
+    expect(html).not.toContain('button-primary');
+    const due = contactRowHtml(row({ nextCallOn: TODAY }), may, TODAY);
+    expect(due.match(/button-primary/g)).toHaveLength(1);
     expect(contactRowHtml(unbooked, stateFor(FRONT), TODAY)).not.toContain(
       '約回診</button>'
     );
@@ -365,6 +367,8 @@ describe('the block around the rows', () => {
       stateFor(FRONT),
       TODAY
     );
-    expect(html).toMatch(/<summary class="button button-tertiary">之後再打 1</);
+    expect(html).toMatch(
+      /<summary class="button button-secondary">之後再打 1</
+    );
   });
 });
