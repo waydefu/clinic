@@ -2568,3 +2568,97 @@ test.describe('第六輪：頁尾和主卡片同一條左右緣', () => {
       expect(await overflow(page)).toBeLessThanOrEqual(0);
     });
 });
+
+test.describe('第六輪：第二步的說明不蓋到右上角的樹', () => {
+  /** 有底色或外框、又碰到樹的東西；樹是卡片的 ::after。 */
+  const onTree = (page: Page) =>
+    page.locator('[data-booking-step="2"]').evaluate((panel) => {
+      const tree = getComputedStyle(panel, '::after');
+      const card = panel.getBoundingClientRect();
+      const edge = parseFloat(getComputedStyle(panel).borderTopWidth);
+      const right = card.right - edge - parseFloat(tree.right);
+      const bottom =
+        card.top + edge + parseFloat(tree.top) + parseFloat(tree.height);
+      const left = right - parseFloat(tree.width);
+      return [...panel.querySelectorAll('*')]
+        .filter((node) => {
+          const { backgroundColor, borderTopWidth } = getComputedStyle(node);
+          const box = node.getBoundingClientRect();
+          return (
+            box.width > 0 &&
+            (backgroundColor !== 'rgba(0, 0, 0, 0)' ||
+              borderTopWidth !== '0px') &&
+            box.right > left &&
+            box.left < right &&
+            box.top < bottom
+          );
+        })
+        .map((node) => node.id || node.className);
+    });
+  for (const [width, scale] of [
+    [1280, 1],
+    [800, 1],
+    [1280, 2],
+    [375, 1]
+  ] as const)
+    test(`${width}px、文字 ${scale} 倍：讀不到、載入中、沒有時段、剛被約走`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const { reads } = await openBooking(page);
+      await toSlots(page);
+      const card = page.locator('[data-booking-step="2"]');
+      // 樹跟著 patient-brand.css 晚一點到。
+      await expect
+        .poll(() =>
+          card.evaluate((node) => getComputedStyle(node, '::after').position)
+        )
+        .toBe('absolute');
+      if (scale === 2) await doubleText(page);
+      reads.fail = true;
+      await reread(page);
+      const status = page.locator('#patient-read-status');
+      await expect(status).toContainText('讀不到');
+      expect(await onTree(page)).toEqual([]);
+
+      reads.fail = false;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/v1/slots**', async (route) => {
+        await held;
+        await route.fulfill({ json: { slots: [] } });
+      });
+      await status.getByRole('button', { name: '重試' }).click();
+      await expect(card).toContainText('正在載入');
+      expect(await onTree(page)).toEqual([]);
+      release();
+      await expect(card).toContainText('目前沒有可以約的時間');
+      expect(await onTree(page)).toEqual([]);
+    });
+
+  test('最後一個時段剛被約走：紅框也不蓋到', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openBooking(page);
+    await page.route('**/v1/bookings', (route) =>
+      route.fulfill({
+        status: 409,
+        json: { error: { code: 'CONFLICT', reason: 'SLOT_TAKEN' } }
+      })
+    );
+    await toForm(page);
+    await page.route('**/v1/slots**', (route) =>
+      route.fulfill({ json: { slots: [] } })
+    );
+    await page.locator('#patient-name').fill('測試患者甲');
+    await chooseNationality(page);
+    await page.locator('#patient-phone').fill('0912345678');
+    await fillBirthDate(page, { month: '05', day: '20' });
+    await page.locator('#synthetic-confirmation').check();
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#patient-read-status')).toContainText('沒約到');
+    await expect(page.locator('[data-booking-step="2"]')).toContainText(
+      '目前沒有可以約的時間'
+    );
+    expect(await onTree(page)).toEqual([]);
+  });
+});

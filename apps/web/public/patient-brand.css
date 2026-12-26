@@ -82,6 +82,19 @@
   }
 }
 
+/* 第二步讀不到時段：說明直接寫在卡片上，不再套一個白框；框會切到右上角的樹。 */
+#patient-read-status:has(> strong) {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+/* 一個時段都沒有時，紅框緊接在標題下面：往下讓到樹的下緣（手機標題自己一行，本來就在下面）。 */
+@media not all and (max-width: 48rem) {
+  .patient-slot-dates:empty ~ #patient-read-status:not(:has(> strong)) {
+    margin-top: var(--space-2xl);
+  }
+}
+
 /* 送出沒成功、下一步是「重試」或打電話時，「送出預約」退成次要（G1）；結果不明時
    只留「重試」，客人改了內容才再出現。 */
 .patient-body .booking-submit:has(+ .form-status .button-primary) {
