@@ -516,12 +516,25 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   background: transparent;
   border-color: transparent;
   font-weight: var(--weight-bold);
+  /* 平常看不到框，字要和標題的左緣對齊。 */
+  margin-inline-start: calc(-1px - var(--space-xs));
 }
 
 #accounts-section .consultant-row input:hover,
 #accounts-section .consultant-row input:focus {
   background: var(--surface);
   border-color: var(--field-border);
+}
+
+/* 電腦版：姓名、改名、狀態、停用各自成欄，和下面的「新增」同寬，不散到整頁。 */
+@media (min-width: 48.0625rem) {
+  #accounts-section .consultant-list {
+    max-width: 32rem;
+  }
+  #accounts-section .consultant-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 7rem;
+  }
 }
 
 #accounts-section .consultant-add {

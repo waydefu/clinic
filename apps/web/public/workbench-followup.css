@@ -215,6 +215,12 @@
   gap: var(--space-3xs);
 }
 
+/* 一打開就停在日期欄：焦點框照全站的顏色，但細一階、貼著欄位。 */
+:is(.contact-form, .followup-date) input:focus-visible {
+  outline-offset: 0;
+  outline-width: 2px;
+}
+
 .contact-form .field-error,
 .followup-form .field-error {
   color: var(--danger);
