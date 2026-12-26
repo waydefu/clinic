@@ -243,8 +243,7 @@
   margin-inline-start: var(--space-2xs);
 }
 .contact-often > [data-contact-outcome='book'] {
-  grid-column: 1 / -1;
-  justify-self: end;
+  grid-column: -2 / -1;
 }
 .contact-acts > .appt-more > summary {
   border-color: var(--line-strong);
@@ -488,7 +487,7 @@
     margin: 0 0 var(--space-2xs);
   }
   .contact-often > [data-contact-outcome='book'] {
-    justify-self: stretch;
+    grid-column: 1 / -1;
   }
   .contact-acts > .appt-more > summary,
   .appt-more-list > .button {

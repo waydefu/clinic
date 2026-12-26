@@ -6,10 +6,15 @@ import { expect } from './test';
 // 淡彩漸層字（INK-TINT-2026-12-26）：淺色、深色主題的標題與重點字，三個畫面共用這幾個檢查。
 
 /** 換主題，不等顏色慢慢變：量到的就是最後的樣子。 */
-async function setTheme(page: Page, theme: string): Promise<void> {
+export async function setTheme(page: Page, theme: string): Promise<void> {
   await page.evaluate((name) => {
     const still = new CSSStyleSheet();
-    still.replaceSync('*, *::before, *::after { transition: none !important }');
+    // 「跳至主要內容」與右上角的通知平常在畫面外：不在這裡量。主區不撐滿視窗，頁尾才進得來。
+    still.replaceSync(
+      `*, *::before, *::after { transition: none !important }
+      .skip-link, #status { display: none !important }
+      main { min-height: 0 !important }`
+    );
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
     document.documentElement.setAttribute('data-theme', name);
   }, theme);
@@ -27,7 +32,7 @@ export const tintedText = (page: Page): Promise<string[]> =>
           ) &&
           /^rgba\(.*, 0\)$/.test(getComputedStyle(node).webkitTextFillColor)
       )
-      .map((node) => node.textContent!.trim())
+      .map((node) => node.textContent.trim())
   );
 
 /**
@@ -39,7 +44,9 @@ export async function expectReadableInk(
   { titles, solid = [] }: { titles: string[]; solid?: string[] }
 ): Promise<void> {
   // 一張截圖量整頁：畫面拉到和內容一樣高，不用一段一段捲。
-  const { width } = page.viewportSize()!;
+  await setTheme(page, 'light');
+  const before = page.viewportSize()!;
+  const { width } = before;
   const tall = await page.evaluate(
     () =>
       Math.max(
@@ -73,20 +80,38 @@ export async function expectReadableInk(
       expect(all.map((piece) => piece.words)).toContain(words);
     }
   }
+  await setTheme(page, 'light');
+  await page.setViewportSize(before);
 }
 
-/** 元素自己的底：漸層字多一層只畫在字上的背景，最後一層才是底；沒有底就是 none。 */
+/** 一個畫面全部的檢查：看得清楚、只換顏色、藏起來的字沒有被畫出來。 */
+export async function expectInk(
+  page: Page,
+  words: { titles: string[]; solid?: string[] }
+): Promise<void> {
+  await expectReadableInk(page, words);
+  for (const theme of ['light', 'dark']) {
+    await setTheme(page, theme);
+    expect(await changedByInk(page), `${theme}：漸層動到別的`).toEqual([]);
+    expect(await paintedGhosts(page), `${theme}：藏起來的字`).toEqual([]);
+  }
+  await setTheme(page, 'light');
+}
+
+/** 元素自己的底：漸層字多一層只畫在字上的背景，拿掉它才是底；沒有底就是 none。 */
 export const ownFace = (node: Element): string => {
-  const { backgroundImage } = getComputedStyle(node);
-  return /(^|, )none$/.test(backgroundImage) ? 'none' : backgroundImage;
+  const { backgroundClip, backgroundImage } = getComputedStyle(node);
+  return backgroundClip.startsWith('text')
+    ? backgroundImage.replace(/^linear-gradient\((?:[^()]|\([^()]*\))*\), /, '')
+    : backgroundImage;
 };
 
 /** 給報讀聽、畫面上藏起來的字，不能落在漸層字的範圍裡：會被畫出來、疊在別的字上。 */
-export const paintedGhosts = (page: Page): Promise<string[]> =>
+const paintedGhosts = (page: Page): Promise<string[]> =>
   page.evaluate(() =>
-    [...document.querySelectorAll('.visually-hidden')]
+    [...document.querySelectorAll('.visually-hidden, .cp-sr')]
       .filter((node) => {
-        if (node.textContent!.trim() === '') return false;
+        if (node.textContent.trim() === '') return false;
         const own = node.getBoundingClientRect();
         for (let up = node.parentElement; up; up = up.parentElement) {
           if (!getComputedStyle(up).backgroundClip.includes('text')) continue;
@@ -101,14 +126,14 @@ export const paintedGhosts = (page: Page): Promise<string[]> =>
         }
         return false;
       })
-      .map((node) => node.textContent!.trim())
+      .map((node) => node.textContent.trim())
   );
 
 /**
  * 漸層只換字的顏色：把漸層規則拿掉再比一次（瀏覽器不支援時就是這個樣子），每個元素自己的底
  * 和每段字的位置都要一樣，而且字都看得見。回傳不一樣的那幾個。
  */
-export const changedByInk = (page: Page): Promise<string[]> =>
+const changedByInk = (page: Page): Promise<string[]> =>
   page.evaluate(() => {
     const read = () =>
       [...document.querySelectorAll('body *')]
@@ -123,7 +148,7 @@ export const changedByInk = (page: Page): Promise<string[]> =>
           const { x, y, width } = range.getBoundingClientRect();
           return {
             name: `${node.tagName}.${node.getAttribute('class') ?? node.id}`,
-            words: node.textContent!.trim().slice(0, 20),
+            words: node.textContent.trim().slice(0, 20),
             hidden: node.closest('.visually-hidden') !== null,
             clear: /^rgba\(.*, 0\)$/.test(style.webkitTextFillColor),
             face: /(^|, )none$/.test(style.backgroundImage)

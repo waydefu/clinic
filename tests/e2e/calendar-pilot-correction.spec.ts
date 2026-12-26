@@ -16,6 +16,7 @@ import {
   openSteps,
   reviewCard as card
 } from './support/calendar-review.js';
+import { ownFace } from './support/ink.js';
 import { doubleText } from './support/text-size.js';
 import { linesOf, textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
@@ -1544,28 +1545,30 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     });
     await page.goto('/staff?calendarPilot=1');
     const target = card(page, '合成患者甲');
-    const look = (name: string) =>
-      target.getByRole('button', { name }).evaluate((node) => {
+    const look = async (name: string) => ({
+      face: await target.getByRole('button', { name }).evaluate(ownFace),
+      ...(await target.getByRole('button', { name }).evaluate((node) => {
         const action = getComputedStyle(node.lastElementChild ?? node);
         return {
-          face: `${getComputedStyle(node).backgroundColor} ${getComputedStyle(node).backgroundImage}`,
+          color: getComputedStyle(node).backgroundColor,
           edge: getComputedStyle(node).borderTop,
           weight: Number(action.fontWeight),
           sizes: [...node.querySelectorAll('*')].map((part) =>
             parseFloat(getComputedStyle(part).fontSize)
           )
         };
-      });
+      }))
+    });
     const keep = await look('保留診所的時間');
     const take = await look('採用 Google 的時間');
     expect({ ...take, sizes: [] }).toEqual({ ...keep, sizes: [] });
     // 先按「重新讀取」：淡彩只給那一顆，兩塊時間留白底細框。按得下去的不像停用：框和
     // 讀得到時間的卡片一樣深、動作一樣是粗體，讀不到的那一邊寫清楚。
-    expect(keep.face).toBe('rgb(255, 255, 255) none');
+    expect(keep).toMatchObject({ face: 'none', color: 'rgb(255, 255, 255)' });
     expect(keep.edge).toMatch(/^[1-9][\d.]*px solid rgb\(/u);
     const tinted = await target
       .getByRole('button', { name: '重新讀取' })
-      .evaluate((node) => getComputedStyle(node).backgroundImage);
+      .evaluate(ownFace);
     expect(tinted).toContain('linear-gradient');
     expect(keep.weight).toBeGreaterThanOrEqual(700);
     expect(Math.max(...take.sizes)).toBeGreaterThan(24);

@@ -46,9 +46,10 @@ export async function paintedWords(
     while (words.nextNode()) {
       const part = words.currentNode;
       const owner = part.parentElement!;
-      // 只給報讀器的字縮成一個點，畫面上沒有。
+      // 只給報讀器的字縮成一個點或一條線，畫面上沒有。
+      const space = owner.getBoundingClientRect();
       const seen =
-        owner.checkVisibility() && owner.getBoundingClientRect().width > 1;
+        owner.checkVisibility() && space.width > 1 && space.height > 1;
       if (part.textContent!.trim() === '' || !seen) continue;
       const { color, fontSize, fontWeight } = getComputedStyle(owner);
       let colors = [color];
@@ -62,12 +63,13 @@ export async function paintedWords(
           /^linear-gradient\((?:[^()]|\([^()]*\))*\)/
             .exec(layer)?.[0]
             .replaceAll('currentcolor', getComputedStyle(painter).color)
-            .match(/rgba?\([^()]*\)/g) ?? []
+            .match(/(?:rgba?|color)\([^()]*\)/g) ?? []
         ).map((stop) =>
           stop
             .match(/[\d.]+/g)!
             .slice(0, 3)
-            .map(Number)
+            // color-mix() 算出來的是 color(srgb 0–1)。
+            .map((part) => Number(part) * (stop.startsWith('color') ? 255 : 1))
         );
         if (stops.length === 0) throw new Error(`讀不到漸層：${layer}`);
         colors = stops
@@ -91,7 +93,13 @@ export async function paintedWords(
             gradient,
             large,
             colors,
-            box: { x, y, width, height }
+            // 外框比字高（字型自己的行高）：上下多出來的那一截不是字，可能疊到旁邊的線。
+            box: {
+              x,
+              y: y + Math.max(0, height - size) / 2,
+              width,
+              height: Math.min(height, size)
+            }
           });
     }
     // 截圖裡只留底：畫在字上的那一層拿掉，按鈕自己的底圖（--face）留著。
@@ -125,9 +133,11 @@ export async function paintedWords(
   // 截圖只截得到畫面裡的：有一段在畫面外就量不到，直接說，不當成量過了。
   const { width, height } = page.viewportSize()!;
   expect(inks.length, '沒有看得到的字').toBeGreaterThan(0);
-  for (const { box } of inks) {
-    expect(box.y, '字在畫面上緣外').toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height, '字在畫面下緣外').toBeLessThanOrEqual(height);
+  for (const { box, words } of inks) {
+    expect(box.y, `字在畫面上緣外：${words}`).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, `字在畫面下緣外：${words}`).toBeLessThanOrEqual(
+      height
+    );
   }
   // 空白頁沒有這個網站的 CSP，可以直接讀 data: 圖片。
   const reader = await page.context().newPage();
