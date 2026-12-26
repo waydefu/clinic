@@ -2662,3 +2662,58 @@ test.describe('第六輪：第二步的說明不蓋到右上角的樹', () => {
     expect(await onTree(page)).toEqual([]);
   });
 });
+
+test.describe('第六輪：「必填」和「還差幾項」同一行', () => {
+  for (const [width, height, scale] of [
+    [320, 568, 1],
+    [375, 812, 1],
+    [1280, 800, 1],
+    [320, 568, 2],
+    [375, 812, 2]
+  ] as const)
+    test(`${width}px、文字 ${scale} 倍：左邊必填、右邊還差，誰也不壓到誰`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openBooking(page);
+      await toForm(page);
+      if (scale === 2) await doubleText(page);
+      const note = page.locator('.form-required-note');
+      const box = async (target: Locator) => (await target.boundingBox())!;
+      const fields = page.locator('#patient-identity-section');
+      const top = async () =>
+        (await box(fields)).y + (await page.evaluate(() => scrollY));
+      const before = await top();
+      await page.locator('#confirm-patient-booking').click();
+      const left = page.getByText(/^還差 \d+ 項$/);
+      await expect(left).toBeVisible();
+      await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+      // 多出「還差」不把欄位往下推。
+      expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+      const [required, pill, form] = [
+        await box(note),
+        await box(left),
+        await box(page.locator('#patient-booking-form'))
+      ];
+      const middle = (it: typeof pill) => it.y + it.height / 2;
+      expect(Math.abs(middle(required) - middle(pill))).toBeLessThanOrEqual(2);
+      expect(Math.abs(required.x - form.x)).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(pill.x + pill.width - form.x - form.width)
+      ).toBeLessThanOrEqual(1);
+      const words = await note.evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().right;
+      });
+      expect(words).toBeLessThan(pill.x);
+      // 上面離說明、下面離欄位都不留一大塊。
+      const hint = await box(page.locator('#patient-test-note'));
+      const rem = 16 * scale;
+      expect(pill.y - hint.y - hint.height).toBeLessThanOrEqual(1.25 * rem);
+      expect((await box(fields)).y - pill.y - pill.height).toBeLessThanOrEqual(
+        0.75 * rem
+      );
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    });
+});

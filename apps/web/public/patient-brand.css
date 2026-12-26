@@ -169,21 +169,39 @@ button.patient-slot-date {
 :root[data-theme='dark'] #patient-booking-form [type='radio']:not(:checked) {
   border-radius: var(--radius-circle);
 }
-/* 漏填時的「還差 N 項」（modules/patient-history.js）：停在畫面上緣，補到哪裡都看得到。 */
+/* 漏填時的「還差 N 項」（modules/patient-history.js）：停在畫面上緣，補到哪裡都看得到。
+   和左邊的「* 必填」同一行：自己不佔高度（下邊距是負的自身高度），出現時欄位不會往下跳。 */
+.form-required-note {
+  line-height: var(--space-xl);
+  margin-bottom: calc(-1 * var(--space-2xs));
+}
 .patient-left {
+  align-content: center;
   background: var(--danger-light);
   border: 1px solid var(--danger-line);
   border-radius: var(--radius-pill);
   color: var(--danger);
   font-weight: var(--weight-bold);
-  margin: 0 0 var(--space-xs) auto;
-  padding: var(--space-3xs) var(--space-sm);
+  height: var(--space-xl);
+  line-height: 1;
+  margin: 0 0 calc(-1 * var(--space-xl)) auto;
+  padding: 0 var(--space-sm);
   /* 停在欄位上面時，不擋住要按的東西。 */
   pointer-events: none;
   position: sticky;
   top: calc(var(--patient-header-height) + var(--space-2xs));
+  white-space: nowrap;
   width: fit-content;
   z-index: 1;
+}
+@container brand-panel (width < 14rem) {
+  .patient-left {
+    padding-inline: var(--space-3xs);
+  }
+}
+/* 上面的說明自己有下邊距，標題區不用再加。 */
+.patient-body [data-booking-step='3'] .booking-panel-heading {
+  margin-bottom: 0;
 }
 /* 國籍、測試版本漏填：和其他欄位一樣用紅框。 */
 .consent-preview:has(.field-error:not([hidden])),
@@ -270,7 +288,7 @@ button.patient-slot-date {
   }
   .form-required-note {
     grid-row: 1;
-    margin-bottom: var(--space-xs);
+    margin-bottom: var(--space-2xs);
   }
   .patient-form-section {
     align-self: start;
