@@ -223,8 +223,8 @@
   text-decoration: none;
   word-break: keep-all;
 }
-/* 處理中：同卡其他決定按鈕停用並淡化（停用元件不受對比規範），卡片換底色。 */
-.cp-button[aria-disabled='true']:not([data-pending]) {
+/* 處理中：送出的那一顆和旁邊不能按的一起淡化（停用元件不受對比規範），卡片換底色。 */
+.cp-button[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.56;
 }
@@ -569,6 +569,10 @@
   .cp-diff:has(.cp-time dd + dd) {
     grid-column: span 2;
   }
+  /* 桌機展開時下面六格就是同樣的內容，摘要列不重複出現。 */
+  .cp-overview .cp-sync[open] > summary {
+    display: none;
+  }
 }
 @media (min-width: 64.01rem) {
   .cp-event[data-candidate-group] > .cp-row {
@@ -620,8 +624,9 @@
   font-weight: var(--weight-medium);
   text-align: center;
 }
-/* 能按的（兩個日期選一個）用淡彩漸層；只有一個時間的維持白底。負責人 2026-12-26。 */
-button.cp-side {
+/* 能按的（兩個日期選一個）用淡彩漸層；只有一個時間的維持白底。負責人 2026-12-26。
+   讀不到診所時間的先按「重新讀取」：兩塊只留細框，淡彩給那一顆。 */
+.cp-main:not(:has(> button)) ~ * button.cp-side {
   background: var(--action-face);
 }
 /* 只給看的時間沒有框：有框的都能按。手機上只有一個時間的，和標題一起靠左。 */
@@ -770,16 +775,12 @@ button.cp-side > :last-child {
 .cp-correction h2 {
   flex: 1;
   margin: 0;
+  /* 放大字時最後一行不會只剩「？」。 */
+  text-wrap: balance;
 }
 /* 同步指標：手機上收成一行摘要（點開看時間），桌機預設展開。 */
 .cp-sync {
   margin-top: var(--space-2xs);
-}
-/* 桌機展開時下面六格就是同樣的內容，摘要列不重複出現。 */
-@media not all and (max-width: 48rem) {
-  .cp-overview .cp-sync[open] > summary {
-    display: none;
-  }
 }
 /* R-2：收合鈕一直看得出能點：外框＋原生三角形（不改 display，三角形才留著）。 */
 .cp-sync > summary {
@@ -924,12 +925,6 @@ button.cp-side > :last-child {
     flex: 1 1 auto;
   }
 }
-@media (max-width: 30rem) {
-  /* 說明那句在手機上是兩行：結果訊息撐滿同樣高度，下面不留一行空白。 */
-  .cp-status-line:has(+ .cp-lead:not([data-clear])) {
-    min-height: calc(2lh + 2 * var(--space-3xs) + 2px);
-  }
-}
 
 /* 重新登入的驗證碼框（reauth-totp-dialog.js）：外觀沿用 styles.css 的
    .confirm-dialog，這裡只放大輸入欄與手機上的按鈕。 */
@@ -952,6 +947,10 @@ button.cp-side > :last-child {
   border: 2px solid var(--danger);
 }
 @media (max-width: 30rem) {
+  /* 說明那句在手機上是兩行：結果訊息撐滿同樣高度，下面不留一行空白。 */
+  .cp-status-line:has(+ .cp-lead:not([data-clear])) {
+    min-height: calc(2lh + 2 * var(--space-3xs) + 2px);
+  }
   .confirm-dialog:has(.cp-otp-input) .confirm-dialog-actions .button {
     flex: 1 1 8rem;
     min-height: 3rem;

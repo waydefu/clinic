@@ -117,6 +117,23 @@
     margin: 0;
     padding: var(--space-2xs) 0;
   }
+  /* 圓點只佔標題那一行，說明與按鈕用整個寬度，不排成一排。 */
+  .cp-step-list > li::before {
+    display: none;
+  }
+  .cp-steps .cp-step-list > li > div {
+    display: contents;
+  }
+  .cp-steps li > div > :not(h3) {
+    grid-column: 1 / -1;
+  }
+  .cp-steps .cp-actions .cp-button {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .cp-steps .cp-error {
+    scroll-margin-bottom: calc(3 * var(--space-2xl));
+  }
 }
 /* 電腦：置中，一行字不拉太長。 */
 .cp-steps {
@@ -148,8 +165,11 @@
     );
     padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
   }
+  li.cp-remind {
+    padding-inline: min(var(--space-xs), 4vw);
+  }
 }
-.cp-steps :is(p, h3) {
+:is(.cp-steps, .cp-remind) :is(p, h3) {
   margin: 0;
 }
 .cp-steps [data-now],
@@ -217,25 +237,6 @@
   translate: 0 -15%;
 }
 
-/* 放大字：圓點只佔標題那一行，說明與按鈕用整個寬度，不排成一排。 */
-@container cp-dialog (width < 14em) {
-  .cp-step-list > li::before {
-    display: none;
-  }
-  .cp-steps .cp-step-list > li > div {
-    display: contents;
-  }
-  .cp-steps li > div > :not(h3) {
-    grid-column: 1 / -1;
-  }
-  .cp-steps .cp-actions .cp-button {
-    flex-basis: 100%;
-    min-width: 0;
-  }
-  .cp-steps .cp-error {
-    scroll-margin-bottom: calc(3 * var(--space-2xl));
-  }
-}
 /* 一句話比一行長時，整句不拆會把逗號、句號擠到行首：改成照一般中文換行。 */
 @container cp-dialog (width < 19em) {
   .cp-steps :is(p, h3) {
@@ -314,9 +315,6 @@
   border-radius: var(--radius-lg);
   background: var(--amber-light);
 }
-.cp-remind p {
-  margin: 0;
-}
 .cp-remind p:first-child {
   font-weight: var(--weight-bold);
 }
@@ -327,11 +325,6 @@
   .cp-remind {
     grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
     align-items: center;
-  }
-}
-@media (max-width: 48rem) {
-  .cp-remind {
-    padding-inline: min(var(--space-xs), 4vw);
   }
 }
 @media (forced-colors: active) {
