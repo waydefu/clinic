@@ -390,7 +390,7 @@
 ### 手建事件轉成預約
 
 - **任何標題都收**：員工在 Google 日曆手建的事件，不論標題怎麼寫都會列入待審。核准轉成預約時，在工作臺選定或補齊病人、掛號別與項目。（[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)）
-- **自動帶入欄位**：標題符合標準格式時，核准畫面會先帶入欄位；仍要員工確認後才送出，不會直接建立預約。（[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)）
+- **自動帶入欄位**：標題符合標準格式時，核准畫面會先帶入欄位；標準標題前面多了「待約」（從回診提醒複製來的）也一樣。仍要員工確認後才送出，不會直接建立預約。（[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)、[CALENDAR-REMINDER-TITLE-2026-12-27](phase-1-decision-register.md#calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒)）
 - **時間要對得上時段**：初診要在整點或 30 分，回診要在 15 分或 45 分，長度 30 分鐘，而且在營業時間內、不是固定不開放的時段，也不能和「某天某段不開放」的時間重疊。不符合就拒絕接手；事件時間與所選時段不同也拒絕。（[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)、[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
 - **接手原來的事件**：核准後系統接手原事件，不另建新的；會改成標準標題、加上系統標記，並清除說明與受邀者。預約與原事件的連結要和建立預約同一次寫入。（[PHASE1-CALENDAR-DELIVERY-2026-12-01](phase-1-decision-register.md#phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限)、[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)）
 - **不接手的事件**：週期性事件與全天事件不接手，改為提示員工手動處理。（[PHASE1-CALENDAR-DELIVERY-2026-12-01](phase-1-decision-register.md#phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限)）
@@ -836,7 +836,7 @@ a2f308dfd15c cal-sync-dir-2026-09-11-calendar-sync-product-slo
 effb573a4489 calendar-expiry-2026-12-23c1-日曆同步的使用期限延到-2027-03-31
 fca9862f9098 calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊
 97c935434484 calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單
-fe039770e241 calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒
+da04f9e148f2 calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒
 4cd1a477094c calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單
 9c58ba80019d complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面
 e994dd7718b6 consultant-after-arrival-2026-12-26-到診後看診完成前都可以補選諮詢師

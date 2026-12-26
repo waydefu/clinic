@@ -115,8 +115,9 @@ corepack pnpm --filter @beauessence/contracts --filter @beauessence/domain --fil
 由維護者看夜間日曆比對（見下方「夜間日曆比對」）：
 
 - `follow_up_events` 有差異：到期的回診提醒在日曆上沒有事件；或事件還在，但仍是忙碌。
-  仍是忙碌的，是 2026-12-27 改版前寫的提醒：已知的資料狀態，不是新故障，處理方式見
-  [改版前寫的回診提醒](../architecture/calendar-invariants.md#改版前寫的回診提醒)。
+  仍是忙碌的，先看這筆提醒是什麼時候寫的：2026-12-27 改版前寫的是已知的資料狀態，不是新故障，
+  處理方式見[改版前寫的回診提醒](../architecture/calendar-invariants.md#改版前寫的回診提醒)；
+  改版後才寫的，多半是有人在 Google 日曆上改成忙碌，重存那筆回診決定就會改回來。
 - `delivery_in_time` 有差異，審核頁的清單卻是空的：可能就是回診提醒。工作在 `outbox_jobs`，
   `status` 是 `dead_letter`，而且帶 `followUpSourceId`。也可能是工作還在重試，`status` 是
   `pending`；移除事件的工作會一直重試，第 12 次失敗起 `needsOperator` 為 `true`，也會觸發
