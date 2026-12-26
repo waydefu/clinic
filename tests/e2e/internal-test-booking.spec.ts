@@ -986,7 +986,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-management-open').click();
     await expect(page.locator('.booking-lookup-card')).toContainText('初診');
     await expect(page.locator('.booking-lookup-card')).toContainText(
-      '來電診所'
+      '要改期或取消，請來電 02-2577-1314。'
     );
     await expect(
       page.locator('[data-managed-cancel], [data-managed-reschedule]')
@@ -4270,12 +4270,15 @@ test.describe('managed return booking context isolation', () => {
           );
         } else {
           await expect(page.locator('.booking-lookup-card')).toHaveCount(1);
-          await expect(page.locator('.booking-lookup-card')).toContainText(
-            'B002'
-          );
-          await expect(page.locator('.booking-lookup-card')).not.toContainText(
-            'A001'
-          );
+          for (const [person, count] of [
+            [b, 1],
+            [a, 0]
+          ] as const)
+            await expect(
+              page.locator(
+                `[data-managed-cancel="${person.booking.appointmentId}"]`
+              )
+            ).toHaveCount(count);
           expect(
             await page.evaluate(() => sessionStorage.getItem('itrs'))
           ).toBe(b.session);
@@ -5263,7 +5266,11 @@ test.describe('patient booking page failure and result states', () => {
           document.documentElement.clientWidth
       )
     ).toBeLessThanOrEqual(0);
-    await strip.getByRole('tab').last().scrollIntoViewIfNeeded();
+    // 往中間捲：貼著右緣停時，捲動取整數會差不到 0.5px。
+    await strip
+      .getByRole('tab')
+      .last()
+      .evaluate((tab) => tab.scrollIntoView({ inline: 'center' }));
     await expect(strip.getByRole('tab').last()).toBeInViewport({ ratio: 1 });
   });
 

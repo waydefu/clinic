@@ -1,7 +1,7 @@
 // 查詢視窗裡查到預約之後的事：畫卡片、改期、取消。查到或約好之後才用到，和
 // patient-booking-cards.js 一起延後載入，不進首屏。`app` 是 patient-app.js 交出來的
 // 目前狀態與共用動作；狀態仍只有那一份，這裡不另存。
-import { isSlotLost, userErrorMessage } from './api-client.js';
+import { isSlotLost, isSlotTaken, userErrorMessage } from './api-client.js';
 import { BOOKING_KIND_LABELS, CLINIC } from './constants.js';
 import { managedCardHtml, returnInviteHtml } from './patient-booking-cards.js';
 import { patientRescheduleTargets } from './patient-booking-management.js';
@@ -14,12 +14,12 @@ const STATUS = 'booking-lookup-status';
 const managedFailure = (verb) => (error) =>
   error.message.includes('已取消')
     ? '這筆預約已取消。'
-    : error.reason === 'SLOT_TAKEN'
+    : isSlotTaken(error)
       ? '這個時段不能約了，請選別的。'
       : error.retryable ||
           // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
           // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
-          isSlotLost(error, error.message) ||
+          isSlotLost(error) ||
           error.message.includes('3 個月')
         ? userErrorMessage(error)
         : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;

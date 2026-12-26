@@ -46,7 +46,7 @@ import {
   spriteIcon
 } from './modules/ui-format.js';
 import { apiClient } from './modules/api-client.js';
-import { isSlotLost } from './modules/api-client.js';
+import { isSlotLost, isSlotTaken } from './modules/api-client.js';
 import {
   isInternalTestBookingEnabled,
   PATIENT_LOOKUP_ERROR,
@@ -288,7 +288,7 @@ async function runUiAction({
     const failure = failureMessage(outcome.error);
     const onSubmit = anchorId === 'patient-submit-status';
     // shortcut: 無 reason 時（本機 staging transport）退回以訊息「另選時段／改選對應」認出時段被搶。
-    const slotLost = onSubmit && isSlotLost(outcome.error, failure);
+    const slotLost = onSubmit && isSlotLost(outcome.error);
     // 名額被搶：重讀公開時段並清掉選取，否則已被占的時段仍可再選。其他衝突保留選取。
     if (outcome.error.code === 'CONFLICT') {
       if (slotLost) selectedSlotId = undefined;
@@ -1330,7 +1330,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     if (unconfirmed) {
       elements['synthetic-confirmation'].focus();
       message(
-        notSent('尚未送出', '請先勾選資料保存的確認項目。'),
+        notSent('還沒送出', '請先勾選資料保存的確認項目。'),
         'error',
         'patient-submit-status'
       );
@@ -1470,7 +1470,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
               ? '，或先用「查詢／取消回診」確認。'
               : `；離開了請來電 ${CLINIC.phoneDisplay}。`
           }`
-        : error.reason === 'SLOT_TAKEN'
+        : isSlotTaken(error)
           ? notSent('沒約到', '這個時段不能約了，請選別的。')
           : notSent(
               '未送出預約',

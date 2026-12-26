@@ -360,17 +360,18 @@ test.describe('患者線上預約', () => {
       await page.locator('[data-booking-step="2"]').evaluate((panel) => {
         const actions = panel.querySelector('.booking-back-row');
         const title = panel.querySelector('.booking-panel-title');
+        const middle = (node: Element) => {
+          const box = node.getBoundingClientRect();
+          return box.top + box.height / 2;
+        };
         return {
           display: getComputedStyle(
             panel.querySelector('.booking-panel-heading')!
           ).display,
-          topDifference: Math.abs(
-            actions!.getBoundingClientRect().top -
-              title!.getBoundingClientRect().top
-          )
+          offCentre: Math.round(Math.abs(middle(actions!) - middle(title!)))
         };
       })
-    ).toEqual({ display: 'grid', topDifference: 0 });
+    ).toEqual({ display: 'grid', offCentre: 0 });
     expect(
       await page.locator('#patient-slot-months [role="tab"]').count()
     ).toBeGreaterThanOrEqual(2);
@@ -650,7 +651,7 @@ test.describe('患者線上預約', () => {
 
   // U1e：點社群連結離開後，手機可能把這個分頁收掉，回來時整頁重新載入。
   // 畫面驗收 12/18：1280 寬「健康資料」被拆成兩行，摘要卡和「測試版本」說明貼在一起。
-  test('第三步：「其他健康資料」不拆行，摘要卡和測試版本說明之間有間距', async ({
+  test('第三步：「或健康資料」不拆行，摘要卡和測試版本說明之間有間距', async ({
     page
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -658,9 +659,9 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-services [data-service]').first().click();
     await page.locator('[data-patient-slot]').first().click();
     await expect(page.locator('#patient-name')).toBeVisible();
-    const lines = () => linesOf(page, '#patient-note-hint', '其他健康資料');
+    const lines = () => linesOf(page, '#patient-note-hint', '或健康資料');
     expect(await lines()).toBe(1);
-    // Safari 會為了行尾好看提早換行，曾斷成「其／他健康資料」：各種寬度都量。
+    // Safari 會為了行尾好看提早換行，曾把詞從中間斷開：各種寬度都量。
     for (const width of [320, 360, 375, 390, 430, 768, 1024]) {
       await page.setViewportSize({ width, height: 800 });
       expect(await lines(), `${width}px`).toBe(1);

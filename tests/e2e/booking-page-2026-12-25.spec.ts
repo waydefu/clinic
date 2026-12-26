@@ -435,7 +435,7 @@ test('手機 375 寬與電腦的查詢視窗：詞不從中間拆開', async ({ 
   expect(error!.width).toBeGreaterThan(180);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('#booking-management-open').click();
-  for (const phrase of ['取消', '改時間', '只查得到回診'])
+  for (const phrase of ['只查得到回診', '初診請來電'])
     expect(
       await linesOf(page, '#booking-lookup-guidance', phrase),
       phrase
