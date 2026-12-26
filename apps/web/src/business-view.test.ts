@@ -17,6 +17,7 @@ import {
   requestPendingDeletionPage,
   zhDates
 } from '../public/modules/business-view.js';
+import { createStaffStepUp } from '../public/modules/staff-step-up.js';
 import { calculateFormalOperationCheckpoint } from '../public/vendor/domain/business-delivery.js';
 import {
   assessMonthlyUsageCompleteness,
@@ -1266,6 +1267,9 @@ class FakeNode {
     (this.listeners[type] ??= []).push(listener);
   }
   removeEventListener() {}
+  contains(node: FakeNode) {
+    return this.all().includes(node);
+  }
   setAttribute() {}
   removeAttribute() {}
   focus() {}
@@ -1423,5 +1427,301 @@ describe('exports made earlier', () => {
     expect(buttons('下載 CSV')).toHaveLength(1);
     expect(line()).toBe('2026年9月1日 至 2026年9月30日');
     expect(part('exportSummary')).toContain('2 筆 · 剩餘 3 次下載');
+  });
+});
+
+describe('開頁時驗證碼模組沒載到', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const reply = (status: number, body: unknown) => ({
+    ok: status < 400,
+    status,
+    headers: { get: () => null },
+    json: () => Promise.resolve(body),
+    text: () => Promise.resolve(JSON.stringify(body))
+  });
+  const refused = () => reply(403, { error: { code: 'STEP_UP_REQUIRED' } });
+  const settle = async () => {
+    for (let i = 0; i < 4; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const job = {
+    exportId: 'export_synthetic_002',
+    status: 'ready',
+    from: '2026-09-01',
+    to: '2026-09-30',
+    rowCount: 2,
+    byteLength: 100,
+    sha256: 'a'.repeat(64),
+    downloadExpiresAt: '2026-10-02T00:00:00.000Z',
+    downloadsRemaining: 3,
+    purgeAt: '2026-10-03T00:00:00.000Z'
+  };
+
+  // 伺服器是新模式：沒驗證過的敏感請求一律回 STEP_UP_REQUIRED。
+  function mount({
+    loads = ['fail', 'ok'] as ('fail' | 'ok' | 'wait')[],
+    terminations = 0
+  } = {}) {
+    vi.stubGlobal('document', {
+      createElement: (tag: string) => new FakeNode(tag),
+      createTextNode: (text: string) =>
+        Object.assign(new FakeNode('#text'), { own: text }),
+      body: new FakeNode('body')
+    });
+    vi.stubGlobal(
+      'Option',
+      class extends FakeNode {
+        constructor(label: string, value: string) {
+          super('option');
+          this.own = label;
+          this.value = value;
+        }
+      }
+    );
+    let verified = false;
+    // allow()：舊模式，伺服器不要求驗證碼。
+    const sent: { path: string; key: string | undefined }[] = [];
+    const fetchImpl = vi.fn((path: string, init: RequestInit) => {
+      if (path === '/v1/staff-step-up/verify') {
+        verified = true;
+        return Promise.resolve(
+          reply(200, {
+            mode: 'server',
+            enrolled: true,
+            verifiedUntil: new Date(Date.now() + 600_000).toISOString()
+          })
+        );
+      }
+      if (path.endsWith('/terminations'))
+        return Promise.resolve(
+          reply(200, {
+            terminations: Array.from({ length: terminations }, (_, i) => ({
+              terminationId: `termination_${i}`,
+              state: 'cancelled',
+              noticeDate: '2026-09-01',
+              noticeDueAt: '2026-10-01T00:00:00.000Z',
+              receipts: {}
+            }))
+          })
+        );
+      if (path.endsWith('/retention/patient-search'))
+        return Promise.resolve(
+          reply(200, {
+            patients: [
+              { patientId: 'patient_synthetic_1', label: '王小明', detail: '' }
+            ]
+          })
+        );
+      if (path.endsWith(`/exports/${job.exportId}`))
+        return Promise.resolve(reply(200, job));
+      if (path.endsWith('/exports') && init.method !== 'POST')
+        return Promise.resolve(
+          reply(200, {
+            exports: [{ exportId: job.exportId, label: '合成匯出' }]
+          })
+        );
+      if (
+        init.method === 'POST' ||
+        path.endsWith(`/exports/${job.exportId}/download`)
+      ) {
+        sent.push({
+          path,
+          key: init.body
+            ? JSON.parse(init.body as string).idempotencyKey
+            : undefined
+        });
+        if (!verified) return Promise.resolve(refused());
+        return Promise.resolve(
+          reply(200, path.endsWith('/exports') ? job : { legalHold: true })
+        );
+      }
+      return Promise.resolve(reply(404, {}));
+    });
+    const prompt = vi.fn(
+      async ({ verify }: { verify: (code: string) => Promise<void> }) => {
+        await verify('123456');
+      }
+    );
+    const stepUp = createStaffStepUp({
+      fetchImpl: fetchImpl as never,
+      storage: storage() as never,
+      prompt: prompt as never
+    });
+    const attach = vi.fn(() => ({ stepUp, dispose() {} }));
+    let release = () => {};
+    const loadStepUp = vi.fn(async () => {
+      const load = loads.shift() ?? 'fail';
+      if (load === 'fail') return undefined;
+      if (load === 'wait')
+        await new Promise<void>((resolve) => (release = resolve));
+      return { attachStaffStepUp: attach };
+    });
+    const content = new FakeNode();
+    const parts: Record<string, FakeNode> = {
+      '#business-availability': new FakeNode(),
+      '#business-content': content,
+      '#business-heading': new FakeNode()
+    };
+    const root = Object.assign(new FakeNode(), {
+      querySelector: (selector: string) => parts[selector]
+    });
+    const target = Object.assign(new EventTarget(), {
+      document: { querySelector: () => null },
+      location: { href: 'https://clinic.test/staff' },
+      history: { replaceState() {} }
+    });
+    // Google 重新登入：立刻回一個合成 token。
+    const reauth = vi.fn((event: any) => {
+      const done = Object.assign(new Event('beauessence:reauth-result'), {
+        detail: { requestId: event.detail.requestId, idToken: 'token' }
+      });
+      queueMicrotask(() => target.dispatchEvent(done));
+    });
+    target.addEventListener('beauessence:reauth-request', reauth);
+    const dispose = initializeBusinessView({
+      root,
+      target,
+      fetchImpl,
+      storage: storage(),
+      loadStepUp
+    } as any);
+    const nodes = () => content.all() as any[];
+    const button = (label: string) =>
+      nodes().find(
+        (node) => node.tag === 'button' && node.textContent === label
+      )!;
+    const submit = (label: string) => {
+      const form = button(label).parent!;
+      for (const listener of form.listeners.submit ?? [])
+        listener({ preventDefault() {} });
+    };
+    const field = (name: string) => nodes().find((node) => node.name === name)!;
+    const status = () =>
+      nodes().find((node) => node.className === 'form-status')!.textContent;
+    return {
+      sent,
+      prompt,
+      attach,
+      loadStepUp,
+      button,
+      submit,
+      field,
+      status,
+      reauth,
+      text: () => content.textContent,
+      release: () => release(),
+      dispose,
+      allow: () => {
+        verified = true;
+      }
+    };
+  }
+
+  const createExport = (view: ReturnType<typeof mount>) => {
+    view.field('from').value = '2026-09-01';
+    view.field('to').value = '2026-09-30';
+    view.submit('重新登入並建立匯出');
+  };
+
+  it('匯出收到要驗證碼：再載一次、問完用同一把鍵重送', async () => {
+    const view = mount();
+    await settle();
+    createExport(view);
+    await settle();
+    expect(view.loadStepUp).toHaveBeenCalledTimes(2);
+    expect(view.attach).toHaveBeenCalledTimes(1);
+    expect(view.prompt).toHaveBeenCalledTimes(1);
+    expect(view.sent).toHaveLength(2);
+    expect(view.sent[1]!.key).toBe(view.sent[0]!.key);
+    expect(view.status()).toContain('匯出檔已建立');
+  });
+
+  it('下載 CSV 收到要驗證碼：再載一次、問完重下載', async () => {
+    const view = mount();
+    await settle();
+    view.button('開啟').click();
+    await settle();
+    view.button('下載 CSV').click();
+    await settle();
+    expect(view.prompt).toHaveBeenCalledTimes(1);
+    expect(view.sent).toHaveLength(2);
+    expect(view.status()).toBe('CSV 已下載。');
+  });
+
+  it('法律保全收到要驗證碼：再載一次、問完用同一把鍵重送', async () => {
+    const view = mount();
+    await settle();
+    view.field('patientSearch').value = '王小明';
+    view.submit('找患者');
+    await settle();
+    view.button('選這位').click();
+    view.field('hold').value = 'true';
+    view.submit('更新法律保全');
+    await settle();
+    expect(view.prompt).toHaveBeenCalledTimes(1);
+    expect(view.sent).toHaveLength(2);
+    expect(view.sent[1]!.key).toBe(view.sent[0]!.key);
+    expect(view.status()).toContain('法律保全已設定');
+  });
+
+  it('第二次還是載不到：說明原因、按鈕可再按，下次再載', async () => {
+    const view = mount({ loads: ['fail', 'fail', 'ok'] });
+    await settle();
+    createExport(view);
+    await settle();
+    expect(view.status()).toBe('目前無法完成操作。');
+    expect(view.button('重新登入並建立匯出').disabled).toBe(false);
+    expect(view.sent).toHaveLength(1);
+    createExport(view);
+    await settle();
+    expect(view.attach).toHaveBeenCalledTimes(1);
+    expect(view.sent.at(-1)!.key).toBe(view.sent[0]!.key);
+    expect(view.status()).toContain('匯出檔已建立');
+  });
+
+  it('開頁那次還沒載完就按：等同一次，只掛一份', async () => {
+    const view = mount({ loads: ['wait'] });
+    await settle();
+    createExport(view);
+    await settle();
+    view.release();
+    await settle();
+    expect(view.loadStepUp).toHaveBeenCalledTimes(1);
+    expect(view.attach).toHaveBeenCalledTimes(1);
+    expect(view.sent).toHaveLength(2);
+  });
+
+  it('載入途中離開頁面：不掛模組、不問、不重送', async () => {
+    const view = mount({ loads: ['fail', 'wait'] });
+    await settle();
+    createExport(view);
+    await settle();
+    view.dispose();
+    view.release();
+    await settle();
+    expect(view.attach).not.toHaveBeenCalled();
+    expect(view.prompt).not.toHaveBeenCalled();
+    expect(view.sent).toHaveLength(1);
+  });
+
+  it('舊模式：不重載，Google 重新登入仍在按下當下就送出', async () => {
+    const view = mount();
+    await settle();
+    view.allow();
+    createExport(view);
+    // 還沒有任何 await：瀏覽器仍認得這是使用者按出來的。
+    expect(view.reauth).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(view.sent).toHaveLength(1);
+    expect(view.loadStepUp).toHaveBeenCalledTimes(1);
+    expect(view.prompt).not.toHaveBeenCalled();
+  });
+
+  it('終止個案剛好 20 筆只說最多列出幾筆', async () => {
+    const view = mount({ terminations: 20 });
+    await settle();
+    expect(view.text()).toContain('最多列出最近 20 筆。');
+    expect(view.text()).not.toContain('只顯示最近');
   });
 });

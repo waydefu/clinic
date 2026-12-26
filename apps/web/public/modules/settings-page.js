@@ -211,6 +211,8 @@ function fillAnnouncement(ctx, draft) {
   paintAnnouncementPreview(ctx);
 }
 
+const ANNOUNCEMENT_READING = '正在讀取公告…';
+
 // 線上：進這一頁時讀一次草稿版本；讀不到就不能存（沒有版本就沒辦法擋住覆蓋）。
 function loadAnnouncement(ctx) {
   const { elements } = ctx;
@@ -218,9 +220,16 @@ function loadAnnouncement(ctx) {
     announcementRevision === undefined;
   if (announcementLoad !== undefined) return;
   announcementBefore ??= JSON.stringify(announcementFields(ctx));
+  ctx.message(ANNOUNCEMENT_READING, 'info', 'announcement-form-status');
   announcementLoad = readAnnouncementDraft()
     .then((draft) => {
       announcementRevision = draft.revision;
+      // 只收自己那一句；讀的期間換成別的訊息就不動。
+      if (
+        elements['announcement-form-status'].textContent ===
+        ANNOUNCEMENT_READING
+      )
+        ctx.message('');
       // 還在讀的時候就開始打字：打的留著，存著的那一份放在下面給他看。
       if (JSON.stringify(announcementFields(ctx)) === announcementBefore)
         fillAnnouncement(ctx, draft);

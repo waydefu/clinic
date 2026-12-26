@@ -528,6 +528,25 @@ const unchangedSince = (readPayload, payload) => ({
   changedMessage: CONTENT_CHANGED
 });
 
+// 開頁時驗證碼模組沒載到、這次伺服器說要驗證碼：再載一次，問完用同一個 send
+// （同一把冪等鍵）重送。還是載不到就丟回原本的拒絕。
+async function retryWithStepUp(error, send, load, signal) {
+  if (error?.code !== 'STEP_UP_REQUIRED') throw error;
+  const stepUp = await load();
+  if (!stepUp || signal.aborted) throw error;
+  // 第一次不再送：把已收到的拒絕交給模組的 run()，它問驗證碼後才真的重送。
+  let refused = error;
+  return stepUp.run(
+    async () => {
+      if (!refused) return send();
+      const first = refused;
+      refused = undefined;
+      throw first;
+    },
+    { signal }
+  );
+}
+
 /**
  * 商務寫入流程。writeLock 由整個分頁共用，同一時間只會有一筆寫入；失敗時保留
  * 冪等鍵並放開按鈕，重試沿用同一份 payload 與鍵，但每次都重新要求新的再驗證 token。
@@ -547,7 +566,8 @@ export function createBusinessWriteRunner({
   loadPendingDeletion,
   requestToken = requestFreshIdToken,
   describeError = reportError,
-  getStepUp = () => undefined
+  getStepUp = () => undefined,
+  loadStepUp = async () => undefined
 }) {
   return async (
     control,
@@ -604,7 +624,10 @@ export function createBusinessWriteRunner({
         signal: controller.signal,
         ask: askCode,
         say: setStatus
-      }) ?? send());
+      }) ??
+        send().catch((error) =>
+          retryWithStepUp(error, send, loadStepUp, controller.signal)
+        ));
       if (!isViewActive() || controller.signal.aborted) return false;
       clearKey(action, payload);
       setStatus(responseLabel(result), 'success');
@@ -748,19 +771,30 @@ export function initializeBusinessView({
   // 員工驗證碼（STAFF-STEP-UP-2026-12-17）：工作臺只在新模式（或負責人給的設定連結）
   // 交來驗證碼模組；舊模式什麼都不載入，畫面與流程照舊。
   let stepUpView;
-  loadStepUp()
-    .then((module) => {
-      if (module && isViewActive())
-        stepUpView = module.attachStaffStepUp({
-          content,
-          target,
-          signal: viewController.signal,
-          isActive: isViewActive,
-          say: setStatus,
-          requestToken: requestFreshIdToken
-        });
-    })
-    .catch(() => {});
+  let stepUpLoading;
+  // 開頁載一次；沒載到的話，下次伺服器要驗證碼時再載。進行中的那次共用，不掛兩份。
+  const loadStepUpView = () => {
+    if (stepUpView) return Promise.resolve(stepUpView.stepUp);
+    stepUpLoading ??= loadStepUp()
+      .then((module) => {
+        if (module && isViewActive())
+          stepUpView = module.attachStaffStepUp({
+            content,
+            target,
+            signal: viewController.signal,
+            isActive: isViewActive,
+            say: setStatus,
+            requestToken: requestFreshIdToken
+          });
+      })
+      .catch(() => {})
+      .then(() => {
+        stepUpLoading = undefined;
+        return stepUpView?.stepUp;
+      });
+    return stepUpLoading;
+  };
+  void loadStepUpView();
   const runWrite = createBusinessWriteRunner({
     writeLock,
     isViewActive,
@@ -770,7 +804,8 @@ export function initializeBusinessView({
     api,
     target,
     loadPendingDeletion,
-    getStepUp: () => stepUpView?.stepUp
+    getStepUp: () => stepUpView?.stepUp,
+    loadStepUp: loadStepUpView
   });
 
   // 「更新於」整個工作臺只有一份，跟著標題走；離開前要放回去，不能跟著內容清掉。
@@ -1185,7 +1220,10 @@ export function initializeBusinessView({
         const result = await (stepUpView?.stepUp.guard(fetchCsv, {
           signal: controller.signal,
           say: setStatus
-        }) ?? fetchCsv());
+        }) ??
+          fetchCsv().catch((error) =>
+            retryWithStepUp(error, fetchCsv, loadStepUpView, controller.signal)
+          ));
         if (!isViewActive() || controller.signal.aborted || !isCurrentSession())
           return;
         const objectUrl = URL.createObjectURL(
@@ -1763,7 +1801,7 @@ export function initializeBusinessView({
         terminations.length === 0
           ? '目前沒有合作終止個案。'
           : terminations.length >= LIST_LIMIT
-            ? `只顯示最近 ${LIST_LIMIT} 筆。`
+            ? `最多列出最近 ${LIST_LIMIT} 筆。`
             : '';
       terminationList.replaceChildren(
         ...terminations.map((record) =>
