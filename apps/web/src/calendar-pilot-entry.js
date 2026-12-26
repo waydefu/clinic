@@ -218,19 +218,22 @@ function confirmAction(
     const text = textNode('div', '', '');
     text.id = 'cp-confirm-detail';
     text.append(textNode('p', '', detail));
-    // 診所與 Google 日曆各一列，順序固定：會變的寫「原本 → 改成」，每一
-    // 個時間是一整塊，放不下就整塊換行。日期一定寫：結束拖到
-    // 隔天時，只寫後半會把隔天的結束當成新的開始。
+    // 診所與 Google 日曆各一列，順序固定：會變的先寫原本的（灰、細），新的在下一行，箭頭
+    // 和新時間的第一塊連在一起，不會單獨占一行。日期一定寫：結束拖到隔天時，只寫後半
+    // 會把隔天的結束當成新的開始。
     for (const [side, ...values] of change) {
       const row = textNode('p', 'cp-plan', '');
       const cell = textNode('span', '', '');
-      for (const [index, value] of values.entries()) {
+      for (const value of values) {
         const part = textNode('span', '', '');
         part.append(...whenSpans(value));
-        if (index < values.length - 1) {
-          const arrow = textNode('span', '', ' →');
+        if (cell.firstChild) {
+          const arrow = textNode('span', '', '→\u00a0');
           arrow.ariaHidden = 'true';
-          part.append(arrow, textNode('span', 'cp-sr', '改成'));
+          (part.querySelector('.cp-when > span') ?? part).prepend(
+            arrow,
+            textNode('span', 'cp-sr', '改成')
+          );
         }
         cell.append(part, ' ');
       }
@@ -889,6 +892,8 @@ function candidateItem(candidate, correctionContext) {
   item.innerHTML = assertRenderable(
     `<div class="cp-row"><div class="cp-main"><strong class="cp-headline"></strong><p class="cp-subtle cp-detail"></p><p class="cp-subtle cp-meta"></p></div><dl class="cp-diff" data-candidate-diff></dl><div class="cp-actions"></div></div>`
   );
+  const main = item.querySelector('.cp-main');
+  const actions = item.querySelector('.cp-actions');
   const handmade =
     candidate.kind === 'unmatched' &&
     candidate.status === 'unmatched' &&
@@ -927,15 +932,9 @@ function candidateItem(candidate, correctionContext) {
   else meta.remove();
   if (candidate.suggestedPatientId && candidate.suggestedPatientName) {
     // 建議的病患寫在按鈕之前，按鈕本身也寫出是誰。
-    item
-      .querySelector('.cp-main')
-      .append(
-        textNode(
-          'p',
-          'cp-subtle',
-          `建議對應：${candidate.suggestedPatientName}`
-        )
-      );
+    main.append(
+      textNode('p', 'cp-subtle', `建議對應：${candidate.suggestedPatientName}`)
+    );
     const createBooking = newButton(
       `為${candidate.suggestedPatientName}建立預約`,
       true
@@ -946,7 +945,7 @@ function candidateItem(candidate, correctionContext) {
     createBooking.addEventListener('click', () =>
       handOffCandidate(candidate, createBooking)
     );
-    item.querySelector('.cp-actions').append(createBooking);
+    actions.append(createBooking);
     // 系統不會接手的那一格：按之前就說約好以後還要自己做什麼。
     if (blocked !== undefined)
       addTakeoverNote(
@@ -963,7 +962,7 @@ function candidateItem(candidate, correctionContext) {
       takeOver.addEventListener('click', () =>
         takeOverCandidate(candidate, takeOver)
       );
-      item.querySelector('.cp-actions').append(takeOver);
+      actions.append(takeOver);
     } else {
       // 標題已經寫了原因的，這裡只寫下一步。
       addTakeoverNote(
@@ -975,11 +974,10 @@ function candidateItem(candidate, correctionContext) {
       if (!block.past) {
         const book = textNode('a', 'cp-button', '去建立預約');
         book.href = '/staff#booking-section';
-        item.querySelector('.cp-actions').append(book);
+        actions.append(book);
       }
     }
   }
-  const actions = item.querySelector('.cp-actions');
   const rows = compareRows(candidate);
   const decisions = candidateDecisions(candidate, rows[0]);
   if (decisions.length === 0) {
@@ -1000,7 +998,7 @@ function candidateItem(candidate, correctionContext) {
   if (lacksClinicTime(candidate)) {
     const reread = newButton('重新讀取', true);
     reread.addEventListener('click', () => refreshAll(reread));
-    item.querySelector('.cp-main').append(reread);
+    main.append(reread);
   }
   const choices = decisions.map((decision) => {
     const choice = newButton('', decision.primary);

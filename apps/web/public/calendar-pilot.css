@@ -682,18 +682,22 @@ button.cp-side > :last-child {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-2xs);
+  color: var(--ink-muted);
 }
 .cp-plan > :first-child {
   min-width: 6.5em;
-  color: var(--ink-muted);
   white-space: nowrap;
 }
 .cp-plan > :last-child {
   flex: 1 9em;
-  font-weight: var(--weight-bold);
 }
-.cp-plan > :last-child > span {
-  display: inline-block;
+/* 原本的時間灰、細；新的在下一行，粗黑。 */
+.cp-plan > * > span {
+  display: block;
+}
+.cp-plan > * > :last-child {
+  color: var(--ink);
+  font-weight: var(--weight-bold);
 }
 /* 視窗裡的字靠左，放不下折行時日期與時間也靠左。 */
 .cp-dialog .cp-value {
