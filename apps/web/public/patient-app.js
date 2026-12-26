@@ -1487,7 +1487,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         ? `還不確定有沒有約成。請按「重試」，不會重複${
             snapshot.bookingKind === 'follow_up'
               ? '，或先用「查詢／取消回診」確認。'
-              : `；離開了請來電 ${CLINIC.phoneDisplay}。`
+              : `；如果重試還是不行，請來電 ${CLINIC.phoneDisplay}。`
           }`
         : isSlotTaken(error)
           ? notSent('沒約到', '這個時段不能約了，請選別的。')

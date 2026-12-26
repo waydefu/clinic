@@ -311,7 +311,8 @@ export async function createManagedCards(app) {
           if (!app.currentPatientContext(context)) return;
           app.setComplete('預約已改期');
           elements['booking-result'].innerHTML = assertRenderable(
-            `<strong>${app.whenHtml(startsAt)}</strong>`
+            // data-changed：改期沒有那三步，步驟條收掉（patient-managed.css）。
+            `<strong data-changed>${app.whenHtml(startsAt)}</strong>`
           );
         }
         app.renderSlots();
