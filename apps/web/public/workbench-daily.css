@@ -1221,9 +1221,6 @@
     grid-template-columns: minmax(0, 1fr);
     max-width: none;
   }
-  .appt-panel-actions {
-    justify-content: flex-start;
-  }
   .appt-actions > :is(.appt-card-btn, .appt-more),
   .appt-panel-actions > .button {
     flex: 1 1 calc(var(--space-3xl) * 2);
@@ -1800,12 +1797,11 @@
         )
     );
   }
-  /* 主要動作整列寬；其他動作不上底色、字細一階。 */
+  /* 主要動作整列寬；其他動作字細一階。留著白底：卡片的漸層上紅字不到 4.5。 */
   .appt-primary > .appt-card-btn {
     flex: 1 1 100%;
   }
   .appt-actions .appt-card-btn {
-    background: none;
     font-weight: var(--weight-regular);
   }
   .appt-row.is-find .appt-open {
