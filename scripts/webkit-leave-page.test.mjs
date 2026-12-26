@@ -13,6 +13,10 @@ function fakePage() {
   page.reload = async () => {
     page.left.push({ url: 'reload', at: Date.now() });
   };
+  for (const name of ['goBack', 'goForward'])
+    page[name] = async () => {
+      page.left.push({ url: name, at: Date.now() });
+    };
   page.evaluate = async () => {};
   finishDownloadsBeforeLeaving(page);
   return page;
@@ -47,6 +51,21 @@ describe('WebKit 測試離開一頁之前', () => {
     expect(page.left).toHaveLength(1);
     expect(page.left[0].at).toBeGreaterThanOrEqual(300);
   });
+
+  it.each(['goBack', 'goForward'])(
+    '%s 也等下載結束：維護者工具頁載完 0.13 秒後才載「今日提醒」',
+    async (leave) => {
+      const page = fakePage();
+      download(page, 0, 20);
+      download(page, 150, 190);
+      await vi.advanceTimersByTimeAsync(140);
+      const leaving = page[leave]();
+      await vi.advanceTimersByTimeAsync(3_000);
+      await leaving;
+      expect(page.left).toHaveLength(1);
+      expect(page.left[0].at).toBeGreaterThanOrEqual(190);
+    }
+  );
 
   it('早就沒有下載的頁面直接離開', async () => {
     const page = fakePage();

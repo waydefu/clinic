@@ -52,7 +52,7 @@
 
 以「櫃台改期」為例：
 
-1. `apps/web`：工作臺送出請求（`modules/internal-test-booking-transport.js` 把畫面動作對應到 API 路徑）。
+1. `apps/web`：工作臺送出請求（`modules/booking-request-map.js` 把畫面動作對應到 API 路徑，`modules/internal-test-booking-transport.js` 送出）。
 2. `appointment.controller.ts`：驗身分、檢查格式。
 3. `appointment.application-service.ts`：檢查權限。
 4. `booking.repository.ts` 轉給 `firestore/booking/` 裡對應的操作檔：在同一個交易裡檢查規則（呼叫 `packages/domain`），寫入預約、稽核紀錄與一筆待送工作。
