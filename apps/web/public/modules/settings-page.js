@@ -255,6 +255,9 @@ function loadAnnouncement(ctx) {
     })
     .catch((error) => {
       announcementLoad = undefined;
+      // 人已經在別頁：不蓋掉那一頁的訊息，回來時會再讀一次。
+      if (window.location.hash !== '#communications-section')
+        return announcementReading(line, false);
       announcementFailure = `公告暫時讀不到：${error.message}`;
       ctx.message(announcementFailure, 'error', 'announcement-form-status');
     });

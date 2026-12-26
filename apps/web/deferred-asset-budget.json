@@ -5,7 +5,7 @@
   },
   "businessTab": {
     "budgetBytes": 16384,
-    "justification": "商務分頁首次選取才載入的 modules/business-view.js、modules/business-reauth.js 傳遞閉包，扣掉 initial 與日曆 session 桶。14 KiB 為 main 實測 12,071 B 加餘裕（剩約 2.2 KB），見 PERF-DEFERRED-BUDGET-2026-12-02。2026-12-22 實測 14,315 B（只剩 21 B），負責人核准放寬到 15 KiB（15,360 B），見 PERF-BUSINESS-TAB-2026-12-23。2026-12-27 放寬到 16 KiB（15,360 → 16,384 B）：驗證碼模組載入失敗時可以再載一次，實測 15,570 B，見 PERF-BUSINESS-TAB-2026-12-27。"
+    "justification": "商務分頁首次選取才載入的 modules/business-view.js、modules/business-reauth.js 傳遞閉包，扣掉 initial 與日曆 session 桶。14 KiB 為 main 實測 12,071 B 加餘裕（剩約 2.2 KB），見 PERF-DEFERRED-BUDGET-2026-12-02。2026-12-22 實測 14,315 B（只剩 21 B），負責人核准放寬到 15 KiB（15,360 B），見 PERF-BUSINESS-TAB-2026-12-23。2026-12-27 放寬到 16 KiB（15,360 → 16,384 B）：驗證碼模組載入失敗時可以再載一次，實測 15,587 B，見 PERF-BUSINESS-TAB-2026-12-27。"
   },
   "calendarOnDemand": {
     "budgetBytes": 8704,

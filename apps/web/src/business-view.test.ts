@@ -667,7 +667,9 @@ describe('createBusinessWriteRunner offline message', () => {
       target: {} as never,
       loadPendingDeletion: vi.fn()
     });
-    await run({ disabled: false }, 'archive', '/x', { patientId: 'p_1' });
+    await run({ disabled: false }, 'archive', '/x', () => ({
+      patientId: 'p_1'
+    }));
     const message = setStatus.mock.calls.at(-1)?.[0] as string;
     expect(message).not.toMatch(/Failed to fetch/);
     expect(message).toMatch(/[一-鿿]/);
@@ -762,9 +764,9 @@ describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
     });
     // undefined＝這次沒有開始（呼叫端靠它分辨「沒做」和「失敗」）。
     expect(
-      await run({ disabled: false }, 'archive', '/x', {
+      await run({ disabled: false }, 'archive', '/x', () => ({
         patientId: 'patient_wang_1'
-      })
+      }))
     ).toBeUndefined();
     expect(setStatus).toHaveBeenCalledWith('上一個動作還在送出，請稍候。');
     expect(api).not.toHaveBeenCalled();
@@ -788,7 +790,7 @@ describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
       control,
       'archive',
       '/x',
-      { patientId: 'patient_wang_1' },
+      () => ({ patientId: 'patient_wang_1' }),
       { reauthenticate: true }
     );
     expect(setStatus).toHaveBeenNthCalledWith(
@@ -827,13 +829,9 @@ describe('createBusinessWriteRunner focus after the code dialog closes (U8a)', (
         return Promise.reject(new Error('已取消重新登入'));
       }
     } as any);
-    await run(
-      control,
-      'archive',
-      '/x',
-      { patientId: 'patient_1' },
-      { reauthenticate: true }
-    );
+    await run(control, 'archive', '/x', () => ({ patientId: 'patient_1' }), {
+      reauthenticate: true
+    });
     return control;
   };
 
@@ -887,10 +885,10 @@ describe('createBusinessWriteRunner target check after re-authentication', () =>
         control,
         action,
         PATH,
-        { patientId },
+        () => ({ patientId: screen.patientId }),
         {
           reauthenticate: true,
-          stillValid: () => screen.patientId === patientId && screen.confirmed,
+          stillValid: () => screen.confirmed,
           responseLabel: () => `已刪除：${patientId}`
         }
       );
@@ -917,7 +915,8 @@ describe('createBusinessWriteRunner target check after re-authentication', () =>
     expect(view.writeLock.controller).toBeUndefined();
   });
 
-  it('explains edited fields with the message the caller gives', async () => {
+  it('says the fields changed when the same target has new content', async () => {
+    let launchDate = '2026-12-14';
     const setStatus = vi.fn();
     const api = vi.fn();
     const run = createBusinessWriteRunner({
@@ -929,21 +928,23 @@ describe('createBusinessWriteRunner target check after re-authentication', () =>
       api,
       target: {} as never,
       loadPendingDeletion: vi.fn(),
-      requestToken: () => Promise.resolve('token')
+      requestToken: () => {
+        launchDate = '2026-12-15';
+        return Promise.resolve('token');
+      }
     });
     await run(
       { disabled: false },
       'formal_launch',
       '/x',
-      { launchDate: '2026-12-14' },
-      {
-        reauthenticate: true,
-        stillValid: () => false,
-        changedMessage: '欄位內容已變更'
-      }
+      () => ({ launchDate }),
+      { reauthenticate: true }
     );
     expect(api).not.toHaveBeenCalled();
-    expect(setStatus).toHaveBeenLastCalledWith('欄位內容已變更', 'error');
+    expect(setStatus).toHaveBeenLastCalledWith(
+      '欄位內容已變更，沒有送出，請核對後再按一次。',
+      'error'
+    );
   });
 
   it('sends the pressed target once when the screen is unchanged', async () => {
@@ -1040,7 +1041,9 @@ describe('createBusinessWriteRunner conflict feedback', () => {
       loadPendingDeletion: vi.fn()
     });
     const control = { disabled: false };
-    await run(control, 'archive', '/x', { patientId: 'patient_wang_1' });
+    await run(control, 'archive', '/x', () => ({
+      patientId: 'patient_wang_1'
+    }));
     expect(setStatus).toHaveBeenLastCalledWith(message, 'error');
     expect(control.disabled).toBe(false);
   });
@@ -1107,9 +1110,9 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
       { disabled: false },
       'archive',
       '/x',
-      {
+      () => ({
         patientId: 'p_1'
-      },
+      }),
       { reauthenticate: true }
     );
     expect(requestToken).not.toHaveBeenCalled();
@@ -1132,7 +1135,7 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
       { disabled: false },
       'archive',
       '/x',
-      { patientId: 'p_1' },
+      () => ({ patientId: 'p_1' }),
       {
         reauthenticate: true
       }
@@ -1147,9 +1150,9 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
       { disabled: false },
       'archive',
       '/x',
-      {
+      () => ({
         patientId: 'p_1'
-      },
+      }),
       { reauthenticate: true }
     );
     expect(requestToken).toHaveBeenCalledOnce();
@@ -1168,9 +1171,9 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
         { disabled: false },
         'legal-hold',
         '/x',
-        {
+        () => ({
           patientId: 'p_1'
-        },
+        }),
         // business-view.js passes the mode it knows at click time.
         { reauthenticate: stepUp.serverMode }
       );
@@ -1191,9 +1194,9 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
       { disabled: false },
       'archive',
       '/x',
-      {
+      () => ({
         patientId: 'p_1'
-      },
+      }),
       { reauthenticate: true }
     );
     expect(api).not.toHaveBeenCalled();
@@ -1744,6 +1747,100 @@ describe('開頁時驗證碼模組沒載到', () => {
     expect(view.sent).toHaveLength(1);
     expect(view.status()).toBe(CHANGED);
   });
+
+  // 每張表單的每個欄位：等待的期間改了，就不再送出按下時的那一份。
+  const EDITED = '欄位內容已變更，沒有送出，請核對後再按一次。';
+  const deleteForm = (view: ReturnType<typeof mount>) => {
+    const form = view.button('重新登入並永久刪除').parent;
+    return (name: string) => form.all().find((node: any) => node.name === name);
+  };
+  const pressDelete = async (view: ReturnType<typeof mount>) => {
+    await settle();
+    view.field('patientSearch').value = '合成';
+    view.submit('找患者');
+    await settle();
+    view.pick('王小明');
+    deleteForm(view)('reasonCode').value = 'retention_expired';
+    deleteForm(view)('confirmed').checked = true;
+    view.submit('重新登入並永久刪除');
+    await settle();
+    expect(view.sent).toHaveLength(1);
+  };
+  const pressExport = async (view: ReturnType<typeof mount>) => {
+    await settle();
+    createExport(view);
+    await settle();
+    expect(view.sent).toHaveLength(1);
+  };
+  type View = ReturnType<typeof mount>;
+  const EDITS: [
+    string,
+    (view: View) => Promise<void>,
+    (view: View) => void,
+    string
+  ][] = [
+    [
+      '法律保全：設定改成解除',
+      holdFirstPatient,
+      (view) => (view.field('hold').value = 'false'),
+      EDITED
+    ],
+    [
+      '法律保全：原因',
+      holdFirstPatient,
+      (view) => (view.field('reasonCode').value = 'other_reason'),
+      EDITED
+    ],
+    [
+      '永久刪除：原因',
+      pressDelete,
+      (view) => (deleteForm(view)('reasonCode').value = 'other_reason'),
+      EDITED
+    ],
+    [
+      '永久刪除：取消勾選',
+      pressDelete,
+      (view) => (deleteForm(view)('confirmed').checked = false),
+      CHANGED
+    ],
+    [
+      '建立匯出：起始日',
+      pressExport,
+      (view) => (view.field('from').value = '2026-08-01'),
+      EDITED
+    ],
+    [
+      '建立匯出：結束日',
+      pressExport,
+      (view) => (view.field('to').value = '2026-09-29'),
+      EDITED
+    ]
+  ];
+  it.each(EDITS)(
+    '%s，等模組載入時改了：不問驗證碼，也不再送',
+    async (_name, press, edit, said) => {
+      const view = mount({ loads: ['fail', 'wait'] });
+      await press(view);
+      edit(view);
+      view.release();
+      await settle();
+      expect(view.prompt).not.toHaveBeenCalled();
+      expect(view.sent).toHaveLength(1);
+      expect(view.status()).toBe(said);
+    }
+  );
+  it.each(EDITS)(
+    '%s，模組已載入、第一次還沒回應時改了：不再送',
+    async (_name, press, edit, said) => {
+      const view = mount({ loads: ['ok'], slowRefusal: true });
+      await press(view);
+      edit(view);
+      view.answer();
+      await settle();
+      expect(view.sent).toHaveLength(1);
+      expect(view.status()).toBe(said);
+    }
+  );
 
   it('開頁那次還沒載完就按：等同一次，只掛一份', async () => {
     const view = mount({ loads: ['wait'] });

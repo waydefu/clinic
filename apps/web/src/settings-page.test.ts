@@ -134,6 +134,20 @@ describe('公告讀取中', () => {
     expect(view.status.textContent).toBe('');
   });
 
+  it('讀失敗時人在別頁：不蓋掉那一頁的錯誤，回來再讀一次', async () => {
+    const replies = [() => Promise.reject(new TypeError('斷線')), answer];
+    const view = await open(async () => replies.shift()!());
+    view.message('未刪除：連線失敗');
+    window.location.hash = '#settings-section';
+    await settle();
+    expect(view.top.textContent).toBe('未刪除：連線失敗');
+    window.location.hash = '#communications-section';
+    view.render();
+    await settle();
+    expect(view.elements['announcement-title'].value).toBe('存著的標題');
+    expect(view.top.textContent).toBe('未刪除：連線失敗');
+  });
+
   it('再讀一次就讀到：頂端那句讀不到一起收掉', async () => {
     const replies = [() => Promise.reject(new TypeError('斷線')), answer];
     const view = await open(async () => replies.shift()!());
