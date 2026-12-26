@@ -4104,7 +4104,9 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
                 getComputedStyle(side);
               if (side.matches('button')) {
                 choices.add(group);
-                if (backgroundImage !== pastel) wrongTint.push(`${group} 按鍵`);
+                // 漸層字多一層只畫在字上的背景，排在底的前面。
+                if (!backgroundImage.endsWith(pastel))
+                  wrongTint.push(`${group} 按鍵`);
               } else if (face !== white && face !== 'rgba(0, 0, 0, 0)')
                 wrongTint.push(`${group} 時間`);
             }
