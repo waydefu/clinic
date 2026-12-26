@@ -225,6 +225,8 @@ export const contacts = () => [
 export type Opt = {
   noShow?: boolean;
   contactsDone?: boolean;
+  /** 約好今天打的，改成昨天就該打。 */
+  callPassed?: boolean;
   notFound?: boolean;
   /** 查到的是「可以約回診」，約好後還能自己改期。 */
   returning?: boolean;
@@ -246,6 +248,9 @@ export async function api(page: Page, o: Opt = {}) {
             : x
         );
   const cts = o.empty || o.contactsDone ? [] : contacts();
+  if (o.callPassed)
+    for (const one of cts as any[])
+      if (one.nextCallOn === '2027-01-06') one.nextCallOn = '2027-01-05';
   const past =
     o.empty || o.contactsDone
       ? []

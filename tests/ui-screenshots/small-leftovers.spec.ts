@@ -97,6 +97,23 @@ for (const [width, height, big] of [
     await shot(page, `預約頁-第三步漏填${tail}`);
   });
 
+/** 登錄回診（選「要回診」，月曆打開）與建立預約：看下拉選單的字有沒有被切掉。 */
+async function openForms(page, take) {
+  await go(page, 'follow-up-section');
+  await page.getByRole('button', { name: '登錄回診' }).first().click();
+  const form = page.locator('.followup-form').first();
+  await form.locator('select[name="status"]').selectOption('required');
+  await expect(form.locator('.sc-month')).toBeVisible();
+  await form.evaluate((node) =>
+    node.closest('[data-followup-row]').scrollIntoView()
+  );
+  await page.waitForTimeout(300);
+  await take('登錄回診');
+  await go(page, 'booking-section');
+  await expect(page.locator('#slots .sc-month')).toBeVisible();
+  await take('建立預約');
+}
+
 for (const [width, height] of [
   [390, 844],
   [1280, 800]
@@ -122,6 +139,12 @@ for (const [width, height] of [
       await go(page, 'follow-up-section');
       await expect(page.getByText('要追的回診都處理完了')).toBeVisible();
       await shot(page, '工作臺-回診都處理完', ALL);
+    });
+    test('約好的日子過了', async ({ page }) => {
+      await staff(page, 'front', { callPassed: true });
+      await go(page, 'follow-up-section');
+      await expect(page.getByText('約好的日子過了').first()).toBeVisible();
+      await shot(page, '工作臺-回診約好的日子過了');
     });
     test('卡片', async ({ page }) => {
       await staff(page, 'admin', { noShow: true });
@@ -153,6 +176,15 @@ for (const [width, height] of [
       await waitForScrollIdle(page);
       await page.waitForTimeout(300);
       await shot(page, '工作臺-取消預約', ALL);
+    });
+    test('登錄回診與建立預約', async ({ page }) => {
+      await staff(page, 'front');
+      await openForms(page, (name) => shot(page, `工作臺-${name}`, ALL));
+    });
+    test('公告', async ({ page }) => {
+      await staff(page, 'admin');
+      await go(page, 'communications-section');
+      await shot(page, '工作臺-公告', ALL);
     });
     test('營業時間', async ({ page }) => {
       await staff(page, 'admin');
@@ -257,6 +289,21 @@ for (const [width, height, big] of [
       await go(page, id);
       await shot(page, `工作臺-${name}${tail}`);
     }
+  });
+
+for (const [width, height] of [
+  [320, 568],
+  [768, 1024],
+  [769, 1024]
+])
+  test(`workbench 下拉選單 放大 ${width}`, async ({ page }) => {
+    test.skip(PART !== 'workbench');
+    await page.setViewportSize({ width, height });
+    await staff(page, 'front');
+    await doubleText(page);
+    await openForms(page, (name) =>
+      shot(page, `工作臺-${name}文字放大200%`)
+    );
   });
 
 for (const [width, height] of [
