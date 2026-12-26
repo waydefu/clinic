@@ -12,7 +12,7 @@ import { CLEAR_LOOK, clearLook } from './support/clear-screen';
 import { ownFace } from './support/ink';
 import { paintedContrast } from './support/painted-contrast';
 import { expect, test } from './support/test';
-import { doubleText, splitWords } from './support/text-size';
+import { cutOptions, doubleText, splitWords } from './support/text-size';
 import {
   chooseCalendarSlot,
   login,
@@ -2586,6 +2586,50 @@ test.describe('手機版面', () => {
           split.push(`${panel}：${word}`);
       }
       expect(split).toEqual([]);
+    });
+
+  // 諮詢師、誰在追、狀態、年份與月份：選單裡的每一個選項都要看得完整。
+  for (const [width, percent] of [
+    [320, 100],
+    [320, 200],
+    [390, 200],
+    [768, 200],
+    [1280, 200]
+  ] as const)
+    test(`下拉選單的字不被切掉（${width}px，文字 ${percent}%）`, async ({
+      page
+    }) => {
+      const seed = {
+        rows: [
+          booking('appointment_1', '王小明', '09:00', 'confirmed', {
+            consultant: ASSIGNED
+          }),
+          ...DAY()
+        ],
+        contacts: [contact('appointment_a')]
+      };
+      await openStaff(page, seed, { width });
+      if (percent > 100) await doubleText(page, percent);
+      const cut: string[] = [];
+      for (const panel of [
+        'overview',
+        'follow-up-section',
+        'appointments-section',
+        'booking-section'
+      ]) {
+        await showPanel(page, panel);
+        await waitForScrollIdle(page);
+        for (const more of await page
+          .locator(`#${panel} [data-contact-more]:visible`)
+          .all())
+          await more.click();
+        cut.push(
+          ...(await cutOptions(page.locator(`#${panel}`))).map(
+            (text) => `${panel}：${text}`
+          )
+        );
+      }
+      expect(cut).toEqual([]);
     });
 
   for (const width of [320, 375, 390]) {

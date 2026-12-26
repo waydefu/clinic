@@ -17,7 +17,6 @@ import {
 import { activateFormPlaceholders } from './form-placeholders.js';
 import { icon } from './icons.js';
 import { telHref } from './contact-view-model.js';
-import { moreHtml } from './more-menu.js';
 import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
 import { scrollToElement } from './scroll-motion.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
@@ -30,6 +29,12 @@ import {
   waitingFollowUp,
   whatLine
 } from './admin-view.js';
+
+/** 「更多」：少用的動作收在裡面，按了在原地展開。樣式在 workbench-daily.css 的 .appt-more。 */
+const moreHtml = (inner) =>
+  inner === ''
+    ? ''
+    : `<details class="appt-more" data-card-more><summary class="button appt-card-btn">更多<span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary><div class="appt-more-list">${inner}</div></details>`;
 
 export const FLAG_REASON_MAX = 40;
 /** 代碼與 packages/contracts 的 ArrivalCorrectionReasonSchema 相同。 */

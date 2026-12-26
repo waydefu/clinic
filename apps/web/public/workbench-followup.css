@@ -343,7 +343,7 @@
   border-radius: 0;
   display: grid;
   gap: var(--space-sm);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   max-width: 52rem;
   padding: 0;
 }
@@ -500,6 +500,10 @@
 }
 
 @container contacts (max-width: 21rem) {
+  /* 只放大文字的 iPhone：「請選擇醫師指示」才放得進選單。 */
+  .followup-form {
+    padding-inline: var(--space-3xs);
+  }
   .contact-acts:has(> [data-contact-outcome='reached']) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

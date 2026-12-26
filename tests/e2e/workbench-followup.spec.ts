@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { inkOf, ownFace, setTheme } from './support/ink';
 import { expect, test } from './support/test';
-import { doubleText, onlyText } from './support/text-size';
+import { cutOptions, doubleText, onlyText } from './support/text-size';
 import {
   chooseCalendarSlot,
   chooseWho,
@@ -1997,6 +1997,79 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
           await pressable(page, [320, 340, 360, 390, 412, 480, 600, 768])
         ).toEqual([]);
       });
+  });
+
+  /** 打開「登錄回診」、選「要回診」，量每個下拉選單的每一個選項。 */
+  const cutInForm = async (
+    page: Page,
+    widths: readonly number[],
+    grow: (form: Locator) => Promise<void>
+  ) => {
+    await serve(page, {
+      contacts: [],
+      rows: [visit('appointment_visit_one')]
+    });
+    await phone(page, widths[0]);
+    await open(page);
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = page.locator('.followup-form');
+    await form.locator('select[name="status"]').selectOption('required');
+    await expect(form.locator('.sc-month')).toBeVisible();
+    await grow(form);
+    const cut: string[] = [];
+    for (const width of widths) {
+      await phone(page, width, 1024);
+      cut.push(
+        ...(await cutOptions(form)).map((text) => `${width}px：${text}`)
+      );
+    }
+    return cut;
+  };
+
+  test('登錄回診的下拉選單，每個選項的字都看得完整（文字 200%）', async ({
+    page
+  }) => {
+    expect(
+      await cutInForm(page, [320, 375, 390, 768, 769, 1280], () =>
+        doubleText(page)
+      )
+    ).toEqual([]);
+  });
+
+  test.describe('登錄回診：只放大文字', () => {
+    test.use({ isMobile: true });
+    test('下拉選單每個選項的字都看得完整（只放大文字 200%）', async ({
+      page
+    }) => {
+      expect(
+        await cutInForm(page, [320, 375, 390, 600, 768], (form) =>
+          onlyText(form.locator('button[type="submit"]'), 200)
+        )
+      ).toEqual([]);
+    });
+  });
+
+  test('換寬度時焦點留在同一位客人，不掉到頁首', async ({ page }) => {
+    await serve(page, { contacts: PEOPLE() });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    const acts = item.locator('.contact-acts');
+    for (const name of ['不要再聯絡', '之後再打']) {
+      await phone(page, 1280, 800);
+      await expect(summary(item)).toHaveCount(0);
+      await item.getByRole('button', { name, exact: true }).focus();
+      await phone(page, 640, 800);
+      await expect(summary(item), name).toBeFocused();
+    }
+    await phone(page, 900, 800);
+    await expect(summary(item)).toHaveCount(0);
+    await expect(acts.getByRole('button').first()).toBeFocused();
+    // 兩種寬度都有的那一顆，焦點不動。
+    const missed = item.getByRole('button', { name: '沒接', exact: true });
+    await missed.focus();
+    await phone(page, 640, 800);
+    await expect(summary(item)).toHaveCount(1);
+    await expect(missed).toBeFocused();
   });
 
   test('視窗剛好 768 寬：「更多」點得開，裡面三樣都用得到', async ({

@@ -127,3 +127,43 @@ export const splitWords = (page: Page, scope: string, sentence: string) =>
     },
     [scope, sentence] as const
   );
+
+/**
+ * 下拉選單裡看不完整的字，每一個選項都量。用同樣的字、同樣的寬排一次：一行放不下又不換行，或
+ * 換行後比選單高，就是被切掉。
+ */
+export const cutOptions = (scope: Locator) =>
+  scope.locator('select').evaluateAll((all) => {
+    // 「減少動態」把過渡縮成 0.01ms，剛換寬度的那一刻排列還沒換完：先走完再量。
+    for (const move of document.getAnimations()) move.finish();
+    return (all as HTMLSelectElement[])
+      .filter((select) => select.checkVisibility())
+      .flatMap((select) => {
+        const kept = select.selectedIndex;
+        const cut = [...select.options].flatMap((option) => {
+          select.selectedIndex = option.index;
+          const style = getComputedStyle(select);
+          const room = (sides: string[], size: number) =>
+            sides.reduce(
+              (left, side) =>
+                left - parseFloat(style.getPropertyValue(`padding-${side}`)),
+              size
+            );
+          const copy = document.createElement('div');
+          copy.textContent = option.text;
+          copy.style.cssText = `position:absolute;font:${style.font};font-size:${style.fontSize};line-height:normal;text-size-adjust:none;white-space:${style.whiteSpace};width:${room(['left', 'right'], select.clientWidth)}px`;
+          document.body.append(copy);
+          const wide = copy.scrollWidth > copy.clientWidth + 1;
+          const tall = copy.scrollHeight;
+          // 字本身的高度：扣掉行高多出來的空白。
+          copy.style.whiteSpace = 'nowrap';
+          const ink = tall - copy.scrollHeight + parseFloat(style.fontSize);
+          const fits =
+            !wide && ink <= room(['top', 'bottom'], select.clientHeight) + 1;
+          copy.remove();
+          return fits ? [] : [option.text];
+        });
+        select.selectedIndex = kept;
+        return cut;
+      });
+  });
