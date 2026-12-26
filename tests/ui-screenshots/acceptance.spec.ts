@@ -10,7 +10,9 @@ import { expect, test } from '../e2e/support/test';
 import { doubleText } from '../e2e/support/text-size';
 import { reviewCard } from '../e2e/support/calendar-review';
 import {
+  STORAGE_KEY,
   chooseCalendarSlot,
+  createBooking,
   login,
   openCard,
   openCardMore,
@@ -19,7 +21,7 @@ import {
   suppressDailyNotice,
   waitForScrollIdle
 } from '../e2e/support/workbench';
-import { NOW, api, bookings, iso, plus } from './acceptance-data';
+import { NOW, api, bookings, iso, person, plus } from './acceptance-data';
 
 const OUT = process.env.SHOT_DIR ?? 'test-results/acceptance';
 mkdirSync(OUT, { recursive: true });
@@ -256,7 +258,7 @@ const LIST = () => [
     ...at('2027-01-13', '14:00')
   }
 ];
-async function review(page, list, patients = []) {
+async function review(page, list, patients = [], hold = false) {
   const r = { list };
   await page.clock.setFixedTime(new Date(NOW));
   await suppressDailyNotice(page);
@@ -291,7 +293,8 @@ async function review(page, list, patients = []) {
         conflictCount: 0,
         expiresAt: iso('2027-02-05', '14:00')
       });
-    if (p === '/v1/calendar/candidates' && m === 'GET') return j(r.list);
+    if (p === '/v1/calendar/candidates' && m === 'GET')
+      return hold ? undefined : j(r.list);
     const d = /^\/v1\/calendar\/candidates\/([^/]+)\/[a-z]+$/.exec(p);
     if (d && m === 'POST') {
       r.list = r.list.filter((c) => c.candidateId !== d[1]);
@@ -309,7 +312,7 @@ async function review(page, list, patients = []) {
     return j({ error: { code: 'NOT_FOUND' } }, 404);
   });
   await page.goto('/staff?calendarPilot=1');
-  await expect(page.locator('[data-candidates]')).toBeAttached();
+  if (!hold) await expect(page.locator('[data-candidates]')).toBeAttached();
   await page.waitForTimeout(700);
 }
 
@@ -681,6 +684,98 @@ for (const [width, height] of [
       await shot(page, '工作臺商務頁-驗收');
     });
 
+    // 主管才看得到的設定頁。
+    test('工作臺 設定', async ({ page }) => {
+      await staff(page, 'admin');
+      await go(page, 'schedule-section');
+      await shot(page, '工作臺營業時間頁-一般', ALL);
+      await go(page, 'accounts-section');
+      await shot(page, '工作臺人員與權限頁-一般', ALL);
+    });
+    // 個管還沒接後端，只有純合成的工作臺看得到：先建一筆，再補幾位看完診的。
+    test('工作臺 個管', async ({ page }) => {
+      await page.clock.setFixedTime(new Date(NOW));
+      await login(page, 'admin');
+      await createBooking(page, {
+        name: person(5).name,
+        phone: person(5).phone
+      });
+      await page.evaluate(
+        ({ key, people }) => {
+          const state = JSON.parse(localStorage.getItem(key));
+          const visit = state.appointments[0];
+          const who = state.patients.find((row) => row.id === visit.patientId);
+          state.appointments = people.map(({ startsAt, kind }, i) => ({
+            ...visit,
+            id: `appointment_case_${i}`,
+            patientId: `patient_case_${i}`,
+            slotId: `slot_case_${i}`,
+            startsAt,
+            bookingKind: kind,
+            status: 'completed',
+            arrivedAt: startsAt,
+            completedAt: startsAt
+          }));
+          state.patients = people.map(({ name, phone }, i) => ({
+            ...who,
+            id: `patient_case_${i}`,
+            name,
+            phone
+          }));
+          state.caseAssignments = [
+            {
+              id: 'case_assignment_2',
+              appointmentId: 'appointment_case_2',
+              patientId: 'patient_case_2',
+              managerId: 'manager_test_002',
+              status: 'active',
+              assignedAt: people[2].startsAt,
+              assignedBy: 'staff_admin',
+              ruleVersion: 'synthetic-v1'
+            }
+          ];
+          localStorage.setItem(key, JSON.stringify(state));
+        },
+        {
+          key: STORAGE_KEY,
+          people: [
+            ['2027-01-06', '12:15', 'follow_up'],
+            ['2027-01-06', '12:30', 'initial'],
+            ['2027-01-05', '15:30', 'initial'],
+            ['2027-01-02', '13:30', 'initial']
+          ].map(([day, time, kind], i) => ({
+            ...person(i),
+            startsAt: iso(day, time),
+            kind
+          }))
+        }
+      );
+      await page.reload();
+      await go(page, 'case-section');
+      await expect(page.locator('[data-case-row]')).toHaveCount(4);
+      await shot(page, '工作臺個管頁-一般', ALL);
+    });
+    // 資料還沒回來的那幾秒：讀取一直不回。
+    test('預約頁 載入中', async ({ page }) => {
+      await booking(page, { slotsHold: true });
+      await page.waitForTimeout(800);
+      await shot(page, '預約頁-載入中', ALL);
+      await page.locator('#patient-services [data-service]').first().click();
+      await page.waitForTimeout(300);
+      await shot(page, '預約頁-載入中先選了項目');
+    });
+    test('工作臺 載入中', async ({ page }) => {
+      await staff(page, 'front');
+      await page.route('**/v1/**', () => {});
+      await page.reload();
+      await page.waitForTimeout(800);
+      await shot(page, '工作臺今天頁-載入中', ALL);
+    });
+    test('日曆審核 載入中', async ({ page }) => {
+      await review(page, [], [], true);
+      await shot(page, '日曆審核-載入中', ALL);
+    });
+
     test('日曆審核 清單', async ({ page }) => {
       await review(page, LIST());
       await expect(page.locator('[data-candidates] > li')).toHaveCount(3);
@@ -829,6 +924,28 @@ test('工作臺 放大 1280', async ({ page }) => {
   await shot(page, '工作臺回診頁-文字放大200%');
   await go(page, 'appointments-section');
   await shot(page, '工作臺找預約-文字放大200%');
+});
+
+// 手機把字放大兩倍：日曆審核的清單、確認框與補資料的表單。
+test('日曆審核 放大 375', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await review(page, LIST());
+  await expect(page.locator('[data-candidates] > li')).toHaveCount(3);
+  await doubleText(page);
+  await page.waitForTimeout(300);
+  await shot(page, '日曆審核-待審清單文字放大200%');
+  await reviewCard(page, moved.patient.name)
+    .getByRole('button', { name: '採用 Google 的時間' })
+    .click();
+  await shot(page, '日曆審核-按了採用Google的時間文字放大200%', DIALOG);
+  await page.getByRole('button', { name: '返回，不處理' }).click();
+  await reviewCard(page, '格式需修正')
+    .getByRole('button', { name: '設成忙碌時段' })
+    .click();
+  const dialog = page.locator('dialog.cp-dialog[open]');
+  await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('請選原因。');
+  await shot(page, '日曆審核-沒選原因就送出文字放大200%', DIALOG);
 });
 
 // 沒有事情要處理的三個畫面與兩個完成畫面：最窄的手機，以及手機把字放大兩倍。
