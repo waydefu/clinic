@@ -837,9 +837,9 @@ export class CalendarSyncEngine {
             continue;
           }
 
-          // Only a hand-made event can become a new booking. One that carries
-          // our own appointment id is a booking already, readable or not, so
-          // its card offers neither a pre-fill nor a patient to book for.
+          // An event that belongs to a booking now, readable or not, is no new
+          // booking: its card offers neither a pre-fill nor a patient to book
+          // for. An event whose takeover was given up is hand-made again.
           const bookable =
             kind === 'unmatched' &&
             event.status !== 'cancelled' &&
