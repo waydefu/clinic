@@ -172,6 +172,10 @@
   margin: 0;
 }
 
+.contact-owner b {
+  color: var(--ink);
+}
+
 .contact-owner select {
   min-block-size: var(--control-height-md);
   min-inline-size: 0;
