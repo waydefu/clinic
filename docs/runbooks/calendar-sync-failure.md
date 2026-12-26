@@ -131,7 +131,8 @@ corepack pnpm --filter @beauessence/contracts --filter @beauessence/domain --fil
 Google 比對。同一批的其他事件照常同步。
 
 - 事件還是診所寫出去的樣子：只記警告，日曆審核頁沒有卡片。
-- 事件被改過時間或刪掉：審核頁開一張「看不懂」的卡片。按「標記已處理」只是拿掉卡片，不動 Google。
+- 事件被改過時間或刪掉：審核頁開一張卡片請人處理。這筆預約診所已經有了，**不要照卡片再新增一筆**；
+  把卡片標成已處理只是拿掉它，不動 Google。
 - **修好紀錄後，如果那段期間有開過卡片，要讓那筆預約再變更一次**（做法見上方操作步驟第 4 步），
   或在 Google 上再動一次那個事件。事件沒有再變時，同步不會回頭重比，兩邊的時間會一直不一樣；夜間日曆
   比對會抓到這種差異。
@@ -284,7 +285,7 @@ upsert 工作重試時會重讀預約狀態：`confirmed` 與 `cancelled` 都寫
   減 5 分鐘，再不行用設定的 `createdAt`；三者都讀不到時直接告警。
 - **排程暫停（Scheduler PAUSED）或維護期間，若 `inboundEnabled`／`outboundEnabled` 仍為
   true，出現 `sync_stale` 屬預期**，不代表新故障：判斷只看這兩個開關為 true 且最後一次成功
-  同步已超過 10 分鐘（`calendar-pilot-health.ts:29`、`:143-149`），不看排程是否開著。
+  同步已超過 10 分鐘（`calendar-pilot-health.ts` 的 `SYNC_STALE_AFTER_MS`），不看排程是否開著。
   要確認是不是真故障，先確認排程狀態；排程恢復後下一輪成功同步，告警自然消失。
   兩個開關為 false 時不判 `sync_stale`。
 

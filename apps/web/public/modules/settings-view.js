@@ -14,6 +14,8 @@ import { escapeHtml, formatDateTime } from './ui-format.js';
 export const auditLabels = {
   appointment_confirmed: '建立預約',
   appointment_notes_updated: '修改備註',
+  appointment_nhi_card_missing_recorded: '補記未帶健保卡',
+  appointment_nhi_card_missing_cleared: '拿掉未帶健保卡註記',
   cancellation_requested: '提出取消',
   appointment_cancelled: '確認取消',
   appointment_arrived: '標記到診',
@@ -46,6 +48,8 @@ export const auditLabels = {
 const appointmentActions = new Set([
   'appointment_confirmed',
   'appointment_notes_updated',
+  'appointment_nhi_card_missing_recorded',
+  'appointment_nhi_card_missing_cleared',
   'cancellation_requested',
   'appointment_cancelled',
   'appointment_arrived',

@@ -263,7 +263,7 @@
 - **未到**：過了預約時間 30 分鐘、還是「已約」的，系統自動顯示「未到」。只是顯示，不放出時段；客人晚到照常按「到診」，不需要主管。還沒超過 30 分鐘的照常顯示「已約」。（[NO-SHOW-SPLIT-2026-12-23](phase-1-decision-register.md#no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認)）
 - **爽約**：櫃台確認客人沒來才算，時段會放出。只能在預約開始時間之後標記。客人事前打電話說不來，走「取消」，不記爽約。（[NO-SHOW-SPLIT-2026-12-23](phase-1-decision-register.md#no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認)、[VISIT-TRANSITION-TIMING-2026-12-02](phase-1-decision-register.md#visit-transition-timing-2026-12-02爽約到診的時間規則與月報維護費)）
 - **爽約按錯**：主管與維護者可以在當天（台北時間）改回「預約成立」或「已到診」，原因只有「誤按」「客人遲到但已到」兩種。時段已被別人約走、客人的預約已達上限，或時段已不開放時，不能改回。（[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
-- **沒帶健保卡**：完成看診時，可以另外記下「這一次到診沒帶健保卡」。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
+- **沒帶健保卡**：完成看診時，可以另外記下「這一次到診沒帶健保卡」；完成之後也可以補記或拿掉，能按「完成看診」的人才能做，每次都留操作紀錄。（[NHI-CARD-CORRECTION-2026-12-27](phase-1-decision-register.md#nhi-card-correction-2026-12-27完成看診之後可以補記或拿掉未帶健保卡)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 
 ### 回診
 
@@ -690,7 +690,8 @@
 - **還沒核定的工程選擇**：W3 那批標示不需負責人核准的工作包，採拒絕、少揭露等保守做法，並在 PR 註明「Claude 裁定待負責人事後知悉」（暫行）。雲端、部署、權限、金鑰、真實資料與業務決定不適用，仍要另行授權。（[2026-11-09 W3 保守工程裁定](phase-1-decision-register.md#2026-11-09-w3-保守工程裁定待負責人知悉)）
 - **班表輸入上限**：日期例外最多 366 筆，不開放時段最多 500 筆，超過就拒收。（[2026-11-23 RC 剩餘項目負責人決定](phase-1-decision-register.md#2026-11-23-rc-剩餘項目負責人決定b-35b-25b-20rc-04)）
 - **營業時間核對**：自動檢查要連同給搜尋引擎讀的結構化資料一起核對，不只核對畫面上的文字。（[D-016 partial: Calendar must syn…](phase-1-decision-register.md#d-016-partial-calendar-must-synchronize-with-the-workbench---2026-07-28)）
-- **排在交付後的工程**：CI 加固，以及其餘的低優先項目與美術低優先項目，併入交付後的維運清單，交付後再做。（[PHASE1-DELIVERY-2026-12-02](phase-1-decision-register.md#phase1-delivery-2026-12-02交接完成日-1210窗口就緒即開)、[PHASE1-FIX-PLAN-DECISIONS-2026-12-02](phase-1-decision-register.md#phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13)、[DELIVERY-DATE-2026-12-15](phase-1-decision-register.md#delivery-date-2026-12-15交付日由-1219-改為-1225)）
+- **已記錄的瑕疵**：稽核與審查記下的瑕疵不留到下次，不論優先度（低優先與美術低優先也算），一起修完再做總稽核；修法會改預約規則、公開契約、儲存格式、索引、基礎設施或告知文字的，先問負責人。（[FIX-RECORDED-FLAWS-2026-12-27](phase-1-decision-register.md#fix-recorded-flaws-2026-12-27已記錄的瑕疵不留到下次)）
+- **排在交付後的工程**：CI 加固併入交付後的維運清單，交付後再做。（[PHASE1-DELIVERY-2026-12-02](phase-1-decision-register.md#phase1-delivery-2026-12-02交接完成日-1210窗口就緒即開)、[PHASE1-FIX-PLAN-DECISIONS-2026-12-02](phase-1-decision-register.md#phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13)、[DELIVERY-DATE-2026-12-15](phase-1-decision-register.md#delivery-date-2026-12-15交付日由-1219-改為-1225)）
 
 ### 文件與治理
 
@@ -855,6 +856,7 @@ f44ce14e551d d-010-infrastructure-and-resilience-target-approved---2026-07-28
 b244ef306e9c demo-result-2026-12-14演示驗收記-defer1219-前完成產品hold-pr-審查通過即合併
 52576e2f776a e2e-webkit-goto-allowance-2026-12-08webkit-首次導覽逾時重試通過時不擋-ci
 a794c450ff6a expansion-s-surgery-follow-up-payment-and-calendar-inbound---2026-07-28
+18315d2a0a0b fix-recorded-flaws-2026-12-27已記錄的瑕疵不留到下次
 9939264a8fea follow-up-ends-with-visit-2026-12-23刪掉醫師說要回診的就診回診資格一起取消
 42030f1a4fca fonts-system-stack-retained---2026-07-27
 ff57e6b0ffdc fs-001-first-stage-product-scope--2026-09-11
@@ -870,6 +872,7 @@ df754c5aa7d3 ip-001-internal-preproduction-and-internal-test-route--2026-09-13
 191822ac647a legal-basis-2026-12-08預約資料定性與蒐集依據依法規原文
 afff78404164 maintainer-role-2026-12-15維護者角色維護者頁與它的權限
 a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診所用量
+8cff2918308b nhi-card-correction-2026-12-27完成看診之後可以補記或拿掉未帶健保卡
 3a631002ae5b no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認
 667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
 c8dc9ed496c9 original-2026-07-23-record

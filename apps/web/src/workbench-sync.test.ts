@@ -202,6 +202,25 @@ describe('applyEditWrite', () => {
     });
   });
 
+  it('adds and removes the no-card mark from the answer', () => {
+    const state = make() as {
+      appointments: Array<{ status: string; nhiCardMissing?: true }>;
+    };
+    const apply = (nhiCardMissing: boolean) =>
+      applyEditWrite(
+        state,
+        '/bookings/a1/nhi-card',
+        { nhiCardMissing },
+        { appointmentId: 'a1', nhiCardMissing },
+        'T'
+      );
+    expect(apply(true)).toBe(true);
+    expect(state.appointments[0]?.nhiCardMissing).toBe(true);
+    expect(apply(false)).toBe(true);
+    expect(state.appointments[0]).not.toHaveProperty('nhiCardMissing');
+    expect(state.appointments[0]?.status).toBe('confirmed');
+  });
+
   it('leaves other paths to the caller', () => {
     expect(applyEditWrite(make(), '/bookings/a1/cancel', {}, {}, 'T')).toBe(
       false

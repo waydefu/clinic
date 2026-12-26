@@ -224,6 +224,13 @@
       "notes": "Test-only slot fixtures require NODE_ENV=test, explicit constructor opt-in and a loopback Firestore emulator; deployed modules never opt in."
     },
     {
+      "name": "K_SERVICE",
+      "class": "RUNTIME_DERIVED",
+      "requiredFor": ["api"],
+      "cloudRequired": false,
+      "notes": "Cloud Run sets this service name itself. The API only checks that it is present, to tell a cloud service without a project name from a local process."
+    },
+    {
       "name": "FIRESTORE_EMULATOR_HOST",
       "class": "RUNTIME_DERIVED",
       "requiredFor": ["api", "worker"],

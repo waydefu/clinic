@@ -26,6 +26,8 @@ import type {
   IdentityReviewRequest,
   IdentityReviewResult,
   IntakeBookableInput,
+  NhiCardMissingRequest,
+  NhiCardMissingResult,
   NotesUpdateRequest,
   NotesUpdateResult,
   PatientFlagRequest,
@@ -41,6 +43,7 @@ import {
 import {
   assignConsultant,
   setPatientFlag,
+  setNhiCardMissing,
   updateNotes
 } from './booking/appointment-details.js';
 import type { BookingContext } from './booking/booking-context.js';
@@ -182,6 +185,12 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     within?: Transaction
   ): Promise<ReservationResult> {
     return rescheduleAppointment(this.booking, request, within);
+  }
+
+  public setNhiCardMissing(
+    request: NhiCardMissingRequest
+  ): Promise<NhiCardMissingResult> {
+    return setNhiCardMissing(this.booking, request);
   }
 
   public updateNotes(request: NotesUpdateRequest): Promise<NotesUpdateResult> {

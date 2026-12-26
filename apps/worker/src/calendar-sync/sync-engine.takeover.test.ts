@@ -42,6 +42,7 @@ class Repository implements CalendarSyncRepository {
   public readonly commits: CalendarSyncCommit[] = [];
   public readonly takeovers = new Map<string, string>();
   public readonly lookups: string[] = [];
+  public readonly unreadableAppointments = new Set<string>();
   public appointments = new Map<
     string,
     {
@@ -73,6 +74,11 @@ class Repository implements CalendarSyncRepository {
     return Promise.resolve(undefined);
   }
   public loadAuthoritativeAppointment(appointmentId: string) {
+    if (this.unreadableAppointments.has(appointmentId))
+      return Promise.resolve({
+        unreadable: true as const,
+        readVersion: { seconds: 1, nanoseconds: 0 }
+      });
     return Promise.resolve(this.appointments.get(appointmentId));
   }
   public hasPendingClinicProjection(): Promise<boolean> {
@@ -145,6 +151,7 @@ async function sync(
   return {
     summary,
     candidate: repository.commits[0]?.mutations[0]?.candidate,
+    suggestionContact: repository.commits[0]?.mutations[0]?.suggestionContact,
     mirror: repository.commits[0]?.mutations[0]?.mirror
   };
 }
@@ -247,6 +254,30 @@ describe('the title pre-fill on an unmatched event', () => {
       expect(candidate).not.toHaveProperty('titlePrefill');
     }
   );
+
+  it('has none, nor a patient to look up, for the clinic’s own event moved while its booking cannot be read', async () => {
+    const repository = new Repository();
+    repository.takeovers.set(HAND_ID, APPOINTMENT_ID);
+    repository.unreadableAppointments.add(APPOINTMENT_ID);
+    const { candidate, suggestionContact } = await sync(
+      repository,
+      takenOverEvent({
+        summary: TITLE,
+        start: { dateTime: '2030-01-02T05:00:00.000Z' },
+        end: { dateTime: '2030-01-02T05:30:00.000Z' }
+      })
+    );
+    expect(candidate).toMatchObject({
+      kind: 'unmatched',
+      localRecordId: APPOINTMENT_ID
+    });
+    expect(candidate).not.toHaveProperty('titlePrefill');
+    expect(suggestionContact).toBeUndefined();
+    // The same event made by hand is one staff may book.
+    const byHand = await sync(new Repository(), handMade(TITLE, 'confirmed'));
+    expect(byHand.candidate).toHaveProperty('titlePrefill');
+    expect(byHand.suggestionContact).toBeDefined();
+  });
 
   it('opens nothing, so has no pre-fill, once the event is deleted in Google', async () => {
     const repository = new Repository();
