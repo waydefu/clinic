@@ -93,7 +93,7 @@ describe('calendar review per-field comparison', () => {
       }
     });
     expect(time).toEqual({
-      field: '時間（台北）',
+      field: '時間',
       clinic: ['9月8日（日）', '14:00'],
       google: ['9月9日（一）', '10:00'],
       same: false
@@ -530,9 +530,7 @@ describe('candidate headline: one sentence for every kind', () => {
         kind: 'invalid_format',
         displayLabel: '格式需修正'
       })
-    ).toBe(
-      '請先看 Google 日曆上的標題。是預約或忙碌就補上資料，都不是就不採用'
-    );
+    ).toBe('先看 Google 日曆上的標題。預約或忙碌就補上資料，都不是就不採用');
     const moved = { ...named, kind: 'update_appointment' };
     expect(candidateDetail({ ...moved, before })).toBe('初診 止鼾');
     // 讀不到診所的時間：先叫人重新讀取，不叫人直接選。

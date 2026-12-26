@@ -239,7 +239,7 @@
 
 - **已結束的收成一行**：今天頁把已經結束的預約收成一行「已結束 N 位」，按了才展開；沒有進行中的預約時直接展開。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
 - **人數怎麼算**：今天頁與本週頁同一個算法：爽約與取消不算進位數，爽約另外標「爽約 N」。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
-- **沒有事情要處理與更新不了**：今天沒有預約（或沒有門診）、回診都追完了，和日曆審核的「目前沒有要確認的」同一個樣子：中間是診所的樹，下面一句大字、一行小字，淡彩襯底，沒有外框，不能按；約好了仍用橫幅寫。讀不到新資料時用紅框寫「現在更新不了」和這是幾點的資料，並留「重新整理資料」。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
+- **沒有事情要處理與更新不了**：今天沒有預約（或沒有門診）、回診都追完了，和日曆審核都處理完（標題寫「日曆的變更都處理完了」，中間寫「有新的變更會列在這裡」）同一個樣子：中間是診所的樹，下面一句大字、一行小字，淡彩襯底，沒有外框，不能按；約好了仍用橫幅寫。讀不到新資料時用紅框寫「現在更新不了」和這是幾點的資料，並留「重新整理資料」。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
 - **顯示全名與完整手機**：預約相關清單顯示客人全名與完整手機，不遮；初診列印頁與建立預約表單也顯示完整手機。通知列的手機照舊遮住。目前只適用測試環境的假資料。（[STAFF-LIST-PATIENT-DISPLAY-2026-11-23](phase-1-decision-register.md#staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機)、[PATIENT-LOOKUP-RESULT-DISPLAY-2026-12-09](phase-1-decision-register.md#patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示)）
 - **不顯示預約末碼**：櫃台與主管都看不到預約末碼，只留給開發維運查問題。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **每頁筆數**：預約清單每頁最多 50 筆，往下再載；還沒載完時顯示「至少 N 筆」。（[2026-11-04：INGRESS K6 與 LIST 清單契約](phase-1-decision-register.md#2026-11-04ingress-k6-與-list-清單契約)）

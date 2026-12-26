@@ -111,13 +111,6 @@ const FILTERS = {
   look: '要看一下'
 };
 
-function calendarPilotFirebaseApp(config) {
-  const existing = getApps().find(
-    (app) => app.name === CALENDAR_PILOT_FIREBASE_APP
-  );
-  return existing ?? initializeApp(config, CALENDAR_PILOT_FIREBASE_APP);
-}
-
 /** 只動這台電腦上的登入，不連網路：斷線或維護中也要做得完。 */
 export async function signOutCalendarPilotFirebase() {
   reauthReuse.clear();
@@ -220,17 +213,16 @@ function confirmAction(
     heading.id = 'cp-confirm-heading';
     const text = textNode('p', '', detail);
     text.id = 'cp-confirm-detail';
-    if (change) {
-      // 和清單同一種大時間：「15:30 → 16:00」；換了一天才寫成兩行、兩邊都有日期。
-      const [from, to] = change.map(whenSpans);
-      const sameDay = change[0][0] === change[1][0];
-      for (const parts of sameDay
-        ? [[...from, textNode('span', '', '→'), ...to.slice(-1)]]
-        : [[...from, '→'], to]) {
-        const value = textNode('span', 'cp-value', '');
-        value.append(...parts);
-        text.append(value);
-      }
+    // 時間（陣列）和清單同一種大字，其他照寫。日期一定寫：結束拖到隔天時，只寫後半會
+    // 把隔天的結束當成新的開始。
+    for (const piece of change || []) {
+      const value = textNode(
+        'span',
+        Array.isArray(piece) ? 'cp-value' : '',
+        ''
+      );
+      value.append(...whenSpans(piece));
+      text.append(value);
     }
     text.append(...textNode('p', '', after).childNodes);
     dialog.setAttribute('aria-labelledby', heading.id);
@@ -382,13 +374,6 @@ const endSessionAndReload = async () => {
   location.reload();
 };
 
-// 只有工作臺會要求重新登入。說明卡要先出現：登出一開始就會清掉登入狀態。登出沒完成
-// 時重新載入，開機流程會顯示「登出未完成」與重試。
-function endSessionAfterWrongAccount() {
-  showSessionEnded(WRONG_ACCOUNT_MESSAGE);
-  endSession().catch(() => location.reload());
-}
-
 /** 每次都讓人選帳號：共用的電腦上不會沿用上一個人的。 */
 const googleProvider = () =>
   new GoogleAuthProvider().setCustomParameters({ prompt: 'select_account' });
@@ -401,7 +386,12 @@ async function freshIdToken() {
     actorId: calendarPilotVerifiedActor()?.actorId,
     user,
     reuse: reauthReuse,
-    onWrongAccount: endSessionAfterWrongAccount,
+    // 只有工作臺會要求重新登入。說明卡要先出現：登出一開始就會清掉登入狀態。登出沒
+    // 完成時重新載入，開機流程會顯示「登出未完成」與重試。
+    onWrongAccount() {
+      showSessionEnded(WRONG_ACCOUNT_MESSAGE);
+      endSession().catch(() => location.reload());
+    },
     async popup() {
       const result = await reauthenticateWithPopup(user, googleProvider());
       return result.user.getIdToken(true);
@@ -657,12 +647,12 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
   const clinic = at(candidate.before);
   const ours = clinic || '診所的時間';
   const theirs = google || ' Google 的時間';
-  // 選哪一個時間：只寫會變的那一邊，從幾點變成幾點。有一邊的時間讀不到就兩邊各寫
-  // 一行文字。
+  // 選哪一個時間：一行寫會變的那一邊從幾點改成幾點，一行寫另一邊不變。有一邊的時間
+  // 讀不到就兩邊各寫一行文字。
   const known = Array.isArray(from) && Array.isArray(to);
   const sides = (changing, ours, google) =>
     known
-      ? `${name}\n${changing}`
+      ? `${name}\n${changing}：從 `
       : `${name}\n診所：${clinic ? '' : '現在讀不到時間，'}${ours}\nGoogle 日曆：${google}\n${clinic ? '' : '可以先返回，按「重新讀取」，讀到時間再決定。\n'}`;
   const useGoogle = (action, after) =>
     decision(
@@ -676,7 +666,7 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
       ),
       true,
       after,
-      known && [from, to]
+      known && [from, ' 改成 ', to, '\nGoogle 日曆：不變\n']
     );
   const deleted = candidate.kind === 'cancel_appointment';
   // 要選哪一邊的卡片，「保留診所」一律排在前面。
@@ -703,7 +693,7 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
           !candidate.visit
           ? CHANGEABLE
           : UNDOABLE,
-        known && [to, from]
+        known && [to, ' 改回 ', from, '\n診所：不變\n']
       );
   // 兩邊都沒有東西會變：不用紅字。伺服器不收「放回來」，「無法復原」照實留著。
   if (isGone(candidate) || neverClosed(candidate))
@@ -943,6 +933,8 @@ function candidateItem(candidate, correctionContext) {
   // 只有一個原因時寫成一句話，不放項目符號。
   else if (errors.length === 1) validation.classList.add('cp-single');
   const actions = item.querySelector('.cp-actions');
+  // 看不懂的事件：先看是哪一天幾點，再看怎麼處理。
+  if (headline.mark === '要看一下') title.after(item.querySelector('.cp-diff'));
   if (
     candidate.kind === 'invalid_format' &&
     candidate.status !== 'unmatched' &&
@@ -1576,7 +1568,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     if (candidates.length > 0)
       lead.append(
         ...withBreaks(
-          `${candidates.length} 筆要確認${candidates.length > 1 ? '，照日期排，讀不到時間的在最後' : ''}。確認前，診所的預約不變，Google 已是新的。`.match(
+          `${candidates.length} 筆要確認${candidates.length > 1 ? '，照日期排，讀不到時間的在最後' : ''}。Google\u00a0已經改了，診所等確認後才改。`.match(
             /.+?[，。]/g
           )
         )
@@ -1587,7 +1579,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
         lead.setAttribute('data-clear', '');
         // 樣子在 clear-banner.css，和「今天沒有預約」同一套；窄的時候在這裡換行。
         lead.innerHTML = assertRenderable(
-          `<strong>目前沒有<wbr>要確認的</strong>${sync.lastSuccessfulSyncAt ? `<span>上次同步 ${displayTime(sync.lastSuccessfulSyncAt)}</span>` : ''}`
+          `<strong>有新的變更<wbr>會列在這裡</strong>${sync.lastSuccessfulSyncAt ? `<span>上次同步 ${displayTime(sync.lastSuccessfulSyncAt)}</span>` : ''}`
         );
         // 都處理完：只留一個標題，焦點也回到它。還有沒送到或要看一下的（或這個角色
         // 讀不到有沒有）就不說「都一致」。
@@ -1909,7 +1901,10 @@ async function handoffToStaffWorkbench() {
 
 void bootCalendarPilot({
   initializeAuth: (config) =>
-    (auth = getAuth(calendarPilotFirebaseApp(config))),
+    (auth = getAuth(
+      getApps().find(({ name }) => name === CALENDAR_PILOT_FIREBASE_APP) ??
+        initializeApp(config, CALENDAR_PILOT_FIREBASE_APP)
+    )),
   mountRoot() {
     root = document.createElement('div');
     root.className = 'calendar-pilot-root';

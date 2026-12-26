@@ -80,7 +80,7 @@ export function rangeParts(startsAt, endsAt) {
 export const CLINIC_SOURCE = '診所';
 export const GOOGLE_SOURCE = 'Google 日曆';
 export const NO_CLINIC = '診所沒有這筆';
-const TIME_FIELD = '時間（台北）';
+const TIME_FIELD = '時間';
 
 function timed(item, startOnly) {
   if (!item?.startsAt || !item?.endsAt) return null;
@@ -374,7 +374,7 @@ export function candidateDetail(candidate, takeable = false, busyOnly = false) {
   if (candidate.displayLabel === '格式需修正')
     return (
       clinicOnly ||
-      `請先看 Google 日曆上的標題。${busyOnly ? '\n是忙碌：按「設成忙碌時段」\n是客人的預約：到工作臺建立，再按「不採用這筆事件」，最後刪掉 Google 日曆那一格\n都不是：按「不採用這筆事件」' : '是預約或忙碌就補上資料，都不是就不採用'}`
+      `先看 Google 日曆上的標題。${busyOnly ? '\n忙碌：按「設成忙碌時段」\n客人的預約：到工作臺建立，再按「不採用這筆事件」，最後刪 Google 那一格\n都不是：按「不採用這筆事件」' : '預約或忙碌就補上資料，都不是就不採用'}`
     );
   const what = candidate.appointmentPatientName
     ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。

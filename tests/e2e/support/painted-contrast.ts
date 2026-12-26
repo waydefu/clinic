@@ -16,7 +16,6 @@ export async function paintedContrast(
       color: string;
       box: { x: number; y: number; width: number; height: number };
     }[] = [];
-    const owners = new Set<HTMLElement>();
     while (words.nextNode()) {
       const part = words.currentNode;
       const owner = part.parentElement!;
@@ -31,20 +30,18 @@ export async function paintedContrast(
       for (const { x, y, width, height } of range.getClientRects())
         if (width > 0 && height > 0)
           inks.push({ color, box: { x, y, width, height } });
-      owners.add(owner);
     }
-    // 顏色都讀完才一起變透明：先變的那一段，裡面的字會跟著繼承到透明。
-    for (const owner of new Set([node, ...owners])) {
-      owner.style.setProperty('transition', 'none');
-      owner.style.setProperty('color', 'transparent', 'important');
-    }
+    // 整頁的字一起變透明：旁邊的字和這幾個字的外框重疊時，不是這幾個字的底。
+    const plain = new CSSStyleSheet();
+    plain.replaceSync(
+      '* { color: transparent !important; transition: none !important; }'
+    );
+    document.adoptedStyleSheets.push(plain);
     return inks;
   });
   const shot = await page.screenshot();
-  await text.evaluate((node: HTMLElement) => {
-    for (const part of [node, ...node.querySelectorAll<HTMLElement>('*')])
-      for (const name of ['color', 'transition'])
-        part.style?.removeProperty(name);
+  await page.evaluate(() => {
+    document.adoptedStyleSheets.pop();
   });
   // 截圖只截得到畫面裡的：有一段在畫面外就量不到，直接說，不當成量過了。
   const { width, height } = page.viewportSize()!;
