@@ -212,17 +212,20 @@ export function createTools(k) {
       <div class="cp-correction-send"><button class="cp-button cp-button-primary" type="submit">建立這筆預約</button></div>
     </div>`);
     activateFormPlaceholders(dialog);
-    // 寫出 Google 日曆上的原始時間，看得出要修的是哪一筆。放在固定的標題列下面：
-    // 320 寬時它在標題列裡要占三行，標題列就超過對話框的四分之一。
+    // 寫出原本的日期與時間，和清單同一種大時間，看得出要修的是哪一筆；Google 上的
+    // 讀不出來就寫診所那一筆的。放在固定的標題列下面：320 寬時它在標題列裡要占三行，
+    // 標題列就超過對話框的四分之一。
     const original = document.createElement('p');
     original.className = 'cp-subtle';
-    if (candidate.startsAt === null || candidate.endsAt === null)
-      original.textContent = 'Google 日曆上的時間無法判讀';
-    else
-      original.append(
-        'Google 日曆：',
-        ...whenSpans(rangeParts(candidate.startsAt, candidate.endsAt))
-      );
+    const known = [candidate, candidate.before].find(
+      (item) => item?.startsAt && item.endsAt
+    );
+    if (known) {
+      const value = document.createElement('span');
+      value.className = 'cp-value';
+      value.append(...whenSpans(rangeParts(known.startsAt, known.endsAt)));
+      original.append(known === candidate ? 'Google 日曆：' : '診所：', value);
+    } else original.append('Google 日曆上的時間無法判讀');
     original.append(' ', openInGoogle(candidate));
     dialog.querySelector('[data-correction-form] > .cp-row').after(original);
     const form = dialog.querySelector('[data-correction-form]');

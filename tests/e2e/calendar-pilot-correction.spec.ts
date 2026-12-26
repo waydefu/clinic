@@ -1100,10 +1100,9 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     const keep = update.getByRole('button', { name: '保留診所的時間' });
     await update.getByRole('button', { name: '採用 Google 的時間' }).click();
     const use = page.getByRole('dialog', { name: '採用 Google 的時間？' });
-    // One line for each side, and a plain button: nothing is being deleted.
+    // Only the side that changes, and a plain button: nothing is being deleted.
     await expect(use.locator('p')).toHaveText(
-      /診所：從 9月8日（日）14:00 改成 9月9日（一）10:00\nGoogle 日曆：維持 9月9日（一）10:00\n/u,
-      { useInnerText: true }
+      /」\s*診所\s*9月8日（日）\s*14:00\s*→\s*9月9日（一）\s*10:00/u
     );
     await expect(
       use.getByRole('button', { name: '採用 Google 的時間' })
@@ -1149,7 +1148,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await conflict.getByRole('button', { name: '採用 Google 的時間' }).click();
     await expect(
       page.getByRole('dialog', { name: '採用 Google 的時間？' })
-    ).toContainText('從 9月12日（四）13:00 改成 9月12日（四）10:00');
+    ).toContainText(/9月12日（四）\s*13:00\s*→\s*10:00/u);
     await page.keyboard.press('Escape');
     await expect(
       card(page, '測試患者 20 回診 止鼾').getByRole('button')
@@ -5550,7 +5549,7 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     );
     await openSuggested(page);
     await expect(page.locator('.calendar-pilot-root')).toContainText(
-      '請到 Google 日曆刪掉原本那一格，再按「標記已處理」'
+      '請先按「標記已處理」，最後再到 Google 日曆刪掉原本那一格。'
     );
     expect(state.bookings[0]).not.toHaveProperty('calendarCandidateId');
   });
@@ -6882,5 +6881,277 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     await expect(place(page)).toHaveAttribute('data-tone', 'error');
     expect(await underPoint(page, point)).toBeNull();
     expect(Math.abs((await top(next)) - below)).toBeLessThanOrEqual(1);
+  });
+});
+
+// 2026-12-26 第五輪：不看錯哪一天、哪一筆，手機按過不變灰，欄位對齊。
+test.describe('CAL-PILOT nothing is mistaken for something else', () => {
+  test.beforeEach(async ({ page }) => {
+    await suppressDailyNotice(page);
+    await page.addInitScript((role) => {
+      if (sessionStorage.getItem('calPilotCsrf') === null)
+        sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', role);
+    }, calendarBookingRole);
+  });
+
+  const weight = (target: ReturnType<typeof card>, text: string) =>
+    target
+      .locator('.cp-diff')
+      .getByText(text)
+      .first()
+      .evaluate((node) => Number(getComputedStyle(node).fontWeight));
+
+  test('another day stands out on both sides; another time on the same day does not', async ({
+    page
+  }) => {
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const moved = card(page, '測試患者 17 初診 止鼾');
+    const sameDay = card(page, '測試患者 19 初診 止鼾');
+    const plain = await weight(sameDay, '9月12日');
+    expect(await weight(moved, '9月8日')).toBeGreaterThan(plain);
+    expect(await weight(moved, '9月9日')).toBeGreaterThan(plain);
+    await expect(moved.locator('mark')).toHaveText('被改了');
+  });
+
+  test('the confirmation writes the change as 「old → new」 in the list’s own large figures, and the box is no wider than it needs', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    for (const [title, name, side, change, times] of [
+      [
+        '測試患者 17 初診 止鼾',
+        '保留診所的時間',
+        'Google 日曆',
+        '9月9日（一）10:00→9月8日（日）14:00',
+        ['10:00', '14:00']
+      ],
+      [
+        '測試患者 19 初診 止鼾',
+        '採用 Google 的時間',
+        '診所',
+        '9月12日（四）13:00→10:00',
+        ['13:00', '10:00']
+      ]
+    ] as const) {
+      const target = card(page, title);
+      const figure = (node: Element) => {
+        const style = getComputedStyle(node);
+        return `${style.fontFamily} ${style.fontSize}`;
+      };
+      const listed = await target
+        .locator('.cp-value')
+        .first()
+        .getByText(/^\d\d:\d\d$/)
+        .first()
+        .evaluate(figure);
+      await target.getByRole('button', { name }).click();
+      const dialog = page.getByRole('dialog', { name: `${name}？` });
+      const words = dialog.locator('p');
+      await expect(words).toContainText(title);
+      expect((await words.textContent())!.replace(/\s/g, '')).toContain(
+        `${side}${change}`.replace(/\s/g, '')
+      );
+      for (const time of times)
+        expect(
+          await words.getByText(time, { exact: true }).first().evaluate(figure)
+        ).toBe(listed);
+      // 按鈕撐滿：右邊不空一大塊。
+      const box = (await dialog.boundingBox())!;
+      const go = (await dialog.getByRole('button', { name }).boundingBox())!;
+      expect(box.x + box.width - (go.x + go.width)).toBeLessThanOrEqual(40);
+      expect(box.width).toBeLessThan(560);
+      await page.keyboard.press('Escape');
+    }
+  });
+
+  test('補上資料 names the event by its day and time in large figures, never by its Google title', async ({
+    page
+  }) => {
+    const state = await mockReview(page);
+    const unread = {
+      ...REVIEW_BASE,
+      kind: 'invalid_format',
+      status: 'pending',
+      displayLabel: '格式需修正',
+      validationErrors: ['title_format_invalid']
+    };
+    state.candidates = [
+      { ...unread, candidateId: 'cand_inv_021', ...slot(12, 6), before: null },
+      // Google 上的時間讀不出來時，寫診所原本那一筆的時間。
+      {
+        ...unread,
+        candidateId: 'cand_inv_022',
+        startsAt: null,
+        endsAt: null,
+        before: {
+          kind: 'appointment',
+          displayLabel: 'A19 初診 止鼾',
+          ...slot(13, 5)
+        }
+      }
+    ];
+    await page.goto('/staff?calendarPilot=1');
+    for (const [id, day, time] of [
+      ['cand_inv_021', '9月12日（四）', '14:00'],
+      ['cand_inv_022', '9月13日（五）', '13:00']
+    ] as const) {
+      await page
+        .locator(`[data-candidate-id="${id}"]`)
+        .getByRole('button', { name: '補上資料' })
+        .click();
+      const dialog = page.getByRole('dialog', { name: '補上資料' });
+      const which = dialog.locator('.cp-value');
+      await expect(which).toContainText(day);
+      await expect(which).toContainText(time);
+      expect(
+        await which
+          .locator('.cp-when')
+          .last()
+          .evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
+      ).toBeGreaterThanOrEqual(20);
+      await expect(dialog).not.toContainText('A19');
+      await dialog.getByRole('button', { name: '關閉' }).click();
+    }
+  });
+
+  test('only a mouse gets a hover colour: a tapped button does not stay grey', async ({
+    page
+  }) => {
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    await expect(card(page, '忙碌：會議')).toBeVisible();
+    const loose = await page.evaluate(() => {
+      const found: string[] = [];
+      const walk = (rules: CSSRuleList, guarded: boolean) => {
+        for (const rule of rules) {
+          if (rule instanceof CSSMediaRule)
+            walk(
+              rule.cssRules,
+              guarded || /hover:\s*hover/.test(rule.conditionText)
+            );
+          else if (
+            rule instanceof CSSStyleRule &&
+            !guarded &&
+            /\.cp-[^,]*:hover/.test(rule.selectorText)
+          )
+            found.push(rule.selectorText);
+        }
+      };
+      for (const sheet of document.styleSheets) walk(sheet.cssRules, false);
+      return found;
+    });
+    expect(loose).toEqual([]);
+  });
+
+  for (const width of [320, 360, 375])
+    test(`the two times sit side by side from 360 up, whole, at ${width}px`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      const beside = async () => {
+        const [clinic, google] = await Promise.all(
+          ['保留診所的時間', '採用 Google 的時間'].map((name) =>
+            card(page, '測試患者 17 初診 止鼾')
+              .getByRole('button', { name })
+              .boundingBox()
+          )
+        );
+        return google!.x >= clinic!.x + clinic!.width;
+      };
+      await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
+      expect(await beside()).toBe(width >= 360);
+      expect(await page.evaluate(cardOverflowProbe)).toEqual([]);
+      expect(await page.evaluate(readabilityProbe)).toMatchObject({
+        overflow: 0,
+        brokenDatesOrTimes: [],
+        // 手機的字放得下一行；測試機的英文字寬得多，360 會在 Google 後面換行。
+        ...(width === 360 ? {} : { brokenButtons: [] })
+      });
+      if (width !== 375) return;
+      await doubleText(page);
+      await expect.poll(beside).toBe(false);
+      expect(await page.evaluate(cardOverflowProbe)).toEqual([]);
+    });
+
+  for (const width of [390, 900, 1280])
+    test(`every card shares the same column lines, two buttons in a row are equally wide, and no side is thicker at ${width}px`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const state = await mockReview(page);
+      state.candidates.push({
+        ...REVIEW_BASE,
+        candidateId: 'cand_inv_011',
+        kind: 'invalid_format',
+        status: 'pending',
+        displayLabel: '格式需修正',
+        startsAt: null,
+        endsAt: null,
+        before: null
+      });
+      await page.goto('/staff?calendarPilot=1');
+      const lines = async (target: ReturnType<typeof card>, second: string) => {
+        const box = (await target.locator('.cp-side').first().boundingBox())!;
+        const other = (await target.locator(second).last().boundingBox())!;
+        return [box.x, box.x + box.width, other.x, other.x + other.width];
+      };
+      const pair = await lines(card(page, '測試患者 17 初診 止鼾'), '.cp-side');
+      if (width > 390)
+        for (const label of ['忙碌：會議', '未對應事件', '格式需修正']) {
+          const own = await lines(card(page, label), '.cp-actions');
+          for (const [index, at] of own.entries())
+            expect(
+              Math.abs(at - pair[index]!),
+              `${label} ${index}`
+            ).toBeLessThanOrEqual(1);
+        }
+      const uneven = await page
+        .locator('[data-candidates] .cp-actions')
+        .evaluateAll((rows) =>
+          rows.flatMap((row) => {
+            const boxes = [...row.children].map((node) =>
+              node.getBoundingClientRect()
+            );
+            return boxes.flatMap((box, index) => {
+              const next = boxes[index + 1];
+              return next &&
+                Math.abs(next.top - box.top) < 4 &&
+                Math.abs(next.width - box.width) > 1
+                ? [`${row.textContent} ${box.width} ${next.width}`]
+                : [];
+            });
+          })
+        );
+      expect(uneven).toEqual([]);
+      // 分類寫在標題裡，不靠左邊那條粗線的顏色。
+      expect(
+        await card(page, '忙碌：會議').evaluate((node) => {
+          const style = getComputedStyle(node);
+          return style.borderInlineStartWidth === style.borderInlineEndWidth;
+        })
+      ).toBe(true);
+    });
+
+  test('a page that cannot load carries the clinic mark', async ({ page }) => {
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({ status: 503, json: {} });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    await expect(page.getByRole('button', { name: '重新讀取' })).toBeVisible();
+    const mark = page.getByRole('img', { name: '一森渼 Beau Essence' });
+    await expect(mark).toBeVisible();
+    await expect
+      .poll(async () => (await mark.boundingBox())!.height)
+      .toBeGreaterThan(80);
+    await expect(page.getByRole('heading', { name: '日曆審核' })).toBeVisible();
   });
 });

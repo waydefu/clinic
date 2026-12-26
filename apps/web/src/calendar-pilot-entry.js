@@ -208,7 +208,10 @@ function errorText(error) {
  * 不可復原的動作先問一次：寫出對象與後果，預設焦點在「返回，不處理」。
  * 回傳 true 才送出；關閉後焦點回到原按鈕。卡片上要先「重新讀取」的，主要的是「返回」。
  */
-function confirmAction({ title, detail, confirmLabel, plain }, opener) {
+function confirmAction(
+  { title, detail, change, after, confirmLabel, plain },
+  opener
+) {
   const unsure = opener.closest('li')?.querySelector('.cp-main > button');
   return new Promise((resolve) => {
     const dialog = textNode('dialog', 'cp-dialog', '');
@@ -217,6 +220,19 @@ function confirmAction({ title, detail, confirmLabel, plain }, opener) {
     heading.id = 'cp-confirm-heading';
     const text = textNode('p', '', detail);
     text.id = 'cp-confirm-detail';
+    if (change) {
+      // 和清單同一種大時間：「15:30 → 16:00」；換了一天才寫成兩行、兩邊都有日期。
+      const [from, to] = change.map(whenSpans);
+      const sameDay = change[0][0] === change[1][0];
+      for (const parts of sameDay
+        ? [[...from, textNode('span', '', '→'), ...to.slice(-1)]]
+        : [[...from, '→'], to]) {
+        const value = textNode('span', 'cp-value', '');
+        value.append(...parts);
+        text.append(value);
+      }
+    }
+    text.append(...textNode('p', '', after).childNodes);
     dialog.setAttribute('aria-labelledby', heading.id);
     dialog.setAttribute('aria-describedby', text.id);
     const actions = textNode('div', 'cp-actions', '');
@@ -513,12 +529,14 @@ function showLoadError(
   root.innerHTML = assertRenderable(`
     <main class="login-view" aria-labelledby="cp-load-heading">
       <section class="login-card">
+        ${LOGIN_MARK}
         <h1 id="cp-load-heading">${escapeHtml(heading)}</h1>
         <p class="cp-alert" data-tone="error" role="alert" data-load-error></p>
         <button class="cp-button cp-button-primary" data-reload type="button">重新讀取</button>
         ${onReviewPage() ? BACK_TO_WORKBENCH : ''}
       </section>
     </main>`);
+  showLoginMark();
   root.querySelector('[data-load-error]').textContent =
     `${lead}${error?.code === 'NETWORK_ERROR' ? NETWORK_ERROR_MESSAGE : '請稍後再試一次；一直不行請找主管。'}`;
   const button = root.querySelector('[data-reload]');
@@ -595,7 +613,15 @@ const CHANGEABLE = '之後要再改，請到工作臺改期。';
  * 一顆決定按鈕：有 detail 就先確認，確認框標題與按鈕都用同一個後果文字。
  * plain：不是刪東西，確認框用一般的主要按鈕。
  */
-function decision(action, label, done, detail, plain, after = UNDOABLE) {
+function decision(
+  action,
+  label,
+  done,
+  detail,
+  plain,
+  after = UNDOABLE,
+  /** @type {any} */ change = undefined
+) {
   return {
     action,
     label,
@@ -604,7 +630,9 @@ function decision(action, label, done, detail, plain, after = UNDOABLE) {
     pending: action === 'accept' ? '正在核准…' : '正在送出…',
     confirm: detail && {
       title: `${label}？`,
-      detail: detail + after,
+      detail,
+      change,
+      after,
       confirmLabel: label,
       plain
     }
@@ -615,7 +643,7 @@ function decision(action, label, done, detail, plain, after = UNDOABLE) {
  * 依候選種類寫出每顆按鈕的後果、處理中文字、完成訊息與確認內容。「保留」（診所那一
  * 邊）一律排在第一個，另一邊排第二個：兩個時間塊照這個順序拿各自的決定。
  */
-function candidateDecisions(candidate) {
+function candidateDecisions(candidate, { clinic: from, google: to }) {
   const { who: name, booking } = candidateSubject(candidate);
   // 忙碌寫到幾點結束；預約一律 30 分鐘，只寫開始。
   const at = (item) =>
@@ -629,14 +657,27 @@ function candidateDecisions(candidate) {
   const clinic = at(candidate.before);
   const ours = clinic || '診所的時間';
   const theirs = google || ' Google 的時間';
-  // 選哪一個時間：診所與 Google 日曆各寫一行結果，讀不到診所的時間也照寫。
-  const sides = (ours, google) =>
-    `${name}\n診所：${clinic ? '' : '現在讀不到時間，'}${ours}\nGoogle 日曆：${google}\n${clinic ? '' : '可以先返回，按「重新讀取」，讀到時間再決定。\n'}`;
-  const useGoogle = sides(
-    `${clinic && `從${clinic} `}改成${theirs}`,
-    `維持${theirs}`
-  );
-  const moved = `${name}已改到${theirs}。`;
+  // 選哪一個時間：只寫會變的那一邊，從幾點變成幾點。有一邊的時間讀不到就兩邊各寫
+  // 一行文字。
+  const known = Array.isArray(from) && Array.isArray(to);
+  const sides = (changing, ours, google) =>
+    known
+      ? `${name}\n${changing}`
+      : `${name}\n診所：${clinic ? '' : '現在讀不到時間，'}${ours}\nGoogle 日曆：${google}\n${clinic ? '' : '可以先返回，按「重新讀取」，讀到時間再決定。\n'}`;
+  const useGoogle = (action, after) =>
+    decision(
+      action,
+      '採用 Google 的時間',
+      `${name}已改到${theirs}。`,
+      sides(
+        '診所',
+        `${clinic && `從${clinic} `}改成${theirs}`,
+        `維持${theirs}`
+      ),
+      true,
+      after,
+      known && [from, to]
+    );
   const deleted = candidate.kind === 'cancel_appointment';
   // 要選哪一邊的卡片，「保留診所」一律排在前面。
   const keepClinic = deleted
@@ -650,14 +691,19 @@ function candidateDecisions(candidate) {
         'reject',
         '保留診所的時間',
         `${name}維持${ours}。`,
-        sides(clinic ? `維持${clinic}` : '不會改', `從${theirs} 改回${ours}`),
+        sides(
+          'Google 日曆',
+          clinic ? `維持${clinic}` : '不會改',
+          `從${theirs} 改回${ours}`
+        ),
         true,
         // 還沒到診的，之後在工作臺仍可改期。
         candidate.kind === 'update_appointment' &&
           candidate.status === 'pending' &&
           !candidate.visit
           ? CHANGEABLE
-          : UNDOABLE
+          : UNDOABLE,
+        known && [to, from]
       );
   // 兩邊都沒有東西會變：不用紅字。伺服器不收「放回來」，「無法復原」照實留著。
   if (isGone(candidate) || neverClosed(candidate))
@@ -694,7 +740,7 @@ function candidateDecisions(candidate) {
     return [
       keep,
       {
-        ...decision('resolve', '採用 Google 的時間', moved, useGoogle, true),
+        ...useGoogle('resolve', UNDOABLE),
         extra: { resolution: 'google' }
       }
     ];
@@ -719,17 +765,7 @@ function candidateDecisions(candidate) {
   // 已到診或看完的不能改時間：不給一顆按了一定失敗的「採用」。
   if (candidate.visit) return [keepClinic];
   if (candidate.kind === 'update_appointment')
-    return [
-      keepClinic,
-      decision(
-        'accept',
-        '採用 Google 的時間',
-        moved,
-        useGoogle,
-        true,
-        CHANGEABLE
-      )
-    ];
+    return [keepClinic, useGoogle('accept', CHANGEABLE)];
   if (deleted)
     return [
       keepClinic,
@@ -948,7 +984,7 @@ function candidateItem(candidate, correctionContext) {
     item.querySelector('.cp-main').append(reread);
   }
   const rows = compareRows(candidate);
-  const decisions = candidateDecisions(candidate);
+  const decisions = candidateDecisions(candidate, rows[0]);
   const choices = decisions.map((decision) => {
     const choice = newButton('', decision.primary);
     choice.append(textNode('span', '', decision.label));
@@ -1194,7 +1230,7 @@ async function candidateFailed(candidate, error, button) {
   focusTitle(card);
 }
 
-const DELETE_OLD = '請到 Google 日曆刪掉原本那一格，再按「標記已處理」。';
+const DELETE_OLD = '請先按「標記已處理」，最後再到 Google 日曆刪掉原本那一格。';
 window.addEventListener(
   'beauessence:calendar-booking-created',
   async (event) => {

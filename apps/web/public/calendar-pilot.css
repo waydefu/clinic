@@ -623,6 +623,14 @@ button.cp-side > :last-child {
   align-items: baseline;
   justify-content: center;
   gap: 0 var(--space-2xs);
+  font-weight: var(--weight-medium);
+}
+/* 換了一天才加重日期；其他時候日期是一般字，眼睛先看到不一樣的那個。 */
+.cp-value > .cp-when:nth-of-type(odd) {
+  font-weight: var(--weight-regular);
+}
+.cp-moved .cp-when:first-child {
+  font-weight: var(--weight-bold);
 }
 .cp-value > .cp-when:nth-of-type(even) {
   font-family: var(--font-figure);
@@ -680,6 +688,13 @@ button.cp-side > :last-child {
   color: var(--ink);
   box-shadow: var(--elevation-3);
 }
+/* 確認框：只要放得下「原本 → 新的」，按鈕撐滿，右邊不空一塊。 */
+.cp-dialog:has(#cp-confirm-detail) {
+  max-width: 27rem;
+}
+#cp-confirm-detail .cp-value {
+  justify-content: start;
+}
 /* 確認框的結果一行寫一邊；卡片的說明一行寫一種情況。 */
 #cp-confirm-detail,
 .cp-detail {
@@ -718,6 +733,7 @@ button.cp-side > :last-child {
   align-items: center;
   gap: var(--space-2xs) var(--space-xs);
   margin: 0;
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 /* 送出鍵固定在視窗底部：手機上欄位比視窗高，不捲到底也看得到。 */
