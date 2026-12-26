@@ -35,6 +35,49 @@ export const inkOf = (target: Locator): Promise<string> =>
     return name ?? seen;
   });
 
+/**
+ * 淺色或深色主題套了漸層、自己的顏色在哪個主題卻是灰字（--ink-muted）的字：護眼主題沒有
+ * 漸層，同一個字在三個主題輕重就不同。重點字補 color: var(--ink)，次要的字不要套漸層。
+ * 步驟條的「第 N 步，共 3 步」是名單裡特地列的，不算。先用 setTheme 關掉過渡再量。
+ */
+export const mutedInk = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const root = document.documentElement;
+    const was = root.dataset['theme']!;
+    const texts = [...document.querySelectorAll('body *')].filter(
+      (node) =>
+        node.checkVisibility() &&
+        !node.closest('.booking-step-progress') &&
+        [...node.childNodes].some(
+          (part) => part.nodeType === 3 && part.textContent!.trim() !== ''
+        )
+    );
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = 'var(--ink-muted)';
+    const tinted = new Set<Element>();
+    const muted = new Map<Element, string[]>();
+    for (const theme of ['light', 'dark', 'warm']) {
+      root.dataset['theme'] = theme;
+      const grey = getComputedStyle(probe).color;
+      for (const node of texts) {
+        const { color, webkitTextFillColor } = getComputedStyle(node);
+        if (/^rgba\(.*, 0\)$/.test(webkitTextFillColor)) tinted.add(node);
+        if (color === grey)
+          muted.set(node, [...(muted.get(node) ?? []), theme]);
+      }
+    }
+    probe.remove();
+    root.dataset['theme'] = was;
+    return [...tinted]
+      .filter((node) => muted.has(node))
+      .map((node) => {
+        const [up, own] = [node.parentElement!, node].map(
+          ({ localName, className }) => `${localName}.${className}`
+        );
+        return `${up} > ${own}（${muted.get(node)!.join('、')}）：${node.textContent.trim().slice(0, 24)}`;
+      });
+  });
+
 /** 字自己是透明的（漸層）那些元素：文字與標籤。 */
 export const tintedText = (page: Page): Promise<string[]> =>
   page.evaluate(() =>
@@ -105,6 +148,7 @@ export async function expectInk(
   words: { titles: string[]; solid?: string[] }
 ): Promise<void> {
   await expectReadableInk(page, words);
+  expect(await mutedInk(page), '灰字套了漸層').toEqual([]);
   for (const theme of ['light', 'dark']) {
     await setTheme(page, theme);
     expect(await changedByInk(page), `${theme}：漸層動到別的`).toEqual([]);

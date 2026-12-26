@@ -1,12 +1,18 @@
 import type { Page } from '@playwright/test';
 
-import { expectInk, setTheme, tintedText } from './support/ink';
+import { expectInk, mutedInk, setTheme, tintedText } from './support/ink';
 import { contact, hours, serve, taipeiDay, visit } from './support/followup';
 import { reviewCard } from './support/calendar-review';
 import { fillBirthDate, chooseNationality } from './support/patient';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
-import { login, openCard, openEnded, showPanel } from './support/workbench';
+import {
+  login,
+  openCard,
+  openEnded,
+  settingsReady,
+  showPanel
+} from './support/workbench';
 
 // 標題與重點字用淡彩漸層（INK-TINT-2026-12-26）：客人預約頁、工作臺、日曆審核。全部是合成資料。
 
@@ -214,6 +220,33 @@ for (const size of SIZES)
       await page.getByRole('button', { name: '採用 Google 的時間' }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await expectInk(page, { titles: ['先不要'] });
+    });
+
+    // 其他畫面（今天、本週、找預約、回診、卡片、預約頁）由上面的 expectInk 一起檢查。
+    test('設定各頁與日曆審核的步驟單：灰字不套漸層，重點字在護眼主題不變灰', async ({
+      page
+    }) => {
+      await login(page, 'admin');
+      await setTheme(page, 'light');
+      for (const name of [
+        'schedule',
+        'accounts',
+        'communications',
+        'audit',
+        'business'
+      ]) {
+        await showPanel(page, `${name}-section`);
+        await settingsReady(page);
+        expect(await mutedInk(page), name).toEqual([]);
+      }
+      await openReview(page);
+      await reviewCard(page, '格式需修正')
+        .getByRole('button', { name: '客人預約' })
+        .click();
+      await page.getByRole('button', { name: '已經建好了' }).click();
+      await expect(page.locator('dialog [aria-current="step"]')).toBeVisible();
+      await setTheme(page, 'light');
+      expect(await mutedInk(page), '步驟單').toEqual([]);
     });
   });
 
