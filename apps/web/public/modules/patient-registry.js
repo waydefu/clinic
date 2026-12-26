@@ -35,9 +35,8 @@ const MESSAGES = {
   'name.required': '請填寫姓名。',
   'name.format': '姓名請控制在 30 字以內。',
   'phone.required': '請填寫聯絡電話。',
-  'phone.format': '電話請填 8–20 個字，只能有數字、「+」、「-」、空格和括號。',
-  'phone.domestic_mobile':
-    '本國電話請填 09 開頭的 10\u00a0碼手機，例如 0912345678。',
+  'phone.format': '電話只能填數字、+、-、空格和括號。',
+  'phone.domestic_mobile': '請填 09 開頭的 10\u00a0碼手機。',
   'birthDate.required': '請填寫出生的月份與日期。',
   'birthDate.format': '出生月份與日期請填數字，例如 5 月 20 日。',
   'birthDate.not_a_calendar_date': '生日不是有效的月份與日期。',
@@ -52,7 +51,10 @@ const MESSAGES = {
 export const IDENTITY_AMBIGUOUS_MESSAGE =
   '無法線上完成這筆預約，請直接來電診所，由櫃台協助。';
 
-function messageFor(issue) {
+function messageFor(issue, phone) {
+  // 字都對、只是太短或太長時，不能說成「只能填數字」。
+  if (issue.code === 'format' && /^[\d+\-() ]+$/.test(String(phone).trim()))
+    return '電話要填 8 到 20 碼。';
   return (
     MESSAGES[`${issue.field}.${issue.code}`] ??
     // domain 新增了原因代碼卻沒有人補翻譯時，寧可給一句通用的話，也不要讓
@@ -64,7 +66,7 @@ function messageFor(issue) {
 /** 電話欄的錯誤訊息；沒有問題時是 undefined。預約頁與工作臺用同一句。 */
 export function phoneError(phone, nationality) {
   const code = patientPhoneIssue(phone, nationality);
-  return code && messageFor({ field: 'phone', code });
+  return code && messageFor({ field: 'phone', code }, phone);
 }
 
 /** 電話欄下方的提示，只有外國才有（PHONE-FORMAT-2026-12-14）。例子是虛構號碼。 */
@@ -82,14 +84,17 @@ export function phoneBeforeNationality(phone, nationality) {
     return undefined;
   return phoneError(phone, 'domestic') === undefined
     ? undefined
-    : '這不是 09 開頭的手機。本國客人請填手機；外國客人請先在上面選「外國」，再填含國碼的電話。';
+    : '請填 09 開頭的手機；外國電話請先選「外國」。';
 }
 
 /** 逐欄位的錯誤訊息，供表單即時提示使用。 */
 export function fieldErrors(input) {
   const errors = {};
   for (const issue of patientIdentityIssues(input))
-    errors[issue.field] = messageFor(issue);
+    errors[issue.field] = messageFor(
+      issue,
+      issue.field === 'phone' ? input.phone : ''
+    );
   return errors;
 }
 
@@ -99,7 +104,10 @@ export function fieldErrors(input) {
  */
 export function validatePatientInput(input) {
   const [issue] = patientIdentityIssues(input);
-  if (issue !== undefined) throw new Error(messageFor(issue));
+  if (issue !== undefined)
+    throw new Error(
+      messageFor(issue, issue.field === 'phone' ? input.phone : '')
+    );
   return normalisePatientIdentity(input);
 }
 

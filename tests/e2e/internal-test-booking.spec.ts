@@ -949,7 +949,7 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     // 503 結果不明：不能說「未送出」，要請患者先確認（web-booking-1-1）。
     await expect(page.locator('#patient-submit-status')).toContainText(
-      '無法確認預約是否已建立'
+      '還不確定有沒有約成'
     );
     await expect(page.locator('#booking-result')).not.toContainText(
       'appointment_'
@@ -986,7 +986,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-management-open').click();
     await expect(page.locator('.booking-lookup-card')).toContainText('初診');
     await expect(page.locator('.booking-lookup-card')).toContainText(
-      '來電診所'
+      '要改期或取消，請來電 02-2577-1314。'
     );
     await expect(
       page.locator('[data-managed-cancel], [data-managed-reschedule]')
@@ -1082,7 +1082,7 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     await expect(page.locator('[data-managed-cancel]')).toHaveCount(0);
     await expect(page.locator('#booking-management-dialog')).toContainText(
-      '預約當日 10:00 後如需取消或更改，建議直接來電診所。'
+      '當天 10:00 後要取消或更改，請來電。'
     );
     await expect(page.locator('.booking-phone-fallback')).toContainText(
       '02-2577-1314'
@@ -2129,9 +2129,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
 
     // F-W12-10：選時段步驟不再寫時間規則，也不再有「目前選擇」方塊。
-    await expect(page.locator('#slot-choice-description')).not.toContainText(
-      '15 分'
-    );
+    await expect(page.locator('#slot-choice-description')).toHaveCount(0);
     await expect(page.locator('#booking-context')).toHaveCount(0);
     await expect(
       page.locator('[data-patient-slot="slot_follow_up_open"]')
@@ -2258,7 +2256,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.evaluate(() => sessionStorage.removeItem('itrs'));
     await page.locator('[data-return-book]').click();
     await expect(page.locator('#booking-lookup-status')).toContainText(
-      '回診身分確認已過期'
+      '過太久了，請重新查詢'
     );
     await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
     await expect(page.locator('#booking-management-dialog')).toBeVisible();
@@ -2343,9 +2341,9 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('#booking-confirmation-summary')).toContainText(
       '一森渼診所'
     );
-    await expect(page.locator('#booking-confirmation-summary')).toContainText(
-      '台北時間'
-    );
+    await expect(
+      page.locator('#booking-confirmation-summary')
+    ).not.toContainText('台北');
     await expect(summary).toBeVisible();
     await expect(summary).toContainText('已確認回診身分');
     await expect(page.locator('#patient-identity-section')).toBeHidden();
@@ -2485,7 +2483,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('[data-patient-slot="return_expired_slot"]').click();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-status')).toContainText(
-      '回診身分確認已過期'
+      '過太久了，請重新查詢'
     );
     await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
     await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
@@ -2555,7 +2553,7 @@ test.describe('internal-test booking occupancy overlay', () => {
         })
         .click();
       await expect(page.locator('#booking-lookup-status')).toContainText(
-        '回診身分確認已過期'
+        '過太久了，請重新查詢'
       );
       await expect(page.locator('#booking-lookup-phone')).toBeFocused();
       await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
@@ -2675,7 +2673,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await page.goto('/booking?internalTestBooking=1');
     await expect(page.locator('#patient-status')).toContainText(
-      '回診身分確認已過期'
+      '過太久了，請重新查詢'
     );
     expect(
       await page.evaluate(() => sessionStorage.getItem('itrs'))
@@ -4010,9 +4008,9 @@ test.describe('managed return booking context isolation', () => {
       '找到 1 筆預約'
     );
     await expect(page.locator('.booking-lookup-card')).toHaveCount(1);
-    await expect(page.locator('.booking-lookup-card')).toContainText(
-      patient.booking.appointmentId.slice(-4)
-    );
+    await expect(
+      page.locator(`[data-managed-cancel="${patient.booking.appointmentId}"]`)
+    ).toHaveCount(1);
     expect(await page.evaluate(() => sessionStorage.getItem('itrs'))).toBe(
       patient.session
     );
@@ -4272,12 +4270,15 @@ test.describe('managed return booking context isolation', () => {
           );
         } else {
           await expect(page.locator('.booking-lookup-card')).toHaveCount(1);
-          await expect(page.locator('.booking-lookup-card')).toContainText(
-            'B002'
-          );
-          await expect(page.locator('.booking-lookup-card')).not.toContainText(
-            'A001'
-          );
+          for (const [person, count] of [
+            [b, 1],
+            [a, 0]
+          ] as const)
+            await expect(
+              page.locator(
+                `[data-managed-cancel="${person.booking.appointmentId}"]`
+              )
+            ).toHaveCount(count);
           expect(
             await page.evaluate(() => sessionStorage.getItem('itrs'))
           ).toBe(b.session);
@@ -4499,7 +4500,7 @@ test.describe('patient booking page failure and result states', () => {
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
     const status = page.locator('#patient-submit-status');
-    await expect(status).toContainText('無法確認預約是否已建立');
+    await expect(status).toContainText('還不確定有沒有約成');
     await expect(status).not.toContainText('未送出預約');
     await expect(status.locator('.inline-retry')).toBeVisible();
     // S1：初診查不到，不能引導去查詢；改請按重試或來電，電話是可撥的連結。
@@ -4562,8 +4563,8 @@ test.describe('patient booking page failure and result states', () => {
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
     // 時段被搶：直接回到步驟二，訊息在那裡，時段表已刷新。
-    await expect(page.locator('#patient-read-status')).toContainText(
-      '請另選時段'
+    await expect(page.locator('#patient-read-status')).toHaveText(
+      '沒約到：這個時段不能約了，請選別的。'
     );
     await expect(page.locator(`[data-patient-slot="${SLOT}"]`)).toHaveCount(0);
   });
@@ -4637,7 +4638,7 @@ test.describe('patient booking page failure and result states', () => {
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-read-status')).toContainText(
-      '這個時段剛被預約走'
+      '沒約到：這個時段不能約了'
     );
     await expectUnreadThenRetry(page, reads, SLOT);
   });
@@ -4674,7 +4675,7 @@ test.describe('patient booking page failure and result states', () => {
     await page.reload();
     await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
     await expect(page.locator('#patient-status')).toHaveText(
-      '已帶回剛才選的項目與時段，請填寫資料。'
+      '已帶回剛才選的時段。'
     );
     await expect(page.locator('#booking-confirmation-summary')).toContainText(
       '初診'
@@ -4713,7 +4714,7 @@ test.describe('patient booking page failure and result states', () => {
     await startVerifiedReturnBooking(page);
     await page.reload();
     await expect(page.locator('#patient-status')).toContainText(
-      '回診身分確認已過期'
+      '過太久了，請重新查詢'
     );
     await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
   });
@@ -4784,14 +4785,14 @@ test.describe('patient booking page failure and result states', () => {
     await reachSubmit(page);
     const status = page.locator('#patient-submit-status');
     await page.locator('#confirm-patient-booking').click();
-    await expect(status).toContainText('無法確認預約是否已建立');
+    await expect(status).toContainText('還不確定有沒有約成');
 
     await context.setOffline(true);
     await status.getByRole('button', { name: '重試' }).click();
-    await expect(status).toContainText('無法確認預約是否已建立');
+    await expect(status).toContainText('還不確定有沒有約成');
     // 不按重試、在欄位裡按 Enter 送出也一樣：前一次可能已經建立。
     await page.locator('#patient-name').press('Enter');
-    await expect(status).toContainText('無法確認預約是否已建立');
+    await expect(status).toContainText('還不確定有沒有約成');
     await expect(status).not.toContainText('未送出');
 
     await context.setOffline(false);
@@ -4808,14 +4809,14 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).toContainText(
       '前一次送出的結果還不確定，可能已經建立'
     );
-    await expect(status).not.toContainText('不會重複預約');
+    await expect(status).not.toContainText('不會重複');
     await context.setOffline(true);
     await page.locator('#patient-name').press('Enter');
     await expect(status).toContainText('這次沒有送出：目前沒有網路連線');
     await expect(status).toContainText(
       '前一次送出的結果還不確定，可能已經建立'
     );
-    await expect(status).not.toContainText('不會重複預約');
+    await expect(status).not.toContainText('不會重複');
   });
 
   // 依序回答每一次建立預約：數字是 HTTP 狀態，用完就用最後一個。
@@ -4839,7 +4840,7 @@ test.describe('patient booking page failure and result states', () => {
     const submit = page.locator('#confirm-patient-booking');
     const phone = status.locator('a[href="tel:+886225771314"]');
     await submit.click();
-    await expect(status).toContainText('無法確認預約是否已建立');
+    await expect(status).toContainText('還不確定有沒有約成');
 
     await page.locator('#synthetic-confirmation').uncheck();
     await submit.click();
@@ -4855,10 +4856,10 @@ test.describe('patient booking page failure and result states', () => {
     await name.fill('');
     await submit.click();
     await expect(status).toContainText(EARLIER);
-    await expect(status).toContainText('這次沒有送出：有欄位需要修正');
+    await expect(status).toContainText('這次沒有送出：請看欄位下面的提示');
     await name.fill(typed);
     await expect(status).toContainText(EARLIER);
-    await expect(status).not.toContainText('有欄位需要修正');
+    await expect(status).not.toContainText('請看欄位下面');
     await expect(phone).toBeVisible();
   });
 
@@ -4878,7 +4879,7 @@ test.describe('patient booking page failure and result states', () => {
       const status = page.locator('#patient-submit-status');
       const submit = page.locator('#confirm-patient-booking');
       await submit.click();
-      await expect(status).toContainText('無法確認預約是否已建立');
+      await expect(status).toContainText('還不確定有沒有約成');
       await page.locator('#patient-note').fill('想改坐靠走道的位置');
       await submit.click();
       // 需要來電時號碼在下面的按鈕上，句子裡不重複（G1）。
@@ -4908,7 +4909,7 @@ test.describe('patient booking page failure and result states', () => {
       await reachSubmit(page);
       const status = page.locator('#patient-submit-status');
       await page.locator('#confirm-patient-booking').click();
-      await expect(status).toContainText('無法確認預約是否已建立');
+      await expect(status).toContainText('還不確定有沒有約成');
       if (late) await page.clock.fastForward('06:00');
       await status.getByRole('button', { name: '重試' }).click();
       await expect(status).toContainText('輸入內容不正確');
@@ -4918,7 +4919,7 @@ test.describe('patient booking page failure and result states', () => {
       await expect(status).toContainText(
         late ? EARLIER : '未送出預約：目前沒有網路連線'
       );
-      await expect(status).not.toContainText('不會重複預約');
+      await expect(status).not.toContainText('不會重複');
     });
 
   // web-other-modules-7：送出逾時、重新整理後再送一次，要是同一把 key，伺服器才會
@@ -4948,7 +4949,7 @@ test.describe('patient booking page failure and result states', () => {
       await reachSubmit(page);
       await page.locator('#confirm-patient-booking').click();
       await expect(page.locator('#patient-submit-status')).toContainText(
-        '無法確認預約是否已建立'
+        '還不確定有沒有約成'
       );
       return sent;
     }
@@ -4969,7 +4970,7 @@ test.describe('patient booking page failure and result states', () => {
       await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
       const status = page.locator('#patient-submit-status');
       await expect(status).toContainText(EARLIER);
-      await expect(status).toContainText('已帶回剛才選的項目與時段');
+      await expect(status).toContainText('已帶回剛才選的時段');
       // 手機上這句話在表單最後面：要捲到看得見，客人才知道別急著重填。
       await expect(status).toBeInViewport({ ratio: 1 });
       await fillPatientCreateForm(page);
@@ -5136,7 +5137,7 @@ test.describe('patient booking page failure and result states', () => {
       const submit = page.locator('#confirm-patient-booking');
       await submit.click();
       await expect(page.locator('#patient-submit-status')).toContainText(
-        '無法確認預約是否已建立'
+        '還不確定有沒有約成'
       );
       await page.locator('[data-booking-back="2"]').click();
       await page.locator(`[data-patient-slot="${other}"]`).click();
@@ -5265,7 +5266,11 @@ test.describe('patient booking page failure and result states', () => {
           document.documentElement.clientWidth
       )
     ).toBeLessThanOrEqual(0);
-    await strip.getByRole('tab').last().scrollIntoViewIfNeeded();
+    // 往中間捲：貼著右緣停時，捲動取整數會差不到 0.5px。
+    await strip
+      .getByRole('tab')
+      .last()
+      .evaluate((tab) => tab.scrollIntoView({ inline: 'center' }));
     await expect(strip.getByRole('tab').last()).toBeInViewport({ ratio: 1 });
   });
 
@@ -5300,7 +5305,7 @@ test.describe('patient booking page failure and result states', () => {
     const status = page.locator('#patient-submit-status');
     const submit = page.locator('#confirm-patient-booking');
     await submit.click();
-    await expect(status).toContainText('無法確認預約是否已建立');
+    await expect(status).toContainText('還不確定有沒有約成');
     returnLookup.sessionId = 'return_session_2';
     await startVerifiedReturnBooking(page);
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
@@ -5322,9 +5327,7 @@ test.describe('patient booking page failure and result states', () => {
     await page.locator('#booking-management-open').click();
     await expect(
       page.locator('#booking-lookup-phone')
-    ).toHaveAccessibleDescription(
-      '請填 09 開頭的手機；外國電話照預約時留的填。'
-    );
+    ).toHaveAccessibleDescription('填預約時留的電話');
     await page.locator('#booking-management-close').click();
     await verifyReturnPatient(page);
     const status = page.locator('#booking-lookup-status');
@@ -5365,15 +5368,13 @@ test.describe('patient booking page failure and result states', () => {
     await fillPatientCreateForm(page);
     await page.locator('#confirm-patient-booking').click();
     const status = page.locator('#patient-read-status');
-    await expect(status).toContainText('請另選時段');
+    await expect(status).toContainText('請選別的');
     await page.locator('[data-slot-date]').last().click();
     await page.locator('[data-patient-slot]').first().click();
     await page.locator('[data-booking-back="2"]').click();
     await expect(status).toBeHidden();
     await page.locator('[data-booking-back="1"]').click();
-    await expect(page.locator('#patient-status')).not.toContainText(
-      '請另選時段'
-    );
+    await expect(page.locator('#patient-status')).not.toContainText('請選別的');
   });
 
   // web-patient-2：線上預約不存這一項，就不要讓客人勾。
@@ -5423,8 +5424,8 @@ test.describe('patient booking page failure and result states', () => {
     expect(sentSlots[1]).toBe(sentSlots[0]);
   });
 
-  // booking-6：完成頁寫日期時間與（台北時間），不再寫預約末碼（2026-12-17）。
-  test('the success page shows Taipei time and no booking code', async ({
+  // booking-6：完成頁只寫日期時間，不寫預約末碼（2026-12-17）與台北時間（PATIENT-COPY-2026-12-26）。
+  test('the success page shows only the time, no time zone and no booking code', async ({
     page
   }) => {
     const startsAt = upcomingIso(48);
@@ -5436,7 +5437,9 @@ test.describe('patient booking page failure and result states', () => {
     });
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
-    await expect(page.locator('#booking-result')).toContainText('（台北時間）');
+    await expect(page.locator('#booking-result')).toHaveText(
+      /星期.\s*\d{1,2}:\d{2}$/
+    );
     await expect(page.locator('[data-booking-result]')).not.toContainText(
       '預約末碼'
     );
@@ -5477,8 +5480,7 @@ test.describe('patient booking page failure and result states', () => {
     // 載入說明放在之後會被等高內容取代的回診狀態列（不佔額外版面、不造成位移）。
     const hint = page.locator('#follow-up-choice-status');
     await expect(hint).toBeVisible();
-    await expect(hint).toContainText('正在載入');
-    await expect(hint).toContainText('02-2577-1314');
+    await expect(hint).toHaveText('載入中…');
     await expect(page.locator('#booking-fallback')).toBeHidden();
   });
 
@@ -5525,7 +5527,7 @@ test.describe('patient booking page failure and result states', () => {
     await page.evaluate(() => sessionStorage.removeItem('itrs'));
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-status')).toContainText(
-      '回診身分確認已過期'
+      '過太久了，請重新查詢'
     );
     await expect(page.locator('#patient-phone')).toHaveValue('');
     await expect(page.locator('#patient-birth-month')).toHaveValue('');
@@ -5696,9 +5698,8 @@ test.describe('patient booking page failure and result states', () => {
     const card = page.locator('.booking-lookup-card');
     await expect(card).toContainText('回診');
     expect((await card.innerText()).replace(/\s+/g, ' ')).not.toMatch(/·\s/);
-    await expect(card).toContainText('預約末碼 0007');
-    // 末碼要在電話裡唸給櫃台：和其他任務文字一樣 17px（盲測 12/18 量到 14px）。
-    await expect(card.locator('.code')).toHaveCSS('font-size', '17px');
+    // PATIENT-COPY-2026-12-26：客人看不到預約末碼；「找到 1 筆」只給報讀軟體。
+    await expect(card).not.toContainText(/末碼|0007/);
     // 查詢說明裡的診所電話可以直接撥。
     await expect(
       page.locator('#booking-lookup-guidance a[href="tel:+886225771314"]')
@@ -5786,8 +5787,8 @@ test.describe('patient booking page failure and result states', () => {
       .locator('.confirm-dialog')
       .getByRole('button', { name: '確認改期' })
       .click();
-    await expect(page.locator('#booking-lookup-status')).toContainText(
-      '請另選時段'
+    await expect(page.locator('#booking-lookup-status')).toHaveText(
+      '這個時段不能約了，請選別的。'
     );
     await expect(page.locator('[data-managed-reschedule]')).toHaveCount(0);
   });
@@ -5804,7 +5805,7 @@ test.describe('patient booking page failure and result states', () => {
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
     const status = page.locator('#patient-submit-status');
-    await expect(status).toContainText('無法確認預約是否已建立');
+    await expect(status).toContainText('還不確定有沒有約成');
     await expect(status.locator('.inline-retry')).toBeVisible();
     await expect(status).not.toContainText('未送出預約');
   });
@@ -6223,7 +6224,9 @@ test.describe('patient booking page failure and result states', () => {
     });
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
-    await expect(page.locator('#booking-result')).toContainText('（台北時間）');
+    await expect(page.locator('#booking-result')).toHaveText(
+      /星期.\s*\d{1,2}:\d{2}$/
+    );
   });
   // 預約已成立：行事曆檔卡住時仍要看得到成功畫面，否則患者會以為沒約到。
   test('the success page appears while the calendar module is stalled', async ({
@@ -6245,7 +6248,7 @@ test.describe('patient booking page failure and result states', () => {
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#booking-result')).toContainText(
-      '（台北時間）',
+      /星期.\s*\d{1,2}:\d{2}/,
       { timeout: 10_000 }
     );
     const reminder = page.locator('#booking-complete-reminder');
@@ -6417,7 +6420,7 @@ test.describe('patient booking page failure and result states', () => {
   });
 
   const CALENDAR_DETAILS =
-    '看診請攜帶健保卡；未攜帶者本次看診須全額自費。要更改或取消，請來電 02-2577-1314。';
+    '請帶健保卡。沒帶先付費，補卡再退。要更改或取消，請來電 02-2577-1314。';
   // DEMO-FOLLOWUP-2026-12-15：Android 沒有 Google 日曆 App 時留在完成頁，只顯示一行提醒。
   test.describe('on an ordinary Android browser', () => {
     test.use({
@@ -6520,15 +6523,23 @@ test.describe('patient booking page failure and result states', () => {
       await reachSubmit(page);
       await page.locator('#confirm-patient-booking').click();
       const result = page.locator('#booking-result');
-      await expect(result).toContainText('（台北時間）');
+      await expect(result).toHaveText(/星期.\s*\d{1,2}:\d{2}$/);
       expect(await result.innerText()).not.toMatch(/_|appointment|預約末碼/);
     });
   }
 
   // 真實 409 形狀：{ error: { code, message, reason } }。
-  for (const [reason, message] of [
-    ['SLOT_TAKEN', '這個時段剛被預約走或已無法預約，請另選時段。'],
-    ['SLOT_KIND_MISMATCH', '這個時段與掛號別不符，請改選對應的時段。']
+  for (const [reason, message, shown] of [
+    [
+      'SLOT_TAKEN',
+      '這個時段剛被預約走或已無法預約，請另選時段。',
+      '沒約到：這個時段不能約了，請選別的。'
+    ],
+    [
+      'SLOT_KIND_MISMATCH',
+      '這個時段與掛號別不符，請改選對應的時段。',
+      '未送出預約：這個時段與掛號別不符，請改選對應的時段。'
+    ]
   ] as const) {
     test(`a ${reason} conflict returns to step 2 with the reason shown`, async ({
       page
@@ -6552,9 +6563,7 @@ test.describe('patient booking page failure and result states', () => {
       await reachSubmit(page);
       await page.locator('#confirm-patient-booking').click();
       await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
-      await expect(page.locator('#patient-read-status')).toContainText(
-        message.slice(-9)
-      );
+      await expect(page.locator('#patient-read-status')).toContainText(shown);
       await expect(page.locator('#patient-read-status')).toBeVisible();
       await expect(page.locator(`[data-patient-slot="${SLOT}"]`)).toHaveCount(
         0

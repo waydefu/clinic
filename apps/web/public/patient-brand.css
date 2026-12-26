@@ -57,13 +57,7 @@
   background-blend-mode: luminosity;
   background-color: var(--canvas);
 }
-/* 桌機與橫放：第三步的日期時間和標題並排，右邊讓出樹的位置。 */
-@container brand-panel (width >= 44rem) {
-  .patient-body [data-booking-step='3'] .booking-panel-heading {
-    margin-inline-end: 6rem;
-  }
-}
-/* 位置不夠時（320 寬、字放大）先縮小、再不顯示；320 寬的第三步，上面兩顆按鈕佔滿一列，不放。 */
+/* 位置不夠時（320 寬、字放大）先縮小、再不顯示；320 寬的第三步不放。 */
 @container brand-panel (width < 20rem) {
   .patient-body .booking-panel::after {
     height: 4.8rem;
@@ -103,6 +97,10 @@
 .booking-stepper li:not(.is-active, .is-complete) span {
   box-shadow: 0 0 0 1px var(--field-border);
 }
+/* 日期區自己會橫捲，陰影在邊上被裁成一塊灰底：格子有框就夠了。 */
+button.patient-slot-date {
+  box-shadow: none;
+}
 /* 「1月6日 星期三・3 個時段」說的是下面的時段，離上面的月曆遠一點。 */
 .active-slot-date-heading {
   margin-top: var(--space-md);
@@ -135,6 +133,15 @@
 .patient-body .form-status[data-state='error']::before {
   margin-inline-start: calc(-0.14em - var(--space-3xs));
 }
+/* 查詢視窗的紅框：按鈕撐滿，並補回替驚嘆號縮的那一段，左右一樣寬。 */
+.patient-body
+  .booking-management-dialog
+  .form-status[data-state='error']:not(:has(> strong))
+  > .button {
+  margin-inline-start: calc(-0.14em - var(--space-3xs));
+  max-width: none;
+  width: auto;
+}
 /* 深色主題：國籍兩格的外框和輸入欄一樣亮；沒選的圓圈和方框畫成空心。 */
 :root[data-theme='dark'] .choice-row .consent-preview {
   border-color: var(--field-border);
@@ -148,6 +155,22 @@
 }
 :root[data-theme='dark'] #patient-booking-form [type='radio']:not(:checked) {
   border-radius: var(--radius-circle);
+}
+/* 漏填時的「還差 N 項」（modules/patient-history.js）：停在畫面上緣，補到哪裡都看得到。 */
+.patient-left {
+  background: var(--danger-light);
+  border: 1px solid var(--danger-line);
+  border-radius: var(--radius-pill);
+  color: var(--danger);
+  font-weight: var(--weight-bold);
+  margin: 0 0 var(--space-xs) auto;
+  padding: var(--space-3xs) var(--space-sm);
+  /* 停在欄位上面時，不擋住要按的東西。 */
+  pointer-events: none;
+  position: sticky;
+  top: calc(var(--patient-header-height) + var(--space-2xs));
+  width: fit-content;
+  z-index: 1;
 }
 /* 國籍、測試版本漏填：和其他欄位一樣用紅框。 */
 .consent-preview:has(.field-error:not([hidden])),
@@ -215,4 +238,91 @@
 /* 完成頁字放大時，「請來電」不拆成兩行，在空格換行。 */
 #booking-complete-phone .phone {
   word-break: keep-all;
+}
+/* 第三步兩欄時（電腦），「需要其他協助？」排到右欄下面的空位（負責人 2026-12-26），不在
+   送出鈕下面再佔一大塊。讀的順序不變：填完、送出，才輪到它。手機一欄，照舊在送出鈕下面。 */
+@media not all and (max-width: 48rem) {
+  #patient-booking-form {
+    column-gap: var(--space-xs);
+    display: grid;
+    grid-template: auto auto 1fr / repeat(2, minmax(0, 1fr));
+  }
+  #patient-booking-form > *,
+  .form-required-note {
+    grid-column: 1 / -1;
+  }
+  .booking-confirmation-grid,
+  .patient-form-grid {
+    display: contents;
+  }
+  .form-required-note {
+    grid-row: 1;
+    margin-bottom: var(--space-xs);
+  }
+  .patient-form-section {
+    align-self: start;
+    grid-row: 2;
+  }
+  #patient-identity-section {
+    grid-row: 2 / span 2;
+  }
+  .patient-body #patient-contact-options {
+    align-content: start;
+    grid-column: 2;
+    grid-row: 3;
+    margin-top: var(--space-xs);
+  }
+  /* 回診不用再填個人資料：左邊是補充，右邊是聯絡方式。 */
+  #patient-identity-section[hidden] ~ .patient-form-section {
+    grid-column: 1;
+  }
+  .booking-confirmation-grid:has(#patient-identity-section[hidden])
+    ~ #patient-contact-options {
+    align-self: start;
+    grid-row: 2;
+    margin-top: 0;
+  }
+  /* 「送出預約」在右欄、和右欄同寬（負責人 2026-12-26：「那些按鍵盡量放到右側」）；
+     「重新開始」會清掉填好的，同一排的最左邊，離它最遠。 */
+  #booking-contact-summary {
+    grid-row: 4;
+  }
+  #booking-summary {
+    grid-row: 5;
+  }
+  .privacy-line {
+    grid-row: 6;
+  }
+  .patient-body #confirm-patient-booking {
+    grid-column: 2;
+    grid-row: 7;
+    width: auto;
+  }
+  .patient-body .booking-restart {
+    align-self: end;
+    grid-row: 7;
+    justify-self: start;
+    margin-top: 0;
+  }
+  #patient-submit-status {
+    grid-row: 8;
+  }
+}
+/* 右欄夠寬時，電話和社群圖示排成一列，這張卡和左欄差不多高。 */
+@container patient-form (width >= 54rem) {
+  .patient-body #patient-contact-options {
+    gap: var(--space-3xs) var(--space-sm);
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  #patient-contact-options > :is(strong, p) {
+    grid-column: 1 / -1;
+  }
+  #patient-contact-options > a {
+    align-self: end;
+    grid-column: 1;
+    grid-row: 3 / span 2;
+  }
+  #patient-contact-options > :is(span, div) {
+    grid-column: 2;
+  }
 }

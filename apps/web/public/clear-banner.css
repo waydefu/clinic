@@ -59,3 +59,40 @@
 .cp-status-line[data-tone] + [data-clear] {
   margin-top: var(--space-sm);
 }
+/* 日曆審核清單：標題後面是預約頁標題帶同一張圖的葉蔭，往下淡到頁面底色（負責人
+   2026-12-26：「日曆審核白卡加葉蔭」）。鋪滿整個畫面寬，不跟著捲動時的狀態列。 */
+.calendar-pilot-root:has(> .cp-shell[data-view='review']) {
+  isolation: isolate;
+  position: relative;
+}
+.calendar-pilot-root:has(> .cp-shell[data-view='review'])::before {
+  background: url('/assets/booking-band.svg') right top / max(100%, 90rem);
+  content: '';
+  filter: var(--leaf-shade, none);
+  height: 18rem;
+  inset: 0 0 auto;
+  mask: linear-gradient(var(--ink) 40%, transparent);
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+}
+/* 深色把明暗反過來，暖色只留葉子的明暗：和預約頁同一種做法。 */
+:root[data-theme='dark'] {
+  --leaf-shade: invert(1) hue-rotate(180deg) brightness(1.45);
+}
+:root[data-theme='warm'] {
+  --leaf-shade: brightness(0.985) contrast(1.15) saturate(0.8);
+}
+:root[data-theme='warm'] .calendar-pilot-root::before {
+  background-blend-mode: luminosity;
+  background-color: var(--canvas);
+}
+.cp-head h1 {
+  font-family: var(--font-serif-tc);
+  font-size: var(--text-2xl);
+}
+@media (forced-colors: active) {
+  .calendar-pilot-root::before {
+    display: none;
+  }
+}

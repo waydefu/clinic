@@ -525,6 +525,9 @@ export function renderComparison(list, rows, choices = []) {
           [CLINIC_SOURCE, row.clinic],
           [row.source ?? GOOGLE_SOURCE, row.google]
         ];
+    // 換了一天：兩邊的日期加重，不會只看到時間不同。
+    if (isTime && Array.isArray(row.clinic) && Array.isArray(row.google))
+      group.classList.toggle('cp-moved', row.clinic[0] !== row.google[0]);
     for (const [index, [source, text]] of sides.entries()) {
       if (text === NO_CLINIC) continue;
       const detail = document.createElement('dd');

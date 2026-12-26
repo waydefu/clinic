@@ -35,11 +35,7 @@ const BANNED = [
 
 // Legitimate uses: banned term -> exact phrases allowed to contain it.
 // Add an entry, with an explanation, only for a non-promotional use.
-const ALLOWLIST: Record<string, string[]> = {
-  // Disclaimer that a social-media message is not answered in real time;
-  // it promises nothing about treatment (patient-contact.js).
-  保證: ['社群訊息不保證即時回覆']
-};
+const ALLOWLIST: Record<string, string[]> = {};
 
 // Booking-page copy modules scanned in addition to patient-app.js.
 const MODULES = [
@@ -133,7 +129,6 @@ describe('booking page solicitation wording (P13)', () => {
   });
 
   it('the allowlist is exact: other uses of the term still fail', () => {
-    expect(hits(['社群訊息不保證即時回覆'])).toEqual([]);
     expect(hits(['我們保證有效'])).not.toEqual([]);
   });
 });

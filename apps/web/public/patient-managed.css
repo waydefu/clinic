@@ -1,14 +1,26 @@
 /* 查詢視窗查到預約之後才用到的樣式：卡片、改期的月曆、取消後的完成頁。
    由 modules/patient-managed-actions.js 在用到時載入，不佔預約頁首屏；一定在
    styles.css 與 clinic-booking.css 之後。 */
-/* 取消、改期的確認視窗：日期時間最先看到；「改到」的新時間再大一級。 */
+/* 取消、改期的確認視窗：日期時間最先看到；「改到」的新時間和第三步的摘要同一種大字。 */
 .confirm-dialog-message strong {
   color: var(--ink);
 }
 .confirm-dialog-message strong ~ strong {
-  /* 同一行放不下就整塊換到下一行，日期不拆開。 */
-  display: inline-block;
-  font-size: var(--text-lg);
+  display: block;
+  font-size: max(min(var(--text-lg), 6vw), var(--text-body));
+  line-height: var(--leading-tight);
+}
+.confirm-dialog-message strong ~ strong > span {
+  display: block;
+  font-family: var(--font-serif-tc);
+  font-size: min(calc(var(--text-2xl) * 1.2), 13vw);
+  font-weight: var(--weight-regular);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-display);
+}
+/* 時間後面的換行點會自己佔一行空白。 */
+.confirm-dialog-message strong ~ strong + wbr {
+  display: none;
 }
 /* 取消是不可逆動作：外框加危險色字。 */
 .button.booking-cancel {
@@ -54,13 +66,12 @@
   gap: var(--space-xs);
   justify-content: space-between;
 }
-/* 視窗裡的按鈕同一種寬度、同一邊對齊；手機上和內容欄同寬。56px（LAY-T1），
-   「取消這筆預約」和上面的按鈕隔開（LAY-T2）。 */
+/* 視窗裡的按鈕都和欄位、時間那一塊同寬。56px（LAY-T1），「取消這筆預約」和上面的
+   按鈕隔開（LAY-T2）。 */
 .patient-body .booking-lookup-results .button {
-  justify-self: start;
   margin-top: var(--space-2xs);
   min-height: var(--control-height-lg);
-  width: min(100%, 24.5rem);
+  width: 100%;
 }
 /* 裡面的月曆再寬也不撐開卡片。 */
 .booking-lookup-results,
@@ -96,7 +107,16 @@
   margin-top: var(--space-xs);
   min-height: 3rem;
 }
-/* 正在挑新時段：「找到 1 筆」已經說過了，位置留給月曆。 */
+/* 「找到 1 筆」下面就看得到：只給報讀軟體。 */
+#booking-lookup-status[data-state='found'] {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  width: 1px;
+}
+/* 正在挑新時段：上一句結果已經說過了，位置留給月曆。 */
 .booking-management-dialog:has(.booking-lookup-reschedule)
   #booking-lookup-status[data-state='success'] {
   display: none;

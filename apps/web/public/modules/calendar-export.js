@@ -38,7 +38,7 @@ export function buildGoogleCalendarUrl(appointment) {
     text: buildSummary(appointment),
     dates: `${at}/${at}`,
     location: CLINIC.address,
-    details: `看診請攜帶健保卡；未攜帶者本次看診須全額自費。要更改或取消，請來電 ${CLINIC.phoneDisplay}。`
+    details: `請帶健保卡。沒帶先付費，補卡再退。要更改或取消，請來電 ${CLINIC.phoneDisplay}。`
   });
   return `https://calendar.google.com/calendar/render?${parameters.toString()}`;
 }

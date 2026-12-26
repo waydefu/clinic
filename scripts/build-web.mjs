@@ -299,6 +299,9 @@ async function bundleCalendarPilot(files, repoRoot) {
     minify: false,
     absWorkingDir: repoRoot,
     metafile: true,
+    // 併檔時就拿掉用不到的常數與程式；壓縮那一步是分開跑的，看不到跨檔的部分。
+    minifySyntax: true,
+    pure: ['Object.freeze'],
     plugins: [
       {
         name: 'shared-calendar-session-authority',
@@ -318,6 +321,13 @@ async function bundleCalendarPilot(files, repoRoot) {
               external: true
             })
           );
+          // domain 只有常數與純函式：沒用到的整檔不併進來。
+          plugin.onResolve({ filter: /\.js$/ }, ({ path, resolveDir }) => {
+            const file = join(resolveDir, path);
+            return file.startsWith(join(repoRoot, 'apps/web/public/vendor'))
+              ? { path: file, sideEffects: false }
+              : undefined;
+          });
         }
       }
     ]

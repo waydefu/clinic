@@ -417,7 +417,7 @@ for (const [width, height] of [
       await fill(page);
       await page.locator('#confirm-patient-booking').click();
       await expect(page.locator('#patient-submit-status')).toContainText(
-        '無法確認'
+        '還不確定有沒有約成'
       );
       await page.waitForTimeout(900);
       await shot(page, '預約頁-第三步送出不確定');

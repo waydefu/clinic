@@ -2408,6 +2408,35 @@ test.describe('E2b 確認框、選單與對話框', () => {
     });
   }
 
+  test('回診表單剛出現就按儲存，焦點留在漏填的醫師指示', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    // 表單一出現就送出：這時頁面還在等版面停下來，還沒把焦點帶進表單。
+    await page.evaluate(() => {
+      const submit = () => {
+        const button = document.querySelector<HTMLButtonElement>(
+          '#follow-up-list [data-follow-up-form] button[type="submit"]'
+        );
+        if (button === null) requestAnimationFrame(submit);
+        else button.click();
+      };
+      submit();
+    });
+    await finishVisit(page);
+    const status = page
+      .locator('#follow-up-list [data-follow-up-form]')
+      .first()
+      .locator('select[name="status"]');
+    await expect(status).toHaveAttribute('aria-invalid', 'true');
+    // 等版面最多 30 格；等過這段時間再看焦點，才看得出有沒有被搶走。
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 40; frame += 1)
+        await new Promise((done) => requestAnimationFrame(done));
+    });
+    await expect(status).toBeFocused();
+  });
+
   for (const width of [390, 1280]) {
     test(`回診表單不預選醫師指示，不選不能存（D10、N4，${width}px）`, async ({
       page
@@ -3175,9 +3204,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await expect(
         page.locator('#booking-nationality')
       ).toHaveAccessibleDescription('請選擇國籍。');
-      await expect(page.locator('#booking-form-status')).toContainText(
-        '有 7 處要補上或修正'
-      );
+      await expect(page.locator('#status')).toContainText('還缺 6 項資料');
       await expect(page.locator('#booking-name-error')).toBeVisible();
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
       // 補上之後說明與 aria-invalid 一起拿掉。
@@ -3471,9 +3498,7 @@ test.describe('W2 第二輪', () => {
       await expect(
         page.locator('#slots [data-slot-day][tabindex="0"]')
       ).toBeFocused();
-      await expect(page.locator('#booking-form-status')).toContainText(
-        '有 8 處要補上或修正，都標了紅字。'
-      );
+      await expect(page.locator('#status')).toHaveText('還缺時間和 6 項資料');
       expectUnder(await placement(), [
         'booking-slot-group',
         'booking-name',
@@ -3503,13 +3528,13 @@ test.describe('W2 第二輪', () => {
       await expect(phone).toBeFocused();
       await expect(phone).toHaveAttribute('aria-invalid', 'true');
       await expect(phone).toHaveAccessibleDescription(
-        '本國電話請填 09 開頭的 10 碼手機，例如 0912345678。'
+        '請填 09 開頭的 10 碼手機。'
       );
       // 改選外國：換成外國的說明與國碼提示；改回本國就收掉提示。
       const phoneHint = page.locator('#booking-phone-hint');
       await page.locator('#booking-nationality [value="foreign"]').check();
       await expect(phone).toHaveAccessibleDescription(
-        '電話請填 8–20 個字，只能有數字、「+」、「-」、空格和括號。'
+        '電話只能填數字、+、-、空格和括號。'
       );
       await expect(phoneHint).toHaveText(
         '請填含國碼、聯絡得到的電話，例如 +1 202 555 0123。'

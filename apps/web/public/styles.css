@@ -903,12 +903,12 @@ textarea {
   margin-bottom: var(--space-md);
 }
 .booking-panel-heading-inline {
-  align-items: start;
+  align-items: center;
   display: grid;
   gap: var(--space-md);
   grid-template-columns: max-content minmax(0, 1fr);
 }
-.booking-panel-heading-inline .booking-back-row {
+.booking-panel-heading-inline :is(.booking-back-row, h2) {
   margin-bottom: 0;
 }
 .booking-panel-title {
@@ -965,6 +965,10 @@ textarea {
   height: 2.5rem;
   justify-content: center;
   width: 2.5rem;
+}
+/* 選中的卡片和圖示原本的底同色，圖示換成白底才看得見。 */
+.is-selected > .service-icon {
+  background: var(--surface);
 }
 .service-choice strong {
   color: var(--forest-dark);
@@ -1197,9 +1201,6 @@ textarea {
 }
 .booking-submit {
   margin-top: var(--space-sm);
-}
-.booking-submit,
-.booking-lookup-form > .button {
   width: min(100%, 24.5rem);
 }
 .booking-complete {
@@ -1289,14 +1290,16 @@ textarea {
 .patient-body[data-header-scrolls] .patient-header {
   position: static;
 }
-/* 預約末碼是要在電話裡唸給櫃台聽的，和其他任務文字一樣大。 */
-.patient-body .code {
-  font-size: var(--text-body);
-}
 /* 初診／回診兩張卡：放大字時一張卡只剩幾個字寬，「初診」會被擠成直排。這一區窄到
    12 個字寬以下時改成一張一列，放不下圖示和字就把字換到圖示下面。 */
 .patient-body .booking-choice-flow {
   container: patient-choice / inline-size;
+}
+/* 還在載入（項目寫「載入中」）：不能按，但不變淡，才不像壞掉。讀不到、或這次不能選的
+   照舊變淡。 */
+.booking-choice-flow:not(:has(.service-go svg, [data-service]:disabled))
+  [data-booking-type] {
+  opacity: 1;
 }
 @container patient-choice (width < 12rem) {
   .patient-body .service-choice-grid {
@@ -1323,10 +1326,8 @@ textarea {
   color: inherit;
 }
 /* 「上一步」「重新開始」：320 寬字放大兩倍時這一列只剩 190px，原本的左右內距讓
-   「上一步」擠成三行、「返回類型與項目」五行（盲測 12/18）。畫面窄、字又大時內距
-   收小；上限是兩顆各自原本的內距，一般字級照舊。
-   折成多行時（「返回類型與項目」）：只在 <wbr> 處換行（返回／類型／與項目），真的
-   放不下才在字中間斷；箭頭和字的間距跟著收小。 */
+   「上一步」擠成三行（盲測 12/18）。畫面窄、字又大時內距收小；上限是兩顆各自原本的
+   內距，一般字級照舊。箭頭和字的間距跟著收小。 */
 .patient-body .booking-back {
   gap: clamp(var(--space-3xs), (100vw - 8rem) * 0.1, var(--space-2xs));
   overflow-wrap: anywhere;
@@ -1337,31 +1338,27 @@ textarea {
   );
   word-break: keep-all;
 }
-.patient-body .booking-back-row .booking-restart {
+.patient-body .booking-restart {
+  margin-top: var(--space-xl);
   padding-inline: clamp(
     var(--space-3xs),
     (100vw - 8rem) * 0.2,
     var(--space-lg)
   );
 }
-/* 「返回類型與項目」一行約 11 個字寬。標題列比 11.5 個字寬窄時多半已經折行，膠囊形
-   會被撐成圓形，改用卡片的圓角（--radius-lg）（畫面驗收 12/18）。字型不同時（WebKit 與部分
-   Chromium 尺寸），10.9～11.3 個字寬時偶爾還是一行，也用卡片圓角：只是外觀，不會變圓形。標題列是
-   佔滿整行的一般區塊，當容器不影響它的寬度。 */
-.patient-body .booking-panel-heading-inline {
-  container: patient-heading / inline-size;
-}
-@container patient-heading (width < 11.5rem) {
-  .patient-body [data-booking-back='1'] {
-    border-radius: var(--radius-lg);
-  }
-}
 /* 窄螢幕又放大字（320～390 寬、字放大兩倍）時，頁面邊距、卡片內距和輸入框內距
    （1rem、1rem、0.5rem）加起來吃掉 100px 以上：10 碼手機在電話欄裡看不完整，320 寬
    連五個字的姓名都放不下（盲測 12/18）。三層一起收小，上限都是原本的值，一般字級
    與 150% 照舊。clinic-booking.css 凍結，在這裡覆寫；--booking-column 在 :root 就
    用掉了 --brand-shell，要在這裡跟著重新定義（64rem 比 76rem 窄，算式相同）。 */
+/* 「讀不到時段」那張卡和下面的卡片同一種內距，左緣才對齊。 */
+#patient-status:has(> strong) {
+  padding: var(--space-xl);
+}
 @media (max-width: 48rem) {
+  #patient-status:has(> strong) {
+    padding: var(--space-lg);
+  }
   .patient-body {
     --brand-shell: min(
       76rem,
@@ -1374,12 +1371,10 @@ textarea {
   }
 }
 @media (max-width: 30rem) {
-  .patient-body .booking-panel {
-    padding-inline: clamp(
-      var(--space-3xs),
-      (100vw - 8rem) * 0.2,
-      var(--space-sm)
-    );
+  .patient-body .booking-panel,
+  #patient-status:has(> strong) {
+    padding: var(--space-sm)
+      clamp(var(--space-3xs), (100vw - 8rem) * 0.2, var(--space-sm));
   }
 }
 .patient-body #patient-name,
@@ -1514,7 +1509,8 @@ textarea {
   > .button:not(.button-tertiary) {
   display: flex;
   justify-content: center;
-  margin: var(--space-xs) 0 0;
+  /* 電腦版靠右（負責人 2026-12-26：「比較方便按」）；手機一樣撐滿。 */
+  margin: var(--space-xs) 0 0 auto;
   width: min(100%, 24.5rem);
 }
 .patient-body :is(.form-status, .status-message):has(> strong) {

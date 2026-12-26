@@ -38,7 +38,7 @@ export function resumeProgress(saved, grouped, earlierSend) {
         date,
         unsure,
         message: [
-          `${before}已帶回剛才選的項目與時段，請填寫資料。`,
+          `${before}已帶回剛才選的時段。`,
           ...(unsure ? ['error', 'patient-submit-status'] : ['info'])
         ]
       };
