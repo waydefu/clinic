@@ -144,4 +144,5 @@
 | PERF-CALENDAR-STEPS-2026-12-26 日曆審核的步驟單另立一桶 | 2026-12-26 | approved |
 | INK-TINT-2026-12-26 標題與重點字用淡彩漸層，三個畫面一起換 | 2026-12-26 | approved |
 | FOLLOWUP-PHONE-MORE-2026-12-26 回診頁手機版把少用的按鈕收進「更多」 | 2026-12-26 | approved |
+| PERF-BUDGET-RELAX-2026-12-27 下載量上限可以放寬，每次都要留紀錄 | 2026-12-27 | approved |
 | Approval record template | — | （未標 Status） |

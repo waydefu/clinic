@@ -660,16 +660,16 @@
 
 ### 網頁下載量上限
 
-- **預約頁**（`/patient.html`，壓縮後）：總量 80.5 KiB；其中文件 7.5、程式 50、樣式 12.5、圖片 12 KiB。（[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-budget-2026-12-03e3-預約頁收尾後重評-patienthtml-stylesheettotal-與-indexhtml-scripttotal)、[2026-10-20 追記：診所資訊卡改放標題帶，只在第一步，卡…](phase-1-decision-register.md#2026-10-20-追記診所資訊卡改放標題帶只在第一步卡片內沒有文字連結)、[實作結果](phase-1-decision-register.md#實作結果2026-10-19gzip-實測)）
+- **預約頁**（`/patient.html`，壓縮後）：總量 80.5 KiB；其中文件 7.5、程式 50、樣式 13.5、圖片 12 KiB。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)、[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-budget-2026-12-03e3-預約頁收尾後重評-patienthtml-stylesheettotal-與-indexhtml-scripttotal)、[2026-10-20 追記：診所資訊卡改放標題帶，只在第一步，卡…](phase-1-decision-register.md#2026-10-20-追記診所資訊卡改放標題帶只在第一步卡片內沒有文字連結)、[實作結果](phase-1-decision-register.md#實作結果2026-10-19gzip-實測)）
 - **工作臺**（`/index.html`，壓縮後）：總量 102.4 KiB；其中文件 10、程式 72、樣式 18.5 KiB。登入後才載入的 517 B，12/3 的條目都算進程式與總量；12/14 把程式上限定為 72 KiB 時的實測沒有加上它，加上去會超過，所以要不要照算（待確認）。（[PERF-W12-FIXES-BUDGET-2026-12-14](phase-1-decision-register.md#perf-w12-fixes-budget-2026-12-14w12-修復合併後-indexhtml-的-script-預算)、[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-W2-MERGE-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-w2-merge-budget-2026-12-03e3-合併-w2-之後重評-indexhtml-scripttotal)、[PERF-E2B-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e2b-budget-2026-12-03e2b-後重評-indexhtml-scripttotal-與-patienthtml-stylesheet)）
 - **隱私頁**（`/privacy.html`，壓縮後）：總量 8.25 KiB，其中文件 4.25 KiB。（[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
-- **日曆連線部分**（工作臺開機就載入）：69,632 B。（[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
+- **日曆連線部分**（工作臺開機就載入）：71,680 B。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
 - **商務分頁**（含「用量與匯出」）：15,360 B。（[PERF-BUSINESS-TAB-2026-12-23](phase-1-decision-register.md#perf-business-tab-2026-12-23商務桶放寬到-15-kib)）
 - **維護者頁與「修正格式」對話框**：8,704 B，第一次用到才下載（待確認）。（[PERF-CALENDAR-ON-DEMAND-2026-12-17](phase-1-decision-register.md#perf-calendar-on-demand-2026-12-17日曆審核用到才載入的部分另立一桶)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
 - **登入頁標誌與動畫**：11,264 B，看得到登入頁或剛登入才下載（待確認）。（[PERF-SIGN-IN-2026-12-18](phase-1-decision-register.md#perf-sign-in-2026-12-18登入頁的標誌與描繪動畫另立一桶)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
 - **日曆審核頁的通知區**：2,048 B，有事項要列才下載（待確認）。（[PERF-CALENDAR-NOTICES-2026-12-18](phase-1-decision-register.md#perf-calendar-notices-2026-12-18日曆審核頁的通知區另立一桶)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
 - **員工驗證碼**：7,168 B，用到新驗證方式或設定連結時才下載（待確認）。（[PERF-STAFF-STEP-UP-2026-12-21](phase-1-decision-register.md#perf-staff-step-up-2026-12-21員工驗證碼的對話框與設定區塊另立一桶)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
-- **怎麼放寬**：任何一項要再放寬，都要另立一條有日期的條目。大的東西另立一項、用到才載入，不占用現有額度。（[PERF-BUSINESS-TAB-2026-12-23](phase-1-decision-register.md#perf-business-tab-2026-12-23商務桶放寬到-15-kib)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)、[PERF-W12-FIXES-BUDGET-2026-12-14](phase-1-decision-register.md#perf-w12-fixes-budget-2026-12-14w12-修復合併後-indexhtml-的-script-預算)）
+- **怎麼放寬**：修正需要時可以放寬到剛好夠用再加約 5～10%，每次在設定檔與登記簿的表各留一筆；任何一項累計超過 100 KB 先問負責人。大的東西照舊另立一項、用到才載入。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)）
 - **還沒有上限的模組**：登入後才載入、還沒訂上限的模組也要訂下載量上限。2026-12-25 開窗後先實測，再另立條目訂數字（待定）。（[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **延後載入的上限寫在兩處**：檢查程式裡的上限是天花板，`deferred-asset-budget.json` 只能訂得更嚴。（[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)、[PERF-BUSINESS-TAB-2026-12-23](phase-1-decision-register.md#perf-business-tab-2026-12-23商務桶放寬到-15-kib)、[PERF-DEFERRED-BUDGET-2026-12-02](phase-1-decision-register.md#perf-deferred-budget-2026-12-02延後載入預算拆成日曆-session-與商務分頁兩桶)）
 
@@ -865,7 +865,7 @@ e57481f58c28 google-calendar-test-integration-authority---2026-07-23-scope-clari
 f0e642129b5c handmade-title-2026-12-14手建事件轉預約的標題格式ab
 3e709025b246 identity-print-full-id-2026-11-10
 63f45552bff4 identity-review-exits-2026-12-23待櫃台確認加不是同一人舊資料已刪除
-48f4a6f4a71a ink-tint-2026-12-26-標題與重點字用淡彩漸層三個畫面一起換
+688c82013c11 ink-tint-2026-12-26-標題與重點字用淡彩漸層三個畫面一起換
 0e1b3bddc953 intake-guess-guard-2026-12-21匿名初診不能拿來猜生日
 df754c5aa7d3 ip-001-internal-preproduction-and-internal-test-route--2026-09-13
 8bbc89e520e6 ip-001-scope-clarification--2026-09-15
@@ -886,6 +886,7 @@ d2c7617bbde7 owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13
 0874f75efcf1 patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短
 8a96bc6b0592 patient-identity-fields-in-the-preview---2026-07-21--historical-superseded
 23e4617a289d patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示
+a941dc6a7363 perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄
 0e79184c600d perf-business-tab-2026-12-23商務桶放寬到-15-kib
 70026a43d0ad perf-calendar-notices-2026-12-18日曆審核頁的通知區另立一桶
 3438f2f12157 perf-calendar-on-demand-2026-12-17日曆審核用到才載入的部分另立一桶

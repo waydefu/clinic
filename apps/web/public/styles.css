@@ -2635,7 +2635,7 @@ dialog {
     }
     /* 漸層從第一個字走到最後一個字，不是走到整欄的右邊。 */
     :where(h1, h2, h3, h4, strong, .booking-step-progress) {
-      width: fit-content;
+      width: min(100%, max-content);
     }
     .booking-result strong {
       margin: auto;

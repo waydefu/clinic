@@ -62,12 +62,13 @@ export async function paintedWords(
           /^linear-gradient\((?:[^()]|\([^()]*\))*\)/
             .exec(layer)?.[0]
             .replaceAll('currentcolor', getComputedStyle(painter).color)
-            .match(/rgba?\([^()]*\)/g) ?? []
+            .match(/(?:rgba?|color)\([^()]*\)/g) ?? []
         ).map((stop) =>
           stop
             .match(/[\d.]+/g)!
             .slice(0, 3)
-            .map(Number)
+            // color-mix() 算出來的是 color(srgb 0–1)。
+            .map((part) => Number(part) * (stop.startsWith('color') ? 255 : 1))
         );
         if (stops.length === 0) throw new Error(`讀不到漸層：${layer}`);
         colors = stops
