@@ -867,7 +867,7 @@ b244ef306e9c demo-result-2026-12-14演示驗收記-defer1219-前完成產品hold
 a794c450ff6a expansion-s-surgery-follow-up-payment-and-calendar-inbound---2026-07-28
 18315d2a0a0b fix-recorded-flaws-2026-12-27已記錄的瑕疵不留到下次
 9939264a8fea follow-up-ends-with-visit-2026-12-23刪掉醫師說要回診的就診回診資格一起取消
-b78c0e0fadb7 followup-phone-more-2026-12-26-回診頁手機版把少用的按鈕收進更多
+4213b1422fdf followup-phone-more-2026-12-26-回診頁手機版把少用的按鈕收進更多
 42030f1a4fca fonts-system-stack-retained---2026-07-27
 ff57e6b0ffdc fs-001-first-stage-product-scope--2026-09-11
 8336092b4777 gc-001-repository-visibility--2026-09-09

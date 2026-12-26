@@ -312,7 +312,7 @@ describe('the rows', () => {
     const { contactRowHtml } = await load();
     const split = (state: any) => {
       const html = contactRowHtml(row(), state, TODAY);
-      const more = /<details.*<\/details>/s.exec(html)![0];
+      const more = /<div class="contact-rare".*?<\/div>/s.exec(html)![0];
       return [html.replace(more, ''), more] as const;
     };
     const [outside, inside] = split(stateFor(FRONT));
@@ -321,7 +321,12 @@ describe('the rows', () => {
     expect(outside).toContain('data-contact-outcome="reached"');
     expect(outside).not.toContain('data-contact-outcome="call_later"');
     expect(outside).not.toContain('data-contact-outcome="do_not_contact"');
-    expect(inside).toContain('aria-label="更多，合成客人甲"');
+    // 「更多」說得出是誰的、開著沒、展開的是哪一塊；一開始收著。
+    expect(outside).toContain('aria-label="更多，合成客人甲"');
+    expect(outside).toContain('aria-expanded="false"');
+    const [, id] = /aria-controls="([^"]+)"/.exec(outside)!;
+    expect(inside).toContain(`id="${id}"`);
+    expect(inside).toMatch(/^<div [^>]* hidden>/);
     expect(inside).toContain('data-contact-owner');
     expect(inside).toContain('data-contact-outcome="call_later"');
     expect(inside).toContain('data-contact-outcome="do_not_contact"');

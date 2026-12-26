@@ -893,7 +893,7 @@ test.describe('回診頁', () => {
   test('沒選日期就記下：紅字緊貼在日期欄位下面', async ({ page }) => {
     await openStaff(page, { contacts: [contact('appointment_a')] });
     await showPanel(page, 'follow-up-section');
-    await page.locator('.contact-row .appt-more > summary').click();
+    await page.locator('.contact-row [data-contact-more]').click();
     await page
       .getByRole('button', { name: '之後再打', exact: true })
       .first()
@@ -1055,7 +1055,7 @@ test.describe('預約卡片', () => {
       ]) {
         // 手機上「之後再打」在「更多」裡。
         if (open === '之後再打' && width < 1280)
-          await call.locator('.appt-more > summary').click();
+          await call.locator('[data-contact-more]').click();
         await call.getByRole('button', { name: open, exact: true }).click();
         await expectPrimaryLast(call.locator('[data-contact-form]'), send!);
       }

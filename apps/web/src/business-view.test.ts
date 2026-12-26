@@ -1484,12 +1484,65 @@ describe('開頁時驗證碼模組沒載到', () => {
     purgeAt: '2026-10-03T00:00:00.000Z'
   };
 
+  const awaiting = { status: 'awaiting_acknowledgement' };
+  const termination = (id: number) => ({
+    terminationId: `termination_${id}`,
+    state: 'termination_pending',
+    version: 1,
+    noticeDate: '2026-09-01',
+    noticeStartedAt: '2026-09-01T00:00:00.000Z',
+    noticeDueAt: '2026-10-01T00:00:00.000Z',
+    receipts: [],
+    closeReadiness: { ready: false, missingSteps: [] }
+  });
+  const milestones = {
+    revision: 1,
+    trial: awaiting,
+    formalLaunch: awaiting,
+    formalOperation: awaiting,
+    finalPayment: awaiting,
+    maintenance: awaiting
+  };
+  const LAUNCHED: [string, unknown] = [
+    '/milestones',
+    {
+      ...milestones,
+      formalLaunch: { status: 'acknowledged', launchDate: '2026-12-01' }
+    }
+  ];
+  // 只讀的資料：路徑含這一段就回這一份。
+  const GETS: [string, unknown][] = [
+    ['/milestones', milestones],
+    ['/terminations/termination_0', termination(0)],
+    ['/terminations/termination_1', termination(1)],
+    [
+      '/retention/identity-reviews',
+      {
+        patients: [
+          { patientId: 'patient_new_1', label: '合成新紀錄甲', detail: '' },
+          { patientId: 'patient_new_2', label: '合成新紀錄乙', detail: '' }
+        ]
+      }
+    ],
+    [
+      '/retention/identity-candidates',
+      {
+        candidates: ['patient_old_1', 'patient_old_2'].map((patientId) => ({
+          patientId,
+          archivedAt: '2026-08-01T00:00:00.000Z'
+        }))
+      }
+    ]
+  ];
+
   // 伺服器是新模式：沒驗證過的敏感請求一律回 STEP_UP_REQUIRED。
   function mount({
     // fail：查不到模式；reject：模組檔抓不到（瀏覽器記住失敗，之後都一樣）。
     loads = ['fail', 'ok'] as ('fail' | 'reject' | 'ok' | 'wait')[],
     terminations = 0,
-    slowRefusal = false
+    slowRefusal = false,
+    // 上線日已經確認過：畫面改成「更正上線日」。
+    launched = false
   } = {}) {
     vi.stubGlobal('document', {
       createElement: (tag: string) => new FakeNode(tag),
@@ -1522,7 +1575,12 @@ describe('開頁時驗證碼模組沒載到', () => {
           })
         );
       }
-      if (path.endsWith('/terminations'))
+      const listed = (launched ? [LAUNCHED, ...GETS] : GETS).find(([end]) =>
+        path.includes(end)
+      );
+      if (listed && init.method !== 'POST')
+        return Promise.resolve(reply(200, listed[1]));
+      if (path.endsWith('/terminations') && init.method !== 'POST')
         return Promise.resolve(
           reply(200, {
             terminations: Array.from({ length: terminations }, (_, i) => ({
@@ -1622,10 +1680,11 @@ describe('開頁時驗證碼模組沒載到', () => {
       loadStepUp
     } as any);
     const nodes = () => content.all() as any[];
-    const button = (label: string) =>
-      nodes().find(
+    const buttons = (label: string) =>
+      nodes().filter(
         (node) => node.tag === 'button' && node.textContent === label
-      )!;
+      );
+    const button = (label: string) => buttons(label)[0]!;
     const submit = (label: string) => {
       const form = button(label).parent!;
       for (const listener of form.listeners.submit ?? [])
@@ -1640,6 +1699,7 @@ describe('開頁時驗證碼模組沒載到', () => {
       attach,
       loadStepUp,
       button,
+      buttons,
       submit,
       field,
       status,
@@ -1773,34 +1833,87 @@ describe('開頁時驗證碼模組沒載到', () => {
 
   // 每張表單的每個欄位：等待的期間改了，就不再送出按下時的那一份。
   const EDITED = '欄位內容已變更，沒有送出，請核對後再按一次。';
-  const deleteForm = (view: ReturnType<typeof mount>) => {
-    const form = view.button('重新登入並永久刪除').parent;
-    return (name: string) => form.all().find((node: any) => node.name === name);
+  type View = ReturnType<typeof mount>;
+  // 同名的欄位不只一個：從送出鈕找它那張表單裡的。
+  const fieldOf = (view: View, label: string, name: string) =>
+    view
+      .button(label)
+      .parent.all()
+      .find((node: any) => node.name === name);
+  const press = async (
+    view: View,
+    label: string,
+    values: Record<string, string> = {}
+  ) => {
+    for (const [name, value] of Object.entries(values))
+      fieldOf(view, label, name).value = value;
+    view.submit(label);
+    await settle();
+    expect(view.sent).toHaveLength(1);
   };
-  const pressDelete = async (view: ReturnType<typeof mount>) => {
+  const DELETE = '重新登入並永久刪除';
+  const pressDelete = async (view: View) => {
     await settle();
     view.field('patientSearch').value = '合成';
     view.submit('找患者');
     await settle();
     view.pick('王小明');
-    deleteForm(view)('reasonCode').value = 'retention_expired';
-    deleteForm(view)('confirmed').checked = true;
-    view.submit('重新登入並永久刪除');
-    await settle();
-    expect(view.sent).toHaveLength(1);
+    fieldOf(view, DELETE, 'confirmed').checked = true;
+    await press(view, DELETE, { reasonCode: 'retention_expired' });
   };
-  const pressExport = async (view: ReturnType<typeof mount>) => {
+  const pressExport = async (view: View) => {
     await settle();
     createExport(view);
     await settle();
     expect(view.sent).toHaveLength(1);
   };
-  type View = ReturnType<typeof mount>;
+  const IDENTITY = '確認為同一人並復原';
+  const pressIdentity = async (view: View) => {
+    await settle();
+    view.buttons('找封存的資料')[0]!.click();
+    await settle();
+    view.buttons('選這一筆')[0]!.click();
+    await press(view, IDENTITY, { reasonCode: 'patient_request' });
+  };
+  const pressCase =
+    (label: string, values: Record<string, string>) => async (view: View) => {
+      await settle();
+      view.buttons('查看這一案')[0]!.click();
+      await settle();
+      await press(view, label, values);
+    };
+  const RECEIPT = '重新登入並記錄確認';
+  const pressReceipt = pressCase(RECEIPT, {
+    receiptKind: 'access_revocation',
+    evidenceRef: 'SYN-001'
+  });
+  const CANCEL = '重新登入並取消通知';
+  const LAUNCH = '重新登入並確認正式上線日';
+  const pressLaunch = async (view: View) => {
+    await settle();
+    await press(view, LAUNCH, {
+      launchDate: '2026-12-01',
+      evidenceRef: 'SYN-001'
+    });
+  };
+  const CORRECTION = '重新登入並更正';
+  const pressCorrection = async (view: View) => {
+    await settle();
+    await press(view, CORRECTION, {
+      launchDate: '2026-12-02',
+      reasonCode: 'wrong_date'
+    });
+  };
+  const PAYMENT = '重新登入並確認尾款';
+  const NOTICE = '重新登入並開啟終止通知';
+  const type = (label: string, name: string, value: string) => (view: View) =>
+    (fieldOf(view, label, name).value = value);
   const EDITS: [
     string,
     (view: View) => Promise<void>,
-    (view: View) => void,
-    string
+    (view: View) => unknown,
+    string,
+    boolean?
   ][] = [
     [
       '法律保全：設定改成解除',
@@ -1817,13 +1930,13 @@ describe('開頁時驗證碼模組沒載到', () => {
     [
       '永久刪除：原因',
       pressDelete,
-      (view) => (deleteForm(view)('reasonCode').value = 'other_reason'),
+      type(DELETE, 'reasonCode', 'other_reason'),
       EDITED
     ],
     [
       '永久刪除：取消勾選',
       pressDelete,
-      (view) => (deleteForm(view)('confirmed').checked = false),
+      (view) => (fieldOf(view, DELETE, 'confirmed').checked = false),
       CHANGED
     ],
     [
@@ -1837,14 +1950,121 @@ describe('開頁時驗證碼模組沒載到', () => {
       pressExport,
       (view) => (view.field('to').value = '2026-09-29'),
       EDITED
+    ],
+    [
+      // 只有新紀錄不同：封存資料選回同一筆。
+      '確認身分：換另一筆新紀錄',
+      pressIdentity,
+      async (view) => {
+        view.buttons('找封存的資料')[1]!.click();
+        await settle();
+        view.buttons('選這一筆')[0]!.click();
+      },
+      CHANGED
+    ],
+    [
+      '確認身分：換另一筆封存資料',
+      pressIdentity,
+      (view) => view.buttons('選這一筆')[1]!.click(),
+      CHANGED
+    ],
+    [
+      '確認身分：原因',
+      pressIdentity,
+      type(IDENTITY, 'reasonCode', 'other_reason'),
+      EDITED
+    ],
+    [
+      '合作終止：單據編號',
+      pressReceipt,
+      type(RECEIPT, 'evidenceRef', 'SYN-002'),
+      EDITED
+    ],
+    [
+      '合作終止：確認項目',
+      pressReceipt,
+      type(RECEIPT, 'receiptKind', 'backup_disposition'),
+      EDITED
+    ],
+    [
+      '合作終止：換看另一案',
+      pressReceipt,
+      async (view) => {
+        view.buttons('查看這一案')[1]!.click();
+        await settle();
+      },
+      CHANGED
+    ],
+    [
+      '合作終止：返還的匯出',
+      pressCase(RECEIPT, {
+        receiptKind: 'data_return',
+        recentExport: 'export_1'
+      }),
+      type(RECEIPT, 'recentExport', 'export_2'),
+      CHANGED
+    ],
+    [
+      '取消通知：原因',
+      pressCase(CANCEL, { reasonCode: 'other' }),
+      type(CANCEL, 'reasonCode', 'opened_by_mistake'),
+      EDITED
+    ],
+    [
+      '開啟終止通知：通知日',
+      async (view) => {
+        await settle();
+        await press(view, NOTICE);
+      },
+      type(NOTICE, 'noticeDate', '2026-09-01'),
+      EDITED
+    ],
+    [
+      '確認上線日：日期',
+      pressLaunch,
+      type(LAUNCH, 'launchDate', '2026-12-02'),
+      EDITED
+    ],
+    [
+      '確認上線日：單據編號',
+      pressLaunch,
+      type(LAUNCH, 'evidenceRef', 'SYN-002'),
+      EDITED
+    ],
+    [
+      '確認尾款：單據編號',
+      async (view) => {
+        await settle();
+        await press(view, PAYMENT, { evidenceRef: 'SYN-001' });
+      },
+      type(PAYMENT, 'evidenceRef', 'SYN-002'),
+      EDITED
+    ],
+    [
+      '更正上線日：日期',
+      pressCorrection,
+      type(CORRECTION, 'launchDate', '2026-12-03'),
+      EDITED,
+      true
+    ],
+    [
+      '更正上線日：原因',
+      pressCorrection,
+      type(CORRECTION, 'reasonCode', 'other'),
+      EDITED,
+      true
     ]
   ];
   it.each(EDITS)(
     '%s，等模組載入時改了：不問驗證碼，也不再送',
-    async (_name, press, edit, said) => {
-      const view = mount({ loads: ['fail', 'wait'] });
-      await press(view);
-      edit(view);
+    async (_name, start, edit, said, launched) => {
+      const view = mount({
+        loads: ['fail', 'wait'],
+        terminations: 2,
+        launched
+      });
+      await start(view);
+      await edit(view);
       view.release();
       await settle();
       expect(view.prompt).not.toHaveBeenCalled();
@@ -1854,10 +2074,15 @@ describe('開頁時驗證碼模組沒載到', () => {
   );
   it.each(EDITS)(
     '%s，模組已載入、第一次還沒回應時改了：不再送',
-    async (_name, press, edit, said) => {
-      const view = mount({ loads: ['ok'], slowRefusal: true });
-      await press(view);
-      edit(view);
+    async (_name, start, edit, said, launched) => {
+      const view = mount({
+        loads: ['ok'],
+        slowRefusal: true,
+        terminations: 2,
+        launched
+      });
+      await start(view);
+      await edit(view);
       view.answer();
       await settle();
       expect(view.sent).toHaveLength(1);
