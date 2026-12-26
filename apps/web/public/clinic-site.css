@@ -2308,7 +2308,7 @@ body:not(:has(.clinic-noscript)) #clinic-main {
   background: linear-gradient(
     115deg,
     transparent 35%,
-    color-mix(in srgb, var(--clinic-white) 28%, transparent) 50%,
+    rgb(255 255 255 / 28%) 50%,
     transparent 65%
   );
   content: '';

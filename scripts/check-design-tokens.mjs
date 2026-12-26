@@ -567,6 +567,14 @@ export function reviewFontSizeClamp(value) {
   return reviewClamp(value, CLAMP_POLICIES.fontSize).violation;
 }
 
+/**
+ * 官網首頁凍結（scripts/check-clinic-freeze.mjs 比對雜湊），檔案不能改；規則加上時
+ * 就在裡面的顏色函式只放行這一個寫法、這一次。解凍改官網時一起改掉並刪掉這條。
+ */
+const FROZEN_COLOURS = new Map([
+  ['clinic-site.css', ['rgb(255 255 255 / 28%)']]
+]);
+
 /** `:root` 區塊以外的內容——寫死顏色只有在這裡才算違規。 */
 export function outsideRootBlocks(source) {
   const removed = [];
@@ -634,9 +642,14 @@ export function planTokenReview(sheets) {
       );
     }
     // `rgb(from var(--x) …)` 是從 token 算出來的，主題切換會跟著變，不算寫死。
+    const frozen = [...(FROZEN_COLOURS.get(name) ?? [])];
     for (const match of body.matchAll(
       /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\((?!\s*from\b)[^)]*\)/gi
     )) {
+      if (frozen.includes(match[0])) {
+        frozen.splice(frozen.indexOf(match[0]), 1);
+        continue;
+      }
       violations.push(
         `${name}: 寫死的顏色 ${match[0]}——主題切換不會影響它，請改用 token`
       );

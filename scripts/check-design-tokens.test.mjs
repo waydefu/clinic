@@ -311,6 +311,23 @@ describe('token review', () => {
     expect(review.violations).toEqual([expect.stringContaining(color)]);
   });
 
+  it('lets the frozen homepage keep its one colour, once and only there', () => {
+    const colour = 'rgb(255 255 255 / 28%)';
+    const violations = (name, count) =>
+      planTokenReview(
+        sheets([
+          {
+            name,
+            source: `a { background: ${colour}; }\n`.repeat(count),
+            full: true
+          }
+        ])
+      ).violations.length;
+    expect(violations('clinic-site.css', 1)).toBe(0);
+    expect(violations('clinic-site.css', 2)).toBe(1);
+    expect(violations('styles.css', 1)).toBe(1);
+  });
+
   it('accepts a colour computed from a token', () => {
     const review = planTokenReview(
       sheets([
