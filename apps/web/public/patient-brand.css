@@ -173,8 +173,8 @@ button.patient-slot-date {
    位置：字放大兩倍時，第一行放不下會把它單獨留在上一行。
    「送出預約」同時變淡，和全站停用的按鍵一樣；按了會帶到「重選時段」。 */
 #booking-slot-gone::before {
-  margin-top: 0.4em;
   position: absolute;
+  translate: 0 0.4em;
 }
 #booking-slot-gone > .button {
   padding-inline: var(--space-xs);
@@ -185,7 +185,7 @@ button.patient-slot-date {
     display: flex;
   }
   #booking-slot-gone::before {
-    margin-top: 0;
+    translate: none;
   }
   .patient-body .booking-panel-title #booking-slot-gone > .button {
     margin: 0 0 0 auto;

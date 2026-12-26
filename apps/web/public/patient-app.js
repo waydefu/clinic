@@ -1308,7 +1308,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     return;
   }
   if (chosenSlot() === undefined) {
-    const again = elements['booking-slot-again'];
+    const again = /** @type {HTMLElement} */ (elements['booking-slot-again']);
     again.focus({ preventScroll: true });
     scrollToElement(again, 'center', header);
     if (unsureSends.size > 0)
