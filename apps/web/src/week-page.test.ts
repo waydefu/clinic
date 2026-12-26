@@ -352,11 +352,13 @@ describe('本週頁畫什麼', () => {
     const options = { today: '2030-01-02', now: at('11:00'), compact: true };
     // 沒有預約的那天縮成一行。
     expect(renderWeek(state, WEEK, options)).toContain(
-      '沒有預約，可約初診 1、回診 1'
+      '沒有預約，可約初診&nbsp;1、回診&nbsp;1'
     );
     const busy = stateWith(['appointment_a', '13:30', 'initial']);
     busy.slots = state.slots;
-    expect(renderWeek(busy, WEEK, options)).toContain('可約初診 1、回診 1');
+    expect(renderWeek(busy, WEEK, options)).toContain(
+      '可約初診&nbsp;1、回診&nbsp;1'
+    );
     // 手機沒有時間表：展開寫哪些時間可約、哪些不開放；過了的、約走的不列。
     const list = renderWeek(busy, WEEK, options).replace(/<[^>]+>/g, '');
     expect(list).toContain('可約初診：14:00可約回診：14:15');
