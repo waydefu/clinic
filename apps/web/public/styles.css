@@ -1431,7 +1431,8 @@ textarea {
 }
 /* 頁尾和上面的卡片同一條左右緣；電腦四欄時，最右邊那一欄的內容也貼齊右緣。 */
 .patient-body footer.patient-footer > .booking-footer {
-  width: var(--booking-column);
+  /* 和 clinic-booking.css 的 --booking-column 同寬。 */
+  max-width: 64rem;
 }
 @media not all and (max-width: 64rem) {
   .patient-body .booking-footer__grid {
