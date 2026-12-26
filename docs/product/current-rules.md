@@ -836,6 +836,7 @@ a2f308dfd15c cal-sync-dir-2026-09-11-calendar-sync-product-slo
 effb573a4489 calendar-expiry-2026-12-23c1-日曆同步的使用期限延到-2027-03-31
 fca9862f9098 calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊
 97c935434484 calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單
+fe039770e241 calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒
 4cd1a477094c calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單
 9c58ba80019d complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面
 e994dd7718b6 consultant-after-arrival-2026-12-26-到診後看診完成前都可以補選諮詢師
