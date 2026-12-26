@@ -374,6 +374,14 @@ describe('parseHandmadeTitle', () => {
     });
   });
 
+  it('reads a copied follow-up reminder like the booking it becomes', () => {
+    const title = '止鼾回診/合成患者甲0900000000 0520';
+    expect(parseHandmadeTitle(`待約｜${title}`)).toEqual(
+      parseHandmadeTitle(title)
+    );
+    expect(parseHandmadeTitle(title)).toBeDefined();
+  });
+
   it.each([
     'meeting with the vendor',
     '',
@@ -383,6 +391,7 @@ describe('parseHandmadeTitle', () => {
     '取消｜止鼾初診/合成患者甲0900000000 0520',
     '未到｜止鼾初診/合成患者甲0900000000 0520',
     '爽約｜止鼾初診/合成患者甲0900000000 0520',
+    '待約｜取消｜止鼾初診/合成患者甲0900000000 0520',
     '止鼾初診/0900000000 0520'
   ])('gives nothing for %j', (title) => {
     expect(parseHandmadeTitle(title)).toBeUndefined();

@@ -6,6 +6,8 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| RETENTION-DELETE-MERGED-2026-12-27：永久刪除的範圍包含合併過的紀錄 | 2026-12-27 | approved |
+| CALENDAR-REMINDER-TITLE-2026-12-27：回診提醒標題加「待約」、設為空閒 | 2026-12-27 | approved |
 | UI-RESCORE-WORKBENCH-2026-12-25：重新評分後的修正（工作臺） | 2026-12-25 | approved |
 | UI-RESCORE-FIXES-2026-12-25：三個畫面重新評分後的修正（日曆審核） | 2026-12-25 | approved |
 | PUBLISH-MERGE-2026-12-25：三個大的網頁程式檔分小檔寫，發布時併回一個檔 | 2026-12-25 | approved |

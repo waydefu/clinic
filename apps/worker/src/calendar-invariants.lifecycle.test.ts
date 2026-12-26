@@ -537,6 +537,26 @@ describe('nothing differs after finished work', () => {
     expectClean(await w.check());
   });
 
+  it('a reminder whose due date moves while it is being written', async () => {
+    const w = world();
+    w.create('v1', at(-2));
+    w.status('v1', 'completed');
+    await w.drain();
+    const write = w.g.client.project.bind(w.g.client);
+    let moved = false;
+    w.g.client.project = async (request, options) => {
+      await write(request, options);
+      if (moved || request.appointmentStatus !== 'follow_up_required') return;
+      moved = true;
+      // No job of its own: only the re-read after the write can follow this.
+      w.f.coll('follow_ups').get('v1')!.dueAt = at(20);
+    };
+    w.followUp('v1', at(14));
+    await w.drain();
+    expect(moved).toBe(true);
+    expectClean(await w.check());
+  });
+
   it('a seen visit deleted while its reminder is due', async () => {
     const w = world();
     w.create('v1', at(-2));

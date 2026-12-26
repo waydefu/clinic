@@ -367,7 +367,7 @@
 - **什麼時候會刪除事件**：預約永久刪除、病人永久刪除或病人封存時，對應的日曆事件一併移除，包括系統已接手的手建事件。（[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)）
 - **封存後**：病人封存後，不再把他的資料寫到日曆。（[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
 - **已完成的預約**：不會產生日曆取消候選，只留紀錄。（[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
-- **回診提醒**：需要回診時，日曆上另建一個提醒事件；正式約好回診，或改成「不需要回診」時，刪除這個提醒（ADR-0002 原規則）。改成「不需要回診」不會刪除日曆上的歷史紀錄。（[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)、[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
+- **回診提醒**：需要回診時，日曆上另建一個提醒事件，標題開頭寫「待約」、設為「空閒」；正式約好回診，或改成「不需要回診」時，刪除這個提醒（ADR-0002 原規則）。改成「不需要回診」不會刪除日曆上的歷史紀錄。（[CALENDAR-REMINDER-TITLE-2026-12-27](phase-1-decision-register.md#calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒)、[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)、[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **系統只刪自己的事件**：清理重複事件時，只能刪除能證明是系統自己建立、而且不是正本的事件。事件編號、隱藏標記、建立者帳號三項都要相符；無法判定就不刪，記為衝突。（[2026-11-06：合成日曆 reconciler 正本與刪除邊界](phase-1-decision-register.md#2026-11-06合成日曆-reconciler-正本與刪除邊界)、[PHASE1-FIX-PLAN-DECISIONS-2026-12-02](phase-1-decision-register.md#phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13)）
 - **其他手建事件**：沒有被核准轉成預約的手建事件，一律不改、不刪。（[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)、[PHASE1-CALENDAR-DELIVERY-2026-12-01](phase-1-decision-register.md#phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限)）
 
@@ -390,7 +390,7 @@
 ### 手建事件轉成預約
 
 - **任何標題都收**：員工在 Google 日曆手建的事件，不論標題怎麼寫都會列入待審。核准轉成預約時，在工作臺選定或補齊病人、掛號別與項目。（[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)）
-- **自動帶入欄位**：標題符合標準格式時，核准畫面會先帶入欄位；仍要員工確認後才送出，不會直接建立預約。（[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)）
+- **自動帶入欄位**：標題符合標準格式時，核准畫面會先帶入欄位；標準標題前面多了「待約」（從回診提醒複製來的）也一樣。仍要員工確認後才送出，不會直接建立預約。（[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)、[CALENDAR-REMINDER-TITLE-2026-12-27](phase-1-decision-register.md#calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒)）
 - **時間要對得上時段**：初診要在整點或 30 分，回診要在 15 分或 45 分，長度 30 分鐘，而且在營業時間內、不是固定不開放的時段，也不能和「某天某段不開放」的時間重疊。不符合就拒絕接手；事件時間與所選時段不同也拒絕。（[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)、[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
 - **接手原來的事件**：核准後系統接手原事件，不另建新的；會改成標準標題、加上系統標記，並清除說明與受邀者。預約與原事件的連結要和建立預約同一次寫入。（[PHASE1-CALENDAR-DELIVERY-2026-12-01](phase-1-decision-register.md#phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限)、[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)）
 - **不接手的事件**：週期性事件與全天事件不接手，改為提示員工手動處理。（[PHASE1-CALENDAR-DELIVERY-2026-12-01](phase-1-decision-register.md#phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限)）
@@ -521,7 +521,7 @@
 - **預約資料**：保存 2 年，從病人最後一次預約日期起算。滿 2 年、沒有更晚的預約、也沒有法律保全時，系統自動封存，不自動永久刪除。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)、[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)）
 - **封存後的使用**：封存資料停止所有日常使用，只在畫面上隱藏不算停止使用；病人查詢、更正、刪除的權利照舊。一般匯出不含封存的病人（暫行）。（[法條自行查核取代舊法律審閱關卡](phase-1-decision-register.md#法條自行查核取代舊法律審閱關卡單一取代條目)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
 - **復原**：封存資料在永久刪除前都可以由主管或維護者復原，沒有期限。封存滿 30 天只表示可以送人工審理刪除，不是應該刪除，也不是復原期限。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[W12-FIX-DEFAULTS-2026-12-11](phase-1-decision-register.md#w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
-- **永久刪除**：主要用在本人要求刪除時，只有主管可以執行，維護者不行；要重新驗證並填理由，系統留下刪除紀錄。以病人為單位，連同他的所有預約一起處理；有法律保全時不能刪。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
+- **永久刪除**：主要用在本人要求刪除時，只有主管可以執行，維護者不行；要重新驗證並填理由，系統留下刪除紀錄。以病人為單位，連同他的所有預約、以前和他合併過的紀錄一起處理；其中任一份有法律保全就整筆不能刪。（[RETENTION-DELETE-MERGED-2026-12-27](phase-1-decision-register.md#retention-delete-merged-2026-12-27永久刪除的範圍包含合併過的紀錄)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **法律保全（暫停刪除）**：只限主管（即診所負責人）設定或解除，維護者不行；要填理由並留紀錄。員工驗證切換到新模式後，設定與解除都要輸入驗證碼；切換前要不要重新驗證，登記簿兩處寫法不同（待確認）。（[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)、[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **稽核與安全紀錄**：保存 3 年，任何角色都不能刪除。病人被永久刪除後仍保留，只有代號，不含個資。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
 - **告知紀錄**：客人的告知紀錄（版本與時間）和預約資料同樣保存 2 年，預約資料刪除時一併刪除。被取代的舊告知版本也保存 2 年。（[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
@@ -836,6 +836,7 @@ a2f308dfd15c cal-sync-dir-2026-09-11-calendar-sync-product-slo
 effb573a4489 calendar-expiry-2026-12-23c1-日曆同步的使用期限延到-2027-03-31
 fca9862f9098 calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊
 97c935434484 calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單
+da04f9e148f2 calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒
 4cd1a477094c calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單
 9c58ba80019d complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面
 e994dd7718b6 consultant-after-arrival-2026-12-26-到診後看診完成前都可以補選諮詢師
@@ -917,6 +918,7 @@ ff693dc0d06c phase2-backlog-2026-12-01-第二期未來規劃
 b64bdcdd5819 publish-merge-2026-12-25三個大的網頁程式檔分小檔寫發布時併回一個檔
 41a1548cebb5 ratify-727-2026-12-09追認-727-在凍結前合併
 67100de92a1e recorded-inputs
+c778b14cc08a retention-delete-merged-2026-12-27永久刪除的範圍包含合併過的紀錄
 82d1facecbd8 schedule-closure-2026-12-17某天某段不開放預約
 d28a157cc064 schedule-earliest-2026-12-08計畫上的日期是最晚期限可以提前做
 58f64ff16f10 scope-governance-2026-12-15衝突時的先後範圍加減同一本帳交付前的攻擊者檢查

@@ -25,7 +25,7 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 | `event_matches_booking` | 事件的開始時間等於預約開始時間、長 30 分鐘；狀態標記與預約一致；取消與未到是空閒，其餘忙碌 | 只對剛好一個事件的預約判斷，欄位逐一比對（時間以毫秒比，長度與 `CLINIC_EVENT_MINUTES` 同為 30） | 同上；事件的 `beauessenceAppointmentStatus` 標記與 `transparency` |
 | `reschedule_events` | `calendarRescheduledFrom` 的每個開始時間恰好一個「改期」事件（空閒、30 分鐘）；清單以外沒有「改期」事件 | 編號是 `calendarEventIdForRescheduled(預約編號, 原開始時間)`；清單內的時間必須剛好一個；帶「改期」角色或編號可解出的事件，若預約還在卻不在預期集合裡就是差異。**預約目前的開始時間若在清單上，該格不應有事件**（見下方矛盾一） | 預約的 `calendarRescheduledFrom`、Google 事件 |
 | `no_orphan_events` | 帶我們來源標記（`beauessenceSource=clinic_db`）的事件都對得到還在的預約或有效的回診提醒；永久刪除與封存的客人沒有任何事件 | 每個事件依編號或標記歸到某筆預約／某個回診提醒；預約不存在、客人已封存、狀態不在上列六種，或根本歸不到任何一筆，都是孤兒。已接手的預約，其事件由接手連結決定 | 預約、病患 `archivedAt`（`decideRetentionProjection`，與 worker 同一套）、回診決定 |
-| `follow_up_events` | 到期的回診提醒恰好一個事件；已約回診或不需要的沒有 | 到期與否用 worker 自己的規則（`resolveFollowUpReminderProjection` 加 `resolveEffectiveFollowUpState`，讀 `follow_ups/{來源}`、`patient_follow_up_states/{病患}` 與其進行中的回診預約）。到期的提醒事件編號是 `calendarEventIdForFollowUp(來源預約編號)`，開始時間是回診決定的 `dueAt`、30 分鐘、忙碌 | `follow_ups`、`patient_follow_up_states`、預約、Google 事件 |
+| `follow_up_events` | 到期的回診提醒恰好一個事件；已約回診或不需要的沒有 | 到期與否用 worker 自己的規則（`resolveFollowUpReminderProjection` 加 `resolveEffectiveFollowUpState`，讀 `follow_ups/{來源}`、`patient_follow_up_states/{病患}` 與其進行中的回診預約）。到期的提醒事件編號是 `calendarEventIdForFollowUp(來源預約編號)`，開始時間是回診決定的 `dueAt`、30 分鐘、空閒 | `follow_ups`、`patient_follow_up_states`、預約、Google 事件 |
 | `delivery_in_time` | 沒有建立超過 10 分鐘仍未送達的日曆工作；沒有還沒解決的死信 | `outbox_jobs` 中 `pending`／`in_progress` 的工作，現在減 `createdAt` 超過 10 分鐘（`CALENDAR_DELIVERY_LIMIT_MS`，沿用 [runbook](../runbooks/calendar-sync-failure.md) 的 10 分鐘，不另造數字）就是差異；`dead_letter` 不論多新都是差異，除非已解決（見「失敗什麼時候算已解決」）；讀不出 `createdAt` 也算差異（fail closed） | `outbox_jobs` |
 
 接手連結的各種狀態：`taken_over` 的本體是連結記的事件；`pending` 還沒跑過，只有在該
@@ -59,6 +59,14 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 
 已知的漏洞：客人封存後，在封存工作執行前就復原，那個封存工作不動日曆也會記成已完成，所以更早的
 失敗會被當成已解決。範圍內的一般預約仍由 `event_matches_booking` 抓得到；120 天以後的抓不到。
+
+## 改版前寫的回診提醒
+
+回診提醒 2026-12-27 起標題開頭寫「待約」、設為空閒
+（`CALENDAR-REMINDER-TITLE-2026-12-27`）。已在日曆上的提醒不批次改寫，要等那筆提醒
+重新寫入日曆才會變；部署後，範圍內還是忙碌的舊提醒每晚都算 `follow_up_events` 差異。
+處理方式是重存那筆回診決定（預約卡片「調整回診」→「儲存回診指示」），不放寬比對。
+畫面不接受已經過去的日期，所以原日期已過的提醒要改填新日期才能重寫。
 
 ## 封存後復原的客人
 

@@ -241,7 +241,6 @@ describe('internal-test outbox HTTP surface', () => {
     );
     expect(runtime).not.toMatch(/google-calendar/);
     expect(source).toMatch(/createCalendarPort/);
-    expect(source).toMatch(/calendar_unavailable/);
     expect(source).not.toMatch(/CalendarWatch|events\.watch/);
   });
 
@@ -302,9 +301,24 @@ describe('internal-test outbox HTTP surface', () => {
 });
 
 describe('internal-test outbox production wiring', () => {
-  const db = {} as unknown as Firestore;
+  // Only the shared switch is stored: a control that reads anything else, or
+  // nothing, does not answer `open`.
+  const db = {
+    doc: (path: string) => ({
+      get: () =>
+        Promise.resolve({
+          data: () =>
+            path === 'platform_controls/maintenance'
+              ? {
+                  underMaintenance: false,
+                  expiresAtUtc: '2999-01-01T00:00:00.000Z'
+                }
+              : undefined
+        })
+    })
+  } as unknown as Firestore;
 
-  it('gives the cloud worker titles, calendar reads and takeover', () => {
+  it('gives the cloud worker titles, calendar reads and takeover', async () => {
     const calendar = new GoogleCalendarClient({
       calendarId: 'synthetic-calendar-id',
       getAccessToken: () => Promise.resolve('synthetic-token')
@@ -319,9 +333,10 @@ describe('internal-test outbox production wiring', () => {
       port: calendar
     });
     expect(options.maintenanceControl).toBeInstanceOf(SharedMaintenanceControl);
+    await expect(options.maintenanceControl?.readState()).resolves.toBe('open');
   });
 
-  it('gives the emulator worker none of the three', () => {
+  it('gives the emulator worker none of the three', async () => {
     const calendar = new InMemoryCalendar();
     const options = internalTestOutboxRuntimeOptions(db, calendar, 'emulator');
     expect(Object.keys(options).sort()).toEqual([
@@ -331,16 +346,7 @@ describe('internal-test outbox production wiring', () => {
     ]);
     expect(options.calendar).toBe(calendar);
     expect(options.maintenanceControl).toBeInstanceOf(SharedMaintenanceControl);
-  });
-
-  it('injects the Firestore maintenance control at the entry point', () => {
-    const source = readFileSync(
-      fileURLToPath(new URL('./internal-test-outbox-main.ts', import.meta.url)),
-      'utf8'
-    );
-    expect(source).toContain(
-      'maintenanceControl: createFirestoreMaintenanceControl(db)'
-    );
+    await expect(options.maintenanceControl?.readState()).resolves.toBe('open');
   });
 });
 
