@@ -250,13 +250,14 @@ export async function createManagedCards(app) {
         const patch = { status: result.status };
         if (!(await applied(appointment, result, patch, context))) return;
         if (appointment.id === app.completedId) {
-          app.setComplete('預約已取消', '', true);
-          elements['booking-complete-phone'].hidden = true;
-          app.setCalendarExports(undefined, context);
-          elements['booking-result'].innerHTML = assertRenderable(
-            `<strong>${app.whenHtml(appointment.startsAt)}</strong><span>已取消</span>`
-          );
-          app.settleResult();
+          app.settleResult(() => {
+            app.setComplete('預約已取消', '', true);
+            elements['booking-complete-phone'].hidden = true;
+            app.setCalendarExports(undefined, context);
+            elements['booking-result'].innerHTML = assertRenderable(
+              `<strong>${app.whenHtml(appointment.startsAt)}</strong><span>已取消</span>`
+            );
+          });
         }
         app.renderSlots();
         message('預約已取消。', 'success', STATUS);
@@ -310,13 +311,14 @@ export async function createManagedCards(app) {
             app.setCalendarExports({ ...app.completed, startsAt }, context)
           );
           if (!app.currentPatientContext(context)) return;
-          app.setComplete('預約已改期');
-          elements['booking-result'].innerHTML = assertRenderable(
-            // data-changed：改期沒有那三步，步驟條收掉（patient-managed.css）。
-            `<strong data-changed>${app.whenHtml(startsAt)}</strong>`
-          );
           // 步驟條收掉後卡片往上移：捲到和前兩步一樣的位置，不藏在頁首後面。
-          app.settleResult();
+          app.settleResult(() => {
+            app.setComplete('預約已改期');
+            elements['booking-result'].innerHTML = assertRenderable(
+              // data-changed：改期沒有那三步，步驟條收掉（patient-managed.css）。
+              `<strong data-changed>${app.whenHtml(startsAt)}</strong>`
+            );
+          });
         }
         app.renderSlots();
         message('預約已改期，請以新的時間為準。', 'success', STATUS);

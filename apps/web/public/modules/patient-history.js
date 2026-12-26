@@ -41,6 +41,8 @@ const NAMES = {
   birth: '生日',
   confirmation: '勾選框'
 };
+// 按過送出才列；表單重設就從頭算。
+let asked = false;
 const countLeft = () => {
   const errors = [
     // 走回診時身分那一塊整個收著：裡面的紅字看不到，不算。
@@ -67,12 +69,19 @@ const countLeft = () => {
         return [document.createElement('wbr'), item];
       })
     );
+    // 補完或改走回診時拿掉了：又有漏的（再選回初診）就放回去。
+    if (asked && !left.isConnected) {
+      form.before(left);
+      document.querySelector('#patient-submit-status').after(lacks);
+    }
   }
 };
 form.addEventListener('submit', () => {
-  form.before(left);
-  document.querySelector('#patient-submit-status').after(lacks);
+  asked = true;
   countLeft();
+});
+form.addEventListener('reset', () => {
+  asked = false;
 });
 new MutationObserver(countLeft).observe(form, {
   attributeFilter: ['hidden'],

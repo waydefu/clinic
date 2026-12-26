@@ -1508,12 +1508,23 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
 // must not turn a committed booking into an apparent failure.
 async function setCalendarExports(appointment, context) {
   if (!currentPatientContext(context)) return;
+  const google = /** @type {HTMLAnchorElement} */ (
+    elements['add-to-google-calendar']
+  );
+  const clear = () => {
+    google.hidden = true;
+    elements['calendar-app-missing'].hidden = true;
+    elements['booking-complete-reminder'].hidden = true;
+    google.removeAttribute('href');
+  };
+  // 同一筆改期：按鈕留到新網址好了一次換掉，頁面不會先縮短再變長、把捲到下面的人帶走。
+  const renew =
+    !google.hidden &&
+    appointment !== undefined &&
+    appointment !== completedAppointment &&
+    appointment.id === completedAppointment?.id;
   completedAppointment = appointment;
-  const google = elements['add-to-google-calendar'];
-  google.hidden = true;
-  elements['calendar-app-missing'].hidden = true;
-  elements['booking-complete-reminder'].hidden = true;
-  google.removeAttribute('href');
+  if (!renew) clear();
   if (appointment === undefined) return;
   // 提醒來自客人自己的日曆：按鈕出現才說，也不說成診所或系統會提醒。
   let note = '加入 Google 日曆，當天就會有提醒';
@@ -1522,10 +1533,12 @@ async function setCalendarExports(appointment, context) {
       await import('./modules/calendar-export.js');
     // 模組可能在成功畫面之後才到；只要畫面上還是同一筆預約就補上按鈕。
     if (completedAppointment !== appointment) return;
+    clear();
     Object.assign(google, googleCalendarTarget(appointment));
     google.hidden = false;
   } catch {
     if (completedAppointment !== appointment) return;
+    clear();
     note = '行事曆目前無法加入，請自行記下預約時間。';
   }
   elements['booking-complete-reminder'].textContent = note;
@@ -1706,10 +1719,21 @@ async function loadBookingCards() {
     runUiAction,
     setCalendarExports,
     setComplete,
-    // 等結果時關掉視窗、自己捲走的人，不把他拉回來。
-    settleResult: () => {
-      if (document.querySelector('#booking-management-dialog[open]'))
+    // `draw` 把完成卡片換成改期或取消的結果；步驟條收掉，下面的內容會往上移。
+    settleResult: (draw) => {
+      const box = (element) => element.getBoundingClientRect();
+      const inView =
+        box(elements['booking-complete-heading']).bottom > box(header).bottom;
+      const end = box(bookingResultPanel).bottom;
+      draw();
+      // 等結果時關掉視窗、已經捲過標題的人，不把他拉回來，眼前的內容留在原地。
+      if (inView || document.querySelector('#booking-management-dialog[open]'))
         settle(bookingResultPanel, 'instant');
+      else
+        window.scrollBy({
+          top: box(bookingResultPanel).bottom - end,
+          behavior: 'instant'
+        });
     },
     shortWhen,
     whenHtml,
