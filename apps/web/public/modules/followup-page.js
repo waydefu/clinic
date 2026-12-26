@@ -686,11 +686,12 @@ export function bindFollowUpPage(ctx) {
   );
   // 手機轉橫、視窗拉寬：換成那個寬度的排法。
   phone?.addEventListener('change', () => {
-    const focused = document.activeElement?.closest('[data-contact-row]');
+    const at = document.activeElement?.closest('[data-contact-row]');
+    const key = at?.getAttribute('data-contact-row');
     mores.clear();
     redraw();
     // 原本那顆在這個寬度不在外面了：焦點留在同一位客人，不掉到頁首。
-    const row = focused && rowNode(focused.dataset.contactRow);
+    const row = key && rowNode(key);
     if (row && !row.contains(document.activeElement))
       row.querySelector('.contact-acts button').focus({ preventScroll: true });
   });
