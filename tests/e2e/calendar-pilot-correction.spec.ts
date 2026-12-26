@@ -8320,14 +8320,20 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
   });
 
   // 字放大兩倍時，這一句比說明句多好幾行：頁面跟著捲一樣多，手指下的卡不動。有的瀏覽器
-  // 上方變高時會自己捲回來，有的不會（iPhone）：關掉它，量的才是我們自己做的。
+  // 上方變高時會自己捲回來，有的不會（iPhone）：兩種都要剛好補一次，所以開著、關著各跑一次。
   // late：WebKit 偶爾文字已經寫上去，「有訊息」的樣式隔一兩個畫面才套上，那時候才變高。
-  for (const [width, height, late] of [
-    [320, 1300, false],
-    [560, 900, false],
-    [560, 900, true]
+  // down：人已經往下捲，說明句捲出畫面、只看得到清單，這時瀏覽器才會自己捲。
+  for (const [width, height, late, down, anchoring] of [
+    [320, 1300, false, 0, false],
+    [560, 900, false, 0, false],
+    [560, 900, true, 0, false],
+    [560, 900, false, 0, true],
+    [560, 900, true, 0, true],
+    [560, 900, false, 600, true],
+    [560, 900, true, 600, true],
+    [560, 900, true, 600, false]
   ] as const)
-    test(`a long result after booking keeps the card where it was, at ${width}px with doubled text${late ? ', when its style lands late' : ''}`, async ({
+    test(`a long result after booking keeps the card where it was, at ${width}px with doubled text${late ? ', when its style lands late' : ''}${down ? ', scrolled down' : ''}${anchoring ? ', with scroll anchoring' : ''}`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height });
@@ -8344,11 +8350,15 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
       });
       await page.goto(TAKE_REVIEW);
       await doubleText(page);
-      await page.evaluate(() => {
+      await page.evaluate((anchoring) => {
         const sheet = new CSSStyleSheet();
-        sheet.replaceSync('* { overflow-anchor: none !important; }');
+        // 頁面夠長，才往下捲得動。
+        sheet.replaceSync(
+          `${anchoring ? '' : '* { overflow-anchor: none !important; }'}
+          .cp-shell { padding-bottom: 100vh !important; }`
+        );
         document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-      });
+      }, anchoring);
       await page
         .getByRole('button', { name: `為${TAKE_NAME}建立預約` })
         .click();
@@ -8361,31 +8371,39 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
         route.fulfill({ status: 503, json: {} })
       );
       // 訊息寫上去的前後，卡片在畫面上的位置。
-      await page.evaluate((late) => {
-        const at: number[] = [];
-        (window as unknown as { at: number[] }).at = at;
-        const plain = new CSSStyleSheet();
-        if (late) {
-          plain.replaceSync(
-            '.cp-status-line { height: 2lh; overflow: hidden; }'
-          );
-          document.adoptedStyleSheets = [...document.adoptedStyleSheets, plain];
-        }
-        new MutationObserver(() => {
-          const list = document.querySelector('[data-candidates]');
-          const line = document.querySelector('[data-status-line]');
-          if (!list || !line?.hasAttribute('data-tone')) return;
-          at.push(list.getBoundingClientRect().top);
-          if (line.textContent)
-            requestAnimationFrame(() =>
-              requestAnimationFrame(() => plain.replaceSync(''))
+      await page.evaluate(
+        ([late, down]) => {
+          const at: number[] = [];
+          (window as unknown as { at: number[] }).at = at;
+          const plain = new CSSStyleSheet();
+          if (late) {
+            plain.replaceSync(
+              '.cp-status-line { height: 2lh; overflow: hidden; }'
             );
-        }).observe(document, {
-          childList: true,
-          subtree: true,
-          attributes: true
-        });
-      }, late);
+            document.adoptedStyleSheets = [
+              ...document.adoptedStyleSheets,
+              plain
+            ];
+          }
+          new MutationObserver(() => {
+            const list = document.querySelector('[data-candidates]');
+            const line = document.querySelector('[data-status-line]');
+            if (!list || !line?.hasAttribute('data-tone')) return;
+            if (down && at.length === 0)
+              window.scrollBy({ top: down, behavior: 'instant' });
+            at.push(list.getBoundingClientRect().top);
+            if (line.textContent)
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => plain.replaceSync(''))
+              );
+          }).observe(document, {
+            childList: true,
+            subtree: true,
+            attributes: true
+          });
+        },
+        [late, down] as const
+      );
       await page.locator('#booking-form button[type="submit"]').click();
       const line = page.locator('[data-status-line]');
       await expect(line).toContainText('預約已建立，但清單暫時無法重新讀取。');

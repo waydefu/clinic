@@ -234,58 +234,48 @@
   grid-column: -2 / -1;
 }
 
-/* 手機：外面只留常用的，靠右；少用的收在左邊那顆「更多」（樣子同預約卡），展開後在
-   這一排下面自己一塊。標記順序和畫面一樣是「更多」在前，所以兩個疊在同一排：「更多」
-   占整排寬，只有左邊那顆看得到。 */
-.contact-acts:has(> .contact-often) {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-}
-.contact-acts > .appt-more {
-  grid-area: 1 / 1 / auto / -1;
-  text-align: start;
-}
-/* 「約回診」那一行排在展開的內容前面：打開「更多」時留在原位，手指不會按到別的。
-   展開的部分從下一行開始，多出來的高度全給它。 */
-.contact-acts:has(> .contact-often + [data-contact-outcome='book']) {
-  grid-template-rows: auto 1fr;
-}
-.contact-acts:has(> .contact-often + [data-contact-outcome='book'])
-  > .appt-more {
-  grid-row: 1 / -1;
-}
-.contact-often + [data-contact-outcome='book'] {
+/* 手機：外面只留常用的，靠右；少用的收在左邊那顆「更多」，展開後在下面自己一塊。三塊
+   各占一格，放不下就換行：任何寬度、任何字級都不會疊在一起。 */
+.contact-more {
   align-self: start;
-  grid-row: 2;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  gap: var(--space-2xs);
+  margin-inline-end: auto;
+  white-space: nowrap;
 }
+.contact-caret svg {
+  height: 1rem;
+  transition: transform var(--motion-fast) var(--ease-standard);
+  width: 1rem;
+}
+.contact-more[aria-expanded='true'] .contact-caret svg {
+  transform: rotate(180deg);
+}
+/* 兩欄：下一行的「約回診」才和「聯絡到了」一樣寬、上下對齊。 */
 .contact-often {
-  align-self: start;
   display: grid;
   gap: var(--space-2xs);
-  /* 兩欄借外面那一排的：下一行的「約回診」才和「聯絡到了」一樣寬、上下對齊。 */
-  grid-area: 1 / 2 / auto / -1;
-  grid-template-columns: subgrid;
+  grid-template-columns: repeat(2, auto);
 }
-.contact-acts > .appt-more > summary {
-  border-color: var(--line-strong);
-  width: auto;
+.contact-often > [data-contact-outcome='book'] {
+  grid-column: 2;
 }
-.contact-acts .appt-more-list {
+.contact-rare {
+  display: flex;
+  flex: 1 0 100%;
   flex-wrap: wrap;
   gap: var(--space-2xs);
+  justify-content: flex-end;
+  margin-block-start: var(--space-3xs);
+  min-inline-size: 0;
 }
-/* 讓出「約回診」那一行。 */
-.contact-acts:has(> .contact-often + [data-contact-outcome='book'])
-  .appt-more-list {
-  margin-block-start: calc(
-    var(--space-xs) + var(--control-height-md) + var(--space-2xs)
-  );
-}
-.appt-more-list > .contact-owner {
+.contact-rare > .contact-owner {
   justify-content: flex-end;
 }
 /* 還沒有字的說明不佔間距，下拉才和下面的按鈕對齊右邊。 */
-.appt-more-list .contact-owner-note:empty {
+.contact-rare .contact-owner-note:empty {
   margin-inline-start: calc(var(--space-2xs) * -1);
 }
 
@@ -506,60 +496,35 @@
   }
 }
 
-/* 字放大、放不下一排：「更多」自己一排，下面兩顆一排。 */
+/* 字放大、放不下一排：「更多」自己一整排，下面兩顆也排滿，展開的一顆一排。 */
 @container contacts (max-width: 14rem) {
-  .contact-acts:has(> .contact-often) {
-    grid-template-rows: var(--control-height-md) 1fr;
-  }
-  .contact-acts:has(> .contact-often + [data-contact-outcome='book']) {
-    grid-template-rows: var(--control-height-md) auto 1fr;
-  }
-  .contact-acts:has(> .contact-often) > .appt-more {
-    grid-row: 1 / -1;
-  }
-  /* 外面的按鈕各讓出一行。 */
-  .contact-acts:has(> .contact-often) .appt-more-list {
-    margin-block-start: calc(
-      var(--space-xs) + var(--control-height-md) + var(--space-2xs)
-    );
-  }
-  .contact-acts:has(> .contact-often + [data-contact-outcome='book'])
-    .appt-more-list {
-    margin-block-start: calc(
-      var(--space-xs) + 2 * (var(--control-height-md) + var(--space-2xs))
-    );
-  }
-  .contact-acts > :is(.contact-often, [data-contact-outcome='book']) {
-    grid-area: auto / 1 / auto / -1;
-  }
-  .contact-acts > .contact-often {
-    grid-row: 2;
-  }
-  .contact-acts > .contact-often + [data-contact-outcome='book'] {
-    grid-row: 3;
+  .contact-more,
+  .contact-often,
+  .contact-rare > .button {
+    flex: 1 0 100%;
   }
   .contact-often {
     grid-template-columns: 1fr auto;
   }
-  /* 不折行，高度才固定：展開的內容從幾行下面開始是照高度算的。 */
-  .contact-acts > .contact-often > .button {
+  .contact-often > [data-contact-outcome='book'] {
+    grid-column: 1 / -1;
+  }
+  .contact-often > .button {
     padding-inline: var(--space-3xs);
     white-space: nowrap;
   }
-  .contact-acts > .appt-more > summary,
-  .appt-more-list > .button {
-    width: 100%;
-  }
 }
 
-@media (min-width: 48rem) {
+/* 和上面的手機版、followup-page.js 的分界剛好互補：同一個寬度只有一邊成立。 */
+@media not all and (max-width: 48rem) {
   .followup-form .follow-up-submit {
     justify-self: end;
     width: auto;
   }
 
-  /* 按鈕在右邊另成一欄；字放大到兩倍時放不下，按鈕留在下面，姓名才不會一字一行。 */
-  @container contacts (min-width: 28rem) {
+  /* 按鈕在右邊另成一欄；字放大後不夠寬時按鈕留在下面，才不會壓到電話和「誰在追」。
+     四顆按鈕加上電話要 35rem。 */
+  @container contacts (min-width: 36rem) {
     .contact-row {
       align-items: center;
       column-gap: var(--space-md);
