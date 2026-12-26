@@ -31,7 +31,8 @@ import {
   taipeiClock,
   taipeiDay,
   takeoverBlock,
-  whenChunks
+  whenChunks,
+  sentencesOf
 } from './calendar-pilot-review.js';
 import {
   slotDays,
@@ -56,6 +57,20 @@ const base = {
     endsAt: string;
   }
 };
+
+it('一段話切成一句一句：連著自己的句號，最後一句沒有句號也留著', () => {
+  for (const [text, sentences] of [
+    ['客人約不到這段時間。', ['客人約不到這段時間。']],
+    [
+      '會寫回 Google。客人約不到這段時間。',
+      ['會寫回 Google。', '客人約不到這段時間。']
+    ],
+    ['已經存好了。請再看一次', ['已經存好了。', '請再看一次']],
+    ['沒有句號', ['沒有句號']],
+    ['', ['']]
+  ] as const)
+    expect(sentencesOf(text), text).toEqual(sentences);
+});
 
 describe('calendar review time wording', () => {
   it('writes a same-day range with one date and keeps date and time as separate unbreakable parts', () => {
@@ -193,7 +208,7 @@ describe('calendar review per-field comparison', () => {
         startsAt: null,
         endsAt: null
       })[0]?.google
-    ).toBe('時間無法判讀');
+    ).toBe('讀不到時間');
   });
 
   it('never says the clinic has no record for a linked clinic appointment (F-W12-02)', () => {

@@ -110,7 +110,7 @@ export function compareRows(candidate) {
     candidate.kind === 'release_block' ||
     isGone(candidate)
       ? '已刪除'
-      : '時間無法判讀');
+      : '讀不到時間');
   /** @type {{ field: string, clinic: string | string[], google: string | string[], source?: string, same: boolean }[]} */
   const rows = [
     {
@@ -262,6 +262,10 @@ export const lacksClinicTime = (candidate) =>
     candidate.kind === 'update_appointment' ||
     candidate.kind === 'cancel_appointment');
 
+/** Google 上被改成整天或讀不到幾點：伺服器沒有時間可以照著改，一定拒絕採用。 */
+export const lacksGoogleTime = (candidate) =>
+  !isBusy(candidate) && !Date.parse(candidate.startsAt);
+
 /** 要不要另外讀診所這一筆：清單沒帶時間的，或可能已到診的（看診時間已到或快到）。 */
 export const needsBooking = (candidate, now = Date.now()) =>
   candidate.displayLabel === '診所預約' &&
@@ -385,7 +389,9 @@ export function candidateDetail(candidate, takeable = false) {
     ? `已經${VISIT_WORDS[candidate.visit]}，時間不能再改`
     : candidate.status === 'conflict' && candidate.kind !== 'conflict'
       ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
-      : '';
+      : /update|conflict/.test(candidate.kind) && lacksGoogleTime(candidate)
+        ? 'Google 上沒有寫幾點。要改時間請到工作臺改期'
+        : '';
   // 一句為什麼、一句接下來做什麼。標題整個看不懂的，就不再說看不懂忙碌的原因。
   if (candidate.displayLabel === '格式需修正') {
     const codes = candidate.validationErrors ?? [];
@@ -462,6 +468,7 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
   // 讀不到已約的時段：不能當成沒有人約。
   if (availability === undefined)
     return {
+      unread: true,
       reason: '現在讀不到哪些時段已經約了。',
       next: '請重新整理。'
     };
@@ -484,16 +491,31 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
       };
 }
 
+/**
+ * 一段話切成一句一句，每一句連著自己的「。」；最後一句沒有「。」也留著。不用 `(?<=`：
+ * Safari 16.4 以前讀到就是語法錯誤，整頁打不開。
+ */
+export const sentencesOf = (text) =>
+  String(text).match(/[^。]*。|[^。]+$/g) ?? [''];
+
 export function textNode(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
-  // 「Google 日曆」、「1月9日（六）14:30」（含到幾點）與引號裡的字（連後面的逗號、句號）
+  // 「Google 日曆」、「1月9日（六）14:30」（含到幾點）與引號裡的字，連後面的逗號、句號，
   // 整塊換行，不從中間拆開；一塊比整行還寬時才在塊內換行。
+  // 好幾句的：一句一塊，放不下就在句號後面換行。
+  const sentences = sentencesOf(text);
   if (tag !== 'p') node.textContent = text;
+  else if (sentences.length > 1)
+    for (const sentence of sentences) {
+      const line = textNode('span', 'cp-line', '');
+      line.append(...textNode('p', '', sentence).childNodes);
+      node.append(line);
+    }
   else
     node.append(
       ...String(text)
-        .split(/(「[^」]+」[，。]?|Google 日曆|\d+月\d+日（.）[\d:–]+)/)
+        .split(/(「[^」]+」[，。]?|Google 日曆|\d+月\d+日（.）[\d:–]+[，。]?)/)
         .map((part, index) =>
           index % 2 ? textNode('span', 'cp-when', part) : part
         )

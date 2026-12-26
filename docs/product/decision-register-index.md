@@ -150,4 +150,5 @@
 | FOLLOWUP-PHONE-MORE-2026-12-26 回診頁手機版把少用的按鈕收進「更多」 | 2026-12-26 | approved |
 | PERF-BUDGET-RELAX-2026-12-27 下載量上限可以放寬，每次都要留紀錄 | 2026-12-27 | approved |
 | PERF-BUSINESS-TAB-2026-12-27：商務桶放寬到 16 KiB | 2026-12-27 | approved |
+| CALENDAR-TAIL-2026-12-27 日曆審核剩下的幾項 | 2026-12-27 | approved |
 | Approval record template | — | （未標 Status） |
