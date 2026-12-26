@@ -843,10 +843,12 @@ button.cp-side > :last-child {
   overflow: hidden;
   white-space: nowrap;
 }
+/* 兩句疊在同一個位置，要一樣高：狀態列多上下各 1px 的框，這裡補在內距，換成結果時
+ * 清單才不會往下 2px。 */
 .cp-lead {
   min-height: var(--status-row);
   margin: calc(-1 * var(--status-row)) 0 0;
-  padding: var(--space-3xs) 0;
+  padding: calc(var(--space-3xs) + 1px) 0;
   color: var(--ink);
 }
 .cp-status-line[data-tone] + .cp-lead:not([data-clear]) {
@@ -959,7 +961,7 @@ button.cp-side > :last-child {
   /* 說明那句在手機上是兩行：結果訊息撐滿同樣高度，下面不留一行空白，兩行的訊息
    * 也不會推動清單。 */
   .cp-review:has([data-tone] + .cp-lead:not([data-clear])) {
-    --status-row: calc(2lh + 2 * var(--space-3xs));
+    --status-row: calc(2lh + 2 * var(--space-3xs) + 2px);
   }
 }
 

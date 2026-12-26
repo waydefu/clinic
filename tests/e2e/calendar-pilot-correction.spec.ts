@@ -7118,6 +7118,52 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       ).toEqual([result]);
     });
 
+  // 有的瀏覽器上方內容變高時會自己捲回來，有的不會（iPhone）：關掉它，量的才是版面本身。
+  for (const width of [320, 390])
+    test(`the kept result takes the lead’s place without pushing the list, without scroll anchoring, at ${width}px`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 664 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      await expect(page.locator('.cp-lead')).toBeVisible();
+      await page.evaluate(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('* { overflow-anchor: none !important; }');
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      });
+      const decided = card(page, '忙碌：教育訓練');
+      const next = card(page, '忙碌：休假');
+      await centre(page, decided);
+      const was = await top(decided);
+      await press(page, add(decided));
+      await expect(place(page)).toHaveCount(1);
+      await page.mouse.move(1, 1);
+      await page.clock.runFor(8_000);
+      await expect(place(page)).toHaveCount(0);
+      await expect(page.getByRole('status')).toHaveAttribute(
+        'data-tone',
+        'info'
+      );
+      await expect
+        .poll(async () => Math.abs((await top(next)) - was))
+        .toBeLessThanOrEqual(1);
+      // 同樣長的一句話，兩邊要一樣高：差的那一點就是清單會動的距離。
+      const [lead, line] = await page.evaluate(() => {
+        const both = [
+          document.querySelector<HTMLElement>('.cp-lead')!,
+          document.querySelector<HTMLElement>('[data-status-line]')!
+        ];
+        for (const node of both) {
+          node.style.cssText = 'padding-inline: 0; border-inline-width: 0';
+          node.style.fontWeight = '400';
+          node.textContent = '已新增忙碌時段九月十日。'.repeat(4);
+        }
+        return both.map((node) => node.getBoundingClientRect().height);
+      });
+      expect(line).toBe(lead);
+    });
+
   test('the moment the place closes, a press there reaches nobody’s decision, also with reduced motion', async ({
     page
   }) => {
