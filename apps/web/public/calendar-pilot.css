@@ -323,11 +323,13 @@ a.cp-button {
 .cp-row > .cp-alert {
   margin: 0;
 }
-.cp-alert[data-tone='info'] {
+/* 審核頁的狀態列有結果時和提示框同一組顏色。 */
+:is(.cp-alert, .cp-status-line)[data-tone='info'] {
+  border-color: var(--line-strong);
   background: var(--success-soft);
   color: var(--forest-dark);
 }
-.cp-alert[data-tone='error'] {
+:is(.cp-alert, .cp-status-line)[data-tone='error'] {
   border-color: var(--danger-line);
   background: var(--danger-light);
   color: var(--danger);
@@ -477,9 +479,17 @@ a.cp-button {
 .cp-review > .cp-list {
   gap: var(--space-sm);
 }
-/* 待確認的卡片：淺底，分組的顏色留在左邊線；卡片上另有一句話標題與
- * 「診所／Google 日曆」字樣，不只靠顏色。三等份：文字一份、兩邊各一份；只有一個時間
- * 的，另一份放按鈕。 */
+/* 處理完的那一格：結果寫在原位，和原本的卡一樣高（高度由程式量）。 */
+.cp-list > .cp-alert {
+  display: grid;
+  place-content: center;
+  margin: 0;
+  font-weight: var(--weight-bold);
+  text-align: center;
+}
+/* 待確認的卡片：淺底分組，一句話標題寫明是哪一種，不只靠顏色。三等份：文字一份、
+ * 兩邊各一份；只有一個時間的，另一份放按鈕。欄距和兩個時間塊之間一樣，每張卡的直線
+ * 才對得齊。 */
 .cp-event[data-candidate-group] {
   padding: var(--space-md) var(--space-lg);
   border-inline-start-color: color-mix(in srgb, var(--tint-2), var(--ink));
@@ -818,16 +828,8 @@ button.cp-side > :last-child {
   z-index: 2;
   padding-inline: var(--space-2xs);
   border-inline-width: 1px;
-  border-color: var(--line-strong);
-  background: var(--success-soft);
-  color: var(--forest-dark);
   font-weight: var(--weight-bold);
   box-shadow: var(--elevation-1);
-}
-.cp-status-line[data-tone='error'] {
-  border-color: var(--danger-line);
-  background: var(--danger-light);
-  color: var(--danger);
 }
 @media (max-width: 48rem) {
   /* 左右邊距用 vw 封頂：放大文字時外框、卡片、清單項目的內距不跟著加倍，
@@ -881,10 +883,7 @@ button.cp-side > :last-child {
   .cp-metric strong {
     white-space: normal;
   }
-  .cp-metric wbr {
-    display: inline;
-  }
-  .cp-metric > * {
+  .cp-metric :is(wbr, strong, span) {
     display: inline;
   }
   /* 單欄。 */

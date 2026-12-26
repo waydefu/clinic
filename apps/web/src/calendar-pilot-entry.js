@@ -253,6 +253,7 @@ function confirmAction({ title, detail, confirmLabel, plain }, opener) {
 let statusMessage = null;
 let filterSummary = '';
 let statusPaint = 0;
+const statusLine = (scope = root) => scope.querySelector('[data-status-line]');
 
 /** 隔一個畫面再做：先前的改變（例如清空）已經畫出來、報讀器也看得到之後。 */
 function afterNextFrame(callback) {
@@ -264,7 +265,7 @@ function afterNextFrame(callback) {
  * 或和上一則訊息相同時，報讀器（尤其 VoiceOver）才會播報。
  */
 function paintStatus() {
-  const line = root.querySelector('[data-status-line]');
+  const line = statusLine();
   if (line === null) return;
   if (statusMessage === null) delete line.dataset.tone;
   else line.dataset.tone = statusMessage.tone;
@@ -294,7 +295,7 @@ function announce(text, tone = 'info', near) {
  * tone 時不處理。paintStatus 隔一個畫面才寫入文字，先等它寫完，helper 才量得到高度。
  */
 function keepFocusClearOfStatus(event) {
-  const line = root.querySelector('[data-status-line]');
+  const line = statusLine();
   if (line?.dataset.tone === undefined) return;
   const target = event.target;
   afterNextFrame(() => clearCoverForFocus(target, line));
@@ -981,12 +982,88 @@ function candidateItem(candidate, correctionContext) {
   return item;
 }
 
-function candidateCard(candidateId) {
-  return (
-    [
-      ...root.querySelectorAll('[data-candidates] > li[data-candidate-id]')
-    ].find((item) => item.dataset.candidateId === candidateId) ?? null
-  );
+const candidateCard = (candidateId, scope = root) =>
+  [...scope.querySelectorAll('[data-candidates] > .cp-event')].find(
+    (item) => item.dataset.candidateId === candidateId
+  ) ?? null;
+
+/** 處理完的卡 → 要留在它原位的結果。清單重畫、那張卡不見了才放上去。 */
+const places = new WeakMap();
+let closing;
+let lastInput = {};
+let moved = false;
+
+function leaveResult(card, text, tone) {
+  if (!card) return;
+  const place = textNode('li', 'cp-alert', '');
+  place.dataset.tone = tone;
+  place.append(textNode('p', '', text));
+  places.set(card, place);
+}
+
+/**
+ * 處理完的那一格留著結果，和原本的卡一樣高：下面的卡一步都不動，別人的按鈕不會補到
+ * 手指下。沒有別的卡可以按就不留，直接是空白畫面。回傳最後一格與它原本的位置。
+ */
+function keepPlaces(previous, shell) {
+  const list = shell.querySelector('[data-candidates]');
+  let last;
+  let kept;
+  if (list?.querySelector('.cp-event:not([hidden])'))
+    for (const old of previous.querySelectorAll(
+      '[data-candidates] > :not([hidden])'
+    )) {
+      let place = candidateCard(old.dataset.candidateId, shell);
+      if (!place) {
+        place = old.dataset.tone ? old.cloneNode(true) : places.get(old);
+        if (!place) continue;
+        const { top, height } = old.getBoundingClientRect();
+        place.style.minHeight = `${height}px`;
+        if (last) last.after(place);
+        else list.prepend(place);
+        kept = { place, top };
+      }
+      last = place;
+    }
+  return kept;
+}
+
+/**
+ * 四秒後收起結果：一句二十幾個字的話，比工作臺只閃一下的亮色（1.6 秒）要多點時間讀，
+ * 等的時候下面的卡照樣能按。手指按著、正在移動、對著按鈕，或鍵盤還在清單裡，晚一點再收。
+ */
+function closePlaces() {
+  const list = root.querySelector('[data-candidates]');
+  const notes = list?.querySelectorAll(':scope > .cp-alert') ?? [];
+  if (!notes.length) return;
+  const focused = document.activeElement;
+  if (
+    moved ||
+    lastInput.buttons ||
+    (lastInput.type === 'keydown' && list.contains(focused)) ||
+    root.querySelector('dialog[open], .cp-event button:hover')
+  ) {
+    moved = false;
+    closing = setTimeout(closePlaces, 500);
+    return;
+  }
+  for (const note of notes) note.remove();
+  // 手已經伸出去的那一下，會落在剛補上來的卡：半秒內按了不算，鍵盤與報讀器不受影響。
+  list.style.pointerEvents = 'none';
+  setTimeout(() => (list.style.pointerEvents = ''), 500);
+  // 原位的收起了，同一句話留在上面那一條；報讀器已經唸過，不會再唸。
+  if (statusMessage) statusLine().dataset.tone = statusMessage.tone;
+  const card = focused.closest('.cp-event');
+  if (card?.getBoundingClientRect().top < 0) showWhole(card);
+  keepFocusClearOfStatus({ target: focused });
+}
+
+/** 結果已經寫在原位：上面那一條先只給報讀器，同一句話看得到的只有一處。 */
+function announceResult(text, tone, next) {
+  announce(text, tone);
+  if (root.querySelector('[data-candidates] > .cp-alert'))
+    delete statusLine().dataset.tone;
+  focusNextCard(next);
 }
 
 /**
@@ -995,9 +1072,7 @@ function candidateCard(candidateId) {
  */
 function cardsAfter(candidateId) {
   const ids = [
-    ...root.querySelectorAll(
-      '[data-candidates] > li[data-candidate-id]:not([hidden])'
-    )
+    ...root.querySelectorAll('[data-candidates] > .cp-event:not([hidden])')
   ].map((item) => item.dataset.candidateId);
   const at = ids.indexOf(candidateId);
   return [...ids.slice(at + 1), ...ids.slice(0, Math.max(0, at)).reverse()];
@@ -1008,27 +1083,34 @@ function cardsAfter(candidateId) {
  * 它。清單空了就回到清單標題。
  */
 function focusNextCard(ids) {
-  const card = ids.map(candidateCard).find((item) => item && !item.hidden);
+  const card = ids
+    .map((id) => candidateCard(id))
+    .find((item) => item && !item.hidden);
   if (!card) {
     candidatesHeading()?.focus();
     return;
   }
-  // 整張都在畫面內才不捲動。只露出一截（包括上緣藏在黏住的狀態列底下）時，
-  // 立刻捲到看得見，再由 keepFocusClearOfStatus 讓出狀態列：焦點看得見比
-  // 頁面不動優先（WCAG 2.4.11）。不用 focus() 自己捲：平滑捲動還沒停時，
-  // 讓開邏輯量到的位置不準。
-  const showWhole = () => {
-    const box = card.getBoundingClientRect();
-    if (box.top < 0 || box.bottom > window.innerHeight)
-      card.scrollIntoView({
-        block: box.height > window.innerHeight ? 'start' : 'nearest',
-        behavior: 'instant'
-      });
-  };
-  showWhole();
+  // 用手指或滑鼠處理的：畫面一點都不捲，不然下面的按鈕會跑到手指下。
+  if (lastInput.type === 'keydown') {
+    showWhole(card);
+    // 狀態列的字隔一個畫面才寫入；折成兩行時會把卡片往下推，寫完再看一次。
+    afterNextFrame(() => showWhole(card));
+  }
   focusTitle(card, { preventScroll: true });
-  // 狀態列的字隔一個畫面才寫入；折成兩行時會把卡片往下推，寫完再看一次。
-  afterNextFrame(showWhole);
+}
+
+/**
+ * 整張都在畫面內才不捲動。只露出一截（包括上緣藏在黏住的狀態列底下）時，立刻捲到
+ * 看得見，再由 keepFocusClearOfStatus 讓出狀態列：鍵盤的焦點看得見比頁面不動優先
+ * （WCAG 2.4.11）。不用 focus() 自己捲：平滑捲動還沒停時，讓開邏輯量到的位置不準。
+ */
+function showWhole(card) {
+  const box = card.getBoundingClientRect();
+  if (box.top < 0 || box.bottom > window.innerHeight)
+    card.scrollIntoView({
+      block: box.height > window.innerHeight ? 'start' : 'nearest',
+      behavior: 'instant'
+    });
 }
 
 const focusTitle = (card, options) =>
@@ -1039,6 +1121,10 @@ async function candidateDecided(candidate, message, response) {
   const next = cardsAfter(candidate.candidateId);
   const outcome = outcomeMessage(response);
   const decided = candidateCard(candidate.candidateId);
+  // 沒有照按鈕的意思完成：不用成功的綠色。
+  const text = outcome ?? message;
+  const tone = outcome === undefined ? 'info' : 'error';
+  leaveResult(decided, text, tone);
   if (outcome === undefined) decided?.setAttribute('data-decided', '');
   try {
     await renderApplication();
@@ -1058,9 +1144,7 @@ async function candidateDecided(candidate, message, response) {
     focusTitle(card);
     return;
   }
-  // 沒有照按鈕的意思完成：不用成功的綠色。
-  announce(outcome ?? message, outcome === undefined ? 'info' : 'error');
-  focusNextCard(next);
+  announceResult(text, tone, next);
 }
 
 async function candidateFailed(candidate, error, button) {
@@ -1084,6 +1168,7 @@ async function candidateFailed(candidate, error, button) {
   const serverReason =
     typeof error.reason === 'string' ? error.message : undefined;
   let message = '這筆剛被別人處理或更新過。清單已重新讀取，請看過再按。';
+  leaveResult(candidateCard(candidate.candidateId), message, 'error');
   try {
     await renderApplication();
   } catch {
@@ -1091,8 +1176,7 @@ async function candidateFailed(candidate, error, button) {
   }
   const card = candidateCard(candidate.candidateId);
   if (card === null) {
-    announce(message, 'error');
-    focusNextCard(next);
+    announceResult(message, 'error', next);
     return;
   }
   // 重讀後版本與狀態都沒變：不是別人處理了，而是伺服器一直拒絕這筆。
@@ -1540,11 +1624,14 @@ async function renderApplication({ rereadUnsent = false } = {}) {
           String(chip.dataset.filter === value)
         );
       const visible = countOf(value);
-      for (const item of /** @type {NodeListOf<HTMLElement>} */ (
-        candidateList.querySelectorAll('[data-candidate-group]')
-      ))
-        item.hidden = value !== 'all' && item.dataset.candidateGroup !== value;
-      candidateList.querySelector('.cp-empty')?.remove();
+      for (const item of /** @type {HTMLElement[]} */ ([
+        ...candidateList.children
+      ])) {
+        const { candidateGroup: group } = item.dataset;
+        // 沒有分類的是「這一類目前沒有」或處理完留下的位置：換一類就不用了。
+        if (group) item.hidden = value !== 'all' && group !== value;
+        else item.remove();
+      }
       if (visible === 0 && candidates.length > 0)
         empty(candidateList, '這一類目前沒有要確認的。');
       statusMessage = null;
@@ -1602,17 +1689,27 @@ async function renderApplication({ rereadUnsent = false } = {}) {
         )
         ?.append(note);
     }
-  // 先換畫面再搬狀態列：從還在頁面上的舊畫面抽走它，上方內容會先少一行，
-  // Chromium 的捲動錨定就把整頁往上捲，決定後下一張卡跟著偏移。
-  const line = previous.querySelector('[data-status-line]');
-  previous.replaceWith(shell);
-  if (line !== null)
-    shell.querySelector('[data-status-line]')?.replaceWith(line);
-  const filter = shell.querySelector('[data-candidate-filter]');
+  const filter = /** @type {HTMLElement | null} */ (
+    shell.querySelector('[data-candidate-filter]')
+  );
   if (filter !== null && filterValue !== undefined && filterValue !== 'all') {
     filter.dataset.value = filterValue;
     filter.dispatchEvent(new Event('change'));
   }
+  const kept = rereadUnsent ? undefined : keepPlaces(previous, shell);
+  // 先換畫面再搬狀態列：從還在頁面上的舊畫面抽走它，上方內容會先少一行，
+  // Chromium 的捲動錨定就把整頁往上捲，決定後下一張卡跟著偏移。
+  const line = statusLine(previous);
+  previous.replaceWith(shell);
+  if (line !== null) statusLine(shell)?.replaceWith(line);
+  // 上面多了或少了別的東西：捲回來，讓那一格停在原本的地方。
+  if (kept)
+    window.scrollBy({
+      top: kept.place.getBoundingClientRect().top - kept.top,
+      behavior: 'instant'
+    });
+  clearTimeout(closing);
+  closing = setTimeout(closePlaces, 4_000);
   paintStatus();
   return true;
 }
@@ -1781,6 +1878,23 @@ void bootCalendarPilot({
     root = document.createElement('div');
     root.className = 'calendar-pilot-root';
     root.addEventListener('focusin', keepFocusClearOfStatus);
+    // 收起結果之前要知道手指、滑鼠與鍵盤在做什麼；手指開始捲動時是 pointercancel。
+    for (const type of [
+      'pointerdown',
+      'pointermove',
+      'pointerup',
+      'pointercancel',
+      'keydown',
+      'scroll'
+    ])
+      window.addEventListener(
+        type,
+        (event) => {
+          moved = true;
+          if (type !== 'scroll') lastInput = event;
+        },
+        { capture: true, passive: true }
+      );
     document.body.append(root);
   },
   setCsrfToken(value) {

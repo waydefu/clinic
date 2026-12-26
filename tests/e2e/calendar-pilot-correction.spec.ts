@@ -1034,9 +1034,6 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       await approve.focus();
       // Measured after focusing: focus() may scroll the control into view.
       await settledScroll(page);
-      const before = await decided.evaluate(
-        (node) => node.getBoundingClientRect().top
-      );
       // The room the result takes over: the hidden count and the sentence on it.
       const room = await page
         .getByRole('status')
@@ -1058,10 +1055,26 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       await expect(decided).toHaveCount(0);
       expect(state.decisions).toHaveLength(1);
       const status = page.getByRole('status');
-      await expect(status).toBeVisible();
-      await expect(status).toHaveText(
-        '已新增忙碌時段 9月10日（二）11:00–11:30。'
-      );
+      const result = '已新增忙碌時段 9月10日（二）11:00–11:30。';
+      await expect(status).toHaveText(result);
+      // The result stands where the card was; the bar on top waits its turn.
+      const place = page.locator('[data-candidates] > .cp-alert');
+      await expect(place).toHaveText(result);
+      const next = card(page, '忙碌：休假');
+      // Its title, not one of its buttons: no choice looks recommended.
+      await expect(next.locator('strong')).toBeFocused();
+      // The keyboard's next card is brought whole into view.
+      const whole = () =>
+        next.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= window.innerHeight;
+        });
+      await settledScroll(page);
+      expect(await whole()).toBe(true);
+      // Off the list: the place closes and the bar on top takes over.
+      await page.mouse.move(1, 1);
+      await expect(place).toHaveCount(0, { timeout: 10_000 });
+      await expect(status).toHaveAttribute('data-tone', 'info');
       // A taller result would push the whole list down under the finger (Safari
       // does not scroll to make up for it); a shorter one leaves a blank line.
       const height = await status.evaluate(
@@ -1069,19 +1082,9 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       );
       // Its own frame is 2px.
       expect(Math.abs(height - room)).toBeLessThanOrEqual(2);
-      const next = card(page, '忙碌：休假');
-      // Its title, not one of its buttons: no choice looks recommended.
       await expect(next.locator('strong')).toBeFocused();
       await settledScroll(page);
-      const after = await next.evaluate((node) => {
-        const box = node.getBoundingClientRect();
-        return { top: box.top, bottom: box.bottom };
-      });
-      // The next card takes the decided card's place (Chromium's own scroll
-      // anchoring may nudge it a few pixels); it never jumps to another section.
-      expect(Math.abs(after.top - before)).toBeLessThanOrEqual(16);
-      expect(after.top).toBeGreaterThanOrEqual(0);
-      expect(after.bottom).toBeLessThanOrEqual(viewport.height);
+      expect(await whole()).toBe(true);
     });
 
   test('irreversible decisions ask first, name the consequence and offer only what can work', async ({
@@ -2892,8 +2895,13 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       .getByRole('button', { name: '新增忙碌時段', exact: true })
       .click();
     await expect(failing.getByRole('alert')).toContainText('不確定');
-    // Green 「已新增」 above a red failure would say two opposite things.
-    await expect(page.locator('#cp-main')).not.toContainText('已新增忙碌時段');
+    // Green 「已新增」 above a red failure would say two opposite things. The
+    // earlier result only stays in its own place, with its own day and time.
+    await expect(status).not.toContainText('已新增忙碌時段');
+    await expect(failing).not.toContainText('已新增忙碌時段');
+    await expect(page.locator('#cp-main').getByText('已新增')).toHaveText(
+      /9月10日（二）/u
+    );
   });
 
   test('a visit that already took place keeps its time and offers no 採用', async ({
@@ -4682,7 +4690,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
     await page.goto('/staff?calendarPilot=1');
     const unread = page.getByText('還沒送到 Google 日曆的預約目前讀不到。');
     await expect(unread).toBeVisible();
-    const cards = page.locator('[data-candidates] > li');
+    const cards = page.locator('[data-candidates] > li[data-candidate-id]');
     await expect(cards).toHaveCount(9);
     // A decision redraws from the answer already in hand, without asking again.
     await page
@@ -4717,7 +4725,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
     const answer = () =>
       held.pop()!.fulfill({ json: { items: [], truncated: false } });
     await page.goto('/staff?calendarPilot=1');
-    const cards = page.locator('[data-candidates] > li');
+    const cards = page.locator('[data-candidates] > li[data-candidate-id]');
     await expect(cards).toHaveCount(9);
     await page.getByRole('button', { name: '重新讀取' }).click();
     await expect.poll(() => state.deliveryReads).toBe(2);
@@ -4761,7 +4769,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       }
     });
     await page.goto('/staff?calendarPilot=1');
-    const cards = page.locator('[data-candidates] > li');
+    const cards = page.locator('[data-candidates] > li[data-candidate-id]');
     await expect(cards).toHaveCount(9);
     await page
       .getByRole('button', { name: '新增忙碌時段', exact: true })
@@ -4789,7 +4797,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
     });
     await page.goto('/staff?calendarPilot=1');
     const section = page.locator('[data-undelivered]');
-    const cards = page.locator('[data-candidates] > li');
+    const cards = page.locator('[data-candidates] > li[data-candidate-id]');
     await section.getByRole('button', { name: '再試一次' }).click();
     await expect.poll(() => state.deliveryReads).toBe(2);
     await page.getByRole('button', { name: '重新讀取' }).click();
@@ -6654,5 +6662,227 @@ test.describe('CAL-PILOT time blocks', () => {
       });
       expect(shape, kind).toEqual({ title: 0, note: true, cut: [], gaps: [] });
     }
+  });
+});
+
+// 2026-12-26 第五輪：處理完的那一格先留著結果，下面的卡不動，收起的瞬間也按不到別人。
+test.describe('CAL-PILOT a decided place keeps its result', () => {
+  test.beforeEach(async ({ page }) => {
+    await suppressDailyNotice(page);
+    await page.addInitScript((role) => {
+      if (sessionStorage.getItem('calPilotCsrf') === null)
+        sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', role);
+    }, calendarBookingRole);
+    // 時間由測試往前撥，不必真的等。
+    await page.clock.install({ time: new Date('2030-09-01T02:00:00.000Z') });
+  });
+
+  const place = (page: import('@playwright/test').Page) =>
+    page.locator('[data-candidates] > li:not([data-candidate-id])');
+  const top = async (target: ReturnType<typeof card>) =>
+    (await target.boundingBox())!.y;
+  const add = (target: ReturnType<typeof card>) =>
+    target.getByRole('button', { name: '新增忙碌時段', exact: true });
+  /** 整張卡放到畫面中間：上緣捲出畫面時，瀏覽器自己會讓下面的卡不動。 */
+  const centre = async (
+    page: import('@playwright/test').Page,
+    target: ReturnType<typeof card>
+  ) => {
+    await target.evaluate((node) =>
+      node.scrollIntoView({ block: 'center', behavior: 'instant' })
+    );
+    await settledScroll(page);
+  };
+  /** 按在按鈕正中間，回傳那一點。 */
+  const press = async (
+    page: import('@playwright/test').Page,
+    button: ReturnType<typeof card>
+  ) => {
+    await button.scrollIntoViewIfNeeded();
+    await settledScroll(page);
+    const box = (await button.boundingBox())!;
+    const point = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    await page.mouse.click(...point);
+    return point;
+  };
+  const underPoint = (
+    page: import('@playwright/test').Page,
+    [x, y]: readonly [number, number]
+  ) =>
+    page.evaluate(
+      ([left, down]) =>
+        document
+          .elementFromPoint(left!, down!)
+          ?.closest('button')
+          ?.closest('[data-candidate-id]')
+          ?.getAttribute('data-candidate-id') ?? null,
+      [x, y]
+    );
+
+  for (const viewport of [
+    { width: 390, height: 664 },
+    { width: 1280, height: 800 }
+  ])
+    test(`no other card moves under the finger, and the result is written once in that place at ${viewport.width}px`, async ({
+      page
+    }) => {
+      await page.setViewportSize(viewport);
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      const decided = card(page, '忙碌：教育訓練');
+      const next = card(page, '忙碌：休假');
+      await centre(page, decided);
+      const [was, below] = [await top(decided), await top(next)];
+      // 狀態列寫了幾次字：報讀器就唸幾次。
+      await page.evaluate(() => {
+        const said: string[] = [];
+        Object.assign(window, { said });
+        new MutationObserver(() => {
+          const text =
+            document.querySelector('[data-status-line]')!.textContent;
+          if (text) said.push(text);
+        }).observe(document.querySelector('[data-status-line]')!, {
+          childList: true
+        });
+      });
+      const point = await press(page, add(decided));
+      const result = '已新增忙碌時段 9月10日（二）11:00–11:30。';
+      await expect(place(page)).toHaveText([result]);
+      expect(Math.abs((await top(place(page))) - was)).toBeLessThanOrEqual(1);
+      expect(Math.abs((await top(next)) - below)).toBeLessThanOrEqual(1);
+      expect(await underPoint(page, point)).toBeNull();
+      await expect(next.locator('strong')).toBeFocused();
+      // 上面那一條這時只給報讀器：同一句話看得到的只有一處。
+      await expect(page.getByRole('status')).toHaveText(result);
+      await expect(page.getByRole('status')).not.toHaveAttribute('data-tone');
+      await expect(place(page).locator('[role], [aria-live]')).toHaveCount(0);
+
+      await page.mouse.move(1, 1);
+      await page.clock.runFor(8_000);
+      await expect(place(page)).toHaveCount(0);
+      expect(Math.abs((await top(next)) - was)).toBeLessThanOrEqual(1);
+      // 收起之後結果留在上面那一條，捲到下方也黏在畫面上緣；焦點還在下一張卡。
+      await expect(page.getByRole('status')).toHaveAttribute(
+        'data-tone',
+        'info'
+      );
+      await expect(page.getByRole('status')).toBeInViewport();
+      await expect(next.locator('strong')).toBeFocused();
+      expect(
+        await page.evaluate(
+          (text) =>
+            (window as unknown as { said: string[] }).said.filter(
+              (line) => line === text
+            ),
+          result
+        )
+      ).toEqual([result]);
+    });
+
+  test('the moment the place closes, a press there reaches nobody’s decision, also with reduced motion', async ({
+    page
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 390, height: 664 });
+    const state = await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const decided = card(page, '忙碌：教育訓練');
+    await centre(page, decided);
+    const point = await press(page, add(decided));
+    await expect(place(page)).toHaveCount(1);
+    // 停住時間，一小步一小步走到剛收起的那一刻。
+    await page.clock.pauseAt(new Date('2030-09-01T02:00:03.000Z'));
+    for (let step = 0; (await place(page).count()) > 0; step += 1) {
+      expect(step).toBeLessThan(100);
+      await page.clock.runFor(100);
+    }
+    // 休假那張已經補到手指下，但這時按下去不算。
+    await page.mouse.click(...point);
+    await page.clock.runFor(100);
+    expect(state.decisions).toHaveLength(1);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.clock.runFor(1_000);
+    expect(await underPoint(page, point)).toBe('cand_blk_004');
+    await page.mouse.click(...point);
+    await expect.poll(() => state.decisions.length).toBe(2);
+  });
+
+  test('the place waits while a finger is down, the pointer moves or the keyboard is in the list', async ({
+    page
+  }) => {
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    await press(page, add(card(page, '忙碌：教育訓練')));
+    await expect(place(page)).toHaveCount(1);
+    const next = card(page, '忙碌：休假');
+    await next.scrollIntoViewIfNeeded();
+    const title = (await next.locator('strong').boundingBox())!;
+    await page.mouse.move(title.x + 5, title.y + 5);
+    await page.mouse.down();
+    await page.clock.runFor(20_000);
+    await expect(place(page)).toHaveCount(1);
+    await page.mouse.up();
+    // 鍵盤走到下面那張卡：等它離開清單。
+    await page.keyboard.press('Tab');
+    await expect(add(next)).toBeFocused();
+    await page.clock.runFor(20_000);
+    await expect(place(page)).toHaveCount(1);
+    await expect(add(next)).toBeFocused();
+    await page.mouse.move(1, 1);
+    await page.clock.runFor(8_000);
+    await expect(place(page)).toHaveCount(0);
+    await expect(add(next)).toBeFocused();
+  });
+
+  test('several in a row need no waiting: every card stays where it was', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    const state = await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const last = card(page, '忙碌：其他');
+    await expect(last).toBeVisible();
+    const was = await top(last);
+    for (const [index, label] of [
+      '忙碌：會議',
+      '忙碌：教育訓練',
+      '忙碌：休假'
+    ].entries()) {
+      await press(page, add(card(page, label)));
+      await expect(place(page)).toHaveCount(index + 1);
+      expect(Math.abs((await top(last)) - was)).toBeLessThanOrEqual(1);
+    }
+    await expect(place(page)).toHaveText([
+      '已新增忙碌時段 9月4日（三）09:00–09:30。',
+      '已新增忙碌時段 9月10日（二）11:00–11:30。',
+      '已新增忙碌時段 9月11日（三）11:00–11:30。'
+    ]);
+    expect(state.decisions).toHaveLength(3);
+    // 換篩選就是重新看清單：不留空格。
+    await page.getByRole('button', { name: /^忙碌 / }).click();
+    await expect(place(page)).toHaveCount(0);
+  });
+
+  test('a card that is gone because someone else handled it keeps its place too', async ({
+    page
+  }) => {
+    const state = await mockReview(page, {
+      decide: async ({ candidateId }, route) => {
+        state.candidates = state.candidates.filter(
+          (candidate) => candidate.candidateId !== candidateId
+        );
+        await route.fulfill({ status: 409, json: {} });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const next = card(page, '忙碌：休假');
+    const below = await top(next);
+    const point = await press(page, add(card(page, '忙碌：教育訓練')));
+    await expect(place(page)).toContainText('這筆剛被別人處理或更新過');
+    await expect(place(page)).toHaveAttribute('data-tone', 'error');
+    expect(await underPoint(page, point)).toBeNull();
+    expect(Math.abs((await top(next)) - below)).toBeLessThanOrEqual(1);
   });
 });
