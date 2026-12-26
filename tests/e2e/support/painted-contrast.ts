@@ -27,6 +27,12 @@ export async function paintedWords(
   text: Locator
 ): Promise<PaintedWords[]> {
   const inks = await text.evaluate((node: HTMLElement) => {
+    // 剛換主題時字色還在慢慢變（漸層字換成實色的途中字是半透明的）：關掉過場，直接量最後的
+    // 樣子。
+    const before = document.adoptedStyleSheets;
+    const still = new CSSStyleSheet();
+    still.replaceSync('*, *::before, *::after { transition: none !important }');
+    document.adoptedStyleSheets = [...before, still];
     // 只量字：按鈕的邊框、圖示、核取方塊是另一個顏色，不是字的底。
     const words = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
     const inks: {
@@ -113,7 +119,7 @@ export async function paintedWords(
       [data-measuring-ink] { background-clip: border-box !important;
         background-image: var(--face) !important; }`
     );
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, plain];
+    document.adoptedStyleSheets = [...before, plain];
     return inks;
   });
   const shot = await page.screenshot();
