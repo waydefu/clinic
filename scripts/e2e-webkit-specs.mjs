@@ -4,6 +4,7 @@
 // project both use this list. It is NOT live OAuth or physical iOS Safari
 // evidence.
 export const WEBKIT_SPECS = [
+  'repro-slot-style.spec.ts',
   'clinic-site.spec.ts',
   'patient-booking.spec.ts',
   'internal-test-booking.spec.ts',
