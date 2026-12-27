@@ -265,7 +265,7 @@ const settled = (page: Page) =>
   );
 
 // 最短的放在最前面：每個 worker 的第一條要多等瀏覽器啟動和第一個分頁（CI 的 WebKit 上
-// 共 2～7 秒）。
+// 平常共 2～7 秒，測試機停頓時量到過 16 秒）。
 for (const [width, percent] of [
   [320, 100],
   [320, 200],
