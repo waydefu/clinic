@@ -41,6 +41,13 @@ const covers = (cover, target) =>
   cover.compareDocumentPosition(target) === Node.DOCUMENT_POSITION_FOLLOWING &&
   getComputedStyle(cover).position === 'sticky';
 
+const px = (value) => parseFloat(value) || 0;
+/** 停下來時要讓黏住的 cover 佔掉的高度；不會蓋住就是 0。 */
+const room = (cover, target) =>
+  covers(cover, target)
+    ? px(getComputedStyle(cover).top) + cover.offsetHeight
+    : 0;
+
 /** target 上緣被 cover 蓋住幾 px（含間距）；沒蓋住或不適用時 ≤ 0。 */
 const coveredBy = (target, cover) =>
   covers(cover, target)
@@ -81,7 +88,7 @@ const layout = () => {
     ? [
         target.getBoundingClientRect().top + window.scrollY,
         target.offsetHeight,
-        glide.cover?.offsetHeight ?? 0,
+        room(glide.cover, target),
         window.innerHeight,
         document.documentElement.scrollHeight
       ]
@@ -118,7 +125,8 @@ function watch(mine) {
     still: at === last ? still + 1 : 0,
     frames: frames + 1
   });
-  const here = followTarget();
+  // 手指按住、已經停了：內容再變也不換終點。只是點一下、還在捲的照樣跟著。
+  const here = (mine.touched && at === last) || followTarget();
   const turned = mine.at !== before;
   // 終點沒換卻往反方向走：別人捲的（瀏覽器的聚焦捲動、人拉捲軸），不跟他搶。頁面變短時被瀏覽器
   // 拉回來的不算，那時終點也換了。
@@ -203,8 +211,11 @@ export function moveTo(top) {
 
 /** 內容移動了 `top`：瞬間跟著捲。平滑捲動還沒停時不能這樣補，改成換終點。 */
 export function moveBy(top) {
-  if (gliding()) followTarget();
+  // 手指已經按停的不換終點，和平常一樣跟著內容移動。
+  const stopped = glide?.touched && glide.still > 0;
+  if (gliding() && !stopped) followTarget();
   else if (top) window.scrollBy({ top, behavior: 'instant' });
+  if (stopped) endGlide(true);
 }
 
 /**
@@ -213,7 +224,6 @@ export function moveBy(top) {
  * @param {'start' | 'center' | 'nearest'} block
  */
 function restingPlace(target, block, cover) {
-  const px = (value) => parseFloat(value) || 0;
   const page = getComputedStyle(document.documentElement);
   const own = getComputedStyle(target);
   const from = px(page.scrollPaddingTop);
@@ -233,10 +243,8 @@ function restingPlace(target, block, cover) {
         : Math.abs(upper) < Math.abs(lower)
           ? upper
           : lower;
-  if (covers(cover, target)) {
-    const clear = px(getComputedStyle(cover).top) + cover.offsetHeight;
-    by = Math.min(by, box.top - clear - CLEARANCE);
-  }
+  const clear = room(cover, target);
+  if (clear) by = Math.min(by, box.top - clear - CLEARANCE);
   return window.scrollY + by;
 }
 
@@ -253,7 +261,8 @@ export function scrollToElement(
   cover,
   behavior = scrollBehavior()
 ) {
-  if (target == null) return;
+  // 藏著的目標量不到位置：不捲。
+  if (!target?.offsetHeight) return;
   // 對話框裡捲的是對話框，不是整頁。
   if (behavior === 'smooth' && target.closest('dialog') === null)
     return glideTo(target, cover, (node) => restingPlace(node, block, cover));

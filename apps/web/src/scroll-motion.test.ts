@@ -181,6 +181,20 @@ describe('scrollToElement', () => {
     expect(() => scrollToElement(null)).not.toThrow();
     expect(scrolls).toEqual([]);
   });
+
+  it.each(['start', 'center', 'nearest'])(
+    '目標藏著、量不到：%s 也不捲',
+    (block) => {
+      const { target, cover, scrolls } = harness({
+        targetTop: 0,
+        targetHeight: 0
+      });
+      scrollToElement(target, block, cover);
+      scrollToElement(target, block, cover, 'instant');
+      expect(scrolls).toEqual([]);
+      expect(gliding()).toBe(false);
+    }
+  );
 });
 
 /**
@@ -193,9 +207,12 @@ function road({ at = 2000, bar = 0 } = {}) {
     bar,
     y: 100,
     height: 44,
+    position: 'sticky',
     stuck: false,
     frames: 0,
-    to: undefined as number | undefined
+    to: undefined as number | undefined,
+    /** 下了幾次平滑捲動的指令。 */
+    asked: 0
   };
   const due: Array<() => void> = [];
   const hands = new Map<string, Set<(event: unknown) => void>>();
@@ -212,7 +229,10 @@ function road({ at = 2000, bar = 0 } = {}) {
   vi.stubGlobal('document', { documentElement: root, body: { style } });
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   vi.stubGlobal('Node', { DOCUMENT_POSITION_FOLLOWING: 4 });
-  vi.stubGlobal('getComputedStyle', () => ({ position: 'sticky', top: '0px' }));
+  vi.stubGlobal('getComputedStyle', () => ({
+    position: place.position,
+    top: '0px'
+  }));
   const next = (run: () => void) => due.push(run);
   vi.stubGlobal('requestAnimationFrame', next);
   vi.stubGlobal('cancelAnimationFrame', () => {});
@@ -232,8 +252,10 @@ function road({ at = 2000, bar = 0 } = {}) {
       signal?.addEventListener('abort', () => all.delete(run));
     },
     scrollTo: ({ top, behavior }: { top: number; behavior?: string }) => {
-      if (behavior === 'smooth') place.to = top;
-      else jump(top);
+      if (behavior === 'smooth') {
+        place.to = top;
+        place.asked += 1;
+      } else jump(top);
     },
     scrollBy: ({ top }: { top: number }) => jump(place.y + top),
     requestAnimationFrame: next
@@ -353,6 +375,17 @@ describe('程式自己開始的平滑捲動，停下來之前別的程式不能�
     expect(landed()).toBe(top);
   });
 
+  it('途中訊息從不黏變成黏、高度沒變：停下來時照樣讓開，只重新捲一次', () => {
+    const { place, target, cover, frame, landed } = road({ bar: 60 });
+    place.position = 'static';
+    scrollToElement(target, 'start', cover);
+    frame(3);
+    expect(place.to).toBe(2000);
+    place.position = 'sticky';
+    expect(landed()).toBe(68);
+    expect(place.asked).toBe(2);
+  });
+
   it('途中清單重畫，目標換成新的一份：用它的標記找回來', () => {
     const { place, target, panel, element, frame, landed } = road();
     scrollToElement(target);
@@ -458,6 +491,64 @@ describe('程式自己開始的平滑捲動，停下來之前別的程式不能�
     frame(60);
     expect(gliding()).toBe(false);
     expect(place.y).toBe(at);
+  });
+
+  it('手指按停之後上面的內容變高：不再捲回原本的目標', () => {
+    const { place, target, frame, fire } = road();
+    scrollToElement(target);
+    frame(2);
+    fire('touchstart');
+    place.to = undefined;
+    frame(2);
+    const at = place.y;
+    place.at += 90;
+    frame(40);
+    expect(gliding()).toBe(false);
+    expect(place.y).toBe(at);
+  });
+
+  it('途中手指只是點一下、捲動沒有停，自己會補位置的內容變高：照樣停在目標', () => {
+    const { place, target, frame, landed, fire } = road();
+    scrollToElement(target);
+    frame(2);
+    fire('touchstart');
+    frame();
+    keepPlace(
+      () => place.at - place.y,
+      () => (place.at += 90)
+    );
+    expect(landed()).toBe(0);
+  });
+
+  it('手指按停之後，自己會補位置的內容變高：手指下的東西留在原來的位置', () => {
+    const { place, target, frame, fire } = road();
+    scrollToElement(target);
+    frame(2);
+    fire('touchstart');
+    place.to = undefined;
+    frame(2);
+    const at = place.y;
+    let edge = -40;
+    keepPlace(
+      () => edge - (place.y - at),
+      () => {
+        edge += 90;
+        place.at += 90;
+      }
+    );
+    frame(40);
+    expect(gliding()).toBe(false);
+    expect(place.y).toBe(at + 90);
+  });
+
+  it('手指只是點一下、捲動沒有停：途中內容變高照樣停在目標', () => {
+    const { place, target, frame, fire, landed } = road();
+    scrollToElement(target);
+    frame(2);
+    fire('touchstart');
+    frame();
+    place.at += 90;
+    expect(landed()).toBe(0);
   });
 
   it('目標一直在動也不會沒完沒了', () => {
@@ -794,7 +885,9 @@ describe('只有 scroll-motion.js 能自己捲整頁', () => {
       .filter((line) => !line.startsWith('public/modules/scroll-motion.js'))
       .sort();
   // 名字本身就不准出現，解構、改名、可選呼叫都躲不掉。
-  const CALLS = /\bscroll(?:By|To|IntoView(?:IfNeeded)?)\b/;
+  // `scroll` 也是事件名和選項名，只認呼叫、取用與從 window 解構。
+  const CALLS =
+    /\bscroll(?:By|To|IntoView(?:IfNeeded)?)\b|\bscroll(?:\?\.)?\(|\.scroll\b(?!-)|\[['"`]scroll['"`]\]|\{[^}]*\bscroll\b[^}]*\}\s*=\s*(?:window|document|globalThis|self)\b/;
   const SETS =
     /\bscroll(?:Top|Left)\b\s*(?:[-+*/]?=(?!=)|\+\+|--)|(?:\+\+|--)[\w.]*\bscrollTop\b|['"`]scrollTop['"`]|\{[^}]*\bscrollTop\s*[:,}]/;
   const ANCHOR = /overflow-?anchor/i;
@@ -802,6 +895,12 @@ describe('只有 scroll-motion.js 能自己捲整頁', () => {
   it.each([
     'window.scrollTo({ top: window.scrollY + moved })',
     'window.scrollBy(0, moved)',
+    'window.scroll(0, moved)',
+    'window.scroll?.({ top: 0 })',
+    'scroll(0, moved);',
+    "window['scroll'](0, 0)",
+    'const { scroll } = window;',
+    'const { scroll: move } = window;',
     'const { scrollBy } = window;',
     'const { scrollBy: move } = window;',
     "window['scrollTo'](0, 0)",
@@ -813,9 +912,14 @@ describe('只有 scroll-motion.js 能自己捲整頁', () => {
   ])('抓得到：%s', (line) => {
     expect(CALLS.test(line) || SETS.test(line)).toBe(true);
   });
-  it.each(['const at = root.scrollTop;', 'if (root.scrollTop === 0) return;'])(
-    '只是讀不算：%s',
-    (line) => expect(CALLS.test(line) || SETS.test(line)).toBe(false)
+  it.each([
+    'const at = root.scrollTop;',
+    'if (root.scrollTop === 0) return;',
+    "window.addEventListener('scroll', follow);",
+    'showStep(1, { scroll: false });',
+    "import { moveTo } from './scroll-motion.js';"
+  ])('只是讀不算：%s', (line) =>
+    expect(CALLS.test(line) || SETS.test(line)).toBe(false)
   );
 
   it('程式：例外逐一列在這裡', () => {

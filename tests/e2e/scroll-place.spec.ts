@@ -193,6 +193,9 @@ for (const { height, own } of layouts)
   test(`標題列長高又變矮，${height} 高的 7 種版面，${own ? '瀏覽器自己會補捲動' : '瀏覽器不會補捲動'}：日期不動，第一次按就有效`, async ({
     page
   }) => {
+    // 兩天要在同一個月的月曆上：隔天已經是下個月，就用前一天。
+    const month = taipeiDay(3).slice(0, 7);
+    const ahead = taipeiDay(4).startsWith(month) ? 4 : 2;
     await serve(page, {
       rows: [
         visit('appointment_move', {
@@ -202,7 +205,7 @@ for (const { height, own } of layouts)
           endsAt: hours(24.5)
         })
       ],
-      moreFollowUpSlots: [96]
+      moreFollowUpSlots: [ahead * 24]
     });
     await page.setViewportSize({ width: 1280, height });
     await login(page, 'front', { path: '/staff?internalTestBooking=1' });

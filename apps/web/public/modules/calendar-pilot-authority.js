@@ -4,6 +4,15 @@
 let generation = 0;
 let principal;
 const listeners = new Set();
+// 工作臺登入過期、內容先收在記憶體裡等同一個人回來（session-hold.js）。
+let held = false;
+export const isSessionHeld = () => held;
+export const setSessionHeld = (value) => {
+  held = value;
+  document.documentElement.toggleAttribute('data-session-held', value);
+};
+/** 寫入時登入已經過期：沒有送出。重新登入後接著填的人會看到。 */
+export const EXPIRED_WRITE = '登入過期，剛才那一筆沒有送出，請再按一次。';
 export function calendarPilotAuthenticationGeneration() {
   return generation;
 }

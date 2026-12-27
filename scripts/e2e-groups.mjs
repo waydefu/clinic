@@ -42,6 +42,7 @@ export const E2E_GROUPS = {
     'reauth-totp-dialog.spec.ts',
     'legacy-login-flash.spec.ts',
     'signin.spec.ts',
+    'session-resume.spec.ts',
     'week-calendar.spec.ts',
     'workbench-booking.spec.ts',
     'workbench-lifecycle.spec.ts'

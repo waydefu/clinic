@@ -1,3 +1,4 @@
+import { isSessionHeld } from './calendar-pilot-authority.js';
 import { afterPress, whenFree } from './press.js';
 import { taipeiMinutes } from './taipei-time.js';
 import { appendPhrases } from './ui-format.js';
@@ -326,6 +327,8 @@ export function promptStepUpCode({
     // Esc 關框等於取消。
     dialog.addEventListener('close', onCancel);
     signal?.addEventListener('abort', onAbort, { once: true });
+    // 登入過期、等人重新登入：不能在說明卡上面打開。
+    if (isSessionHeld()) return onCancel();
     documentRef.body.append(dialog);
     dialog.showModal();
     input.focus();

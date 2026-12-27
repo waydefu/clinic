@@ -1905,6 +1905,11 @@ select {
 .login-lead {
   color: var(--ink-muted);
 }
+/* 登入過期的說明卡（session-hold.js）：先留一行，「正在確認登入…」出現時按鈕不移動。 */
+#session-hold [role='status']:empty::before {
+  content: '正在…';
+  visibility: hidden;
+}
 .login-note:not(:empty) {
   background: var(--surface);
   border: 1px solid var(--line);

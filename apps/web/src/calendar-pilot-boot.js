@@ -1,4 +1,5 @@
 import {
+  CALENDAR_PILOT_ASK_SIGN_IN_KEY,
   CALENDAR_PILOT_AUTH_OUTCOME,
   SESSION_EXPIRED_MESSAGE,
   clearCalendarPilotClientAuthState,
@@ -84,6 +85,9 @@ export function createReauthReuse(now = Date.now) {
   };
 }
 
+export const reauthCancelled = () =>
+  Object.assign(new Error('已取消重新登入'), { code: 'auth/user-cancelled' });
+
 export const WRONG_ACCOUNT_MESSAGE =
   '選到的 Google 帳號和剛才登入的不同，已經幫你登出。';
 
@@ -114,7 +118,7 @@ export async function obtainFreshIdToken({
   const onCancel = () => {
     cancelled = true;
   };
-  const cancelledError = () => new Error('已取消重新登入');
+  const cancelledError = reauthCancelled;
   events.addEventListener('beauessence:reauth-cancel', onCancel);
   let mismatch;
   const assertSameAccount = (uid) => {
@@ -260,6 +264,13 @@ export async function bootCalendarPilot(ops) {
   window.__beauessenceReauthBridgeFailed = false;
   window.__beauessenceReauthBridgeReady = true;
   window.dispatchEvent(new Event('beauessence:reauth-bridge-ready'));
+  // 填到一半的內容清掉了（逾時、停用、別處登出）：停在登入畫面，等人按登入才登入。
+  // 旗標由登入鈕拿掉（calendar-pilot-entry.js）。
+  if (sessionStorage.getItem(CALENDAR_PILOT_ASK_SIGN_IN_KEY) !== null) {
+    clearCalendarPilotClientAuthState(sessionStorage);
+    ops.showLogin(SESSION_EXPIRED_MESSAGE);
+    return;
+  }
   ops.bootStatusView('正在完成登入…');
   const cachedCsrf = sessionStorage.getItem('calPilotCsrf');
   if (cachedCsrf !== null) {
