@@ -169,7 +169,7 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
       renderToday(online(), { day: date, now: NOW });
     // 上週五開診、沒有預約。
     expect(day('2030-10-11')).toContain('這天沒有預約');
-    expect(day('2030-10-11')).not.toContain('營業時間');
+    expect(day('2030-10-11').replace(/<[^>]+>/g, '')).not.toContain('營業時間');
     // 十天前。
     expect(day('2030-10-06')).toContain('一週前的預約只列還沒處理完的');
     expect(day('2030-10-06')).toContain('這一天沒有還沒處理完的');
@@ -183,7 +183,7 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
         { day: '2030-10-06', now: NOW }
       );
       expect(words(page)).toContain(said);
-      expect(page).not.toContain('沒有還沒處理完的');
+      expect(page.replace(/<[^>]+>/g, '')).not.toContain('沒有還沒處理完的');
       // 列得出幾筆的那天也要說。
       expect(
         words(
@@ -203,11 +203,11 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
         NOW
       )
     ).toContain('1</span> 筆（一週前的只列還沒處理完的）');
-    expect(day('2030-10-06')).not.toContain('門診');
+    expect(day('2030-10-06').replace(/<[^>]+>/g, '')).not.toContain('門診');
     expect(renderTodaySummary(online(), '2030-10-06', NOW)).toBe('');
-    expect(renderTodaySummary(online(), '2030-10-11', NOW)).toContain(
-      '0</span>\u00a0位'
-    );
+    expect(
+      renderTodaySummary(online(), '2030-10-11', NOW).replace(/<[^>]+>/g, '')
+    ).toContain('0\u00a0位');
     // 三個月後的週三有開，週一沒開。
     expect(day('2031-01-15')).toContain('這天沒有預約');
     expect(day('2031-01-13')).toContain('這天沒有門診');

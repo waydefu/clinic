@@ -10,14 +10,87 @@
   syntax: '<number>';
 }
 
-@property --from {
+/* 橫條算好的長度（.st-seg）。::before 要用的那幾個設成會繼承：在 ::before 寫
+   `--x: inherit` 時，WebKit 會拿別條橫條的值來畫。 */
+@property --at {
+  inherits: true;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --long {
+  inherits: true;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --text {
   inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --short {
+  inherits: true;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --end {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --start {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --both {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --x {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --drop {
+  inherits: true;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --left {
+  inherits: true;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --edge {
+  inherits: true;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --pad {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --above {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --wide {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+
+@property --from {
+  inherits: true;
   initial-value: 0;
   syntax: '<number>';
 }
 
 @property --to {
-  inherits: false;
+  inherits: true;
   initial-value: 100;
   syntax: '<number>';
 }
@@ -224,6 +297,7 @@
 .weekday-picker legend {
   color: var(--ink-muted);
   margin-bottom: var(--space-2xs);
+  padding: 0;
 }
 
 /* 刪除：只有叉叉，旁邊的文字寫在 aria-label。 */
@@ -252,11 +326,25 @@
 }
 
 /* ---------- 營業時間 ---------- */
-/* 七天共用同一組欄寬：有的日子刪除鍵比較多，鐘點仍對得到每一條的格線。 */
+/* 七天共用同一組欄寬：鐘點對得到每一條的格線。一天有兩段以上時，一段一行。 */
 .st-week {
   column-gap: var(--space-xs);
   display: grid;
   grid-template-columns: var(--space-lg) minmax(0, 1fr) auto;
+}
+
+.st-lines {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: subgrid;
+  row-gap: var(--space-3xs);
+}
+
+.st-line {
+  align-items: center;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
 }
 
 .st-day {
@@ -305,14 +393,72 @@
     var(--tint-quiet-1) 1px calc(100% / var(--hours))
   );
   border-radius: var(--radius-xs);
+  container-type: inline-size;
   display: flex;
   height: var(--control-height-md);
   position: relative;
 }
 
-/* 時間字比橫條窄時，橫條至少撐到放得下字，並貼在軸內。 */
+/* 焦點框比橫條大一圈：不被下一行的軸蓋住。 */
+.st-track:focus-within {
+  z-index: 1;
+}
+
+/* 框照真正的起訖畫，1cqw 是整條軸的百分之一。時間字放得下就寫在框裡，按鈕本身就是框；放不
+   下寫在右邊，靠近軸尾寫在左邊；兩邊都放不下（窄手機、放大字）就寫在框下面，框矮一點。這時
+   按鈕包住框和字，框由 ::before 畫。
+   --short、--end、--start、--both 是 0 或 1px 的開關：框裡、右邊、左邊、兩邊都放不下。 */
 .st-seg {
-  align-items: center;
+  --pad: var(--space-2xs);
+  --at: calc(var(--from) * 1cqw);
+  --long: calc((var(--to) - var(--from)) * 1cqw);
+  --text: calc(11ch + 2 * var(--pad));
+  --short: clamp(0px, (var(--text) - var(--long)) * 9999, 1px);
+  --end: clamp(
+    0px,
+    (var(--at) + var(--long) + var(--text) - 100cqw) * 9999,
+    1px
+  );
+  --start: clamp(0px, (var(--text) - var(--at)) * 9999, 1px);
+  --both: max(0px, var(--short) + var(--end) + var(--start) - 2px);
+  --x: calc(
+    var(--at) + min(max(0px, var(--short) - var(--end)) * 9999, var(--long)) -
+      min(
+        max(0px, var(--short) + var(--end) - var(--start) - 1px) * 9999,
+        var(--text)
+      ) -
+      min(var(--both) * 9999, max(0px, var(--at) + var(--text) - 100cqw))
+  );
+  --drop: min(var(--both) * 9999, 1lh);
+  --left: min(var(--at), var(--x));
+  --wide: calc(
+    max(var(--at) + var(--long), var(--x) + var(--text)) - var(--left)
+  );
+  --edge: calc(1px - var(--short));
+  --above: calc((var(--control-height-md) - 1lh) / 2);
+  align-items: flex-start;
+  background: none;
+  border: var(--edge) solid var(--field-border);
+  border-radius: var(--radius-xs);
+  bottom: 0;
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  isolation: isolate;
+  left: var(--left);
+  padding: calc(
+      var(--above) + min(var(--both) * 9999, var(--above)) - var(--edge)
+    )
+    0 0 calc(var(--x) - var(--left) + var(--pad) - var(--edge));
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+  width: var(--wide);
+}
+
+.st-seg::before {
   background: linear-gradient(
     90deg,
     var(--tint-honey-1),
@@ -326,27 +472,16 @@
       calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
     var(--tint-mist-2)
   );
-  border: 1px solid var(--field-border);
-  border-radius: var(--radius-xs);
-  bottom: 0;
-  color: var(--ink);
-  cursor: pointer;
-  display: flex;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  left: max(
-    0px,
-    min(calc(var(--from) * 1%), calc(100% - 11ch - var(--space-sm)))
-  );
-  padding-inline: var(--space-2xs);
+  border: var(--short) solid var(--field-border);
+  border-radius: calc(var(--radius-xs) - var(--edge));
+  bottom: var(--drop);
+  box-sizing: border-box;
+  content: '';
+  left: calc(var(--at) - var(--left));
   position: absolute;
   top: 0;
-  max-width: 100%;
-  white-space: nowrap;
-  width: max(
-    calc((var(--to) - var(--from)) * 1%),
-    calc(11ch + var(--space-sm))
-  );
+  width: calc(var(--long) - 2 * var(--edge));
+  z-index: -1;
 }
 
 .st-off {
@@ -354,7 +489,8 @@
   padding-inline: var(--space-2xs);
 }
 
-.st-seg:hover {
+.st-seg:hover,
+.st-seg:hover::before {
   border-color: var(--ink);
 }
 
@@ -442,6 +578,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs);
+}
+
+.st-dock-actions .button {
+  white-space: nowrap;
 }
 
 .st-dock > .form-status,
@@ -876,11 +1016,15 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   }
 
   .st-seg {
-    padding-inline: var(--space-3xs);
+    --pad: var(--space-3xs);
   }
 }
 
 @media (max-width: 30rem) {
+  .st-dock-actions .button {
+    padding-inline: var(--space-xs);
+  }
+
   .st-fields > label {
     flex: 1 1 9rem;
   }
@@ -907,17 +1051,38 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 
 /* 文字放大到兩倍：橫條換到第二行，整行寬度都給時間字，不碰到刪除鍵。 */
 #schedule-weekly {
-  container-type: inline-size;
+  container: st-weekly / inline-size;
 }
 
-@container (width < 14rem) {
+@container st-weekly (width < 14rem) {
   .st-week {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .st-day > .st-track {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .st-day > b {
+    align-self: start;
+    line-height: var(--control-height-md);
+  }
+
+  .st-day > :is(b, .st-lines) {
+    grid-area: 1 / 1 / auto / -1;
+  }
+
+  .st-lines {
+    row-gap: var(--space-sm);
+  }
+
+  .st-line {
+    row-gap: var(--space-3xs);
+  }
+
+  .st-line > .st-track {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .st-line > .st-xs {
+    grid-area: 1 / 2;
+    min-height: var(--control-height-md);
   }
 
   .st-hours {
@@ -958,9 +1123,30 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .st-day > .st-track {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .st-day > b {
+    align-self: start;
+    line-height: var(--control-height-md);
+  }
+
+  .st-day > :is(b, .st-lines) {
+    grid-area: 1 / 1 / auto / -1;
+  }
+
+  .st-lines {
+    row-gap: var(--space-sm);
+  }
+
+  .st-line {
+    row-gap: var(--space-3xs);
+  }
+
+  .st-line > .st-track {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .st-line > .st-xs {
+    grid-area: 1 / 2;
+    min-height: var(--control-height-md);
   }
 
   .st-hours {

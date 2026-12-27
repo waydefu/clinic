@@ -217,7 +217,7 @@ for (const width of [320, 375, 1024, 1280])
         .evaluateAll((nodes) =>
           nodes
             .map((node) => {
-              const box = node.closest('li, a, strong, p, label')!;
+              const box = node.closest('li, a, button, strong, p, label')!;
               // 量字畫到哪裡，不量框：資訊卡的框跟著欄寬縮，字卻伸到隔壁格。
               const text = document.createRange();
               text.selectNodeContents(node);

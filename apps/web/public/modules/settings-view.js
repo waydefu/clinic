@@ -108,25 +108,28 @@ export function renderWeekly(schedule) {
       const day = WEEKDAY_LABELS[weekday];
       const intervals =
         entries.find((entry) => entry.weekday === weekday)?.intervals ?? [];
-      const segments =
+      // 一段一行：自己的橫條和自己的刪除鍵放在一起。
+      const line = (bar, remove = '') =>
+        `<div class="st-line"><div class="st-track">${bar}</div><span class="st-xs">${remove}</span></div>`;
+      const lines =
         intervals.length === 0
-          ? `<span class="st-off" role="img" aria-label="${day} 休診">休診</span>`
+          ? line(
+              `<span class="st-off" role="img" aria-label="${day} 休診">休診</span>`
+            )
           : intervals
               .map((item, index) => {
                 const span = `${item.startLocalTime}–${item.endLocalTime}`;
-                return `<button class="st-seg" type="button" aria-label="改${day} ${span}" data-weekly-row="${weekday}:${index}" data-from="${percent(item.startLocalTime)}" data-to="${percent(item.endLocalTime)}">${span}</button>`;
+                return line(
+                  `<button class="st-seg" type="button" aria-label="改${day} ${span}" data-weekly-row="${weekday}:${index}" data-from="${percent(item.startLocalTime)}" data-to="${percent(item.endLocalTime)}">${span}</button>`,
+                  removeButton(
+                    'data-remove-weekly',
+                    `${weekday}:${index}`,
+                    `刪除${day} ${span}`
+                  )
+                );
               })
               .join('');
-      const removes = intervals
-        .map((item, index) =>
-          removeButton(
-            'data-remove-weekly',
-            `${weekday}:${index}`,
-            `刪除${day} ${item.startLocalTime}–${item.endLocalTime}`
-          )
-        )
-        .join('');
-      return `<div class="st-day" role="group" aria-label="${day}"><b aria-hidden="true">${day.slice(1)}</b><div class="st-track">${segments}</div><span class="st-xs">${removes}</span></div>`;
+      return `<div class="st-day" role="group" aria-label="${day}"><b aria-hidden="true">${day.slice(1)}</b><div class="st-lines">${lines}</div></div>`;
     })
     .join('')}</div>`;
 }

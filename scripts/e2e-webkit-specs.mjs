@@ -17,6 +17,8 @@ export const WEBKIT_SPECS = [
   'calendar-pilot-correction.spec.ts',
   'calendar-steps.spec.ts',
   'phone-matrix.spec.ts',
+  'workbench-look-tail.spec.ts',
+  'scroll-place.spec.ts',
   'workbench-phrases.spec.ts',
   'workbench-press.spec.ts',
   'workbench-own-write.spec.ts'

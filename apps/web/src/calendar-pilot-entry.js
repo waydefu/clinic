@@ -1,5 +1,9 @@
 import { assertRenderable } from '../public/modules/trusted-html.js';
-import { clearCoverForFocus } from '../public/modules/scroll-motion.js';
+import {
+  clearCoverForFocus,
+  holdHeight,
+  keepPlace
+} from '../public/modules/scroll-motion.js';
 import { showSessionEnded } from '../public/modules/session-ended.js';
 import {
   afterPress,
@@ -326,10 +330,8 @@ const listTop = () =>
  * 一樣多，手指下的卡不動。
  */
 function holdList(change) {
-  const was = listTop();
-  change();
-  if (was < window.innerHeight)
-    window.scrollBy({ top: listTop() - was, behavior: 'instant' });
+  if (listTop() < window.innerHeight) keepPlace(listTop, change);
+  else change();
 }
 /**
  * WebKit 偶爾文字已經寫上去、樣式隔一兩個畫面才套上，那時候才變高：一秒內照樣跟著捲。往下
@@ -1572,7 +1574,7 @@ function applicationShell({ view, denied, showMaintainerLink }) {
   // 上限很緊，縮排也算在內。
   const topbar = `<header class="cp-topbar"><div class="brand cp-brand"><img class="brand-mark" src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><div class="cp-page"><span>日曆審核</span><b class="cp-badge">測試資料</b></div></div></div><div class="cp-actions">${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div></header>`;
   const body = reviewPage
-    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view).replace('診所', '診所<wbr>')}</h1><div class="sync-line"><span>更新於 <span class="cp-nowrap">${taipeiClock(new Date().toISOString())}</span></span><button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
+    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view).replace('診所', '診所<span class="cut"></span>')}</h1><div class="sync-line"><span>更新於 <span class="cp-nowrap">${taipeiClock(new Date().toISOString())}</span></span><button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
     : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert">${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`;
   template.innerHTML = assertRenderable(
     `<div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}><a class="skip-link" href="#cp-main">跳至主要內容</a>${topbar}<main class="cp-grid" id="cp-main">${body}</main></div>`
@@ -1921,14 +1923,19 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   // 先換畫面再搬狀態列：從還在頁面上的舊畫面抽走它，上方內容會先少一行，
   // Chromium 的捲動錨定就把整頁往上捲，決定後下一張卡跟著偏移。
   const line = statusLine(previous);
-  previous.replaceWith(shell);
-  if (line !== null) statusLine(shell)?.replaceWith(line);
+  const swap = () =>
+    holdHeight(root, () => {
+      previous.replaceWith(shell);
+      if (line !== null) statusLine(shell)?.replaceWith(line);
+    });
   // 上面多了或少了別的東西：捲回來，讓那一格停在原本的地方。
   if (kept)
-    window.scrollBy({
-      top: kept.place.getBoundingClientRect().top - kept.top,
-      behavior: 'instant'
-    });
+    keepPlace(
+      () =>
+        shell.isConnected ? kept.place.getBoundingClientRect().top : kept.top,
+      swap
+    );
+  else swap();
   clearTimeout(closing);
   closing = setTimeout(closePlaces, 4_000);
   paintStatus();

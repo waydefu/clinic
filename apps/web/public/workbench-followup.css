@@ -153,6 +153,7 @@
   color: var(--ink);
   display: inline-block;
   font-weight: var(--weight-bold);
+  text-wrap: wrap;
 }
 
 /* 上次、下次、誰在追收在同一行；放不下才換行。 */
@@ -334,6 +335,8 @@
   border-radius: var(--radius-md);
   display: block;
   margin-top: var(--space-2xs);
+  /* 灰底和裡面的欄位同寬，右邊不空一條。 */
+  max-width: calc(52rem + 2 * var(--space-xs));
   padding: var(--space-xs);
 }
 
@@ -358,7 +361,7 @@
   min-width: 0;
 }
 
-.followup-form select,
+.followup-form select:not(.sc-month),
 .followup-form input:not([type='checkbox']) {
   max-width: 100%;
   width: 100%;

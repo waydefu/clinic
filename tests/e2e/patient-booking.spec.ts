@@ -1347,7 +1347,9 @@ test.describe('患者線上預約', () => {
         test.beforeEach(async ({ page }) => {
           await page.evaluate(() => {
             const sheet = new CSSStyleSheet();
-            sheet.replaceSync('html { overflow-anchor: none !important }');
+            sheet.replaceSync(
+              'html, body { overflow-anchor: none !important }'
+            );
             document.adoptedStyleSheets = [
               ...document.adoptedStyleSheets,
               sheet

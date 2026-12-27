@@ -17,12 +17,14 @@ import { hasPermission } from './permissions.js';
 import { styleWhenFree } from './press.js';
 import { scrollToElement } from './scroll-motion.js';
 import { dayText, slotWhen } from './slot-calendar.js';
+import { slotHoldHtml } from './slot-hold.js';
 import { renderTagOptions } from './tag-picker.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import {
   escapeHtml,
   formatTime,
+  phrase,
   phraseBreaks,
   phraseHtml
 } from './ui-format.js';
@@ -345,7 +347,7 @@ function returningHtml(state) {
         `<li class="booking-row"><div><b>${escapeHtml(row.patient?.name ?? '這位客人')}</b>${telHtml(row.patient?.phone)}<p class="booking-hint">${wishHtml(row)}</p></div><button class="button button-primary" type="button" data-booking-pick="${escapeHtml(row.id)}" aria-label="幫${escapeHtml(row.patient?.name ?? '這位客人')}選回診時間">選時間</button></li>`
     )
     .join('');
-  return `${source}<h4>哪一位要回診？</h4><p class="booking-hint">名單是醫師說要回診、還沒約的客人。沒有的，先到<span class="phrase">「回診」</span>登錄，或改約初診。</p>${rows === '' ? '<p class="booking-empty">現在沒有要約回診的客人。</p>' : `<ul class="booking-rows">${rows}</ul>`}`;
+  return `${source}<h4>哪一位要回診？</h4><p class="booking-hint">名單是醫師說要回診、還沒約的客人。沒有的，先到${phrase('「回診」')}登錄，或改約初診。</p>${rows === '' ? '<p class="booking-empty">現在沒有要約回診的客人。</p>' : `<ul class="booking-rows">${rows}</ul>`}`;
 }
 
 /** 已經知道是哪一位（從看診紀錄約回診）：一張卡，可以換一位。 */
@@ -566,12 +568,20 @@ function draw(ctx) {
     }
     locked.textContent = `${BOOKING_KIND_LABELS[kind]}，${slotWhen(takeover.startsAt)}。照 Google 日曆上的時間，不能改`;
   }
-  if (!list && takeover === undefined && ctx.isActive())
+  if (!list && takeover === undefined && ctx.isActive()) {
+    // 月曆載好之前先留好高度，下面的欄位和按鈕不會往下掉。
+    if (elements.slots.childElementCount === 0)
+      elements.slots.innerHTML = assertRenderable(
+        slotHoldHtml(state, kind, {
+          from: slot ? taipeiDate(slot.startsAt) : followUp?.from
+        })
+      );
     ctx.picker('bookingPicker', elements.slots, {
       kind,
       selectedSlotId: slotId,
       from: followUp?.from
     });
+  }
 }
 
 // 這一次門診的欄位：看什麼、告知方式、備註（含常用備註）、諮詢師。

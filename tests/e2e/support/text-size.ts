@@ -140,7 +140,7 @@ export const splitWords = (page: Page, scope: string, sentence: string) =>
         return tops.length;
       };
       const words =
-        /\d+月\d+日|（[一二三四五六日]）|[週星期]+[一二三四五六日]|\d{1,2}:\d{2}(?:–\d{1,2}:\d{2})?|(?:初診|回診|電話末三碼) \d+|\d+ (?:位|筆|個時段|分鐘)|(?<![^，。、；：？！（）「」\s])[^，。、；：？！（）「」\s]{2,8}(?![^，。、；：？！（）「」\s])/g;
+        /\d+月\d+日|（[一二三四五六日]）|[週星期]+[一二三四五六日]|\d{1,2}:\d{2}(?:–\d{1,2}:\d{2})?|(?:初診|回診) \d+|\d+ (?:位|筆|個時段|分鐘)|(?<![^，。、；：？！（）「」\s])[^，。、；：？！（）「」\s]{2,8}(?![^，。、；：？！（）「」\s])/g;
       const split = new Set<string>();
       for (const part of document.querySelectorAll(root)) {
         const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
@@ -190,7 +190,7 @@ export const partedNames = (page: Page, scope: string) =>
         const name = holder.closest(NAMES) !== null;
         const words = name
           ? /（[^（）]+）|「[^「」]+」|[^\s，。、；：？！（）「」]+/g
-          : /「[^「」]+」|\d+ ?(?:月|日|分|位|筆|項|天|個月|小時|分鐘)/g;
+          : /「[^「」]+」|\d+ ?(?:月|日|分|位|筆|項|天|個月|小時|分鐘|個字|字)/g;
         let block = holder;
         while (getComputedStyle(block).display.startsWith('inline'))
           block = block.parentElement!;
@@ -239,6 +239,37 @@ export const partedNames = (page: Page, scope: string) =>
           parseFloat(style.paddingLeft) -
           parseFloat(style.paddingRight);
         if (tops.length > 1 && wide <= room) found.add(whole);
+      }
+    }
+    return [...found];
+  }, scope);
+
+/** 自己掉到行首的標點：每一段文字逐字看，換行後第一個字是標點就記下那一段。 */
+export const strays = (page: Page, scope: string) =>
+  page.evaluate((root) => {
+    const found = new Set<string>();
+    const range = document.createRange();
+    for (const block of document.querySelectorAll(root)) {
+      const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      let last: DOMRect | undefined;
+      while (walk.nextNode()) {
+        const text = walk.currentNode as Text;
+        for (let index = 0; index < text.length; index += 1) {
+          range.setStart(text, index);
+          range.setEnd(text, index + 1);
+          // 行首的字在 WebKit 會多一個寬度 0 的框，留在上一行。
+          const box = [...range.getClientRects()].find(
+            ({ width }) => width > 1
+          );
+          if (!box || text.data[index]!.trim() === '') continue;
+          if (
+            last !== undefined &&
+            box.top + box.height / 2 > last.bottom &&
+            /[，。、；：）]/.test(text.data[index])
+          )
+            found.add(block.textContent.trim());
+          last = box;
+        }
       }
     }
     return [...found];

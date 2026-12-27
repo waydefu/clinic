@@ -10,6 +10,7 @@ import {
 import { assertRenderable } from '../trusted-html.js';
 import { activateFormPlaceholders } from '../form-placeholders.js';
 import { whenFree } from '../press.js';
+import { holdHeight } from '../scroll-motion.js';
 import { backlogGap } from '../admin-view.js';
 import { taipeiDate, taipeiTodayDate } from '../taipei-time.js';
 import {
@@ -19,6 +20,7 @@ import {
   initialWeekStart,
   weekRangeText
 } from '../week-view.js';
+import { escapeHtml } from '../ui-format.js';
 
 // 這幾個還在原檔（和事件、其他畫面綁在一起），小檔不能匯入原檔，由它傳進來。
 let bookingContext, applyVisitTiming, dailyStylesReady;
@@ -151,37 +153,40 @@ function renderWeek() {
     return;
   }
   const current = weekStart === currentWeekStart(state, today);
-  elements['week-title'].textContent = current ? '本週' : '一週';
-  elements['week-range'].replaceChildren(
-    ...weekRangeText(weekStart, today)
-      .match(/.+到|.+/g)
-      .map((text) =>
-        Object.assign(document.createElement('span'), { textContent: text })
-      )
-  );
-  elements['week-today'].hidden = current;
-  elements['week-today'].style.display = current ? 'none' : '';
-  const view = elements['week-view'];
   const now = Date.now();
-  const consultantOf = extras?.cellFor(state);
-  const html = weekPage.renderWeek(state, weekStart, {
-    today,
-    now,
-    cell:
-      consultantOf &&
-      ((id) => consultantOf(state.appointments.find((item) => item.id === id))),
-    compact: compactWeek.matches,
-    openId: weekOpenId,
-    notes: weekNotes(today)
+  holdHeight(elements['week-section'], () => {
+    elements['week-title'].textContent = current ? '本週' : '一週';
+    // 日期只在「到」的後面換行，不拆開月日。標題是整組換行，中間要補一個換行點。
+    elements['week-range'].innerHTML = assertRenderable(
+      weekRangeText(weekStart, today)
+        .match(/.+到|.+/g)
+        .map((text) => `<span class="nowrap">${escapeHtml(text)}</span>`)
+        .join('<span class="cut"></span>')
+    );
+    elements['week-today'].hidden = current;
+    elements['week-today'].style.display = current ? 'none' : '';
+    const view = elements['week-view'];
+    const consultantOf = extras?.cellFor(state);
+    const html = weekPage.renderWeek(state, weekStart, {
+      today,
+      now,
+      cell:
+        consultantOf &&
+        ((id) =>
+          consultantOf(state.appointments.find((item) => item.id === id))),
+      compact: compactWeek.matches,
+      openId: weekOpenId,
+      notes: weekNotes(today)
+    });
+    const redraw = () => {
+      view.innerHTML = assertRenderable(html);
+      activateFormPlaceholders(view);
+      weekPage.hydrateWeek(view);
+      paintFlash();
+    };
+    if (cardModule === undefined) redraw();
+    else cardModule.keepCardAcross(view, redraw);
   });
-  const redraw = () => {
-    view.innerHTML = assertRenderable(html);
-    activateFormPlaceholders(view);
-    weekPage.hydrateWeek(view);
-    paintFlash();
-  };
-  if (cardModule === undefined) redraw();
-  else cardModule.keepCardAcross(view, redraw);
   weekSignature = weekPage.weekSignature(state, weekStart, today, now);
   watchWeekCard();
   applyVisitTiming();

@@ -2,6 +2,8 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 import { CANDIDATE_ROLE_PERMISSIONS } from '../../apps/api/src/platform/authorization/rbac.js';
 import { ROLES } from '../../packages/domain/src/roles.js';
+import { pressOn, watchClicks } from './support/press.js';
+import { settle } from './support/text-size.js';
 import { suppressDailyNotice } from './support/workbench.js';
 
 // STAFF-STEP-UP-2026-12-17（S5d、U8b）：商務頁與敏感操作的驗證碼框，在真的工作臺
@@ -492,4 +494,46 @@ test.describe('員工驗證碼：商務頁', () => {
       'synthetic-fresh-token'
     );
   });
+});
+
+// 每 30 秒看一次「到幾點」過了沒。過了，這一塊會變矮，下面的分頁鈕跟著往上移。
+test('按著「驗收」時剛好過了驗證的時間：分頁鈕不動，那一下照樣算數', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-10-20T10:00:00+08:00'));
+  // 每 30 秒那一次由測試自己觸發，才剛好落在按著的時候。
+  await page.addInitScript(() => {
+    const real = window.setInterval.bind(window);
+    window.setInterval = ((run: () => void, ms: number, ...rest: unknown[]) => {
+      if (ms === 30_000) Object.assign(window, { everyHalfMinute: run });
+      return real(run, ms, ...rest);
+    }) as typeof window.setInterval;
+  });
+  await openBusiness(page, {
+    mode: 'server',
+    enrolled: true,
+    verifiedUntil: '2026-10-20T10:05:00+08:00'
+  });
+  const panel = page.locator('#business-section .event-panel').first();
+  await expect(panel).toContainText('10:05');
+  const tab = page
+    .locator('#business-section')
+    .getByRole('button', { name: '驗收', exact: true });
+  const press = await pressOn(page, tab, '滑鼠');
+  const clicks = await watchClicks(page, tab);
+  const before = await tab.boundingBox();
+  await page.clock.setFixedTime(new Date('2026-10-20T10:06:00+08:00'));
+  await press.down();
+  // 按很久，那一刻來了不只一次。
+  for (let time = 0; time < 3; time += 1)
+    await page.evaluate(() =>
+      (window as unknown as { everyHalfMinute: () => void }).everyHalfMinute()
+    );
+  await settle(page);
+  expect(await tab.boundingBox()).toEqual(before);
+  await expect(panel).toContainText('10:05');
+  await press.up();
+  expect(await clicks()).toEqual([true]);
+  await expect(panel).not.toContainText('10:05');
 });

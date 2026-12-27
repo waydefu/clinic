@@ -170,8 +170,9 @@ jobs:
       patient-portal-webkit-5of5: ${{ steps.e2e.outputs.patient-portal-webkit-5of5 }}
       mobile: ${{ steps.e2e.outputs.mobile }}
       phone-chromium: ${{ steps.e2e.outputs.phone-chromium }}
-      phone-webkit-1of2: ${{ steps.e2e.outputs.phone-webkit-1of2 }}
-      phone-webkit-2of2: ${{ steps.e2e.outputs.phone-webkit-2of2 }}
+      phone-webkit-1of3: ${{ steps.e2e.outputs.phone-webkit-1of3 }}
+      phone-webkit-2of3: ${{ steps.e2e.outputs.phone-webkit-2of3 }}
+      phone-webkit-3of3: ${{ steps.e2e.outputs.phone-webkit-3of3 }}
       accessibility: ${{ steps.e2e.outputs.accessibility }}
       ui: ${{ steps.e2e.outputs.ui }}
     strategy:
@@ -197,8 +198,9 @@ jobs:
           - patient-portal-webkit-5of5
           - mobile
           - phone-chromium
-          - phone-webkit-1of2
-          - phone-webkit-2of2
+          - phone-webkit-1of3
+          - phone-webkit-2of3
+          - phone-webkit-3of3
           - accessibility
           - ui
     steps:

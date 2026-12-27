@@ -5,6 +5,7 @@ import { expect, test } from './support/test';
 import { inkOf, setTheme } from './support/ink.js';
 import { splitWords, textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
+import { expectSpokenAsShown } from './support/spoken-names.js';
 import { doubleText, settle } from './support/text-size.js';
 import { suppressDailyNotice } from './support/workbench.js';
 
@@ -2404,4 +2405,25 @@ test('合成測試環境：第 1 步多一條「補上資料」，直接補成�
   await page.keyboard.press('Escape');
   await expect(row(page, '客人預約')).toBeFocused();
   expect(state.decisions).toEqual([]);
+});
+
+test('選時間的兩顆按鈕：報讀的名稱和畫面上的字一樣', async ({ page }) => {
+  await open(page, {
+    candidates: [
+      unknown({
+        kind: 'update_appointment',
+        displayLabel: 'A17 初診 止鼾',
+        validationErrors: [],
+        appointmentId: 'appointment_steps_001',
+        changedFields: ['startsAt', 'endsAt'],
+        before: {
+          startsAt: '2030-09-03T06:00:00.000Z',
+          endsAt: '2030-09-03T06:30:00.000Z',
+          displayLabel: 'A17 初診 止鼾'
+        }
+      })
+    ]
+  });
+  await expect(row(page, '採用 Google 的時間')).toBeVisible();
+  expect(await expectSpokenAsShown(page)).toBeGreaterThanOrEqual(2);
 });

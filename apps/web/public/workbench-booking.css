@@ -116,7 +116,8 @@
   min-height: var(--control-height-md);
   min-width: var(--control-height-md);
   overflow-wrap: anywhere;
-  padding: var(--space-3xs) var(--space-sm);
+  /* 最窄的手機放大字時左右少留一點，六個字的項目才排得進一行。 */
+  padding: var(--space-3xs) min(var(--space-sm), 9vw);
   position: relative;
 }
 .chip-set > .tag-option:hover {

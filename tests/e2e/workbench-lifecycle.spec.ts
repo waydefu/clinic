@@ -311,7 +311,7 @@ test.describe('櫃台處理清單', () => {
     expect(await lefts(0)).toEqual(await lefts(1));
   });
 
-  test('手機寬度一列一顆打開鈕，電話只留末三碼', async ({ page }) => {
+  test('手機寬度一列一顆打開鈕，電話寫完整號碼', async ({ page }) => {
     await login(page);
     await createBooking(page);
     await showAllAppointments(page);
@@ -319,9 +319,8 @@ test.describe('櫃台處理清單', () => {
 
     const row = page.locator('#appointments li[data-appointment-card]').first();
     await expect(row.locator('button.appt-open')).toBeVisible();
-    await expect(row.locator('.phone-tail')).toBeVisible();
-    await expect(row.locator('.phone-tail')).toContainText('末三碼');
-    await expect(row.locator('.phone-full')).toBeHidden();
+    await expect(row.locator('.appt-phone')).toBeVisible();
+    await expect(row.locator('.appt-phone')).toHaveText(/^\d{10}$/);
     const open = await row.locator('button.appt-open').boundingBox();
     expect(open?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
@@ -505,9 +504,9 @@ test.describe('批次選取與批次操作', () => {
     // 不能按的寫明原因，報讀也接在按鈕上；能按的「取消預約」沒有。
     const batchCancel = page.locator('#appointment-batch-cancel');
     const why = page.locator('#appointment-batch-why');
-    await expect(why).toHaveText('還沒開始的預約不能記爽約。');
+    await expect(why).toHaveText('還沒開始的預約不能標記爽約。');
     await expect(batchNoShow).toHaveAccessibleDescription(
-      '還沒開始的預約不能記爽約。'
+      '還沒開始的預約不能標記爽約。'
     );
     await expect(batchCancel).toBeEnabled();
     await expect(batchCancel).toHaveAccessibleDescription('');
@@ -576,7 +575,7 @@ test.describe('批次選取與批次操作', () => {
 
     // 一起勾：哪一種、幾筆擋住寫清楚，兩顆都接到同一句。
     await page.locator('#appointment-select-all').check();
-    const reason = '已記爽約 1 筆，不能一起取消或記爽約。';
+    const reason = '已標記爽約 1 筆，不能一起取消或標記爽約。';
     await expect(page.locator('#appointment-batch-why')).toHaveText(reason);
     for (const key of ['cancel', 'no-show']) {
       const button = page.locator(`#appointment-batch-${key}`);
