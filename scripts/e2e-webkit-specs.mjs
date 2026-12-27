@@ -7,6 +7,7 @@ export const WEBKIT_SPECS = [
   'repro-slot-style.spec.ts',
   'repro-applied.spec.ts',
   'repro-nest.spec.ts',
+  'repro-loop.spec.ts',
   'clinic-site.spec.ts',
   'patient-booking.spec.ts',
   'internal-test-booking.spec.ts',

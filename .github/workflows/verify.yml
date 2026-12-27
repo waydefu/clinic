@@ -104,11 +104,13 @@ jobs:
               nocore) ulimit -Sc 0 ;;
               # N: main with PR 1032. SN: main with PR 1029 and PR 1032.
               N|SN) git apply scripts/repro-1032.patch && touch patched; [ "$NAME" = SN ] && ARM=S ;;
+              # Only the loop: the change is worked in on the spot.
+              MF|SF) ;;
               *) ARM="$NAME" ;;
             esac
             export ARM REPRO_WATCH=1 REPRO_NAME="$NAME"
             node scripts/repro-patch.mjs "$ARM"
-            rm -f "$out/watched.tsv" "$out/steps.tsv" "$out/open-steps.tsv"
+            rm -f "$out/loop.tsv" "$out/watched.tsv" "$out/steps.tsv" "$out/open-steps.tsv"
             crashes > before.txt
             args=(--trace=retain-on-failure)
             unset REPRO_REFUSE
@@ -116,6 +118,7 @@ jobs:
               refused) export REPRO_REFUSE=1; args+=(tests/e2e/repro-slot-style.spec.ts) ;;
               phone) args+=(tests/e2e/workbench-followup.spec.ts -g '打開後外面的按鈕留在原位') ;;
               patient) args+=(tests/e2e/patient-booking.spec.ts -g '文字 200% 在 390px：成功頁') ;;
+              loop) unset REPRO_WATCH; args+=(tests/e2e/repro-loop.spec.ts) ;;
               walk) args+=(tests/e2e/phone-matrix.spec.ts -g '桌機 1280 預約頁') ;;
             esac
             pnpm exec playwright test --project=webkit --repeat-each=2000 --retries=0 --reporter=dot \
@@ -128,6 +131,7 @@ jobs:
             echo "TIMES $EXPERIMENT $NAME m$MACHINE $(grep -P '\tpassed\t' "$out/watched.tsv" | cut -f3 | sort -n | awk '{a[NR]=$1} END{print "p50",a[int((NR+1)/2)],"p95",a[int(NR*.95)],"max",a[NR]}')"
             grep -E '^ +(Error:|Test timeout|[-+] +[0-9]+,$)' output.log | sort | uniq -c | sort -rn | head -6
             grep -oE '=== HANG.*|=== NOT PASSED.*' output.log | cut -c1-1200
+            [ -s "$out/loop.tsv" ] && awk -F'\t' -v n="$NAME" '{r+=$1; t++; if($3!="ok") bad++} END{print "LOOP " n " tabs " t " rounds " r " stopped " bad+0}' "$out/loop.tsv" && cut -f3 "$out/loop.tsv" | cut -c1-120 | sort | uniq -c
             for pid in $new; do
               kind=closing; echo "$hung" | grep -qx "$pid" && kind=MIDPAGE
               sudo coredumpctl info "$pid" --no-pager 2>/dev/null > info.txt
