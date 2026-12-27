@@ -562,14 +562,16 @@ export async function createSteps(k) {
   /**
    * 不在清單上了：預約已經建好的，日曆上那一格還要刪；可能是忙碌的不叫人刪。步驟單還開
    * 著就還能再按，建立預約也可能還沒有結果：不知道結果的留著，之後才對得起來。這時才按的
-   * 「不採用」，不會是它把這一筆拿掉的，所以不算重讀過還在。
+   * 「不採用」，不會是它把這一筆拿掉的，所以不算重讀過還在。預約建好了也先記著：再按的
+   * 「不採用」成功了，就知道不是忙碌，那一格還是要刪。
    */
   function gone(id) {
-    const left = stepOf(id) % 4 > 1 && !maybeBusy(id);
-    if (sending.has(id) || sheet?.candidate.candidateId === id)
-      for (const one of lostOf(id)) one.since = undefined;
+    const built = stepOf(id) % 4 > 1;
+    const left = built && !maybeBusy(id);
+    const again = sending.has(id) || sheet?.candidate.candidateId === id;
+    if (again) for (const one of lostOf(id)) one.since = undefined;
     else lost.delete(id);
-    mark(id, left ? 3 : 0);
+    mark(id, left ? 3 : built && again ? -2 : 0);
   }
 
   // ---- 不採用 ----
