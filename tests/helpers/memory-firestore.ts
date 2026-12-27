@@ -19,6 +19,7 @@ interface Reference {
   readonly path: string;
   readonly collection: string;
   get(): Promise<Snapshot>;
+  create(data: MemoryDocument): Promise<void>;
 }
 interface Snapshot {
   readonly id: string;
@@ -28,13 +29,18 @@ interface Snapshot {
 }
 interface Query {
   run(): Snapshot[];
+  result(): QueryResult;
   where(field: string, operator: string, value: unknown): Query;
   orderBy(field: string, direction?: 'asc' | 'desc'): Query;
   limit(max: number): Query;
   startAfter(document: Snapshot): Query;
   select(...fields: string[]): Query;
   count(): { get(): Promise<{ data(): { readonly count: number } }> };
-  get(): Promise<{ readonly docs: Snapshot[] }>;
+  get(): Promise<QueryResult>;
+}
+interface QueryResult {
+  readonly docs: Snapshot[];
+  readonly size: number;
 }
 type Filter = readonly [field: string, operator: string, value: unknown];
 type Order = readonly [field: string, direction: 'asc' | 'desc'];
@@ -146,7 +152,16 @@ export class MemoryFirestore {
       id,
       collection,
       path: `${collection}/${id}`,
-      get: () => Promise.resolve(this.snapshot(ref))
+      get: () => Promise.resolve(this.snapshot(ref)),
+      create: (data) =>
+        this.runTransaction((transaction) => {
+          (
+            transaction as {
+              create(ref: Reference, data: MemoryDocument): void;
+            }
+          ).create(ref, data);
+          return Promise.resolve();
+        })
     };
     return ref;
   }
@@ -157,7 +172,11 @@ export class MemoryFirestore {
     const run = (): Snapshot[] => {
       const valueOf = (id: string, field: string): unknown =>
         field === '__name__' ? id : this.collections[collection]?.[id]?.[field];
-      const orders: readonly Order[] = [...spec.orders, ['__name__', 'asc']];
+      // The document name breaks ties in the direction of the last ordering.
+      const orders: readonly Order[] = [
+        ...spec.orders,
+        ['__name__', spec.orders.at(-1)?.[1] ?? 'asc']
+      ];
       const ids = Object.keys(this.collections[collection] ?? {})
         .filter((id) =>
           spec.filters.every((filter) =>
@@ -182,8 +201,13 @@ export class MemoryFirestore {
           this.snapshot(this.reference(collection, id), spec.fields)
         );
     };
+    const result = (): QueryResult => {
+      const docs = run();
+      return { docs, size: docs.length };
+    };
     return {
       run,
+      result,
       where: (field, operator, value) =>
         next({ filters: [...spec.filters, [field, operator, value]] }),
       orderBy: (field, direction = 'asc') =>
@@ -194,7 +218,7 @@ export class MemoryFirestore {
       count: () => ({
         get: () => Promise.resolve({ data: () => ({ count: run().length }) })
       }),
-      get: () => Promise.resolve({ docs: run() })
+      get: () => Promise.resolve(result())
     };
   }
 
@@ -241,9 +265,7 @@ export class MemoryFirestore {
     };
     const result = await body({
       get: (target: Reference | Query) =>
-        read(() =>
-          'run' in target ? { docs: target.run() } : this.snapshot(target)
-        ),
+        read(() => ('run' in target ? target.result() : this.snapshot(target))),
       getAll: (...refs: Reference[]) =>
         read(() => refs.map((ref) => this.snapshot(ref))),
       create: (ref: Reference, data: MemoryDocument) =>

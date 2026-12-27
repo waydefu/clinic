@@ -86,6 +86,13 @@
   color: var(--ink-muted);
   font-size: var(--text-body);
 }
+/* 這是哪一頁與「測試資料」同一排：手機頁首和工作臺一樣只有一排。 */
+.cp-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4xs) var(--space-2xs);
+}
 .cp-brand strong {
   color: var(--ink);
 }
@@ -457,6 +464,9 @@
   font-weight: var(--weight-bold);
   text-align: center;
 }
+.cp-list > .cp-alert p {
+  margin: 0;
+}
 /* 待確認的卡片：白底，一句話標題寫明是哪一種，時間塊的淡彩只是輔助。三等份：文字一份、
  * 兩邊各一份；只有一個時間的，另一份放按鈕。欄距和兩個時間塊之間一樣，每張卡的直線
  * 才對得齊。 */
@@ -538,7 +548,7 @@
 }
 @container (width < 14em) {
   .cp-detail,
-  .cp-ask small,
+  [data-takeover-block],
   #cp-confirm-detail p {
     word-break: normal;
   }
@@ -553,8 +563,11 @@
 .cp-ask span {
   flex: 1;
 }
+/* 左邊的圖示和字一起放大；右邊的箭頭不超過畫面寬的 5%，320 寬放大兩倍時短詞才排得進一行。 */
 .cp-ask button > svg {
   margin: 0;
+}
+.cp-ask button > svg:last-child {
   font-size: min(var(--text-md), 5vw);
 }
 .cp-ask small {
@@ -708,6 +721,11 @@ button.cp-side > :last-child {
   color: var(--ink);
   font-weight: var(--weight-bold);
 }
+/* 取消客人的預約不能復原：日期時間放大，按之前看得到是哪一天。字放大兩倍時不再加大，
+   日期才不會從中間斷開。 */
+.cp-dialog:has(.cp-button-danger) .cp-plan > :last-child {
+  font-size: min(var(--text-lg), 9vw);
+}
 /* 視窗裡的字靠左，放不下折行時日期與時間也靠左。 */
 .cp-dialog .cp-value {
   justify-content: start;
@@ -800,7 +818,10 @@ button.cp-side > :last-child {
 .cp-correction h2 {
   flex: 1;
   margin: 0;
-  /* 放大字時最後一行不會只剩「？」。 */
+}
+/* 放大字時照一般中文換行、每行差不多長，最後一行不會只剩「？」。 */
+.cp-dialog h2 {
+  word-break: normal;
   text-wrap: balance;
 }
 /* 同步指標：手機上收成一行摘要（點開看時間），桌機預設展開。 */
@@ -897,6 +918,7 @@ button.cp-side > :last-child {
   }
   .cp-topbar .cp-badge {
     background: var(--surface);
+    padding-block: 0;
   }
   /* 標題與「不得輸入真實資料」同一列；第一張待審卡才進得了第一屏。 */
   .cp-overview .cp-row > div:first-child {

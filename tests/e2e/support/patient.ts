@@ -26,6 +26,26 @@ export async function chooseNationality(
 }
 
 /**
+ * 預約頁打開之後才載入的樣式檔：`patient-brand`（第二步起、錯誤與深色主題）、
+ * `patient-managed`（查到預約之後）。量外觀之前先等它真的生效（載好了才有 `sheet`），
+ * 機器慢的時候才不會量到還沒套上的樣子。
+ */
+export async function styled(
+  page: Page,
+  file: 'patient-brand' | 'patient-managed'
+): Promise<void> {
+  await expect
+    .poll(() =>
+      page
+        .locator(`link[rel="stylesheet"][href*="${file}"]`)
+        .evaluateAll((links) =>
+          links.some((link) => (link as HTMLLinkElement).sheet !== null)
+        )
+    )
+    .toBe(true);
+}
+
+/**
  * 送出預約並等到它**真的**建立完成。
  *
  * 不能等 `#booking-complete-heading` 的文字：「預約已建立」同時是 patient.html
@@ -55,6 +75,7 @@ export async function lookupBooking(
   await page.locator('#booking-lookup-birth-day').fill(birth.day);
   await page.locator('#booking-lookup-form button[type="submit"]').click();
   await expect(page.locator('.booking-lookup-card')).toBeVisible();
+  await styled(page, 'patient-managed');
 }
 
 /** 查到預約後查詢欄會收起來；要再查一次先按「查詢其他預約」。 */
@@ -190,6 +211,7 @@ export async function openPatientRescheduleControls(page: Page): Promise<void> {
   await page.goto('/booking');
   await page.evaluate(() => window.localStorage.clear());
   await page.reload();
+  await styled(page, 'patient-brand');
   await createPatientInitialBooking(page, identity);
   await makeLatestBookingSelfCancellable(page);
   await lookupBooking(page, { phone: identity.phone, birth: identity.birth });

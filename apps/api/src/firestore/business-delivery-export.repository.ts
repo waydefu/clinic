@@ -184,6 +184,18 @@ function view(
   };
 }
 
+/** Where a page of the export list stopped: the last export on it. */
+export interface BusinessExportPosition {
+  readonly createdAt: string;
+  readonly exportId: string;
+}
+
+export interface BusinessExportPage {
+  readonly jobs: readonly BusinessExportJob[];
+  /** Present only when earlier exports follow this page. */
+  readonly next?: BusinessExportPosition;
+}
+
 /**
  * CP-04 export store (OWNER-BATCH-2026-09-29B item 2). The file is generated
  * and stored in one transaction, so a failed export leaves nothing behind.
@@ -361,20 +373,42 @@ export class FirestoreBusinessExportRepository {
     });
   }
 
-  public async list(now: string, limit: number): Promise<BusinessExportJob[]> {
-    const snapshot = await this.db
-      .collection(EXPORT_COLLECTIONS.jobs)
-      .orderBy('createdAt', 'desc')
-      .limit(limit)
-      .get();
-    return Promise.all(
-      snapshot.docs.map((document) =>
-        this.verifiedView(
-          decodeStoredExportJob(document.data(), document.id),
-          now
+  /** One page of exports, newest first; `after` is the last one already listed. */
+  public async list(
+    now: string,
+    limit: number,
+    after?: BusinessExportPosition
+  ): Promise<BusinessExportPage> {
+    const newestFirst =
+      after === undefined
+        ? this.db
+            .collection(EXPORT_COLLECTIONS.jobs)
+            .orderBy('createdAt', 'desc')
+        : this.db
+            .collection(EXPORT_COLLECTIONS.jobs)
+            .where('createdAt', '<=', after.createdAt)
+            .orderBy('createdAt', 'desc')
+            .orderBy('__name__', 'desc')
+            .startAfter(after.createdAt, after.exportId);
+    // One more than the page tells whether earlier exports follow.
+    const snapshot = await newestFirst.limit(limit + 1).get();
+    const jobs = await Promise.all(
+      snapshot.docs
+        .slice(0, limit)
+        .map((document) =>
+          this.verifiedView(
+            decodeStoredExportJob(document.data(), document.id),
+            now
+          )
         )
-      )
     );
+    const last = jobs.at(-1);
+    return {
+      jobs,
+      ...(last === undefined || snapshot.docs.length <= limit
+        ? {}
+        : { next: { createdAt: last.createdAt, exportId: last.exportId } })
+    };
   }
 
   public async get(

@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
-
 import { isDirectRun } from './direct-run.mjs';
+import { openFirestore } from './firestore-database.mjs';
 
 const APPROVED_PROJECT = 'beauessence-clinic-staging';
 const APPROVED_EXPIRY = '2026-12-31T04:51:37Z';
@@ -311,8 +309,7 @@ async function main() {
   const mode = process.env['CALENDAR_PILOT_LEGACY_MIGRATION_MODE'] ?? 'plan';
   assertProjectAndCount(projectId, expectedCount);
   assertMigrationNotExpired();
-  if (getApps().length === 0) initializeApp({ projectId });
-  const db = getFirestore();
+  const db = openFirestore(projectId);
 
   if (mode === 'plan') {
     const result = await inspectLegacyCalendarCandidates({

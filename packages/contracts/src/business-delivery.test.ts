@@ -3,6 +3,7 @@ import type { z } from 'zod';
 
 import {
   BusinessExportJobSchema,
+  BusinessExportListQuerySchema,
   BusinessExportListResponseSchema,
   BusinessTerminationAcknowledgementRequestSchema,
   BusinessTerminationResponseSchema,
@@ -294,6 +295,45 @@ describe('CreateBusinessExportRequestSchema (B-38)', () => {
         }).success
       ).toBe(false);
     }
+  });
+});
+
+describe('lists that may not show everything (OWNER-ANSWERS-2026-12-27)', () => {
+  const row = { patientId: 'patient_synthetic_01', label: 'a', detail: 'b' };
+
+  it.each([
+    ['PatientSearchResponse', PatientSearchResponseSchema],
+    ['PatientIdentityReviewsResponse', PatientIdentityReviewsResponseSchema]
+  ])('%s may say whether there are more', (_name, schema) => {
+    // Without the field: the answer an older server gives.
+    for (const body of [
+      { patients: [row] },
+      { patients: [row], hasMore: true },
+      { patients: [row], hasMore: false }
+    ])
+      expect(schema.parse(body)).toEqual(body);
+    expect(schema.safeParse({ patients: [row], hasMore: 'yes' }).success).toBe(
+      false
+    );
+  });
+
+  it('an export list may carry the cursor of the next page', () => {
+    const exports = [{ exportId: 'exp_synthetic_01', label: 'a' }];
+    for (const body of [{ exports }, { exports, nextCursor: 'abc_-1' }])
+      expect(BusinessExportListResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    [{}, true],
+    [{ cursor: 'abc_-1' }, true],
+    [{ cursor: '' }, false],
+    [{ cursor: 'a=b' }, false],
+    [{ cursor: 'a'.repeat(257) }, false],
+    [{ limit: '20' }, false]
+  ])('export list query %j: %s', (query, accepted) => {
+    expect(BusinessExportListQuerySchema.safeParse(query).success).toBe(
+      accepted
+    );
   });
 });
 

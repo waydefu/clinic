@@ -62,7 +62,8 @@ const repositoryShapes: Record<string, unknown> = {
   pendingDeletion: { patients: [] },
   identityReviews: { patients: [] },
   identityCandidates: { patientId: 'patient_synthetic_01', candidates: [] },
-  list: []
+  // Terminations read a plain list, exports a page of one.
+  list: Object.assign([], { jobs: [] })
 };
 const emptyRepository = new Proxy(
   {},

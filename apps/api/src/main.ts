@@ -8,8 +8,6 @@ import {
   type NestFastifyApplication
 } from '@nestjs/platform-fastify';
 
-import { getFirestore } from 'firebase-admin/firestore';
-
 import {
   createFirestoreMaintenanceControl,
   type SharedMaintenanceControl
@@ -17,7 +15,7 @@ import {
 
 import { AppModule } from './app.module.js';
 import { fastifyTrustProxy } from './platform/runtime/client-ip.js';
-import { defaultFirebaseApp } from './platform/runtime/firebase-admin-app.js';
+import { openFirestore } from './platform/runtime/firebase-admin-app.js';
 import {
   MAINTENANCE_GATE,
   type ControlledMaintenanceGate
@@ -88,15 +86,25 @@ export async function createApplication(
   return app;
 }
 
-async function bootstrap(): Promise<void> {
+export async function bootstrap(): Promise<NestFastifyApplication> {
   const host = resolveListenHost();
-  const app = await createApplication(
-    createFirestoreMaintenanceControl(getFirestore(defaultFirebaseApp()))
+  // A malformed FIRESTORE_DATABASE_ID stops the process here. The line is the
+  // worker's (apps/worker/src/firestore-database.ts), so the two can be compared.
+  const db = openFirestore();
+  process.stdout.write(
+    `${JSON.stringify({
+      severity: 'INFO',
+      service: 'api',
+      event: 'firestore_database_opened',
+      databaseId: db.databaseId
+    })}\n`
   );
+  const app = await createApplication(createFirestoreMaintenanceControl(db));
   await app.listen({
     host,
     port: Number(process.env['PORT'] ?? '3000')
   });
+  return app;
 }
 
 const isExecutedAsEntryPoint =
