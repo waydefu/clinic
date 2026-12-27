@@ -26,6 +26,7 @@ import {
   travelPastAppointmentStart,
   waitForScrollIdle
 } from './support/workbench.js';
+import { said, taipeiDay } from './support/followup.js';
 import { doubleText } from './support/text-size.js';
 
 // 工作臺的完整生命週期：登入 → 建立 → 到診 → 回診 → 刪除，跑在打包後的產物上。
@@ -75,6 +76,16 @@ async function firstAppointmentStart(page: Page): Promise<number> {
     const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
     return Date.parse(state.appointments[0].startsAt);
   }, STORAGE_KEY);
+}
+
+/** 剛建立那一筆的時間，照畫面的寫法（在明年時前面有年份）。 */
+async function newestAppointmentSaid(page: Page): Promise<string> {
+  return said(
+    await page.evaluate((key) => {
+      const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+      return state.appointments.at(-1).startsAt as string;
+    }, STORAGE_KEY)
+  );
 }
 
 test('工作臺首次載入不下載患者自助管理模組', async ({ page }) => {
@@ -1478,8 +1489,11 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await createBooking(page, { stay: true });
     const done = page.locator('#booking-done');
     await expect(done).toBeFocused();
+    const when = await newestAppointmentSaid(page);
     await expect(done).toHaveAccessibleName(
-      /^\d\d:\d\d ?約好了，\d+月\d+日（.） ?測試患者甲 ?初診 /
+      new RegExp(
+        `^${when.slice(-5)} ?約好了，${when.slice(0, -5)} ?測試患者甲 ?初診 `
+      )
     );
     await expect(page.locator('#booking-form')).toBeHidden();
     await expect(page.locator('#booking-leave')).toBeHidden();
@@ -2423,7 +2437,9 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await expect(done).toBeFocused();
       await expect(done).toBeInViewport({ ratio: 1 });
       const lead = done.locator('.next-up-lead');
-      await expect(lead).toHaveText(/^約好了，\d+月\d+日（.）$/);
+      await expect(lead).toHaveText(
+        `約好了，${(await newestAppointmentSaid(page)).slice(0, -5)}`
+      );
       const broken = await lead.locator('.nowrap').evaluate((element) => {
         const text = element.firstChild as Text;
         const top = (index: number) => {
@@ -3028,7 +3044,7 @@ const LONG_NAME = `歐陽${'測試長名字範例'.repeat(4)}`;
 /** 加兩列最難排的資料：30 字中文姓名配兩位數月日、30 字拉丁姓名。 */
 async function seedLongRows(page: Page): Promise<void> {
   await page.evaluate(
-    ({ key, longName }) => {
+    ({ key, longName, lastDay }) => {
       const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
       const source = state.appointments.at(-1);
       const patient = state.patients.find(
@@ -3047,19 +3063,23 @@ async function seedLongRows(page: Page): Promise<void> {
           ...source,
           id: 'appointment_w2_long',
           patientId: 'patient_w2_long',
-          startsAt: '2026-12-31T04:00:00.000Z',
+          startsAt: `${lastDay}T04:00:00.000Z`,
           itemLabel: '鼻中膈彎曲、下鼻甲 RF'
         },
         {
           ...source,
           id: 'appointment_w2_latin',
           patientId: 'patient_w2_latin',
-          startsAt: '2026-12-31T04:30:00.000Z'
+          startsAt: `${lastDay}T04:30:00.000Z`
         }
       );
       window.localStorage.setItem(key, JSON.stringify(state));
     },
-    { key: STORAGE_KEY, longName: LONG_NAME }
+    {
+      key: STORAGE_KEY,
+      longName: LONG_NAME,
+      lastDay: `${taipeiDay().slice(0, 4)}-12-31`
+    }
   );
   await page.reload();
   await expect(page.locator('#login-view')).toBeHidden();

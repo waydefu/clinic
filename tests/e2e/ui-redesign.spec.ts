@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { taipeiDay } from './support/followup.js';
 import {
   createBooking,
   login,
@@ -21,19 +22,22 @@ for (const width of [320, 360, 375, 390, 768, 1024, 1280, 1440]) {
       // 清單日期來自 createBooking 的「下一檔時段」，1–9 日比 10–31 日短一碼。
       // 桌機 1280 的 4px 溢位只在兩位數日穩定出現；另插一列最長完整日期，
       // 避免把真實版面缺陷藏進「今天還是個位數日」的綠燈。
-      await page.evaluate((key) => {
-        const raw = window.localStorage.getItem(key);
-        if (raw === null) throw new Error('找不到合成工作臺狀態');
-        const state = JSON.parse(raw);
-        const source = state.appointments.at(-1);
-        if (source === undefined) throw new Error('請先建立一筆預約');
-        state.appointments.push({
-          ...source,
-          id: 'appointment_long_date',
-          startsAt: '2026-12-31T04:00:00.000Z'
-        });
-        window.localStorage.setItem(key, JSON.stringify(state));
-      }, STORAGE_KEY);
+      await page.evaluate(
+        ({ key, lastDay }) => {
+          const raw = window.localStorage.getItem(key);
+          if (raw === null) throw new Error('找不到合成工作臺狀態');
+          const state = JSON.parse(raw);
+          const source = state.appointments.at(-1);
+          if (source === undefined) throw new Error('請先建立一筆預約');
+          state.appointments.push({
+            ...source,
+            id: 'appointment_long_date',
+            startsAt: `${lastDay}T04:00:00.000Z`
+          });
+          window.localStorage.setItem(key, JSON.stringify(state));
+        },
+        { key: STORAGE_KEY, lastDay: `${taipeiDay().slice(0, 4)}-12-31` }
+      );
       await page.reload();
       await expect(page.locator('#login-view')).toBeHidden();
       await showAllAppointments(page);
