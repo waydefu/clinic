@@ -2585,6 +2585,9 @@ const keptCards = new Set();
 
 /** 把那一筆預約的列展開成卡片；那一列不在畫面上（被篩掉、在別頁）就回 false。 */
 async function openCardFor(id) {
+  // 先等卡片的程式載好再找那一列：等的時候清單可能重畫，先找到的那一列就不在畫面上了。
+  const module = await loadCard();
+  if (module === undefined) return false;
   // 在本週頁按的，找本週頁上的那一列（同一筆在別的清單也可能有一列）。
   const lists =
     activePanel === 'week-section'
@@ -2599,8 +2602,6 @@ async function openCardFor(id) {
   if (row === undefined || appointment === undefined) return false;
   row.closest('details')?.setAttribute('open', '');
   if (row.closest('[data-ended]') !== null) endedOpen = true;
-  const module = await loadCard();
-  if (module === undefined) return false;
   const opened = await module.openAppointmentCard(row, appointment, cardDeps);
   if (opened) {
     keptCards.delete(id);

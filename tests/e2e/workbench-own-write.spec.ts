@@ -940,3 +940,92 @@ test.describe('畫好之後樣式才載到，正按著下面的按鈕', () => {
     });
   }
 });
+
+// 卡片的程式第一次打開時才下載。等它的時候清單重讀重畫，先前那一列已經換掉：要打開的是現在畫面上
+// 的那一列。先後用路由固定：開始下載 → 清單重畫 → 下載完。
+test.describe('第一次打開卡片，檔案還在下載時清單重畫了', () => {
+  const inToday = (page: Page, id: string) =>
+    page.locator(`#today-list [data-appointment-card="appointment_${id}"]`);
+  const byName = (card: Locator) =>
+    card.locator('[data-appointment-open]').first().click();
+
+  const WAYS: Record<
+    string,
+    {
+      panel: string;
+      go: (page: Page) => Promise<void>;
+      card: (page: Page) => Locator;
+    }
+  > = {
+    '「找預約」按時間': {
+      panel: 'appointments-section',
+      go: (page) => byName(inList(page, 'a')),
+      card: (page) => inList(page, 'a')
+    },
+    '「今天」按時間': {
+      panel: 'overview',
+      go: (page) => byName(inToday(page, 'a')),
+      card: (page) => inToday(page, 'a')
+    },
+    '「今天」按「下一位」': {
+      panel: 'overview',
+      go: (page) =>
+        page.locator('#next-up [data-next-up-open]').first().click(),
+      card: (page) => inToday(page, 'f')
+    },
+    '約好後按「看這一筆」': {
+      panel: 'booking-section',
+      go: async (page) => {
+        await FLOWS['建立預約']!.send(page);
+        await page.getByRole('button', { name: '看這一筆' }).click();
+      },
+      card: (page) => inList(page, 'new')
+    }
+  };
+
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 900]
+  ] as const)
+    for (const [name, way] of Object.entries(WAYS))
+      test(`${name}（${width}px）：打開的是現在畫面上那一列`, async ({
+        page
+      }) => {
+        await page.setViewportSize({ width, height });
+        let release = () => {};
+        let asked = false;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        await page.route('**/appointment-card.*.js', async (route) => {
+          asked = true;
+          await gate;
+          return route.continue();
+        });
+        const served = await start(page);
+        // 約好的那一筆，之後重讀也讀得到。
+        await page.route('**/v1/bookings', async (route) => {
+          if (route.request().method() !== 'POST') return route.fallback();
+          const booked = row(
+            'appointment_new',
+            '合成新客',
+            '17:00',
+            'confirmed'
+          );
+          served.rows.push(booked);
+          return route.fulfill({ status: 201, json: booked });
+        });
+        await showPanel(page, way.panel);
+        await way.go(page);
+        await expect.poll(() => asked).toBe(true);
+        const card = way.card(page);
+        const old = (await card.elementHandle())!;
+        await page.locator('#sync-refresh').dispatchEvent('click');
+        await expect
+          .poll(() => old.evaluate((node) => node.isConnected))
+          .toBe(false);
+        await expect(card).toBeVisible();
+        await expect(card).not.toHaveClass(/is-open/);
+        release();
+        await expect(card).toHaveClass(/is-open/);
+        await noFalseAlarm(page);
+      });
+});
