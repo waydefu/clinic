@@ -1,11 +1,14 @@
 import type { Locator, Page } from '@playwright/test';
 
-import {
-  initialState,
-  storageKey
-} from '../../apps/web/public/modules/state-schema.js';
+import { storageKey } from '../../apps/web/public/modules/state-schema.js';
 import { ownFace } from './support/ink';
 import { linesOf } from './support/line-breaks';
+import {
+  fillLookup,
+  openBooking,
+  openSlots,
+  toReturnForm
+} from './support/online-booking';
 import { paintedContrast } from './support/painted-contrast';
 import {
   chooseNationality,
@@ -15,7 +18,8 @@ import {
   lookupBooking,
   makeLatestBookingSelfCancellable,
   openPatientRescheduleControls,
-  pickRescheduleSlot
+  pickRescheduleSlot,
+  rescheduleDone
 } from './support/patient';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
@@ -24,130 +28,10 @@ import { doubleText } from './support/text-size';
 // 說什麼、按鈕怎麼排，國籍的位置，月曆與查詢改期視窗。電話、姓名、編號都是合成值。
 
 const PHONE = 'tel:+886225771314';
-const NOW = '2027-01-06T14:05:00+08:00';
 const PHONES = [
   [320, 568],
   [390, 664]
 ] as const;
-
-type Slot = {
-  slotId: string;
-  kind: string;
-  startsAt: string;
-  available: boolean;
-};
-type Answer = { status: number; code: string };
-
-/** 開診日（週三到週六）每天各一批時段；`skip` 可以拿掉某一天。 */
-function openSlots(
-  from: string,
-  days: number,
-  skip: (day: string) => boolean = () => false
-): Slot[] {
-  const start = Date.parse(`${from}T00:00:00Z`);
-  return Array.from({ length: days }, (_, index) =>
-    new Date(start + index * 86_400_000).toISOString().slice(0, 10)
-  )
-    .filter((day) => {
-      const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
-      return weekday >= 3 && weekday <= 6 && !skip(day);
-    })
-    .flatMap((day) =>
-      ['15:00', '16:00', '17:00'].flatMap((time) =>
-        ['initial', 'follow_up'].map((kind) => ({
-          slotId: `slot_${kind}_${day}_${time}`.replace(/[-:]/g, ''),
-          kind,
-          startsAt: new Date(`${day}T${time}:00+08:00`).toISOString(),
-          available: true
-        }))
-      )
-    );
-}
-
-/** 線上模式的假 API：`posts` 依序回答每次送出，用完就建立成功。 */
-async function openBooking(
-  page: Page,
-  {
-    now = NOW,
-    slots = openSlots('2027-01-06', 60),
-    failReads = false,
-    posts = []
-  }: {
-    now?: string;
-    slots?: Slot[];
-    failReads?: boolean;
-    posts?: Answer[];
-  } = {}
-) {
-  const booked = {
-    appointmentId: 'appointment_synthetic_0042',
-    status: 'confirmed',
-    startsAt: '2027-01-14T07:00:00.000Z',
-    endsAt: '2027-01-14T07:30:00.000Z',
-    bookingKind: 'follow_up',
-    slotId: 'slot_follow_up_20270114_1500'
-  };
-  const pending = [...posts];
-  const sent: Record<string, unknown>[] = [];
-  const reads = { fail: failReads };
-  await page.clock.setFixedTime(new Date(now));
-  await page.route('**/v1/**', (route) => {
-    const { pathname } = new URL(route.request().url());
-    const post = route.request().method() === 'POST';
-    const error = (status: number, code: string) =>
-      route.fulfill({ status, json: { error: { code } } });
-    if (reads.fail) return error(503, 'SERVICE_UNAVAILABLE');
-    if (pathname === '/v1/slots') return route.fulfill({ json: { slots } });
-    if (pathname === '/v1/schedule')
-      return route.fulfill({
-        json: {
-          publishedVersion: 1,
-          publishedAt: '2026-12-01T00:00:00.000Z',
-          schedule: initialState().schedule
-        }
-      });
-    if (pathname === '/v1/return-lookup')
-      return route.fulfill({
-        json: {
-          outcome: 'existing',
-          sessionId: 'return_session_synthetic',
-          appointmentId: booked.appointmentId,
-          startsAt: booked.startsAt,
-          maskedName: '測○甲',
-          expiresAt: new Date(Date.parse(now) + 900_000).toISOString()
-        }
-      });
-    if (pathname === `/v1/bookings/${booked.appointmentId}`)
-      return route.fulfill({ json: booked });
-    const moved = /^\/v1\/bookings\/([^/]+)\/reschedule$/.exec(pathname);
-    if (moved !== null) {
-      const slotId = route.request().postDataJSON().targetSlotId as string;
-      const { startsAt } = slots.find((slot) => slot.slotId === slotId)!;
-      return route.fulfill({
-        json: { appointmentId: moved[1], status: 'confirmed', startsAt }
-      });
-    }
-    if (pathname === '/v1/bookings' && post) {
-      sent.push(route.request().postDataJSON());
-      const answer = pending.shift();
-      if (answer !== undefined) return error(answer.status, answer.code);
-      const { slotId } = route.request().postDataJSON() as { slotId: string };
-      const startsAt = slots.find((slot) => slot.slotId === slotId)!.startsAt;
-      return route.fulfill({
-        status: 201,
-        json: {
-          appointmentId: 'appointment_synthetic_0099',
-          status: 'confirmed',
-          startsAt,
-          endsAt: new Date(Date.parse(startsAt) + 1_800_000).toISOString()
-        }
-      });
-    }
-    return error(404, 'NOT_FOUND');
-  });
-  await page.goto('/booking?internalTestBooking=1');
-  return { sent, reads };
-}
 
 async function toSlots(page: Page) {
   await page.locator('[data-booking-type="initial"]').click();
@@ -172,30 +56,6 @@ async function lookup(page: Page) {
   await page.locator('#booking-management-open').click();
   await fillLookup(page);
   await expect(page.locator('.booking-lookup-card')).toBeVisible();
-}
-async function fillLookup(page: Page) {
-  await page.locator('#booking-lookup-phone').fill('0912345678');
-  await page.locator('#booking-lookup-birth-month').fill('05');
-  await page.locator('#booking-lookup-birth-day').fill('20');
-  await page.locator('#booking-lookup-form button[type="submit"]').click();
-}
-/** 查到醫師請他回診、還沒約的客人，按到第三步。 */
-async function toReturnForm(page: Page) {
-  await page.route('**/v1/return-lookup', (route) =>
-    route.fulfill({
-      json: {
-        outcome: 'schedule',
-        sessionId: 'return_session_synthetic',
-        maskedName: '測○甲',
-        expiresAt: new Date(Date.parse(NOW) + 900_000).toISOString()
-      }
-    })
-  );
-  await page.locator('[data-booking-type="follow_up"]').click();
-  await fillLookup(page);
-  await page.locator('[data-return-book]').click();
-  await page.locator('[data-patient-slot]').first().click();
-  await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
 }
 /** 別的分頁動過資料：這一頁會重讀。 */
 const reread = (page: Page) =>
@@ -2542,6 +2402,7 @@ test.describe('第六輪：完成頁最後一顆按鈕', () => {
     await openPatientRescheduleControls(page);
     await pickRescheduleSlot(page, 'last');
     await page.getByRole('button', { name: '確認改期' }).click();
+    await rescheduleDone(page);
     const heading = page.locator('#booking-complete-heading');
     const again = page.locator('#book-another');
     await expect(heading).toHaveText('預約已改期');
@@ -3252,6 +3113,7 @@ test.describe('客人預約頁的零星小瑕疵', () => {
     await openPatientRescheduleControls(page);
     await pickRescheduleSlot(page, 'last');
     await page.getByRole('button', { name: '確認改期' }).click();
+    await rescheduleDone(page);
     const heading = page.locator('#booking-complete-heading');
     const stepper = page.locator('.booking-stepper');
     await expect(heading).toHaveText('預約已改期');
@@ -3375,112 +3237,6 @@ test.describe('客人預約頁的零星小瑕疵', () => {
     await expect(left).toHaveText('還差 4 項');
     await expect(lacks).toHaveText('要補：姓名、國籍、電話、生日');
   });
-
-  for (const [name, choose, confirm, done] of [
-    [
-      '改期',
-      (page: Page) => pickRescheduleSlot(page, 'last'),
-      '確認改期',
-      '預約已改期'
-    ],
-    [
-      '取消',
-      (page: Page) => page.locator('[data-managed-cancel]').click(),
-      '確認取消',
-      '預約已取消'
-    ]
-  ] as const)
-    for (const [width, height] of [
-      [320, 568],
-      [390, 664]
-    ] as const) {
-      /** 按下確認、結果還沒回來就關掉視窗；回傳的函式讓結果回來。 */
-      const closeEarly = async (page: Page) => {
-        await page.setViewportSize({ width, height });
-        // 不約今天：今天的過了 10:00 就不能再自己改。
-        await openBooking(page, { slots: openSlots('2027-01-13', 30) });
-        await toReturnForm(page);
-        await page.locator('#confirm-patient-booking').click();
-        const heading = page.locator('#booking-complete-heading');
-        await expect(heading).toBeVisible();
-        const id = 'appointment_synthetic_0099';
-        let answer = () => {};
-        const answered = new Promise<void>((resolve) => (answer = resolve));
-        await page.route(
-          new RegExp(`/v1/bookings/${id}/(?:reschedule|cancel)$`),
-          async (route) => {
-            await answered;
-            await route.fulfill({
-              json: {
-                appointmentId: id,
-                status: name === '取消' ? 'cancelled' : 'confirmed',
-                startsAt: '2027-01-15T07:00:00.000Z'
-              }
-            });
-          }
-        );
-        await page.locator('#booking-result-manage').click();
-        await choose(page);
-        await page.getByRole('button', { name: confirm }).click();
-        await expect(page.locator('#booking-lookup-status')).toContainText(
-          `正在${name}`
-        );
-        await page.locator('#booking-management-close').click();
-        await expect(page.locator('#booking-management-dialog')).toBeHidden();
-        return async () => {
-          answer();
-          await expect(heading).toHaveText(done);
-        };
-      };
-      const top = (page: Page, selector: string) =>
-        page
-          .locator(selector)
-          .first()
-          .evaluate((node) => node.getBoundingClientRect().top);
-
-      test(`${name}還沒回來就關掉視窗、沒有捲走：完成標題不藏在頁首後面（${width}px）`, async ({
-        page
-      }) => {
-        const arrive = await closeEarly(page);
-        await arrive();
-        const under = await page.evaluate(
-          () =>
-            document
-              .querySelector('#booking-complete-heading')!
-              .getBoundingClientRect().top -
-            document.querySelector('.patient-header')!.getBoundingClientRect()
-              .bottom
-        );
-        expect(under).toBeGreaterThanOrEqual(0);
-        expect(await top(page, '#booking-complete-heading')).toBeLessThan(
-          height / 2
-        );
-      });
-
-      for (const where of ['剛捲過卡片', '捲到頁尾'] as const)
-        test(`${name}還沒回來就關掉視窗、${where}：眼前的內容留在原地（${width}px）`, async ({
-          page
-        }) => {
-          const arrive = await closeEarly(page);
-          const link = '.patient-footer a';
-          await page.locator(link).first().focus();
-          await page.evaluate((end) => {
-            const card = document
-              .querySelector('.booking-complete')!
-              .getBoundingClientRect();
-            window.scrollTo({
-              top: end
-                ? document.documentElement.scrollHeight
-                : window.scrollY + card.bottom - 120,
-              behavior: 'instant'
-            });
-          }, where === '捲到頁尾');
-          const before = await top(page, link);
-          await arrive();
-          await expect(page.locator(link).first()).toBeFocused();
-          expect(Math.abs((await top(page, link)) - before)).toBeLessThan(1.5);
-        });
-    }
 
   test('文字 200%、寬 800：步驟圓圈一樣大、一樣高', async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 900 });
@@ -3757,6 +3513,7 @@ test.describe('照片對照後的排版修正', () => {
       // Chromium 打開視窗時頁面會回到最上面；不回去的瀏覽器也要停對位置。
       await page.evaluate(() => window.scrollTo(0, 120));
       await page.getByRole('button', { name: '確認改期' }).click();
+      await rescheduleDone(page);
       const heading = page.locator('#booking-complete-heading');
       await expect(heading).toHaveText('預約已改期');
       const close = page.locator('#booking-management-close');

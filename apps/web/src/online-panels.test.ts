@@ -108,7 +108,8 @@ describe('online state limits', () => {
     expect(state.workspace.maintenance.enabled).toBe(false);
     expect(state.workspace.announcement.body).not.toBe('本機自訂');
     // F-1201-12: the local-mode default says data stays on this device.
-    expect(state.workspace.announcement.body).toBe(
+    // 看不見的換行點（\u200b）不算字。
+    expect(state.workspace.announcement.body.replaceAll('\u200b', '')).toBe(
       '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
     );
     expect(state.session.delegatable).toEqual(['other']);
