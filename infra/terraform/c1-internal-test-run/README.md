@@ -12,6 +12,10 @@ This module is the Stage F exact-SHA apply target for:
 4. Cloud Run services `internal-test-api` and `internal-test-outbox`
 5. Empty Secret Manager containers (no versions; values never in git)
 6. Paused Cloud Scheduler drain of the outbox worker
+7. `roles/datastore.backupsViewer` for `internal-test-outbox` only: it lists and
+   reads backups, so the worker can alert when none is recent
+8. Only with `staff_step_up_key_enabled = true`: the Cloud KMS key for employee
+   authenticators
 
 Production-shaped defaults stay fail-closed: booking writes off, worker
 processing off, scheduler paused, images must be digest-pinned, mutable
@@ -26,6 +30,33 @@ the private tfvars from then on, or the next apply returns all of them to
 after that apply. Full procedure, not yet rehearsed:
 [backup-and-restore.md](../../../docs/runbooks/backup-and-restore.md) section
 4.3.1.
+
+The step-up inputs are off by default: no key, no Cloud KMS API and no
+`STAFF_STEP_UP_*` value on the API. The order of the change and its rollback are
+in [staff-step-up.md](../../../docs/runbooks/staff-step-up.md).
+
+- `staff_step_up_key_enabled = true` enables Cloud KMS, creates the key ring
+  `c1-staff-step-up` with the key `authenticator-secrets` (software protection,
+  90-day rotation), lets only `internal-test-api` encrypt and decrypt with that
+  one key, and gives the API all three values.
+- `staff_step_up_mode` (`firebase` or `server`) and
+  `staff_step_up_enrollment_open` set the other two values. `server` or open
+  enrollment without the key fails the plan.
+- Keep `staff_step_up_key_enabled = true` from then on. With `false` the plan
+  would delete the key, and `prevent_destroy` fails it.
+- **Never disable or destroy an old key version.** Rotation encrypts new data
+  with a new version; it does
+  [not re-encrypt what is stored](https://docs.cloud.google.com/kms/docs/key-rotation)
+  (2026-12-27). An authenticator set up under a destroyed version is lost and has
+  to be set up again.
+
+The full key name is written out from the project, the region and the two fixed
+names, because a reference to a key that the same plan creates is unknown until
+the apply and the window check refuses it. The provider
+[documents](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/google_kms_crypto_key_iam)
+the short form of `crypto_key_id`; its
+[parser](https://github.com/hashicorp/terraform-provider-google/blob/main/google/services/kms/kms_utils.go)
+(`ParseKmsCryptoKeyId`) takes the full name too (2026-12-27).
 
 Business Delivery report routes also default off. Enabling them requires the
 exact isolated C1 project, an accepted policy version, scope
@@ -120,8 +151,7 @@ pin fails closed on apply. `latest` is refused. The retired shared
 `secret_resource_version` input cannot pin any mount.
 
 Required conditions are `validation` blocks in `variables.tf`, not `check`
-blocks: a failed `check` only prints a warning and `terraform plan` still exits
-0. A named SHA without digest-pinned images for this project, without
+blocks: a failed `check` only prints a warning and `terraform plan` still exits 0. A named SHA without digest-pinned images for this project, without
 `firebase_auth_domain`, or without a numeric pin for every mount, Calendar sync
 outside the exact C1 project, and booking writes without an expiry therefore
 fail `terraform plan` with a non-zero exit, and `noop.tftest.hcl` expects each
@@ -218,9 +248,12 @@ Hosting deploy):
   plan leaves alone, and the api and worker services must be in the plan
   (calendar sync may be off). Without `--expect-sha` the SHA itself is not
   checked. Keep the JSON in the private folder; the script prints addresses
-  only.
+  only. Three options approve what it otherwise stops on, each in one exact shape
+  and only for the registered test project: `--expect-step-up`,
+  `--allow-kms-iam-create` and `--allow-backup-viewer-iam-create`. The commands
+  are in [staff-step-up.md](../../../docs/runbooks/staff-step-up.md).
 - Hosting payload: after the build, `node scripts/check-hosting-payload.mjs
-  --config firebase.isolated-api-preview.json` scans the whole public
+--config firebase.isolated-api-preview.json` scans the whole public
   directory with the `check-tracked-secrets` path and content rules.
 
 See [c1-local-execution-packet.md](../../../docs/runbooks/c1-local-execution-packet.md).

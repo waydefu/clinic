@@ -1447,3 +1447,211 @@ run "uuid_like_database_id_is_rejected" {
     var.firestore_database_id
   ]
 }
+
+run "default_step_up_adds_only_the_backup_list_grant" {
+  command = plan
+
+  variables {
+    exact_apply_authority_sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_id                = "beauessence-clinic-stg-c1a01"
+    api_image                 = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    worker_image              = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    firebase_auth_domain      = run.named_sha_with_digest_plans_isolated_run.firebase_auth_domain
+    api_secret_versions = {
+      CALENDAR_PILOT_FIREBASE_WEB_API_KEY = "1"
+      CALENDAR_PILOT_MANAGER_EMAILS       = "1"
+      CALENDAR_PILOT_FRONT_DESK_EMAILS    = "1"
+    }
+    worker_secret_versions = {
+      GOOGLE_CALENDAR_ID = "2"
+    }
+  }
+
+  assert {
+    condition = length(concat(
+      values(google_kms_key_ring.step_up),
+      values(google_kms_crypto_key.step_up),
+      values(google_kms_crypto_key_iam_member.step_up_api)
+    )) == 0
+    error_message = "Without staff_step_up_key_enabled there must be no key ring, key or key grant."
+  }
+
+  assert {
+    condition = length(google_project_service.stage_f) == 4 && length([
+      for env in google_cloud_run_v2_service.api[0].template[0].containers[0].env : env.name
+      if startswith(env.name, "STAFF_STEP_UP_")
+    ]) == 0
+    error_message = "With the defaults the API must get no STAFF_STEP_UP_* value and no new Google API may be enabled."
+  }
+
+  assert {
+    condition = (
+      google_project_iam_member.worker_backups_viewer[0].role == "roles/datastore.backupsViewer" &&
+      google_project_iam_member.worker_backups_viewer[0].project == "beauessence-clinic-stg-c1a01"
+    )
+    error_message = "The outbox worker needs the read-only role on the backup list."
+  }
+}
+
+run "step_up_without_sha_is_noop" {
+  command = plan
+
+  variables {
+    staff_step_up_key_enabled     = true
+    staff_step_up_mode            = "server"
+    staff_step_up_enrollment_open = true
+  }
+
+  assert {
+    condition = length(concat(
+      values(google_kms_key_ring.step_up),
+      values(google_kms_crypto_key.step_up),
+      values(google_kms_crypto_key_iam_member.step_up_api)
+    )) == 0
+    error_message = "The step-up inputs must remain a zero-change plan without exact-SHA authority."
+  }
+
+  assert {
+    condition     = length(google_project_iam_member.worker_backups_viewer) == 0
+    error_message = "The backup list grant must not exist without exact-SHA authority."
+  }
+}
+
+run "step_up_key_is_created_and_named_in_one_plan" {
+  command = plan
+
+  variables {
+    exact_apply_authority_sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_id                = "beauessence-clinic-stg-c1a01"
+    api_image                 = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    worker_image              = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    firebase_auth_domain      = run.named_sha_with_digest_plans_isolated_run.firebase_auth_domain
+    api_secret_versions = {
+      CALENDAR_PILOT_FIREBASE_WEB_API_KEY = "1"
+      CALENDAR_PILOT_MANAGER_EMAILS       = "1"
+      CALENDAR_PILOT_FRONT_DESK_EMAILS    = "1"
+    }
+    worker_secret_versions = {
+      GOOGLE_CALENDAR_ID = "2"
+    }
+    staff_step_up_key_enabled     = true
+    staff_step_up_enrollment_open = true
+  }
+
+  assert {
+    condition = (
+      contains(keys(google_project_service.stage_f), "cloudkms.googleapis.com") &&
+      google_kms_key_ring.step_up["enabled"].name == "c1-staff-step-up" &&
+      google_kms_key_ring.step_up["enabled"].location == "asia-east1"
+    )
+    error_message = "The key ring must be c1-staff-step-up in asia-east1, with the Cloud KMS API enabled."
+  }
+
+  assert {
+    condition = (
+      google_kms_crypto_key.step_up["enabled"].name == "authenticator-secrets" &&
+      google_kms_crypto_key.step_up["enabled"].purpose == "ENCRYPT_DECRYPT" &&
+      google_kms_crypto_key.step_up["enabled"].rotation_period == "7776000s" &&
+      google_kms_crypto_key.step_up["enabled"].version_template[0].algorithm == "GOOGLE_SYMMETRIC_ENCRYPTION" &&
+      google_kms_crypto_key.step_up["enabled"].version_template[0].protection_level == "SOFTWARE"
+    )
+    error_message = "The key must be one software-protected symmetric key that rotates every 90 days."
+  }
+
+  # Known at plan time although this plan creates the key; the window check
+  # stops on a value that is not.
+  assert {
+    condition = (
+      google_kms_crypto_key_iam_member.step_up_api["enabled"].crypto_key_id == "projects/beauessence-clinic-stg-c1a01/locations/asia-east1/keyRings/c1-staff-step-up/cryptoKeys/authenticator-secrets" &&
+      google_kms_crypto_key_iam_member.step_up_api["enabled"].role == "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+    )
+    error_message = "The API must get encrypt and decrypt on that one key, by its full name."
+  }
+
+  assert {
+    condition = {
+      for env in google_cloud_run_v2_service.api[0].template[0].containers[0].env : env.name => env.value
+      if startswith(env.name, "STAFF_STEP_UP_")
+    } == {
+      STAFF_STEP_UP_MODE       = "firebase"
+      STAFF_STEP_UP_ENROLLMENT = "true"
+      STAFF_STEP_UP_KMS_KEY    = "projects/beauessence-clinic-stg-c1a01/locations/asia-east1/keyRings/c1-staff-step-up/cryptoKeys/authenticator-secrets"
+    }
+    error_message = "The API must get exactly the three step-up values."
+  }
+
+  assert {
+    condition     = length({
+      for env in google_cloud_run_v2_service.worker[0].template[0].containers[0].env : env.name => env.value
+      if startswith(env.name, "STAFF_STEP_UP_")
+    }) == 0
+    error_message = "The worker must get no step-up value."
+  }
+}
+
+run "step_up_server_mode_keeps_enrollment_closed_unless_opened" {
+  command = plan
+
+  variables {
+    exact_apply_authority_sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_id                = "beauessence-clinic-stg-c1a01"
+    api_image                 = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    worker_image              = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    firebase_auth_domain      = run.named_sha_with_digest_plans_isolated_run.firebase_auth_domain
+    api_secret_versions = {
+      CALENDAR_PILOT_FIREBASE_WEB_API_KEY = "1"
+      CALENDAR_PILOT_MANAGER_EMAILS       = "1"
+      CALENDAR_PILOT_FRONT_DESK_EMAILS    = "1"
+    }
+    worker_secret_versions = {
+      GOOGLE_CALENDAR_ID = "2"
+    }
+    staff_step_up_key_enabled = true
+    staff_step_up_mode        = "server"
+  }
+
+  assert {
+    condition = [
+      for env in google_cloud_run_v2_service.api[0].template[0].containers[0].env : "${env.name}=${env.value}"
+      if contains(["STAFF_STEP_UP_ENROLLMENT", "STAFF_STEP_UP_MODE"], env.name)
+    ] == ["STAFF_STEP_UP_ENROLLMENT=false", "STAFF_STEP_UP_MODE=server"]
+    error_message = "Server mode must say that enrollment is closed."
+  }
+}
+
+run "step_up_server_mode_without_key_is_rejected" {
+  command = plan
+
+  variables {
+    staff_step_up_mode = "server"
+  }
+
+  expect_failures = [
+    var.staff_step_up_mode
+  ]
+}
+
+run "step_up_unknown_mode_is_rejected" {
+  command = plan
+
+  variables {
+    staff_step_up_key_enabled = true
+    staff_step_up_mode        = "off"
+  }
+
+  expect_failures = [
+    var.staff_step_up_mode
+  ]
+}
+
+run "step_up_enrollment_without_key_is_rejected" {
+  command = plan
+
+  variables {
+    staff_step_up_enrollment_open = true
+  }
+
+  expect_failures = [
+    var.staff_step_up_enrollment_open
+  ]
+}
