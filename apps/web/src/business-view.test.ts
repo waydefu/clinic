@@ -1270,8 +1270,10 @@ class FakeNode {
     this.children = [];
     this.own = value;
   }
-  append(...nodes: FakeNode[]) {
-    for (const node of nodes) {
+  append(...nodes: (FakeNode | string)[]) {
+    for (const given of nodes) {
+      const node = typeof given === 'string' ? new FakeNode('#text') : given;
+      if (typeof given === 'string') node.own = given;
       node.remove();
       node.parent = this;
       this.children.push(node);

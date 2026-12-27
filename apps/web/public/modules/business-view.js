@@ -1,4 +1,5 @@
 import { taipeiTodayDate } from './taipei-time.js';
+import { appendPhrases } from './ui-format.js';
 
 const REAUTH_TIMEOUT_MS = 120_000;
 const RETENTION_REASONS = [
@@ -312,7 +313,9 @@ export async function requestPendingDeletionPage(api, cursor) {
 function element(tag, className, label) {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (label !== undefined) node.textContent = zhDates(label);
+  if (label !== undefined)
+    if (tag === 'p') appendPhrases(node, zhDates(label));
+    else node.textContent = zhDates(label);
   return node;
 }
 
@@ -777,7 +780,8 @@ export function initializeBusinessView({
     authorized() &&
     isCurrentSession();
   const setStatus = (message, state = 'info') => {
-    status.textContent = zhDates(message);
+    status.textContent = '';
+    appendPhrases(status, zhDates(message));
     status.dataset.state = state;
   };
   // 這一頁只用商務交付這一組路徑，前綴寫在這一處。

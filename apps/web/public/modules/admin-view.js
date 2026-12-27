@@ -28,6 +28,7 @@ import {
   emptyState as renderEmptyState,
   escapeHtml,
   phraseBreaks,
+  phraseHtml,
   formatTime
 } from './ui-format.js';
 import {
@@ -544,7 +545,7 @@ export function renderTodaySummary(
   if (state.online === true && day <= loadedSince(now))
     return counts.total === 0
       ? ''
-      : `列出 <span id="confirmed-count">${counts.total}</span> 筆（一週前的只列還沒處理完的）${sentence(backlogGap(state))}`;
+      : `列出 <span id="confirmed-count">${counts.total}</span> 筆（一週前的只列還沒處理完的）${phraseHtml(sentence(backlogGap(state)))}`;
   if (nothingToday(state, day)) return updated;
   const open =
     day === taipeiTodayDate() && counts.available > 0
@@ -1128,7 +1129,7 @@ export function renderFollowUps(state, editingIds = new Set()) {
         state,
         appointment.patientId
       )?.medicalRecordNumber;
-      return `${context}<div class="follow-up-row follow-up-row-primary"><label class="follow-up-field follow-up-medical">病歷號碼<input name="medicalRecordNumber" type="text" maxlength="20" autocomplete="off" value="${escapeHtml(chartNumber ?? '')}"><span class="field-hint">照病歷上的號碼填，之後可以用它找預約。</span></label>${statusField}</div>${slotField}<div class="follow-up-row follow-up-row-secondary">${managerField}<div class="follow-up-field follow-up-certificate"><label>診斷書份數<input name="certificateCopies" type="number" min="0" max="10" value="${escapeHtml(String(decision?.certificateCopies ?? 0))}"></label></div><fieldset class="tag-picker follow-up-tags"><legend>回診項目（可複選）</legend>${tags}</fieldset></div><div class="follow-up-row follow-up-row-notes"><label class="follow-up-field follow-up-note">自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(decision?.noteText ?? '')}"></label><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div></div>`;
+      return `${context}<div class="follow-up-row follow-up-row-primary"><label class="follow-up-field follow-up-medical">病歷號碼<input name="medicalRecordNumber" type="text" maxlength="20" autocomplete="off" value="${escapeHtml(chartNumber ?? '')}"><span class="field-hint">照病歷上的號碼填，之後可以用它找預約。</span></label>${statusField}</div>${slotField}<div class="follow-up-row follow-up-row-secondary">${managerField}<div class="follow-up-field follow-up-certificate"><label>診斷書份數<input name="certificateCopies" type="number" min="0" max="10" value="${escapeHtml(String(decision?.certificateCopies ?? 0))}"></label></div><fieldset class="tag-picker follow-up-tags"><legend>回診項目<wbr>（可複選）</legend>${tags}</fieldset></div><div class="follow-up-row follow-up-row-notes"><label class="follow-up-field follow-up-note">自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(decision?.noteText ?? '')}"></label><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div></div>`;
     })
     .join('');
 }

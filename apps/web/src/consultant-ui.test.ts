@@ -237,7 +237,7 @@ describe('roster maintenance and the booking form', () => {
     expect(bookingFieldHtml([])).toBe('');
     expect(bookingFieldHtml([ROSTER[2]])).toBe('');
     const html = bookingFieldHtml(ROSTER);
-    expect(html).toContain('諮詢師（可以不選）');
+    expect(html).toContain('諮詢師<wbr>');
     expect(html).not.toContain('合成諮詢師丙');
   });
 

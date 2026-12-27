@@ -88,7 +88,7 @@ export function bookingFieldHtml(roster, keep = false) {
   const active = roster.filter((item) => item.active);
   return active.length === 0 && !keep
     ? ''
-    : `<label id="booking-consultant-field">諮詢師（可以不選）<select id="booking-consultant">${option('', UNASSIGNED, true)}${active.map((item) => option(item.consultantId, item.displayName, false)).join('')}</select></label>`;
+    : `<label id="booking-consultant-field">諮詢師<wbr><span class="nowrap">（可以不選）</span><select id="booking-consultant">${option('', UNASSIGNED, true)}${active.map((item) => option(item.consultantId, item.displayName, false)).join('')}</select></label>`;
 }
 
 /** 主管的名單維護：新增、改名、停用／恢復。 */

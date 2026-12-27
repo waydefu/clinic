@@ -786,13 +786,17 @@
                   </fieldset>
                 </fieldset>
                 <fieldset id="booking-items" class="chip-set">
-                  <legend>看什麼（最多 5 項）</legend>
+                  <legend>
+                    看什麼<wbr /><span class="nowrap">（最多 5 項）</span>
+                  </legend>
                 </fieldset>
                 <fieldset id="booking-tags" class="chip-set">
-                  <legend>備註（可以不填）</legend>
+                  <legend>
+                    備註<wbr /><span class="nowrap">（可以不填）</span>
+                  </legend>
                 </fieldset>
                 <label
-                  >自己寫備註（不寫病情、診斷、用藥）<input
+                  >自己寫備註<wbr />（不寫病情、<wbr />診斷、<wbr />用藥）<input
                     id="booking-note"
                     maxlength="120"
                     autocomplete="off"
@@ -853,7 +857,8 @@
               >已發布</span
             >
             <p class="section-description">
-              改完後下面會出現「發布」，按了客人才看得到新的時段。
+              改完後下面會出現<span class="phrase">「發布」</span
+              >，按了客人才看得到新的時段。
             </p>
           </div>
           <div id="draft-schedule">
@@ -1013,7 +1018,10 @@
             <section class="st-block" aria-labelledby="st-blocked-title">
               <h3 id="st-blocked-title">營業時間內也不開放的時段</h3>
               <p class="st-hint">
-                醫師固定有事的時間。初診是整點或 30 分，回診是 15 分或 45 分。
+                醫師固定有事的時間。初診是整點或
+                <span class="nowrap">30 分</span>，回診是
+                <span class="nowrap">15 分</span>或
+                <span class="nowrap">45 分</span>。
               </p>
               <div id="blocked-times-form">
                 <form class="st-row" data-blocked-kind="initial">
@@ -1379,7 +1387,7 @@
           </div>
           <div id="audit-events" class="st-log"></div>
           <details class="st-fold">
-            <summary>日曆同步（維護用）</summary>
+            <summary>日曆同步<wbr />（維護用）</summary>
             <p class="st-hint">
               示範用：這裡不會真的連到 Google
               日曆。同步失敗的項目可按「重新排入」再試一次。

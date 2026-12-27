@@ -162,6 +162,56 @@ export const splitWords = (page: Page, scope: string, sentence: string) =>
   );
 
 /**
+ * 標題、欄位名、按鈕，還有說明裡「數字＋單位」和引號裡的按鈕名：一行放得下卻拆成兩行的那一段。
+ * 括號那一段、標點隔開的每一段各自算一段；比整行還寬的才准在裡面斷。
+ */
+export const partedNames = (page: Page, scope: string) =>
+  page.evaluate((root) => {
+    const NAMES = 'h2, h3, h4, legend, label, summary, button, .button, b, dt';
+    const found = new Set<string>();
+    const lines = (range: Range) => {
+      const tops: number[] = [];
+      let wide = 0;
+      for (const box of range.getClientRects()) {
+        if (box.width <= 1) continue;
+        wide += box.width;
+        if (!tops.some((top) => Math.abs(top - box.top) < box.height / 2))
+          tops.push(box.top);
+      }
+      return { count: tops.length, wide };
+    };
+    for (const part of document.querySelectorAll(root)) {
+      const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const node = walk.currentNode as Text;
+        const holder = node.parentElement!;
+        if (!holder.checkVisibility() || holder.closest('option, select'))
+          continue;
+        const name = holder.closest(NAMES) !== null;
+        const words = name
+          ? /（[^（）]+）|「[^「」]+」|[^\s，。、；：？！（）「」]+/g
+          : /「[^「」]+」|\d+ ?(?:月|日|分|位|筆|項|天|個月|小時|分鐘)/g;
+        let block = holder;
+        while (getComputedStyle(block).display.startsWith('inline'))
+          block = block.parentElement!;
+        const style = getComputedStyle(block);
+        const room =
+          block.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight);
+        for (const word of node.data.matchAll(words)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          const { count, wide } = lines(range);
+          if (count > 1 && wide <= room) found.add(word[0]);
+        }
+      }
+    }
+    return [...found];
+  }, scope);
+
+/**
  * 下拉選單裡看不完整的字，每一個選項都量。用同樣的字、同樣的寬排一次：一行放不下又不換行，或
  * 換行後比選單高，就是被切掉。
  */

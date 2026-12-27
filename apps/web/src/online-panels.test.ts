@@ -137,6 +137,9 @@ describe('not-required prompt', () => {
   });
 });
 
+/** 只留字：引號裡的名稱外面有一層不拆行的標記。 */
+const words = (html: string) => html.replace(/<[^>]*>/g, '');
+
 describe('今天頁與找預約說清楚查得到哪些', () => {
   afterEach(() => vi.useRealTimers());
   // 2030-10-16 是週三；預設營業時間週三到週六。
@@ -178,14 +181,16 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
         { ...online(), ...cut },
         { day: '2030-10-06', now: NOW }
       );
-      expect(page).toContain(said);
+      expect(words(page)).toContain(said);
       expect(page).not.toContain('沒有還沒處理完的');
       // 列得出幾筆的那天也要說。
       expect(
-        renderTodaySummary(
-          { ...online([appt('old', '2030-10-06T04:00:00.000Z')]), ...cut },
-          '2030-10-06',
-          NOW
+        words(
+          renderTodaySummary(
+            { ...online([appt('old', '2030-10-06T04:00:00.000Z')]), ...cut },
+            '2030-10-06',
+            NOW
+          )
         )
       ).toContain(said);
     }

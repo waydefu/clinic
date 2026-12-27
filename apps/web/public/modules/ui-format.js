@@ -16,6 +16,52 @@ export const phraseBreaks = (html) =>
     /年(?=\d)|[，、；：。]|）(?=[^\s，、；：。）<])|過了時間(?=還沒)|(?=（)/g,
     '$&<wbr>'
   );
+// 一句話裡不拆開的小段：年、月日、星期、時間、「30 分」這種數字和單位，以及引號裡的名稱。
+const WHOLE =
+  /(\d{4}年|\d{1,2}月\d{1,2}日|週[一二三四五六日]|（.）|\d{1,2}:\d{2}|\d+ (?:分鐘|小時|個月|[分位筆項天])|「[^「」]{1,16}」)/;
+/**
+ * 訊息那一類的句子照一般中文換行，只有上面那幾種小段整個一起換到下一行。引號裡的名稱放大後
+ * 可能比整行還寬，所以是 phrase（放不下才在裡面斷），不是 nowrap。兩個小段連在一起時中間沒有
+ * 可以換行的地方，補一個 <wbr>。
+ */
+const phraseParts = (text) =>
+  String(text ?? '')
+    .split(WHOLE)
+    .map((part, index, all) => ({
+      part,
+      kind:
+        index % 2 === 1
+          ? part[0] === '「'
+            ? 'phrase'
+            : 'nowrap'
+          : part === '' && index > 0 && index < all.length - 1
+            ? 'wbr'
+            : ''
+    }));
+export const phraseHtml = (text) =>
+  phraseParts(text)
+    .map(({ part, kind }) =>
+      kind === 'wbr'
+        ? '<wbr>'
+        : kind === ''
+          ? escapeHtml(part)
+          : `<span class="${kind}">${escapeHtml(part)}</span>`
+    )
+    .join('');
+/** 同上，直接放進節點；文字照原樣，不經過 HTML。 */
+export const appendPhrases = (node, text, create = document) =>
+  node.append(
+    ...phraseParts(text).flatMap(({ part, kind }) =>
+      kind === ''
+        ? part || []
+        : kind === 'wbr'
+          ? create.createElement('wbr')
+          : Object.assign(create.createElement('span'), {
+              className: kind,
+              textContent: part
+            })
+    )
+  );
 export function formatFullDate(value) {
   return new Intl.DateTimeFormat('zh-TW', {
     dateStyle: 'full',
@@ -82,5 +128,5 @@ export const spriteIcon = (id) =>
   `<svg class="icon" width="1em" height="1em" aria-hidden="true"><use href="#${id}"/></svg>`;
 
 export function emptyState(title, description, mark = spriteIcon('cal')) {
-  return `<div class="empty-state"><span class="empty-state-icon" aria-hidden="true">${mark}</span><div><strong>${escapeHtml(title)}</strong><p>${escapeHtml(description)}</p></div></div>`;
+  return `<div class="empty-state"><span class="empty-state-icon" aria-hidden="true">${mark}</span><div><strong>${escapeHtml(title)}</strong><p>${phraseHtml(description)}</p></div></div>`;
 }

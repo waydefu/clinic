@@ -96,7 +96,7 @@ import {
   scrollToElement
 } from './modules/scroll-motion.js';
 import { afterPress } from './modules/press.js';
-import { escapeHtml, phraseBreaks } from './modules/ui-format.js';
+import { escapeHtml, phraseBreaks, phraseHtml } from './modules/ui-format.js';
 import { isPatientBirthMonthDay } from './vendor/domain/patient-identity.js';
 
 // 確認框只在按下動作之後才需要；延後載入，不佔工作臺首次傳輸量。
@@ -680,28 +680,12 @@ compactWeek.addEventListener('change', () => {
 
 // 頂端 #status 是唯一的 aria-live 播報點；anchorId 則把同一句話放到剛按下的
 // 按鈕旁邊。長頁面上只寫頂端等於沒有回饋——操作者看不到成功或失敗的原因。
-// 年、月日、星期、時間各自不斷行（#9、workbench-A1）：中文任兩字之間都能換行。
-// 年與月日分成兩段：320 寬、文字 200% 時整個「2026年12月3日」比訊息還寬，會撐出
-// 橫捲（E2b 第六輪）；兩段之間沒有空白，用 <wbr> 標出可換行處。
+// 日期、時間、數字和單位、引號裡的按鈕名各自不斷行（#9、workbench-A1）：中文任兩字之間都能換行。
 // 整句包成一個 span：#status 是 flex，直接放多段文字會讓每段各成一個 flex 項目，
 // 前半句被擠成一兩字一行、片段之間的空格也不見（E2b 第三輪 #1）。
-const DATE_PART = /(\d{4}年|\d{1,2}月\d{1,2}日|週.|（.）|\d{1,2}:\d{2})/;
 function setText(node, text) {
   const line = document.createElement('span');
-  line.append(
-    ...String(text ?? '')
-      .split(DATE_PART)
-      .map((part, index) =>
-        index % 2 === 1
-          ? Object.assign(document.createElement('span'), {
-              className: 'nowrap',
-              textContent: part
-            })
-          : part === '' && index > 0
-            ? document.createElement('wbr')
-            : part
-      )
-  );
+  line.innerHTML = assertRenderable(phraseHtml(text));
   node.replaceChildren(line);
 }
 
@@ -1320,8 +1304,9 @@ function renderAppointmentList() {
   );
   const none = page.totalCount === 0;
   const limit = searchLimit(state, filters);
-  elements['appointment-result-summary'].textContent =
-    none || !limit ? summary : `${summary}。${limit}`;
+  elements['appointment-result-summary'].innerHTML = assertRenderable(
+    phraseHtml(none || !limit ? summary : `${summary}。${limit}`)
+  );
   elements['appointment-pagination'].hidden = none;
   elements['appointment-page-status'].textContent = status;
   elements['appointment-page-prev'].disabled = page.page <= 1;
@@ -3066,7 +3051,7 @@ function showFieldError(field, text, id = `${field.id}-error`) {
   const error = Object.assign(document.createElement('span'), {
     className: 'field-error',
     id,
-    textContent: text
+    innerHTML: assertRenderable(phraseHtml(text))
   });
   const group = field.matches('fieldset');
   if (group) field.querySelector('legend').after(error);

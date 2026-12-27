@@ -1,4 +1,5 @@
 import { taipeiMinutes } from './taipei-time.js';
+import { appendPhrases } from './ui-format.js';
 
 // 員工敏感操作的驗證碼（STAFF-STEP-UP-2026-12-17）。
 //
@@ -216,7 +217,9 @@ export function promptStepUpCode({
     const make = (tag, className, text) => {
       const node = documentRef.createElement(tag);
       if (className) node.className = className;
-      if (text !== undefined) node.textContent = text;
+      if (text !== undefined)
+        if (tag === 'p') appendPhrases(node, text, documentRef);
+        else node.textContent = text;
       return node;
     };
     const dialog = make('dialog', 'confirm-dialog');
@@ -548,7 +551,9 @@ export function mountStaffStepUpPanel({
   const make = (tag, className, text) => {
     const node = documentRef.createElement(tag);
     if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
+    if (text !== undefined)
+      if (tag === 'p') appendPhrases(node, text, documentRef);
+      else node.textContent = text;
     return node;
   };
   const T = STEP_UP_PANEL_TEXT;

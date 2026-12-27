@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { contact, said, serve, taipeiDay, visit } from './support/followup';
 import { linesOf } from './support/line-breaks';
-import { doubleText, splitWords } from './support/text-size';
+import { doubleText, partedNames, splitWords } from './support/text-size';
 import { expect, test } from './support/test';
 import { login, showPanel } from './support/workbench';
 
@@ -87,6 +87,7 @@ const strays = (page: Page, scope: string) =>
 const broken = async (page: Page, panel: string, sentence: string) =>
   [
     ...(await splitWords(page, `#${panel}`, sentence)),
+    ...(await partedNames(page, `#${panel}`)),
     ...(await strays(
       page,
       `#${panel} :is(h2, h3, h4, p, summary, .contact-meta > *)`
@@ -252,4 +253,51 @@ for (const width of [360, 375])
     const tail = '#appointments .phone-tail';
     await expect(page.locator(tail)).toHaveText('電話末三碼 678');
     expect(await linesOf(page, tail, '678')).toBe(1);
+  });
+
+// 標題、欄位名、說明裡的「30 分」和引號裡的按鈕名：放得下就不拆。負責人的帳號才看得到營業時間。
+for (const [width, percent] of [
+  [320, 100],
+  [360, 100],
+  [320, 200],
+  [360, 200],
+  [390, 200]
+] as const)
+  test(`欄位名、數字和單位、引號裡的按鈕名不拆開（${width}px，文字 ${percent}%）`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.clock.setFixedTime(new Date(at('14:05')));
+    await serve(page, {
+      rows: DAY(),
+      contacts: [
+        contact('appointment_a', { reason: 'needs_booking' }),
+        contact('appointment_b', {
+          reason: 'needs_booking',
+          nextCallOn: taipeiDay(3)
+        })
+      ]
+    });
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await expect(page.locator('#sync-text')).toContainText('14:05');
+    if (percent > 100) await doubleText(page, percent);
+    const found: string[] = [];
+    for (const panel of [
+      'follow-up-section',
+      'booking-section',
+      'schedule-section'
+    ]) {
+      await showPanel(page, panel);
+      if (panel === 'booking-section')
+        await expect(page.locator('#booking-consultant-field')).toBeVisible();
+      found.push(
+        ...(await partedNames(page, `#${panel}`)).map(
+          (word) => `${panel}：${word}`
+        )
+      );
+    }
+    expect(found).toEqual([]);
   });

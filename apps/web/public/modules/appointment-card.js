@@ -21,7 +21,7 @@ import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
 import { scrollToElement } from './scroll-motion.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
-import { escapeHtml } from './ui-format.js';
+import { escapeHtml, phraseHtml } from './ui-format.js';
 import {
   appointmentTarget,
   notesEditable,
@@ -308,7 +308,7 @@ function factsHtml(state, appointment) {
       : '';
   const requested =
     appointment.status === 'cancellation_requested'
-      ? `<p class="appt-legacy">這筆原本寫著「取消待確認」，現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按「取消預約」。</p>`
+      ? `<p class="appt-legacy">這筆原本寫著<span class="phrase">「取消待確認」</span>，現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按<span class="phrase">「取消預約」</span>。</p>`
       : '';
   const message = appointment.patientNote
     ? `<p class="appt-message"><span>客人留言</span>${escapeHtml(appointment.patientNote)}</p>`
@@ -599,7 +599,7 @@ export function notesTaken(id, fresh) {
   const words = noteWords(appointment);
   const changed = `別人剛把備註${words === '' ? '清空了' : `改成「${words}」`}`;
   form.querySelector('.appt-notes-taken')?.remove();
-  // 標記是固定的，別人寫的內容只用 textContent 放進去。
+  // 標記是固定的，別人寫的內容由 phraseHtml 跳脫。
   form.insertAdjacentHTML(
     'beforeend',
     assertRenderable(
@@ -607,8 +607,11 @@ export function notesTaken(id, fresh) {
     )
   );
   const taken = form.querySelector('.appt-notes-taken');
-  taken.querySelector('p').textContent =
-    `${changed}。${typed ? '你打的還在，還沒存，要留哪一份？' : '已經換成他的。'}`;
+  taken.querySelector('p').innerHTML = assertRenderable(
+    phraseHtml(
+      `${changed}。${typed ? '你打的還在，還沒存，要留哪一份？' : '已經換成他的。'}`
+    )
+  );
   if (!typed) taken.querySelector('.appt-notes-choice').remove();
   taken.scrollIntoView({ block: 'nearest' });
   return typed
@@ -653,7 +656,7 @@ function catchUp(detail, row, state, appointment, seen, said) {
     text = `備註${words === '' ? '剛被清空' : `剛被改成「${words}」`}。你打的還沒存，按「儲存」會換掉它。`;
   }
   if (text !== '') {
-    note.textContent = text;
+    note.innerHTML = assertRenderable(phraseHtml(text));
     note.hidden = false;
   }
   return now;
@@ -885,7 +888,9 @@ function wire(detail, deps) {
     const id = current.id;
     const data = new FormData(form);
     const error = (text, field) => {
-      form.querySelector('[data-card-error]').textContent = text;
+      form.querySelector('[data-card-error]').innerHTML = assertRenderable(
+        phraseHtml(text)
+      );
       (field ?? form.querySelector('input, select'))?.focus();
     };
     clearError(form);
