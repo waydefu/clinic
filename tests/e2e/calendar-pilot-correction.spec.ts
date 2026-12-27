@@ -30,6 +30,7 @@ import {
   textLines
 } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
+import { pressOn, watchClicks } from './support/press.js';
 import { CLEAR_LOOK, clearLook } from './support/clear-screen.js';
 
 test('TOTP help is keyboard accessible', async ({ page }) => {
@@ -9286,5 +9287,369 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
     await expect(page.locator('#workspace-navigation')).toBeHidden();
     await expect(page.getByRole('link', { name: '返回工作臺' })).toBeVisible();
     await expect(page.getByRole('button', { name: '登出' })).toBeVisible();
+  });
+});
+
+// 和工作臺同一條規則（modules/press.js）：手按著的時候畫面不動，放開才換。每一條都是按著一顆
+// 按鈕時，伺服器的答案或檔案剛好到。
+test.describe('CAL-PILOT nothing moves under a held button', () => {
+  /** 還沒答完的請求有幾個。 */
+  const reading = new WeakMap<import('@playwright/test').Page, number>();
+  test.beforeEach(async ({ page }) => {
+    const add = (count: number) => () =>
+      reading.set(page, (reading.get(page) ?? 0) + count);
+    page.on('request', add(1));
+    page.on('requestfinished', add(-1));
+    page.on('requestfailed', add(-1));
+    await suppressDailyNotice(page);
+    await page.addInitScript(() => {
+      sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', 'manager');
+    });
+  });
+
+  type Route = import('@playwright/test').Route;
+  /** 扣住一個答案，等 let go 才放行。 */
+  function hold() {
+    let arrived = () => {};
+    let letGo = () => {};
+    const waiting = new Promise<void>((resolve) => (arrived = resolve));
+    const gate = new Promise<void>((resolve) => (letGo = resolve));
+    return {
+      waiting,
+      letGo,
+      pass: async () => {
+        arrived();
+        await gate;
+      }
+    };
+  }
+  const early = {
+    ...REVIEW_BASE,
+    candidateId: 'cand_blk_000',
+    kind: 'create_block',
+    status: 'pending',
+    displayLabel: '忙碌：公休',
+    ...slot(2, 1),
+    before: null
+  };
+  const NOTICES = {
+    items: ['apt_notice_01', 'apt_notice_02'].map((appointmentId, index) => ({
+      appointmentId,
+      kind: 'google_event_changed',
+      patientName: `合成客人${index + 1}`,
+      startsAt: `2030-09-0${index + 3}T02:00:00.000Z`,
+      createdAt: '2030-09-01T00:00:00.000Z'
+    })),
+    truncated: false
+  };
+  type Setup = NonNullable<Parameters<typeof mockReview>[1]>;
+  type Held = ReturnType<typeof hold>;
+  const fail = (route: Route) => route.fulfill({ status: 503, json: {} });
+  const lower = (page: import('@playwright/test').Page) =>
+    card(page, '忙碌：教育訓練').getByRole('button', {
+      name: '不新增忙碌時段',
+      exact: true
+    });
+  const reload = (page: import('@playwright/test').Page) =>
+    page.getByRole('button', { name: '重新整理資料' }).click();
+  const decideFirst = async (page: import('@playwright/test').Page) => {
+    await card(page, '忙碌：會議')
+      .getByRole('button', { name: '新增忙碌時段', exact: true })
+      .click();
+    await confirmBusy(page);
+  };
+  const CASES: Array<{
+    what: string;
+    set?: (held: Held) => Setup;
+    /** 開始等的那一下。 */
+    start: (page: import('@playwright/test').Page) => Promise<void>;
+    /** 按著的那一顆；不寫就是下面那張卡的「不新增忙碌時段」。 */
+    press?: (
+      page: import('@playwright/test').Page
+    ) => import('@playwright/test').Locator;
+    /** 放開之後，答案要照樣畫上去。 */
+    then: (page: import('@playwright/test').Page) => Promise<void>;
+  }> = [
+    {
+      what: 'the reread list arrives with an earlier card',
+      set: (held) => ({
+        candidatesGet: async (count, route) => {
+          if (count === 1) return false;
+          await held.pass();
+          await route.fulfill({ json: [early, ...reviewCandidates()] });
+          return true;
+        }
+      }),
+      start: reload,
+      then: (page) => expect(card(page, '忙碌：公休')).toBeVisible()
+    },
+    {
+      what: 'the reread fails',
+      set: (held) => ({
+        candidatesGet: async (count, route) => {
+          if (count === 1) return false;
+          await held.pass();
+          await fail(route);
+          return true;
+        }
+      }),
+      start: reload,
+      then: (page) =>
+        expect(page.locator('.cp-head [data-inline-error]')).toBeVisible()
+    },
+    {
+      what: 'a decision is answered',
+      set: (held) => ({
+        decide: async () => {
+          await held.pass();
+          return false;
+        }
+      }),
+      start: decideFirst,
+      then: (page) =>
+        expect(page.locator('[data-candidates] > .cp-alert')).toBeVisible()
+    },
+    {
+      what: 'the list after a decision arrives',
+      set: (held) => ({
+        candidatesGet: async (count) => {
+          if (count > 1) await held.pass();
+          return false;
+        }
+      }),
+      start: decideFirst,
+      then: (page) =>
+        expect(page.locator('[data-candidates] > .cp-alert')).toBeVisible()
+    },
+    {
+      what: 'a decision fails',
+      set: (held) => ({
+        decide: async (_decision, route) => {
+          await held.pass();
+          await fail(route);
+          return true;
+        }
+      }),
+      start: decideFirst,
+      then: (page) =>
+        expect(
+          card(page, '忙碌：會議').locator('[data-inline-error]')
+        ).toBeVisible()
+    },
+    {
+      what: 'the unsent list is read again',
+      set: (held) => ({
+        deliveryFailures: async (count, route) => {
+          if (count === 1) await fail(route);
+          else {
+            await held.pass();
+            await route.fulfill({ json: { items: [], truncated: false } });
+          }
+          return true;
+        }
+      }),
+      start: (page) =>
+        page
+          .locator('[data-undelivered]')
+          .getByRole('button', { name: '再試一次' })
+          .click(),
+      then: (page) => expect(page.locator('[data-undelivered]')).toBeHidden()
+    },
+    {
+      what: 'a notice is put away',
+      set: () => ({
+        takeoverNotices: async (_count, route) => {
+          await route.fulfill({ json: NOTICES });
+          return true;
+        }
+      }),
+      start: (page) =>
+        page
+          .locator('[data-takeover-notice="apt_notice_01"]')
+          .getByRole('button', { name: '知道了' })
+          .click(),
+      then: (page) =>
+        expect(page.locator('[data-takeover-notice]')).toHaveCount(1)
+    }
+  ];
+  for (const [width, hand] of [
+    [1280, '滑鼠'],
+    [390, '手指，click 晚 25ms 到']
+  ] as const)
+    for (const { what, set, start, press: target = lower, then } of CASES)
+      test(`${what} (${width}px)`, async ({ page }) => {
+        const held = hold();
+        await page.setViewportSize({ width, height: 800 });
+        await mockReview(page, { role: 'manager', ...set?.(held) });
+        if (what === 'a notice is put away')
+          await page.route('**/acknowledge', async (route) => {
+            await held.pass();
+            await route.fallback();
+          });
+        await page.goto('/staff?calendarPilot=1');
+        await expect(lower(page)).toBeVisible();
+        await start(page);
+        await held.waiting;
+        await stillUnder(page, target(page), hand, held.letGo);
+        await expect(
+          page.getByRole('dialog', { name: '不新增忙碌時段？' })
+        ).toBeVisible();
+        await then(page);
+      });
+
+  /** 按著 target 時放行：它一步都不動，放開那一下也按在它上面。 */
+  async function stillUnder(
+    page: import('@playwright/test').Page,
+    target: import('@playwright/test').Locator,
+    hand: import('./support/press.js').Hand,
+    letGo: () => void
+  ) {
+    const press = await pressOn(page, target, hand);
+    const clicks = await watchClicks(page, target);
+    const node = (await target.elementHandle())!;
+    const at = () =>
+      node.evaluate((element) => {
+        const { x, y } = element.getBoundingClientRect();
+        return [element.isConnected, Math.round(x), Math.round(y)];
+      });
+    const before = await at();
+    await press.down();
+    letGo();
+    // 答案到了、它引起的重讀也讀完，再隔兩個畫面：該畫的都畫了。
+    for (let round = 0; round < 3; round += 1) {
+      await expect.poll(() => reading.get(page)).toBe(0);
+      await settle(page);
+    }
+    expect(await at()).toEqual(before);
+    await press.up();
+    await expect.poll(clicks).toEqual([true]);
+  }
+
+  for (const [width, hand] of [
+    [1280, '滑鼠'],
+    [390, '手指，click 晚 25ms 到']
+  ] as const) {
+    for (const [what, file, broken] of [
+      ['the program of the steps', '**/modules/calendar-steps*.js', false],
+      [
+        'the program of the steps is missing',
+        '**/modules/calendar-steps*.js',
+        true
+      ],
+      ['the look of the steps', '**/calendar-steps*.css', false]
+    ] as const)
+      test(`${what} arrives (${width}px)`, async ({ page }) => {
+        const held = hold();
+        await page.setViewportSize({ width, height: 800 });
+        await mockReview(page, {
+          role: 'manager',
+          candidatesGet: async (_count, route) => {
+            await route.fulfill({
+              json: [
+                {
+                  ...reviewCandidates()[0],
+                  candidateId: 'cand_what_001',
+                  kind: 'invalid_format',
+                  displayLabel: '格式需修正',
+                  validationErrors: ['title_format_invalid']
+                },
+                ...reviewCandidates()
+              ]
+            });
+            return true;
+          }
+        });
+        await page.route(file, async (route) => {
+          await held.pass();
+          await (broken ? route.abort() : route.fallback());
+        });
+        await page.goto('/staff?calendarPilot=1');
+        const ask = page.locator('[data-ask="none"]');
+        await ask.click();
+        await held.waiting;
+        await stillUnder(page, lower(page), hand, held.letGo);
+        const own = page.getByRole('dialog', { name: '不新增忙碌時段？' });
+        await expect(own).toBeVisible();
+        if (broken)
+          await expect(
+            page.getByRole('button', { name: '重新整理頁面' })
+          ).toBeVisible();
+        // 已經有別的視窗開著，晚到的步驟單不蓋上去。
+        else await expect(page.getByRole('dialog')).toHaveCount(1);
+      });
+  }
+
+  test('a list that was read in time is not called unreadable after a long press', async ({
+    page
+  }) => {
+    const held = hold();
+    await page.clock.install();
+    await mockReview(page, {
+      role: 'manager',
+      candidatesGet: async (count) => {
+        if (count > 1) await held.pass();
+        return false;
+      },
+      deliveryFailures: async (count, route) => {
+        if (count > 1) await held.pass();
+        await route.fulfill({ json: { items: [], truncated: false } });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    await expect(lower(page)).toBeVisible();
+    await reload(page);
+    await held.waiting;
+    const press = await pressOn(page, lower(page), '滑鼠');
+    await press.down();
+    held.letGo();
+    await expect.poll(() => reading.get(page)).toBe(0);
+    await page.clock.runFor(3_000);
+    await press.up();
+    await page.clock.runFor(1_000);
+    await expect(page.locator('[data-status-line]')).toHaveText(
+      /已讀取最新的/u
+    );
+    await expect(page.getByText('目前讀不到')).toHaveCount(0);
+  });
+
+  // 滑鼠一按下去焦點就到了：黏在頂端的結果蓋住它的上半截時，放開才捲開。手指的焦點是放開
+  // 之後才到。
+  test('a button half under the result line stays put while the mouse is down', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await mockReview(page, { role: 'manager' });
+    await page.goto('/staff?calendarPilot=1');
+    await expect(lower(page)).toBeVisible();
+    await reload(page);
+    const line = page.locator('[data-status-line][data-tone]');
+    await expect(line).toHaveText(/已讀取最新的/u);
+    await settle(page);
+    // 上緣要還在畫面裡：在畫面外的本來就不讓開。
+    await lower(page).evaluate((node) =>
+      window.scrollBy({
+        top: Math.floor(node.getBoundingClientRect().top) - 2,
+        behavior: 'instant'
+      })
+    );
+    await settle(page);
+    const top = () =>
+      lower(page).evaluate((node) => node.getBoundingClientRect().top);
+    const [box, cover] = [
+      (await lower(page).boundingBox())!,
+      (await line.boundingBox())!
+    ];
+    expect(cover.y + cover.height).toBeGreaterThan(box.y);
+    expect(cover.y + cover.height).toBeLessThan(box.y + box.height - 8);
+    await page.mouse.move(box.x + 20, box.y + box.height - 4);
+    const clicks = await watchClicks(page, lower(page));
+    await page.mouse.down();
+    // 讓開要隔三個畫面才捲，多等幾個。
+    for (let frame = 0; frame < 6; frame += 1) await settle(page);
+    expect(await top()).toBe(box.y);
+    await page.mouse.up();
+    await expect.poll(clicks).toEqual([true]);
   });
 });

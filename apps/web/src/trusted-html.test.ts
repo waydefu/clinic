@@ -28,7 +28,7 @@ describe('CAL-PILOT Trusted Types entrypoint', () => {
 
   it('shows a user-facing message when redirect startup fails', () => {
     expect(calendarPilotEntry).toContain(
-      'try {\n        await signInWithRedirect'
+      'try {\n        await whenFree(signInWithRedirect('
     );
     expect(calendarPilotEntry).toContain('現在連不到 Google 登入');
   });

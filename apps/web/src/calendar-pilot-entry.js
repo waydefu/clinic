@@ -1,6 +1,12 @@
 import { assertRenderable } from '../public/modules/trusted-html.js';
 import { clearCoverForFocus } from '../public/modules/scroll-motion.js';
 import { showSessionEnded } from '../public/modules/session-ended.js';
+import {
+  afterPress,
+  released,
+  styleWhenFree,
+  whenFree
+} from '../public/modules/press.js';
 import { activateFormPlaceholders } from '../public/modules/form-placeholders.js';
 import { getApps, initializeApp } from 'firebase/app';
 import {
@@ -130,7 +136,11 @@ const escapeHtml = (value) =>
 const NETWORK_ERROR_MESSAGE = '網路連線中斷，請確認網路後再試一次。';
 const GENERIC_ERROR_MESSAGE = '目前無法完成操作，請稍後再試。';
 
-async function request(path, options = {}) {
+/**
+ * 只讀，讀到了不直接改畫面：重畫前讀的都用這個，全部讀完才一起等放開。限時幾秒的（within）
+ * 也不能用下面那一個：手按著的時間會算進去，讀到了也說成讀不到。
+ */
+async function read(path, options = {}) {
   const headers = { Accept: 'application/json' };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (csrfToken !== undefined && (options.method ?? 'GET') !== 'GET')
@@ -168,6 +178,9 @@ async function request(path, options = {}) {
   }
   return body;
 }
+
+/** 等到答案（成功或失敗）就要改畫面的：手按著按鈕時，放開才回來（press.js）。 */
+const request = (path, options) => whenFree(read(path, options));
 
 /**
  * 錯誤留在發生的那張卡片或表單裡，直到下一次結果；不用會自己消失的提示。
@@ -293,9 +306,14 @@ let statusPaint = 0;
 let settling;
 const statusLine = (scope = root) => scope.querySelector('[data-status-line]');
 
-/** 隔一個畫面再做：先前的改變（例如清空）已經畫出來、報讀器也看得到之後。 */
+/**
+ * 隔一個畫面再做：先前的改變（例如清空）已經畫出來、報讀器也看得到之後。那時又按著別的
+ * 按鈕，就等放開。
+ */
 function afterNextFrame(callback) {
-  requestAnimationFrame(() => requestAnimationFrame(callback));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => afterPress(callback))
+  );
 }
 
 const listTop = () =>
@@ -460,13 +478,12 @@ window.addEventListener('beauessence:reauth-discard', () =>
 
 const endSession = () =>
   teardownCalendarPilotSessions({
-    deleteServerSession: () =>
-      request('/calendar-session', { method: 'DELETE' }),
+    deleteServerSession: () => read('/calendar-session', { method: 'DELETE' }),
     signOut: signOutCalendarPilotFirebase,
     storage: sessionStorage
   });
 const endSessionAndReload = async () => {
-  await endSession();
+  await whenFree(endSession());
   csrfToken = undefined;
   location.reload();
 };
@@ -486,8 +503,10 @@ async function freshIdToken() {
     // 只有工作臺會要求重新登入。說明卡要先出現：登出一開始就會清掉登入狀態。登出沒
     // 完成時重新載入，開機流程會顯示「登出未完成」與重試。
     onWrongAccount() {
-      showSessionEnded(WRONG_ACCOUNT_MESSAGE);
-      endSession().catch(() => location.reload());
+      afterPress(() => {
+        showSessionEnded(WRONG_ACCOUNT_MESSAGE);
+        endSession().catch(() => location.reload());
+      });
     },
     async popup() {
       const result = await reauthenticateWithPopup(user, googleProvider());
@@ -586,7 +605,7 @@ function showLogin(statusMessage = '') {
       const status = root.querySelector('[data-login-status]');
       status.textContent = '正在前往 Google 登入…';
       try {
-        await signInWithRedirect(auth, googleProvider());
+        await whenFree(signInWithRedirect(auth, googleProvider()));
       } catch {
         status.textContent =
           '現在連不到 Google 登入，請重新整理再試；一直不行請找主管。';
@@ -1409,6 +1428,7 @@ const shared = {
   seeTitle,
   showInlineError,
   showToolsLoadFailure,
+  styleWhenFree,
   takeoverBlock,
   taipeiClock,
   taipeiDay,
@@ -1416,6 +1436,7 @@ const shared = {
   phrases,
   textNode,
   timeParts,
+  whenFree,
   whenSpans
 };
 /**
@@ -1426,7 +1447,7 @@ const lazy = (load) => {
   let ready;
   return async () => {
     try {
-      return (ready ??= await load());
+      return (ready ??= await whenFree(load()));
     } catch {
       throw new Error(TOOLS_FAILED);
     }
@@ -1593,16 +1614,18 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   if (!denied) {
     try {
       data = new Map(
-        await Promise.all(
-          plan.requests.map(async (path) => [
-            path,
-            await request(path).catch((error) => {
-              // 到期或這個環境沒有測試名單：清單照畫，用得到它的按鈕另外停用。
-              if (error.status === 503 && OPTIONAL_READS.includes(path))
-                return undefined;
-              throw error;
-            })
-          ])
+        await whenFree(
+          Promise.all(
+            plan.requests.map(async (path) => [
+              path,
+              await read(path).catch((error) => {
+                // 到期或這個環境沒有測試名單：清單照畫，用得到它的按鈕另外停用。
+                if (error.status === 503 && OPTIONAL_READS.includes(path))
+                  return undefined;
+                throw error;
+              })
+            ])
+          )
         )
       );
     } catch (error) {
@@ -1620,6 +1643,12 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   const noticeError = await loadNoticeView(answer, notices);
   if (sessionStorage.getItem('calPilotSteps'))
     await loadSteps().catch(() => {});
+  const tools =
+    plan.view === 'maintainer' && !denied
+      ? await loadTools().catch((error) => error)
+      : undefined;
+  // 要用的都到齊了：手按著按鈕就等放開。從這裡到畫好，中間不能再等別的。
+  await released();
   // 先確認還是最新一次才記下來：較早的讀取不可把舊清單寫回去。
   if (leaving || turn !== renderCount) return false;
   unsent = answer;
@@ -1814,9 +1843,10 @@ async function renderApplication({ rereadUnsent = false } = {}) {
       paintStatus();
     });
   }
-  if (plan.view === 'maintainer' && !denied) {
+  if (tools !== undefined) {
     try {
-      (await loadTools()).mountMaintainer(shell, {
+      if (tools instanceof Error) throw tools;
+      tools.mountMaintainer(shell, {
         sources,
         appointments,
         availability,
@@ -1895,8 +1925,8 @@ async function renderApplication({ rereadUnsent = false } = {}) {
  * 要人看一下的接手（takeover-notices）也這樣讀，讀不到就當作沒有：這一塊只是提醒。
  */
 const readNotices = (kind) =>
-  request(`/appointments/calendar-${kind}`).then(
-    // request 把讀到一半或不是 JSON 的回應當成 {}：一樣是讀不到。
+  read(`/appointments/calendar-${kind}`).then(
+    // read 把讀到一半或不是 JSON 的回應當成 {}：一樣是讀不到。
     (body) => (Array.isArray(body?.items) ? body : null),
     () => null
   );
@@ -1918,7 +1948,7 @@ const readBookings = (candidates, known = bookings) =>
     candidates
       .filter((item) => needsBooking(item) && !known.has(item.appointmentId))
       .map(({ appointmentId }) =>
-        request(`/bookings/${encodeURIComponent(appointmentId)}`).then(
+        read(`/bookings/${encodeURIComponent(appointmentId)}`).then(
           (booking) => known.set(appointmentId, booking),
           () => {}
         )
@@ -1960,7 +1990,7 @@ function showNotices(section, loadError) {
       const release = lockButton(retry, '正在讀取…');
       if (release === undefined) return;
       const answer = await within(5_000, readNotices('delivery-failures'));
-      const failed = await loadNoticeView(answer, takeoverNotices);
+      const failed = await whenFree(loadNoticeView(answer, takeoverNotices));
       // 等的時候整頁已經重畫：這個答案比較舊，不用。
       if (!section.isConnected) return;
       unsent = answer;
@@ -2033,7 +2063,7 @@ async function refreshAll(button) {
 async function handoffToStaffWorkbench() {
   const verified =
     calendarPilotVerifiedActor() ??
-    (await verifyCalendarPilotClientSession(auth.currentUser?.uid));
+    (await whenFree(verifyCalendarPilotClientSession(auth.currentUser?.uid)));
   if (
     !verified ||
     (auth.currentUser?.uid !== undefined &&

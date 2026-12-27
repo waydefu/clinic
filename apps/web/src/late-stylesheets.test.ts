@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// 樣式檔一載到就會自己生效，正按著的按鈕當場移走，那一下就按到別的。工作臺登入後才載入的
-// 每一個樣式檔都要交給 press.js 的 styleWhenFree()，放開才打開。
+// 樣式檔一載到就會自己生效，正按著的按鈕當場移走，那一下就按到別的。工作臺登入後和
+// 日曆審核頁才載入的每一個樣式檔，都要交給 press.js 的 styleWhenFree()，放開才打開。
 
 /** 不用等放開的，和原因。 */
 const EXCEPT: Readonly<Record<string, string>> = {
@@ -11,20 +11,23 @@ const EXCEPT: Readonly<Record<string, string>> = {
     '連伺服器時，登入那一關就載好了，工作臺還沒出現；沒載過才由重新登入的視窗補上'
 };
 
-// 日曆審核頁由 src 打包，不是工作臺的畫面，另外處理。
-const ANOTHER_PAGE = '/calendar-pilot-client.js';
+// 日曆審核頁打包後的檔案；查的是打包前的 src/calendar-pilot-entry.js。
+const BUILT = '/calendar-pilot-client.js';
 
-const start = new URL('../public/admin-bootstrap.js', import.meta.url);
+const starts = [
+  new URL('../public/admin-bootstrap.js', import.meta.url),
+  new URL('./calendar-pilot-entry.js', import.meta.url)
+];
 
-/** 從工作臺的程式開始，凡是 import 得到的檔案（一開始就載的和用到才載的都算）。 */
+/** 從工作臺和日曆審核頁的程式開始，凡是 import 得到的檔案（一開始就載的和用到才載的都算）。 */
 function reachable(): Map<string, string> {
   const found = new Map<string, string>();
-  const waiting = [start];
+  const waiting = [...starts];
   for (let url = waiting.pop(); url; url = waiting.pop()) {
     if (
       found.has(url.href) ||
       url.pathname.includes('/vendor/') ||
-      url.pathname.endsWith(ANOTHER_PAGE)
+      url.pathname.endsWith(BUILT)
     )
       continue;
     const source = readFileSync(url, 'utf8');
@@ -53,7 +56,7 @@ const added = [...reachable().values()].flatMap((source) =>
   })
 );
 
-describe('工作臺登入後才載入的樣式檔', () => {
+describe('工作臺與日曆審核頁登入後才載入的樣式檔', () => {
   it('找得到每一個，沒有用別的寫法加進來的', () => {
     const mentions = [...reachable().values()]
       .join('\n')
@@ -62,6 +65,7 @@ describe('工作臺登入後才載入的樣式檔', () => {
     expect(added.map(({ file }) => file)).toEqual(
       expect.arrayContaining([
         'workbench-daily.css',
+        'calendar-steps.css',
         'clear-banner.css',
         'consultant-ui.css',
         'slot-calendar.css',

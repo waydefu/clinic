@@ -80,6 +80,7 @@ describe('pilot handoff regressions', () => {
       storage({ calPilotCsrf: 'synthetic_csrf', calPilotRole: 'manager' })
     );
     vi.stubGlobal('document', {
+      addEventListener() {},
       documentElement: { classList: { add() {} } },
       createElement: () => root,
       body: { append() {} }

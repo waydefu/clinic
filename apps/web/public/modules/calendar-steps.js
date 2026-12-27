@@ -24,18 +24,19 @@ const REASONS = {
 const UNSURE = '不確定預約有沒有建好，請先到工作臺的「找預約」看一下。';
 const GONE = '這筆剛被別人處理過，已經不在清單上。';
 
-/** 樣式和程式一起、第一次用到才載入（作法同 booking-page.js）。 */
-const loadStyles = (resolve, reject) => {
+/** 樣式和程式一起、第一次用到才載入；手按著按鈕時，載到也等放開才生效。 */
+const loadStyles = (styleWhenFree) => (resolve, reject) => {
   const link = document.createElement('link');
   link.rel = 'stylesheet';
   link.href = '../calendar-steps.css';
+  styleWhenFree(link);
   link.onload = resolve;
   link.onerror = reject;
   document.head.append(link);
 };
 
 export async function createSteps(k) {
-  await new Promise(loadStyles);
+  await new Promise(loadStyles(k.styleWhenFree));
   const { assertRenderable, textNode, newButton } = k;
   let candidates = [];
   /** @type {any} */
@@ -347,7 +348,7 @@ export async function createSteps(k) {
     created,
     { unknown, reason } = /** @type {any} */ ({})
   ) {
-    await returning?.catch(() => {});
+    await k.whenFree(returning?.catch(() => {}));
     sending.delete(id);
     const open = sheet?.kind === 'book' && sheet.candidate.candidateId === id;
     // 已經不在清單上的，只剩日曆上那一格要刪。
