@@ -328,7 +328,7 @@ const ids = { next: () => APPOINTMENT_ID };
           ids,
           directory,
           undefined,
-          firebaseModeGate()
+          firebaseModeGate('reauth_token_alpha')
         )
     },
     {
@@ -381,7 +381,9 @@ beforeEach(() => {
 
 const staff = (cookie: string): Record<string, string> => ({
   cookie: `__session=${cookie}`,
-  'x-csrf-token': 'csrf-ok'
+  'x-csrf-token': 'csrf-ok',
+  // Only the deletion looks at it.
+  'x-reauth-id-token': 'reauth_token_alpha'
 });
 const patient = (patientId: string): Record<string, string> => ({
   'x-return-session': `session_${patientId}`

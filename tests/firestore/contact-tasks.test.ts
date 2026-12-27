@@ -21,6 +21,7 @@ import {
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
 import { AuditEventV2Schema } from '../../packages/contracts/src/audit.js';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
@@ -477,7 +478,8 @@ describe('nothing is left behind', () => {
         APPOINTMENT,
         { idempotencyKey: key(), reasonCode: 'created_in_error' },
         { requestedAt: NOW, audit: audit('created_in_error') }
-      )
+      ),
+      PASSED_CHECK
     );
     expect(await stored()).toBeUndefined();
     expect((await contacts.list(NOW)).contacts).toEqual([]);

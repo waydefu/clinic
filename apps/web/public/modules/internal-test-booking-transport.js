@@ -335,6 +335,7 @@ async function requestV1(
     credentials,
     returnSession,
     returnContext: context,
+    reauthToken = undefined,
     onResponse
   }
 ) {
@@ -353,6 +354,7 @@ async function requestV1(
   if (typeof returnSession === 'string' && returnSession !== '') {
     headers['x-return-session'] = returnSession;
   }
+  if (reauthToken !== undefined) headers['x-reauth-id-token'] = reauthToken;
   const response = await fetchImpl(mapped.url, {
     method: mapped.method,
     headers,
@@ -868,7 +870,9 @@ export function createInternalTestBookingTransport({
         toError,
         credentials: resolvedCredentials,
         returnSession: session,
-        returnContext: context
+        returnContext: context,
+        // 只放在標頭：不進內容，重送用的指紋也不會記到它。
+        reauthToken: isPost ? options.reauthToken : undefined
       });
       // 客人自己約、改期、取消回了成功，內容卻斷掉、讀不出來：伺服器可能已經做好，和逾時
       // 一樣是結果不明，key 也要留著。

@@ -427,7 +427,9 @@ const isOpeningModule = (name) =>
 /**
  * 這份原始碼裡每一處開 Firestore 的寫法，以及它有沒有指明資料庫。
  *
- * 不涵蓋：算出來的屬性名稱（`sdk['get' + 'Firestore']`）、用 fetch 直接打 REST。
+ * 不涵蓋（要靠審查）：算出來的屬性名稱（`sdk['get' + 'Firestore']`）、用 fetch 直接打
+ * REST、先存成別的名字再用（`const Db = sdk.Firestore`、`export const Db = Firestore`、
+ * 把 createRequire 改名）、從 firebase-admin 指名轉匯出、類別名稱外面多一層括號。
  */
 function firestoreOpenings(source) {
   // 只省時間：下面認得的每一種寫法都含有其中一個字。

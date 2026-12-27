@@ -146,12 +146,14 @@ export class BusinessRetentionController {
   @Post('legal-hold')
   public async setLegalHold(
     @Body() body: unknown,
+    @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     return admitResponse(
       PatientLegalHoldResponseSchema,
       await this.application.setLegalHold(
         body,
+        reauthenticationToken,
         request.calendarPilotAuthentication
       )
     );

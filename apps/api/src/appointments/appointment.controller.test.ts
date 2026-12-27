@@ -217,7 +217,7 @@ const harnessRepository: AppointmentRepositoryPort = {
           { next: () => 'corr_harness_001' },
           undefined,
           undefined,
-          firebaseModeGate()
+          firebaseModeGate('reauth_token_alpha')
         ),
       inject: [APPOINTMENT_AUTHORIZATION]
     },
@@ -635,7 +635,8 @@ describe('unrouted AppointmentController RBAC harness', () => {
     expect(response.statusCode).toBe(403);
   });
 
-  it('lets a manager delete with 2xx', async () => {
+  // A 401 would read as an ended session in the workbench.
+  it('answers 403, not 401, to a deletion without a fresh re-login', async () => {
     const harness = await startHarness();
     const response = await harness.inject({
       method: 'POST',
@@ -645,6 +646,23 @@ describe('unrouted AppointmentController RBAC harness', () => {
         reasonCode: 'created_in_error'
       },
       headers: actorHeaders('manager')
+    });
+    expect(response.statusCode).toBe(403);
+  });
+
+  it('lets a manager delete with 2xx', async () => {
+    const harness = await startHarness();
+    const response = await harness.inject({
+      method: 'POST',
+      url: '/v1/bookings/appointment_harness_001/delete',
+      payload: {
+        idempotencyKey: 'delete_request_0001',
+        reasonCode: 'created_in_error'
+      },
+      headers: {
+        ...actorHeaders('manager'),
+        'x-reauth-id-token': 'reauth_token_alpha'
+      }
     });
     expect(response.statusCode).toBeGreaterThanOrEqual(200);
     expect(response.statusCode).toBeLessThan(300);

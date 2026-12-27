@@ -69,7 +69,7 @@ export class BusinessTerminationApplicationService {
     authorizeTermination(authentication);
     const request = CreateBusinessTerminationRequestSchema.parse(body);
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -81,7 +81,7 @@ export class BusinessTerminationApplicationService {
     const command: CreateTerminationCommand = {
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       scope: config.scope,
       policy: config.policy
@@ -132,7 +132,7 @@ export class BusinessTerminationApplicationService {
       throw new ConflictError();
     }
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -145,7 +145,7 @@ export class BusinessTerminationApplicationService {
       terminationId,
       request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       scope: config.scope,
       policy: config.policy
@@ -164,7 +164,7 @@ export class BusinessTerminationApplicationService {
     if (terminationId === undefined) throw new NotFoundException();
     const request = CloseBusinessTerminationRequestSchema.parse(body);
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -177,7 +177,7 @@ export class BusinessTerminationApplicationService {
       terminationId,
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       scope: config.scope,
       policy: config.policy
@@ -196,7 +196,7 @@ export class BusinessTerminationApplicationService {
     if (terminationId === undefined) throw new NotFoundException();
     const request = CancelBusinessTerminationRequestSchema.parse(body);
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -209,7 +209,7 @@ export class BusinessTerminationApplicationService {
       terminationId,
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       scope: config.scope,
       policy: config.policy

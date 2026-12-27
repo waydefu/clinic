@@ -724,7 +724,13 @@ describe('CAL-PILOT worker mirror read', () => {
       new FirestoreCalendarSyncRepository(
         {
           collection: () => ({
-            doc: () => ({ get: () => Promise.resolve({ data: () => data }) })
+            doc: () => ({
+              get: () =>
+                Promise.resolve({
+                  exists: data !== undefined,
+                  data: () => data
+                })
+            })
           })
         } as unknown as Firestore,
         'synthetic'.repeat(8)
@@ -741,8 +747,8 @@ describe('CAL-PILOT worker mirror read', () => {
       });
     });
 
-    it('is absent once released, and for an adopted booking', async () => {
-      await expect(load(undefined)).resolves.toBeUndefined();
+    it('is absent once released, which an adopted booking is not', async () => {
+      await expect(load(undefined)).resolves.toBe('absent');
       await expect(
         load({ ...adopted, kind: 'appointment', busyReason: null })
       ).resolves.toBeUndefined();

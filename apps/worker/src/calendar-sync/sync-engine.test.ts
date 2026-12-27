@@ -97,7 +97,7 @@ class MemoryRepository implements CalendarSyncRepository {
   }
   public readonly adoptedBusy = new Map<
     string,
-    import('@beauessence/domain').ParsedCalendarEntry
+    import('@beauessence/domain').ParsedCalendarEntry | 'absent'
   >();
   public loadAdoptedBusy(linkId: string) {
     return Promise.resolve(this.adoptedBusy.get(linkId));
@@ -486,6 +486,135 @@ describe('CalendarSyncEngine', () => {
         parsed: { startsAt: '2026-09-02T10:00:00.000Z' },
         previousParsed: closed
       });
+    });
+
+    describe('restored in Google after the time was closed under a link', () => {
+      const LINK = 'block_1';
+      /** The event as a correction wrote it back, with the link it was given. */
+      const marked = (event: ExternalCalendarEvent) => ({
+        ...event,
+        extendedProperties: { private: { beauessenceLinkId: LINK } }
+      });
+      /** Closed as block_1, deleted in Google, and the deletion was accepted. */
+      async function released(change: Partial<CalendarStoredMirror> = {}) {
+        const repository = new MemoryRepository();
+        const run = async (next: ExternalCalendarEvent) => {
+          await new CalendarSyncEngine(
+            new FakeReader([{ events: [next], nextSyncToken: next.etag }]),
+            repository
+          ).run(NOW);
+          return repository.commits.at(-1)!.mutations[0]!;
+        };
+        await run(at('etag-1', 14));
+        repository.mirrors.set('event-busy', {
+          ...repository.mirrors.get('event-busy')!,
+          externalStatus: 'cancelled',
+          linkId: LINK,
+          ...change
+        });
+        repository.adoptedBusy.set(LINK, 'absent');
+        return { repository, run };
+      }
+
+      it.each([
+        ['adopted', (event: ExternalCalendarEvent) => event],
+        ['corrected', marked]
+      ])(
+        'is a new event however often it is renamed, once %s and released',
+        async (_name, as) => {
+          const { run } = await released();
+          const first = await run(as(at('etag-2', 14, '老師開會')));
+          const second = await run(as(at('etag-3', 14, '老師出國')));
+
+          for (const [mutation, kind] of [
+            [first, 'invalid_format'],
+            [second, 'unmatched']
+          ] as const) {
+            const { mirror, candidate } = mutation;
+            expect(candidate?.kind).toBe(kind);
+            // The review compares the two, so they are dropped together.
+            expect(mirror).not.toHaveProperty('linkId');
+            expect(candidate).not.toHaveProperty('localRecordId');
+          }
+          expect(first.mirrorGuard).toEqual({ linkId: LINK });
+          expect(first.releasedLinkIds).toEqual([LINK]);
+          expect(second.mirrorGuard).toEqual({});
+        }
+      );
+
+      it.each([
+        [
+          'the busy time is there but cannot be read',
+          (repository: MemoryRepository) => {
+            repository.adoptedBusy.delete(LINK);
+          }
+        ],
+        [
+          'the link names a booking, cancelled or not',
+          (repository: MemoryRepository) => {
+            repository.projectionVersions.set(LINK, {
+              seconds: 1,
+              nanoseconds: 2
+            });
+          }
+        ]
+      ])('keeps its link while %s', async (_name, keep) => {
+        for (const as of [(event: ExternalCalendarEvent) => event, marked]) {
+          const { repository, run } = await released();
+          keep(repository);
+          for (const event of [
+            at('etag-2', 14, '老師開會'),
+            at('etag-3', 14, '老師出國')
+          ]) {
+            const { mirror, candidate, releasedLinkIds } = await run(as(event));
+            expect(mirror.linkId).toBe(LINK);
+            expect(candidate?.localRecordId).toBe(LINK);
+            expect(releasedLinkIds).toBeUndefined();
+          }
+        }
+      });
+
+      it('goes by the link it was given since, not by the marker still on it', async () => {
+        const { repository, run } = await released();
+        await run(marked(at('etag-2', 14)));
+        // Adopted again. Google is not told, so the event keeps the old marker.
+        const stored = repository.mirrors.get('event-busy')!;
+        repository.mirrors.set('event-busy', { ...stored, linkId: 'block_2' });
+        repository.adoptedBusy.set('block_2', stored.parsed);
+
+        const renamed = await run(marked(at('etag-3', 14, '老師開會')));
+        expect(renamed.mirror.linkId).toBe('block_2');
+        const deleted = await run({
+          ...marked(at('etag-4', 14, '老師開會')),
+          status: 'cancelled'
+        });
+        // Without the link the deletion could not open the time again.
+        expect(deleted.candidate).toMatchObject({
+          kind: 'release_block',
+          localRecordId: 'block_2'
+        });
+      });
+
+      it.each([
+        ['adopted', (event: ExternalCalendarEvent) => event],
+        ['corrected', marked]
+      ])(
+        'keeps the link of the card it already has when nothing changed, once %s',
+        async (_name, as) => {
+          // A card written before released links were dropped still carries one.
+          const { run } = await released({
+            etag: 'etag-2',
+            externalStatus: 'confirmed',
+            unreadable: true
+          });
+          const { mirror, candidate, releasedLinkIds } = await run(
+            as(at('etag-2', 14, '老師開會'))
+          );
+          expect(candidate).toBeUndefined();
+          expect(mirror.linkId).toBe(LINK);
+          expect(releasedLinkIds).toBeUndefined();
+        }
+      );
     });
 
     it('stays correctable when it was renamed and then moved', async () => {

@@ -27,6 +27,7 @@ import {
   resolveEffectiveFollowUpState,
   type BookingRequest
 } from '@beauessence/domain';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 // The Emulator is disposable and never holds real data. `emulators:exec` sets
 // FIRESTORE_EMULATOR_HOST; validate it before any Firebase SDK is initialized
@@ -450,7 +451,7 @@ describe('booking write path in a Firestore transaction', () => {
         reasonCode: command.reasonCode
       })
     };
-    const result = await repository.deleteAppointment(request);
+    const result = await repository.deleteAppointment(request, PASSED_CHECK);
     const [appointment, slot, guard, event, jobs] = await Promise.all([
       db.collection(COLLECTIONS.appointments).doc('appointment_001').get(),
       db.collection(COLLECTIONS.slots).doc(SLOT_ID).get(),
@@ -495,22 +496,27 @@ describe('booking write path in a Firestore transaction', () => {
         })
       );
     const before = await effects();
-    await expect(repository.deleteAppointment(request)).resolves.toEqual({
+    await expect(
+      repository.deleteAppointment(request, PASSED_CHECK)
+    ).resolves.toEqual({
       ...result,
       replayed: true
     });
     expect(await effects()).toEqual(before);
 
     await expect(
-      repository.deleteAppointment({
-        ...request,
-        idempotency: deleteAppointmentIdempotency({
-          key: 'delete_request_native_0002',
-          actorId: audit.actorId,
-          appointmentId: 'appointment_001',
-          reasonCode: command.reasonCode
-        })
-      })
+      repository.deleteAppointment(
+        {
+          ...request,
+          idempotency: deleteAppointmentIdempotency({
+            key: 'delete_request_native_0002',
+            actorId: audit.actorId,
+            appointmentId: 'appointment_001',
+            reasonCode: command.reasonCode
+          })
+        },
+        PASSED_CHECK
+      )
     ).rejects.toMatchObject({ code: 'APPOINTMENT_NOT_FOUND' });
     expect(await effects()).toEqual(before);
   });
@@ -539,17 +545,20 @@ describe('booking write path in a Firestore transaction', () => {
     const slot = () => db.collection(COLLECTIONS.slots).doc(SLOT_ID).get();
     expect((await slot()).data()?.['reservationId']).toBe('appointment_001');
 
-    await repository.deleteAppointment({
-      appointmentId: 'appointment_001',
-      audit,
-      requestedAt: '2030-01-02T03:00:00.000Z',
-      idempotency: deleteAppointmentIdempotency({
-        key: 'delete_request_completed_0001',
-        actorId: audit.actorId,
+    await repository.deleteAppointment(
+      {
         appointmentId: 'appointment_001',
-        reasonCode: audit.reasonCode
-      })
-    });
+        audit,
+        requestedAt: '2030-01-02T03:00:00.000Z',
+        idempotency: deleteAppointmentIdempotency({
+          key: 'delete_request_completed_0001',
+          actorId: audit.actorId,
+          appointmentId: 'appointment_001',
+          reasonCode: audit.reasonCode
+        })
+      },
+      PASSED_CHECK
+    );
     expect((await slot()).data()?.['reservationId']).toBeUndefined();
 
     await repository.reserve(
@@ -1136,17 +1145,20 @@ describe('booking write path in a Firestore transaction', () => {
     });
     await stateRef.update({ sourceAppointmentId: sourceId });
     const audit = { ...bookingRequest().audit, reasonCode: 'created_in_error' };
-    await repository.deleteAppointment({
-      appointmentId,
-      audit,
-      requestedAt: REQUESTED_AT,
-      idempotency: deleteAppointmentIdempotency({
-        key: 'idem_delete_follow',
-        actorId: audit.actorId,
+    await repository.deleteAppointment(
+      {
         appointmentId,
-        reasonCode: 'created_in_error'
-      })
-    });
+        audit,
+        requestedAt: REQUESTED_AT,
+        idempotency: deleteAppointmentIdempotency({
+          key: 'idem_delete_follow',
+          actorId: audit.actorId,
+          appointmentId,
+          reasonCode: 'created_in_error'
+        })
+      },
+      PASSED_CHECK
+    );
     expect(
       (await db.collection(COLLECTIONS.appointments).doc(appointmentId).get())
         .exists
@@ -1190,17 +1202,20 @@ describe('booking write path in a Firestore transaction', () => {
         ...bookingRequest().audit,
         reasonCode: 'created_in_error'
       };
-      await repository.deleteAppointment({
-        appointmentId,
-        audit,
-        requestedAt: REQUESTED_AT,
-        idempotency: deleteAppointmentIdempotency({
-          key: `idem_delete_${appointmentId}`,
-          actorId: audit.actorId,
+      await repository.deleteAppointment(
+        {
           appointmentId,
-          reasonCode: 'created_in_error'
-        })
-      });
+          audit,
+          requestedAt: REQUESTED_AT,
+          idempotency: deleteAppointmentIdempotency({
+            key: `idem_delete_${appointmentId}`,
+            actorId: audit.actorId,
+            appointmentId,
+            reasonCode: 'created_in_error'
+          })
+        },
+        PASSED_CHECK
+      );
       const jobs = await db
         .collection(COLLECTIONS.outboxJobs)
         .where('appointmentId', '==', appointmentId)
@@ -1257,17 +1272,20 @@ describe('booking write path in a Firestore transaction', () => {
         ...bookingRequest().audit,
         reasonCode: 'created_in_error'
       };
-      await repository.deleteAppointment({
-        appointmentId: VISIT,
-        audit,
-        requestedAt: REQUESTED_AT,
-        idempotency: deleteAppointmentIdempotency({
-          key: 'idem_delete_visit_with_return',
-          actorId: audit.actorId,
+      await repository.deleteAppointment(
+        {
           appointmentId: VISIT,
-          reasonCode: 'created_in_error'
-        })
-      });
+          audit,
+          requestedAt: REQUESTED_AT,
+          idempotency: deleteAppointmentIdempotency({
+            key: 'idem_delete_visit_with_return',
+            actorId: audit.actorId,
+            appointmentId: VISIT,
+            reasonCode: 'created_in_error'
+          })
+        },
+        PASSED_CHECK
+      );
     };
     const endedEvents = async () =>
       (

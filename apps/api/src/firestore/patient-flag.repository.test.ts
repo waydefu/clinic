@@ -16,6 +16,7 @@ import {
 import { FirestoreBookingRepository } from './booking.repository.js';
 import { FirestoreBusinessExportRepository } from './business-delivery-export.repository.js';
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // The flag rules against a small in-process store. Contention and real
 // rollback belong to the Emulator: tests/firestore/patient-flag.test.ts.
@@ -445,7 +446,8 @@ describe('a flag never reaches the patient, the projections or a decision', () =
       endAt: '2030-01-31T16:00:00.000Z',
       actorRef: 'a'.repeat(64),
       now: NOW,
-      policy: POLICY
+      policy: POLICY,
+      check: PASSED_CHECK
     });
     return results;
   }
@@ -511,7 +513,8 @@ describe('the flag through archive, restore, identity confirmation and deletion'
     actorRef: 'c'.repeat(64),
     now,
     scope: 'internal_synthetic' as const,
-    policy: POLICY
+    policy: POLICY,
+    check: PASSED_CHECK
   });
   const retention = () => new FirestoreBusinessRetentionRepository(db as never);
 
