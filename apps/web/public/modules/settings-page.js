@@ -21,7 +21,7 @@ import {
   renderWeekly,
   sameClosure
 } from './settings-view.js';
-import { whenFree } from './press.js';
+import { styleWhenFree, whenFree } from './press.js';
 import { taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 
@@ -45,6 +45,7 @@ function requestStyles(documentRef) {
   const stylesheet = documentRef.createElement('link');
   stylesheet.rel = 'stylesheet';
   stylesheet.href = '../workbench-settings.css';
+  styleWhenFree(stylesheet);
   return new Promise((resolve, reject) => {
     stylesheet.addEventListener('load', resolve, { once: true });
     stylesheet.addEventListener(

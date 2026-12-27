@@ -39,8 +39,9 @@ export async function whenFree(waitingFor) {
 }
 
 /**
- * 樣式檔一載到就會自己生效，畫面上的按鈕當場移走，不管後面的程式有沒有在等。會動到已經畫好的
- * 東西的樣式檔，加進頁面之前先交給這裡：載到先不生效，放開才打開。
+ * 樣式檔一載到就會自己生效，畫面上的按鈕當場移走，不管後面的程式有沒有在等。工作臺登入後
+ * 才載入的樣式檔，加進頁面之前都先交給這裡：載到先不生效，放開才打開（例外寫在
+ * late-stylesheets.test.ts）。
  */
 export function styleWhenFree(link) {
   link.media = 'not all';

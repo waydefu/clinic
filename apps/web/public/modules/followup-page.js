@@ -23,7 +23,7 @@ import {
   telHref
 } from './contact-view-model.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
-import { afterPress, pressing, whenFree } from './press.js';
+import { afterPress, pressing, styleWhenFree, whenFree } from './press.js';
 import { assertRenderable } from './trusted-html.js';
 import { icon } from './icons.js';
 import { scrollToElement } from './scroll-motion.js';
@@ -70,6 +70,7 @@ function requestStyles(documentRef) {
   const stylesheet = documentRef.createElement('link');
   stylesheet.rel = 'stylesheet';
   stylesheet.href = '../workbench-followup.css';
+  styleWhenFree(stylesheet);
   return new Promise((resolve, reject) => {
     stylesheet.addEventListener(
       'load',
