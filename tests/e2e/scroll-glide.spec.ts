@@ -14,7 +14,13 @@ import {
 // 再捲一下就會把它取消，畫面停在半路、焦點卻在畫面外。這裡把每一個會捲到目標的動作都用一般
 // 動態做一遍：停下來之後，目標與焦點都在畫面內、沒有被黏住的訊息蓋住。
 
-type Glide = { places: number[]; hold?: string; onMove?: () => void };
+type Glide = {
+  places: number[];
+  /** 程式開始了幾次平滑捲動。 */
+  started: number;
+  hold?: string;
+  onMove?: () => void;
+};
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -38,22 +44,27 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-/** 從現在起記下捲動經過的位置；捲到第三步時做 `onMove`（途中才發生的事）。 */
-const track = (page: Page) =>
-  page.evaluate(() => {
+/** 從現在起記下捲動；平滑捲動開始後第一次移動就做 `onMove`（途中才發生的事）。 */
+const track = (page: Page, smooth = true) =>
+  page.evaluate((waits) => {
     const shared = window as unknown as { glide?: Glide };
-    const glide = Object.assign((shared.glide ??= { places: [] }), {
-      places: [Math.round(window.scrollY)]
+    const glide = Object.assign((shared.glide ??= { places: [], started: 0 }), {
+      places: [Math.round(window.scrollY)],
+      started: 0
     });
+    const scrollTo = window.scrollTo.bind(window);
+    window.scrollTo = ((options: ScrollToOptions) => {
+      if (options.behavior === 'smooth') glide.started += 1;
+      scrollTo(options);
+    }) as typeof window.scrollTo;
     window.addEventListener('scroll', () => {
-      const { places } = glide;
+      const { places, onMove } = glide;
       places.push(Math.round(window.scrollY));
-      if (places.length === 4) {
-        glide.onMove?.();
-        delete glide.onMove;
-      }
+      if (places.at(-1) === places[0] || (waits && !glide.started)) return;
+      delete glide.onMove;
+      onMove?.();
     });
-  });
+  }, smooth);
 
 /** 停下來了：平滑捲動開頭與結尾都可能慢到幾個畫面不動，所以多等幾個。 */
 async function stopped(page: Page) {
@@ -113,7 +124,11 @@ async function expectLanded(
     return {
       target: look(node),
       focus: { tag: `${active.localName}#${active.id}`, ...look(active) },
-      places: (window as unknown as { glide: Glide }).glide.places
+      ...(({ places, started, onMove }) => ({
+        places,
+        started,
+        waiting: onMove !== undefined
+      }))((window as unknown as { glide: Glide }).glide)
     };
   });
   const said = JSON.stringify(seen);
@@ -124,8 +139,13 @@ async function expectLanded(
     expect(seen.focus.open, `焦點看得到 ${said}`).toBe(true);
     expect(seen.focus.covered, `焦點沒有被蓋住 ${said}`).toBe(false);
   }
-  // 真的是平滑捲過去的，不然等於沒測到。
-  if (smooth) expect(new Set(seen.places).size, said).toBeGreaterThan(4);
+  // 真的是平滑捲過去的，途中的事也真的發生了，不然等於沒測到。不數經過幾個位置：Safari 的測試機
+  // 慢的時候，整段只畫得出兩三格。
+  if (smooth) {
+    expect(seen.started, said).toBeGreaterThan(0);
+    expect(new Set(seen.places).size, said).toBeGreaterThan(1);
+  }
+  expect(seen.waiting, `途中的事有發生 ${said}`).toBe(false);
 }
 const offScreen = (target: Locator) =>
   expect(target).not.toBeInViewport({ ratio: 0.99 });
@@ -418,7 +438,7 @@ for (const [width, height] of [
         await stopped(page);
         if (!hidden) await offScreen(target);
         await midway(page);
-        await track(page);
+        await track(page, step.smooth);
         await act();
         await expect(target).toBeVisible();
         await expectLanded(page, target, { smooth: step.smooth ?? true });
@@ -585,7 +605,7 @@ for (const width of [390, 1280])
         await stopped(page);
         if (!hidden) await offScreen(target);
         await midway(page);
-        await track(page);
+        await track(page, step.smooth);
         await act();
         await expect(target).toBeVisible();
         await expectLanded(page, target, { smooth: step.smooth ?? true });
