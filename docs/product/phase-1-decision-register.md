@@ -610,6 +610,7 @@
 - **其他一律照舊擋**：其他 project、測試中段的導覽卡住、其他錯誤（含斷言、外框量測、非本機或非 3210 的網址、非逾時的失敗）、重試仍失敗的測試。實作是 `scripts/e2e-flaky-allowance.mjs` reporter（`playwright.config.ts` 關掉 `failOnFlakyTests`，由它在 CI 判定，必須是最後一個 reporter；它只能把通過改成失敗，自身出錯或缺設定時也判失敗）。每次放行在 job log 印出 `[flaky-allowance] allowed WebKit goto stall`。
 - **同時補的診斷**：測試伺服器在 CI 的 e2e 寫存取紀錄（只有時間、方法、路徑、連接埠）到 CI 上傳的 `output/evidence/shards/`；手機矩陣外框量測記錄實際樣式值。
 - **期限**：2026-12-31 前依存取紀錄判斷是否找到可修的根因；找到就修並撤銷本條，找不到則重新審視（延長要另立條目）。
+- **2026-12-27 註記**：期限由 `E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27` 延到 2027-01-31，條件不變。
 - Status: approved
 
 ## WEB-BUILD-PROFILE-2026-12-08：網頁建置加 `WEB_BUILD_PROFILE`，production 產物不得含合成模式
@@ -4673,3 +4674,13 @@ Follow-up implementation issue:
 
 Changing an approved decision requires a dated superseding record and review of
 the affected contract, domain rule, audit behavior, privacy notice and runbook.
+
+## E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27 WebKit 首次導覽逾時的放行延到 2027-01-31
+
+決策人：負責人（2026-12-27）。Claude 說明「模擬的 Safari 第一次開頁卡住、重試就過，不算測試失敗」這條例外 12/31 到期，建議延一個月、條件不放寬，負責人原話：「延到 1/31」。未另提供 approval ID，不另造。本條只延長 `E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08` 的期限，不授權部署、雲端變更或真實資料。
+
+- **期限**：2027-01-31。再延要另立條目。
+- **條件不變**：與原條目完全相同，包含每次 Playwright 執行與每一組都最多 3 個；其他失敗照舊擋下。
+- **原因**：2026-12-08～12-27 的 4,555 個 WebKit 工作發生 41 次。研判是 WebKit 本身的錯誤（[bug 325840](https://bugs.webkit.org/show_bug.cgi?id=325840)），等級 `LIKELY`；我們這邊的避開方法還在 CI 驗證。
+- **提前撤銷**（由 Claude 補的細節）：避開方法合併後，連續 400 個 WebKit e2e 工作沒有出現 `[flaky-allowance] allowed WebKit goto stall`，就撤銷原條目與本條、恢復 `failOnFlakyTests: true`。合併後仍出現，代表根因判斷不完整，要重新診斷。
+- Status: approved
