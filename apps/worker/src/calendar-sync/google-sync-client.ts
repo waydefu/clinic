@@ -1,9 +1,5 @@
 import { OpaqueIdentifierSchema } from '@beauessence/contracts';
-import {
-  CALENDAR_LINK_PROPERTY,
-  isCalendarLinkId,
-  privateCalendarProperty
-} from '@beauessence/domain';
+import { CALENDAR_LINK_PROPERTY, isCalendarLinkId } from '@beauessence/domain';
 
 import { isCalendarUsageLimitBody } from '../google-calendar.js';
 import type { ReconcileEvent } from './calendar-pilot-reconciler.js';
@@ -139,11 +135,10 @@ function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
 function parseReconcileEvent(
   value: unknown,
   linkId: string,
-  requireLink: boolean,
-  releasedMarker?: string
+  requireLink: boolean
 ): ReconcileEvent {
   try {
-    return readReconcileEvent(value, linkId, requireLink, releasedMarker);
+    return readReconcileEvent(value, linkId, requireLink);
   } catch {
     const id =
       typeof value === 'object' && value !== null
@@ -161,8 +156,7 @@ function parseReconcileEvent(
 function readReconcileEvent(
   value: unknown,
   linkId: string,
-  requireLink: boolean,
-  releasedMarker?: string
+  requireLink: boolean
 ): ReconcileEvent {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     throw new Error('Calendar reconciliation event is invalid.');
@@ -186,11 +180,10 @@ function readReconcileEvent(
       Array.isArray(privateFields))
   )
     throw new Error('Calendar reconciliation event identity is invalid.');
-  const marker =
+  const storedLink =
     typeof privateFields === 'object' && privateFields !== null
       ? (privateFields as Record<string, unknown>)['beauessenceLinkId']
       : undefined;
-  const storedLink = marker === releasedMarker ? undefined : marker;
   if (
     typeof event['id'] !== 'string' ||
     event['id'] === '' ||
@@ -517,15 +510,9 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
     };
   }
 
-  /**
-   * The event the mirror names, with or without a marker. The marker of a
-   * record that is gone (`isReleasedLink`) counts as none; one that names
-   * another record makes the event unreadable.
-   */
   public async getReconciliationOriginal(
     eventId: string,
-    linkId: string,
-    isReleasedLink: (linkId: string) => Promise<boolean>
+    linkId: string
   ): Promise<ReconcileEvent | undefined> {
     OpaqueIdentifierSchema.parse(linkId);
     if (eventId.trim() === '')
@@ -541,20 +528,10 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
     );
     if (response.status === 404 || response.status === 410) return undefined;
     if (!response.ok) throw await failedRequest('get', response);
-    const raw = await responseJson(response);
-    const marker = privateCalendarProperty(
-      (raw ?? {}) as ExternalCalendarEvent,
-      CALENDAR_LINK_PROPERTY
-    );
     const event = parseReconcileEvent(
-      raw,
+      await responseJson(response),
       linkId,
-      false,
-      isCalendarLinkId(marker) &&
-        marker !== linkId &&
-        (await isReleasedLink(marker))
-        ? marker
-        : undefined
+      false
     );
     if (event.id !== eventId)
       throw new Error('Calendar original event ID changed.');

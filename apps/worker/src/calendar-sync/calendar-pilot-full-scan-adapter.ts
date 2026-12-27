@@ -10,7 +10,6 @@ import {
   OpaqueIdentifierSchema,
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
-import { isCalendarLinkId } from '@beauessence/domain';
 
 import { CALENDAR_PILOT_COLLECTIONS } from '../collections.js';
 import {
@@ -43,8 +42,6 @@ export class FirestoreCalendarPilotFullScanPort implements CalendarPilotFullScan
         'listWholeCalendarInventory'
       >;
       readonly reconciler: FirestoreCalendarPilotReconciliationAdapter;
-      /** Whether the clinic keeps nothing under the link any more. */
-      readonly isReleasedLink: (linkId: string) => Promise<boolean>;
       readonly recordUnattributedConflict: (id: string) => Promise<void>;
     }
   ) {}
@@ -203,18 +200,12 @@ export class FirestoreCalendarPilotFullScanPort implements CalendarPilotFullScan
       original !== undefined &&
       (original['sourceId'] !== this.options.sourceId ||
         !OpaqueIdentifierSchema.safeParse(originalLink).success ||
-        // The marker of a record that is gone counts as none.
-        (event.linkId !== undefined &&
-          event.linkId !== originalLink &&
-          !(
-            isCalendarLinkId(event.linkId) &&
-            (await this.options.isReleasedLink(event.linkId))
-          )))
+        (event.linkId !== undefined && event.linkId !== originalLink))
     ) {
       await this.options.recordUnattributedConflict(event.id);
       return 'conflict' as const;
     }
-    const linkId: unknown = originalLink ?? event.linkId;
+    const linkId: unknown = event.linkId ?? originalLink;
     if (
       typeof linkId !== 'string' ||
       !OpaqueIdentifierSchema.safeParse(linkId).success
