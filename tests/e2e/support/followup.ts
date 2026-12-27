@@ -64,6 +64,8 @@ export type Seed = {
   contacts?: Contact[];
   rows?: Contact[];
   truncated?: boolean;
+  /** 到診改回的回應多帶的欄位；不給就是舊版伺服器。 */
+  contactReopened?: boolean | undefined;
   /** 讀清單時的失敗：網路中斷，或這個角色不給看。 */
   contactsFail?: 'network' | 'denied';
   /** 這些列在第一次寫入前，先被「別人」改過一次。 */
@@ -270,7 +272,11 @@ export async function serve(page: Page, seed: Seed = {}) {
             'no-show': 'no_show',
             cancel: 'cancelled'
           }[step[2]!] ?? 'confirmed';
-      return json(row);
+      return json(
+        step[2] === 'arrival-correction'
+          ? { ...row, contactReopened: seed.contactReopened }
+          : row
+      );
     }
     if (path === '/v1/bookings' && method === 'POST') {
       posted.push({ path, body });

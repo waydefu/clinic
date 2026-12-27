@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { expect, test } from './support/test';
 import { inkOf, setTheme } from './support/ink.js';
-import { textLines } from './support/line-breaks.js';
+import { splitWords, textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
 import { doubleText, settle } from './support/text-size.js';
 import { suppressDailyNotice } from './support/workbench.js';
@@ -26,6 +26,9 @@ const STEP_1 = '到工作臺建立預約';
 const STEP_2 = '不採用這筆事件';
 const STEP_3 = '刪掉 Google 日曆那一格';
 const REMIND = '記得到 Google 日曆刪掉原本那一格';
+
+/** 伺服器自己擋下來的，請求還沒開始做。 */
+const TOO_FAST = { status: 429, json: { error: { code: 'RATE_LIMITED' } } };
 
 const unknown = (extra: Json = {}): Json => ({
   candidateId: ID,
@@ -234,6 +237,8 @@ test.describe('這個事件要看一下：卡片', () => {
       '系統看不懂這個標題。先看 Google 上寫什麼，再選下面一項。'
     );
     await expect(item.locator('.cp-diff')).toContainText('14:00');
+    // 只有 Google 有這一筆：報讀不說「兩邊不同」。
+    await expect(item.locator('.cp-diff dt')).toHaveText('時間');
     const look = item.getByRole('link', { name: '看 Google 上的標題' });
     await expect(look).toHaveAttribute(
       'href',
@@ -1084,6 +1089,110 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     expect(await stored(page)).not.toContain(ID);
   });
 
+  test.describe('建好預約後設成忙碌、結果不明，在同一頁重讀', () => {
+    /** 建好預約，按一次「設成忙碌時段」，伺服器沒有給結果；時鐘可以往前撥。 */
+    async function unsure(page: Page) {
+      const answers = { fail: true, tooFast: false };
+      await page.clock.install();
+      const state = await open(page, {
+        decide: async (_count, route) => {
+          if (answers.tooFast) await route.fulfill(TOO_FAST);
+          else if (answers.fail) await route.abort();
+          return answers.fail;
+        }
+      });
+      await toWorkbench(page);
+      await fillAndBook(page);
+      await expect(now(page)).toContainText(STEP_2);
+      await guest(page).getByRole('button', { name: '關閉' }).click();
+      const set = async () => {
+        await row(page, '忙碌').click();
+        const dialog = sheet(page, '忙碌');
+        await dialog.getByText('會議', { exact: true }).click();
+        await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+        await expect(dialog.getByRole('alert')).toContainText('不確定');
+        await dialog.getByRole('button', { name: '關閉' }).click();
+      };
+      /** 按標題旁邊的「重新整理」，等新的清單畫好。 */
+      const reread = async () => {
+        const answered = page.waitForResponse('**/v1/calendar/candidates');
+        await page.locator('[data-refresh]').click();
+        await answered;
+        await expect(page.locator('[data-refresh]')).toBeEnabled();
+      };
+      await set();
+      await reread();
+      await expect(card(page)).toBeVisible();
+      return { answers, reread, set, state };
+    }
+    const gone = (state: { candidates: Json[] }) => {
+      state.candidates = [busy('cand_after', 5)];
+    };
+
+    test('過了一分鐘還在清單上，才當作沒有設成', async ({ page }) => {
+      const { reread, state } = await unsure(page);
+      await page.clock.fastForward(61_000);
+      await reread();
+      await expect(card(page)).toBeVisible();
+      gone(state);
+      await reread();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toContainText(REMIND);
+    });
+
+    test('改按「都不是」拿掉它：提醒要留著，重新整理也不跳出步驟單', async ({
+      page
+    }) => {
+      const { answers } = await unsure(page);
+      answers.fail = false;
+      await row(page, '都不是').click();
+      await sheet(page, '都不是')
+        .getByRole('button', { name: '不採用這筆事件' })
+        .click();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toContainText(REMIND);
+      await page.reload();
+      await expect(reminder(page)).toContainText(REMIND);
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+    });
+
+    for (const kind of ['都不是', '客人預約'])
+      test(`按「${kind}」的「不採用」被擋下：還是不確定，寫好以後不叫人去刪`, async ({
+        page
+      }) => {
+        const { answers, reread, state } = await unsure(page);
+        answers.tooFast = true;
+        await row(page, kind).click();
+        const dialog = sheet(page, kind);
+        await dialog.getByRole('button', { name: '不採用這筆事件' }).click();
+        await expect(dialog.getByRole('alert')).toHaveText(
+          '不確定「設成忙碌時段」有沒有完成。操作太快了，請等一分鐘再按。'
+        );
+        await dialog.getByRole('button', { name: '關閉' }).click();
+        gone(state);
+        await reread();
+        await expect(card(page)).toHaveCount(0);
+        await expect(reminder(page)).toHaveCount(0);
+        expect(await stored(page)).not.toContain(ID);
+      });
+
+    test('再送一次又斷線：那一分鐘重新算，寫好以後不叫人去刪', async ({
+      page
+    }) => {
+      const { reread, set, state } = await unsure(page);
+      await page.clock.fastForward(50_000);
+      await set();
+      await page.clock.fastForward(15_000);
+      await reread();
+      await expect(card(page)).toBeVisible();
+      gone(state);
+      await reread();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toHaveCount(0);
+      expect(await stored(page)).not.toContain(ID);
+    });
+  });
+
   test('步驟單第 3 步和清單上的提醒：同一個順序，「去 Google 日曆刪」都是主要的', async ({
     page
   }) => {
@@ -1113,6 +1222,20 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       expect(state.decisions).toHaveLength(1);
       await page.unrouteAll();
     }
+  });
+
+  test('清單空了只剩提醒：標題照樣在「變更」後面換行，不拆開一個詞', async ({
+    page
+  }) => {
+    await open(page, { candidates: [unknown()] });
+    await toStepTwo(page);
+    await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
+    await guest(page).getByRole('button', { name: '關閉' }).click();
+    await expect(reminder(page)).toBeVisible();
+    const heading = page.locator('h1[data-candidates-heading]');
+    await expect(heading).toHaveText('日曆的變更都處理完了');
+    await expect(heading.locator('wbr')).toHaveCount(1);
+    await expect(page).toHaveTitle('日曆的變更都處理完了｜一森渼診所');
   });
 
   test('登出就清掉', async ({ page }) => {
@@ -1571,6 +1694,76 @@ test.describe('步驟單怎麼開、怎麼關', () => {
       await check(words('都不是'));
     });
 
+  // 「不一／樣的」「寫什／麼」「客／人約」「建／立」：放大文字時短詞被拆成兩行。
+  for (const [width, zoom] of [
+    [320, 100],
+    [320, 200],
+    [375, 200],
+    [390, 200]
+  ] as const)
+    test(`${width}px、文字 ${zoom}%：標題、說明與三列選項的短詞整組不拆行`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      await doubleText(page, zoom);
+      const heading = page.getByRole('heading', { level: 1 });
+      await expect(heading).toHaveText('日曆和診所不一樣的');
+      expect(await splitWords(heading, ['日曆和診所', '不一樣的'])).toEqual([]);
+      const item = card(page);
+      await expect(item.locator('.cp-detail')).toContainText(
+        '先看 Google 上寫什麼'
+      );
+      expect(
+        await splitWords(
+          page.locator('.cp-event :is(.cp-headline, .cp-detail)'),
+          [
+            '這個事件',
+            '要看一下',
+            '忙碌時段',
+            '標題',
+            '寫什麼',
+            '客人約不到',
+            '這段時間'
+          ]
+        )
+      ).toEqual([]);
+      expect(
+        await splitWords(item.locator('[data-ask] small'), [
+          '工作臺',
+          '建立',
+          '分三步',
+          '這段時間',
+          '不給客人約',
+          '清單',
+          '拿掉'
+        ])
+      ).toEqual([]);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+    });
+
+  // 以前圖示不超過畫面寬的 5%：手機上字變大，圖示還是原來那麼小。
+  for (const width of [320, 390, 1280])
+    test(`${width}px：三列選項左邊的圖示和字一起放大`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      const sizes = () =>
+        card(page)
+          .locator('[data-ask] > svg:first-child')
+          .evaluateAll((all) =>
+            all.map((one) => one.getBoundingClientRect().width)
+          );
+      const before = await sizes();
+      expect(before).toHaveLength(3);
+      await doubleText(page);
+      for (const [at, size] of (await sizes()).entries())
+        expect(size / before[at]!).toBeCloseTo(2, 1);
+    });
+
   // 捲過頭的話，「為什麼不能約？」會只剩半行，或躲在標題列後面。
   for (const [width, height, zoom] of [
     [375, 667, 1],
@@ -1664,6 +1857,52 @@ for (const theme of ['light', 'warm', 'dark'])
     await guest(page).getByRole('button', { name: '關閉' }).click();
     await check(`[data-remind="${ID}"]`, ['p']);
   });
+
+test('「不採用」不知道有沒有做到，再按又被擋下：還是說不確定', async ({
+  page
+}) => {
+  await open(page, {
+    decide: async (count, route) => {
+      await route.fulfill(count === 1 ? { status: 503, json: {} } : TOO_FAST);
+      return true;
+    }
+  });
+  await row(page, '都不是').click();
+  const dialog = sheet(page, '都不是');
+  const send = dialog.getByRole('button', { name: '不採用這筆事件' });
+  await send.click();
+  await expect(dialog.getByRole('alert')).toHaveText(
+    '不確定「不採用這筆事件」有沒有完成。請稍後再按一次，不會做兩次。'
+  );
+  await send.click();
+  await expect(dialog.getByRole('alert')).toHaveText(
+    '不確定「不採用這筆事件」有沒有完成。操作太快了，請等一分鐘再按。'
+  );
+});
+
+test('還在載入就連按兩下：只載一份、只開一張', async ({ page }) => {
+  const { held, release } = gate();
+  await page.route('**/calendar-steps*.css', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await open(page);
+  const asked = page.waitForRequest('**/calendar-steps*.css');
+  await row(page, '都不是').click();
+  await asked;
+  await row(page, '都不是').click();
+  release();
+  await expect(sheet(page, '都不是')).toBeVisible();
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await expect(page.locator('link[href*="calendar-steps"]')).toHaveCount(1);
+});
+
+test('從日曆審核到工作臺：同一個樣式檔不載兩次', async ({ page }) => {
+  await open(page);
+  await toWorkbench(page);
+  await expect(page.locator('link[href*="workbench-daily"]')).toHaveCount(1);
+  await expect(page.locator('link[href*="clear-banner"]')).toHaveCount(1);
+});
 
 test('樣式或程式抓不到：卡片上說明，可以重新整理', async ({ page }) => {
   await page.route('**/calendar-steps*.css', (route) => route.abort());

@@ -58,10 +58,13 @@ const make = (tag, className = '', text = '') => {
   return element;
 };
 
-/** 一列：姓名與說明只用 textContent 放進畫面，不進網址、log 或屬性。 */
-function row(/** @type {string[]} */ [who, what]) {
+/** 一列：姓名與說明只當文字放進畫面，不進網址、log 或屬性。 */
+function row(lines, phrases) {
   const item = make('li', 'cp-list-item');
-  item.append(make('strong', '', who), make('p', 'cp-subtle', what));
+  const [who, what] = [make('strong'), make('p', 'cp-subtle')];
+  who.append(...phrases(lines[0]));
+  what.append(...phrases(lines[1]));
+  item.append(who, what);
   return item;
 }
 
@@ -79,9 +82,9 @@ function heading(text) {
 
 const MORE = '還有其他筆沒有列出來。';
 
-function drawUnsent(section, { items, truncated }, displayTime) {
+function drawUnsent(section, { items, truncated }, { displayTime, phrases }) {
   const rows = items.map((item) =>
-    row(deliveryFailureLines(item, displayTime))
+    row(deliveryFailureLines(item, displayTime), phrases)
   );
   // 先列兩筆，其餘收起來：Google 出狀況時可能有幾十筆，不能把要確認的卡推到很下面。
   section.append(
@@ -95,21 +98,20 @@ function drawUnsent(section, { items, truncated }, displayTime) {
   );
   if (rows.length > 2) {
     const more = document.createElement('details');
-    more.append(
-      make('summary', '', `看其他 ${rows.length - 2} 筆`),
-      listOf(rows.slice(2))
-    );
+    const fold = make('summary');
+    fold.append(...phrases(`看其他 ${rows.length - 2} 筆`));
+    more.append(fold, listOf(rows.slice(2)));
     section.append(more);
   }
   if (truncated) section.append(make('p', 'cp-subtle', MORE));
 }
 
 function drawTakeovers(section, { items, truncated }, k) {
-  const { announce, displayTime, lockButton, showInlineError } = k;
+  const { announce, displayTime, lockButton, phrases, showInlineError } = k;
   const block = make('div');
   block.dataset.takeoverNotices = '';
   const rows = items.map((notice) => {
-    const item = row(takeoverNoticeLines(notice, displayTime));
+    const item = row(takeoverNoticeLines(notice, displayTime), phrases);
     // 「誰」與「要做什麼」包成一塊：兩行一組，按鈕對齊這塊的中線。
     const text = make('div', 'cp-grow');
     text.append(...item.children);
@@ -152,6 +154,6 @@ function drawTakeovers(section, { items, truncated }, k) {
 
 /** 畫在 section 現有內容的後面；沒有東西就什麼都不加。 */
 export function drawNotices(section, { unsent, takeovers }, k) {
-  if (unsent?.items.length > 0) drawUnsent(section, unsent, k.displayTime);
+  if (unsent?.items.length > 0) drawUnsent(section, unsent, k);
   if (takeovers?.items.length > 0) drawTakeovers(section, takeovers, k);
 }

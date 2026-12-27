@@ -9,7 +9,10 @@ import { ZodError } from 'zod';
 import { describe, expect, it } from 'vitest';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
-import type { CreateExportCommand } from '../firestore/business-delivery-export.repository.js';
+import type {
+  BusinessExportPage,
+  CreateExportCommand
+} from '../firestore/business-delivery-export.repository.js';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../platform/authorization/rbac.js';
 import {
   AuthenticationRequiredError,
@@ -72,9 +75,9 @@ function fake() {
         calls.push(`get:${exportId}`);
         return Promise.resolve(exportId === EXPORT_ID ? JOB : undefined);
       },
-      list() {
+      list(): Promise<BusinessExportPage> {
         calls.push('list');
-        return Promise.resolve([JOB]);
+        return Promise.resolve({ jobs: [JOB] });
       },
       download(exportId: string) {
         calls.push(`download:${exportId}`);

@@ -586,6 +586,9 @@ UTC 時間，少了它連員工讀取都會被擋；恢復時設 `underMaintenan
 **Recovery.** 做完上面的步驟後，Hosting 回上一版；Cloud Run `--revision`；gate 關回 fail-closed
 503。
 
+還原後切換過資料庫的，不可以退到切換前的任何 Hosting 版本或 Cloud Run 版本：那些版本開的是
+舊資料庫。做法見 [backup-and-restore.md](backup-and-restore.md) §4.3.1。
+
 退到 2026-12-17 以前的 API 版本（不認得 `phone_booking_guards`）時，舊版刪除預約不會
 釋放手機占用，升回新版後那支手機會約不了。退版期間不要刪除預約，也不要永久刪除患者（會一併刪掉他的預約）；已經刪了，就在升回新版
 前清空 `phone_booking_guards`（內容可從現有預約重算）。

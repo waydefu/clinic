@@ -271,10 +271,10 @@ async function main() {
   });
   const { getApps, initializeApp } = await import('firebase-admin/app');
   const { getAuth } = await import('firebase-admin/auth');
-  const { getFirestore } = await import('firebase-admin/firestore');
+  const { openFirestore } = await import('./firestore-database.mjs');
   if (getApps().length === 0) initializeApp({ projectId });
   const result = await COMMANDS[command]({
-    db: getFirestore,
+    db: () => openFirestore(projectId),
     auth: getAuth,
     input: { ...options, now: Date.now(), apply: options.apply === true }
   });

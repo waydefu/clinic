@@ -5,6 +5,7 @@ import process from 'node:process';
 
 import {
   DOMAIN_RULES_FORBIDDEN_IN_BROWSER,
+  firestoreBypasses,
   forbiddenBrowserPatterns,
   importSpecifiers,
   layerViolations,
@@ -315,6 +316,29 @@ async function runArchitectureCheck() {
       );
   }
 
+  // --- 規則 5：Firestore 只能從共用函式開 ----------------------------------
+  //
+  // 還原備份後，API、worker 與腳本靠 FIRESTORE_DATABASE_ID 一起換到新的資料庫。
+  // 有一處自己呼叫 getFirestore，它就會留在舊的，變成同時寫兩個。
+  const isServerSource = (file) =>
+    /\.(?:ts|mts|cts|js|mjs|cjs)$/.test(file) &&
+    !/\.(?:test|selfcheck)\.[cm]?[jt]s$/.test(file);
+  const serverFiles = [
+    ...apiFiles,
+    ...(await walk(join(root, 'apps', 'worker', 'src'), isServerSource)),
+    ...(await walk(join(root, 'scripts'), isServerSource))
+  ];
+  for (const detail of firestoreBypasses(
+    await Promise.all(
+      serverFiles.map(async (file) => ({
+        path: repoPath(file),
+        source: await readFile(file, 'utf8')
+      }))
+    )
+  )) {
+    fail('firestore-database', detail);
+  }
+
   // --- 規則 3：domain 擁有的規則不得在瀏覽器再寫一份 -----------------------
   //
   // 這是「患者身分模型只存在於瀏覽器」那個缺陷的守衛。vendored 副本是唯一允許
@@ -468,7 +492,7 @@ async function runArchitectureCheck() {
   if (failures.length > 0) reportFailures();
   else {
     console.log(
-      `Architecture check passed (依賴方向 ${LAYERS.length} 層、未接線清單 ${declared.size} 筆、domain 規則單一來源).`
+      `Architecture check passed (依賴方向 ${LAYERS.length} 層、未接線清單 ${declared.size} 筆、domain 規則單一來源、Firestore 只從共用函式開).`
     );
   }
 }

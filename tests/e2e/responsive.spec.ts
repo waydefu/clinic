@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { styled } from './support/patient.js';
 import { suppressDailyNotice } from './support/workbench.js';
 
 export const PUBLIC_PAGE_SCAN_ROUTES = [
@@ -69,6 +70,7 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
           page.locator('#overview .section-heading h2')
         ).toBeVisible();
       } else if (route === BOOKING_ROUTE) {
+        await styled(page, 'patient-brand');
         await expect(
           page.locator('[data-booking-type="initial"]')
         ).toBeVisible();

@@ -2,8 +2,7 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import type { Firestore } from 'firebase-admin/firestore';
 
 import {
   InternalTestOutboxDrainResponseSchema,
@@ -16,6 +15,7 @@ import { createFirestoreMaintenanceControl } from '@beauessence/domain/maintenan
 import { firestoreBackupWatch, type BackupWatch } from './backup-watch.js';
 import { InMemoryCalendar, type CalendarPort } from './calendar-port.js';
 import { FirestoreCalendarTitleSource } from './calendar-title-source.js';
+import { openFirestore } from './firestore-database.js';
 import { createCalendarPort, GoogleCalendarClient } from './google-calendar.js';
 import {
   assertInternalTestOutboxBootAllowed,
@@ -351,8 +351,7 @@ export function startInternalTestOutboxWorker(
   env: NodeJS.ProcessEnv = process.env
 ): void {
   const execution = assertInternalTestOutboxBootAllowed(env);
-  if (getApps().length === 0) initializeApp();
-  const db = getFirestore();
+  const db = openFirestore('internal-test-outbox-worker', env);
   const calendar =
     execution === 'cloud' ? createCalendarPort(env) : new InMemoryCalendar();
   const runtime = createInternalTestOutboxRuntime(

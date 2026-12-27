@@ -312,10 +312,11 @@ async function bundleCalendarPilot(files, repoRoot) {
           // notices：審核頁最上面的通知區，有東西要列才載入。
           // steps：「這個事件要看一下」的步驟單，按了才載入。
           // signin-motion：登入頁的標誌與動畫，看得到登入頁才載入，工作臺也用同一份。
+          // press：手有沒有按著，整頁只看同一份；工作臺本來就會載。
           plugin.onResolve(
             {
               filter:
-                /\/(?:calendar-(?:notices|steps|pilot-(?:authority|tools))|signin-motion)\.js$/
+                /\/(?:calendar-(?:notices|steps|pilot-(?:authority|tools))|press|signin-motion)\.js$/
             },
             (args) => ({
               path: `./modules/${args.path.split('/').pop()}`,

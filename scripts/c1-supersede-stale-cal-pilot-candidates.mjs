@@ -6,10 +6,10 @@
 // appointments or candidates from the current generation.
 import { randomUUID } from 'node:crypto';
 
-import { getApps, initializeApp } from 'firebase-admin/app';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
 
 import { isDirectRun } from './direct-run.mjs';
+import { openFirestore } from './firestore-database.mjs';
 
 const APPROVED_PROJECT = 'beauessence-clinic-stg-c1a01';
 // Taipei 2026-12-16 23:59:59; covers the merged C1 window and its retest.
@@ -195,8 +195,7 @@ async function main() {
   const mode = process.env['C1_STALE_CANDIDATES_MODE'] ?? 'plan';
   assertRequest(request);
   assertNotExpired();
-  if (getApps().length === 0) initializeApp({ projectId: request.projectId });
-  const db = getFirestore();
+  const db = openFirestore(request.projectId);
 
   if (mode === 'plan') {
     // After apply, rerun plan with an expected count of 0 to verify.

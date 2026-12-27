@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { contact, hours, open, serve, visit } from './support/followup.js';
-import { chooseNationality, fillBirthDate } from './support/patient.js';
+import { chooseNationality, fillBirthDate, styled } from './support/patient.js';
 import {
   BOOKING,
   CALENDAR_REVIEW,
@@ -112,6 +112,7 @@ test.describe('用到一半的畫面，三個主題都沒有無障礙違規', ()
       return route.fulfill({ status, json: { error: { code } } });
     });
     await page.goto('/booking?internalTestBooking=1');
+    await styled(page, 'patient-brand');
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
     const slot = page.locator('[data-patient-slot]').first();
