@@ -51,12 +51,18 @@ const LAST_SYNC_AT = '2026-08-28T08:15:00.000Z';
 const REVIEW_AT = '2029-12-15T09:00:00.000Z';
 const RETRY_AT = '2029-12-15T09:05:00.000Z';
 const RETRY_AGAIN_AT = '2029-12-15T10:05:00.000Z';
+const LAST_RETRY_AT = '2029-12-15T11:05:00.000Z';
 const SOURCE = 'calendar_source_primary';
 const APPOINTMENT = 'appointment_001';
 const SLOT_A = 'slot_20300102_1200';
 const SLOT_B = 'slot_20300102_1230';
 const SLOT_C = 'slot_20300102_1300';
 const EVENT_ID = calendarEventIdForAppointment(APPOINTMENT);
+/** A refusal that waits, as nobody was asked yet about what Google has now. */
+const notRead = {
+  status: 'pending',
+  lastError: 'Calendar change is not read yet.'
+};
 
 let app: App;
 let db: Firestore;
@@ -715,13 +721,14 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
         const { job } = await refusedAndWaiting();
         current = deletion('etag-deleted-2');
         expect(await deliver(RETRY_AT)).toBe(0);
-        expect((await job.get()).data()).toMatchObject(notSent);
+        expect((await job.get()).data()).toMatchObject(notRead);
         expect(current).toEqual(deletion('etag-deleted-2'));
 
         await runInbound(deletion(listed), SYNC_AGAIN_AT, read);
         expect((await openCards()).map((card) => card.data())).toMatchObject([
           { kind: 'cancel_appointment', appointmentId: APPOINTMENT }
         ]);
+        expect((await job.get()).data()).toMatchObject(notSent);
         // What staff decide about that one is written.
         await refuse('refuse_0002');
         expect(await deliver(RETRY_AT)).toBe(2);
@@ -863,12 +870,13 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
         const { projected, job } = await refusedAndWaiting();
         current = movedInGoogle(projected);
         expect(await deliver(RETRY_AT)).toBe(0);
-        expect((await job.get()).data()).toMatchObject(notSent);
+        expect((await job.get()).data()).toMatchObject(notRead);
 
         await runInbound(current, SYNC_AGAIN_AT);
         expect((await openCards()).map((card) => card.data())).toMatchObject([
           { kind: 'update_appointment', startsAt: '2030-01-02T05:00:00.000Z' }
         ]);
+        expect((await job.get()).data()).toMatchObject(notSent);
       });
 
       it('does not undo a deletion after staff refused a move', async () => {
@@ -879,12 +887,13 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
         const job = await refuse('refuse_0001');
         current = deletion('etag-deleted-1');
         expect(await deliver()).toBe(0);
-        expect((await job.get()).data()).toMatchObject(notSent);
+        expect((await job.get()).data()).toMatchObject(notRead);
 
         await runInbound(current, SYNC_AGAIN_AT);
         expect((await openCards()).map((card) => card.data())).toMatchObject([
           { kind: 'cancel_appointment' }
         ]);
+        expect((await job.get()).data()).toMatchObject(notSent);
       });
 
       it.each([
@@ -1062,9 +1071,10 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
           end: { dateTime: '2030-01-02T06:30:00.000Z' }
         };
         expect(await deliver()).toBe(0);
-        expect((await job.get()).data()).toMatchObject(notSent);
+        expect((await job.get()).data()).toMatchObject(notRead);
         await runInbound(current, SYNC_AGAIN_AT);
         expect(await openCards()).toHaveLength(1);
+        expect((await job.get()).data()).toMatchObject(notSent);
       });
 
       it('is not held back by a card of an earlier source generation', async () => {
@@ -1157,8 +1167,16 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
         expect(await failures()).toEqual([APPOINTMENT]);
 
         current = deletion('etag-deleted-2');
-        if (by === 'the outbox') await deliver(RETRY_AT);
+        // The sync leaves a job that is being sent to the outbox.
+        if (by === 'the outbox')
+          await job.update({
+            status: 'in_progress',
+            leaseOwner: 'stopped_worker',
+            generation: 1,
+            leaseExpiresAt: OUTBOUND_AT
+          });
         await runInbound(current, SYNC_AGAIN_AT);
+        if (by === 'the outbox') await deliver(RETRY_AT);
         expect((await job.get()).data()).toMatchObject(notSent);
         expect(await failures()).toEqual([APPOINTMENT]);
 
@@ -1418,10 +1436,11 @@ describe('a booking that took a hand-made event over', () => {
       const job = await refusedAndGivenUp(allDay, { status: 503, made: true });
       change(EVENT_ID, since);
       await deliver(RETRY_AT);
-      expect((await job.get()).data()).toMatchObject(notSent);
+      expect((await job.get()).data()).toMatchObject(notRead);
       expect(google.get(EVENT_ID)).toMatchObject(since);
 
       await sync(EVENT_ID, LATER_SYNC_AT);
+      expect((await job.get()).data()).toMatchObject(notSent);
       await refuse('refuse_own_1');
       await deliver(RETRY_AGAIN_AT);
       expect(google.get(EVENT_ID)).toMatchObject(booked);
@@ -1466,6 +1485,30 @@ describe('a booking that took a hand-made event over', () => {
     expect(google.get(EVENT_ID)).toMatchObject(booked);
   });
 
+  it('keeps a job whose worker stopped while a sync asks about the event', async () => {
+    change(HAND, allDay);
+    await sync(HAND, SYNC_AGAIN_AT);
+    const job = await refuse('refuse_hand_1');
+    // That worker gives the event up after this sync, and stops.
+    await job.update({
+      status: 'in_progress',
+      leaseOwner: 'stopped_worker',
+      generation: 1,
+      leaseExpiresAt: REVIEW_AT
+    });
+    change(HAND, { summary: 'synthetic again' });
+    await sync(HAND, LATER_SYNC_AT);
+    expect(await openCards()).toHaveLength(1);
+    await db
+      .collection('calendar_event_takeovers')
+      .doc(APPOINTMENT)
+      .update({ state: 'released' });
+    change(HAND, deleted);
+    await sync(HAND, LAST_SYNC_AT);
+    await deliver(RETRY_AT);
+    expect(google.get(EVENT_ID)).toMatchObject(booked);
+  });
+
   it('keeps a job when a sync asks about the event before it is given up', async () => {
     change(HAND, allDay);
     await sync(HAND, SYNC_AGAIN_AT);
@@ -1488,6 +1531,34 @@ describe('a booking that took a hand-made event over', () => {
     await deliver(RETRY_AGAIN_AT);
     expect(google.get(EVENT_ID)).toMatchObject(booked);
   });
+
+  it.each(['before', 'after'])(
+    'is asked about when its event is deleted, its title spoiled %s that',
+    async (when) => {
+      const claim = db
+        .collection('calendar_event_takeover_events')
+        .doc(takeoverClaimId(SOURCE, HAND));
+      const claimed = (await claim.get()).data()!;
+      if (when === 'before') await claim.delete();
+      change(HAND, { summary: '[預約] A17｜初診' });
+      await sync(HAND, SYNC_AGAIN_AT);
+      const cards = await candidateDocuments();
+      // Whose event it is says enough, so the title asks nothing. Before that
+      // staff could only close a card about it.
+      expect(cards).toHaveLength(when === 'before' ? 1 : 0);
+      await cards[0]?.ref.update({
+        kind: 'invalid_format',
+        status: 'rejected'
+      });
+      await claim.set(claimed);
+
+      change(HAND, deleted);
+      await sync(HAND, LATER_SYNC_AT);
+      expect((await openCards()).map((card) => card.data())).toMatchObject([
+        { kind: 'cancel_appointment', appointmentId: APPOINTMENT }
+      ]);
+    }
+  );
 
   /** Staff refuse a move of the event the booking has of its own by now. */
   const ownMoveRefused = async () => {
@@ -1515,9 +1586,13 @@ describe('a booking that took a hand-made event over', () => {
       }
     ];
     await deliver(RETRY_AT);
+    // The sync leaves a job that runs alone, and it leaves the event to the card.
+    expect((await job.get()).data()).toMatchObject(notRead);
+    expect(await openCards()).toHaveLength(1);
+    await deliver(RETRY_AGAIN_AT);
     expect((await job.get()).data()).toMatchObject(notSent);
     await refuse('refuse_own_2');
-    await deliver(RETRY_AGAIN_AT);
+    await deliver(LAST_RETRY_AT);
     expect(google.get(EVENT_ID)).toMatchObject(moved);
   });
 

@@ -1,0 +1,605 @@
+import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { calendarEventIdForAppointment } from '@beauessence/domain';
+import { ClinicCalendarReviewApplicationService } from '../../apps/api/src/calendar/clinic-calendar-review.application-service.js';
+import {
+  COLLECTIONS,
+  FirestoreBookingRepository
+} from '../../apps/api/src/firestore/booking.repository.js';
+import { FirestoreCalendarDeliveryRepository } from '../../apps/api/src/firestore/calendar-delivery.repository.js';
+import { FirestoreClinicCalendarCandidateStore } from '../../apps/api/src/firestore/clinic-calendar-review.repository.js';
+import { FirestoreCalendarSyncRepository } from '../../apps/worker/src/calendar-sync/firestore-calendar-sync.repository.js';
+import { GoogleCalendarEventReader } from '../../apps/worker/src/calendar-sync/google-sync-client.js';
+import { CalendarSyncEngine } from '../../apps/worker/src/calendar-sync/sync-engine.js';
+import { GoogleCalendarClient } from '../../apps/worker/src/google-calendar.js';
+import {
+  OUTBOX_COLLECTION,
+  OutboxProcessor
+} from '../../apps/worker/src/outbox-processor.js';
+import { InMemoryWorkerMetrics } from '../../apps/worker/src/worker-observability.js';
+import {
+  LOCAL_FIREBASE_PROJECT_ID,
+  requireLocalFirestoreEmulatorTarget
+} from '../../packages/config/src/index.js';
+
+requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
+
+/**
+ * Staff refuse what somebody did to an event in Google, and before the outbox
+ * has written that, the event is something no sync has read. The sync mostly
+ * asks staff about it, but not always, so the job may not end before it did.
+ *
+ * The Google here also refuses a whole calendar, forgets a sync token, reads
+ * only the days that a full read asks for, and shows a series by its instances.
+ */
+const SOURCE = 'calendar_source_primary';
+const APPOINTMENT = 'appointment_001';
+const EVENT_ID = calendarEventIdForAppointment(APPOINTMENT);
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const BOOKED = '2030-01-02T04:00:00.000Z';
+const REFUSED = '2030-01-02T05:00:00.000Z';
+const NOT_SENT = 'Not sent: staff have a newer Google change to decide.';
+const NOT_READ = 'Calendar change is not read yet.';
+
+interface GoogleEvent {
+  readonly id: string;
+  readonly etag: string;
+  readonly status: string;
+  readonly start?: { readonly dateTime: string };
+  readonly [field: string]: unknown;
+}
+
+let app: App;
+let db: Firestore;
+let now: number;
+let revision: number;
+/** `listed` is how a list shows the event, when that is not as a read does. */
+let google: Map<
+  string,
+  {
+    readonly event: GoogleEvent;
+    readonly revision: number;
+    readonly listed?: readonly GoogleEvent[];
+  }
+>;
+/** What the whole calendar answers, as while it is not shared with us. */
+let calendarAnswer: number | undefined;
+/** What reading a deleted event, or this many events that are there, gets. */
+let deletedAnswer: number;
+let missedReads: number;
+let oldestToken: number;
+/** What the alert about failed Calendar attempts looks at. */
+let metrics: InMemoryWorkerMetrics;
+
+const iso = (at: number) => new Date(at).toISOString();
+const at = (time: string) => ({
+  start: { dateTime: time },
+  end: { dateTime: iso(Date.parse(time) + 30 * MINUTE) }
+});
+
+function save(
+  id: string,
+  event: object,
+  listed?: (stored: GoogleEvent) => readonly GoogleEvent[]
+): void {
+  revision += 1;
+  const stored = {
+    status: 'confirmed',
+    ...event,
+    id,
+    etag: `"r${revision}"`
+  };
+  google.set(id, {
+    event: stored,
+    revision,
+    ...(listed === undefined ? {} : { listed: listed(stored) })
+  });
+}
+const change = (value: object): void =>
+  save(EVENT_ID, { ...google.get(EVENT_ID)!.event, ...value });
+
+/** One request to the calendar, by the sync or by the outbox. */
+function request(url: string, method = 'GET', body = '{}') {
+  const { pathname, searchParams } = new URL(url);
+  const named = pathname.split('/events/')[1];
+  const reply = (status: number, answer: unknown = {}) => ({
+    status,
+    text: JSON.stringify(answer)
+  });
+  if (calendarAnswer !== undefined)
+    return reply(calendarAnswer, {
+      error: { errors: [{ reason: 'notFound' }] }
+    });
+  if (method === 'GET' && named === undefined) {
+    const token = searchParams.get('syncToken');
+    if (token !== null && Number(token) < oldestToken) return reply(410);
+    // Only a full read asks for some days, and a deletion says none.
+    const isAskedFor = ({ start }: GoogleEvent) =>
+      token !== null ||
+      start === undefined ||
+      (start.dateTime < searchParams.get('timeMax')! &&
+        start.dateTime >= searchParams.get('timeMin')!);
+    return reply(200, {
+      items: [...google.values()]
+        .filter((stored) => stored.revision > Number(token ?? 0))
+        .flatMap(({ event, listed }) => listed ?? [event])
+        .filter(isAskedFor),
+      nextSyncToken: String(revision)
+    });
+  }
+  const sent = JSON.parse(body) as { readonly id: string };
+  const id = named ?? sent.id;
+  const stored = google.get(id)?.event;
+  if (method === 'GET') {
+    if (stored === undefined) return reply(404);
+    if (stored.status === 'cancelled') return reply(deletedAnswer);
+    if (missedReads === 0) return reply(200, stored);
+    missedReads -= 1;
+    return reply(404);
+  }
+  if (method === 'POST' && stored !== undefined) return reply(409);
+  save(id, { ...stored, ...sent, status: 'confirmed' });
+  return reply(200, google.get(id)!.event);
+}
+
+async function deliver(): Promise<void> {
+  now += HOUR;
+  const port = new GoogleCalendarClient({
+    calendarId: 'synthetic-calendar',
+    getAccessToken: () => Promise.resolve('synthetic-token'),
+    fetchImpl: (url, { method, body }) => {
+      const { status, text } = request(url, method, body);
+      return Promise.resolve({ status, text: () => Promise.resolve(text) });
+    }
+  });
+  await new OutboxProcessor(
+    db,
+    port,
+    metrics,
+    () => 0,
+    undefined,
+    undefined,
+    undefined,
+    { calendarId: 'synthetic-calendar', port }
+  ).processDue(iso(now));
+}
+async function sync(): Promise<void> {
+  now += 5 * MINUTE;
+  await new CalendarSyncEngine(
+    new GoogleCalendarEventReader(
+      'synthetic-calendar',
+      () => Promise.resolve('synthetic-token'),
+      (url) => {
+        const { status, text } = request(url as string);
+        return Promise.resolve(new Response(text, { status }));
+      }
+    ),
+    new FirestoreCalendarSyncRepository(
+      db,
+      'synthetic-pseudonym-key-32-characters-min'
+    )
+  ).run(iso(now));
+}
+
+const cards = () => db.collection('calendar_pilot_candidates');
+const openCards = async () =>
+  (await cards().where('status', '==', 'pending').get()).docs.map((card) =>
+    card.data()
+  );
+async function refuse() {
+  const [card] = await openCards();
+  const candidateId = String(card!['candidateId']);
+  await expect(
+    new ClinicCalendarReviewApplicationService(
+      new FirestoreClinicCalendarCandidateStore(
+        db,
+        new FirestoreBookingRepository(db)
+      ),
+      () => iso(now),
+      () => undefined
+    ).tryReview({
+      candidateId,
+      action: 'reject',
+      command: { idempotencyKey: `refuse_${candidateId}`, expectedVersion: 1 },
+      authentication: { actorId: 'manager_001', actorRole: 'manager' }
+    })
+  ).resolves.toMatchObject({ candidate: { status: 'rejected' } });
+  return db
+    .collection(OUTBOX_COLLECTION)
+    .doc(`outbox_calendar_review_${candidateId}`);
+}
+const active = () =>
+  db.collection('calendar_pilot_configuration').doc('active');
+const booking = () => db.collection(COLLECTIONS.appointments).doc(APPOINTMENT);
+
+/** Written, read, moved in Google, asked about and refused by staff. */
+async function refusedMove() {
+  await deliver();
+  await sync();
+  change(at(REFUSED));
+  await sync();
+  return refuse();
+}
+
+const read = async (job: {
+  get(): Promise<FirebaseFirestore.DocumentSnapshot>;
+}) => (await job.get()).data();
+const starts = () => google.get(EVENT_ID)?.event.start?.dateTime;
+/** Whom staff find under what could not be sent to the calendar. */
+const notDelivered = async () =>
+  (await new FirestoreCalendarDeliveryRepository(db).list()).items.map(
+    ({ appointmentId }) => appointmentId
+  );
+/** The outbox tries for as long as it does. */
+async function tryUntilGivenUp(): Promise<void> {
+  for (let attempt = 0; attempt < 12; attempt += 1) await deliver();
+}
+
+beforeAll(() => {
+  app = initializeApp(
+    { projectId: LOCAL_FIREBASE_PROJECT_ID },
+    `calendar-refusal-unread-change-${Date.now()}`
+  );
+  db = getFirestore(app);
+});
+const wipe = async () => {
+  for (const collection of await db.listCollections())
+    await db.recursiveDelete(collection);
+};
+afterAll(async () => {
+  await wipe();
+  await deleteApp(app);
+});
+beforeEach(async () => {
+  await wipe();
+  google = new Map();
+  revision = 0;
+  calendarAnswer = undefined;
+  deletedAnswer = 404;
+  missedReads = 0;
+  oldestToken = 0;
+  metrics = new InMemoryWorkerMetrics(() => now);
+  now = Date.parse('2029-12-20T08:00:00.000Z');
+  await booking().set({
+    slotId: 'slot_a',
+    startsAt: BOOKED,
+    patientId: 'patient_001',
+    bookingKind: 'initial',
+    status: 'confirmed'
+  });
+  await db
+    .collection(OUTBOX_COLLECTION)
+    .doc('outbox_001')
+    .set({
+      appointmentId: APPOINTMENT,
+      correlationId: 'corr_outbox_001',
+      causationId: 'audit_appointment_001_confirmed',
+      idempotencyKey: EVENT_ID,
+      type: 'calendar_projection_requested',
+      status: 'pending',
+      attempts: 0,
+      createdAt: iso(now),
+      nextAttemptAt: iso(now)
+    });
+  await active().set({
+    activeSourceId: SOURCE,
+    version: 1,
+    expiresAt: '2030-01-01T04:51:37Z',
+    health: 'healthy',
+    inboundEnabled: true,
+    outboundEnabled: true
+  });
+  await db
+    .collection('calendar_pilot_sources')
+    .doc(SOURCE)
+    .set({ displayName: 'synthetic source' });
+});
+
+describe('a refusal while the event is something no sync has read', () => {
+  it('waits for the sync, which settles it when it asks staff', async () => {
+    const job = await refusedMove();
+    change(at('2030-01-02T06:00:00.000Z'));
+    await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'pending',
+      attempts: 1,
+      lastError: NOT_READ
+    });
+    expect(starts()).toBe('2030-01-02T06:00:00.000Z');
+
+    await sync();
+    expect(await openCards()).toMatchObject([{ kind: 'update_appointment' }]);
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      lastError: NOT_SENT
+    });
+  });
+
+  it('counts as no failed attempt while it waits, unlike a calendar that fails', async () => {
+    await refusedMove();
+    change(at('2030-01-02T06:00:00.000Z'));
+    await deliver();
+    expect(metrics.attemptFailRate10m()).toBe(0);
+    calendarAnswer = 503;
+    await deliver();
+    expect(metrics.attemptFailRate10m()).toBe(1);
+  });
+
+  it('is written after Google did not find the event once', async () => {
+    await refusedMove();
+    missedReads = 1;
+    await deliver();
+    expect(starts()).toBe(REFUSED);
+    await sync();
+    await deliver();
+    expect(starts()).toBe(BOOKED);
+    expect(await notDelivered()).toEqual([]);
+  });
+
+  it.each([
+    ['still knows', false],
+    ['has forgotten', true]
+  ])(
+    'is written after Google did not find the calendar for a while, and %s the sync token',
+    async (_, forgotten) => {
+      await refusedMove();
+      calendarAnswer = 404;
+      await deliver();
+      await expect(sync()).rejects.toThrow();
+      await deliver();
+      calendarAnswer = undefined;
+      if (forgotten) oldestToken = revision += 1;
+      await sync();
+      await deliver();
+      expect(starts()).toBe(BOOKED);
+      expect(await notDelivered()).toEqual([]);
+    }
+  );
+
+  it('is on the list when Google knows the event no more and lists nothing', async () => {
+    await refusedMove();
+    google.delete(EVENT_ID);
+    oldestToken = revision += 1;
+    await sync();
+    await tryUntilGivenUp();
+    expect(await openCards()).toEqual([]);
+    expect(await notDelivered()).toEqual([APPOINTMENT]);
+  });
+
+  it('is on the list when the event is moved again and the sync has expired', async () => {
+    const job = await refusedMove();
+    change(at('2030-01-02T06:00:00.000Z'));
+    await active().update({
+      expiresAt: iso(now),
+      health: 'expired',
+      inboundEnabled: false,
+      outboundEnabled: false
+    });
+    await expect(sync()).rejects.toThrow('has expired');
+    // It counts as an attempt of the job, though as none that failed.
+    for (let attempts = 1; attempts <= 12; attempts += 1) {
+      await deliver();
+      expect(await read(job)).toMatchObject({
+        status: attempts < 12 ? 'pending' : 'dead_letter',
+        needsOperator: attempts === 12,
+        attempts,
+        lastError: NOT_READ
+      });
+      expect(metrics.attemptFailRate10m()).toBe(0);
+    }
+    expect(await notDelivered()).toEqual([APPOINTMENT]);
+    expect(starts()).toBe('2030-01-02T06:00:00.000Z');
+  });
+
+  it('is on the list when the event is moved to a day that a full read leaves out', async () => {
+    await refusedMove();
+    change(at('2030-03-10T05:00:00.000Z'));
+    await deliver();
+    oldestToken = revision += 1;
+    await sync();
+    expect(await openCards()).toEqual([]);
+    await tryUntilGivenUp();
+    expect(await notDelivered()).toEqual([APPOINTMENT]);
+  });
+
+  it('is written when the clinic reads another calendar before the next sync', async () => {
+    await refusedMove();
+    change(at('2030-01-02T06:00:00.000Z'));
+    await deliver();
+    await active().update({
+      activeSourceId: 'calendar_source_other',
+      version: 2
+    });
+    await deliver();
+    expect(starts()).toBe(BOOKED);
+    expect(await notDelivered()).toEqual([]);
+  });
+
+  // Google does not say whether a list shows the event a series was made of as
+  // a deleted one, so both.
+  it.each([
+    ['as deleted', true],
+    ['no more', false]
+  ])(
+    'is not lost when the event is made a series and a list shows it %s',
+    async (_, shown) => {
+      const job = await refusedMove();
+      save(
+        EVENT_ID,
+        {
+          ...google.get(EVENT_ID)!.event,
+          recurrence: ['RRULE:FREQ=WEEKLY;COUNT=2']
+        },
+        ({ recurrence: _rule, ...event }) => [
+          ...(shown
+            ? [{ id: EVENT_ID, etag: event.etag, status: 'cancelled' }]
+            : []),
+          ...[REFUSED, '2030-01-09T05:00:00.000Z'].map((time, index) => ({
+            ...event,
+            ...at(time),
+            id: `${EVENT_ID}_${index}`,
+            recurringEventId: EVENT_ID
+          }))
+        ]
+      );
+      await deliver();
+      await sync();
+      if (shown) {
+        expect(await openCards()).toMatchObject([
+          { kind: 'cancel_appointment', appointmentId: APPOINTMENT }
+        ]);
+        expect(await read(job)).toMatchObject({ lastError: NOT_SENT });
+        return;
+      }
+      await tryUntilGivenUp();
+      expect(await notDelivered()).toEqual([APPOINTMENT]);
+    }
+  );
+
+  it('is written when a sync read the deletion of a completed booking and asked nobody', async () => {
+    const job = await refusedMove();
+    await booking().update({ status: 'completed' });
+    change(at('2030-01-02T06:00:00.000Z'));
+    await deliver();
+    expect(await read(job)).toMatchObject({ status: 'pending' });
+    save(EVENT_ID, { status: 'cancelled' });
+    await sync();
+    expect(await openCards()).toEqual([]);
+    await deliver();
+    expect(google.get(EVENT_ID)!.event).toMatchObject({
+      status: 'confirmed',
+      ...at(BOOKED)
+    });
+    expect(await read(job)).not.toMatchObject({ lastError: NOT_SENT });
+  });
+
+  /**
+   * Two refusals: of a move, whose job is being sent while a sync asks about a
+   * deletion and so is kept, and of that deletion.
+   */
+  async function refusedTwice() {
+    const job = await refusedMove();
+    await job.update({
+      status: 'in_progress',
+      leaseOwner: 'stopped_worker',
+      generation: 1,
+      leaseExpiresAt: iso(now + 90 * MINUTE)
+    });
+    save(EVENT_ID, { status: 'cancelled' });
+    await sync();
+    return { job, later: await refuse() };
+  }
+
+  it('is left to a later refusal that waits to be written', async () => {
+    const { job, later } = await refusedTwice();
+    await later.update({ nextAttemptAt: iso(now + 5 * HOUR) });
+    await deliver();
+    await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      lastError: NOT_SENT
+    });
+    expect(google.get(EVENT_ID)!.event.status).toBe('cancelled');
+    for (let hour = 0; hour < 5; hour += 1) await deliver();
+    expect(starts()).toBe(BOOKED);
+  });
+
+  it('is written when a later refusal has no job of its own', async () => {
+    const { job, later } = await refusedTwice();
+    await later.delete();
+    await deliver();
+    await deliver();
+    expect(starts()).toBe(BOOKED);
+    expect(await read(job)).not.toMatchObject({ lastError: NOT_SENT });
+  });
+
+  it('is not left to a later refusal that was written before the event was deleted again', async () => {
+    const { job, later } = await refusedTwice();
+    await deliver();
+    expect(await read(later)).toMatchObject({ status: 'completed' });
+    expect(await read(later)).not.toMatchObject({ lastError: NOT_SENT });
+    expect(starts()).toBe(BOOKED);
+
+    save(EVENT_ID, { status: 'cancelled' });
+    await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'pending',
+      lastError: NOT_READ
+    });
+    await sync();
+    expect(await openCards()).toMatchObject([{ kind: 'cancel_appointment' }]);
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      lastError: NOT_SENT
+    });
+  });
+
+  it('goes on after a later refusal that ended unsent, with the card after that', async () => {
+    const { job, later } = await refusedTwice();
+    change({ status: 'confirmed' });
+    await sync();
+    save(EVENT_ID, { status: 'cancelled' });
+    await sync();
+    expect(await read(later)).toMatchObject({ lastError: NOT_SENT });
+    expect(await read(job)).toMatchObject({ status: 'in_progress' });
+    expect(await openCards()).toHaveLength(1);
+    await deliver();
+    await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      lastError: NOT_SENT
+    });
+  });
+
+  it('waits after a later refusal that ended unsent with no card after that', async () => {
+    const { job, later } = await refusedTwice();
+    await later.update({ status: 'completed', lastError: NOT_SENT });
+    await deliver();
+    await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'pending',
+      lastError: NOT_READ
+    });
+    await tryUntilGivenUp();
+    expect(await notDelivered()).toEqual([APPOINTMENT]);
+  });
+
+  it.each([404, 410])(
+    'does not undo a deletion since when reading the event gets a %i',
+    async (answer) => {
+      deletedAnswer = answer;
+      await refusedMove();
+      save(EVENT_ID, { status: 'cancelled' });
+      await deliver();
+      expect(google.get(EVENT_ID)!.event.status).toBe('cancelled');
+      await sync();
+      expect(await openCards()).toMatchObject([{ kind: 'cancel_appointment' }]);
+    }
+  );
+
+  it('is not held back by a card about that state that nobody can decide any more', async () => {
+    await refusedMove();
+    change(at('2030-01-02T06:00:00.000Z'));
+    // A sync of an earlier source generation read it and asked.
+    const { etag } = google.get(EVENT_ID)!.event;
+    const [card] = (await cards().get()).docs;
+    await db
+      .collection('calendar_pilot_mirrors')
+      .doc(String(card!.data()['mirrorId']))
+      .update({ etag });
+    await cards()
+      .doc('earlier_generation')
+      .set({
+        ...card!.data(),
+        candidateId: 'earlier_generation',
+        expectedEtag: etag,
+        status: 'pending',
+        sourceVersion: 0
+      });
+    await deliver();
+    expect(starts()).toBe(BOOKED);
+  });
+});

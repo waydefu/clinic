@@ -497,9 +497,13 @@ export class FirestoreCalendarSyncRepository
     );
     return (
       cards.some((card) =>
-        ['create_appointment', 'create_block', 'unmatched'].includes(
-          String(card['kind'])
-        )
+        [
+          'create_appointment',
+          'create_block',
+          // Its title said less, or nothing, when it was read first.
+          'invalid_format',
+          'unmatched'
+        ].includes(String(card['kind']))
       ) &&
       // A card without a readable decision may be the accepted one.
       cards.every((card) => {
