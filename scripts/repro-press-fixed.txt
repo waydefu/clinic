@@ -38,6 +38,10 @@ export async function whenFree(waitingFor) {
   }
 }
 
+// 「減少動態」時全站每個屬性都走 0.01ms 的過渡（styles.css）。換樣式的那一下先停掉。
+const STILL =
+  '@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } }';
+
 /**
  * 樣式檔一載到就會自己生效，畫面上的按鈕當場移走，不管後面的程式有沒有在等。工作臺登入後
  * 才載入的樣式檔，加進頁面之前都先交給這裡：載到先不生效，放開才打開（例外寫在
@@ -45,21 +49,18 @@ export async function whenFree(waitingFor) {
  */
 export function styleWhenFree(link) {
   link.media = 'not all';
-  // 改 link.media 會讓 Safari 重新載一次；改樣式表自己的才是當場生效。
-  const open = () => atOnce(() => (link.sheet.media.mediaText = 'all'));
+  const open = () => {
+    const { sheet } = link;
+    const last = sheet.cssRules.length;
+    sheet.insertRule(STILL, last);
+    // 改 link.media 會讓 Safari 重新載一次；改樣式表自己的才是當場生效。
+    sheet.media.mediaText = 'all';
+    // 讀一次位置，原本就在頁面上的元素當場換好。不停掉過渡的話，頭幾格還是舊的樣子（字級
+    // 這類會傳給裡面的，Safari 一層走完才換下一層），接著量位置的人會量錯。
+    document.body.getBoundingClientRect();
+    sheet.deleteRule(last);
+  };
   link.addEventListener('load', () => afterPress(open), { once: true });
-}
-
-/**
- * 換樣式不是動畫。原本就在頁面上的元素會走一段過渡才換到新樣子（styles.css 的「減少動態」
- * 是所有屬性都走 0.01ms），頭一兩格量到的還是舊位置。這一下引起的過渡當場走完，本來就在
- * 動的不碰。
- */
-function atOnce(change) {
-  const moving = new Set(document.getAnimations());
-  change();
-  for (const one of document.getAnimations())
-    if (one instanceof CSSTransition && !moving.has(one)) one.finish();
 }
 
 function release() {

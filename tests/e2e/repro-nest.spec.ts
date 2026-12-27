@@ -10,7 +10,7 @@ const PAGE = `<!doctype html><style>
 <div id=busy>b</div><div class=a><div><div><p><b><i id=x>word</i></b></p></div></div></div>`;
 
 for (const motion of ['reduce', 'no-preference'] as const)
-  for (const how of ['plain', 'once', 'loop'] as const)
+  for (const how of ['plain', 'once', 'loop', 'rule'] as const)
     test(`nested ${motion} ${how}`, async ({ page }) => {
       await page.emulateMedia({ reducedMotion: motion });
       await page.route('**/*', (route) =>
@@ -42,9 +42,20 @@ for (const motion of ['reduce', 'no-preference'] as const)
         document.head.append(link);
         await loaded;
         const moving = new Set(document.getAnimations());
-        link.sheet!.media.mediaText = 'all';
+        const sheet = link.sheet!;
+        const last = sheet.cssRules.length;
+        if (way === 'rule')
+          sheet.insertRule(
+            '@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } }',
+            last
+          );
+        sheet.media.mediaText = 'all';
+        if (way === 'rule') {
+          document.body.getBoundingClientRect();
+          sheet.deleteRule(last);
+        }
         const turns: number[] = [];
-        while (way !== 'plain' && turns.length < (way === 'once' ? 1 : 50)) {
+        while (way !== 'plain' && way !== 'rule' && turns.length < (way === 'once' ? 1 : 50)) {
           const started = document
             .getAnimations()
             .filter((one) => one instanceof CSSTransition && !moving.has(one));

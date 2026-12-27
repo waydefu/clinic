@@ -1416,6 +1416,47 @@ test.describe('followup page: customers to call', () => {
   });
 });
 
+// 樣式登入後才載入，一載好就畫清單、量位置。原本就在頁面上的每一個元素要當場換好：減少動態
+// 時以前晚一兩格，量到的位置差 28 到 32px；字級會傳給裡面的，Safari 上一層換完才換下一層。
+for (const [name, motion] of [
+  ['減少動態', 'reduce'],
+  ['一般動態', 'no-preference']
+] as const)
+  test(`回診頁第一次打開（${name}）：清單畫出來的當下，頁面上的元素都已經是新樣子`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.addInitScript(() => {
+      let nodes: Element[] = [];
+      const looks = () =>
+        nodes.map((node) => {
+          const style = getComputedStyle(node);
+          return `${node.localName}#${node.id} ${[
+            style.display,
+            style.fontSize,
+            style.lineHeight,
+            style.margin,
+            style.padding
+          ].join(' ')}`;
+        });
+      const drawn = new Promise((resolve) =>
+        new MutationObserver((_, watch) => {
+          if (document.querySelector('[data-contact-row]') === null) return;
+          watch.disconnect();
+          nodes = [...document.querySelectorAll('#follow-up-section *')];
+          resolve(looks());
+        }).observe(document, { childList: true, subtree: true })
+      );
+      Object.assign(window, { drawn, looks });
+    });
+    await serve(page, { contacts: [contact('appointment_a')] });
+    await open(page);
+    const drawn = await page.evaluate('drawn');
+    await page.waitForTimeout(500);
+    expect(drawn).toEqual(await page.evaluate('looks()'));
+  });
+
 // FOLLOWUP-PHONE-MORE-2026-12-26：手機上每一位外面只留常用的，其餘收進「更多」。
 test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
   const PEOPLE = () => [
@@ -2731,32 +2772,40 @@ test.describe('followup page: register a follow-up and book it', () => {
     expect(Math.abs((await top()) - before)).toBeLessThan(1.5);
   });
 
-  // #864 r1-api-data-1：到診會把「要打電話」結掉，改回後不會自己回來。
-  test('到診按錯改回：提醒還沒通知新時間的要打電話', async ({ page }) => {
-    await serve(page, {
-      rows: [
-        visit('appointment_back', {
-          status: 'arrived',
-          startsAt: hours(0),
-          endsAt: hours(0.5)
-        })
-      ]
+  // OWNER-ANSWERS-2026-12-27：到診結掉的那一件改回時放回；舊版伺服器不回這一欄。
+  for (const [name, contactReopened, said] of [
+    ['那一件放回了', true, '要打電話通知客人的那一件已回到「要聯絡的客人」。'],
+    ['沒有要放回的', false, ''],
+    ['舊版伺服器', undefined, '如果還沒通知客人新時間，請記得打電話。']
+  ] as const)
+    test(`到診按錯改回：${name}`, async ({ page }) => {
+      await serve(page, {
+        contactReopened,
+        rows: [
+          visit('appointment_back', {
+            status: 'arrived',
+            startsAt: hours(0),
+            endsAt: hours(0.5)
+          })
+        ]
+      });
+      await open(page, 'admin');
+      await showPanel(page, 'appointments-section');
+      await showAllAppointments(page);
+      const card = page.locator(
+        '#appointments [data-appointment-card="appointment_back"]'
+      );
+      await openCard(card);
+      await card.locator('[data-appointment-action="revert_arrival"]').click();
+      const panel = card.locator('[data-appointment-form="revert"]');
+      await panel.locator('select').selectOption({ index: 1 });
+      await panel.getByRole('button', { name: '改回已約' }).click();
+      await expect(page.locator('#status')).toContainText(
+        `已改回已約。${said}`
+      );
+      if (contactReopened === false)
+        await expect(page.locator('#status')).not.toContainText('打電話');
     });
-    await open(page, 'admin');
-    await showPanel(page, 'appointments-section');
-    await showAllAppointments(page);
-    const card = page.locator(
-      '#appointments [data-appointment-card="appointment_back"]'
-    );
-    await openCard(card);
-    await card.locator('[data-appointment-action="revert_arrival"]').click();
-    const panel = card.locator('[data-appointment-form="revert"]');
-    await panel.locator('select').selectOption({ index: 1 });
-    await panel.getByRole('button', { name: '改回已約' }).click();
-    await expect(page.locator('#status')).toContainText(
-      '已改回已約。如果還沒通知客人新時間，請記得打電話。'
-    );
-  });
 
   // #864 web-booking-modules-7
   for (const order of ['之前', '之後'])
