@@ -443,12 +443,12 @@ resource "google_monitoring_alert_policy" "iam_setiampolicy_application" {
   conditions {
     display_name = "WP-B4 IAM SetIamPolicy threshold"
     condition_threshold {
-      # One change is enough: do not wait for a second one.
-      filter                  = "metric.type=\"logging.googleapis.com/user/c1-iam-setiampolicy\" AND resource.type=one_of(\"project\", \"audited_resource\", \"cloud_run_revision\", \"pubsub_topic\", \"service_account\", \"gcs_bucket\")"
-      duration                = "0s"
-      comparison              = "COMPARISON_GT"
-      threshold_value         = 0
-      evaluation_missing_data = "EVALUATION_MISSING_DATA_INACTIVE"
+      # One change is enough: do not wait for a second one. Without a duration,
+      # evaluation_missing_data is refused by Monitoring; auto_close ends it.
+      filter          = "metric.type=\"logging.googleapis.com/user/c1-iam-setiampolicy\" AND resource.type=one_of(\"project\", \"audited_resource\", \"cloud_run_revision\", \"pubsub_topic\", \"pubsub_subscription\", \"service_account\", \"gcs_bucket\")"
+      duration        = "0s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
       aggregations {
         alignment_period   = "300s"
         per_series_aligner = "ALIGN_DELTA"

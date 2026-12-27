@@ -179,6 +179,14 @@ describe('C1 isolated foundation Terraform source', () => {
     );
     expect(main).toContain('@gcp-sa-monitoring-notification.iam.');
     expect(main).not.toContain('@gcp-sa-monitoring.iam.');
+    // The agent exists only once the project has a Pub/Sub channel.
+    const block = (start) => main.split(start)[1].split('\n}\n')[0];
+    expect(
+      block('"google_pubsub_topic_iam_member" "monitoring_publisher"')
+    ).toContain('google_monitoring_notification_channel.budget_pubsub');
+    expect(
+      block('"google_monitoring_notification_channel" "budget_pubsub"')
+    ).not.toContain('monitoring_publisher');
     expect(main).toContain('google_monitoring_alert_policy');
     expect(main).toContain('c1-iam-setiampolicy');
     expect(main).toContain(

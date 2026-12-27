@@ -155,6 +155,11 @@ run "named_sha_enables_c1_allowlist_only" {
   }
 
   assert {
+    condition     = google_monitoring_alert_policy.iam_setiampolicy.alert_strategy[0].auto_close == "1800s"
+    error_message = "C1 IAM alert must close after 30 minutes, or it hides the next change."
+  }
+
+  assert {
     condition = (
       google_pubsub_topic_iam_member.budget_publisher.member ==
       "serviceAccount:billing-budget-alert@system.gserviceaccount.com"

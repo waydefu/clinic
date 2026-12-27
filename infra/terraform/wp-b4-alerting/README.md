@@ -44,10 +44,14 @@ restore); the worker's `roles/datastore.user` has neither
 role the worker writes `BACKUP_CHECK_FAILED` on every drain and
 `WP-B4 backup failure` stays open.
 
-The nine sparse log-metric policies treat missing data as non-violating,
+The other sparse log-metric policies treat missing data as non-violating,
 auto-close after 30 minutes as a fallback, and notify on both opening and
 closure. This prevents a one-shot proof or recovered workload from leaving a
 seven-day incident open merely because no later matching log arrives.
+
+The IAM SetIamPolicy policy opens on a single change (`duration = "0s"`). Google
+refuses `evaluation_missing_data` without a duration, so only its 30-minute
+`auto_close` closes it.
 
 `WP-B4 outbox worker silent` is the opposite: missing data is the violation. The
 worker writes one `outbox_drain_answered` line for every drain it answers, a
