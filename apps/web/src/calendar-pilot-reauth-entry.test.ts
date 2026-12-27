@@ -27,6 +27,7 @@ const calls = vi.hoisted(() => ({
   deleteFails: false,
   reloads: 0,
   posts: [] as unknown[],
+  postHeaders: [] as Record<string, string>[],
   session: { csrfToken: 'synthetic_new_csrf', role: 'manager' },
   me: { actorId: 'uid_a', actorRole: 'manager' }
 }));
@@ -213,11 +214,21 @@ describe('workbench reauthentication keeps the server-verified account', () => {
     });
     vi.stubGlobal(
       'fetch',
-      (_url: string, options?: { method?: string; body?: string }) => {
+      (
+        _url: string,
+        options?: {
+          method?: string;
+          body?: string;
+          headers?: Record<string, string>;
+        }
+      ) => {
         const deleting = options?.method === 'DELETE';
         if (deleting) calls.deleted += 1;
         const posting = options?.method === 'POST';
-        if (posting) calls.posts.push(JSON.parse(options.body!));
+        if (posting) {
+          calls.posts.push(JSON.parse(options.body!));
+          calls.postHeaders.push({ ...options.headers });
+        }
         const ok = !(deleting && calls.deleteFails);
         return Promise.resolve({
           ok,
@@ -439,6 +450,7 @@ describe('登入過期後，同一個人在同一頁重新登入', () => {
   it('主管變成櫃台：不留下新的登入資料', async () => {
     google.popup = signedInAs('uid_a');
     calls.session = { csrfToken: 'synthetic_new_csrf', role: 'front_desk' };
+    calls.me = { actorId: 'uid_a', actorRole: 'front_desk' };
     await expect(
       (await entry()).resumeCalendarPilotSignIn({
         actorId: 'uid_a',
@@ -461,6 +473,24 @@ describe('登入過期後，同一個人在同一頁重新登入', () => {
       })
     ).rejects.toMatchObject({ code: 'SESSION_CHANGED' });
     expect(sessionStorage.getItem('calPilotCsrf')).toBeNull();
+  });
+
+  it('換登入之前：等人的時候送出去的請求算舊的，舊的 CSRF 也不帶', async () => {
+    const { calendarPilotAuthenticationGeneration } =
+      await import('../public/modules/calendar-pilot-authority.js');
+    google.popup = signedInAs('uid_a');
+    const resume = async () =>
+      (await entry()).resumeCalendarPilotSignIn({
+        actorId: 'uid_a',
+        role: 'manager'
+      });
+    await resume();
+    calls.postHeaders = [];
+    const waiting = calendarPilotAuthenticationGeneration();
+    await resume();
+    expect(calendarPilotAuthenticationGeneration()).not.toBe(waiting);
+    expect(calls.postHeaders).toHaveLength(1);
+    expect(JSON.stringify(calls.postHeaders)).not.toMatch(/csrf/i);
   });
 
   it('選好帳號時已經過了期限：不送出登入', async () => {

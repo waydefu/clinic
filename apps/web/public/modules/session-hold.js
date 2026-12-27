@@ -13,6 +13,11 @@ export const HOLD_TEXT = Object.freeze({
   lead: '登入過期了。10 分鐘內用同一個帳號重新登入，可以接著填剛才的內容。',
   signIn: '重新登入，接著填',
   leave: '不接著填',
+  // 過期時停在不保留內容的那一頁。
+  leadBare:
+    '登入過期了。10 分鐘內用同一個帳號重新登入，可以回到這一頁。這一頁剛才填的不會保留。',
+  signInBare: '重新登入',
+  leaveBare: '不回到這一頁',
   retry: '再試一次',
   checking: '正在確認登入…',
   offline: '現在連不上，請確認網路後再按一次。',
@@ -47,7 +52,8 @@ function tryAgainText(error) {
   return undefined;
 }
 
-function drawCard() {
+/** @param {boolean} kept 眼前這一頁填的留得住。 */
+function drawCard(kept) {
   const make = (tag, className, text = '') =>
     Object.assign(document.createElement(tag), {
       className,
@@ -66,14 +72,20 @@ function drawCard() {
     Object.assign(make('button', `button button-${kind}`, text), {
       type: 'button'
     });
-  const signIn = button('primary', HOLD_TEXT.signIn);
+  const signIn = button(
+    'primary',
+    kept ? HOLD_TEXT.signIn : HOLD_TEXT.signInBare
+  );
   signIn.disabled = true;
   const retry = button('secondary', HOLD_TEXT.retry);
   retry.hidden = true;
-  const leave = button('tertiary', HOLD_TEXT.leave);
+  const leave = button(
+    'tertiary',
+    kept ? HOLD_TEXT.leave : HOLD_TEXT.leaveBare
+  );
   box.append(
     heading,
-    make('p', 'login-lead', HOLD_TEXT.lead),
+    make('p', 'login-lead', kept ? HOLD_TEXT.lead : HOLD_TEXT.leadBare),
     status,
     signIn,
     retry,
@@ -87,15 +99,25 @@ function drawCard() {
 
 /**
  * @param {{
- *   id: string, role: string, at: number,
+ *   id: string, role: string, at: number, ran: number, kept: boolean,
  *   loadClient: () => Promise<any>,
  *   putBack: (open: () => boolean, uncover: () => void) => Promise<void>,
  *   forget: () => void
- * }} ports `at`＝收到 401 的時間；`putBack` 重讀資料、再核對一次人、把工作臺放回來，
+ * }} ports `at`、`ran`＝收到 401 時的 `Date.now()` 與 `performance.now()`；`kept`＝眼前這一頁
+ *   填的留得住；`putBack` 重讀資料、再核對一次人、把工作臺放回來，
  *   放之前先叫 `uncover` 收起說明卡。
  */
-export function holdSession({ id, role, at, loadClient, putBack, forget }) {
-  const { card, status, signIn, retry, leave } = drawCard();
+export function holdSession({
+  id,
+  role,
+  at,
+  ran,
+  kept,
+  loadClient,
+  putBack,
+  forget
+}) {
+  const { card, status, signIn, retry, leave } = drawCard(kept);
   const listening = new AbortController();
   let client;
   let stopWatching = () => {};
@@ -127,11 +149,13 @@ export function holdSession({ id, role, at, loadClient, putBack, forget }) {
         .then(() => reload(true));
     else reload(true);
   };
+  // 過了多久，兩個都看、以久的為準：電腦睡著時 `performance` 可能不走，`Date` 會被往回調。
+  const spent = () => Math.max(Date.now() - at, performance.now() - ran);
   /** 還在期限內？時間到、或電腦的時鐘往回走，當場清掉。 */
   const open = () => {
     if (over) return false;
     const now = Date.now();
-    if (now >= latest && now - at < HOLD_MS) {
+    if (now >= latest && spent() < HOLD_MS) {
       latest = now;
       return true;
     }
@@ -139,8 +163,7 @@ export function holdSession({ id, role, at, loadClient, putBack, forget }) {
     return false;
   };
   const tick = () => {
-    if (open())
-      timer = window.setTimeout(tick, Math.max(HOLD_MS - (Date.now() - at), 1));
+    if (open()) timer = window.setTimeout(tick, Math.max(HOLD_MS - spent(), 1));
   };
 
   /** 先確認這個帳號沒有被停用、也沒有在別處登出，登入鈕才能按。 */

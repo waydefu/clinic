@@ -201,6 +201,60 @@ test('送出時才發現過期：沒有寫入，接回後說沒有送出，再�
   expect(served.posted[0]!.body.noteText).toBe('合成備註要送出');
 });
 
+test('批次處理到一半過期：每一筆都說登入過期、沒有送出，接回來可以再按', async ({
+  page
+}) => {
+  const { served, signIn } = await start(page, {
+    rows: ['one', 'two', 'three'].map((id) =>
+      visit(`appointment_${id}`, {
+        status: 'confirmed',
+        startsAt: at('16:00'),
+        endsAt: at('16:30'),
+        patient: { name: `合成客人${id}`, phone: '0912000333' }
+      })
+    )
+  });
+  await page.goto('/staff?internalTestBooking=1#appointments-section');
+  await showAllAppointments(page);
+  await page.locator('#appointment-select-all').check();
+  const cancel = page.locator('#appointment-batch-cancel');
+  await cancel.click();
+  await page.locator('#appointment-batch-who input').first().check();
+  await cancel.click();
+  signIn.expired = true;
+  await page.locator('dialog[open] .button-danger').click();
+  await expect(card(page)).toBeVisible();
+  await signBackIn(page);
+  const status = page.locator('#status');
+  await expect(status).toContainText('3 筆都未處理，仍保持勾選');
+  const said = (await status.textContent())!;
+  expect(said.split('登入過期，剛才那一筆沒有送出，請再按一次。')).toHaveLength(
+    4
+  );
+  expect(said).not.toContain('權限');
+  expect(served.posted).toEqual([]);
+});
+
+test('過期時停在「用量與匯出」：說明卡不說可以接著填，接回後請人重新填', async ({
+  page
+}) => {
+  const { signIn } = await start(page);
+  await page.goto('/staff?internalTestBooking=1#business-section');
+  await expect(page.locator('#business-section')).toBeVisible();
+  await expire(page, signIn);
+  await expect(card(page)).toContainText('這一頁剛才填的不會保留。');
+  await expect(card(page)).not.toContainText('接著填');
+  const again = card(page).getByRole('button', { name: '重新登入' });
+  await expect(again).toBeEnabled();
+  await again.click();
+  await expect(card(page)).toContainText('正在確認登入…');
+  await finishGoogle(page);
+  await expect(page).toHaveURL(/#business-section$/);
+  await expect(page.locator('#status')).toContainText(
+    '已重新登入。這一頁剛才填的沒有保留，請重新填。'
+  );
+});
+
 test('確認框開著時過期：一起收掉，接回來可以再打開', async ({ page }) => {
   const { signIn } = await start(page);
   await page.goto('/staff?internalTestBooking=1#appointments-section');
@@ -297,6 +351,22 @@ test.describe('一律清掉，回到登入畫面', () => {
     await signInButton(page).click();
     await finishGoogle(page);
     await expectCleared(page, signIn.sessions);
+  });
+
+  test('重新登入後變成櫃台', async ({ page }) => {
+    const { signIn } = await start(page);
+    await fillBooking(page);
+    await expire(page, signIn);
+    signIn.role = 'front_desk';
+    await expect(signInButton(page)).toBeEnabled();
+    await signInButton(page).click();
+    await finishGoogle(page);
+    await expect(loginPage(page)).toBeVisible();
+    await expect(page.locator('.app-shell')).toBeHidden();
+    expect(await page.content()).not.toMatch(/合成客人|0912/);
+    await loginPage(page).click();
+    await expect(page.locator('.app-shell')).toBeVisible();
+    expect(await page.content()).not.toContain(NAME);
   });
 
   test('別的分頁登出', async ({ page }) => {

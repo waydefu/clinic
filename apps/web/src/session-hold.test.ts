@@ -5,6 +5,10 @@ import {
   HOLD_TEXT,
   holdSession
 } from '../public/modules/session-hold.js';
+import {
+  releaseStickyKey,
+  stickyKey
+} from '../public/modules/booking-send-keys.js';
 
 // 說明卡只用到建立節點、掛事件與幾個屬性；登入元件、伺服器與工作臺都由外面給。
 class Fake extends EventTarget {
@@ -43,6 +47,7 @@ function hold(
     signIn?: Array<() => Promise<unknown>>;
     putBack?: Array<() => Promise<void>>;
     loadClient?: () => Promise<unknown>;
+    kept?: boolean;
   } = {}
 ) {
   const next =
@@ -76,6 +81,8 @@ function hold(
     id: 'synthetic_actor',
     role: 'manager',
     at: START,
+    ran: performance.now(),
+    kept: options.kept ?? true,
     loadClient: options.loadClient ?? (() => Promise.resolve(client)),
     putBack,
     forget
@@ -94,8 +101,9 @@ function hold(
     gone: () => gone(),
     heading: nodes.find((node) => node.tag === 'h1')!,
     status: nodes.filter((node) => node.tag === 'p')[1]!,
-    signIn: button(HOLD_TEXT.signIn),
-    leave: button(HOLD_TEXT.leave),
+    signIn: nodes.find((node) => node.className === 'button button-primary')!,
+    leave: nodes.find((node) => node.className === 'button button-tertiary')!,
+    words: () => nodes.map((node) => node.textContent).join('\n'),
     retry: button(HOLD_TEXT.retry),
     press: (target: Fake) => target.dispatchEvent(new Event('click'))
   };
@@ -243,6 +251,48 @@ describe('同一個人 10 分鐘內接著填', () => {
     vi.setSystemTime(START + 4 * 60_000);
     window.dispatchEvent(new Event('focus'));
     cleared(run);
+  });
+
+  it('時鐘在中間往回調，沒有人碰這一頁：照樣滿 10 分鐘就清掉', async () => {
+    const run = hold();
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    vi.setSystemTime(START + 60_000);
+    await vi.advanceTimersByTimeAsync(4 * 60_000 - 1);
+    stays(run);
+    await vi.advanceTimersByTimeAsync(1);
+    cleared(run);
+  });
+
+  it('接回來之後，過期時還沒有結果的那一筆從現在起再等 5 分鐘：再按一次還是同一筆', async () => {
+    const send = () => {
+      const body = { idempotencyKey: `key_${Date.now()}`, note: '合成' };
+      const url = '/v1/bookings/synthetic_hold/notes';
+      return {
+        body,
+        held: stickyKey({ method: 'POST', url, body }, undefined)
+      };
+    };
+    const first = send();
+    const run = hold();
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    run.press(run.signIn);
+    await settle();
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    const again = send();
+    expect(again.body.idempotencyKey).toBe(`key_${START}`);
+    releaseStickyKey(again.held ?? first.held);
+  });
+
+  it('過期時在不保留內容的那一頁：說明卡不說可以接著填', async () => {
+    const run = hold({ kept: false });
+    await settle();
+    expect(run.words()).not.toContain('接著填');
+    expect(run.words()).toContain('這一頁剛才填的不會保留');
+    expect(run.signIn.textContent).toBe('重新登入');
+    run.press(run.signIn);
+    await settle();
+    expect(run.putBack).toHaveBeenCalledOnce();
+    expect(hold().words()).toContain('接著填剛才的內容');
   });
 
   it.each([

@@ -76,7 +76,10 @@ import {
   PERMISSIONS
 } from './modules/constants.js';
 import { hasPermission } from './modules/permissions.js';
-import { setSessionHeld } from './modules/calendar-pilot-authority.js';
+import {
+  EXPIRED_WRITE,
+  setSessionHeld
+} from './modules/calendar-pilot-authority.js';
 import { disableWorkbenchCapability } from './modules/workbench-scope-policy.js';
 import {
   overdueAppointments,
@@ -160,7 +163,7 @@ const appShell = document.querySelector('.app-shell');
  * 登入過期、等同一個人在 10 分鐘內重新登入（modules/session-hold.js）。這期間外框只在這個
  * 分頁的記憶體裡：不重畫、不同步、不換頁，還在路上的請求回來也只記下要說的話。
  * `top` 是眼前這一頁的上緣離畫面多遠；沒有就從頂端看起。
- * @type {{ id: string, role: string, at: number, hash: string, top?: number,
+ * @type {{ id: string, role: string, at: number, ran: number, hash: string, top?: number,
  *   focus: Element | null, said?: Parameters<typeof message> } | undefined}
  */
 let held;
@@ -608,6 +611,7 @@ function holdWorkbench() {
     id,
     role,
     at: Date.now(),
+    ran: performance.now(),
     hash,
     top: panelTop(),
     focus: appShell.contains(document.activeElement)
@@ -637,6 +641,9 @@ function holdWorkbench() {
         id,
         role,
         at: held.at,
+        ran: held.ran,
+        // 用量與匯出整頁重新載入，填的不留。
+        kept: hash !== '#business-section',
         loadClient: importSignInClient,
         putBack: putWorkbenchBack,
         forget
@@ -683,12 +690,15 @@ async function putWorkbenchBack(open, uncover) {
   sync?.markFresh();
   if (hash === '#business-section') void activateBusinessView();
   if (said) message(...said);
-  else message('已重新登入，可以接著填。', 'success');
+  else
+    message(
+      hash === '#business-section'
+        ? '已重新登入。這一頁剛才填的沒有保留，請重新填。'
+        : '已重新登入，可以接著填。',
+      'success'
+    );
   // 頂端多了上面那句話：照眼前那一頁的位置捲，剛才看著的東西才在原位。
-  window.scrollTo({
-    top: top === undefined ? 0 : window.scrollY + panelTop() - top,
-    behavior: 'instant'
-  });
+  moveTo(top === undefined ? 0 : window.scrollY + panelTop() - top);
   const target = focus?.isConnected === true ? focus : elements['main-content'];
   /** @type {HTMLElement} */ (target).focus({ preventScroll: true });
 }
@@ -1019,6 +1029,9 @@ async function post(
   accepted = undefined,
   reauthToken = undefined
 ) {
+  // 登入過期、等人回來：不送，說的和剛才過期的那一筆一樣，不說成沒有權限。
+  if (held)
+    throw Object.assign(new Error(EXPIRED_WRITE), { sessionExpired: true });
   const previousSession = {
     authenticated: state?.session?.authenticated === true,
     accountId: state?.session?.account?.id,

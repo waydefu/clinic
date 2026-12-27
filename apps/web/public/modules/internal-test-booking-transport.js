@@ -1,4 +1,7 @@
-import { calendarPilotAuthenticationGeneration } from './calendar-pilot-authority.js';
+import {
+  calendarPilotAuthenticationGeneration,
+  EXPIRED_WRITE
+} from './calendar-pilot-authority.js';
 async function clearCalendarPilotClientAuthState(storage) {
   const session = await import('./pilot-google-totp-session.js');
   session.clearCalendarPilotClientAuthState(storage);
@@ -407,7 +410,7 @@ async function requestV1(
     }
     // 看得到這句的只有重新登入後接著填的人（session-hold.js）。
     if (response.status === 401 && !isPublic && mapped.method !== 'GET') {
-      failure.message = '登入過期，剛才那一筆沒有送出，請再按一次。';
+      failure.message = EXPIRED_WRITE;
       failure.sessionExpired = true;
     }
     throw failure;

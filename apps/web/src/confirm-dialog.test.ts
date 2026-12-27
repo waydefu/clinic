@@ -135,7 +135,7 @@ it('登入過期時整個被拿掉：等人回來的期間不打開；之後照�
     }
   );
   vi.resetModules();
-  const { confirmDialog, confirmWithReason } =
+  const { confirmDialog, confirmWithReason, confirmWithText } =
     await import('../public/modules/confirm-dialog.js');
   const { setSessionHeld } =
     await import('../public/modules/calendar-pilot-authority.js');
@@ -147,6 +147,8 @@ it('登入過期時整個被拿掉：等人回來的期間不打開；之後照�
           (node as unknown as { type: string }).type === type)
     )!;
   const deletion = confirmWithReason('刪除這筆？', {
+    title: '刪除合成客人',
+    items: ['合成客人的一筆'],
     reasons: [{ id: 'duplicate', label: '重複建立' }],
     secret: { label: '管理者提供的授權碼' }
   });
@@ -159,11 +161,28 @@ it('登入過期時整個被拿掉：等人回來的期間不打開；之後照�
   body.children = [];
   setSessionHeld(true);
   await expect(deletion).resolves.toBeUndefined();
+  // 晚到的確認框：不打開，也不把舊的那一個放回文件。
   await expect(confirmDialog('等人回來時')).resolves.toBe(false);
+  await expect(
+    confirmWithReason('等人回來時', { reasons: [] })
+  ).resolves.toBeUndefined();
+  await expect(
+    confirmWithText('等人回來時', { label: '原因', missing: '', maxLength: 9 })
+  ).resolves.toBeUndefined();
   expect(dialog.open).toBe(false);
+  expect(body.children).toEqual([]);
 
   setSessionHeld(false);
+  // 放回文件的那一刻，上一次的標題、內文與清單已經清掉。
+  const text = (node: FakeNode) =>
+    `${node.textContent}${node.children.length === 0 ? '' : '還有內容'}`;
+  let back = '還沒放回';
+  body.append = (...added) => {
+    back = ['h2', 'ul', 'p'].map((tag) => text(find(tag))).join('');
+    body.children.push(...added);
+  };
   const next = confirmDialog('接回來之後');
+  expect(back).toBe('');
   expect(dialog.open).toBe(true);
   expect(body.children).toEqual([dialog]);
   expect(find('input', 'password').value).toBe('');

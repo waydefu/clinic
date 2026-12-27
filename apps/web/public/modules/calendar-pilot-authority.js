@@ -11,6 +11,8 @@ export const setSessionHeld = (value) => {
   held = value;
   document.documentElement.toggleAttribute('data-session-held', value);
 };
+/** 寫入時登入已經過期：沒有送出。重新登入後接著填的人會看到。 */
+export const EXPIRED_WRITE = '登入過期，剛才那一筆沒有送出，請再按一次。';
 export function calendarPilotAuthenticationGeneration() {
   return generation;
 }

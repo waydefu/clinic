@@ -28,15 +28,21 @@ function settleOnce(value) {
   resolve?.(value);
 }
 
+/** 準備好可以問了；登入過期、等人重新登入時不能問，回 false。 */
 function ensureDialog() {
+  // 不能在說明卡上面打開，也不把拿掉的那一個放回文件，當作按了取消。看頁面上的記號，不引用
+  // calendar-pilot-authority.js：客人頁也用這個檔，不必為它多下載一個。
+  if (document.documentElement.hasAttribute('data-session-held')) return false;
   if (dialog !== undefined) {
-    // 登入過期時整個拿掉了（admin-bootstrap.js）：放回來，上一次填的不留。
+    // 登入過期時整個拿掉了（admin-bootstrap.js）：放回來，上一次寫的和填的都不留。
     if (!dialog.isConnected) {
       secretInput.value = reasonInput.value = '';
-      reasonSelect.replaceChildren();
+      titleNode.textContent = '';
+      for (const node of [messageNode, itemsNode, reasonSelect])
+        node.replaceChildren();
       document.body.append(dialog);
     }
-    return;
+    return true;
   }
   dialog = document.createElement('dialog');
   dialog.className = 'confirm-dialog';
@@ -135,6 +141,7 @@ function ensureDialog() {
     actions
   );
   document.body.append(dialog);
+  return true;
 }
 
 // 說明藏起來時連 aria-describedby 一起拿掉：直接引用的隱藏元素仍會被讀成描述。
@@ -176,10 +183,6 @@ function open(
     items = []
   }
 ) {
-  // 登入過期、等人重新登入：不能在說明卡上面打開，當作按了取消。看頁面上的記號，不引用
-  // calendar-pilot-authority.js：客人頁也用這個檔，不必為它多下載一個。
-  if (document.documentElement.hasAttribute('data-session-held'))
-    return Promise.resolve(false);
   showReasonError(false);
   titleNode.textContent = title;
   cancelButton.textContent = cancelLabel;
@@ -232,7 +235,7 @@ export function noticeDialog(message, labels = {}) {
 
 /** @param {string} message @param {DialogLabels} [options] */
 export function confirmDialog(message, { danger = false, ...labels } = {}) {
-  ensureDialog();
+  if (!ensureDialog()) return Promise.resolve(false);
   // 授權碼欄也要收、值也清掉：委派刪除後的下一個確認框不可多出它（E2b 回報）。
   askFor(undefined);
   secretField.hidden = true;
@@ -245,7 +248,7 @@ export function confirmWithText(
   message,
   { label, missing, maxLength, danger = false, ...labels }
 ) {
-  ensureDialog();
+  if (!ensureDialog()) return Promise.resolve(undefined);
   askFor(reasonInput, label, missing);
   secretField.hidden = true;
   secretInput.value = reasonInput.value = '';
@@ -272,7 +275,7 @@ export function confirmWithReason(
     ...labels
   } = {}
 ) {
-  ensureDialog();
+  if (!ensureDialog()) return Promise.resolve(undefined);
   askFor(reasonSelect, label, `請選擇${label}。`);
   secretField.hidden = secret === undefined;
   secretInput.value = '';
