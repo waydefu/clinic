@@ -346,7 +346,7 @@
 - **匯出的備註欄**：分成「患者備註」與「櫃台備註」兩欄；櫃台備註先寫標籤再寫文字，沒有就留白。正式環境可以匯出哪些資料（待定）。（[C1-WINDOW-FOLLOWUP-2026-12-01](phase-1-decision-register.md#c1-window-followup-2026-12-01-匯出櫃台備註國定假日休診合成終止案)）
 - **封存與永久刪除的單位**：以病人為單位，連同他所有的預約一起處理。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **待永久刪除清單**：只顯示「封存患者 第 N 位」、封存時間、可送人工審理的日期與法律保全狀態，不顯示姓名或代碼。永久刪除前都可以復原。（[W12-FIX-DEFAULTS-2026-12-11](phase-1-decision-register.md#w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
-- **找客人與待確認的新紀錄**：最多列 20 筆，最新的在前。復原封存或確認身分被拒時，寫出真正原因與下一步。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
+- **找客人與待確認的新紀錄**：最多列 20 筆，最新的在前。復原封存或確認身分被拒時，寫出真正原因與下一步；合作終止登記匯出檔簽收、登錄回診被拒時也一樣。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
 
 ### 手機捷徑
 
@@ -912,7 +912,7 @@ a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診�
 667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
-ce465f0d6457 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
+3470cc480e2b owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24

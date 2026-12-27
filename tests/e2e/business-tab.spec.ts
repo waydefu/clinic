@@ -2595,6 +2595,79 @@ test.describe('用量與匯出工作區', () => {
     expect(writes).toHaveLength(1);
   });
 
+  test('簽收被拒時寫出原因與下一步，選好的那一份還在', async ({ page }) => {
+    await enableServerSession(page);
+    const exportId = `exp_${'b'.repeat(40)}`;
+    const record = {
+      terminationId: 'term_synthetic_refused',
+      state: 'termination_pending',
+      noticeDate: '2026-10-01',
+      noticeStartedAt: '2026-10-01T02:00:00.000Z',
+      noticeDueAt: '2026-10-31T02:00:00.000Z',
+      controlledRetentionUntil: null,
+      version: 1,
+      receipts: [],
+      closeReadiness: { ready: false, missingSteps: ['data_return'] }
+    };
+    const refusals = [
+      [
+        'TERMINATION_EXPORT_NOT_DOWNLOADED',
+        '這份匯出還沒有下載過，不能登記簽收。請先下載並交給對方，再回來登記；已經不能下載的話，請重新匯出一份。'
+      ],
+      [
+        'TERMINATION_EXPORT_ALREADY_SIGNED',
+        '這份匯出已經登記簽收過了，不能再登記一次。如果是登記在另一案，這一案請重新匯出一份，下載並交給對方後再登記。'
+      ],
+      [
+        'TERMINATION_EXPORT_MISMATCH',
+        '這份匯出和之前登記簽收的內容對不上，系統不能自動處理。請交給維護者，不要重複送出。'
+      ]
+    ] as const;
+    let sent = 0;
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/exports'))
+        return json(route, {
+          exports: [{ exportId, label: '2026-02-01 至 2026-10-31' }]
+        });
+      if (path.endsWith('/acknowledgements')) {
+        const [reason, message] = refusals[sent++]!;
+        return json(
+          route,
+          { error: { code: 'CONFLICT', message, reason } },
+          409
+        );
+      }
+      if (path.endsWith('/terminations'))
+        return json(route, { terminations: [record] });
+      if (path.includes('/terminations/')) return json(route, record);
+      return json(route, { patients: [] });
+    });
+    await page.clock.setFixedTime(new Date('2026-11-02T02:00:00.000Z'));
+    await page.goto('/staff#business-section');
+    const section = page.locator('#business-section');
+    await page.getByRole('button', { name: '合作終止', exact: true }).click();
+    await page.getByRole('button', { name: '查看這一案' }).click();
+    const choice = page.getByLabel('已簽收的匯出');
+    await choice.selectOption(exportId);
+    const submit = page.getByRole('button', { name: '重新登入並記錄確認' });
+    const size = page.viewportSize()!;
+    for (const [, message] of refusals) {
+      await submit.click();
+      await expect(section).toContainText(message);
+      await expect(submit).toBeEnabled();
+      await expect(choice).toHaveValue(exportId);
+      for (const width of [320, 390]) {
+        await widen(page, width);
+        expect(await brokenWords(page), `${width} 寬`).toEqual([]);
+      }
+      await page.setViewportSize(size);
+    }
+    expect(sent).toBe(refusals.length);
+  });
+
   test('已簽收的匯出按「顯示更多」往更早的列，選好的那一筆不會被清掉', async ({
     page
   }) => {
