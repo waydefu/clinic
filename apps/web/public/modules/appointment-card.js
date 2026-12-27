@@ -308,7 +308,7 @@ function factsHtml(state, appointment) {
       : '';
   const requested =
     appointment.status === 'cancellation_requested'
-      ? `<p class="appt-legacy">這筆原本寫著<span class="phrase">「取消待確認」</span>，現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按<span class="phrase">「取消預約」</span>。</p>`
+      ? `<p class="appt-legacy">這筆原本寫著<span class="phrase">「取消待確認」，</span>現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按<span class="phrase">「取消預約」。</span></p>`
       : '';
   const message = appointment.patientNote
     ? `<p class="appt-message"><span>客人留言</span>${escapeHtml(appointment.patientNote)}</p>`

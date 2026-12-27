@@ -418,6 +418,11 @@
   color: var(--ink-muted);
   margin: 0;
 }
+/* 「要聯絡的客人」加逗號是 9 個字寬。整行只放得下 8 個字時（320px、文字 200%），逗號借用
+   頁邊的留白，名稱不用拆開。 */
+[data-also-listed] {
+  margin-inline-end: min(0px, 100% - 9em);
+}
 
 /* 「之後再打 N」：有框的按鈕，右邊一個開合箭頭，左緣對齊清單。 */
 .contact-later > summary {

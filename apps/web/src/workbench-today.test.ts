@@ -138,7 +138,9 @@ describe('今天沒有預約', () => {
     ];
     const html = renderNextUp(state, NOW);
     expect(html).toContain('<strong>今天<wbr>沒有預約</strong>');
-    expect(html).toContain('<span>1月2日<wbr>（三）</span>');
+    expect(html).toContain(
+      '<span><span class="phrase">1月2日</span><span class="phrase">（三）</span></span>'
+    );
     expect(html).toContain('<span>可約 2 個時段</span>');
     expect(html).not.toContain('is-banner');
     expect(renderTodaySummary(state)).not.toContain('位');

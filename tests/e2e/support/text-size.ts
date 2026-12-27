@@ -207,6 +207,39 @@ export const partedNames = (page: Page, scope: string) =>
           if (count > 1 && wide <= room) found.add(word[0]);
         }
       }
+      // 整個欄位名放得進一行，就要是一行：外層是格線時，中間多一個標記就會各佔一格。
+      for (const name of part.querySelectorAll('label, legend')) {
+        if (!name.checkVisibility()) continue;
+        const range = document.createRange();
+        const texts = document.createTreeWalker(name, NodeFilter.SHOW_TEXT);
+        const tops: number[] = [];
+        let wide = 0;
+        let whole = '';
+        while (texts.nextNode()) {
+          const node = texts.currentNode as Text;
+          const holder = node.parentElement!;
+          if (
+            holder.closest('select, output, .visually-hidden, .sr-only') ||
+            !holder.checkVisibility() ||
+            node.data.trim() === ''
+          )
+            continue;
+          range.selectNodeContents(node);
+          for (const box of range.getClientRects()) {
+            if (box.width <= 1) continue;
+            wide += box.width;
+            if (!tops.some((top) => Math.abs(top - box.top) < box.height / 2))
+              tops.push(box.top);
+          }
+          whole += node.data.trim();
+        }
+        const style = getComputedStyle(name);
+        const room =
+          name.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight);
+        if (tops.length > 1 && wide <= room) found.add(whole);
+      }
     }
     return [...found];
   }, scope);

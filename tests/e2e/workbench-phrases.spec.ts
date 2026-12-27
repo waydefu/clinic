@@ -147,8 +147,12 @@ for (const [width, percent] of [
   });
 
 // 跨年：舊的日期前面有年份，一句裡有兩個日期、括號裡也有日期。
-for (const width of [320, 390])
-  test(`回診頁跨年的句子整組換行（${width}px，文字 200%）`, async ({
+for (const [width, percent] of [
+  [320, 100],
+  [320, 200],
+  [390, 200]
+] as const)
+  test(`回診頁跨年的句子整組換行（${width}px，文字 ${percent}%）`, async ({
     page
   }) => {
     const year = Number(taipeiDay().slice(0, 4)) - 1;
@@ -212,10 +216,31 @@ for (const width of [320, 390])
     const form = panel.locator('.followup-form');
     await form.locator('select[name="status"]').selectOption('required');
     await expect(form.locator('.sc-note')).toContainText('有底色的日期才能約');
-    await doubleText(page);
+    if (percent > 100) await doubleText(page, percent);
     expect(await broken(page, 'follow-up-section', '.contact-line')).toEqual(
       []
     );
+  });
+
+// 「12月28日到2027年1月3日」比整行寬：從「到」的後面換行，不伸到畫面外。
+for (const width of [320, 360, 390])
+  test(`本週標題的跨年日期不超出畫面（${width}px，文字 200%）`, async ({
+    page
+  }) => {
+    await open(page, () => ({ rows: [] }), width, '2026-12-30T06:00:00.000Z');
+    await doubleText(page);
+    await showPanel(page, 'week-section');
+    const range = page.locator('#week-range');
+    await expect(range).toHaveText('12月28日到2027年1月3日');
+    const box = (await range.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    for (const part of await range.locator('span').all())
+      expect(
+        (await part.boundingBox())!.x + (await part.boundingBox())!.width
+      ).toBeLessThanOrEqual(width);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(width);
   });
 
 for (const [width, percent] of [
@@ -259,6 +284,8 @@ for (const width of [360, 375])
 for (const [width, percent] of [
   [320, 100],
   [360, 100],
+  [390, 100],
+  [1280, 100],
   [320, 200],
   [360, 200],
   [390, 200]
@@ -306,6 +333,17 @@ for (const [width, percent] of [
           '也沒約回診：1 位在「要聯絡的客人」，1 位在「之後再打」。'
         );
         expect(await linesOf(page, '[data-also-listed]', '沒約回診')).toBe(1);
+        // 「沒接」與「登錄回診」的表單也打開來量。
+        await page
+          .locator('[data-contact-row]')
+          .first()
+          .getByRole('button', { name: '沒接' })
+          .click();
+        await expect(page.locator('[name="nextCallOn"]')).toBeVisible();
+        await page.locator('[data-followup-row] button').first().click();
+        const form = page.locator('.followup-form').first();
+        await form.locator('select[name="status"]').selectOption('required');
+        await expect(form.locator('select[name="wait"]')).toBeVisible();
       }
       found.push(
         ...(await partedNames(page, `#${panel}`)).map(

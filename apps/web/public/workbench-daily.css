@@ -28,8 +28,9 @@
 .today-head .heading-date {
   overflow-wrap: anywhere;
 }
-/* 日期只在「到」的後面換行，不拆開月日。 */
+/* 日期只在「到」的後面換行，不拆開月日。兩段各是一塊：標題是整組換行，中間沒有可以換行的地方。 */
 .today-head .heading-date > span {
+  display: inline-block;
   white-space: nowrap;
 }
 .today-head h2 {

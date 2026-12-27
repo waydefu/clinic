@@ -8,21 +8,45 @@ export function escapeHtml(value) {
     .replaceAll("'", '&#039;');
 }
 /**
- * 整組換行（word-break: keep-all）的句子可以在哪裡換行：標點後面、括號前後、年份和日期之間。
- * WebKit 的 keep-all 在這些地方都不換，整句放不下就從「（四）」「12月31日」中間切開。`html` 已經跳脫過。
+ * 短詞整組換行的句子：在標點後面、括號前後、時間後面、年份和日期之間切成一塊一塊，每一塊是一個
+ * `.phrase`（inline-block），放不下就整塊到下一行。以前只在這些地方放 <wbr>，但 WebKit 的 keep-all 會
+ * 改從「（」「：」後面斷，變成「12月31日（／三）12:／30」。`html` 已經跳脫過；標籤不從中間切開，
+ * 裡面寫好的 <wbr> 也算一個切點。
  */
-export const phraseBreaks = (html) =>
-  html.replace(
-    /年(?=\d)|[，、；：。]|）(?=[^\s，、；：。）<])|過了時間(?=還沒)|(?=（)/g,
-    '$&<wbr>'
-  );
+const CUT = '\u0000';
+export const phraseBreaks = (html) => {
+  const pieces = [];
+  let piece = '';
+  for (const part of html
+    .replace(
+      /<wbr>|年(?=\d)|[，、；：。]|）(?=[^\s，、；：。）<])|過了時間(?=還沒)|(?=（)|:\d\d (?=[^\s\d])/g,
+      (match) => (match === '<wbr>' ? CUT : `${match}${CUT}`)
+    )
+    .split(CUT)) {
+    piece += part;
+    // 還有沒關的標籤：和下一塊接在一起。
+    if ((piece.match(/<\w/g) ?? []).length !== piece.split('</').length - 1)
+      continue;
+    if (piece !== '') pieces.push(piece);
+    piece = '';
+  }
+  if (piece !== '') pieces.push(piece);
+  return pieces.length < 2
+    ? pieces.join('')
+    : pieces
+        .map(
+          (text) =>
+            `<span class="phrase">${text.trimEnd()}</span>${text.endsWith(' ') ? ' ' : ''}`
+        )
+        .join('');
+};
 // 一句話裡不拆開的小段：年、月日、星期、時間、「30 分」這種數字和單位，以及引號裡的名稱。
 const WHOLE =
-  /(\d{4}年|\d{1,2}月\d{1,2}日|週[一二三四五六日]|（.）|\d{1,2}:\d{2}|\d+ (?:分鐘|小時|個月|[分位筆項天])|「[^「」]{1,16}」)/;
+  /(\d{4}年|\d{1,2}月\d{1,2}日|週[一二三四五六日]|（.）|\d{1,2}:\d{2}|\d+ (?:分鐘|小時|個月|[分位筆項天])|「[^「」]{1,16}」[，。、；：）]?)/;
 /**
  * 訊息那一類的句子照一般中文換行，只有上面那幾種小段整個一起換到下一行。引號裡的名稱放大後
- * 可能比整行還寬，所以是 phrase（放不下才在裡面斷），不是 nowrap。兩個小段連在一起時中間沒有
- * 可以換行的地方，補一個 <wbr>。
+ * 可能比整行還寬，所以是 phrase（放不下才在裡面斷），不是 nowrap；後面的標點放在同一塊，才不會
+ * 自己掉到行首。兩個小段連在一起時中間沒有可以換行的地方，補一個 <wbr>。
  */
 const phraseParts = (text) =>
   String(text ?? '')

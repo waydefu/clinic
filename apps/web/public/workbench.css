@@ -1450,10 +1450,11 @@ a.button {
 .nowrap {
   white-space: nowrap;
 }
-/* 引號裡的按鈕名、頁面名：整個換到下一行，放大到比整行還寬才在裡面斷。 */
+/* 引號裡的按鈕名、短詞切成的一塊：整塊換到下一行，放大到比整行還寬才在裡面斷。 */
 .phrase {
+  display: inline-block;
+  max-width: 100%;
   overflow-wrap: anywhere;
-  word-break: keep-all;
 }
 /* styles.css 讓下拉可以比選項文字窄（min-width: 0）；WebKit 不會自己裁掉放不下的
    選項文字，它會撐出頁面的水平捲動（320 寬、文字 200% 時多出 34px，E2b 第四輪 #1）。 */

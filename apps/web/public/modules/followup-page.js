@@ -147,7 +147,7 @@ function ownerParts(row, state) {
   );
   const name = current?.displayName ?? known?.displayName;
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
-  const text = `<p class="contact-owner">誰在追：<wbr>${current === undefined ? shown : `<b>${escapeHtml(shown)}</b>`}</p>`;
+  const text = `<p class="contact-owner"><span>誰在追：${current === undefined ? `<span class="phrase">${shown}</span>` : `<b class="phrase">${escapeHtml(shown)}</b>`}</span></p>`;
   // 未到與過了時間還沒處理的：先處理那筆預約，這裡改不了誰在追。
   if (roster === undefined || row.reason === 'overdue')
     return { text, field: '' };
@@ -163,7 +163,7 @@ function ownerParts(row, state) {
 
 function formHtml({ kind, value }, today) {
   const later = kind === 'call_later';
-  return `<div class="contact-form" data-contact-form="${kind}"><div class="contact-when"><label>${later ? '哪一天再打' : '下次哪天打<wbr>（可以不選）'}<input type="date" name="nextCallOn" min="${today}" value="${escapeHtml(value)}"${later ? ' required' : ''}></label><p class="field-error" data-contact-error role="alert" hidden></p></div><button class="button button-tertiary" type="button" data-contact-cancel>先不要</button><button class="button button-primary" type="button" data-contact-send>${later ? '記下，之後再打' : '記下沒接'}</button></div>`;
+  return `<div class="contact-form" data-contact-form="${kind}"><div class="contact-when"><label>${later ? '哪一天再打' : '<span>下次哪天打<span class="phrase">（可以不選）</span></span>'}<input type="date" name="nextCallOn" min="${today}" value="${escapeHtml(value)}"${later ? ' required' : ''}></label><p class="field-error" data-contact-error role="alert" hidden></p></div><button class="button button-tertiary" type="button" data-contact-cancel>先不要</button><button class="button button-primary" type="button" data-contact-send>${later ? '記下，之後再打' : '記下沒接'}</button></div>`;
 }
 
 // 為什麼要聯絡，用今天、找預約同一套狀態圖示；沒列到的是未到與過了時間還沒處理。
@@ -376,7 +376,7 @@ function decisionForm(state, appointment, editingIds, today) {
     decision?.status === 'required' ? (decision.dueDate ?? '') : '';
   const passed = wanted !== '' && wanted < today;
   const wait = wanted === '' ? '' : 'custom';
-  const extra = `<div class="follow-up-field followup-when" data-follow-up-when${decision?.status === 'required' ? '' : ' hidden'}><label>大概多久<span class="nowrap">以後回來</span><select name="wait">${WAIT_CHOICES.map(([value, label]) => option(value, label, value === wait)).join('')}</select></label><label class="followup-date" data-follow-up-custom${wanted === '' ? ' hidden' : ''}>日期<input type="date" name="customDate"${passed ? '' : ` min="${today}"`} value="${escapeHtml(wanted)}">${passed ? `<span class="field-hint">醫師原本希望 ${escapeHtml(dayText(wanted))}，已經過了。請改日期，或改選「不填」。</span>` : ''}</label><p class="field-error" data-wait-error role="alert" hidden></p></div>`;
+  const extra = `<div class="follow-up-field followup-when" data-follow-up-when${decision?.status === 'required' ? '' : ' hidden'}><label><span>大概多久<span class="nowrap">以後回來</span></span><select name="wait">${WAIT_CHOICES.map(([value, label]) => option(value, label, value === wait)).join('')}</select></label><label class="followup-date" data-follow-up-custom${wanted === '' ? ' hidden' : ''}>日期<input type="date" name="customDate"${passed ? '' : ` min="${today}"`} value="${escapeHtml(wanted)}">${passed ? `<span class="field-hint">醫師原本希望 ${escapeHtml(dayText(wanted))}，已經過了。請改日期，或改選「不填」。</span>` : ''}</label><p class="field-error" data-wait-error role="alert" hidden></p></div>`;
   const notice = `<label class="follow-up-field followup-notice" data-follow-up-notice hidden>告知方式<select name="noticeChannel"><option value="">請選擇</option>${NOTICE_CHANNELS.map(
     ({ id, label }) => option(id, label, id === remembered)
   ).join(
@@ -444,7 +444,7 @@ function unbookedHtml(state) {
     .map(({ appointment, decision }) => {
       const id = escapeHtml(appointment.id);
       const item = appointment.itemLabel
-        ? `${escapeHtml(appointment.itemLabel)}，<wbr>`
+        ? `<span class="phrase">${escapeHtml(appointment.itemLabel)}，</span>`
         : '';
       // 項目寫在前面：「（三）」後面接逗號，中間會空一格。
       const why =
@@ -539,12 +539,11 @@ function drawAlso({ state, elements }) {
         ? '，在「之後再打」裡'
         : `：${calling} 位在「要聯絡的客人」，${waiting} 位在「之後再打」`;
   // 「沒約回診」和名單的名字都不從中間斷開。
-  box.innerHTML =
+  box.innerHTML = assertRenderable(
     alsoListed === 0
       ? ''
-      : assertRenderable(
-          `${phraseHtml(`還有 ${alsoListed} 位也`)}<span class="nowrap">沒約回診</span>${phraseHtml(`${where}。`)}`
-        );
+      : `${phraseHtml(`還有 ${alsoListed} 位也`)}<span class="nowrap">沒約回診</span>${phraseHtml(`${where}。`)}`
+  );
   const none = box.parentElement.querySelector('[data-none]');
   if (none !== null) none.hidden = alsoListed > 0;
 }

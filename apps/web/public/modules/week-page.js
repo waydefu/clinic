@@ -588,7 +588,7 @@ function listHtml(model, openId, cell) {
         })
         .join('');
       const free = day.free;
-      const head = `<h3 id="wk-head-${day.date}">${monthDay(day.date)}<wbr>（${day.weekday}）${day.today ? '<span class="wk-today-mark">今天</span>' : ''}${markOf(day) && `<span class="wk-today-mark">${markOf(day)}</span>`}</h3>`;
+      const head = `<h3 id="wk-head-${day.date}">${phraseBreaks(`${monthDay(day.date)}（${day.weekday}）`)}${day.today ? '<span class="wk-today-mark">今天</span>' : ''}${markOf(day) && `<span class="wk-today-mark">${markOf(day)}</span>`}</h3>`;
       const closures = day.off.closed
         .filter((block) => block.label !== '休診')
         .map(
