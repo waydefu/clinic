@@ -36,8 +36,10 @@ async function withFirstLoadIntercepted<T>(
   await page.route(NEVER_REQUESTED, passThrough);
   // 掛著攔截時整個分頁不用 HTTP 快取，換到新的一頁就拿掉，不等它載完。分頁已經關掉
   // 時拿不掉也沒關係，不能蓋掉開頁本身的錯誤。
+  // 只拿掉一次，而且等它真的拿掉才算開完：晚到的回覆會把測試接著掛的攔截一起清掉。
+  let removed: Promise<void> | undefined;
   const remove = () =>
-    page.unroute(NEVER_REQUESTED, passThrough).catch(() => {});
+    (removed ??= page.unroute(NEVER_REQUESTED, passThrough).catch(() => {}));
   page.once('framenavigated', remove);
   try {
     return await load();

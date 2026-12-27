@@ -187,6 +187,26 @@ describe('WebKit 新分頁第一次開頁', () => {
     expect(page.routesWhenLeaving).toEqual([1]);
   });
 
+  it('瀏覽器晚回覆時，等攔截真的拿掉才算開完：測試接著掛的不會被清掉', async () => {
+    const page = fakePage();
+    // Playwright 收到回覆後才把攔截清單整份換掉；找不到要拿掉的那一個就立刻返回。
+    page.unroute = async (url, handler) => {
+      const kept = page.routes.filter(
+        (route) => route.url !== url || route.handler !== handler
+      );
+      if (page.unrouting) return;
+      page.unrouting = true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      page.routes = kept;
+    };
+    page.load = () => page.emit('framenavigated');
+    const mine = () => {};
+    await page.goto('/staff');
+    await page.route('**/v1/bookings', mine);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(page.routes).toEqual([{ url: '**/v1/bookings', handler: mine }]);
+  });
+
   it('之後換頁、重新整理、上一頁、下一頁都不掛', async () => {
     const page = fakePage();
     await page.goto('/staff');
