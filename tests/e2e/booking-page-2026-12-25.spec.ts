@@ -19,7 +19,8 @@ import {
   makeLatestBookingSelfCancellable,
   openPatientRescheduleControls,
   pickRescheduleSlot,
-  rescheduleDone
+  rescheduleDone,
+  styled
 } from './support/patient';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
@@ -56,6 +57,7 @@ async function lookup(page: Page) {
   await page.locator('#booking-management-open').click();
   await fillLookup(page);
   await expect(page.locator('.booking-lookup-card')).toBeVisible();
+  await styled(page, 'patient-managed');
 }
 /** 別的分頁動過資料：這一頁會重讀。 */
 const reread = (page: Page) =>
@@ -807,8 +809,10 @@ test.describe('查詢改期視窗', () => {
     await page.route('**/patient-managed*.css', (route) =>
       broken ? route.abort() : route.fallback()
     );
-    await lookup(page);
+    await page.locator('#booking-management-open').click();
+    await fillLookup(page);
     const card = page.locator('.booking-lookup-card');
+    await expect(card).toBeVisible();
     await expect(card).not.toHaveCSS('display', 'grid');
 
     broken = false;
@@ -3472,6 +3476,7 @@ test.describe('照片對照後的排版修正', () => {
     }) => {
       await page.setViewportSize({ width, height });
       await page.goto('/booking');
+      await styled(page, 'patient-brand');
       const identity = {
         phone: '0977000222',
         birth: { month: '04', day: '18' }

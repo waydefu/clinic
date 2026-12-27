@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { initialState } from '../../../apps/web/public/modules/state-schema.js';
+import { styled } from './patient';
 import { expect } from './test';
 
 // 線上預約頁的假 API 與走到第三步的共用步驟。電話、姓名、編號都是合成值。
@@ -123,6 +124,7 @@ export async function openBooking(
     return error(404, 'NOT_FOUND');
   });
   await page.goto('/booking?internalTestBooking=1');
+  await styled(page, 'patient-brand');
   return { sent, reads };
 }
 

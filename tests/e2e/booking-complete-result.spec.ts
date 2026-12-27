@@ -8,7 +8,7 @@ import {
   openSlots,
   toReturnForm
 } from './support/online-booking';
-import { pickRescheduleSlot } from './support/patient';
+import { pickRescheduleSlot, styled } from './support/patient';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
 
@@ -61,6 +61,7 @@ async function complete(page: Page) {
   await page.locator('#confirm-patient-booking').click();
   await expect(heading(page)).toBeVisible();
   await expect(heading(page)).toHaveText('預約已建立');
+  await styled(page, 'patient-managed');
   const sent: Sent[] = [];
   await page.route(
     /\/v1\/bookings\/[^/]+\/(?:reschedule|cancel)$/,

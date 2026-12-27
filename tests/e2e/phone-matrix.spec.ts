@@ -14,7 +14,8 @@ import {
   expandReschedule,
   fillBirthDate,
   lookupBooking,
-  makeLatestBookingSelfCancellable
+  makeLatestBookingSelfCancellable,
+  styled
 } from './support/patient';
 import {
   openCorrection,
@@ -194,6 +195,7 @@ const freshBooking = async (page: Page) => {
   await page.goto('/booking');
   await page.evaluate(() => window.localStorage.clear());
   await page.reload();
+  await styled(page, 'patient-brand');
 };
 
 const booking: Surface = {

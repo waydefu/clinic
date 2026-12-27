@@ -11,7 +11,8 @@ import {
   lookupAgain,
   pickRescheduleSlot,
   rescheduleDone,
-  rescheduleTargets
+  rescheduleTargets,
+  styled
 } from './support/patient';
 import { pulledDown } from './support/line-breaks';
 import { doubleText } from './support/text-size';
@@ -5204,6 +5205,7 @@ test.describe('patient booking page failure and result states', () => {
       );
       await stubV1(page, { slots }, 'closed');
       await page.goto('/booking?internalTestBooking=1');
+      await styled(page, 'patient-brand');
       await page.locator('[data-booking-type="initial"]').click();
       await page.locator('#patient-services [data-service]').first().click();
       const days = page.locator('[data-slot-date]');
@@ -5259,6 +5261,7 @@ test.describe('patient booking page failure and result states', () => {
     }));
     await stubV1(page, { slots }, 'closed');
     await page.goto('/booking?internalTestBooking=1');
+    await styled(page, 'patient-brand');
     await openPatientSlotStep(page);
     const strip = page.locator('#patient-slot-dates');
     await expect(strip.getByRole('tab')).toHaveCount(7);
@@ -5476,6 +5479,7 @@ test.describe('patient booking page failure and result states', () => {
     await page.setViewportSize({ width: 390, height: 664 });
     await page.route('**/v1/**', (route) => route.abort());
     await page.goto('/booking?internalTestBooking=1');
+    await styled(page, 'patient-brand');
     const status = page.locator('#patient-status');
     await expect(status).toContainText('現在讀不到可以約的時間');
     await expect(status.locator('a[href="tel:+886225771314"]')).toBeVisible();
