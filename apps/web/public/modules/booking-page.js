@@ -14,6 +14,7 @@ import {
 } from './contact-view-model.js';
 import { phoneError, phoneHint, upsertPatient } from './patient-registry.js';
 import { hasPermission } from './permissions.js';
+import { styleWhenFree } from './press.js';
 import { scrollToElement } from './scroll-motion.js';
 import { dayText, slotWhen } from './slot-calendar.js';
 import { renderTagOptions } from './tag-picker.js';
@@ -46,6 +47,7 @@ function requestStyles(documentRef) {
   const stylesheet = documentRef.createElement('link');
   stylesheet.rel = 'stylesheet';
   stylesheet.href = '../workbench-booking.css';
+  styleWhenFree(stylesheet);
   return new Promise((resolve, reject) => {
     stylesheet.addEventListener('load', () => resolve(), { once: true });
     stylesheet.addEventListener(

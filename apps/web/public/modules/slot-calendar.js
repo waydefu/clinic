@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { styleWhenFree } from './press.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import { dayLabel, escapeHtml, formatTime, phraseBreaks } from './ui-format.js';
@@ -177,6 +178,7 @@ function requestStyles(documentRef) {
   stylesheet.rel = 'stylesheet';
   stylesheet.href = '../slot-calendar.css';
   stylesheet.dataset.slotCalendarStyle = '';
+  styleWhenFree(stylesheet);
   return new Promise((resolve, reject) => {
     stylesheet.addEventListener('load', resolve, { once: true });
     stylesheet.addEventListener(

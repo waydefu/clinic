@@ -876,3 +876,63 @@ test.describe('登入後樣式才載到，正按著已經在畫面上的按鈕',
       expect(await target.boundingBox()).not.toEqual(before);
     });
 });
+
+// 沒有人在等的樣式檔也一樣：晚到時會加上圖和留白，下面的按鈕往下移。
+test.describe('畫好之後樣式才載到，正按著下面的按鈕', () => {
+  /** 扣住這個樣式檔；回傳放行、等它載完。 */
+  async function holdStyle(page: Page, file: string) {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/${file}*.css`, async (route) => {
+      await gate;
+      return route.continue();
+    });
+    return async () => {
+      const done = page.waitForEvent('requestfinished', (request) =>
+        request.url().includes(`/${file}`)
+      );
+      release();
+      await done;
+      await settle(page);
+    };
+  }
+
+  for (const [width, hand] of [
+    [390, '手指，click 晚 25ms 到'],
+    [1280, '滑鼠']
+  ] as const) {
+    test.describe(`${width}px`, () => {
+      test.use({ viewport: { width, height: 844 } });
+
+      test('回診都追完了：「之後再打」那一顆不移走，那一下打開名單', async ({
+        page
+      }) => {
+        await page.clock.setFixedTime(new Date(at(16, '14:00')));
+        const arrive = await holdStyle(page, 'clear-banner');
+        await serve(page, {
+          contacts: [contact('contact_later', { nextCallOn: '2030-10-20' })]
+        });
+        await login(page, 'front', {
+          fresh: true,
+          path: '/staff?internalTestBooking=1'
+        });
+        await showPanel(page, 'follow-up-section');
+        await expect(
+          page.locator('#follow-up-summary [data-clear]')
+        ).toBeVisible();
+        const later = page.locator('[data-contact-later]');
+        const button = later.locator('summary');
+        const press = await pressOn(page, button, hand);
+        const clicks = await watchClicks(page, button);
+        const before = await button.boundingBox();
+        await press.down();
+        await arrive();
+        expect(await button.boundingBox()).toEqual(before);
+        await press.up();
+        expect(await clicks()).toEqual([true]);
+        await expect(later).toHaveAttribute('open', '');
+        expect(await button.boundingBox()).not.toEqual(before);
+      });
+    });
+  }
+});

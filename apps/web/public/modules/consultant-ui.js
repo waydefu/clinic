@@ -10,6 +10,7 @@ import { auditLabels } from './settings-view.js';
 import { PERMISSIONS } from './constants.js';
 import { isNotHere } from './contact-view-model.js';
 import { readContacts, reassignContact } from './contact-transport.js';
+import { styleWhenFree } from './press.js';
 import { escapeHtml } from './ui-format.js';
 import { assertRenderable } from './trusted-html.js';
 
@@ -221,6 +222,7 @@ function loadStyles() {
   link.rel = 'stylesheet';
   link.href = '../consultant-ui.css';
   link.dataset.consultantStyle = '';
+  styleWhenFree(link);
   document.head.append(link);
 }
 

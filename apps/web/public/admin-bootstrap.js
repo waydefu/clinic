@@ -1183,6 +1183,7 @@ function loadDailyStyles() {
     const banner = document.createElement('link');
     banner.rel = 'stylesheet';
     banner.href = './clear-banner.css';
+    styleWhenFree(banner);
     document.head.append(link, banner);
   });
   return dailyStyles;
