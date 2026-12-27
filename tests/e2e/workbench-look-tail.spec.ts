@@ -141,6 +141,21 @@ test.describe('改期的月曆', () => {
       expect(moved).toBe(await color(empty));
     });
 
+  test('減少動態：全站的過渡都關掉，換樣子的當下就到位', async ({ page }) => {
+    await openStaff(page);
+    await openRescheduleFromCard(page, row(page, '黃俊傑'));
+    const moving = await page.evaluate(() =>
+      [...document.querySelectorAll('*')].flatMap((node) =>
+        [undefined, '::before', '::after']
+          .filter(
+            (part) => getComputedStyle(node, part).transitionProperty !== 'none'
+          )
+          .map((part) => `${node.localName}.${node.className}${part ?? ''}`)
+      )
+    );
+    expect(moving).toEqual([]);
+  });
+
   const CALENDAR = /\/slot-pickers[^/]*\.js/;
   /** 月曆的程式先扣住：`release` 之後才載得到。 */
   async function holdCalendar(page: Page) {
@@ -401,10 +416,23 @@ test.describe('營業時間的橫條', () => {
 
   /** 色塊和框線真正畫在哪裡（鐘點與位置），從截圖的顏色讀：看時間字下面那幾點。 */
   async function painted(page: Page, bar: Locator) {
-    await bar.scrollIntoViewIfNeeded();
+    // 捲到畫面中間：底下黏著的「發布」那一塊蓋住的橫條，瀏覽器也算「看得到」，不會再捲。
+    await bar.evaluate((node) =>
+      node.scrollIntoView({ block: 'center', behavior: 'instant' })
+    );
     await page.mouse.move(0, 0);
     const track = await box(bar.locator('xpath=..'));
     const frame = await faceOf(bar);
+    // 拍的就是這一條，不是蓋在上面的東西。
+    expect(
+      await bar.evaluate(
+        (node, [x, y]) => node.contains(document.elementFromPoint(x, y)),
+        [
+          (frame.left + frame.right) / 2,
+          Math.round(frame.bottom - frame.round) - 2
+        ] as const
+      )
+    ).toBe(true);
     // 截圖只能從整數點開始：從軸左邊那一點拍，差的零頭量的時候加回去。
     const from = Math.floor(track.x);
     const shot = await page.screenshot({
@@ -624,8 +652,12 @@ test.describe('營業時間的橫條', () => {
       await measureAt(page, width, 100);
       const bar = page.locator('[data-weekly-row="1:0"]');
       await bar.scrollIntoViewIfNeeded();
-      await page.keyboard.press('Shift');
+      // 真的用鍵盤走到這一條：離開再按 Tab 回來。
       await bar.focus();
+      await page.keyboard.press('Shift+Tab');
+      await expect(bar).not.toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(bar).toBeFocused();
       await settle(page);
       expect(await bar.evaluate((node) => node.matches(':focus-visible'))).toBe(
         true

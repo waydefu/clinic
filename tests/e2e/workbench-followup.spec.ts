@@ -2713,6 +2713,62 @@ test.describe('followup page: register a follow-up and book it', () => {
     expect(server.posted).toHaveLength(2);
   });
 
+  test('改期的新時段剛被別人約走，月曆換上新的：日期留在原來的位置，第一次按就有效', async ({
+    page
+  }) => {
+    await serve(page, {
+      rows: [
+        visit('appointment_move', {
+          status: 'confirmed',
+          bookingKind: 'follow_up',
+          startsAt: hours(24),
+          endsAt: hours(24.5)
+        })
+      ],
+      moreFollowUpSlots: [96],
+      bookingFails: [
+        { status: 409, error: { code: 'CONFLICT', reason: 'SLOT_TAKEN' } }
+      ]
+    });
+    await open(page);
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const form = await openRescheduleFromCard(
+      page,
+      page.locator('#appointments [data-appointment-card="appointment_move"]')
+    );
+    await chooseWho(form, 'clinic');
+    await chooseCalendarSlot(form, 'slot_followup_open');
+    const send = form.locator('button[type="submit"]');
+    await send.evaluate((node) =>
+      node.scrollIntoView({ block: 'end', behavior: 'instant' })
+    );
+    await waitForScrollIdle(page);
+    // 還能約的那一天：重掛前後是同一天。
+    const day = form.locator('[data-slot-day]:not(.is-empty)').last();
+    const top = () => day.evaluate((node) => node.getBoundingClientRect().top);
+    const before = await top();
+    await send.click();
+    await expect(page.locator('#status')).toContainText('未改期');
+    await expect(
+      form.locator('[data-select-slot="slot_followup_open"]')
+    ).toHaveCount(0);
+    await expect(page.locator('#sync-text')).toContainText('有新資料');
+    await waitForScrollIdle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThan(1.5);
+
+    const scrolled = await page.evaluate(() => window.scrollY);
+    await day.click();
+    await expect(day).toHaveAttribute('aria-pressed', 'true');
+    const time = form.locator('[data-select-slot="slot_followup_96"]');
+    await expect(time).toBeInViewport();
+    // 當天的時段在下面：頁面只會往下捲到看得到它，不往回跳。
+    await waitForScrollIdle(page);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(
+      scrolled
+    );
+  });
+
   // 填到一半，標題下多出「有新資料」那一行時，手上的月曆不能往下掉：iPhone 的 Safari
   // 不會自己補捲動；會補的 WebKit 也晚一拍，按下去時才移位，那一下就不算。
   test('改期改到一半，上面多出「有新資料」那一行：月曆留在原來的位置', async ({
