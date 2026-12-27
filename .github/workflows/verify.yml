@@ -23,14 +23,22 @@ jobs:
       matrix:
         # <experiment>-<arm>-<motion>-<machine>
         run:
+          - refused-M-reduce-1
+          - patient-M-reduce-1
+          - phone-M-reduce-1
           - applied-M-both-1
-          - applied-T-both-1
+          - refused-M-full-1
+          - first-M-reduce-1
+          - patient-M-reduce-2
+          - patient-M-full-1
+          - phone-R-reduce-1
           - applied-P-both-1
-          - applied-D-both-1
           - applied-R-both-1
+          - refused-P-reduce-1
+          - phone-P-reduce-1
     env:
       RUN: ${{ matrix.run }}
-      MINUTES: '10'
+      MINUTES: '12'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,16 +85,17 @@ jobs:
 
       - name: Measure
         run: |
-          set -uo pipefail
+          # A failing test is a measurement here, not the end of the script.
+          set +e -uo pipefail
           IFS=- read -r EXPERIMENT ARM MOTION MACHINE <<< "$RUN"
           export ARM
           out=test-results-repro/out
           node scripts/repro-patch.mjs "$ARM"
           git diff --stat
-          export REPRO_UNTIL=$(( $(date +%s) + MINUTES * 60 ))
           run() {
             pnpm exec playwright test --project=webkit --repeat-each=2000 \
-              --retries=0 --reporter=dot "$@" > output.log 2>&1
+              --retries=0 --reporter=dot \
+              --global-timeout="$((MINUTES * 60000))" "$@" > output.log 2>&1
             grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)' output.log
           }
           if [ "$EXPERIMENT" = applied ]; then
@@ -96,6 +105,7 @@ jobs:
             echo "STYLES $RUN"
             awk -F'\t' '$5=="NOT" || $5=="MOVED"' "$out/applied.tsv" |
               cut -f2-7,9 | sort | uniq -c | sort -rn | head -40
+            grep -A3 -E '^ +(Error:|Test timeout)' output.log | sort | uniq -c | sort -rn | head -8
             exit 0
           fi
           export REPRO_WATCH=1
