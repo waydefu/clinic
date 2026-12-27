@@ -12,7 +12,7 @@ import {
   waitForScrollIdle
 } from './support/workbench.js';
 import { serve, visit } from './support/followup.js';
-import { hiddenByMenu, onlyText } from './support/text-size.js';
+import { hiddenByMenu, onlyText, settle } from './support/text-size.js';
 
 // 工作臺外框：每個頁面一個面板、舊網址仍可用、所有跳轉都先換到對的面板。
 
@@ -991,7 +991,7 @@ test.describe('線上資料', () => {
     return { a, release };
   }
 
-  test('記爽約後重讀時段的途中，背景更新帶來的新預約不會被蓋掉', async ({
+  test('記爽約後重讀時段的途中，背景更新等自己的先畫好；新預約之後照樣出現', async ({
     page
   }) => {
     const { rows } = await openToday(page);
@@ -1005,13 +1005,15 @@ test.describe('線上資料', () => {
       patientId: 'patient_appointment_c',
       patient: { name: '林雅婷', phone: '0922333444' }
     });
+    // 先換上的話，自己剛記的爽約會被當成別人改的（workbench-own-write.spec.ts）。
+    const read = page.waitForResponse('**/v1/bookings?*range=upcoming*');
     await page.locator('#sync-refresh').dispatchEvent('click');
+    await read;
     const c = page.locator(
       '#today-list [data-appointment-card="appointment_c"]'
     );
-    await expect(c).toHaveCount(1);
-    // 之後的背景更新都不回：畫面上只剩寫入那一次套用的結果。
-    await page.route('**/v1/bookings?*', () => {});
+    await settle(page);
+    await expect(c).toHaveCount(0);
     release();
     await expect(page.locator('#status')).toContainText('已標記爽約');
     await expect(c).toHaveCount(1);

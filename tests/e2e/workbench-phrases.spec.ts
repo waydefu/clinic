@@ -4,7 +4,7 @@ import { contact, said, serve, taipeiDay, visit } from './support/followup';
 import { linesOf } from './support/line-breaks';
 import { doubleText, partedNames, splitWords } from './support/text-size';
 import { expect, test } from './support/test';
-import { login, showPanel } from './support/workbench';
+import { login, settingsReady, showPanel } from './support/workbench';
 
 // 工作臺的短詞整組換行。WebKit 的 keep-all 在標點、括號旁邊不換行，和 Chromium 不同，
 // 所以兩個引擎都要跑。
@@ -50,6 +50,17 @@ async function open(
     fresh: true,
     path: '/staff?internalTestBooking=1'
   });
+}
+
+/** 這一頁的內容畫好了：回診與設定那幾頁打開才載入，太早量只量到空殼。 */
+async function drawn(page: Page, panel: string) {
+  await settingsReady(page);
+  if (panel === 'follow-up-section')
+    await expect(page.locator('[data-contact-row]').first()).toBeVisible();
+  if (panel === 'appointments-section')
+    await expect(
+      page.locator('#appointments [data-appointment-card]').first()
+    ).toBeVisible();
 }
 
 /** 自己掉到行首的標點：每一段文字逐字看，換行後第一個字是標點就記下那一段。 */
@@ -133,6 +144,7 @@ for (const [width, percent] of [
       'appointments-section'
     ]) {
       await showPanel(page, panel);
+      await drawn(page, panel);
       if (panel === 'week-section') {
         await expect(page.locator('.wk-list')).toBeVisible();
         // 那天可約、不開放的時間也展開來量。
@@ -326,6 +338,7 @@ for (const [width, percent] of [
       'audit-section'
     ]) {
       await showPanel(page, panel);
+      await drawn(page, panel);
       if (panel === 'booking-section')
         await expect(page.locator('#booking-consultant-field')).toBeVisible();
       if (panel === 'follow-up-section') {

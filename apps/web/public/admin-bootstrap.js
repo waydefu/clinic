@@ -95,7 +95,7 @@ import {
   motionMs,
   scrollToElement
 } from './modules/scroll-motion.js';
-import { afterPress } from './modules/press.js';
+import { afterPress, released, whenFree } from './modules/press.js';
 import { escapeHtml, phraseBreaks, phraseHtml } from './modules/ui-format.js';
 import { isPatientBirthMonthDay } from './vendor/domain/patient-identity.js';
 
@@ -106,10 +106,12 @@ const importConfirmModule = async () =>
 async function loadConfirmModule() {
   try {
     // 網路卡住時 import 不會失敗，只會一直等。
-    return await Promise.race([
-      importConfirmModule(),
-      new Promise((_, reject) => setTimeout(reject, 10_000, 'slow'))
-    ]);
+    return await whenFree(
+      Promise.race([
+        importConfirmModule(),
+        new Promise((_, reject) => setTimeout(reject, 10_000, 'slow'))
+      ])
+    );
   } catch (error) {
     if (error === 'slow')
       message('確認視窗載入失敗，請檢查網路後再試一次。', 'error');
@@ -153,6 +155,9 @@ const restrictedDom = [
   ...document.querySelectorAll('[data-admin-nav], [data-admin-only]')
 ];
 let client = apiClient;
+/** 各頁讀寫伺服器用這一個：結果等手放開才交出去，拿到就能直接改畫面（press.js）。 */
+const requestWhenFree = (path, options) =>
+  whenFree(client.request(path, options));
 let serverAuthority;
 let disposeBusinessView = () => {};
 let businessViewGeneration = 0;
@@ -176,8 +181,9 @@ async function activateBusinessView() {
   if (sessionStorage.getItem('calPilotCsrf')) {
     let prepareBusinessReauthentication;
     try {
-      ({ prepareBusinessReauthentication } =
-        await import('./modules/business-reauth.js'));
+      ({ prepareBusinessReauthentication } = await whenFree(
+        import('./modules/business-reauth.js')
+      ));
     } catch {
       if (isBusinessViewActivationCurrent(generation))
         availability.textContent = '現在開不了重新登入的畫面，請稍後再試。';
@@ -185,7 +191,7 @@ async function activateBusinessView() {
     }
     if (!isBusinessViewActivationCurrent(generation)) return;
     try {
-      await prepareBusinessReauthentication();
+      await whenFree(prepareBusinessReauthentication());
     } catch {
       if (isBusinessViewActivationCurrent(generation))
         availability.textContent = '現在開不了重新登入的畫面，請稍後再試。';
@@ -197,7 +203,7 @@ async function activateBusinessView() {
   let createBusinessViewAccessInvalidationCleanup;
   try {
     ({ initializeBusinessView, createBusinessViewAccessInvalidationCleanup } =
-      await import('./modules/business-view.js'));
+      await whenFree(import('./modules/business-view.js')));
   } catch {
     if (isBusinessViewActivationCurrent(generation))
       availability.textContent = '用量與匯出目前無法載入，請稍後再試。';
@@ -316,8 +322,8 @@ async function loadSettings() {
   settingsNote('正在載入設定頁…');
   let page;
   try {
-    page = await import('./modules/settings-page.js');
-    await page.loadSettingsStyles();
+    page = await whenFree(import('./modules/settings-page.js'));
+    await whenFree(page.loadSettingsStyles());
   } catch {
     // 模組沒抓到時瀏覽器會記住失敗，再 import 也不會重抓，只能重新載入頁面；
     // 樣式沒抓到則可以就地重試。
@@ -365,13 +371,13 @@ const followUpContext = {
   message,
   render,
   renderNav: () => renderNavCounts(),
-  request: (path, options) => client.request(path, options),
+  request: requestWhenFree,
   runUiAction
 };
 
 function warmFollowUp() {
   if (state?.online !== true || followupWarm !== undefined) return;
-  followupWarm = import('./modules/followup-page.js').then(
+  followupWarm = whenFree(import('./modules/followup-page.js')).then(
     (page) => {
       followupPage = page;
       render();
@@ -387,10 +393,10 @@ function loadFollowUp() {
     elements['follow-up-summary'].textContent = '正在載入回診頁…';
     elements['follow-up-summary'].removeAttribute('data-ready');
     try {
-      followupPage = await import('./modules/followup-page.js');
+      followupPage = await whenFree(import('./modules/followup-page.js'));
       // 橫幅和今天頁共用一份樣式。
-      await loadDailyStyles();
-      await followupPage.loadFollowUpStyles();
+      await whenFree(loadDailyStyles());
+      await whenFree(followupPage.loadFollowUpStyles());
     } catch {
       // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
       elements['follow-up-summary'].textContent =
@@ -541,7 +547,7 @@ function renderGate() {
 // 登出進行中與尚未登入（開機第一次讀取）不算。卡片模組收到 401 才載入；載入失敗就
 // 重新載入頁面，同樣回到登入流程。
 const showEnded = () =>
-  import('./modules/session-ended.js').then(
+  whenFree(import('./modules/session-ended.js')).then(
     (card) => card.showSessionEnded(),
     () => location.reload()
   );
@@ -609,8 +615,9 @@ function runCalendarPilotLogout(control) {
     control,
     pendingLabel: '登出中…',
     action: async () => {
-      const { runWorkbenchCalendarPilotLogout } =
-        await import('./modules/pilot-google-totp-session.js');
+      const { runWorkbenchCalendarPilotLogout } = await whenFree(
+        import('./modules/pilot-google-totp-session.js')
+      );
       return runWorkbenchCalendarPilotLogout({
         post,
         render: () => {
@@ -769,7 +776,7 @@ async function runUiAction({
       try {
         return await action();
       } finally {
-        await new Promise(afterPress);
+        await released();
       }
     }
   });
@@ -847,7 +854,12 @@ function forgetDrafts() {
   elements['follow-up-list'].replaceChildren();
 }
 
-async function post(path, body = {}) {
+let transport; // 第一次線上寫入時載入
+/**
+ * 寫入。`accepted`：伺服器一收下就叫，只能記「這份已經送出去了」，不能動畫面——畫面要等
+ * 放開，那一下的 click 會先跑，不能把已經存好的說成還沒存。
+ */
+async function post(path, body = {}, accepted = undefined) {
   const previousSession = {
     authenticated: state?.session?.authenticated === true,
     accountId: state?.session?.account?.id,
@@ -906,89 +918,109 @@ async function post(path, body = {}) {
   )
     throw new Error('目前合成帳號沒有執行此動作的權限。');
 
-  let committed = false;
+  // 收到回應之後：先等手放開，再把「換資料＋重畫」連著做（onCommitted），中間不等任何東西。
+  // 寫入開始到畫好，背景讀到的先不換上：它可能已經含這一次。
+  const onCommitted = (next) => {
+    setState(next);
+    const account = state?.session?.account;
+    const sessionChanged =
+      previousSession.authenticated !==
+        (state?.session?.authenticated === true) ||
+      previousSession.accountId !== account?.id ||
+      previousSession.role !== account?.role;
+    if (
+      path === '/workspace/login' ||
+      path === '/workspace/logout' ||
+      sessionChanged
+    )
+      forgetDrafts();
+    if (['/workspace/logout', '/reset'].includes(path)) return;
+    enforceRoleDomBoundary();
+    // 自己剛送出的寫入：展開中的卡片不把這次更新當成「別人改的」。
+    ownWrite = true;
+    try {
+      render();
+      drawSavedCard(path);
+      cardModule?.noteOwnWrite();
+    } finally {
+      ownWrite = false;
+    }
+    // 線上寫入只套用本機能推得出的欄位；背景重讀一次，與伺服器最終對齊。
+    if (isInternalTestBookingEnabled() && !path.startsWith('/workspace/')) {
+      sync?.discard();
+      void sync?.refresh();
+    }
+  };
+  const onAccepted = () => {
+    // 寫入前就開始讀的背景更新要重讀。
+    sync?.discard();
+    accepted?.();
+  };
+  const resume = sync?.hold();
   try {
     if (isInternalTestBookingEnabled()) {
-      const { applyEditWrite, commitInternalTestBookingWrite } =
-        await import('./modules/internal-test-booking-transport.js');
-      setState(
-        await commitInternalTestBookingWrite({
-          path,
-          body,
-          state,
-          request: (nextPath, nextOptions) =>
-            client.request(nextPath, nextOptions),
-          currentState: () => state,
-          applyContractWrite: (writePath, writeBody, writeResult) => {
-            // 寫入前就開始讀的背景更新要重讀，不能在接下來的等待中換上畫面。
-            sync?.discard();
-            if (
-              !applyEditWrite(
-                state,
-                writePath,
-                writeBody,
-                writeResult,
-                new Date().toISOString()
-              )
+      transport = await import('./modules/internal-test-booking-transport.js');
+      await transport.commitInternalTestBookingWrite({
+        path,
+        body,
+        state,
+        request: (nextPath, nextOptions) =>
+          client.request(nextPath, nextOptions),
+        currentState: () => state,
+        applyContractWrite: (writePath, writeBody, writeResult) => {
+          if (
+            !transport.applyEditWrite(
+              state,
+              writePath,
+              writeBody,
+              writeResult,
+              new Date().toISOString()
             )
-              applyContractWrite(writePath, writeBody, writeResult);
-            committed = true;
-            return state;
-          },
-          onCommitted: (nextState) => {
-            setState(nextState);
-            committed = true;
-          }
-        })
-      );
+          )
+            applyContractWrite(writePath, writeBody, writeResult);
+          return state;
+        },
+        onAccepted,
+        released,
+        onCommitted
+      });
     } else {
       const result = await client.request(path, {
         method: 'POST',
         body: JSON.stringify(body)
       });
-      if (Array.isArray(result?.appointments)) {
-        setState(result);
-      } else if (path === '/schedule/publish') {
-        setState(await client.request('/state'));
-      } else {
-        applyContractWrite(path, body, result);
+      const next =
+        path === '/schedule/publish' && !Array.isArray(result?.appointments)
+          ? await client.request('/state')
+          : result;
+      onAccepted();
+      await released();
+      if (Array.isArray(next?.appointments)) onCommitted(next);
+      else {
+        applyContractWrite(path, body, next);
+        onCommitted(state);
       }
-      committed = true;
     }
+  } catch (error) {
+    // 沒存成也一樣：呼叫的人接著會收起表單或寫原因，正按著就等放開。
+    await released();
+    throw error;
   } finally {
-    if (committed) {
-      // 正按著別的按鈕：放開再重畫（同 runUiAction）。
-      await new Promise(afterPress);
-      const sessionChanged =
-        previousSession.authenticated !==
-          (state?.session?.authenticated === true) ||
-        previousSession.accountId !== state?.session?.account?.id ||
-        previousSession.role !== state?.session?.account?.role;
-      if (
-        path === '/workspace/login' ||
-        path === '/workspace/logout' ||
-        sessionChanged
-      )
-        forgetDrafts();
-      if (!['/workspace/logout', '/reset'].includes(path)) {
-        enforceRoleDomBoundary();
-        // 自己剛送出的寫入：展開中的卡片不把這次更新當成「別人改的」。
-        ownWrite = true;
-        try {
-          render();
-          cardModule?.noteOwnWrite();
-        } finally {
-          ownWrite = false;
-        }
-        // 線上寫入只套用本機能推得出的欄位；背景重讀一次，與伺服器最終對齊。
-        if (isInternalTestBookingEnabled() && !path.startsWith('/workspace/')) {
-          sync?.discard();
-          void sync?.refresh();
-        }
-      }
-    }
+    resume?.();
   }
   return state;
+}
+
+/**
+ * 剛存的就是開著的那張卡片，而它在沒顯示的那一頁（存的時候換了頁）：render 只畫顯示中的，
+ * 這裡把那一頁也畫好；等切回去才畫，就分不出是自己剛存的。存的是別筆就不畫：那張卡片上
+ * 若有別人的修改，切回去要照樣提醒。
+ */
+function drawSavedCard(path) {
+  const panel = cardModule?.openCardPanel();
+  if (panel === undefined || panel === activePanel) return;
+  if (path.startsWith(`/bookings/${cardModule.openCardId()}/`))
+    PANEL_DRAW[panel]?.(false);
 }
 
 function releaseOverlaySlot(slot, appointmentId) {
@@ -1152,7 +1184,7 @@ function loadDailyStyles() {
 /** 樣式還沒好就先去載，好了再畫；回傳 true＝現在就能畫。 */
 function dailyStylesReady(draw) {
   if (dailyReady) return true;
-  loadDailyStyles().then(
+  whenFree(loadDailyStyles()).then(
     () => {
       dailyReady = true;
       draw();
@@ -1176,7 +1208,9 @@ const VISIT_NOT_DUE = {
 let isVisitDue;
 let visitTiming;
 function loadVisitTiming() {
-  visitTiming ??= import('./vendor/domain/appointment-visit-timing.js')
+  visitTiming ??= whenFree(
+    import('./vendor/domain/appointment-visit-timing.js')
+  )
     .then((module) => {
       isVisitDue = (transition, id) =>
         module.isVisitTransitionDue(
@@ -1437,7 +1471,7 @@ const pickerContext = {
     setState(next);
     if (activePanel === 'booking-section') drawBooking();
   },
-  request: (path, options) => client.request(path, options),
+  request: requestWhenFree,
   editingFollowUps,
   message,
   post,
@@ -1453,7 +1487,7 @@ async function picker(name, host, ...args) {
   const isLatest = pickerTurn(host);
   let pickers;
   try {
-    pickers = await import('./modules/slot-pickers.js');
+    pickers = await whenFree(import('./modules/slot-pickers.js'));
     if (!isLatest()) return;
     await pickers[name](pickerContext, ...args);
   } catch {
@@ -1586,16 +1620,12 @@ const bookingContext = {
   goToAppointment: (id) => showAppointment(id),
   isActive: () => activePanel === 'booking-section',
   message,
-  noteSaveFailed: async () =>
-    isInternalTestBookingEnabled() &&
-    (
-      await import('./modules/internal-test-booking-transport.js')
-    ).consumeNoteSaveFailure(),
+  noteSaveFailed: () => transport?.consumeNoteSaveFailure() === true,
   open: openBookingWorkflow,
   picker,
   post,
   readSlotMonth: async (month) =>
-    (await import('./modules/slot-pickers.js')).readSlotMonth(
+    (await whenFree(import('./modules/slot-pickers.js'))).readSlotMonth(
       pickerContext,
       month
     ),
@@ -1614,10 +1644,10 @@ function loadBooking() {
     note.textContent = '正在載入…';
     let page;
     try {
-      page = await import('./modules/booking-page.js');
+      page = await whenFree(import('./modules/booking-page.js'));
       bookingModule = page;
-      await loadDailyStyles();
-      await page.loadBookingStyles();
+      await whenFree(loadDailyStyles());
+      await whenFree(page.loadBookingStyles());
     } catch {
       // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
       note.textContent = '建立預約目前無法載入，請檢查網路後再試一次。';
@@ -1761,7 +1791,7 @@ function maybeShowDailyNotice() {
   import('./modules/daily-notice.js')
     .then(async (module) => {
       // 等展開動畫收掉再跳，視窗才不會疊在蓋板上。
-      await opening;
+      await whenFree(opening);
       await module.showDailyNotice(state);
     })
     .catch(() => {});
@@ -2072,7 +2102,7 @@ async function openOrdinaryBookingWorkflow(options) {
 async function workbenchReady() {
   for (let waited = 0; waited < 10_000; waited += 50) {
     if (state?.workspace?.authenticated === true) return true;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await whenFree(new Promise((resolve) => setTimeout(resolve, 50)));
   }
   message('工作臺還沒讀完資料，那一筆沒有打開。請回日曆再按一次。', 'error');
   return false;
@@ -2245,7 +2275,7 @@ elements['week-view'].addEventListener('click', async (event) => {
 async function loadCard() {
   try {
     setCardModule(
-      cardModule ?? (await import('./modules/appointment-card.js'))
+      cardModule ?? (await whenFree(import('./modules/appointment-card.js')))
     );
     ownBookings.splice(0).forEach(cardModule.noteOwnBooking);
     return cardModule;
@@ -2293,7 +2323,11 @@ function runCardAction(kind, id, payload, control) {
     pendingMessage: plan.working,
     action: async () => {
       try {
-        return await post(`/bookings/${id}/${plan.path}`, plan.body(payload));
+        return await post(
+          `/bookings/${id}/${plan.path}`,
+          plan.body(payload),
+          () => cardModule.markSent(control)
+        );
       } catch (error) {
         // 收起原因那一格，最新的資料才會換上來。
         const panel = control.closest('.appt-panel');
@@ -2607,7 +2641,7 @@ async function revealFollowUpForm(id) {
   await loadFollowUp();
   editingFollowUps.add(id);
   render();
-  const form = await followupPage?.settledForm(id);
+  const form = await whenFree(followupPage?.settledForm(id));
   // 捲到這一列的最上面：剛出現的結果訊息下面就是客人的名字，看得出在替誰登錄。
   scrollToElement(
     form?.closest('[data-followup-row]'),
@@ -2664,7 +2698,7 @@ onFollowUpClick(async (event) => {
   const id = button.dataset.followUpCancel;
   const online = isInternalTestBookingEnabled();
   const panels = online
-    ? await import('./modules/online-panels.js')
+    ? await whenFree(import('./modules/online-panels.js'))
     : undefined;
   // 標題已經問「改為不用回診？」，內文不再問一次（與線上版一致）；用「也會」不用
   // 「會一併」，窄畫面才不會拆成「會一／併移除」（畫面驗收 12/18）。
@@ -2748,8 +2782,8 @@ onRows('click', async (event) => {
     // 雙面版面的模組與樣式只在列印時才載入，不佔初始載入預算。
     let intake;
     try {
-      intake = await import('./modules/intake-sheet.js');
-      await intake.loadIntakeStylesheet();
+      intake = await whenFree(import('./modules/intake-sheet.js'));
+      await whenFree(intake.loadIntakeStylesheet());
     } catch {
       // 樣式沒抓到可以再按一次；程式沒抓到只能重新載入。
       if (intake === undefined) moduleFailed('列印版面');
@@ -2760,9 +2794,11 @@ onRows('click', async (event) => {
     sheet.hidden = false;
     sheet.removeAttribute('aria-hidden');
     // 線稿與 logo 要先解碼完，列印預覽才不會缺圖。
-    await Promise.all(
-      [...sheet.querySelectorAll('img')].map((image) =>
-        image.decode().catch(() => undefined)
+    await whenFree(
+      Promise.all(
+        [...sheet.querySelectorAll('img')].map((image) =>
+          image.decode().catch(() => undefined)
+        )
       )
     );
     window.print();
@@ -2780,7 +2816,9 @@ onRows('click', async (event) => {
   if (action === 'correct_no_show') {
     let correctNoShow;
     try {
-      ({ correctNoShow } = await import('./modules/no-show-correction.js'));
+      ({ correctNoShow } = await whenFree(
+        import('./modules/no-show-correction.js')
+      ));
     } catch {
       moduleFailed('更正功能');
       return;
@@ -2831,8 +2869,9 @@ onRows('click', async (event) => {
         // 舊模式不會收到這個代碼，流程照舊；驗證碼模組用到才載入。
         return remove().catch(async (error) => {
           if (!String(error?.code).startsWith('STEP_UP_')) throw error;
-          const { sharedStaffStepUp, stepUpErrorMessage } =
-            await import('./modules/staff-step-up.js');
+          const { sharedStaffStepUp, stepUpErrorMessage } = await whenFree(
+            import('./modules/staff-step-up.js')
+          );
           try {
             return await sharedStaffStepUp().recover(error, remove);
           } catch (failure) {
@@ -2935,10 +2974,11 @@ onRows('submit', async (event) => {
     let said;
     const save = async (basis, again = false) => {
       try {
-        const saved = await post(`/bookings/${appointmentId}/notes`, {
-          ...note,
-          seenNotes: basis
-        });
+        const saved = await post(
+          `/bookings/${appointmentId}/notes`,
+          { ...note, seenNotes: basis },
+          () => cardModule.markSent(notesForm, note)
+        );
         unsureNotes.delete(appointmentId);
         return saved;
       } catch (error) {
@@ -2947,7 +2987,7 @@ onRows('submit', async (event) => {
         if (error.reason !== 'APPOINTMENT_NOTES_CHANGED') throw error;
         // 打字時先讀好、還沒套用的那一份已經過時。
         sync?.discard();
-        const fresh = await client.request('/state').then(
+        const fresh = await requestWhenFree('/state').then(
           (next) => next.appointments.find(({ id }) => id === appointmentId),
           () => undefined
         );
@@ -3012,14 +3052,15 @@ onRows('submit', async (event) => {
     pendingMessage: '正在改期，請稍候。',
     action: async () => {
       try {
-        return await post(`/bookings/${id}/reschedule`, {
-          slotId,
-          changeRequestedBy
-        });
+        return await post(
+          `/bookings/${id}/reschedule`,
+          { slotId, changeRequestedBy },
+          () => cardModule.markSent(form)
+        );
       } catch (error) {
         if (error.code === 'CONFLICT' && form.isConnected)
           await (
-            await import('./modules/slot-pickers.js')
+            await whenFree(import('./modules/slot-pickers.js'))
           ).rescheduleTaken(pickerContext, form, id, slotId, error.code);
         throw error;
       }

@@ -23,7 +23,7 @@ import {
   telHref
 } from './contact-view-model.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
-import { afterPress, pressing } from './press.js';
+import { afterPress, pressing, whenFree } from './press.js';
 import { assertRenderable } from './trusted-html.js';
 import { icon } from './icons.js';
 import { scrollToElement } from './scroll-motion.js';
@@ -812,7 +812,7 @@ export function bindFollowUpPage(ctx) {
     if (row && writing.has(keyOf(row))) return;
     if (outcomeButton?.dataset.contactOutcome === 'book' && row) {
       try {
-        (await import('./booking-page.js')).bookContact(row);
+        (await whenFree(import('./booking-page.js'))).bookContact(row);
       } catch {
         return ctx.message(
           '建立預約沒有載入，請重新載入頁面後再試一次。',

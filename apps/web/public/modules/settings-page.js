@@ -21,6 +21,7 @@ import {
   renderWeekly,
   sameClosure
 } from './settings-view.js';
+import { whenFree } from './press.js';
 import { taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 
@@ -190,7 +191,7 @@ function showTheirs(ctx, draft, title = '別人剛存的公告') {
 // 衝突後：欄位留著，只把版本號換成最新並顯示別人那一版；讀不到就維持原樣並說明。
 async function keepMineShowTheirs(ctx, latest) {
   try {
-    const theirs = latest ?? (await readAnnouncementDraft());
+    const theirs = latest ?? (await whenFree(readAnnouncementDraft()));
     announcementRevision = theirs.revision;
     showTheirs(ctx, theirs);
   } catch {
@@ -235,7 +236,7 @@ function loadAnnouncement(ctx) {
     announcementReading(line, true);
   if (announcementLoad !== undefined) return;
   announcementBefore ??= JSON.stringify(announcementFields(ctx));
-  announcementLoad = readAnnouncementDraft()
+  announcementLoad = whenFree(readAnnouncementDraft())
     .then((draft) => {
       announcementRevision = draft.revision;
       // 只收自己寫的；讀的期間換成別的訊息就不動。

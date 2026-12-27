@@ -1,3 +1,4 @@
+import { whenFree } from './press.js';
 import { taipeiTodayDate } from './taipei-time.js';
 import { appendPhrases } from './ui-format.js';
 
@@ -622,7 +623,7 @@ export function createBusinessWriteRunner({
       // This is deliberately the first asynchronous operation. The request
       // event reaches Firebase synchronously from the user's submit gesture.
       const reauthToken = googleReauth
-        ? await requestToken({ target, signal: controller.signal })
+        ? await whenFree(requestToken({ target, signal: controller.signal }))
         : undefined;
       if (!isViewActive() || controller.signal.aborted) return false;
       const early = changed();
@@ -786,13 +787,15 @@ export function initializeBusinessView({
   };
   // 這一頁只用商務交付這一組路徑，前綴寫在這一處。
   const api = (path, options = {}) =>
-    requestBusinessApi(`/v1/business-delivery/${path}`, {
-      ...options,
-      signal: options.signal ?? viewController.signal,
-      storage,
-      target,
-      fetchImpl
-    });
+    whenFree(
+      requestBusinessApi(`/v1/business-delivery/${path}`, {
+        ...options,
+        signal: options.signal ?? viewController.signal,
+        storage,
+        target,
+        fetchImpl
+      })
+    );
   const nextKey = (action, payload) =>
     getBusinessWriteIdempotencyKey(action, payload, csrf);
   const clearKey = (action, payload) =>
@@ -805,10 +808,12 @@ export function initializeBusinessView({
   const loadStepUpView = () => {
     if (stepUpView) return Promise.resolve(stepUpView.stepUp);
     // 卡住 30 秒就當成沒載到，按鈕才不會一直停用。
-    stepUpLoading ??= Promise.race([
-      loadStepUp(),
-      new Promise((resolve) => setTimeout(resolve, 30_000))
-    ])
+    stepUpLoading ??= whenFree(
+      Promise.race([
+        loadStepUp(),
+        new Promise((resolve) => setTimeout(resolve, 30_000))
+      ])
+    )
       .then((module) => {
         if (module && isViewActive())
           stepUpView = module.attachStaffStepUp({

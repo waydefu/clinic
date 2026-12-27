@@ -489,6 +489,9 @@ function live() {
   return current;
 }
 export const openCardId = () => live()?.id;
+/** 開著的卡片在哪一頁。 */
+export const openCardPanel = () =>
+  live()?.row.closest('[data-workspace-panel]')?.id;
 
 /** 登出、換帳號：填到一半的內容不留給下一個人。 */
 export function forgetCards() {
@@ -504,8 +507,21 @@ export function forgetCards() {
 export const isCardDirty = () =>
   live() !== undefined && unsaved(current.detail);
 function unsaved(detail) {
-  if (detail.querySelector('.appt-panel:not([hidden])') !== null) return true;
+  if (detail.querySelector('.appt-panel:not([hidden], [data-sent])') !== null)
+    return true;
   return notesTyped(detail);
+}
+/**
+ * 伺服器收下了，畫面還在等手放開：先記成存好了，那一下 click 換到別張卡片時才不會問
+ * 「還有還沒存的內容」。`note` 是送出的備註：之後又改過的欄位照樣算還沒存。
+ */
+export function markSent(inside, note) {
+  inside.closest('.appt-panel')?.setAttribute('data-sent', '');
+  if (note === undefined) return;
+  for (const field of inside.querySelectorAll('input'))
+    if (field.type === 'checkbox')
+      field.defaultChecked = note.noteTags.includes(field.value);
+    else field.defaultValue = note.noteText;
 }
 const notesTyped = (detail) =>
   [...detail.querySelectorAll('.notes-form input')].some((field) =>
@@ -1013,6 +1029,7 @@ export async function showCardPanel(kind, opener) {
   if (form === null) return undefined;
   for (const panel of current.detail.querySelectorAll('.appt-panel'))
     panel.hidden = panel !== form;
+  form.removeAttribute('data-sent');
   // 收起「更多」：不讓「刪除紀錄」緊貼在表單上面，手機上會按錯。
   current.detail.querySelector('[data-card-more]')?.removeAttribute('open');
   clearError(form);

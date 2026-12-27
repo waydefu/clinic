@@ -21,12 +21,35 @@ export function afterPress(task) {
   else task();
 }
 
+export const released = () => new Promise(afterPress);
+
+/**
+ * 等伺服器或等檔案一律用這個包起來：等到之後（成功或失敗），正按著就再等放開，才輪到呼叫的
+ * 人改畫面。前一次等過的不算，等的時候人可能又按下去了。放開之後到畫好之間不能再等別的。
+ * @template T
+ * @param {T | Promise<T>} waitingFor
+ * @returns {Promise<T>}
+ */
+export async function whenFree(waitingFor) {
+  try {
+    return await waitingFor;
+  } finally {
+    await released();
+  }
+}
+
 function release() {
   window.clearTimeout(timer);
   held = undefined;
   const tasks = [...waiting];
   waiting.clear();
-  for (const task of tasks) task();
+  for (const task of tasks)
+    try {
+      task();
+    } catch (error) {
+      // 一個出錯不能連累後面的：等在那裡的人會永遠等不到。
+      reportError(error);
+    }
 }
 const releaseIn = (ms) => {
   window.clearTimeout(timer);

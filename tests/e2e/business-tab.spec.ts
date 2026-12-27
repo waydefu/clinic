@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../../apps/api/src/platform/authorization/rbac.js';
 import { ROLES } from '../../packages/domain/src/roles.js';
+import { pressOn, watchClicks } from './support/press.js';
+import { settle } from './support/text-size.js';
 import { login, suppressDailyNotice, switchRole } from './support/workbench.js';
 
 const FIREBASE_CONFIG = {
@@ -1117,54 +1119,88 @@ test.describe('用量與匯出工作區', () => {
     expect(writes[1]?.headers['x-csrf-token']).toBe('csrf_synthetic_test');
   });
 
-  test('a new export shows up in the recent-export choices at once', async ({
-    page
-  }) => {
-    await enableServerSession(page);
-    const exportId = `exp_${'c'.repeat(40)}`;
-    let created = false;
-    await page.route('**/v1/business-delivery/**', async (route) => {
-      const request = route.request();
-      const path = new URL(request.url()).pathname;
-      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
-      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
-      if (path.endsWith('/pending-deletion'))
-        return json(route, { patients: [] });
-      if (path === '/v1/business-delivery/exports') {
-        if (request.method() === 'POST') {
-          created = true;
+  // 存檔的回應、之後重讀的清單回來時手正按著別的按鈕：都等放開才換上（modules/press.js）。
+  for (const phase of [
+    '',
+    '，存檔的回應回來時正按著按鈕',
+    '，之後的重讀回來時正按著按鈕'
+  ])
+    test(`a new export shows up in the recent-export choices at once${phase}`, async ({
+      page
+    }) => {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let reached = false;
+      const wait = async (when: string) => {
+        if (phase === '' || !phase.includes(when)) return;
+        reached = true;
+        await gate;
+      };
+      await enableServerSession(page);
+      const exportId = `exp_${'c'.repeat(40)}`;
+      let created = false;
+      await page.route('**/v1/business-delivery/**', async (route) => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+        if (path.endsWith('/milestones'))
+          return json(route, INITIAL_MILESTONES);
+        if (path.endsWith('/pending-deletion'))
+          return json(route, { patients: [] });
+        if (path === '/v1/business-delivery/exports') {
+          if (request.method() === 'POST') {
+            await wait('存檔');
+            created = true;
+            return json(route, {
+              exportId,
+              status: 'ready',
+              format: 'csv',
+              from: '2026-09-01',
+              to: '2026-09-30',
+              rowCount: 2,
+              byteLength: 100,
+              sha256: 'a'.repeat(64),
+              createdAt: '2026-10-01T00:00:00.000Z',
+              downloadExpiresAt: '2026-10-02T00:00:00.000Z',
+              downloadsRemaining: 3,
+              purgeAt: '2026-10-03T00:00:00.000Z'
+            });
+          }
+          if (created) await wait('重讀');
           return json(route, {
-            exportId,
-            status: 'ready',
-            format: 'csv',
-            from: '2026-09-01',
-            to: '2026-09-30',
-            rowCount: 2,
-            byteLength: 100,
-            sha256: 'a'.repeat(64),
-            createdAt: '2026-10-01T00:00:00.000Z',
-            downloadExpiresAt: '2026-10-02T00:00:00.000Z',
-            downloadsRemaining: 3,
-            purgeAt: '2026-10-03T00:00:00.000Z'
+            exports: created
+              ? [{ exportId, label: '2026-09-01 至 2026-09-30' }]
+              : []
           });
         }
-        return json(route, {
-          exports: created
-            ? [{ exportId, label: '2026-09-01 至 2026-09-30' }]
-            : []
-        });
+        return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+      });
+      await page.goto('/staff#business-section');
+      await page.getByRole('button', { name: '匯出預約', exact: true }).click();
+      const choices = page.locator('select[name="recentExport"] option');
+      await expect(choices).toHaveCount(1);
+      await page.getByLabel('起始日期').fill('2026-09-01');
+      await page.getByLabel('結束日期').fill('2026-09-30');
+      await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
+      if (phase !== '') {
+        await expect.poll(() => reached).toBe(true);
+        await settle(page);
+        const tab = page.getByRole('button', { name: '匯出預約', exact: true });
+        const press = await pressOn(page, tab, '滑鼠');
+        const clicks = await watchClicks(page, tab);
+        const before = await tab.boundingBox();
+        await press.down();
+        const back = page.waitForResponse('**/v1/business-delivery/exports');
+        release();
+        await back;
+        await settle(page);
+        expect(await tab.boundingBox()).toEqual(before);
+        await expect(choices).toHaveCount(1);
+        await press.up();
+        expect(await clicks()).toEqual([true]);
       }
-      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+      await expect(choices).toHaveCount(2);
     });
-    await page.goto('/staff#business-section');
-    await page.getByRole('button', { name: '匯出預約', exact: true }).click();
-    const choices = page.locator('select[name="recentExport"] option');
-    await expect(choices).toHaveCount(1);
-    await page.getByLabel('起始日期').fill('2026-09-01');
-    await page.getByLabel('結束日期').fill('2026-09-30');
-    await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
-    await expect(choices).toHaveCount(2);
-  });
 
   test('an export made before a reload can be opened again', async ({
     page

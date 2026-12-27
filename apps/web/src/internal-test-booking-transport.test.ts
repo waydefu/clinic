@@ -3542,6 +3542,59 @@ describe('commitInternalTestBookingWrite', () => {
     expect(screen.appointments[0].status).toBe('arrived');
   });
 
+  // 手正按著時，要讀的先讀完，再等放開；換資料到畫好是同一口氣，中間插不進別的重畫。
+  it.each(['cancel', 'arrive'])(
+    'touches the screen only after the release, then changes and draws in one go (%s)',
+    async (step) => {
+      const screen: any = sampleState();
+      const before = structuredClone(screen);
+      const order: string[] = [];
+      let release = () => {};
+      const pressed = new Promise<void>((resolve) => (release = resolve));
+      const done = commitInternalTestBookingWrite({
+        path: `/bookings/appointment_c1_001/${step}`,
+        state: screen,
+        currentState: () => screen,
+        request: () => {
+          order.push('回應');
+          return Promise.resolve({
+            appointmentId: 'appointment_c1_001',
+            status: step === 'cancel' ? 'cancelled' : 'arrived'
+          });
+        },
+        onAccepted: () => order.push('收下'),
+        refreshOccupancy: (_request: unknown, current: unknown) => {
+          order.push('重讀');
+          return Promise.resolve(current);
+        },
+        released: () => {
+          order.push('等放開');
+          return pressed;
+        },
+        applyContractWrite: () => {
+          order.push('換資料');
+          // 換好的下一刻就要畫：排在後面的工作只能更晚。
+          void Promise.resolve().then(() => order.push('別的工作'));
+          screen.appointments[0].status = 'arrived';
+          return screen;
+        },
+        onCommitted: () => order.push('畫')
+      });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const waited = [
+        '回應',
+        '收下',
+        ...(step === 'cancel' ? ['重讀'] : []),
+        '等放開'
+      ];
+      expect(order).toEqual(waited);
+      expect(screen).toEqual(before);
+      release();
+      await done;
+      expect(order).toEqual([...waited, '換資料', '畫', '別的工作']);
+    }
+  );
+
   // 寫入後重讀時段的途中，背景更新換上較新的資料：只能把時段併進去。
   it.each([
     ['answers', false],

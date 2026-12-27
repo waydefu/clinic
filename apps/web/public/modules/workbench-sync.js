@@ -48,8 +48,10 @@ export function createWorkbenchSync({
   let lastAt = 0;
   let shownAt = 0;
   let generation = 0;
+  // 正在寫入的有幾筆：讀到的可能已經含自己剛存的，先換上會被說成「別人改的」。
+  let writing = 0;
   const flush = () => {
-    if (pending === undefined || isEditing()) return;
+    if (pending === undefined || writing > 0 || isEditing()) return;
     const next = pending;
     pending = undefined;
     apply(next);
@@ -76,7 +78,8 @@ export function createWorkbenchSync({
         pending = next;
         pendingAt = lastAt = now();
         flush();
-        if (pending !== undefined) report(true);
+        // 等自己的寫入畫好就會換上，不用說「有新資料」。
+        if (pending !== undefined && writing === 0) report(true);
       } catch {
         report(false);
       }
@@ -89,6 +92,15 @@ export function createWorkbenchSync({
   return {
     refresh,
     flush,
+    // 寫入開始到畫好：這期間讀到的先不換上。回傳的函式＝結束了，只能叫一次。
+    hold: () => {
+      writing += 1;
+      return () => {
+        writing -= 1;
+        flush();
+        if (pending !== undefined && writing === 0) report(true);
+      };
+    },
     // 409：別台已改過資料，立刻重讀。
     afterFailure: (error) =>
       error?.code === 'CONFLICT' ? refresh() : undefined,

@@ -18,5 +18,6 @@ export const WEBKIT_SPECS = [
   'calendar-steps.spec.ts',
   'phone-matrix.spec.ts',
   'workbench-phrases.spec.ts',
-  'workbench-press.spec.ts'
+  'workbench-press.spec.ts',
+  'workbench-own-write.spec.ts'
 ];

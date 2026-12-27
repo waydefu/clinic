@@ -1066,16 +1066,19 @@ async function submit(ctx, event) {
         }
         submitting = true;
         tellReview('sending', { candidateId: suggested });
-        return ctx.post('/bookings', bookingBody(ctx));
+        return ctx.post('/bookings', bookingBody(ctx), () => {
+          // 已經建好，只是畫面還在等手放開：那一下按「先不要」或換頁，不問「還沒建立」。
+          if (round === mine) touched = false;
+        });
       },
-      onSuccess: async () => {
+      onSuccess: () => {
         const created = ctx.state.appointments.find(
           (item) => item.slotId === bookedSlot.id && item.status === 'confirmed'
         );
         if (who !== undefined) noticeMemory.set(who.patientId, channel);
         // 約好的客人不用再打：回到回診頁時重讀那份清單。
         window.dispatchEvent(new CustomEvent('contacts:changed'));
-        const noteLost = await ctx.noteSaveFailed();
+        const noteLost = ctx.noteSaveFailed();
         submitting = false;
         const same = round === mine;
         if (same) clear(ctx);

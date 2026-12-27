@@ -2,6 +2,7 @@ import { bookableSlots } from './admin-view.js';
 import { PERMISSIONS } from './constants.js';
 import { noticeMemory } from './contact-view-model.js';
 import { decisionExtras } from './followup-page.js';
+import { whenFree } from './press.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import {
@@ -24,7 +25,7 @@ const turns = new WeakMap();
 async function stylesReady(host) {
   const turn = {};
   turns.set(host, turn);
-  await loadSlotCalendarStyles();
+  await whenFree(loadSlotCalendarStyles());
   return turns.get(host) === turn;
 }
 
