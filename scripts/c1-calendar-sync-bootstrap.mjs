@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
-
 import { isDirectRun } from './direct-run.mjs';
+import { openFirestore } from './firestore-database.mjs';
 import { isUtcIsoTimestamp } from '../apps/web/public/vendor/domain/timestamp.js';
 import { ISOLATED_C1_PROJECT_ID } from './internal-test-c1-identity.mjs';
 
@@ -91,9 +89,7 @@ export function planC1CalendarSyncBootstrap(environment, now = new Date()) {
 
 export async function bootstrapC1CalendarSync(environment = process.env) {
   const plan = planC1CalendarSyncBootstrap(environment);
-  if (getApps().length === 0)
-    initializeApp({ projectId: C1_CALENDAR_SYNC_PROJECT });
-  const db = getFirestore();
+  const db = openFirestore(C1_CALENDAR_SYNC_PROJECT);
   const configurationRef = db
     .collection('calendar_pilot_configuration')
     .doc('active');
@@ -226,12 +222,7 @@ export async function renewC1CalendarSync(
   database = undefined
 ) {
   const plan = planC1CalendarSyncRenewal(environment, now);
-  let db = database;
-  if (db === undefined) {
-    if (getApps().length === 0)
-      initializeApp({ projectId: C1_CALENDAR_SYNC_PROJECT });
-    db = getFirestore();
-  }
+  const db = database ?? openFirestore(C1_CALENDAR_SYNC_PROJECT);
   const configurationRef = db
     .collection('calendar_pilot_configuration')
     .doc('active');

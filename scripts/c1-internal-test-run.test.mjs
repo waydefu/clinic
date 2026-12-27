@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+import { firestoreDatabaseId } from '../packages/domain/src/firestore-database.node.ts';
+
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
 function read(relativePath) {
@@ -358,6 +360,52 @@ describe('C1 internal-test Cloud Run Terraform source', () => {
     expect(runtimeSecret).toMatch(
       /lifecycle \{[\s\S]*?prevent_destroy\s*=\s*true[\s\S]*?\}/
     );
+  });
+
+  it('gives every service the one database input, under the same rule as the code', () => {
+    // noop.tftest.hcl checks the planned values; this pins what it cannot see.
+    const block = variables.slice(
+      variables.indexOf('variable "firestore_database_id"')
+    );
+    expect(block).toMatch(/^\s*default\s*=\s*""$/m);
+    const [id, uuidLike] = [...block.matchAll(/regex\("([^"]+)"/g)].map(
+      ([, pattern]) => new RegExp(pattern)
+    );
+    const accepts = (check) => {
+      try {
+        check();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (const value of [
+      'restore-20261227',
+      'abc',
+      'abcd',
+      `a${'b'.repeat(62)}`,
+      `a${'b'.repeat(63)}`,
+      'Restore-20261227',
+      '2026-restore',
+      'restore-',
+      'restore_20261227',
+      'f47ac10b-58cc-4372-a567-0e02b2c3d479'
+    ])
+      expect(id.test(value) && !uuidLike.test(value), value).toBe(
+        accepts(() => firestoreDatabaseId(value))
+      );
+    // One input for all of them: a second one could split API and worker.
+    for (const service of ['api', 'worker', 'calendar_sync']) {
+      const start = main.indexOf(
+        `resource "google_cloud_run_v2_service" "${service}"`
+      );
+      expect(start, service).toBeGreaterThanOrEqual(0);
+      const resource = main.slice(start, main.indexOf('\nresource "', start));
+      expect(resource, service).toMatch(
+        /for_each = toset\(compact\(\[var\.firestore_database_id\]\)\)\s+content \{\s+name\s+= "FIRESTORE_DATABASE_ID"\s+value = env\.value\s/
+      );
+    }
+    expect(example).toMatch(/^firestore_database_id\s*=\s*""$/m);
   });
 
   it('wires the optional maintainer allowlist (MAINTAINER-ROLE-2026-12-15) without a new required input', () => {

@@ -107,11 +107,8 @@ export async function createPorts({
   let db = firestore;
   const getDb = async () => {
     if (db === undefined) {
-      const { getApps, initializeApp } = await import('firebase-admin/app');
-      const { getFirestore } = await import('firebase-admin/firestore');
-      db = getFirestore(
-        getApps()[0] ?? initializeApp({ projectId: REQUIRED_PROJECT_ID })
-      );
+      const { openFirestore } = await import('./firestore-database.mjs');
+      db = openFirestore(REQUIRED_PROJECT_ID);
     }
     return db;
   };

@@ -443,6 +443,16 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
+
+      # Absent by default: every process then opens (default), and the plan is
+      # unchanged. One input for all services, so they cannot be split.
+      dynamic "env" {
+        for_each = toset(compact([var.firestore_database_id]))
+        content {
+          name  = "FIRESTORE_DATABASE_ID"
+          value = env.value
+        }
+      }
       dynamic "env" {
         for_each = local.apply_enabled && local.business_delivery_maintenance_pin_numeric ? toset(["enabled"]) : toset([])
         content {
@@ -586,6 +596,14 @@ resource "google_cloud_run_v2_service" "worker" {
           }
         }
       }
+
+      dynamic "env" {
+        for_each = toset(compact([var.firestore_database_id]))
+        content {
+          name  = "FIRESTORE_DATABASE_ID"
+          value = env.value
+        }
+      }
     }
   }
 
@@ -683,6 +701,14 @@ resource "google_cloud_run_v2_service" "calendar_sync" {
               version = var.worker_secret_versions[env.key]
             }
           }
+        }
+      }
+
+      dynamic "env" {
+        for_each = toset(compact([var.firestore_database_id]))
+        content {
+          name  = "FIRESTORE_DATABASE_ID"
+          value = env.value
         }
       }
       env {

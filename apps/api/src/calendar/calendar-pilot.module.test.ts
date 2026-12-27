@@ -12,12 +12,12 @@ describe('CalendarPilotModule Firebase wiring', () => {
       new URL('../platform/runtime/firebase-admin-app.ts', import.meta.url),
       'utf8'
     );
-    expect(source).toContain('export { defaultFirebaseApp');
+    expect(source).toMatch(/export \{\s*defaultFirebaseApp/);
     expect(runtime).toMatch(/export function defaultFirebaseApp\(\): App \{/);
     expect(source).not.toMatch(
       /^if \(getApps\(\)\.length === 0\) initializeApp\(\);$/m
     );
-    expect(source).not.toMatch(/^const firestore = getFirestore\(\);$/m);
+    expect(source).not.toMatch(/^const firestore = \w*Firestore\(\);$/m);
     expect(source).not.toMatch(/^const firebaseAuth = getAuth\(\);$/m);
   });
 

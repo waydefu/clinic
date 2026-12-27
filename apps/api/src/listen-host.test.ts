@@ -62,7 +62,7 @@ describe('API bootstrap maintenance wiring', () => {
       'utf8'
     );
     expect(source).toMatch(
-      /createApplication\(\s*createFirestoreMaintenanceControl\(getFirestore\(defaultFirebaseApp\(\)\)\)\s*\)/u
+      /const db = openFirestore\(\);[\s\S]*createApplication\(\s*createFirestoreMaintenanceControl\(db\)\s*\)/u
     );
   });
 });

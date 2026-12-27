@@ -139,9 +139,72 @@ store 權限、並行寫入控制、所有 writer／instance 的接線與外部�
 3. 驗證通過後才切換應用連線；不通過就換一個還原時間點重來。
 4. 原 database 保留至少 7 天，供調查使用。
 
-**切換連線目前不是改一個設定就好。** API 與 worker 只開 `(default)` database，沒有
-環境變數或 Terraform 輸入可以指定別的；要切到新 database，需要改程式、審查、建置
-與部署。這一步能否在 4 小時 RTO 內完成，還沒有實測證實。
+切換連線的做法在下一節。
+
+#### 4.3.1 切換連線（改設定，不改程式）
+
+> **未演練。** 下面的步驟只有程式測試與設定檔測試，沒有對真的還原出來的 database
+> 做過。要花多久、能不能在 4 小時 RTO 內完成，都還沒有證據。第一次演練要把每一步的
+> 開始與結束時間記進 §7 的紀錄。
+
+API、outbox worker 與日曆同步 worker 都從 `FIRESTORE_DATABASE_ID` 決定開哪一個
+database：沒設或空字串就是 `(default)`；格式不對就不啟動，不會默默改用
+`(default)`。雲端上由 `infra/terraform/c1-internal-test-run` 的 `firestore_database_id`
+一次給三個服務，不能只給其中一個。
+
+**切換前，新 database 要先備妥：**
+
+| 項目 | 會不會跟著還原 | 要做的事 |
+| --- | --- | --- |
+| 索引 | 會 | 確認都是可用狀態，並和 `firestore.indexes.json` 相符；少了就先部署到這個 database |
+| 安全規則 | 不會；沒部署前瀏覽器端一律拒絕 | 把 `firestore.rules` 部署到這個 database。`firebase.json` 現在沒有指定 database，只會部署到 `(default)`；要指定別的 database，做法見官方文件 |
+| 自動刪除（TTL） | 不會 | 照 `infra/terraform/c5-firestore/main.tf` 重建三條，否則到期資料不會自動清除 |
+| 刪除保護、PITR、備份排程 | 官方文件沒寫會跟著來 | 逐項查；沒有就補。`c5-firestore` 只管 `(default)`，不會替新的補 |
+| 維護控制 `platform_controls/maintenance` | 會，但內容是**備份當時**的狀態 | 切換前先在新 database 寫成停寫；備份當時若是開放又還沒到期，一切過去就會開始收單 |
+
+**切換步驟（指令由取得授權的人執行）：**
+
+1. **先停寫。** 照 §4.2 停住寫入、暫停三個排程（outbox、日曆同步、每晚日曆檢查），
+   並等執行中的工作結束。§4.2 是 BLOCKED 就不能往下。
+2. 確認上表每一項，且 §4.4 的 V1～V3 已通過。
+3. 在私有設定檔把 `firestore_database_id` 設成新 database 的名稱，其他值不動，產生
+   計畫。計畫只能有三個服務（沒開日曆同步就是兩個）各多一個
+   `FIRESTORE_DATABASE_ID`，而且值相同；有別的變更就停手。
+4. 套用。三個服務要在同一次套用裡一起換，不要分兩次。
+5. **重新部署 Hosting。** `/v1/**` 固定指向 Hosting 部署當下的 API 版本；不重新
+   部署，客人與員工的操作仍會進舊版本，也就是寫進舊 database。
+6. **確認兩邊是同一個。** API 與 worker 啟動時各寫一行紀錄：
+
+   ```json
+   {"severity":"INFO","service":"api","event":"firestore_database_opened","databaseId":"restore-…"}
+   ```
+
+   對 `event="firestore_database_opened"` 查三個服務**現在接流量的版本**，每一行的
+   `databaseId` 都要是新 database。服務沒有流量時不會啟動，看不到紀錄就先呼叫一次
+   再查；看不到不等於已經切過去。還要確認 Hosting 指向的 API 版本就是這一版。
+7. 做 §4.4 的 V4～V6，再照 §4.5 復原。
+
+**之後每一次套用都要帶著 `firestore_database_id`。** 私有設定檔漏了它，下一次套用
+就會把三個服務切回 `(default)`。產生計畫後先看有沒有 `FIRESTORE_DATABASE_ID` 的變更。
+
+**在自己電腦上跑的腳本不會跟著切。** 它們讀的是當下終端機的環境變數，所以切換後要
+先設定 `FIRESTORE_DATABASE_ID` 再執行。腳本會先印出 `Firestore database: <名稱>`，
+不是新 database 就中斷。
+
+**備份檢查：** `pnpm inspect:internal-test-backup` 目前只認 `(default)`，切換後不能用它
+證明新 database 有備份，要直接看 §3 兩個指令的輸出。
+
+**切回來：** 一樣先停寫，把 `firestore_database_id` 改回空字串，再從步驟 3 走一次
+（步驟 6 的 `databaseId` 要是 `(default)`）。切換期間寫進新 database 的預約**不會**
+自動回到 `(default)`；切回去之前先決定這段資料由誰、怎麼補登。
+
+官方文件（2026-12-27 查）：
+[使用多個 database](https://firebase.google.com/docs/firestore/manage-databases)、
+[備份包含什麼](https://docs.cloud.google.com/firestore/docs/backups)、
+[規則與索引依 database 部署](https://firebase.google.com/docs/cli)。
+Admin SDK 指定 database 的 `getFirestore(app, databaseId)` 在
+[官方參考](https://firebase.google.com/docs/reference/admin/node/firebase-admin.firestore)
+仍標示為 beta、寫明不建議用在正式環境；上線前要由負責人決定是否接受。
 
 ### 4.4 驗證（缺一不可）
 
