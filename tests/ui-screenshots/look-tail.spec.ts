@@ -105,6 +105,23 @@ async function replace(page, take) {
   await take('同一天再設一次');
 }
 
+// 本週打開一筆：諮詢師選單和「收起」。
+async function week(page, take) {
+  await staff(page, 'front');
+  await go(page, 'week-section');
+  await page
+    .locator('#week-view [data-week-event]')
+    .filter({ hasText: '陳小安' })
+    .last()
+    .click();
+  await expect(
+    page.locator('#week-view .wk-open-head [data-consultant-select]')
+  ).toBeVisible();
+  await waitForScrollIdle(page);
+  await page.waitForTimeout(400);
+  await take('本週打開一筆');
+}
+
 const page1 = (page, extra) => (name) => shot(page, name, extra);
 for (const [width, height] of [
   [390, 844],
@@ -118,6 +135,7 @@ for (const [width, height] of [
       await go(page, 'week-section');
       await shot(page, '本週', ALL);
     });
+    test('本週打開一筆', ({ page }) => week(page, page1(page, ALL)));
     test('找預約', ({ page }) => find(page, false, page1(page, ALL)));
     test('改期', ({ page }) => reschedule(page, false, page1(page, ALL)));
     test('取消與注意', ({ page }) => forms(page, false, page1(page, ALL)));
@@ -138,6 +156,7 @@ for (const [width, height] of [
 ])
   test.describe(`${width}`, () => {
     test.use({ viewport: { width, height } });
+    test('本週打開一筆', ({ page }) => week(page, page1(page, ALL)));
     test('改期', ({ page }) => reschedule(page, false, page1(page, ALL)));
     test('取消與注意', ({ page }) => forms(page, false, page1(page, ALL)));
     test('營業時間', ({ page }) => hours(page, false, page1(page, ALL)));
