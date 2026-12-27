@@ -53,7 +53,7 @@
 }
 .today-sub > p {
   margin: 0;
-  /* 減少動態時會變成 0.01ms 的過渡：人數剛讀完那一格先畫成三行再變一行，下面跟著跳。 */
+  /* 人數讀完當下就換成一行，不慢慢變：曾先畫成三行再變一行，下面跟著跳。 */
   transition-property: none;
 }
 #today-summary {

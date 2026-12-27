@@ -341,6 +341,6 @@ a:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   * {
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }

@@ -2689,9 +2689,6 @@ dialog {
 }
 .patient-body .booking-layout {
   padding-bottom: var(--space-xl);
-  /* prefers-reduced-motion 的 `* { transition-duration }` 讓 padding-top 變成 0.01ms 的過渡：
-     步驟換成 result 的那一幀仍量到 16px，結果卡被捲到頁首下。這裡不要過渡。 */
-  transition-property: none;
 }
 /* 標題帶上方只留 32px，標題離頁首近一點。 */
 .patient-body .patient-hero {

@@ -124,8 +124,8 @@ export async function paintedWords(
   });
   const shot = await page.screenshot();
   await page.evaluate(() => {
-    // 「減少動態」只把過渡縮成 0.01ms，沒有關掉：顏色一層一層往內還原，WebKit 上最裡面的
-    // 字會停在透明。先關著過渡、把每個元素的顏色算完，再放回原本的樣式表。
+    // 有過渡的話，顏色一層一層往內還原，WebKit 上最裡面的字會停在透明。先關著過渡、把每個
+    // 元素的顏色算完，再放回原本的樣式表（「減少動態」時頁面自己已經關掉，這裡不靠它）。
     const sheets = [...document.adoptedStyleSheets].slice(0, -1);
     const still = new CSSStyleSheet();
     still.replaceSync('*, *::before, *::after { transition: none !important }');

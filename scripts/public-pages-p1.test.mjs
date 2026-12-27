@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest';
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 describe('P1 public page fixes', () => {
-  it('privacy.css honors prefers-reduced-motion', () => {
-    expect(read('apps/web/public/privacy.css')).toContain(
-      'prefers-reduced-motion: reduce'
+  it('privacy.css switches transitions off for prefers-reduced-motion', () => {
+    // 只縮成 0.01ms 不夠：Safari 要晚幾格才到位。
+    expect(read('apps/web/public/privacy.css')).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\* \{\s*transition: none !important;/
     );
   });
   it('404 has description and privacy link', () => {

@@ -2227,7 +2227,7 @@ test.describe('說明文字改短', () => {
     await lookup(page);
     const found = page.locator('#booking-lookup-status');
     await expect(found).toHaveText('找到 1 筆預約。');
-    // 字剛寫上去的那一格，縮成一點的樣式還沒生效（減少動態時過渡是 0.01ms）。
+    // 字剛寫上去：等縮成一點的樣式生效再量。
     await expect.poll(() => small(found)).toBe(true);
     await expect(page.locator('#booking-lookup-guidance')).toHaveText(
       '這裡只查得到回診；初診請來電 02-2577-1314。'
