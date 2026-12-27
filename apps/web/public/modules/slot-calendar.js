@@ -296,8 +296,12 @@ export function mountSlotCalendar(
   clear.type = 'button';
   clear.textContent = '不約時段';
   clear.hidden = true;
+  // Safari 第一次排版還不知道 .sc 多寬，會先當它是空的：頁面短了一下，捲動位置就被往回拉。
+  // 所以先撐住原本的高度，讀一次 scrollHeight 讓空的 .sc 排好；畫上內容也排好了，才收掉。
+  container.style.minHeight = `${container.offsetHeight}px`;
   // 監聽都掛在自己的節點上：同一個容器重新掛載時，舊的那份跟著離開。
   container.replaceChildren(body, picked, reading);
+  void body.scrollHeight;
   if (optional) container.append(clear);
 
   const focusedDay = () => body.querySelector('[data-slot-day][tabindex="0"]');
@@ -472,6 +476,7 @@ export function mountSlotCalendar(
   }
 
   render();
+  if (body.scrollHeight > 0) container.style.minHeight = '';
   // 醫師希望的那個月可能還沒讀過。
   if (m !== undefined) void readMonth();
   return { update };
