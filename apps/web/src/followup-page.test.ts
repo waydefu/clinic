@@ -35,6 +35,7 @@ const row = (extra: Record<string, unknown> = {}) => ({
   ...extra
 });
 const summaryBox = () => ({
+  'follow-up-section': { style: {} },
   'follow-up-summary': { dataset: {} },
   'follow-up-workflow': {},
   'follow-up-pending': {},

@@ -41,7 +41,7 @@ const FOLLOW_UP_LABEL =
   '<p class="field-label"><span>直接約<span class="nowrap">回診時段</span><span class="nowrap">（可以不選）</span></span></p>';
 
 /** 「約回診」那一格：標題、月曆的位置、說明。 */
-export const followUpSlotHtml = (calendar = '') =>
+const followUpSlotHtml = (calendar) =>
   `${FOLLOW_UP_LABEL}<div class="slot-host" data-slot-host role="group" aria-label="回診時段">${calendar}</div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>`;
 
 /** `from` 是月曆會從哪一天打開；不給就是第一個有時段的月份。 */

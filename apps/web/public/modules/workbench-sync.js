@@ -2,6 +2,7 @@
 // （重畫會收掉展開中的改期、備註表單，並洗掉尚未送出的輸入）。
 
 import { afterPress, pressing } from './press.js';
+import { createScrollKeeper, holdHeight } from './scroll-motion.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { dayLabel, formatTime } from './ui-format.js';
 
@@ -157,32 +158,6 @@ export function syncText({ ok, at, waiting }, today = taipeiTodayDate()) {
   return `${time && `這是 ${time} 的資料，可能不是最新的。`}${note}`;
 }
 
-/**
- * 標題列多一行或少一行時，正在看的地方留在原來的位置：標題列已經捲出畫面上緣的話，
- * 同一刻就把差的高度捲回來。iPhone 的 Safari 不會自己補；會補的 WebKit 也晚一拍，
- * 正好按下去的那一下會落空。正在平滑捲動時不插手，免得捲到一半停住。
- */
-function createScrollKeeper() {
-  let at = 0;
-  let run = 0;
-  window.addEventListener(
-    'scroll',
-    () => {
-      run = performance.now() - at < 50 ? run + 1 : 0;
-      at = performance.now();
-    },
-    { passive: true }
-  );
-  return (heading, draw) => {
-    const bottom = () => heading?.getBoundingClientRect().bottom ?? 0;
-    const before = bottom();
-    draw();
-    const top = bottom() - before;
-    if (before < 0 && top && !(run > 2 && performance.now() - at < 50))
-      window.scrollBy({ top, behavior: 'instant' });
-  };
-}
-
 // 接上頁面事件：重新可見、每 2 分鐘、表單關閉後補畫、手動按鈕。
 export function startWorkbenchSync({
   elements,
@@ -216,7 +191,15 @@ export function startWorkbenchSync({
     // 標題列多一行，整頁會往下移，手指底下的按鈕就跑掉了：放開再寫。
     held = pressing() ? status : undefined;
     if (pressing()) return afterPress(settle);
-    keepScroll(elements['sync-line'].parentElement, () => showStatus(status));
+    // 標題列已經捲出畫面上緣時，多一行或少一行，正在看的地方都留在原來的位置。
+    const heading = elements['sync-line'].parentElement;
+    keepScroll(
+      () => heading?.getBoundingClientRect().bottom ?? 0,
+      () => {
+        if (heading) holdHeight(heading, () => showStatus(status));
+        else showStatus(status);
+      }
+    );
     onStatus();
   };
   const sync = createWorkbenchSync({

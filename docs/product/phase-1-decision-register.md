@@ -4559,6 +4559,7 @@ clinic's own site. The owner selected the repository schedule later on
 | 2026-12-27 | 工作臺總量（`/index.html` total） | 104,857 B（102.4 KiB） | 110,592 B（108 KiB） | 104,907 B | 到診改回後，如實說明要打的電話有沒有放回清單 |
 | 2026-12-27 | 日曆審核步驟單（`calendarSteps`），第二次 | 9,216 B | 9,728 B（9.5 KiB） | 9,319 B | 送出去還不知道結果的決定改成照編號記在一個地方，清單重畫後不會叫人刪掉剛設好的忙碌 |
 | 2026-12-27 | 商務分頁（`businessTab`） | 16,384 B（16 KiB） | 17,408 B（17 KiB） | 16,509 B | 匯出檔下載被拒時，寫出是過期、用完、撤銷還是清除，以及下一步 |
+| 2026-12-27 | 日曆 session（`calendarSession`），第二次 | 71,680 B（70 KiB） | 75,776 B（74 KiB） | 71,901 B | 換掉清單時先撐住高度、捲動只補一次，正在看的地方不動 |
 
 - Status: approved
 

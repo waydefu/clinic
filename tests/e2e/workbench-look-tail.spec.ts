@@ -229,17 +229,21 @@ test.describe('改期的月曆', () => {
       await expect(form.getByText('載入月曆中…')).toBeVisible();
       if (percent === 200) await doubleText(page);
       await settle(page);
+      // 量畫面上的位置：頁面自己往回捲也算移動。
+      await page.evaluate(() =>
+        window.scrollTo({ top: 1e6, behavior: 'instant' })
+      );
+      await waitForScrollIdle(page);
       const at = () =>
-        form.evaluate((node) =>
-          ['#booking-patient', '#booking-items', '[type="submit"]'].map(
+        form.evaluate((node) => ({
+          scroll: Math.round(window.scrollY),
+          tops: ['#booking-patient', '#booking-items', '[type="submit"]'].map(
             (part) =>
-              Math.round(
-                node.querySelector(part)!.getBoundingClientRect().top +
-                  window.scrollY
-              )
+              Math.round(node.querySelector(part)!.getBoundingClientRect().top)
           )
-        );
+        }));
       const before = await at();
+      expect(before.scroll).toBeGreaterThan(0);
       release();
       await expect(form.locator('.sc:not(.is-hold)')).toBeVisible();
       await settle(page);
@@ -269,7 +273,7 @@ test.describe('改期的月曆', () => {
     [1280, 100],
     [390, 200]
   ] as const)
-    test(`約回診 ${width} 寬${percent === 200 ? '、文字 200%' : ''}：選了「需要回診」就留好月曆的高度，載好後按鈕不動`, async ({
+    test(`約回診 ${width} 寬${percent === 200 ? '、文字 200%' : ''}：選了「需要回診」就留好月曆的高度，往下捲了才載好，頁面和按鈕都不動`, async ({
       page
     }) => {
       const release = await holdCalendar(page);
@@ -290,6 +294,12 @@ test.describe('改期的月曆', () => {
       await form.locator('select[name="status"]').selectOption('required');
       await expect(form.getByText('載入月曆中…')).toBeAttached();
       await settle(page);
+      // 等的時候往下捲，去填下面的欄位。
+      await page.evaluate(() =>
+        window.scrollTo({ top: 1e6, behavior: 'instant' })
+      );
+      await waitForScrollIdle(page);
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
       const send = form.locator('[type="submit"]');
       const look = async () => ({
         send: Math.round((await box(send)).y),
