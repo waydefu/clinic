@@ -1942,7 +1942,9 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
       asked = renderCards?.asked() ?? 0;
       // 與查詢同時下載卡片，通常結果一到就能畫出並移入焦點。3 秒沒到就先顯示
       // 結果訊息；補畫與載不到由繪製那邊處理。
-      const cards = atMost3s(loadBookingCards().catch(() => {}));
+      // 沒有網路就先不抓：抓失敗的模組瀏覽器會記住，連上後按「重試」也畫不出來。
+      const cards =
+        navigator.onLine && atMost3s(loadBookingCards().catch(() => {}));
       const ask = (phone) => {
         // 接著約回診要帶查得到的那一種寫法；按「重試」會從頭再查。
         typedContact[0] = phone;
@@ -1960,7 +1962,8 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
           !currentPatientContext(context)
         )
           throw error;
-        return ask(typedPhone).catch((again) => {
+        // 只留加號與數字：伺服器只比數字，點號或貼上帶進來的隱形字元它不收。
+        return ask(`+${typedPhone.replace(/\D/g, '')}`).catch((again) => {
           throw again.code === 'NOT_FOUND' ? error : again;
         });
       });
