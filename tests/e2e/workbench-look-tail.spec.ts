@@ -470,6 +470,28 @@ test.describe('找預約', () => {
       ).toBeLessThanOrEqual(0);
     });
 
+  for (const width of [360, 375, 390])
+    test(`${width} 寬：狀態選「客人自己改期」時，字不被箭頭蓋住`, async ({
+      page
+    }) => {
+      await openStaff(page, { width });
+      await showPanel(page, 'appointments-section');
+      const status = page.locator('#appointment-status-filter');
+      await status.selectOption({ label: '客人自己改期' });
+      const room = await status.evaluate((select: HTMLSelectElement) => {
+        const style = getComputedStyle(select);
+        const words = document.createElement('span');
+        words.textContent = select.selectedOptions[0]!.text;
+        words.style.cssText = `font-family:${style.fontFamily};font-size:${style.fontSize};font-weight:${style.fontWeight};position:absolute;white-space:nowrap`;
+        document.body.append(words);
+        const { width: text } = words.getBoundingClientRect();
+        words.remove();
+        return select.clientWidth - parseFloat(style.paddingLeft) - text;
+      });
+      // 右邊至少留一個箭頭的寬度。
+      expect(room).toBeGreaterThanOrEqual(20);
+    });
+
   for (const [width, percent] of [
     [320, 100],
     [360, 100],

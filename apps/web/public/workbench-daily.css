@@ -1840,7 +1840,7 @@
       auto;
   }
   /* 電話那一欄照號碼的長度；跨欄的時間和項目不把它撐寬，狀態的圖示才不會被擠小。 */
-  .appt-row.is-find :is(.appt-when, .appt-what, .appt-consultant) {
+  .appt-row.is-find :is(.appt-when, .appt-what) {
     min-width: 100%;
     width: 0;
   }
@@ -1912,7 +1912,10 @@
     white-space: nowrap;
   }
   /* 「客人自己改期」「客人自己取消」比較長：選了才讓出一整行的一半。 */
-  .find-tools label:has(option:is([value='moved'], [value='self']):checked) {
+  .find-tools
+    label:has(#appointment-status-filter):has(
+      option:is([value='moved'], [value='self']):checked
+    ) {
     flex-basis: 9rem;
   }
   .find-tools select {
@@ -1932,6 +1935,12 @@
   }
   .appt-row.is-find .appt-when {
     white-space: nowrap;
+  }
+}
+/* 390 上下的手機：多出來的寬度也分給排序，「時間」和箭頭不貼在一起。 */
+@container (min-width: 22.25rem) and (max-width: 26rem) {
+  .find-tools label:has(#appointment-sort) {
+    flex-grow: 3;
   }
 }
 /* 320px 的手機：膠囊窄一點，旁邊的人數少折一行。 */
