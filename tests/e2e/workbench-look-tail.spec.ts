@@ -369,12 +369,14 @@ test.describe('營業時間的橫條', () => {
     await page.mouse.move(0, 0);
     const track = await box(bar.locator('xpath=..'));
     const frame = await faceOf(bar);
+    // 截圖只能從整數點開始：從軸左邊那一點拍，差的零頭量的時候加回去。
+    const from = Math.floor(track.x);
     const shot = await page.screenshot({
       clip: {
-        x: track.x,
+        x: from,
         // 圓角上面一點：框線在這裡是直的。
         y: Math.round(frame.bottom - frame.round) - 3,
-        width: track.width,
+        width: Math.ceil(track.x + track.width) - from,
         height: 3
       }
     });
@@ -397,20 +399,19 @@ test.describe('營業時間的橫條', () => {
       const lines = [...dots.keys()].filter((x) => Math.max(...dots[x]!) < 190);
       return {
         lines: [lines[0]!, lines.at(-1)! + 1],
-        tinted: [tinted[0]!, tinted.at(-1)! + 1],
-        wide: image.width
+        tinted: [tinted[0]!, tinted.at(-1)! + 1]
       };
     }, shot.toString('base64'));
-    const hour = (x: number) => 9 + (x / seen.wide) * 12;
+    const hour = (x: number) => 9 + ((x + from - track.x) / track.width) * 12;
     return {
       from: hour(seen.tinted[0]!),
       to: hour(seen.tinted[1]!),
       lines: seen.lines,
-      at: (clock: number) => ((clock - 9) / 12) * track.width
+      at: (clock: number) => track.x - from + ((clock - 9) / 12) * track.width
     };
   }
 
-  /** 色塊和框線都照真正的起訖：框線差不到 1px（截圖取整數點，再容許半點）。 */
+  /** 色塊和框線都照真正的起訖：框線差不到 1px。 */
   async function expectTrue(
     page: Page,
     bar: Locator,
@@ -420,8 +421,8 @@ test.describe('營業時間的橫條', () => {
     const seen = await painted(page, bar);
     expect(Math.abs(seen.from - from)).toBeLessThan(0.1);
     expect(Math.abs(seen.to - to)).toBeLessThan(0.1);
-    expect(Math.abs(seen.lines[0]! - seen.at(from))).toBeLessThanOrEqual(1.5);
-    expect(Math.abs(seen.lines[1]! - seen.at(to))).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(seen.lines[0]! - seen.at(from))).toBeLessThanOrEqual(1);
+    expect(Math.abs(seen.lines[1]! - seen.at(to))).toBeLessThanOrEqual(1);
   }
 
   /** 時間字：在軸裡面；不是整個在框裡，就是整個在框外（旁邊或下面）。 */
