@@ -156,10 +156,11 @@ const server = createServer(async (request, response) => {
       servingDist && /\.[a-f0-9]{10}\.(?:js|css)$/.test(relativePath)
         ? 'public, max-age=31536000, immutable'
         : 'no-cache';
-    response.writeHead(
-      200,
-      hostingHeaders(contentType, cacheControl, pathname)
-    );
+    const headers = hostingHeaders(contentType, cacheControl, pathname);
+    // THROWAWAY (W-20261227-webkit-first-goto): the third arm of the comparison.
+    if (process.env['REPRO_NO_COOP'] === 'true')
+      delete headers['Cross-Origin-Opener-Policy'];
+    response.writeHead(200, headers);
     response.end(request.method === 'HEAD' ? undefined : content);
   } catch {
     await sendBrandedNotFound(request, response);
