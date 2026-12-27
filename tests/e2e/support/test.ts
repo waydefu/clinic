@@ -5,6 +5,8 @@ import {
   type Route
 } from '@playwright/test';
 
+import { held } from './hold.js';
+
 // Linux 版 WebKit 在下載途中換頁，取消的請求偶爾會弄壞它的網路程序：接下來的
 // goto／reload／goBack／goForward 停到逾時，或報 internal error（waydefu/clinic#861，
 // 實測約 1/500）。
@@ -17,7 +19,8 @@ import {
 // https://bugs.webkit.org/show_bug.cgi?id=325840
 export { expect } from '@playwright/test';
 
-// 測試故意扣住不回的模擬請求永遠不會結束；它沒有真的下載，等到這裡就照常換頁。
+// 測試故意扣住不回的模擬請求永遠不會結束；它沒有真的下載，等到這裡就照常換頁。用
+// `hold` 扣住的，一開始就不等。
 const HELD_REQUEST_LIMIT = 3_000;
 
 // 頁面可能隔一會兒才載下一批：員工頁的「今日提醒」等登入動畫收掉才載入，實測
@@ -67,7 +70,8 @@ export function finishDownloadsBeforeLeaving(page: Page): void {
     const deadline = Date.now() + HELD_REQUEST_LIMIT;
     while (lastActivity !== undefined && Date.now() < deadline) {
       const quietFor = Date.now() - lastActivity;
-      if (pending.size === 0 && quietFor >= QUIET_BEFORE_LEAVING) return;
+      const loading = [...pending].some((request) => !held.has(request));
+      if (!loading && quietFor >= QUIET_BEFORE_LEAVING) return;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };

@@ -45,6 +45,7 @@ import {
   openCard,
   showPanel,
   seedAppointmentCopies,
+  seedBooked,
   settingsReady,
   showAllAppointments,
   waitForScrollIdle
@@ -533,10 +534,8 @@ const workbench: Surface = {
       id: 'appointments-longest-name',
       part: {
         name: '最長姓名、很多筆、本週',
-        arrive: async (page) => {
-          await login(page, 'admin', { awaitBoot: true });
-          await createBooking(page);
-        }
+        // 登入、建立預約的畫面由上一段走。
+        arrive: (page) => seedBooked(page)
       },
       enter: async (page) => {
         await createBooking(page, {

@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
 
 import { initialState } from '../../../apps/web/public/modules/state-schema.js';
-import { click, styled, type Tap } from './patient';
+import { styled } from './patient';
+import { click, type Tap } from './tap';
 import { expect } from './test';
 
 // 線上預約頁的假 API 與走到第三步的共用步驟。電話、姓名、編號都是合成值。
