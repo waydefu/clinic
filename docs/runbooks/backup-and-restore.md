@@ -174,6 +174,14 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 3. 在私有設定檔把 `firestore_database_id` 設成新 database 的名稱，除了步驟 1 的三個
    排程，其他值不動，產生計畫。計畫只能有三個服務（沒開日曆同步就是兩個）各多一個
    `FIRESTORE_DATABASE_ID`，而且值相同，最多再加上三個排程改成暫停；有別的變更就停手。
+   用開窗檢查確認（員工驗證碼已開窗的，再加上
+   [staff-step-up.md](staff-step-up.md) 的 `--expect-step-up`）：
+
+   ```bash
+   node scripts/c1-window-plan-check.mjs <計畫.json> \
+     --expect-database <新 database 的名稱>
+   ```
+
 4. 套用。三個服務要在同一次套用裡一起換，不要分兩次。
 5. **重新部署 Hosting。** `/v1/**` 固定指向 Hosting 部署當下的 API 版本；不重新
    部署，客人與員工的操作仍會進舊版本，也就是寫進舊 database。
@@ -202,7 +210,8 @@ Cloud Run 版本（映像相同也一樣）開的是舊 database，Hosting 的�
 `FIRESTORE_DATABASE_ID`。舊 database 一直維持停寫，誤退時寫入會被擋下，不會兩邊各寫各的。
 
 **之後每一次套用都要帶著 `firestore_database_id`。** 私有設定檔漏了它，下一次套用
-就會把三個服務切回 `(default)`。產生計畫後先看有沒有 `FIRESTORE_DATABASE_ID` 的變更。
+就會把三個服務切回 `(default)`。產生計畫後先看有沒有 `FIRESTORE_DATABASE_ID` 的變更；開窗檢查沒帶
+`--expect-database` 時，會擋下這種變更。
 
 **在自己電腦上跑的腳本不會跟著切。** 它們讀的是當下終端機的環境變數，所以切換後要
 先設定 `FIRESTORE_DATABASE_ID` 再執行。腳本會先印出 `Firestore database: <名稱>`，
@@ -225,7 +234,13 @@ worker 的「備份失敗」告警會跟著改看新 database。新 database 還
 
 **切回來：** 一樣先停寫，把 `firestore_database_id` 改回空字串，再從步驟 3 走一次
 （步驟 6 的 `databaseId` 要是 `(default)`）。切換期間寫進新 database 的預約**不會**
-自動回到 `(default)`；切回去之前先決定這段資料由誰、怎麼補登。
+自動回到 `(default)`；切回去之前先決定這段資料由誰、怎麼補登。步驟 3 的計畫這時是三個服務各少一個
+`FIRESTORE_DATABASE_ID`，開窗檢查改用：
+
+```bash
+node scripts/c1-window-plan-check.mjs <計畫.json> \
+  --expect-database default
+```
 
 官方文件（2026-12-27 查）：
 [使用多個 database](https://firebase.google.com/docs/firestore/manage-databases)、
