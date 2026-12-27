@@ -87,6 +87,13 @@ jobs:
               --global-timeout="$((MINUTES * 60000))" "$@" > output.log 2>&1
             grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)' output.log
           }
+          if [ "$EXPERIMENT" = nest ]; then
+            pnpm exec playwright test --project=webkit --repeat-each=5 --retries=0 \
+              --reporter=dot --trace=off tests/e2e/repro-nest.spec.ts | tail -20
+            echo "NEST"
+            sort "$out/nest.tsv" | uniq -c
+            exit 0
+          fi
           if [ "$EXPERIMENT" = applied ]; then
             run --workers=4 --trace=off tests/e2e/repro-applied.spec.ts
             echo "TABLE $RUN"

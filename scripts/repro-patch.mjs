@@ -88,7 +88,11 @@ const PATCHES = {
   ]
 };
 const patch = PATCHES[process.argv[2]];
-if (patch === undefined)
+if (process.argv[2] === 'S') {
+  // The fix itself, byte for byte as on claude/r31-slot-style-hang.
+  writeFileSync(PRESS, readFileSync('scripts/repro-press-fixed.txt'));
+  console.log('arm S: the fix');
+} else if (patch === undefined)
   console.log(`arm ${process.argv[2]}: nothing to patch`);
 else {
   const [file, from, to] = patch;
