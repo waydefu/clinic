@@ -21,6 +21,7 @@ import {
   renderWeekly,
   sameClosure
 } from './settings-view.js';
+import { whenFree } from './press.js';
 import { taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 
@@ -190,7 +191,7 @@ function showTheirs(ctx, draft, title = '別人剛存的公告') {
 // 衝突後：欄位留著，只把版本號換成最新並顯示別人那一版；讀不到就維持原樣並說明。
 async function keepMineShowTheirs(ctx, latest) {
   try {
-    const theirs = latest ?? (await readAnnouncementDraft());
+    const theirs = latest ?? (await whenFree(readAnnouncementDraft()));
     announcementRevision = theirs.revision;
     showTheirs(ctx, theirs);
   } catch {
@@ -235,7 +236,7 @@ function loadAnnouncement(ctx) {
     announcementReading(line, true);
   if (announcementLoad !== undefined) return;
   announcementBefore ??= JSON.stringify(announcementFields(ctx));
-  announcementLoad = readAnnouncementDraft()
+  announcementLoad = whenFree(readAnnouncementDraft())
     .then((draft) => {
       announcementRevision = draft.revision;
       // 只收自己寫的；讀的期間換成別的訊息就不動。
@@ -364,14 +365,118 @@ export function bindSettingsPages(ctx) {
     });
   }
 
-  elements['weekly-form'].addEventListener('submit', async (event) => {
+  // 改已經有的一段：同一張表單，星期固定，時間先填好。
+  let editing;
+  const weeklyForm = elements['weekly-form'];
+  const editWhat = weeklyForm.querySelector('#weekly-edit-what');
+  const editCancel = weeklyForm.querySelector('#weekly-edit-cancel');
+  // 收掉表單下面那一句；頁面最上面是同一句的話一起清掉，別的訊息留著。
+  const dropProblem = () => {
+    const status = elements['weekly-form-status'];
+    if (
+      !status.hidden &&
+      status.dataset.state === 'error' &&
+      elements.status.textContent === status.textContent
+    ) {
+      message('');
+      elements.status.replaceChildren();
+    }
+    status.hidden = true;
+  };
+  const setEditing = (next) => {
+    editing = next;
+    weeklyForm.querySelector('.weekday-picker').hidden = next !== undefined;
+    editWhat.hidden = editCancel.hidden = next === undefined;
+    const save = weeklyForm.querySelector('[type="submit"]');
+    save.textContent = next === undefined ? '加入' : '改成這個時間';
+    save.className = `button button-${next === undefined ? 'secondary' : 'primary'}`;
+    if (next === undefined) return;
+    editWhat.textContent = `改${WEEKDAY_LABELS[next.weekday]} ${next.slot.startLocalTime}–${next.slot.endLocalTime}`;
+    elements['weekly-start'].value = next.slot.startLocalTime;
+    elements['weekly-end'].value = next.slot.endLocalTime;
+    dropProblem();
+    elements['weekly-start'].focus();
+  };
+  // 按完回到那一天的橫條；那一天沒有了就回到「每週固定時段」的標題。
+  const leaveEditing = (weekday) => {
+    // 「還沒改…」說的是剛才那一段，跟著收掉；「改成…了」留著。
+    if (elements['weekly-form-status'].dataset.state === 'error') dropProblem();
+    setEditing(undefined);
+    const title = document.querySelector('#st-weekly-title');
+    title.setAttribute('tabindex', '-1');
+    (
+      elements['schedule-weekly'].querySelector(
+        `[data-weekly-row^="${weekday}:"]`
+      ) ?? title
+    ).focus();
+  };
+  elements['schedule-weekly'].addEventListener('click', ({ target }) => {
+    const [weekday, index] = (
+      target.closest('[data-weekly-row]')?.dataset.weeklyRow ?? ''
+    )
+      .split(':')
+      .map(Number);
+    const slot = ctx.state.scheduleDraft.weeklyAvailability.find(
+      (item) => item.weekday === weekday
+    )?.intervals[index];
+    if (slot !== undefined) setEditing({ weekday, slot: { ...slot } });
+  });
+  editCancel.addEventListener('click', () => leaveEditing(editing.weekday));
+
+  async function submitEdit(control, span) {
+    const { weekday, slot } = editing;
+    const same = (item) =>
+      item.startLocalTime === slot.startLocalTime &&
+      item.endLocalTime === slot.endLocalTime;
+    const inDay = (item) => item.weekday === weekday;
+    const now =
+      ctx.state.scheduleDraft.weeklyAvailability.find(inDay)?.intervals ?? [];
+    const day = WEEKDAY_LABELS[weekday];
+    const hours = `${span.startLocalTime}–${span.endLocalTime}`;
+    // 時間沒有動：和按「先不改」一樣，沒有東西要發布。
+    if (now.some(same) && same(span)) return leaveEditing(weekday);
+    const problem = !now.some(same)
+      ? '這段已經不在了，請先按「先不改」再看一次。'
+      : span.startLocalTime >= span.endLocalTime
+        ? '還沒改：結束時間要晚於開始時間。'
+        : now.some(
+              (item) =>
+                !same(item) &&
+                item.startLocalTime < span.endLocalTime &&
+                span.startLocalTime < item.endLocalTime
+            )
+          ? `還沒改：${day}已經有和 ${hours} 重疊的時段。`
+          : undefined;
+    if (problem !== undefined)
+      return message(problem, 'error', 'weekly-form-status');
+    const saved = await updateDraft(
+      (draft) => {
+        const entry = draft.weeklyAvailability.find(inDay);
+        entry.intervals = entry.intervals
+          .map((item) => (same(item) ? span : item))
+          .sort((a, b) => a.startLocalTime.localeCompare(b.startLocalTime));
+      },
+      `${day}改成 ${hours} 了，還沒發布。`,
+      'weekly-form-status',
+      control,
+      '還沒改'
+    );
+    if (saved) leaveEditing(weekday);
+  }
+
+  weeklyForm.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (editing !== undefined)
+      return submitEdit(event.submitter, {
+        startLocalTime: elements['weekly-start'].value,
+        endLocalTime: elements['weekly-end'].value
+      });
     /** @type {NodeListOf<HTMLInputElement>} */
     const checked = document.querySelectorAll('.weekday-picker input:checked');
     const weekdays = [...checked].map((item) => Number(item.value));
     if (weekdays.length === 0)
       return message(
-        '還沒加入：先選要加到星期幾。',
+        '還沒加入：先選要加到週幾。',
         'error',
         'weekly-form-status'
       );
@@ -379,8 +484,7 @@ export function bindSettingsPages(ctx) {
       startLocalTime: elements['weekly-start'].value,
       endLocalTime: elements['weekly-end'].value
     };
-    const named = (days) =>
-      `星期${days.map((day) => WEEKDAY_LABELS[day].slice(1)).join('、')}`;
+    const named = (days) => days.map((day) => WEEKDAY_LABELS[day]).join('、');
     const hours = `${span.startLocalTime}–${span.endLocalTime}`;
     // 重疊時先說是星期幾，不等存檔才收到一句「不可重疊」。
     const clash = weekdays.filter((weekday) =>

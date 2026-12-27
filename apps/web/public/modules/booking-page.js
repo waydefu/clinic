@@ -19,7 +19,12 @@ import { dayText, slotWhen } from './slot-calendar.js';
 import { renderTagOptions } from './tag-picker.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
-import { escapeHtml, formatTime } from './ui-format.js';
+import {
+  escapeHtml,
+  formatTime,
+  phraseBreaks,
+  phraseHtml
+} from './ui-format.js';
 
 /**
  * 建立預約頁：打開這一頁才載入程式與樣式（同回診頁、設定頁）。
@@ -236,7 +241,9 @@ const CHECKS = {
     (field) => {
       const { length } = field.querySelectorAll(':checked');
       if (length === 0) return '請至少選一項。';
-      return length > MAX_BOOKING_ITEMS && `最多選 ${MAX_BOOKING_ITEMS} 項。`;
+      return (
+        length > MAX_BOOKING_ITEMS && `最多選 ${MAX_BOOKING_ITEMS}\u00a0項。`
+      );
     }
   ],
   'booking-notice-channel': [
@@ -336,7 +343,7 @@ function returningHtml(state) {
         `<li class="booking-row"><div><b>${escapeHtml(row.patient?.name ?? '這位客人')}</b>${telHtml(row.patient?.phone)}<p class="booking-hint">${wishHtml(row)}</p></div><button class="button button-primary" type="button" data-booking-pick="${escapeHtml(row.id)}" aria-label="幫${escapeHtml(row.patient?.name ?? '這位客人')}選回診時間">選時間</button></li>`
     )
     .join('');
-  return `${source}<h4>哪一位要回診？</h4><p class="booking-hint">名單是醫師說要回診、還沒約的客人。沒有的，先到「回診」登錄，或改約初診。</p>${rows === '' ? '<p class="booking-empty">現在沒有要約回診的客人。</p>' : `<ul class="booking-rows">${rows}</ul>`}`;
+  return `${source}<h4>哪一位要回診？</h4><p class="booking-hint">名單是醫師說要回診、還沒約的客人。沒有的，先到<span class="phrase">「回診」</span>登錄，或改約初診。</p>${rows === '' ? '<p class="booking-empty">現在沒有要約回診的客人。</p>' : `<ul class="booking-rows">${rows}</ul>`}`;
 }
 
 /** 已經知道是哪一位（從看診紀錄約回診）：一張卡，可以換一位。 */
@@ -363,7 +370,8 @@ function syncPhone(ctx) {
     other === undefined
       ? phoneHint(checked(elements['booking-nationality']))
       : `這支電話已經有預約：${other.name ?? '這位客人'} ${slotWhen(other.startsAt)}。一支電話只能有一筆，要換時間請到那一筆改期。`;
-  if (hint.textContent !== text) hint.textContent = text;
+  if (hint.textContent !== text)
+    hint.innerHTML = assertRenderable(phraseHtml(text));
   hint.classList.toggle('is-warning', other !== undefined);
 }
 
@@ -405,12 +413,12 @@ function drawHint(ctx) {
   );
   const lacks = [...found.keys()].filter((name) => name !== '時段');
   const count = lacks.length;
-  const rest = count > 2 ? ` ${count} 項資料` : lacks.join('、');
+  const rest = count > 2 ? ` ${count}\u00a0項資料` : lacks.join('、');
   // 都填好了才連初診、回診一起寫；還有缺的時候，時間一行、缺的一行。
   const parts = listing
     ? [
         slot ? `${slotWhen(slot.startsAt)}，` : '',
-        `還缺 ${found.size} 項`
+        `還缺 ${found.size}\u00a0項`
       ].filter(Boolean)
     : count === 0
       ? [slotText(slot)]
@@ -419,7 +427,7 @@ function drawHint(ctx) {
         : [`還缺時間${count > 2 ? '和' : '、'}${rest}`];
   // 字都是固定的欄位名稱、件數與時間。
   elements['booking-slot-hint'].innerHTML = assertRenderable(
-    parts.map((part) => `<span>${part}</span>`).join('')
+    parts.map((part) => `<span>${phraseBreaks(part)}</span>`).join('')
   );
   // 都補好了：頂端唸過的那句「還缺…」一起收掉。
   if (
@@ -1058,16 +1066,19 @@ async function submit(ctx, event) {
         }
         submitting = true;
         tellReview('sending', { candidateId: suggested });
-        return ctx.post('/bookings', bookingBody(ctx));
+        return ctx.post('/bookings', bookingBody(ctx), () => {
+          // 已經建好，只是畫面還在等手放開：那一下按「先不要」或換頁，不問「還沒建立」。
+          if (round === mine) touched = false;
+        });
       },
-      onSuccess: async () => {
+      onSuccess: () => {
         const created = ctx.state.appointments.find(
           (item) => item.slotId === bookedSlot.id && item.status === 'confirmed'
         );
         if (who !== undefined) noticeMemory.set(who.patientId, channel);
         // 約好的客人不用再打：回到回診頁時重讀那份清單。
         window.dispatchEvent(new CustomEvent('contacts:changed'));
-        const noteLost = await ctx.noteSaveFailed();
+        const noteLost = ctx.noteSaveFailed();
         submitting = false;
         const same = round === mine;
         if (same) clear(ctx);

@@ -7,6 +7,7 @@ export const WEBKIT_SPECS = [
   'clinic-site.spec.ts',
   'patient-booking.spec.ts',
   'internal-test-booking.spec.ts',
+  'booking-complete-result.spec.ts',
   'legacy-login-flash.spec.ts',
   'signin.spec.ts',
   'week-calendar.spec.ts',
@@ -15,5 +16,8 @@ export const WEBKIT_SPECS = [
   'workbench-followup.spec.ts',
   'calendar-pilot-correction.spec.ts',
   'calendar-steps.spec.ts',
-  'phone-matrix.spec.ts'
+  'phone-matrix.spec.ts',
+  'workbench-phrases.spec.ts',
+  'workbench-press.spec.ts',
+  'workbench-own-write.spec.ts'
 ];

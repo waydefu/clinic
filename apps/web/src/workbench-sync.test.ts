@@ -31,6 +31,36 @@ describe('workbench sync', () => {
     expect(apply).toHaveBeenCalledWith({ rows: 2 });
   });
 
+  it('寫入開始到畫好之間讀到的先不換上，也不說有新資料；兩筆都畫好才換', async () => {
+    const { apply, onStatus, sync } = setup();
+    const first = sync.hold();
+    const second = sync.hold();
+    await sync.refresh();
+    sync.flush();
+    first();
+    expect(apply).not.toHaveBeenCalled();
+    expect(onStatus).not.toHaveBeenCalled();
+    second();
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ waiting: true })
+    );
+  });
+
+  it('寫入沒成功、又正在填：讀到的留著，畫好那一刻才說有新資料', async () => {
+    const { state, apply, onStatus, sync } = setup(true);
+    const done = sync.hold();
+    await sync.refresh();
+    done();
+    expect(apply).not.toHaveBeenCalled();
+    expect(onStatus).toHaveBeenLastCalledWith(
+      expect.objectContaining({ waiting: true })
+    );
+    state.editing = false;
+    sync.flush();
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
   it('does not move the shown time forward until the new data is on screen', async () => {
     const state = { editing: false };
     let clock = 1_000;

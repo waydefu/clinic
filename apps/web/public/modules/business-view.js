@@ -1,4 +1,6 @@
+import { whenFree } from './press.js';
 import { taipeiTodayDate } from './taipei-time.js';
+import { appendPhrases } from './ui-format.js';
 
 const REAUTH_TIMEOUT_MS = 120_000;
 const RETENTION_REASONS = [
@@ -240,7 +242,7 @@ export async function requestBusinessApi(
   } = {}
 ) {
   const csrf = storage?.getItem('calPilotCsrf');
-  if (!csrf) throw new Error('商務與驗收需連線診所測試伺服器才能使用。');
+  if (!csrf) throw new Error('用量與匯出需連線診所測試伺服器才能使用。');
 
   const verb = method.toUpperCase();
   const headers = {
@@ -312,7 +314,9 @@ export async function requestPendingDeletionPage(api, cursor) {
 function element(tag, className, label) {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (label !== undefined) node.textContent = zhDates(label);
+  if (label !== undefined)
+    if (tag === 'p') appendPhrases(node, zhDates(label));
+    else node.textContent = zhDates(label);
   return node;
 }
 
@@ -512,6 +516,14 @@ export function milestoneText(value) {
     : status;
 }
 
+/** 尾款還不能確認時寫差什麼：先確認上線日，再滿一個月（同伺服器的條件）。 */
+export function finalPaymentText({ formalLaunch, finalPayment }) {
+  if (finalPayment.status !== 'blocked') return milestoneText(finalPayment);
+  return formalLaunch.launchDate === undefined
+    ? '還不能確認，要先確認正式上線日。'
+    : `還不能確認，要等正式營運滿一個月（${monthAfter(formalLaunch.launchDate)}）。`;
+}
+
 // 伺服器的安全訊息（含中文）原樣顯示；瀏覽器英文原文（Failed to fetch）換成
 // 一句白話中文。不 import api-client.js：它會把整串依賴拉進延後載入的商務分頁。
 function reportError(error) {
@@ -611,7 +623,7 @@ export function createBusinessWriteRunner({
       // This is deliberately the first asynchronous operation. The request
       // event reaches Firebase synchronously from the user's submit gesture.
       const reauthToken = googleReauth
-        ? await requestToken({ target, signal: controller.signal })
+        ? await whenFree(requestToken({ target, signal: controller.signal }))
         : undefined;
       if (!isViewActive() || controller.signal.aborted) return false;
       const early = changed();
@@ -769,18 +781,21 @@ export function initializeBusinessView({
     authorized() &&
     isCurrentSession();
   const setStatus = (message, state = 'info') => {
-    status.textContent = zhDates(message);
+    status.textContent = '';
+    appendPhrases(status, zhDates(message));
     status.dataset.state = state;
   };
   // 這一頁只用商務交付這一組路徑，前綴寫在這一處。
   const api = (path, options = {}) =>
-    requestBusinessApi(`/v1/business-delivery/${path}`, {
-      ...options,
-      signal: options.signal ?? viewController.signal,
-      storage,
-      target,
-      fetchImpl
-    });
+    whenFree(
+      requestBusinessApi(`/v1/business-delivery/${path}`, {
+        ...options,
+        signal: options.signal ?? viewController.signal,
+        storage,
+        target,
+        fetchImpl
+      })
+    );
   const nextKey = (action, payload) =>
     getBusinessWriteIdempotencyKey(action, payload, csrf);
   const clearKey = (action, payload) =>
@@ -793,10 +808,12 @@ export function initializeBusinessView({
   const loadStepUpView = () => {
     if (stepUpView) return Promise.resolve(stepUpView.stepUp);
     // 卡住 30 秒就當成沒載到，按鈕才不會一直停用。
-    stepUpLoading ??= Promise.race([
-      loadStepUp(),
-      new Promise((resolve) => setTimeout(resolve, 30_000))
-    ])
+    stepUpLoading ??= whenFree(
+      Promise.race([
+        loadStepUp(),
+        new Promise((resolve) => setTimeout(resolve, 30_000))
+      ])
+    )
       .then((module) => {
         if (module && isViewActive())
           stepUpView = module.attachStaffStepUp({
@@ -993,7 +1010,12 @@ export function initializeBusinessView({
       // 沒有網址可寫（測試用的假視窗）就只切換畫面。
     }
   }
-  tabRow.append(...tabButtons);
+  // 刪除、終止不和每天會用的排在一起：另外一組，前面寫「少用」。
+  const rareTabs = element('div', 'st-chips st-rare');
+  rareTabs.setAttribute('role', 'group');
+  rareTabs.setAttribute('aria-label', '少用');
+  rareTabs.append(element('span', '', '少用'), ...tabButtons.slice(3));
+  tabRow.append(...tabButtons.slice(0, 3), rareTabs);
   layout.append(...TABS.map(([, , panel]) => panel));
   content.replaceChildren(headingRow, tabRow, status, layout);
   let firstTab = 'use';
@@ -1065,16 +1087,13 @@ export function initializeBusinessView({
         ['試營運', data.trial],
         ['正式上線', data.formalLaunch],
         ['正式營運', data.formalOperation],
-        ['尾款', data.finalPayment],
+        ['尾款', data.finalPayment, finalPaymentText(data)],
         ['維護期', data.maintenance]
       ];
       milestoneOutput.replaceChildren(
-        ...rows.map(([label, value]) => {
+        ...rows.map(([label, value, text = milestoneText(value)]) => {
           const item = element('article', 'event-panel');
-          item.append(
-            element('h4', '', label),
-            element('p', '', milestoneText(value))
-          );
+          item.append(element('h4', '', label), element('p', '', text));
           return item;
         })
       );
@@ -1605,6 +1624,11 @@ export function initializeBusinessView({
       'p',
       'section-description',
       '封存後清單上看不到，隨時可以復原；系統不會自動刪除。永久刪除不能復原，設了法律保全的不能刪。'
+    ),
+    element(
+      'p',
+      'section-description',
+      '封存或永久刪除後，Google 日曆上這位客人的預約和回診提醒會一起移除；復原後，只把還沒到時間的加回日曆。'
     ),
     archiveForm,
     restoreForm,

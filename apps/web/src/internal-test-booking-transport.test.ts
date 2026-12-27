@@ -3542,6 +3542,59 @@ describe('commitInternalTestBookingWrite', () => {
     expect(screen.appointments[0].status).toBe('arrived');
   });
 
+  // 手正按著時，要讀的先讀完，再等放開；換資料到畫好是同一口氣，中間插不進別的重畫。
+  it.each(['cancel', 'arrive'])(
+    'touches the screen only after the release, then changes and draws in one go (%s)',
+    async (step) => {
+      const screen: any = sampleState();
+      const before = structuredClone(screen);
+      const order: string[] = [];
+      let release = () => {};
+      const pressed = new Promise<void>((resolve) => (release = resolve));
+      const done = commitInternalTestBookingWrite({
+        path: `/bookings/appointment_c1_001/${step}`,
+        state: screen,
+        currentState: () => screen,
+        request: () => {
+          order.push('回應');
+          return Promise.resolve({
+            appointmentId: 'appointment_c1_001',
+            status: step === 'cancel' ? 'cancelled' : 'arrived'
+          });
+        },
+        onAccepted: () => order.push('收下'),
+        refreshOccupancy: (_request: unknown, current: unknown) => {
+          order.push('重讀');
+          return Promise.resolve(current);
+        },
+        released: () => {
+          order.push('等放開');
+          return pressed;
+        },
+        applyContractWrite: () => {
+          order.push('換資料');
+          // 換好的下一刻就要畫：排在後面的工作只能更晚。
+          void Promise.resolve().then(() => order.push('別的工作'));
+          screen.appointments[0].status = 'arrived';
+          return screen;
+        },
+        onCommitted: () => order.push('畫')
+      });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const waited = [
+        '回應',
+        '收下',
+        ...(step === 'cancel' ? ['重讀'] : []),
+        '等放開'
+      ];
+      expect(order).toEqual(waited);
+      expect(screen).toEqual(before);
+      release();
+      await done;
+      expect(order).toEqual([...waited, '換資料', '畫', '別的工作']);
+    }
+  );
+
   // 寫入後重讀時段的途中，背景更新換上較新的資料：只能把時段併進去。
   it.each([
     ['answers', false],
@@ -4279,6 +4332,58 @@ describe('idempotency key reuse after an unknown outcome', () => {
     expect(e).not.toBe(a);
     expect(f).not.toBe(e);
   });
+
+  it.each([
+    '/bookings',
+    '/patient/bookings/synthetic_booking_001/self-reschedule',
+    '/patient/bookings/synthetic_booking_001/self-cancel'
+  ])(
+    'treats a success whose body is cut off as unknown and keeps the key: %s',
+    async (path) => {
+      const bodies: string[] = [];
+      const memory = new Map([['itrs', 'synthetic_return_cut']]);
+      vi.stubGlobal('location', { pathname: '/booking' });
+      vi.stubGlobal('sessionStorage', {
+        getItem: (key: string) => memory.get(key) ?? null,
+        setItem: (key: string, value: string) => memory.set(key, value),
+        removeItem: (key: string) => memory.delete(key)
+      });
+      const transport = createInternalTestBookingTransport({
+        local: vi.fn(() => Promise.resolve({})),
+        toError: httpTransportError,
+        fetchImpl: vi.fn((_url: string, options: { body: string }) => {
+          bodies.push(options.body);
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              bodies.length === 1
+                ? Promise.reject(new SyntaxError('cut off'))
+                : Promise.resolve({ appointmentId: 'synthetic_booking_001' })
+          });
+        })
+      });
+      const command = {
+        method: 'POST',
+        body: JSON.stringify({
+          slotId: 'slot_a',
+          targetSlotId: 'slot_b',
+          serviceId: 'svc_a',
+          bookingKind: 'follow_up'
+        })
+      };
+      await expect(transport(path, command)).rejects.toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        retryable: true
+      });
+      await transport(path, command);
+      const [first, retry] = bodies.map(
+        (body) =>
+          (JSON.parse(body) as { idempotencyKey: string }).idempotencyKey
+      );
+      expect(first).toEqual(expect.any(String));
+      expect(retry).toBe(first);
+    }
+  );
 
   it('clears exactly the expired current return session and starts a fresh context after verification', async () => {
     const { transport, requests, memory } = setup([

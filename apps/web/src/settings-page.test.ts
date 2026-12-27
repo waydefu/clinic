@@ -32,9 +32,13 @@ function fakeNode(): any {
 async function open(reply: () => Promise<unknown>, topMessage = '') {
   vi.resetModules();
   vi.stubGlobal('window', {
+    addEventListener() {},
     location: { hash: '#communications-section' }
   });
-  vi.stubGlobal('document', { createElement: () => fakeNode() });
+  vi.stubGlobal('document', {
+    addEventListener() {},
+    createElement: () => fakeNode()
+  });
   vi.stubGlobal('fetch', reply);
   const nodes: Record<string, any> = {};
   const elements = new Proxy(nodes, {

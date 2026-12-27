@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
-import { dayLabel, escapeHtml, formatTime } from './ui-format.js';
+import { dayLabel, escapeHtml, formatTime, phraseBreaks } from './ui-format.js';
 
 /**
  * 選時段的月曆：先選日期，再選當天的時段。
@@ -272,12 +272,12 @@ export function mountSlotCalendar(
     if (unread(view.ym)) return '';
     const list = openSlots();
     if (list === undefined)
-      return `<p class="sc-note">${
+      return `<p class="sc-note">${phraseBreaks(
         m.keys.some((key) => key.startsWith(view.ym))
-          ? `${optional ? '不約可以直接儲存；要約，先選日期。' : '先選日期。'}有底色的日期才能約，其他是休診、約滿，或還沒開放。`
-          : `${Number(view.ym.slice(5))}月沒有可以約的時段，請看別的月份。`
-      }</p>`;
-    return `<h4 class="sc-times-title">${escapeHtml(dayText(view.selectedDay, today))}</h4>${dayParts(
+          ? `${optional ? '不約可以<wbr>直接儲存；要約，先選日期。' : '先選日期。'}有底色的日期<wbr>才能約，其他是休診、約滿，或還沒開放。`
+          : `${Number(view.ym.slice(5))}月沒有可約的時段，請看別的月份。`
+      )}</p>`;
+    return `<h4 class="sc-times-title">${phraseBreaks(escapeHtml(dayText(view.selectedDay, today)))}</h4>${dayParts(
       list
     )
       .map(
@@ -335,7 +335,7 @@ export function mountSlotCalendar(
       : undefined;
     if (m === undefined) {
       body.innerHTML = assertRenderable(
-        '<p class="sc-note">目前沒有可以約的時段。</p>'
+        '<p class="sc-note">目前沒有可約的時段。</p>'
       );
       picked.textContent = '';
       return;
@@ -345,7 +345,7 @@ export function mountSlotCalendar(
     body.innerHTML = assertRenderable(
       `<div class="sc-nav">${nav(-1, 'prev', '上一個月')}<select class="sc-month" data-sc-key="month" data-sc-month aria-label="年份與月份">${monthOptions()}</select>${nav(1, 'next', '下一個月')}</div><div class="sc-month-body"><div class="sc-grid${unread(view.ym) ? ' is-unread' : ''}" role="group" aria-label="${view.ym.slice(0, 4)}年${Number(view.ym.slice(5))}月，選日期">${WEEKDAYS.map((name) => `<span class="sc-weekday" aria-hidden="true">${name}</span>`).join('')}${monthCells(view.ym).map(dayCell).join('')}</div>${statusHtml()}</div><div class="sc-times">${timesHtml()}</div>`
     );
-    picked.textContent = pickedText();
+    picked.innerHTML = assertRenderable(phraseBreaks(pickedText()));
     reading.textContent = unread(view.ym) ? unreadText() : '';
     clear.hidden = current.selectedSlotId === undefined;
     // 重畫只是換掉同一顆按鈕，不捲動：否則換月時按鈕會離開手指的位置。

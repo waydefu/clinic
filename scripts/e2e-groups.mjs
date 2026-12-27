@@ -51,6 +51,7 @@ export const E2E_GROUPS = {
     'clinic-site.spec.ts',
     'internal-test-booking.spec.ts',
     'booking-page-2026-12-25.spec.ts',
+    'booking-complete-result.spec.ts',
     'booking-polish-w12.spec.ts',
     'patient-booking.spec.ts',
     'privacy-policy.spec.ts',
@@ -59,7 +60,12 @@ export const E2E_GROUPS = {
   mobile: ['mobile-layout.spec.ts', 'responsive.spec.ts'],
   // PHONE-GATE：三個介面 × 六個視窗格 × 兩個引擎。自成一組，矩陣變大時不拖慢
   // mobile 組，也不吃掉其他組 20 分鐘的 job 上限。
-  phone: ['phone-matrix.spec.ts'],
+  phone: [
+    'phone-matrix.spec.ts',
+    'workbench-phrases.spec.ts',
+    'workbench-press.spec.ts',
+    'workbench-own-write.spec.ts'
+  ],
   accessibility: [
     'accessibility.spec.ts',
     'manual-accessibility-preconditions.spec.ts',

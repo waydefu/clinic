@@ -29,6 +29,12 @@
   /* 減少動態時會變成 0.01ms 的過渡，換好那一刻還量到 0（同 styles.css 的 .booking-layout）。 */
   transition-property: none;
 }
+/* 改期或取消的結果還不確定：先不給加進日曆，確認了再放回來。 */
+.booking-complete[data-unsure]
+  .actions
+  > :is(.button-primary, #booking-complete-reminder) {
+  display: none;
+}
 /* 取消是不可逆動作：外框加危險色字。 */
 .button.booking-cancel {
   border-color: var(--danger);

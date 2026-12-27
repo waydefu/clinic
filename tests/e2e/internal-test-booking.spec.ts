@@ -10,6 +10,7 @@ import {
   fillBirthDate,
   lookupAgain,
   pickRescheduleSlot,
+  rescheduleDone,
   rescheduleTargets
 } from './support/patient';
 import { pulledDown } from './support/line-breaks';
@@ -885,7 +886,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       window.location.hash = 'appointments-section';
     });
     await showPanel(page, 'booking-section');
-    await expect(page.locator('#slots')).toContainText('目前沒有可以約的時段');
+    await expect(page.locator('#slots')).toContainText('目前沒有可約的時段');
     await expect(page.locator('#slots [data-select-slot]')).toHaveCount(0);
     await expect(page.locator('#environment-label')).toHaveText('內部測試');
   });
@@ -1898,6 +1899,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     const oldWhen = await cardTime.innerText();
     await pickRescheduleSlot(page, 'slot_overlay_alt');
     await page.getByRole('button', { name: '確認改期' }).click();
+    await rescheduleDone(page);
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已改期'
     );
@@ -2089,9 +2091,12 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('#patient-announcement')).toContainText(
       `線上預約測試中：目前為測試版本，輸入的資料${sentToServer}。`
     );
-    expect(
-      (await page.locator('.patient-notice').innerText()).split(sentToServer)
-    ).toHaveLength(2);
+    // 換行點 <wbr> 會被 innerText 讀成看不見的字，比對前先去掉。
+    const visible = async (selector: string) =>
+      (await page.locator(selector).innerText()).replaceAll('\u200b', '');
+    expect((await visible('.patient-notice')).split(sentToServer)).toHaveLength(
+      2
+    );
 
     await openPatientSlotStep(page);
     await page.locator('[data-patient-slot="slot_overlay_open"]').click();
@@ -2110,8 +2115,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
 
     // 畫面上看得見的文字，沒有任何一句還說資料只存在瀏覽器。
-    const visibleText = await page.locator('body').innerText();
-    expect(visibleText).not.toMatch(browserOnly);
+    expect(await visible('body')).not.toMatch(browserOnly);
   });
 
   test('verified return lookup switches the live flow to follow-up slots', async ({

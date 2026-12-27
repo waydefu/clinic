@@ -1,6 +1,7 @@
 // 工作臺的通知鈴：分組、清單、紅點。
 import { state, elements } from './shared.js';
 import { assertRenderable } from '../trusted-html.js';
+import { phraseHtml } from '../ui-format.js';
 import { backlogGap, isTodayWork } from '../admin-view.js';
 import { icon } from '../icons.js';
 import {
@@ -99,10 +100,13 @@ function syncBell() {
     'aria-label',
     unread === 0 ? '今日提醒，沒有未讀' : `今日提醒，${unread} 筆未讀`
   );
-  elements['notification-summary'].textContent =
-    rows.length === 0
-      ? overdueUnread() || '目前沒有待處理的通知。'
-      : `${overdueUnread()}${rows.map(({ kind, text }) => `${groups[kind].length} 筆${text}`).join('；')}。`;
+  elements['notification-summary'].innerHTML = assertRenderable(
+    phraseHtml(
+      rows.length === 0
+        ? overdueUnread() || '目前沒有待處理的通知。'
+        : `${overdueUnread()}${rows.map(({ kind, text }) => `${groups[kind].length} 筆${text}`).join('；')}。`
+    )
+  );
   const html = rows
     .map(
       ({ kind, tone, icon: name, text }) =>

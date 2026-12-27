@@ -34,7 +34,7 @@ test.describe('桌機日期欄週曆', () => {
   }) => {
     await expect(page.locator('.wk-grid')).toBeVisible();
     await expect(page.locator('.wk-headcell')).toHaveCount(4);
-    await expect(page.locator('.wk-sub')).toContainText('星期一、二、日休診。');
+    await expect(page.locator('.wk-sub')).toContainText('週一、二、日休診。');
     await expect(page.locator('.wk-key > li')).toHaveText([
       '不開放',
       '已經過了'

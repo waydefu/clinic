@@ -127,7 +127,7 @@ test.describe('營運首頁指揮中心', () => {
     const pills = page.locator('#task-list .task-pill');
     // 膠囊用短標；完整的說法在無障礙名稱裡。
     await expect(pills.first()).toContainText('回診');
-    await expect(pills.first()).toHaveAttribute('aria-label', /回診要安排 1/);
+    await expect(pills.first()).toHaveAttribute('aria-label', /回診待辦 1/);
     await expect(
       page.locator('#task-list .task-pill', { hasText: '個管' })
     ).toHaveCount(1);
@@ -597,7 +597,10 @@ test.describe('工作臺其餘資料表', () => {
     await expect(page.locator('#schedule-weekly .st-day')).toHaveCount(7);
     await expect(
       page.locator('#schedule-weekly [data-weekly-row]').first()
-    ).toHaveAttribute('aria-label', /^週[一二三四五六日] \d\d:\d\d–\d\d:\d\d$/);
+    ).toHaveAttribute(
+      'aria-label',
+      /^改週[一二三四五六日] \d\d:\d\d–\d\d:\d\d$/
+    );
     await expect(
       page.locator('#schedule-weekly [aria-label="週日 休診"]')
     ).toHaveText('休診');
@@ -3745,46 +3748,60 @@ test.describe('W2 第二輪', () => {
 
 // W12 工作臺修補（2026-12-06 C1 窗口讀回）。
 test.describe('W12 workbench fixes', () => {
-  test('F-W12-05：961px 寬時主題、患者預約頁與登出都不被內容蓋住', async ({
-    page
-  }) => {
-    // 961px 是 88px 的圖示側欄；側欄自己可捲動，帳號區在最下面，捲到再量。
-    await page.setViewportSize({ width: 961, height: 900 });
-    await login(page);
-    const hits = await page.evaluate(() => {
-      const probe = (el: Element | null) => {
-        if (el === null) return 'missing';
-        el.scrollIntoView({ block: 'center', behavior: 'instant' });
-        const r = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(
-          r.left + r.width / 2,
-          r.top + r.height / 2
+  // 平板寬是 88px 的圖示側欄；側欄自己可捲動，帳號區在最下面，捲到再量。
+  for (const [width, percent] of [
+    [769, 100],
+    [769, 200],
+    [961, 100],
+    [961, 200],
+    [1024, 100],
+    [1024, 200]
+  ] as const)
+    test(`F-W12-05：${width}px 寬、文字 ${percent}% 時主題、患者預約頁與登出都不被內容蓋住`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await login(page);
+      if (percent > 100) await doubleText(page, percent);
+      const hits = await page.evaluate(() => {
+        const probe = (el: Element | null) => {
+          if (el === null) return 'missing';
+          el.scrollIntoView({ block: 'center', behavior: 'instant' });
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            r.left + r.width / 2,
+            r.top + r.height / 2
+          );
+          return hit !== null && el.contains(hit)
+            ? 'ok'
+            : `covered:${hit === null ? `null@${Math.round(r.left)},${Math.round(r.top)}` : `${hit.tagName}#${hit.id}`}`;
+        };
+        return {
+          logout: probe(document.querySelector('#logout')),
+          booking: probe(document.querySelector('.topbar a[href="/booking"]')),
+          theme: probe(document.querySelector('#theme-picker'))
+        };
+      });
+      expect(hits).toEqual({ logout: 'ok', booking: 'ok', theme: 'ok' });
+      // 三個控制項都在側欄的寬度裡，沒有被推到主內容底下；側欄自己也不用左右捲。
+      expect(
+        await page
+          .locator('.topbar')
+          .evaluate((bar) => bar.scrollWidth - bar.clientWidth)
+      ).toBeLessThanOrEqual(0);
+      const sidebar = await page.locator('.topbar').boundingBox();
+      for (const selector of [
+        '#logout',
+        '.topbar a[href="/booking"]',
+        '#theme-picker'
+      ]) {
+        const box = await page.locator(selector).boundingBox();
+        expect(box!.x, selector).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width, selector).toBeLessThanOrEqual(
+          sidebar!.x + sidebar!.width + 1
         );
-        return hit !== null && el.contains(hit)
-          ? 'ok'
-          : `covered:${hit === null ? `null@${Math.round(r.left)},${Math.round(r.top)}` : `${hit.tagName}#${hit.id}`}`;
-      };
-      return {
-        logout: probe(document.querySelector('#logout')),
-        booking: probe(document.querySelector('.topbar a[href="/booking"]')),
-        theme: probe(document.querySelector('#theme-picker'))
-      };
+      }
     });
-    expect(hits).toEqual({ logout: 'ok', booking: 'ok', theme: 'ok' });
-    // 三個控制項都在側欄的寬度裡，沒有被推到主內容底下。
-    const sidebar = await page.locator('.topbar').boundingBox();
-    for (const selector of [
-      '#logout',
-      '.topbar a[href="/booking"]',
-      '#theme-picker'
-    ]) {
-      const box = await page.locator(selector).boundingBox();
-      expect(box!.x, selector).toBeGreaterThanOrEqual(0);
-      expect(box!.x + box!.width, selector).toBeLessThanOrEqual(
-        sidebar!.x + sidebar!.width + 1
-      );
-    }
-  });
 
   for (const role of ['admin', 'front'] as const) {
     test(`F-1201-06：${role} 導覽有「日曆審核」入口`, async ({ page }) => {

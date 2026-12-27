@@ -216,6 +216,10 @@ export async function commitInternalTestBookingWrite({
   request,
   applyContractWrite,
   refreshOccupancy = refreshPublishedOccupancy,
+  // 伺服器收下了：還沒改畫面，先記下來（丟掉寫入前讀的背景更新）。
+  onAccepted,
+  // 要的都讀完了，等手放開；之後換資料到畫好（onCommitted）是同一口氣，中間不等。
+  released = () => Promise.resolve(),
   onCommitted,
   // 畫面現在的資料：等待途中背景更新可能已換上較新的一份，不能拿等待前的蓋回去。
   currentState
@@ -240,37 +244,53 @@ export async function commitInternalTestBookingWrite({
     forgetSettledKeys(`/v1${path}`);
   }
 
+  onAccepted?.();
+
   if (Array.isArray(result?.appointments)) {
+    await released();
     onCommitted?.(result);
     return result;
   }
   if (path === '/schedule/publish') {
-    let refreshed;
-    try {
-      refreshed = await request('/state');
-    } catch {
-      // 發布已被伺服器接受；之後的重讀失敗不可回報成「未發布」。先把送出並已被接受的
-      // 已發布版本套到畫面，其餘交給工作臺寫入後的背景重讀（N3-1）。
-      const latest = currentState?.() ?? state;
+    // 讀不到時先把送出並已被接受的已發布版本套到畫面，其餘交給寫入後的背景重讀（N3-1）。
+    const publishedState = (latest) => {
       const schedule = body.schedule ?? latest.schedule;
-      refreshed =
-        latest.scheduleMeta?.publishedVersion >= result?.publishedVersion
-          ? latest
-          : {
-              ...latest,
-              schedule,
-              scheduleDraft: schedule,
-              scheduleMeta: {
-                ...latest.scheduleMeta,
-                publishedVersion: result?.publishedVersion,
-                publishedAt: result?.publishedAt,
-                draftDirty: false
-              }
-            };
-    }
+      return latest.scheduleMeta?.publishedVersion >= result?.publishedVersion
+        ? latest
+        : {
+            ...latest,
+            schedule,
+            scheduleDraft: schedule,
+            scheduleMeta: {
+              ...latest.scheduleMeta,
+              publishedVersion: result?.publishedVersion,
+              publishedAt: result?.publishedAt,
+              draftDirty: false
+            }
+          };
+    };
+    // 發布已被伺服器接受；之後的重讀失敗不可回報成「未發布」。
+    const listed = await request('/state').catch(() => undefined);
+    await released();
+    const refreshed = listed ?? publishedState(currentState?.() ?? state);
     onCommitted?.(refreshed);
     return refreshed;
   }
+
+  const changed = typeof result?.appointmentId === 'string';
+  const occupancy = changed && isOccupancyWritePath(path);
+  const read = occupancy
+    ? await refreshOccupancy((nextPath) => request(nextPath), state).catch(
+        () => ({ slots: [], slotsUnread: true })
+      )
+    : undefined;
+  // 櫃台代建：本機患者 id 與伺服器不同，改用伺服器清單的 id，之後從這筆看診按
+  // 「約回診」才找得到患者。讀不到就維持原狀。
+  const listed =
+    occupancy && path === '/bookings' && body.origin === 'staff'
+      ? await request('/state').catch(() => undefined)
+      : undefined;
+  await released();
 
   let nextState = state;
   let applied = false;
@@ -279,45 +299,24 @@ export async function commitInternalTestBookingWrite({
     // 畫面會退回送出前的樣子（#863 web-workbench-2）。
     nextState = applyContractWrite?.(path, body, result) ?? state;
     applied = true;
-    if (typeof result?.appointmentId === 'string') {
-      if (isOccupancyWritePath(path)) {
-        applyDeleteContractWrite(nextState, path, result);
-        let read;
-        try {
-          read = await refreshOccupancy(
-            (nextPath) => request(nextPath),
-            nextState
-          );
-        } catch {
-          read = { slots: [], slotsUnread: true };
-        }
-        nextState = withSlots(currentState?.() ?? nextState, read);
-        // 櫃台代建：本機患者 id 與伺服器不同，改用伺服器清單的 id，
-        // 之後從這筆看診按「約回診」才找得到患者。讀不到就維持原狀。
-        if (path === '/bookings' && body.origin === 'staff') {
-          const listed = await request('/state').catch(() => undefined);
-          nextState = withSlots(currentState?.() ?? nextState, read);
-          const row = listed?.appointments?.find(
-            (item) => item.id === result.appointmentId
-          );
-          const own = nextState.appointments?.find(
-            (item) => item.id === result.appointmentId
-          );
-          if (typeof row?.patientId === 'string' && own !== undefined) {
-            own.patientId = row.patientId;
-            const patient = listed.patients?.find(
-              (item) => item.id === row.patientId
-            );
-            if (
-              patient !== undefined &&
-              !nextState.patients?.some((item) => item.id === patient.id)
-            )
-              nextState.patients = [...(nextState.patients ?? []), patient];
-          }
-        }
-      } else if (/^\/follow-ups\/[A-Za-z0-9_-]+$/.test(path)) {
-        applyFollowUpContractWrite(nextState, path, body, result);
+    if (occupancy) {
+      applyDeleteContractWrite(nextState, path, result);
+      nextState = withSlots(currentState?.() ?? nextState, read);
+      const find = (from) =>
+        from?.appointments?.find((item) => item.id === result.appointmentId);
+      const own = find(nextState);
+      const patientId = find(listed)?.patientId;
+      if (typeof patientId === 'string' && own !== undefined) {
+        own.patientId = patientId;
+        const patient = listed.patients?.find((item) => item.id === patientId);
+        if (
+          patient !== undefined &&
+          !nextState.patients?.some((item) => item.id === patientId)
+        )
+          nextState.patients = [...(nextState.patients ?? []), patient];
       }
+    } else if (changed && /^\/follow-ups\/[A-Za-z0-9_-]+$/.test(path)) {
+      applyFollowUpContractWrite(nextState, path, body, result);
     }
     return nextState;
   } finally {
@@ -871,6 +870,14 @@ export function createInternalTestBookingTransport({
         returnSession: session,
         returnContext: context
       });
+      // 客人自己約、改期、取消回了成功，內容卻斷掉、讀不出來：伺服器可能已經做好，和逾時
+      // 一樣是結果不明，key 也要留著。
+      if (
+        held !== undefined &&
+        payload === undefined &&
+        publicBookingLocation()
+      )
+        throw toError({ status: 503 });
       releaseStickyKey(held);
       if (
         mapped.method === 'GET' &&

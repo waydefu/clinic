@@ -78,9 +78,9 @@ const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const AXIS_FROM = 9 * 60;
 const AXIS_TO = 21 * 60;
 
-// 橫條只是顯示，不做拖拉。位置與寬度放在 data-from、data-to（百分比），由
+// 橫條按了就在下面的表單改時間，不做拖拉。位置與寬度放在 data-from、data-to（百分比），由
 // settings-page 在畫完後寫成 CSS 變數：CSP 不允許 style 屬性。
-// 每段都帶 role="img" 與完整的 aria-label，報讀器讀「週三 12:00–20:00」。
+// 每段是一顆按鈕，名稱寫完整：報讀器讀「改週三 12:00–20:00」。
 export function renderWeekly(schedule) {
   const entries = schedule.weeklyAvailability ?? [];
   const all = entries.flatMap((entry) => entry.intervals);
@@ -114,7 +114,7 @@ export function renderWeekly(schedule) {
           : intervals
               .map((item, index) => {
                 const span = `${item.startLocalTime}–${item.endLocalTime}`;
-                return `<span class="st-seg" role="img" aria-label="${day} ${span}" data-weekly-row="${weekday}:${index}" data-from="${percent(item.startLocalTime)}" data-to="${percent(item.endLocalTime)}">${span}</span>`;
+                return `<button class="st-seg" type="button" aria-label="改${day} ${span}" data-weekly-row="${weekday}:${index}" data-from="${percent(item.startLocalTime)}" data-to="${percent(item.endLocalTime)}">${span}</button>`;
               })
               .join('');
       const removes = intervals

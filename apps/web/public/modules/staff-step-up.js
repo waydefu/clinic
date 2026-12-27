@@ -1,4 +1,6 @@
+import { whenFree } from './press.js';
 import { taipeiMinutes } from './taipei-time.js';
+import { appendPhrases } from './ui-format.js';
 
 // 員工敏感操作的驗證碼（STAFF-STEP-UP-2026-12-17）。
 //
@@ -216,7 +218,9 @@ export function promptStepUpCode({
     const make = (tag, className, text) => {
       const node = documentRef.createElement(tag);
       if (className) node.className = className;
-      if (text !== undefined) node.textContent = text;
+      if (text !== undefined)
+        if (tag === 'p') appendPhrases(node, text, documentRef);
+        else node.textContent = text;
       return node;
     };
     const dialog = make('dialog', 'confirm-dialog');
@@ -348,7 +352,7 @@ export function createStaffStepUp({
   const call = (
     /** @type {string} */ path,
     /** @type {StepUpCallOptions} */ options = {}
-  ) => callStepUp(path, { ...options, fetchImpl, storage });
+  ) => whenFree(callStepUp(path, { ...options, fetchImpl, storage }));
 
   const session = {
     csrf: storage?.getItem('calPilotCsrf') ?? null,
@@ -548,7 +552,9 @@ export function mountStaffStepUpPanel({
   const make = (tag, className, text) => {
     const node = documentRef.createElement(tag);
     if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
+    if (text !== undefined)
+      if (tag === 'p') appendPhrases(node, text, documentRef);
+      else node.textContent = text;
     return node;
   };
   const T = STEP_UP_PANEL_TEXT;
@@ -698,7 +704,9 @@ export function mountStaffStepUpPanel({
     try {
       // 舊模式要先用 Google 重新登入（含手機驗證碼）；這是第一個非同步動作，
       // Google 視窗才不會被瀏覽器當成彈出廣告擋掉。
-      const reauthToken = loginFirst() ? await requestToken() : undefined;
+      const reauthToken = loginFirst()
+        ? await whenFree(requestToken())
+        : undefined;
       const result = await stepUp.enrollStart({ permit: value, reauthToken });
       if (!isActive()) return;
       permit = value;
@@ -749,7 +757,9 @@ export function mountStaffStepUpPanel({
     finishButton.disabled = true;
     tell(T.finishing);
     try {
-      const reauthToken = loginFirst() ? await requestToken() : undefined;
+      const reauthToken = loginFirst()
+        ? await whenFree(requestToken())
+        : undefined;
       await stepUp.enrollConfirm({ permit, code, reauthToken });
       if (!isActive()) return;
       forgetKey();

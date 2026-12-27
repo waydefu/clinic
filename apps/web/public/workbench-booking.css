@@ -351,9 +351,7 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
 
 @media (max-width: 48rem) {
   .booking-form > .booking-dock {
-    bottom: calc(
-      var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom, 0px)
-    );
+    bottom: calc(var(--tabs-space) + var(--space-2xs));
     /* 外圈一道底色：捲動時下面的欄位不會從圓角與空隙露出半截。 */
     box-shadow:
       0 0 0 var(--space-2xs) var(--canvas),
@@ -386,9 +384,7 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
 /* 手機還有固定的底部導覽，仍要讓出它的高度。 */
 @media (max-width: 48rem) and (max-height: 34rem) {
   html:has(#booking-dock):has(#booking-section:not([hidden])) {
-    scroll-padding-bottom: calc(
-      var(--tabs-height) + var(--space-sm) + env(safe-area-inset-bottom)
-    );
+    scroll-padding-bottom: calc(var(--tabs-space) + var(--space-sm));
   }
 }
 /* 320px 的手機：還有缺的先寫缺的，填好了再寫時間（月曆上也看得到選了哪一格）。 */
@@ -402,6 +398,10 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
   .booking-form > .booking-dock {
     grid-template-columns: minmax(0, 1fr);
     position: static;
+  }
+  /* 送出鍵的四個字才排得進同一行。 */
+  .booking-dock > .button {
+    padding-inline: var(--space-2xs);
   }
 }
 

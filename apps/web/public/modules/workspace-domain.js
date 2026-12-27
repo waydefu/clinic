@@ -64,7 +64,7 @@ function findDelegation(state, permission) {
 /**
  * 新增一組授權碼。
  *
- * 格式規則在 domain（`assertAuthorizationShape`）；這裡只處理狀態與「名稱不可
+ * 格式規則在 domain（`assertSyntheticAuthorizationShape`）；這裡只處理狀態與「名稱不可
  * 重複」——名稱是稽核紀錄裡唯一認得出是哪一組的東西，兩組同名等於分不出來。
  */
 export function saveDelegationAuthorization(state, input) {

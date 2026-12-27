@@ -70,7 +70,9 @@ const API_STORAGE_NOTICE = {
     '合成測試預覽｜勿填真實患者或健康資料；請只用虛構的姓名、電話與出生月日。',
   confirmation: '我了解此頁為測試版本，填寫的資料會送到診所的測試伺服器。',
   confirmationError: '請勾選此項才能送出：確認資料會送到診所的測試伺服器。',
-  announcement: '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
+  // <wbr>：放不下時整組換行，「測試伺服器」不拆成兩行。
+  announcement:
+    '目前為<wbr>測試版本，<wbr>輸入的資料<wbr>會送到<wbr>診所的<wbr>測試伺服器。'
 };
 // 本機／線上預覽模式（資料只在這台瀏覽器）才明確設定的兩句；靜態預設是中性文字。
 const LOCAL_STORAGE_NOTICE = {
@@ -123,7 +125,7 @@ const notReached = (error) =>
 // 同一份內容得到明確的答覆，那一筆就有結果了。五分鐘內、同一次回診確認底下重送才是
 // 同一個請求（internal-test-booking-transport 的 stickyKey）；超過、重新確認過身分或
 // 內容不同，前一筆仍然不明。
-const sameSend = (key, startedAt) => startedAt - unsureSends.get(key) < 290_000;
+const sameSend = (startedAt, before) => startedAt - before < 290_000;
 let patientContextGeneration = 0;
 const pendingManagedOperations = new Set();
 let gridRefreshGeneration = 0;
@@ -561,7 +563,7 @@ function renderWorkspace() {
   elements['patient-announcement'].hidden = a.status !== 'published';
   elements['patient-announcement'].innerHTML = assertRenderable(
     a.status === 'published'
-      ? `<div><strong>${escapeHtml(a.title)}：</strong><span>${escapeHtml(apiMode && a.body === DEFAULT_ANNOUNCEMENT_BODY ? API_STORAGE_NOTICE.announcement : a.body)}</span></div>`
+      ? `<div><strong>${escapeHtml(a.title).replace('預約測試', '預約<wbr>測試')}：</strong><span>${apiMode && a.body === DEFAULT_ANNOUNCEMENT_BODY ? API_STORAGE_NOTICE.announcement : escapeHtml(a.body)}</span></div>`
       : ''
   );
   const active = state.maintenanceActive === true;
@@ -983,6 +985,7 @@ function showBookingCreated(startsAt, kind) {
   setComplete('預約已建立');
   elements['booking-complete-phone'].hidden = !initial;
   elements['booking-result-manage'].hidden = initial;
+  bookingResultPanel.removeAttribute('data-unsure');
   // 剛約好的人想改時間會誤按「再約一筆」，所以寫明是替別人約。
   elements['book-another'].textContent = '幫其他人預約';
   elements['booking-result'].innerHTML = assertRenderable(
@@ -1408,7 +1411,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       keepProgress(startedAt);
       const key = JSON.stringify([context.session, request.body]);
       return client.request('/bookings', request).catch((error) => {
-        const same = sameSend(key, startedAt);
+        const same = sameSend(startedAt, unsureSends.get(key));
         earlierOpen = unsureSends.size > (same ? 1 : 0);
         if (!error.retryable) {
           if (same) unsureSends.delete(key);
@@ -1511,13 +1514,15 @@ async function setCalendarExports(appointment, context) {
   const google = /** @type {HTMLAnchorElement} */ (
     elements['add-to-google-calendar']
   );
+  const missing = /** @type {HTMLElement} */ (elements['calendar-app-missing']);
   const clear = () => {
     google.hidden = true;
-    elements['calendar-app-missing'].hidden = true;
+    missing.hidden = true;
     elements['booking-complete-reminder'].hidden = true;
     google.removeAttribute('href');
   };
-  // 同一筆改期：按鈕留到新網址好了一次換掉，頁面不會先縮短再變長、把捲到下面的人帶走。
+  // 同一筆改期：按鈕一直留著，只換網址。收起來再打開，WebKit 會先量到比較短的頁面，
+  // 把捲到下面的人往上帶。
   const renew =
     !google.hidden &&
     appointment !== undefined &&
@@ -1533,7 +1538,7 @@ async function setCalendarExports(appointment, context) {
       await import('./modules/calendar-export.js');
     // 模組可能在成功畫面之後才到；只要畫面上還是同一筆預約就補上按鈕。
     if (completedAppointment !== appointment) return;
-    clear();
+    missing.hidden = true;
     Object.assign(google, googleCalendarTarget(appointment));
     google.hidden = false;
   } catch {
@@ -1713,27 +1718,31 @@ async function loadBookingCards() {
     isContractBooking,
     managedOperationPending,
     message,
+    notReached,
     refreshPublishedGrid,
     rememberManagedAppointment,
     renderSlots,
     runUiAction,
+    sameSend,
     setCalendarExports,
     setComplete,
     // `draw` 把完成卡片換成改期或取消的結果；步驟條收掉，下面的內容會往上移。
     settleResult: (draw) => {
       const box = (element) => element.getBoundingClientRect();
       const inView =
-        box(elements['booking-complete-heading']).bottom > box(header).bottom;
-      const end = box(bookingResultPanel).bottom;
+        box(elements['booking-complete-heading']).bottom >
+        // 文字放大時頁首不黏頂，會捲到畫面外面。
+        Math.max(0, box(header).bottom);
+      // 從頁面最上面算起，不從視窗算：換好的那一刻頁面會變短，WebKit 先把人往上帶，
+      // 再用差的高度捲就扣了兩次。
+      const from = window.scrollY;
+      const end = () => box(bookingResultPanel).bottom + window.scrollY;
+      const before = end();
       draw();
       // 等結果時關掉視窗、已經捲過標題的人，不把他拉回來，眼前的內容留在原地。
       if (inView || document.querySelector('#booking-management-dialog[open]'))
         settle(bookingResultPanel, 'instant');
-      else
-        window.scrollBy({
-          top: box(bookingResultPanel).bottom - end,
-          behavior: 'instant'
-        });
+      else window.scrollTo({ top: from + end() - before, behavior: 'instant' });
     },
     shortWhen,
     whenHtml,
@@ -1902,6 +1911,22 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   const control = elements['booking-lookup-form'].querySelector(
     'button[type="submit"]'
   );
+  let asked;
+  // 查到的就是完成頁那一筆：時間或狀態不同就跟著換。
+  const followCompleted = () => {
+    const found = managedAppointments.find(
+      ({ id }) => id === completedAppointmentId
+    );
+    if (found !== undefined)
+      loadBookingCards()
+        .then(() =>
+          renderCards.show(found.id, asked, {
+            startsAt: found.startsAt,
+            cancelled: found.status === 'cancelled'
+          })
+        )
+        .catch(() => {});
+  };
   await runUiAction({
     control,
     pendingLabel: '查詢中…',
@@ -1909,6 +1934,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     anchorId: 'booking-lookup-status',
     context,
     action: async () => {
+      asked = renderCards?.asked() ?? 0;
       // 與查詢同時下載卡片，通常結果一到就能畫出並移入焦點。3 秒沒到就先顯示
       // 結果訊息；補畫與載不到由繪製那邊處理。
       const cards = atMost3s(loadBookingCards().catch(() => {}));
@@ -1967,6 +1993,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
         lastLookupVerification = {};
         rememberManagedAppointment(managedFromContract(result));
         message('找到 1 筆預約。', 'found', 'booking-lookup-status');
+        followCompleted();
         return;
       }
       lastLookupVerification = verification;
@@ -1977,6 +2004,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
         'success',
         'booking-lookup-status'
       );
+      followCompleted();
     },
     // 逾時、429、5xx 是服務問題，不是「查無預約」。
     failureMessage: (error) =>
@@ -2095,7 +2123,7 @@ window.addEventListener('resize', fitHeader);
 if (apiMode) {
   elements['patient-booking-app'].hidden = false;
   elements['patient-announcement'].innerHTML = assertRenderable(
-    `<div><strong>線上預約測試中：</strong><span>${API_STORAGE_NOTICE.announcement}</span></div>`
+    `<div><strong>線上預約<wbr>測試中：</strong><span>${API_STORAGE_NOTICE.announcement}</span></div>`
   );
 }
 // 診所公告：讀不到就不顯示，不等它也不擋預約；晚一點才載入模組，不佔首屏。

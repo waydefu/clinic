@@ -108,7 +108,8 @@ describe('online state limits', () => {
     expect(state.workspace.maintenance.enabled).toBe(false);
     expect(state.workspace.announcement.body).not.toBe('本機自訂');
     // F-1201-12: the local-mode default says data stays on this device.
-    expect(state.workspace.announcement.body).toBe(
+    // 看不見的換行點（\u200b）不算字。
+    expect(state.workspace.announcement.body.replaceAll('\u200b', '')).toBe(
       '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
     );
     expect(state.session.delegatable).toEqual(['other']);
@@ -136,6 +137,9 @@ describe('not-required prompt', () => {
     );
   });
 });
+
+/** 只留字：引號裡的名稱外面有一層不拆行的標記。 */
+const words = (html: string) => html.replace(/<[^>]*>/g, '');
 
 describe('今天頁與找預約說清楚查得到哪些', () => {
   afterEach(() => vi.useRealTimers());
@@ -178,14 +182,16 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
         { ...online(), ...cut },
         { day: '2030-10-06', now: NOW }
       );
-      expect(page).toContain(said);
+      expect(words(page)).toContain(said);
       expect(page).not.toContain('沒有還沒處理完的');
       // 列得出幾筆的那天也要說。
       expect(
-        renderTodaySummary(
-          { ...online([appt('old', '2030-10-06T04:00:00.000Z')]), ...cut },
-          '2030-10-06',
-          NOW
+        words(
+          renderTodaySummary(
+            { ...online([appt('old', '2030-10-06T04:00:00.000Z')]), ...cut },
+            '2030-10-06',
+            NOW
+          )
         )
       ).toContain(said);
     }
@@ -200,7 +206,7 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     expect(day('2030-10-06')).not.toContain('門診');
     expect(renderTodaySummary(online(), '2030-10-06', NOW)).toBe('');
     expect(renderTodaySummary(online(), '2030-10-11', NOW)).toContain(
-      '0</span> 位'
+      '0</span>\u00a0位'
     );
     // 三個月後的週三有開，週一沒開。
     expect(day('2031-01-15')).toContain('這天沒有預約');

@@ -17,12 +17,11 @@ import {
 import { activateFormPlaceholders } from './form-placeholders.js';
 import { icon } from './icons.js';
 import { telHref } from './contact-view-model.js';
-import { moreHtml } from './more-menu.js';
 import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
 import { scrollToElement } from './scroll-motion.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
-import { escapeHtml } from './ui-format.js';
+import { escapeHtml, phraseHtml } from './ui-format.js';
 import {
   appointmentTarget,
   notesEditable,
@@ -30,6 +29,12 @@ import {
   waitingFollowUp,
   whatLine
 } from './admin-view.js';
+
+/** 「更多」：少用的動作收在裡面，按了在原地展開。樣式在 workbench-daily.css 的 .appt-more。 */
+const moreHtml = (inner) =>
+  inner === ''
+    ? ''
+    : `<details class="appt-more" data-card-more><summary class="button appt-card-btn">更多<span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary><div class="appt-more-list">${inner}</div></details>`;
 
 export const FLAG_REASON_MAX = 40;
 /** 代碼與 packages/contracts 的 ArrivalCorrectionReasonSchema 相同。 */
@@ -303,7 +308,7 @@ function factsHtml(state, appointment) {
       : '';
   const requested =
     appointment.status === 'cancellation_requested'
-      ? `<p class="appt-legacy">這筆原本寫著「取消待確認」，現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按「取消預約」。</p>`
+      ? `<p class="appt-legacy">這筆原本寫著<span class="phrase">「取消待確認」，</span>現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按<span class="phrase">「取消預約」。</span></p>`
       : '';
   const message = appointment.patientNote
     ? `<p class="appt-message"><span>客人留言</span>${escapeHtml(appointment.patientNote)}</p>`
@@ -484,6 +489,9 @@ function live() {
   return current;
 }
 export const openCardId = () => live()?.id;
+/** 開著的卡片在哪一頁。 */
+export const openCardPanel = () =>
+  live()?.row.closest('[data-workspace-panel]')?.id;
 
 /** 登出、換帳號：填到一半的內容不留給下一個人。 */
 export function forgetCards() {
@@ -499,8 +507,21 @@ export function forgetCards() {
 export const isCardDirty = () =>
   live() !== undefined && unsaved(current.detail);
 function unsaved(detail) {
-  if (detail.querySelector('.appt-panel:not([hidden])') !== null) return true;
+  if (detail.querySelector('.appt-panel:not([hidden], [data-sent])') !== null)
+    return true;
   return notesTyped(detail);
+}
+/**
+ * 伺服器收下了，畫面還在等手放開：先記成存好了，那一下 click 換到別張卡片時才不會問
+ * 「還有還沒存的內容」。`note` 是送出的備註：之後又改過的欄位照樣算還沒存。
+ */
+export function markSent(inside, note) {
+  inside.closest('.appt-panel')?.setAttribute('data-sent', '');
+  if (note === undefined) return;
+  for (const field of inside.querySelectorAll('input'))
+    if (field.type === 'checkbox')
+      field.defaultChecked = note.noteTags.includes(field.value);
+    else field.defaultValue = note.noteText;
 }
 const notesTyped = (detail) =>
   [...detail.querySelectorAll('.notes-form input')].some((field) =>
@@ -594,7 +615,7 @@ export function notesTaken(id, fresh) {
   const words = noteWords(appointment);
   const changed = `別人剛把備註${words === '' ? '清空了' : `改成「${words}」`}`;
   form.querySelector('.appt-notes-taken')?.remove();
-  // 標記是固定的，別人寫的內容只用 textContent 放進去。
+  // 標記是固定的，別人寫的內容由 phraseHtml 跳脫。
   form.insertAdjacentHTML(
     'beforeend',
     assertRenderable(
@@ -602,8 +623,11 @@ export function notesTaken(id, fresh) {
     )
   );
   const taken = form.querySelector('.appt-notes-taken');
-  taken.querySelector('p').textContent =
-    `${changed}。${typed ? '你打的還在，還沒存，要留哪一份？' : '已經換成他的。'}`;
+  taken.querySelector('p').innerHTML = assertRenderable(
+    phraseHtml(
+      `${changed}。${typed ? '你打的還在，還沒存，要留哪一份？' : '已經換成他的。'}`
+    )
+  );
   if (!typed) taken.querySelector('.appt-notes-choice').remove();
   taken.scrollIntoView({ block: 'nearest' });
   return typed
@@ -648,7 +672,7 @@ function catchUp(detail, row, state, appointment, seen, said) {
     text = `備註${words === '' ? '剛被清空' : `剛被改成「${words}」`}。你打的還沒存，按「儲存」會換掉它。`;
   }
   if (text !== '') {
-    note.textContent = text;
+    note.innerHTML = assertRenderable(phraseHtml(text));
     note.hidden = false;
   }
   return now;
@@ -799,12 +823,17 @@ function rescheduleReady(panel) {
 function resetPanel(panel) {
   panel.hidden = true;
   clearError(panel);
-  for (const field of panel.querySelectorAll('input, select'))
+  // 月曆的年份與月份不是填的東西：清掉會變成一格空白。
+  for (const field of panel.querySelectorAll(
+    'input, select:not([data-sc-month])'
+  ))
     if (field.type === 'radio') field.checked = false;
     else if (field.localName !== 'input' || field.type !== 'hidden')
       field.value = '';
   const count = panel.querySelector('[data-card-count]');
   if (count !== null) count.textContent = countText(FLAG_REASON_MAX);
+  // 清掉了，「還沒選…」那一句要跟著改。
+  panel.dispatchEvent(new Event('change'));
 }
 
 /** 收起面板，焦點還給打開卡片的按鈕。 */
@@ -875,7 +904,9 @@ function wire(detail, deps) {
     const id = current.id;
     const data = new FormData(form);
     const error = (text, field) => {
-      form.querySelector('[data-card-error]').textContent = text;
+      form.querySelector('[data-card-error]').innerHTML = assertRenderable(
+        phraseHtml(text)
+      );
       (field ?? form.querySelector('input, select'))?.focus();
     };
     clearError(form);
@@ -998,6 +1029,7 @@ export async function showCardPanel(kind, opener) {
   if (form === null) return undefined;
   for (const panel of current.detail.querySelectorAll('.appt-panel'))
     panel.hidden = panel !== form;
+  form.removeAttribute('data-sent');
   // 收起「更多」：不讓「刪除紀錄」緊貼在表單上面，手機上會按錯。
   current.detail.querySelector('[data-card-more]')?.removeAttribute('open');
   clearError(form);

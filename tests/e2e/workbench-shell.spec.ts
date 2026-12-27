@@ -12,6 +12,7 @@ import {
   waitForScrollIdle
 } from './support/workbench.js';
 import { serve, visit } from './support/followup.js';
+import { hiddenByMenu, onlyText, settle } from './support/text-size.js';
 
 // 工作臺外框：每個頁面一個面板、舊網址仍可用、所有跳轉都先換到對的面板。
 
@@ -990,7 +991,7 @@ test.describe('線上資料', () => {
     return { a, release };
   }
 
-  test('記爽約後重讀時段的途中，背景更新帶來的新預約不會被蓋掉', async ({
+  test('記爽約後重讀時段的途中，背景更新等自己的先畫好；新預約之後照樣出現', async ({
     page
   }) => {
     const { rows } = await openToday(page);
@@ -1004,13 +1005,15 @@ test.describe('線上資料', () => {
       patientId: 'patient_appointment_c',
       patient: { name: '林雅婷', phone: '0922333444' }
     });
+    // 先換上的話，自己剛記的爽約會被當成別人改的（workbench-own-write.spec.ts）。
+    const read = page.waitForResponse('**/v1/bookings?*range=upcoming*');
     await page.locator('#sync-refresh').dispatchEvent('click');
+    await read;
     const c = page.locator(
       '#today-list [data-appointment-card="appointment_c"]'
     );
-    await expect(c).toHaveCount(1);
-    // 之後的背景更新都不回：畫面上只剩寫入那一次套用的結果。
-    await page.route('**/v1/bookings?*', () => {});
+    await settle(page);
+    await expect(c).toHaveCount(0);
     release();
     await expect(page.locator('#status')).toContainText('已標記爽約');
     await expect(c).toHaveCount(1);
@@ -1105,6 +1108,45 @@ test.describe('手機底部導覽', () => {
       );
       expect(overflow, `${id} 不可橫向捲動`).toBeLessThanOrEqual(0);
     }
+  });
+
+  // 文字放大後選單的字會變兩行、選單變高：頁尾的留白要跟著它，不能寫死。
+  test.describe('只放大文字', () => {
+    test.use({ isMobile: true });
+    for (const text of [160, 200])
+      test(`每一個分頁捲到最底，最後的內容都不會被底部選單蓋住（${text}%）`, async ({
+        page
+      }) => {
+        await login(page);
+        await onlyText(
+          page.locator('main .workspace-section:not([hidden]) .button').first(),
+          text
+        );
+        const covered: string[] = [];
+        for (const width of [320, 340, 390]) {
+          await page.setViewportSize({ width, height: 700 });
+          for (const id of [
+            'overview',
+            'week-section',
+            'follow-up-section',
+            'appointments-section',
+            'booking-section',
+            'case-section',
+            'schedule-section',
+            'accounts-section',
+            'communications-section',
+            'audit-section',
+            'business-section',
+            'more-section'
+          ]) {
+            await showPanel(page, id);
+            await waitForScrollIdle(page);
+            const under = await hiddenByMenu(page, 'main');
+            if (under > 0) covered.push(`${width}px ${id}：${under}px`);
+          }
+        }
+        expect(covered).toEqual([]);
+      });
   });
 
   test('桌機的網址 #more-section 回到今天', async ({ page }) => {

@@ -596,10 +596,10 @@ async function prepareCalendarOpenedException(page: Page): Promise<void> {
   const monthDay = (date: string) =>
     `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`;
   await expect(
-    calendar.locator(`[aria-label^="${monthDay(expected.openedDate)} "]`)
+    calendar.locator(`[aria-label^="${monthDay(expected.openedDate)}（"]`)
   ).toHaveCount(1);
   await expect(
-    calendar.locator(`[aria-label^="${monthDay(expected.closedDate)} "]`)
+    calendar.locator(`[aria-label^="${monthDay(expected.closedDate)}（"]`)
   ).toHaveCount(0);
 }
 
