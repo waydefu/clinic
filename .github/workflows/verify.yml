@@ -94,6 +94,7 @@ jobs:
             NAME="${LIST[$(((i + MACHINE) % n))]}"
             git checkout -q -- apps/web/public/modules/press.js
             if [ -e patched ]; then git apply -R scripts/repro-1032.patch; rm patched; fi
+            git checkout -q -- apps/web/public/slot-calendar.css
             unset WEBKIT_SKIA_ENABLE_CPU_RENDERING LP_NUM_THREADS WEBKIT_SKIA_GPU_PAINTING_THREADS
             ulimit -Sc unlimited 2>/dev/null
             ARM=M
@@ -104,8 +105,6 @@ jobs:
               nocore) ulimit -Sc 0 ;;
               # N: main with PR 1032. SN: main with PR 1029 and PR 1032.
               N|SN) git apply scripts/repro-1032.patch && touch patched; [ "$NAME" = SN ] && ARM=S ;;
-              # Only the loop: the change is worked in on the spot.
-              MF|SF) ;;
               *) ARM="$NAME" ;;
             esac
             export ARM REPRO_WATCH=1 REPRO_NAME="$NAME"

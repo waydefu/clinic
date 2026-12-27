@@ -69,6 +69,21 @@ const PATCHES = {
     { once: true }
   );`
   ],
+  // main without the one :has() of the late stylesheet.
+  H: [
+    'apps/web/public/slot-calendar.css',
+    '.sc-day:has(small) {',
+    '.sc-day.sc-small {'
+  ],
+  // main, and the change is worked in before anything else happens.
+  MF: [
+    PRESS,
+    "const open = () => (link.sheet.media.mediaText = 'all');",
+    `const open = () => {
+    link.sheet.media.mediaText = 'all';
+    document.body.getBoundingClientRect();
+  };`
+  ],
   R: [
     'apps/web/public/styles.css',
     `    animation-iteration-count: 1 !important;
@@ -88,9 +103,20 @@ const PATCHES = {
   ]
 };
 const patch = PATCHES[process.argv[2]];
-if (process.argv[2] === 'S') {
+if (['S', 'SF'].includes(process.argv[2])) {
   // The fix itself, byte for byte as on claude/r31-slot-style-hang.
-  writeFileSync(PRESS, readFileSync('scripts/repro-press-fixed.txt'));
+  const fixed = readFileSync('scripts/repro-press-fixed.txt', 'utf8');
+  const drop = '    sheet.deleteRule(last);\n';
+  if (fixed.split(drop).length !== 2) throw new Error('cannot patch the fix');
+  writeFileSync(
+    PRESS,
+    process.argv[2] === 'S'
+      ? fixed
+      : fixed.replace(
+          drop,
+          `${drop}    document.body.getBoundingClientRect();\n`
+        )
+  );
   console.log('arm S: the fix');
 } else if (patch === undefined)
   console.log(`arm ${process.argv[2]}: nothing to patch`);
