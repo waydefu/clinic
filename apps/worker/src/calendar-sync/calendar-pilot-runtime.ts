@@ -1526,8 +1526,9 @@ export class CalendarPilotRuntime {
           )
         : calendarWriteEventForMirror(mirror, mirrorId);
     const written = await writer.restore(event, async (stored) => {
-      // Changed in Google since staff decided: the next sync brings it to them.
-      if (!stored.deleted && stored.etag !== reviewedEtag) return false;
+      // Changed or deleted in Google since staff decided: the next sync brings
+      // it to them.
+      if (stored.etag !== reviewedEtag) return false;
       // An event typed by hand has no marker, and one that was released and
       // adopted again has the old one. Only a marker that still names a record
       // makes the event somebody else's.

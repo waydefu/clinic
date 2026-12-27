@@ -282,7 +282,10 @@ describe('keeping a booking whose Google event was deleted', () => {
       status: 'confirmed',
       version: 1
     });
-    const before = mark('other_001');
+    // Still the version staff decided on, so only the marker stops the write.
+    const { etag } = google.get(EVENT_ID)!;
+    const before = { ...mark('other_001'), etag };
+    google.set(EVENT_ID, before);
     await expect(run()).resolves.toMatchObject({ failedJobs: 1 });
 
     expect(google.get(EVENT_ID)).toEqual(before);
@@ -354,4 +357,24 @@ describe('keeping the clinic time after both sides moved a booking', () => {
       { kind: 'conflict', startsAt: NOON }
     ]);
   });
+
+  it.each([
+    ['no marker', undefined],
+    ['the marker of a record that is gone', 'released_busy_001'],
+    ['its own marker', 'own']
+  ])(
+    'leaves an event with %s deleted when that happened afterwards',
+    async (_, oldMarker) => {
+      const own = oldMarker === 'own';
+      const appointmentId = await bothSidesMoved(own ? undefined : oldMarker);
+      if (own) mark(appointmentId);
+      const before = put(EVENT_ID, { status: 'cancelled' });
+      await expect(run()).resolves.toMatchObject({ failedJobs: 0 });
+      await run();
+
+      expect(google.get(EVENT_ID)).toEqual(before);
+      expect(await restoreJobs()).toMatchObject([{ status: 'superseded' }]);
+      expect(await openCards()).toMatchObject([{ kind: 'cancel_appointment' }]);
+    }
+  );
 });
