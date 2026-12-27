@@ -401,6 +401,24 @@ test.describe('關掉視窗之後結果才到', () => {
     }
 });
 
+// 只縮短過渡的時間不夠：Safari 要晚幾格才套上新樣式，這期間查詢視窗那句「找到 1 筆
+// 預約」還留著舊的內距，下面的比對讀不到它。
+test('減少動態：預約頁的過渡都關掉，換樣子的當下就到位', async ({ page }) => {
+  await complete(page);
+  await openCard(page);
+  await expect(page.locator('.booking-lookup-card')).toBeVisible();
+  const moving = await page.evaluate(() =>
+    [...document.querySelectorAll('*')].flatMap((node) =>
+      [undefined, '::before', '::after']
+        .filter(
+          (part) => getComputedStyle(node, part).transitionProperty !== 'none'
+        )
+        .map((part) => `${node.localName}.${node.className}${part ?? ''}`)
+    )
+  );
+  expect(moving).toEqual([]);
+});
+
 test.describe('換了查詢之後結果才到', () => {
   for (const [name, act, done] of [
     ['改期', reschedule, '預約已改期'],
