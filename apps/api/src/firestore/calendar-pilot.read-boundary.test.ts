@@ -1,5 +1,6 @@
 import {
   CalendarAvailabilityResponseSchema,
+  CalendarCandidateListResponseSchema,
   CalendarChangeCandidateSchema
 } from '@beauessence/contracts';
 import type { Firestore } from 'firebase-admin/firestore';
@@ -645,6 +646,56 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
       ['status', 'startsAt', 'patientId'],
       ['name', 'archivedAt']
     ]);
+  });
+
+  it('serves the days of an all-day event, and an older card as it was', async () => {
+    const oneDay = { startDate: '2030-01-04' };
+    const severalDays = { startDate: '2030-01-04', endDate: '2030-01-07' };
+    const { repository } = linkedStore(
+      [
+        candidate('cand_moved', 'update_appointment', 'appointment_open', {
+          allDay: oneDay
+        }),
+        candidate('cand_unmatched', 'unmatched', null, {
+          status: 'unmatched',
+          displayLabel: '未對應事件',
+          allDay: severalDays
+        }),
+        candidate('cand_title', 'invalid_format', null, {
+          displayLabel: '格式需修正',
+          validationErrors: ['appointment_all_day', 'time_missing'],
+          allDay: oneDay
+        }),
+        // Stored before the field existed.
+        candidate('cand_older', 'unmatched', null, {
+          status: 'unmatched',
+          displayLabel: '未對應事件'
+        })
+      ],
+      {
+        'appointments/appointment_open': {
+          status: 'confirmed',
+          startsAt: '2030-01-04T02:00:00.000Z',
+          patientId: 'patient_opaque_001'
+        },
+        'patients/patient_opaque_001': patient
+      }
+    );
+    const listed = CalendarCandidateListResponseSchema.parse(
+      await repository.listCandidates()
+    );
+    expect(
+      listed.map(({ candidateId, allDay }) => [candidateId, allDay])
+    ).toEqual([
+      ['cand_moved', oneDay],
+      ['cand_unmatched', severalDays],
+      ['cand_title', oneDay],
+      ['cand_older', undefined]
+    ]);
+    expect(listed.at(-1)).not.toHaveProperty('allDay');
+    // A day never becomes an instant.
+    for (const { startsAt, endsAt } of listed)
+      expect([startsAt, endsAt]).toEqual([null, null]);
   });
 
   it('leaves the clinic side unread when the appointment is missing, and skips archived patients', async () => {

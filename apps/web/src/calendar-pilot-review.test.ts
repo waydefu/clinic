@@ -8,6 +8,7 @@ import {
 } from '../../../scripts/check-design-tokens.mjs';
 import {
   allClear,
+  allDayParts,
   byDate,
   candidateCategory,
   candidateDetail,
@@ -17,6 +18,7 @@ import {
   compareRows,
   displayTime,
   emptyListText,
+  eventStart,
   googleDayUrl,
   isHandmade,
   needsBooking,
@@ -210,6 +212,65 @@ describe('calendar review per-field comparison', () => {
         endsAt: null
       })[0]?.google
     ).toBe('讀不到時間');
+  });
+
+  // OWNER-ANSWERS-2026-12-27：整天的事件寫出是哪一天。
+  it('names the days of an all-day event, and keeps the old words for a card stored without them', () => {
+    const allDayCard = {
+      ...base,
+      kind: 'unmatched',
+      status: 'unmatched',
+      startsAt: null,
+      endsAt: null
+    };
+    expect(
+      compareRows({ ...allDayCard, allDay: { startDate: '2026-12-27' } })[0]
+    ).toMatchObject({
+      clinic: '診所沒有這筆',
+      google: ['12月27日（日）', '整天'],
+      same: false
+    });
+    // Google 的結束日不含當天：寫到前一天為止。
+    expect(
+      compareRows({
+        ...allDayCard,
+        allDay: { startDate: '2026-12-27', endDate: '2026-12-30' }
+      })[0]?.google
+    ).toEqual(['12月27日（日）–12月29日（二）', '整天']);
+    expect(compareRows(allDayCard)[0]?.google).toBe('讀不到時間');
+    // 診所那一邊照舊寫幾點，兩邊同一天也不算相同。
+    expect(
+      compareRows({
+        ...allDayCard,
+        kind: 'update_appointment',
+        status: 'pending',
+        allDay: { startDate: '2030-09-09' },
+        before: {
+          displayLabel: base.displayLabel,
+          startsAt: base.startsAt,
+          endsAt: base.endsAt
+        }
+      })[0]
+    ).toMatchObject({
+      clinic: ['9月9日（一）', '10:00'],
+      google: ['9月9日（一）', '整天'],
+      same: false
+    });
+    // 有幾點的照舊寫幾點。
+    expect(compareRows({ ...base, kind: 'unmatched' })[0]?.google).toEqual([
+      '9月9日（一）',
+      '10:00'
+    ]);
+  });
+
+  it('crosses a month and a year without losing a day', () => {
+    expect(allDayParts({ startDate: '2027-01-01' })).toEqual([
+      '1月1日（五）',
+      '整天'
+    ]);
+    expect(
+      allDayParts({ startDate: '2026-12-31', endDate: '2027-01-02' })
+    ).toEqual(['12月31日（四）–1月1日（五）', '整天']);
   });
 
   it('never says the clinic has no record for a linked clinic appointment (F-W12-02)', () => {
@@ -557,6 +618,23 @@ describe('candidate headline: one sentence for every kind', () => {
       'https://calendar.google.com/calendar/r/day/2030/9/5'
     );
     expect(googleDayUrl(null)).toBe('https://calendar.google.com/calendar/r');
+  });
+
+  it('opens Google Calendar on the first day of an all-day event', () => {
+    const untimed = { ...base, startsAt: null, endsAt: null };
+    expect(
+      googleDayUrl(
+        eventStart({
+          ...untimed,
+          allDay: { startDate: '2026-12-27', endDate: '2026-12-30' }
+        })
+      )
+    ).toBe('https://calendar.google.com/calendar/r/day/2026/12/27');
+    // 舊的卡片沒有日期：只打開日曆。
+    expect(googleDayUrl(eventStart(untimed))).toBe(
+      'https://calendar.google.com/calendar/r'
+    );
+    expect(eventStart(base)).toBe(base.startsAt);
   });
 
   it('says why a busy block matters to customers, and reads the reason', () => {
@@ -1149,6 +1227,45 @@ describe('order of the review list', () => {
       'late',
       'none-1',
       'unreadable'
+    ]);
+  });
+
+  it('puts an all-day event before the timed ones of its first Taipei day', () => {
+    const allDay = (id: string, startDate: string, endDate?: string) => ({
+      ...at(id, null),
+      allDay: { startDate, ...(endDate && { endDate }) }
+    });
+    const order = byDate([
+      at('old-card', null),
+      // 台北 9月5日 08:00 與 23:30。
+      at('morning', '2030-09-05T00:00:00.000Z'),
+      at('night', '2030-09-05T15:30:00.000Z'),
+      // 台北 9月5日 00:30，UTC 還在 9月4日。
+      at('after-midnight', '2030-09-04T16:30:00.000Z'),
+      at('evening-before', '2030-09-04T15:30:00.000Z'),
+      allDay('one-day', '2030-09-05'),
+      allDay('many-days', '2030-09-04', '2030-09-20'),
+      at('day-before', '2030-09-03T02:00:00.000Z'),
+      // 診所約在 9月3日，Google 改成 9月5日整天：看較早的那一邊。
+      {
+        ...allDay('moved', '2030-09-05'),
+        before: {
+          displayLabel: base.displayLabel,
+          startsAt: '2030-09-03T01:00:00.000Z',
+          endsAt: '2030-09-03T01:30:00.000Z'
+        }
+      }
+    ]).map((item: { candidateId: string }) => item.candidateId);
+    expect(order).toEqual([
+      'moved',
+      'day-before',
+      'many-days',
+      'evening-before',
+      'one-day',
+      'after-midnight',
+      'morning',
+      'night',
+      'old-card'
     ]);
   });
 });

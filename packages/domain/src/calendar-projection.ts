@@ -3,7 +3,7 @@ import {
   CALENDAR_ENTRY_SEPARATOR,
   parseRfc3339Timestamp
 } from './calendar-sync.js';
-import { SLOT_MINUTE_MARKS } from './schedule.js';
+import { isValidLocalDate, SLOT_MINUTE_MARKS } from './schedule.js';
 import { isUtcIsoTimestamp } from './timestamp.js';
 import type { BookingKind } from './booking-transaction.js';
 
@@ -426,6 +426,38 @@ export function extractCalendarEventRange(
     startsAt: new Date(startMs).toISOString(),
     endsAt: new Date(endMs).toISOString()
   };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface CalendarAllDay {
+  readonly startDate: string;
+  /** The first day after the event; absent when the event lasts one day. */
+  readonly endDate?: string;
+}
+
+/**
+ * The days of an all-day event, as the dates Google gives. A day is not an
+ * instant: nothing is converted, so no time zone can move it. Google's
+ * `start.date` is inclusive and its `end.date` exclusive:
+ * https://developers.google.com/workspace/calendar/api/v3/reference/events
+ */
+export function extractCalendarAllDay(
+  event: ExternalCalendarProjectionEvent
+): CalendarAllDay | undefined {
+  const startDate = event.start?.date;
+  const endDate = event.end?.date;
+  if (
+    typeof startDate !== 'string' ||
+    typeof endDate !== 'string' ||
+    !isValidLocalDate(startDate) ||
+    !isValidLocalDate(endDate)
+  )
+    return undefined;
+  // Both parse as midnight UTC, so the difference is whole days.
+  const days = (Date.parse(endDate) - Date.parse(startDate)) / DAY_MS;
+  if (days < 1) return undefined;
+  return days === 1 ? { startDate } : { startDate, endDate };
 }
 
 export type CalendarLogicalEventKind =
