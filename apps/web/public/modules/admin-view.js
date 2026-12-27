@@ -290,11 +290,14 @@ function appointmentRow(state, entry, options) {
     .join(' ');
   const attributes = `class="${classes}" data-appointment-card="${id}" data-appointment-start="${Date.parse(appointment.startsAt)}"${entry.mode === 'followup' ? ` data-follow-up-pending="${id}"` : ''}`;
   if (options.find) {
-    // 日期是一塊、時間是一塊：放不下就在中間換行，日期不從中間斷開。不是今年的有年份，欄位要寬一點。
+    // 不是今年的有年份，比較長：欄位寬一點，放不下就在日期和時間之間換行，日期不從中間斷開。
     const date = datedLabel(entry.effectiveStart);
     const time = waitingDate ? '稍後再排期' : formatTime(entry.effectiveStart);
     const when = `${date}${time}`;
-    return `<li ${attributes}><div class="appt-line"><label class="row-select-hit"><input type="checkbox" class="row-select" data-appointment-select="${id}" aria-label="${escapeHtml(`選取 ${who} ${when}`)}"${options.selected ? ' checked' : ''}></label><span class="appt-when${date.includes('年') ? ' has-year' : ''}" ${open}>${phrase(escapeHtml(date))}${escapeHtml(time)}</span><span class="appt-name-text">${escapeHtml(who)}</span>${phoneHtml}${whatHtml}${statusHtml}${consultantHtml}<button class="appt-open" type="button" ${open} aria-expanded="false" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`打開 ${who} 的預約`)}" data-who="${escapeHtml(who)}">打開</button></div></li>`;
+    const whenHtml = date.includes('年')
+      ? `<span class="appt-when has-year" ${open}>${phrase(escapeHtml(date))}${escapeHtml(time)}</span>`
+      : `<span class="appt-when" ${open}>${escapeHtml(when)}</span>`;
+    return `<li ${attributes}><div class="appt-line"><label class="row-select-hit"><input type="checkbox" class="row-select" data-appointment-select="${id}" aria-label="${escapeHtml(`選取 ${who} ${when}`)}"${options.selected ? ' checked' : ''}></label>${whenHtml}<span class="appt-name-text">${escapeHtml(who)}</span>${phoneHtml}${whatHtml}${statusHtml}${consultantHtml}<button class="appt-open" type="button" ${open} aria-expanded="false" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`打開 ${who} 的預約`)}" data-who="${escapeHtml(who)}">打開</button></div></li>`;
   }
   const move =
     isUnstarted(appointment.status) && entry.mode !== 'followup'
