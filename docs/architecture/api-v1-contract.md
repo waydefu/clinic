@@ -102,9 +102,11 @@ review or cancelled), `TERMINATION_EXPORT_UNREADABLE`,
 `TERMINATION_NOTICE_NOT_DUE`, then the export itself:
 `TERMINATION_EXPORT_NOT_FOUND`, `TERMINATION_EXPORT_MISMATCH`,
 `TERMINATION_EXPORT_ALREADY_SIGNED`, `TERMINATION_EXPORT_REVOKED`,
-`TERMINATION_EXPORT_PURGED`, `TERMINATION_EXPORT_NOT_DOWNLOADED`. For the other
-kinds: `TERMINATION_CASE_CLOSED`, `TERMINATION_NOTICE_NOT_DUE`,
-`TERMINATION_RETURN_REQUIRED` (no data return recorded yet),
+`TERMINATION_EXPORT_PURGED`, `TERMINATION_EXPORT_NOT_DOWNLOADED`. An export ID
+that is not in the right format is `TERMINATION_EXPORT_NOT_FOUND` whatever state
+the case is in. For the other kinds: `TERMINATION_CASE_CLOSED`,
+`TERMINATION_NOTICE_NOT_DUE`, `TERMINATION_RETURN_REQUIRED` (no data return
+recorded yet),
 `TERMINATION_RECEIPT_EXISTS` (recorded with other evidence; receipts are never
 corrected). The `TERMINATION_NOTICE_NOT_DUE` message carries the due time the
 case already shows. A request that conflicts for any other reason, such as a
