@@ -140,18 +140,42 @@ describe('architecture CLI required-source scan failures', () => {
   });
 });
 
+async function run(sources) {
+  for (const [suffix, source] of Object.entries(sources))
+    scanFault.sources.set(suffix, source);
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  await import('./check-architecture.mjs');
+  return errors.mock.calls.flat().join('\n');
+}
+
+describe('architecture CLI Firestore openings', () => {
+  const source =
+    "import { getFirestore } from 'firebase-admin/firestore';\nexport const db = getFirestore();";
+
+  it.each([
+    // 已接上路由的 API 檔案，不是新增的：新檔案會先被未接線規則擋下。
+    '/apps/api/src/firestore/api-safety.module.ts',
+    '/apps/worker/src/__synthetic_opening__.ts',
+    '/scripts/__synthetic_opening__.mjs'
+  ])('fails on %s opening Firestore itself', async (path) => {
+    const errors = await run({ [path]: source });
+    expect(process.exitCode).toBe(1);
+    expect(errors).toContain(`[firestore-database] ${path.slice(1)}:2`);
+  });
+
+  it('leaves the tests, which open emulators of their own, alone', async () => {
+    const errors = await run({
+      '/apps/worker/src/__synthetic_opening__.test.ts': source
+    });
+    expect(errors).toBe('');
+    expect(process.exitCode).not.toBe(1);
+  });
+});
+
 // 規則 3 走完整支 gate，不是只測比對函式：掃描範圍漏掉一個目錄、或規則和 domain
 // 對不上，比對函式的單元測試都看不出來。
 describe('architecture CLI duplicated domain rules', () => {
-  async function run(sources) {
-    for (const [suffix, source] of Object.entries(sources))
-      scanFault.sources.set(suffix, source);
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(console, 'log').mockImplementation(() => {});
-    await import('./check-architecture.mjs');
-    return errors.mock.calls.flat().join('\n');
-  }
-
   it.each([
     [
       '/apps/web/public/modules/__synthetic_copy__.js',

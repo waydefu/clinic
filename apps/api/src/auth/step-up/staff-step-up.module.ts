@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { applicationDefault } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
 
 import { FreshReauthenticationVerifier } from '../../business-delivery/reauthentication.js';
 import { CalendarPilotModule } from '../../calendar/calendar-pilot.module.js';
@@ -10,7 +9,10 @@ import {
   STRUCTURED_LOGGER,
   type StructuredLogger
 } from '../../platform/runtime/structured-logger.js';
-import { defaultFirebaseApp } from '../../platform/runtime/firebase-admin-app.js';
+import {
+  defaultFirebaseApp,
+  openFirestore
+} from '../../platform/runtime/firebase-admin-app.js';
 import { StepUpSessionGuard } from '../calendar-pilot.guard.js';
 import { StaffStepUpController } from './staff-step-up.controller.js';
 import { StaffStepUpService } from './staff-step-up.service.js';
@@ -50,7 +52,7 @@ import { STAFF_STEP_UP_SERVICE } from './step-up.tokens.js';
                 }
               });
         return new StaffStepUpService({
-          db: getFirestore(app),
+          db: openFirestore(),
           mode: readStepUpMode(process.env),
           enrollmentOpen: stepUpEnrollmentOpen(process.env),
           keys,

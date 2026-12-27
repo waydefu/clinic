@@ -27,7 +27,7 @@ const managedFailure = (verb) => (error) =>
 let styles;
 // 只有查到預約才用得到的樣式，跟著這個模組一起到，不佔首屏。沒下載到就不記住，
 // 下次畫卡片時再要一次。
-function loadStyles() {
+export function loadStyles() {
   styles ??= new Promise((resolve) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';

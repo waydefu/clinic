@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   DOMAIN_RULES_FORBIDDEN_IN_BROWSER,
+  FIRESTORE_OPENERS,
+  firestoreBypasses,
   forbiddenBrowserPatterns,
   importSpecifiers,
   isBareSpecifier,
@@ -481,5 +483,121 @@ describe('opaqueDynamicImports', () => {
 describe('importSpecifiers 對樣板字串', () => {
   it('resolves a no-substitution template specifier', () => {
     expect(importSpecifiers('await import(`./a.js`);')).toEqual(['./a.js']);
+  });
+});
+
+// 還原後靠 FIRESTORE_DATABASE_ID 換資料庫；漏掉一處就會同時寫兩個。
+describe('Firestore 只能從共用函式開', () => {
+  const opener = {
+    path: 'synthetic/opener.ts',
+    source: `import { getFirestore } from 'firebase-admin/firestore';
+      export const open = () => getFirestore(app, id);`
+  };
+  const bypasses = (source) =>
+    firestoreBypasses(
+      [opener, { path: 'synthetic/other.ts', source }],
+      [opener.path]
+    );
+
+  it.each([
+    ['直接呼叫', 'const db = getFirestore();'],
+    ['指明資料庫也不行', "const db = getFirestore(app, 'restore');"],
+    ['initializeFirestore', 'initializeFirestore(app, {});'],
+    [
+      '整包匯入',
+      "import * as firestore from 'firebase-admin/firestore';\nfirestore.getFirestore();"
+    ],
+    [
+      '動態匯入',
+      "const { getFirestore } = await import('firebase-admin/firestore');\ngetFirestore();"
+    ],
+    [
+      '改名匯入',
+      "import { getFirestore as open } from 'firebase-admin/firestore';\nopen();"
+    ],
+    [
+      '改名解構',
+      "const { getFirestore: open } = await import('firebase-admin/firestore');\nopen();"
+    ],
+    ['當成值傳出去', 'export const open = getFirestore;'],
+    ['轉匯出', "export { getFirestore } from 'firebase-admin/firestore';"],
+    ['用字串取', "firestore['getFirestore']();"],
+    ['自己建 client', 'const db = new Firestore({ projectId });'],
+    ['低階 client', 'const db = new v1.FirestoreClient();'],
+    ['舊的整包 SDK', "import admin from 'firebase-admin';"],
+    ['底層套件', "const sdk = await import('@google-cloud/firestore');"],
+    [
+      '底層套件的子路徑',
+      "import { Firestore } from '@google-cloud/firestore/build/src/index.js';"
+    ],
+    [
+      '改名匯入 client',
+      "import { Firestore as Database } from 'firebase-admin/firestore';\nnew Database();"
+    ],
+    [
+      '改名解構 client',
+      'const { FirestoreClient: Client } = v1;\nnew Client();'
+    ],
+    ['繼承 client', 'class Store extends Firestore {}'],
+    ['用字串取 client', "new sdk['Firestore']();"],
+    ['整包轉匯出', "export * from 'firebase-admin/firestore';"],
+    ['整包轉匯出底層套件', "export * as sdk from '@google-cloud/firestore';"],
+    [
+      '改名轉匯出 client',
+      "export { Firestore as Database } from 'firebase-admin/firestore';"
+    ],
+    ['require', "require('firebase-admin').firestore();"],
+    ['import = require', "import admin = require('firebase-admin');"]
+  ])('擋下%s', (_name, source) => {
+    expect(bypasses(source).join()).toContain('synthetic/other.ts:');
+  });
+
+  it.each([
+    ['型別', "import type { Firestore } from 'firebase-admin/firestore';"],
+    [
+      '不開資料庫的匯入',
+      "import { FieldValue } from 'firebase-admin/firestore';"
+    ],
+    ['底層套件的型別', "import type { Query } from '@google-cloud/firestore';"],
+    [
+      '改名的型別',
+      "import { type Firestore as Db } from 'firebase-admin/firestore';\nimport type { Firestore as Store } from 'firebase-admin/firestore';"
+    ],
+    [
+      '型別的轉匯出',
+      "export type { Firestore } from 'firebase-admin/firestore';\nexport type * from '@google-cloud/firestore';"
+    ],
+    ['自己的介面', 'interface Store extends Firestore {}'],
+    ['共用函式', 'const db = openFirestore();'],
+    ['註解', '// 不要寫 getFirestore()\nrun();'],
+    ['說明文字', "throw new Error('getFirestore is refused');"],
+    ['自己的類別', 'const store = new SyntheticFirestore();']
+  ])('不誤擋%s', (_name, source) => {
+    expect(bypasses(source)).toEqual([]);
+  });
+
+  it.each([
+    'getFirestore(app);',
+    // 第二個參數是設定，第三個才是資料庫。
+    'initializeFirestore(app, { preferRest: true });'
+  ])('擋下共用函式自己漏寫資料庫：%s', (source) => {
+    expect(
+      firestoreBypasses([{ path: opener.path, source }], [opener.path])[0]
+    ).toContain('沒有指明資料庫');
+  });
+
+  it('共用函式搬走之後要跟著改清單', () => {
+    expect(firestoreBypasses([], [opener.path])).toEqual([
+      expect.stringContaining('FIRESTORE_OPENERS')
+    ]);
+  });
+
+  it('清單只有三個共用函式和還原複本的唯讀檢查', () => {
+    expect(FIRESTORE_OPENERS).toEqual([
+      'apps/api/src/platform/runtime/firebase-admin-app.ts',
+      'apps/worker/src/firestore-database.ts',
+      'scripts/firestore-database.mjs',
+      'scripts/recovery-clone-verify.mjs'
+    ]);
   });
 });

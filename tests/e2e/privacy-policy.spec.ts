@@ -88,7 +88,6 @@ test.describe('隱私權政策頁', () => {
       '聯絡電話',
       '出生月、日（不收年份）',
       '國籍（本國或外國）',
-      '本次門診需求標籤',
       '簡短備註',
       '時段',
       '看診類型',
@@ -96,6 +95,8 @@ test.describe('隱私權政策頁', () => {
       '狀態異動'
     ])
       await expect(categories).toContainText(field);
+    // OWNER-ANSWERS-2026-12-27：線上預約不收需求標籤。
+    await expect(page.locator('body')).not.toContainText('需求標籤');
     await expect(categories).toContainText('D-002');
     await expect(categories).toContainText('D-006');
   });

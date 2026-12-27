@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { expectInk, mutedInk, setTheme, tintedText } from './support/ink';
 import { contact, hours, serve, taipeiDay, visit } from './support/followup';
 import { reviewCard } from './support/calendar-review';
-import { fillBirthDate, chooseNationality } from './support/patient';
+import { fillBirthDate, chooseNationality, styled } from './support/patient';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
 import {
@@ -179,6 +179,7 @@ for (const size of SIZES)
 
     test('預約頁：選項目、選時間', async ({ page }) => {
       await page.goto('/booking');
+      await styled(page, 'patient-brand');
       await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
       await expectInk(page, {
         titles: ['這次是初診', '還是回診？']
@@ -189,6 +190,7 @@ for (const size of SIZES)
 
     test('預約頁：填資料、完成', async ({ page }) => {
       await page.goto('/booking');
+      await styled(page, 'patient-brand');
       await toForm(page);
       await expectInk(page, { titles: ['送出預約'] });
       await book(page);
@@ -279,6 +281,7 @@ test('還不能按的按鈕維持實色，和按得下去的看得出不同', as
     expect(tinted, theme).toEqual([]);
   }
   await page.goto('/booking');
+  await styled(page, 'patient-brand');
   const kind = page.locator('[data-booking-type="follow_up"]');
   await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
   await expect(kind).toBeDisabled();
@@ -296,6 +299,7 @@ const PAGES = [
     '預約頁',
     async (page: Page) => {
       await page.goto('/booking');
+      await styled(page, 'patient-brand');
       await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
     }
   ],

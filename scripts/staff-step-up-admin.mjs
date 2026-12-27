@@ -129,8 +129,7 @@ export function describeResult(projectId, { applied, plan }) {
 
 async function main() {
   const { command, options } = parse(process.argv.slice(2));
-  const { getApps, initializeApp } = await import('firebase-admin/app');
-  const { getFirestore } = await import('firebase-admin/firestore');
+  const { openFirestore } = await import('./firestore-database.mjs');
   const projectId = process.env['GOOGLE_CLOUD_PROJECT'];
   if (projectId === undefined || projectId === '')
     throw new Error('GOOGLE_CLOUD_PROJECT is required.');
@@ -155,8 +154,7 @@ async function main() {
         : Promise.reject(
             new Error('Usage: permit|reset --actor <id> --operator <id> ...')
           );
-  if (getApps().length === 0) initializeApp({ projectId });
-  const result = await run(getFirestore());
+  const result = await run(openFirestore(projectId));
   process.stdout.write(describeResult(projectId, result));
 }
 

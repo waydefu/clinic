@@ -10,7 +10,8 @@ import {
   openPatientRescheduleControls,
   pickRescheduleSlot,
   rescheduleDone,
-  submitBooking
+  submitBooking,
+  styled
 } from './support/patient';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
 import { linesOf, pulledDown } from './support/line-breaks.js';
@@ -129,6 +130,7 @@ test.describe('患者線上預約', () => {
     // 讓合成資料回到出廠狀態，測試互不影響。
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();
+    await styled(page, 'patient-brand');
   });
 
   // 2026-11-15：頁尾門診時間把連續且同時段的星期合併，和頁首資訊卡同一種寫法。

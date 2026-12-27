@@ -142,6 +142,30 @@
       "rationale": "Every record of one phone, equality on phoneDigits; the automatic single-field index the staff patient search already uses."
     },
     {
+      "id": "patients-search-newest-by-name",
+      "collection": "patients",
+      "fields": ["createdAt desc", "name desc"],
+      "composite": true,
+      "owner": "apps/api/src/firestore/business-delivery-retention.repository.ts",
+      "rationale": "OWNER-ANSWERS-2026-12-27: staff patient search by name prefix, newest record first, at most 21 rows. Records without createdAt are read by a second single-field name range."
+    },
+    {
+      "id": "patients-search-newest-by-phone",
+      "collection": "patients",
+      "fields": ["createdAt desc", "phoneDigits desc"],
+      "composite": true,
+      "owner": "apps/api/src/firestore/business-delivery-retention.repository.ts",
+      "rationale": "OWNER-ANSWERS-2026-12-27: the same search by phone prefix. Records without createdAt are read by a second single-field phoneDigits range."
+    },
+    {
+      "id": "patients-identity-reviews-newest",
+      "collection": "patients",
+      "fields": ["identityReviewRequired", "createdAt desc"],
+      "composite": true,
+      "owner": "apps/api/src/firestore/business-delivery-retention.repository.ts",
+      "rationale": "OWNER-ANSWERS-2026-12-27: records waiting for identity review, newest first, read 100 at a time because archived ones are skipped in memory. Records without createdAt are read by a second equality-only query."
+    },
+    {
       "id": "phone-booking-guards-by-appointment",
       "collection": "phone_booking_guards",
       "fields": ["pendingAppointmentIds"],
