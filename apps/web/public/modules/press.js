@@ -38,7 +38,8 @@ export async function whenFree(waitingFor) {
   }
 }
 
-// 「減少動態」時全站每個屬性都走 0.01ms 的過渡（styles.css）。換樣式的那一下先停掉。
+// 「減少動態」時 styles.css 已經把全站的過渡關掉，這一條不改變算出來的樣子。先留著：下面
+// 「拿掉規則、再算一次」的順序是為 Safari 排的，要在 Safari 上反覆試過才能一起拿掉。
 const STILL =
   '@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } }';
 

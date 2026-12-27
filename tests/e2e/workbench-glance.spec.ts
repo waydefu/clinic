@@ -2410,7 +2410,7 @@ test.describe('手機第一屏與找預約', () => {
               ]);
             });
           }, list);
-      // 減少動態時樣式晚一格才到位，等它排好再看。
+      // 等它排好再看。
       await expect.poll(wrong).toEqual([]);
       // 「下一位」的內容也留在自己的框裡。
       if (panel === 'overview') {

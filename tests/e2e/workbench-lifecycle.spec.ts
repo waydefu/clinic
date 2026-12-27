@@ -3686,7 +3686,6 @@ test.describe('W2 第二輪', () => {
       if (settling)
         await page.evaluate(() => {
           const list = document.querySelector<HTMLElement>('#follow-up-list')!;
-          list.style.setProperty('transition', 'none', 'important');
           let extra = 60;
           const shrink = () => {
             if (list.querySelector('[data-follow-up-form]')) extra -= 10;
