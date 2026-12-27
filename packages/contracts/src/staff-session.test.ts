@@ -51,6 +51,20 @@ describe('staff session contracts', () => {
     }
   );
 
+  it.each([
+    ['firebase', true],
+    ['none', true],
+    ['server', false],
+    [null, false]
+  ])('client-config with loginSecondFactor %j: %s', (value, accepted) => {
+    expect(
+      StaffSessionClientConfigResponseSchema.safeParse({
+        ...cases[0][2],
+        loginSecondFactor: value
+      }).success
+    ).toBe(accepted);
+  });
+
   it('accepts the maintainer role on me and create', () => {
     expect(
       StaffSessionMeResponseSchema.safeParse({

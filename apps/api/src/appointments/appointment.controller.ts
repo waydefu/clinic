@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Inject,
   Param,
   Post,
@@ -56,6 +57,7 @@ import {
   type InternalTestBookingClock
 } from '../internal-test-booking/internal-test-booking.tokens.js';
 import { authenticateRequest } from '../auth/authentication-rate-limit.js';
+import { REAUTHENTICATION_HEADER } from '../business-delivery/reauthentication.js';
 import { deriveClientIp } from '../platform/runtime/client-ip.js';
 import {
   assertStaffWhilePaused,
@@ -451,6 +453,7 @@ export class AppointmentController {
   public async delete(
     @Param('appointmentId') appointmentId: string,
     @Body() body: unknown,
+    @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: AuthenticatableRequest
   ) {
     this.assertInternalTestGate();
@@ -460,6 +463,7 @@ export class AppointmentController {
       await this.appointments.delete(
         pathParam(OpaqueIdentifierSchema, appointmentId),
         DeleteAppointmentRequestSchema.parse(body),
+        reauthenticationToken,
         authentication
       )
     );

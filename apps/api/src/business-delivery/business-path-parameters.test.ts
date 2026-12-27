@@ -27,6 +27,7 @@ import { BusinessExportApplicationService } from './business-export.application-
 import { BusinessExportController } from './business-export.controller.js';
 import { BusinessTerminationApplicationService } from './business-termination.application-service.js';
 import { BusinessTerminationController } from './business-termination.controller.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // What a caller sees for a malformed resource id on the seven routes that take
 // one: feature off (404), wrong role (403, audited), malformed id (404, same
@@ -70,8 +71,8 @@ async function start(
         config,
         repository,
         {
-          assertFresh: () => Promise.resolve(),
-          assertServerStepUp: () => Promise.resolve(undefined)
+          assertFresh: () => Promise.resolve(PASSED_CHECK),
+          assertServerStepUp: () => Promise.resolve(PASSED_CHECK)
         },
         () => '2030-10-20T00:00:00.000Z'
       )

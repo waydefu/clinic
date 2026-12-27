@@ -1797,9 +1797,10 @@ test.describe('用量與匯出工作區', () => {
     const protectedWrites = writes.filter(
       (write) =>
         write.path.endsWith('/archive') ||
+        write.path.endsWith('/legal-hold') ||
         write.path.endsWith('/permanent-delete')
     );
-    expect(protectedWrites.length).toBe(4);
+    expect(protectedWrites.length).toBe(6);
     for (const write of protectedWrites) {
       expect(write.headers['x-reauth-id-token']).toBe('synthetic-fresh-token');
       expect(write.headers['x-csrf-token']).toBe('csrf_synthetic_test');
@@ -2181,7 +2182,7 @@ test.describe('用量與匯出工作區', () => {
     const refusals = [
       [
         'PATIENT_MERGE_BOOKING_LIMIT',
-        '兩筆資料合起來，尚未完成的預約會超過 2 筆。請先完成或取消其中一筆預約，再確認身分。'
+        '兩筆資料合起來，尚未完成的預約會超過 2 筆。請先完成或取消其中一筆預約，再確認身分。回診指示先不要登錄，確認身分後再登錄。'
       ],
       [
         'PATIENT_MERGE_FOLLOW_UPS_CONFLICT',

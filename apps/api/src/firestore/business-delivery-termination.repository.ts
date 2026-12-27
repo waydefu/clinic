@@ -57,12 +57,12 @@ export const TERMINATION_COLLECTIONS = {
 
 import {
   stepUpRecordFields,
-  type StepUpReceipt
+  type PassedSensitiveCheck
 } from '../auth/step-up/sensitive-operation-gate.js';
 const TERMINATION_ID = /^term_[a-f0-9]{40}$/;
 export interface CreateTerminationCommand {
-  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
-  readonly stepUp?: StepUpReceipt;
+  /** Confirmed again as the first read of the transaction. */
+  readonly check: PassedSensitiveCheck;
   readonly idempotencyKey: string;
   readonly noticeDate: string;
   readonly actorRef: string;
@@ -72,8 +72,8 @@ export interface CreateTerminationCommand {
 }
 
 export interface AcknowledgeTerminationCommand {
-  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
-  readonly stepUp?: StepUpReceipt;
+  /** Confirmed again as the first read of the transaction. */
+  readonly check: PassedSensitiveCheck;
   readonly terminationId: string;
   readonly request: BusinessTerminationAcknowledgementRequest;
   readonly actorRef: string;
@@ -83,8 +83,8 @@ export interface AcknowledgeTerminationCommand {
 }
 
 export interface CloseTerminationCommand {
-  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
-  readonly stepUp?: StepUpReceipt;
+  /** Confirmed again as the first read of the transaction. */
+  readonly check: PassedSensitiveCheck;
   readonly terminationId: string;
   readonly idempotencyKey: string;
   readonly expectedVersion: number;
@@ -95,8 +95,8 @@ export interface CloseTerminationCommand {
 }
 
 export interface CancelTerminationCommand {
-  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
-  readonly stepUp?: StepUpReceipt;
+  /** Confirmed again as the first read of the transaction. */
+  readonly check: PassedSensitiveCheck;
   readonly terminationId: string;
   readonly idempotencyKey: string;
   readonly expectedVersion: number;
@@ -337,6 +337,7 @@ function planProof(input: {
   readonly scope: 'internal_synthetic' | 'production';
   readonly requestId: string;
   readonly actorRef: string;
+  readonly reauthenticated: boolean;
 }) {
   return {
     scopeId: input.scope,
@@ -344,7 +345,7 @@ function planProof(input: {
     authorizationReference: input.actorRef,
     reauthenticationReference: input.actorRef,
     authorized: true,
-    reauthenticated: true
+    reauthenticated: input.reauthenticated
   } as const;
 }
 
@@ -361,6 +362,7 @@ function terminationPlan(input: {
   readonly now: string;
   readonly scope: 'internal_synthetic' | 'production';
   readonly actorRef: string;
+  readonly reauthenticated: boolean;
   readonly policy: ApprovedBusinessDeliveryPolicy;
   readonly returnManifestReference?: string | null;
   readonly recipientConfirmationReference?: string | null;
@@ -396,7 +398,8 @@ function terminationPlan(input: {
       proof: planProof({
         scope: input.scope,
         requestId: input.requestId,
-        actorRef: input.actorRef
+        actorRef: input.actorRef,
+        reauthenticated: input.reauthenticated
       })
     });
   } catch (error) {
@@ -444,6 +447,7 @@ export class FirestoreBusinessTerminationRepository {
     const hash = requestHash(['create', command.noticeDate]);
 
     return this.db.runTransaction(async (transaction) => {
+      const confirmed = await command.check.confirm(transaction);
       const [existingLog, existingRecord] = await transaction.getAll(
         logRef,
         recordRef,
@@ -500,7 +504,8 @@ export class FirestoreBusinessTerminationRepository {
         proof: planProof({
           scope: command.scope,
           requestId,
-          actorRef: command.actorRef
+          actorRef: command.actorRef,
+          reauthenticated: confirmed.reauthenticated
         })
       });
       const record: StoredTermination = {
@@ -536,7 +541,7 @@ export class FirestoreBusinessTerminationRepository {
         terminationId,
         action: 'created',
         actorRef: command.actorRef,
-        ...stepUpRecordFields(command.stepUp),
+        ...stepUpRecordFields(confirmed),
         at: command.now,
         idempotencyKeyHash: sha256(command.idempotencyKey),
         version: record.version,
@@ -693,6 +698,7 @@ export class FirestoreBusinessTerminationRepository {
       throw new ConflictError();
 
     return this.db.runTransaction(async (transaction) => {
+      const confirmed = await command.check.confirm(transaction);
       const references = [recordRef, logRef];
       if (exportRef !== undefined) references.push(exportRef);
       if (exportReceiptRef !== undefined) references.push(exportReceiptRef);
@@ -730,7 +736,7 @@ export class FirestoreBusinessTerminationRepository {
             terminationId: command.terminationId,
             action: 'acknowledged',
             actorRef: command.actorRef,
-            ...stepUpRecordFields(command.stepUp),
+            ...stepUpRecordFields(confirmed),
             at: command.now,
             idempotencyKeyHash: sha256(request.idempotencyKey),
             version: response.version,
@@ -761,7 +767,7 @@ export class FirestoreBusinessTerminationRepository {
           terminationId: command.terminationId,
           action: 'acknowledged',
           actorRef: command.actorRef,
-          ...stepUpRecordFields(command.stepUp),
+          ...stepUpRecordFields(confirmed),
           at: command.now,
           idempotencyKeyHash: sha256(request.idempotencyKey),
           version: response.version,
@@ -806,7 +812,7 @@ export class FirestoreBusinessTerminationRepository {
           terminationId: command.terminationId,
           action: 'acknowledged',
           actorRef: command.actorRef,
-          ...stepUpRecordFields(command.stepUp),
+          ...stepUpRecordFields(confirmed),
           at: command.now,
           idempotencyKeyHash: sha256(request.idempotencyKey),
           version: response.version,
@@ -825,6 +831,7 @@ export class FirestoreBusinessTerminationRepository {
         now: command.now,
         scope: command.scope,
         actorRef: command.actorRef,
+        reauthenticated: confirmed.reauthenticated,
         policy: command.policy,
         returnManifestReference: request.exportId,
         recipientConfirmationReference
@@ -896,7 +903,7 @@ export class FirestoreBusinessTerminationRepository {
         terminationId: command.terminationId,
         action: 'acknowledged',
         actorRef: command.actorRef,
-        ...stepUpRecordFields(command.stepUp),
+        ...stepUpRecordFields(confirmed),
         at: command.now,
         idempotencyKeyHash: sha256(request.idempotencyKey),
         version: response.version,
@@ -924,6 +931,7 @@ export class FirestoreBusinessTerminationRepository {
     const hash = requestHash(['close', command.expectedVersion]);
 
     return this.db.runTransaction(async (transaction) => {
+      const confirmed = await command.check.confirm(transaction);
       const [recordSnapshot, logSnapshot] = await transaction.getAll(
         recordRef,
         logRef
@@ -956,6 +964,7 @@ export class FirestoreBusinessTerminationRepository {
         now: command.now,
         scope: command.scope,
         actorRef: command.actorRef,
+        reauthenticated: confirmed.reauthenticated,
         policy: command.policy,
         backupDispositionConfirmed: record.receipts.some(
           (receipt) => receipt.receiptKind === 'backup_disposition'
@@ -970,7 +979,7 @@ export class FirestoreBusinessTerminationRepository {
           terminationId: command.terminationId,
           action: 'close_review_requested',
           actorRef: command.actorRef,
-          ...stepUpRecordFields(command.stepUp),
+          ...stepUpRecordFields(confirmed),
           at: command.now,
           idempotencyKeyHash: sha256(command.idempotencyKey),
           version: response.version,
@@ -997,7 +1006,7 @@ export class FirestoreBusinessTerminationRepository {
         terminationId: command.terminationId,
         action: 'close_review_requested',
         actorRef: command.actorRef,
-        ...stepUpRecordFields(command.stepUp),
+        ...stepUpRecordFields(confirmed),
         at: command.now,
         idempotencyKeyHash: sha256(command.idempotencyKey),
         version: response.version,
@@ -1030,6 +1039,7 @@ export class FirestoreBusinessTerminationRepository {
     ]);
 
     return this.db.runTransaction(async (transaction) => {
+      const confirmed = await command.check.confirm(transaction);
       const [recordSnapshot, logSnapshot] = await transaction.getAll(
         recordRef,
         logRef
@@ -1061,6 +1071,7 @@ export class FirestoreBusinessTerminationRepository {
         now: command.now,
         scope: command.scope,
         actorRef: command.actorRef,
+        reauthenticated: confirmed.reauthenticated,
         policy: command.policy
       });
       const cancellation = {
@@ -1086,7 +1097,7 @@ export class FirestoreBusinessTerminationRepository {
         terminationId: command.terminationId,
         action: 'cancelled',
         actorRef: command.actorRef,
-        ...stepUpRecordFields(command.stepUp),
+        ...stepUpRecordFields(confirmed),
         at: command.now,
         idempotencyKeyHash: sha256(command.idempotencyKey),
         version: response.version,

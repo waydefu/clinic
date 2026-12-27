@@ -88,6 +88,8 @@ async function start(page: Page) {
         )
       });
     if (path === '/v1/announcement/draft') return json(announcement);
+    // 刪除前會先問要怎麼確認身分；新模式、剛驗證過。
+    if (path === '/v1/staff-step-up') return json({ mode: 'server' });
     if (path === '/v1/announcement')
       return json(Object.assign(announcement, body, { revision: 2 }));
     if (path === '/v1/schedule/publish')

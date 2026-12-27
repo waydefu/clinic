@@ -79,6 +79,9 @@ and milestones and run exports, retention and termination; only `manager`
 acknowledges a milestone (launch confirmation and final payment), corrects
 the launch date, or calls `retention/permanent-delete` and
 `retention/legal-hold` (OWNER-CONFIRM-2026-12-23; `system_admin` gets 403).
+In `firebase` mode `retention/legal-hold` and `POST /v1/bookings/:id/delete`
+take the re-login token in `x-reauth-id-token` and answer 403, not 401, when it
+is missing or refused (STAFF-STEP-UP-2026-12-17).
 A launch date correction needs the version read, a reason and fresh re-authentication,
 keeps the first confirmation, and is refused with
 `LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED` once the final payment is confirmed
@@ -128,6 +131,10 @@ and mounting a route is not production or deployment authority.
 - `GET /v1/calendar/synthetic-patients`
 - `POST /v1/calendar/synthetic-appointments/:appointmentId/reschedule`
 - `POST /v1/calendar/synthetic-appointments/:appointmentId/cancel`
+
+`client-config` carries the optional `loginSecondFactor` (`firebase` or `none`),
+which follows `STAFF_STEP_UP_MODE`; without it the page behaves as `firebase`
+(STAFF-STEP-UP-2026-12-17).
 
 Roles (MAINTAINER-ROLE-2026-12-15): staff sign in through the manager,
 front-desk or maintainer (`system_admin`) allowlist; an address on more than

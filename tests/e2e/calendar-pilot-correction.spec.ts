@@ -1970,6 +1970,54 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       await expect(refused).not.toContainText('不確定');
     });
 
+  test('補上資料 with an unknown outcome: a refusal of another decision on that card still says so', async ({
+    page
+  }) => {
+    let answer: { status: number; json: object } = { status: 503, json: {} };
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({
+          json: [
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_inv_012',
+              kind: 'invalid_format',
+              status: 'pending',
+              displayLabel: '格式需修正',
+              ...slot(19, 6),
+              validationErrors: ['title_format_invalid'],
+              before: null
+            }
+          ]
+        });
+        return true;
+      },
+      decide: async (_decision, route) => {
+        await route.fulfill(answer);
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const drawer = await openCorrection(page);
+    await drawer.getByLabel('客人').selectOption({ index: 1 });
+    await drawer.locator('[name="bookingKind"]').selectOption('initial');
+    await drawer.locator('[name="serviceId"]').selectOption({ index: 1 });
+    await drawer.locator('[name="day"]').selectOption({ index: 1 });
+    await drawer.locator('[name="startsAt"]').selectOption({ index: 1 });
+    await drawer.getByRole('button', { name: '建立這筆預約' }).click();
+    await expect(drawer.getByRole('alert')).toContainText(
+      '不確定「補上資料」有沒有完成'
+    );
+    await drawer.getByRole('button', { name: '關閉' }).click();
+    await expect(drawer).toHaveCount(0);
+    answer = { status: 429, json: { error: { code: 'RATE_LIMITED' } } };
+    const none = await openSteps(page, '都不是');
+    await none.getByRole('button', { name: '不採用這筆事件' }).click();
+    await expect(none.getByRole('alert')).toHaveText(
+      '不確定「補上資料」有沒有完成。操作太快了，請等一分鐘再按。'
+    );
+  });
+
   test('設成忙碌時段 after an unknown outcome: a later refusal never says nothing changed', async ({
     page
   }) => {
@@ -3612,14 +3660,16 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         const waits: number[] = [];
         Object.assign(window, { waits });
         const timeout = AbortSignal.timeout.bind(AbortSignal);
+        const isStuck = () =>
+          (window as unknown as { stuck?: boolean }).stuck === true;
+        // 只有卡住的那一次縮短；其他照原本的時限，慢的機器才不會把正常的讀取也切斷。
         AbortSignal.timeout = (ms) => {
           waits.push(ms);
-          return timeout(200);
+          return timeout(isStuck() ? 200 : ms);
         };
         const real = window.fetch.bind(window);
         window.fetch = (input, init) => {
-          const { stuck = false } = window as unknown as { stuck?: boolean };
-          if (!stuck) return real(input, init);
+          if (!isStuck()) return real(input, init);
           const { signal } = init!;
           if (!half)
             return new Promise((_, reject) =>
@@ -3712,6 +3762,61 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await page.getByRole('button', { name: '全部 9' }).click();
     await expect(count).toHaveText('共 9 筆');
   });
+
+  // clear-banner.css is decoration that arrives after the first paint. It once
+  // set the size of the page heading, so the list jumped 8px at 390 and 50px at 320.
+  for (const width of [320, 390, 1280])
+    test(`the late decoration sheet moves nothing at ${width}px`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/clear-banner*.css', async (route) => {
+        await gate;
+        await route.continue();
+      });
+      await mockReview(page);
+      // The held sheet can hold the load event too.
+      await page.goto('/staff?calendarPilot=1', {
+        waitUntil: 'domcontentloaded'
+      });
+      await expect(page.locator('[data-lead]')).toContainText('9 筆要確認');
+      const applied = () =>
+        page.evaluate(() =>
+          [...document.styleSheets].some(
+            ({ href, disabled, media }) =>
+              href?.includes('clear-banner') &&
+              !disabled &&
+              media.mediaText !== 'not all'
+          )
+        );
+      const boxes = () =>
+        page.evaluate(() =>
+          ['.cp-head h1', '.cp-head .sync-line', '[data-candidates]'].map(
+            (selector) => {
+              const box = document
+                .querySelector(selector)!
+                .getBoundingClientRect();
+              return [box.top + window.scrollY, box.height].map(Math.round);
+            }
+          )
+        );
+      const before = await boxes();
+      expect(await applied()).toBe(false);
+      release();
+      await expect.poll(applied).toBe(true);
+      // Reduced motion still runs every change through a 0.01ms transition, so
+      // the first frame shows the old size. Measure once those have finished.
+      await page.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .map(({ finished }) => finished.catch(() => undefined))
+        ).then(() => undefined)
+      );
+      expect(await boxes()).toEqual(before);
+    });
 
   for (const width of [390, 1280])
     test(`the lead line fills the row the result message takes over at ${width}px`, async ({

@@ -84,7 +84,9 @@ export class CalendarPilotSessionController {
     return admitResponse(StaffSessionClientConfigResponseSchema, {
       apiKey,
       authDomain: authDomain.trim(),
-      projectId: projectId.trim()
+      projectId: projectId.trim(),
+      loginSecondFactor:
+        this.sessions.stepUpMode === 'server' ? 'none' : 'firebase'
     });
   }
 

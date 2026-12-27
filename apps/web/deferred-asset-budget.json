@@ -16,8 +16,8 @@
     "justification": "日曆審核頁最上面的通知區（還沒送到 Google 日曆的預約、日曆上要看一下的接手）：有一筆要列才載入的 modules/calendar-notices.js。實測 1,822 B 加約 12% 餘裕；從日曆 session 桶與 calendarOnDemand 桶搬出來，兩桶都不因此調高，見 PERF-CALENDAR-NOTICES-2026-12-18。"
   },
   "calendarSteps": {
-    "budgetBytes": 9216,
-    "justification": "日曆審核「這個事件要看一下」的步驟單（modules/calendar-steps.js 與 calendar-steps.css）：按了那張卡的一列、或這個分頁還有沒走完的一筆才載入。第一版實測 8,066 B 加約 8% 餘裕，審查修正後實測 8,693 B；日曆 session 桶與 calendarOnDemand 桶都不因此調高，見 PERF-CALENDAR-STEPS-2026-12-26。2026-12-27 放寬到 9 KiB（8,704 → 9,216 B）：關掉步驟單的當下就記好後實測 8,738 B，負責人核准，見 PERF-BUDGET-RELAX-2026-12-27。"
+    "budgetBytes": 9728,
+    "justification": "日曆審核「這個事件要看一下」的步驟單（modules/calendar-steps.js 與 calendar-steps.css）：按了那張卡的一列、或這個分頁還有沒走完的一筆才載入。第一版實測 8,066 B 加約 8% 餘裕，審查修正後實測 8,693 B；日曆 session 桶與 calendarOnDemand 桶都不因此調高，見 PERF-CALENDAR-STEPS-2026-12-26。2026-12-27 放寬到 9 KiB（8,704 → 9,216 B）：關掉步驟單的當下就記好後實測 8,738 B，負責人核准，見 PERF-BUDGET-RELAX-2026-12-27。同日再放寬到 9.5 KiB（9,216 → 9,728 B）：送出去還不知道結果的決定改成照編號記在一個地方後實測 9,319 B，紀錄同一條。"
   },
   "signIn": {
     "budgetBytes": 11264,
@@ -35,6 +35,7 @@
     "modules/confirm-dialog.js": "按下需要確認的動作時載入，工作臺與預約頁共用；2026-12-23 開始列管時已存在，尚未實測訂上限。",
     "modules/consultant-ui.js": "工作臺線上模式登入後載入（諮詢師欄位）；2026-12-23 開始列管時已存在，尚未實測訂上限。",
     "modules/daily-notice.js": "工作臺登入後載入今日提醒，載入失敗就略過；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/deletion-identity.js": "工作臺線上模式按下刪除預約時載入（刪除前確認是本人）；2026-12-27 實測約 0.7 KB，尚未訂上限。舊模式才會再下載商務頁與重新登入的程式。",
     "modules/followup-page.js": "工作臺線上模式登入後預先載入，或打開回診頁時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
     "modules/hydrate-staff.js": "工作臺進入伺服器模式時載入（員工身分）；2026-12-23 開始列管時已存在，尚未實測訂上限。",
     "modules/intake-sheet.js": "按下列印初診單時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",

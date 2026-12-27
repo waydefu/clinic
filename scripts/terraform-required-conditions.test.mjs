@@ -116,6 +116,20 @@ const REQUIRED_CONDITIONS = [
   },
   {
     module: 'c1-internal-test-run',
+    variable: 'staff_step_up_mode',
+    message:
+      'staff_step_up_mode server requires staff_step_up_key_enabled = true.',
+    run: 'step_up_server_mode_without_key_is_rejected'
+  },
+  {
+    module: 'c1-internal-test-run',
+    variable: 'staff_step_up_enrollment_open',
+    message:
+      'staff_step_up_enrollment_open requires staff_step_up_key_enabled = true.',
+    run: 'step_up_enrollment_without_key_is_rejected'
+  },
+  {
+    module: 'c1-internal-test-run',
     variable: 'calendar_sync_pseudonym_secret_version',
     message:
       'Applying C1 internal-test Cloud Run with calendar_sync_enabled requires a numeric Secret Manager version pin',

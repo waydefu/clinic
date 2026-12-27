@@ -10,6 +10,7 @@ import {
   type CreateExportCommand
 } from './business-delivery-export.repository.js';
 import { ConflictError } from '../platform/errors/api-error.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 const NOW = '2030-10-20T00:00:00.000Z';
 const CONTENT = 'synthetic export fixture\n';
@@ -24,7 +25,8 @@ const COMMAND: CreateExportCommand = {
   policy: resolveApprovedBusinessDeliveryPolicy(
     'BD-POLICY-2026-09-29',
     'internal_synthetic'
-  )
+  ),
+  check: PASSED_CHECK
 };
 const JOB = {
   schemaVersion: 1,
@@ -111,8 +113,14 @@ async function perform(
     case 'get':
       return repository.get(JOB.exportId, NOW);
     case 'download':
-      return (await repository.download(JOB.exportId, COMMAND.actorRef, NOW))
-        ?.job;
+      return (
+        await repository.download(
+          JOB.exportId,
+          COMMAND.actorRef,
+          NOW,
+          PASSED_CHECK
+        )
+      )?.job;
     case 'revoke':
       return repository.revoke(
         JOB.exportId,
@@ -307,7 +315,7 @@ describe('export stored version-one field admission', () => {
         downloadExpiresAt: '2030-10-21T00:00:00Z'
       });
       await expect(
-        repository.download(JOB.exportId, COMMAND.actorRef, NOW)
+        repository.download(JOB.exportId, COMMAND.actorRef, NOW, PASSED_CHECK)
       ).resolves.toMatchObject({ job: { downloadsRemaining: 2 } });
     }
   );
@@ -326,7 +334,7 @@ describe('export stored version-one field admission', () => {
         }
       ]);
       await expect(
-        repository.download(JOB.exportId, COMMAND.actorRef, NOW)
+        repository.download(JOB.exportId, COMMAND.actorRef, NOW, PASSED_CHECK)
       ).rejects.toThrow();
       expect(transaction.update).not.toHaveBeenCalled();
       expect(transaction.create).not.toHaveBeenCalled();
@@ -346,7 +354,7 @@ describe('export stored version-one field admission', () => {
       }
     ]);
     await expect(
-      repository.download(JOB.exportId, COMMAND.actorRef, NOW)
+      repository.download(JOB.exportId, COMMAND.actorRef, NOW, PASSED_CHECK)
     ).rejects.toThrow();
     expect(transaction.update).not.toHaveBeenCalled();
     expect(transaction.create).not.toHaveBeenCalled();
@@ -357,7 +365,7 @@ describe('export chunk read boundary', () => {
   it('serves a well-formed chunk', async () => {
     const { repository } = boundary(JOB);
     await expect(
-      repository.download(JOB.exportId, COMMAND.actorRef, NOW)
+      repository.download(JOB.exportId, COMMAND.actorRef, NOW, PASSED_CHECK)
     ).resolves.toMatchObject({ content: CONTENT });
   });
 
@@ -372,7 +380,7 @@ describe('export chunk read boundary', () => {
     async (_, chunk) => {
       const { repository, transaction } = boundary(JOB, chunk);
       const error: unknown = await repository
-        .download(JOB.exportId, COMMAND.actorRef, NOW)
+        .download(JOB.exportId, COMMAND.actorRef, NOW, PASSED_CHECK)
         .catch((reason: unknown) => reason);
       expect(error).toBeInstanceOf(ConflictError);
       expect(JSON.stringify(error)).not.toContain('synthetic-leak-marker');

@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { describe, expect, it } from 'vitest';
 
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // 永久刪除的範圍：併入這筆的退役紀錄一起刪，其他紀錄清單裡的編號一起移除。
 type Data = Record<string, unknown>;
@@ -89,6 +90,7 @@ function remove(db: unknown) {
   return new FirestoreBusinessRetentionRepository(
     db as never
   ).permanentlyDelete({
+    check: PASSED_CHECK,
     idempotencyKey: 'key_delete_merged',
     patientId: ID,
     actorRef: 'a'.repeat(64),
