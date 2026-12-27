@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Locator, Page } from '@playwright/test';
@@ -142,10 +142,22 @@ async function walk(
 /** 桌機 1280：不套手機的 44px，只量不橫捲、控制項不被切、24px 與等寬數字。 */
 const DESKTOP = { name: 'D1280', width: 1280, height: 900 };
 
+let stepBegan: [string, number] | undefined;
+const logStep = (file: string, line: string) => {
+  mkdirSync('test-results-repro/out', { recursive: true });
+  appendFileSync(`test-results-repro/out/${file}.tsv`, line);
+};
 async function walkDesktop(page: Page, surface: Surface) {
+  stepBegan = undefined;
   for (const state of surface.states) {
     if (state.appliesTo !== undefined && !state.appliesTo(DESKTOP)) continue;
     await test.step(`${surface.id}／${state.id}`, async () => {
+      // THROWAWAY: which step is it in, and how long did the last one take.
+      const now = Date.now();
+      if (stepBegan !== undefined)
+        logStep('steps', `${stepBegan[0]}\t${now - stepBegan[1]}\n`);
+      stepBegan = [state.id, now];
+      logStep('open-steps', `${process.pid} ${state.id}\n`);
       await state.enter(page);
       await expect(state.anchor(page)).toBeVisible();
       const { overflow, clipped } = await measure(

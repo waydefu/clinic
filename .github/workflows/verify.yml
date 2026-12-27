@@ -20,7 +20,7 @@ jobs:
   repro:
     name: repro ${{ matrix.run }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -74,62 +74,63 @@ jobs:
 
       - name: Measure
         run: |
-          # A failing test is a measurement here, not the end of the script.
           set +e -uo pipefail
-          IFS=- read -r EXPERIMENT ARM MOTION MACHINE <<< "$RUN"
-          export ARM
-          out=test-results-repro/out
-          node scripts/repro-patch.mjs "$ARM"
-          git diff --stat
-          run() {
-            pnpm exec playwright test --project=webkit --repeat-each=2000 \
-              --retries=0 --reporter=dot \
-              --global-timeout="$((MINUTES * 60000))" "$@" > output.log 2>&1
-            grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)' output.log
-          }
-          if [ "$EXPERIMENT" = nest ]; then
-            pnpm exec playwright test --project=webkit --repeat-each=5 --retries=0 \
-              --reporter=dot --trace=off tests/e2e/repro-nest.spec.ts | tail -20
-            echo "NEST"
-            sort "$out/nest.tsv" | uniq -c
-            exit 0
-          fi
-          if [ "$EXPERIMENT" = applied ]; then
-            run --workers=4 --trace=off tests/e2e/repro-applied.spec.ts
-            echo "TABLE $RUN"
-            cut -f1-5,9 "$out/applied.tsv" | sort | uniq -c
-            echo "STYLES $RUN"
-            awk -F'\t' '$5=="NOT" || $5=="MOVED"' "$out/applied.tsv" |
-              cut -f2-7,9 | sort | uniq -c | sort -rn | head -40
-            grep -A3 -E '^ +(Error:|Test timeout)' output.log | sort | uniq -c | sort -rn | head -8
-            exit 0
-          fi
-          export REPRO_WATCH=1
-          if [ "$MOTION" = full ]; then export REPRO_MOTION=no-preference; fi
-          # `quiet` leaves Playwright's own recording out.
-          trace=retain-on-failure
-          if [ "$MOTION" = quiet ]; then trace=off; fi
-          case "$EXPERIMENT" in
-            refused) export REPRO_REFUSE=1; run --trace="$trace" tests/e2e/repro-slot-style.spec.ts ;;
-            first) run --trace="$trace" tests/e2e/repro-slot-style.spec.ts ;;
-            phone) run --trace="$trace" tests/e2e/workbench-followup.spec.ts -g '打開後外面的按鈕留在原位' ;;
-            patient) run --trace="$trace" tests/e2e/patient-booking.spec.ts -g '文字 200% 在 390px：成功頁' ;;
-          esac
-          sed -n '/=== HANG/,/=== END/p' output.log
-          echo "ERRORS $RUN"
-          grep -E '^ +(Error:|Test timeout|[-+] +[0-9]+,$)' output.log | sort | uniq -c | sort -rn | head -20
-          echo "RESULT $RUN $(cut -f2 "$out/watched.tsv" | sort | uniq -c | tr -s ' \n' ' ')"
-          echo "TIMES $RUN $(cut -f3 "$out/watched.tsv" | sort -n | awk '{a[NR]=$1} END{print "p50",a[int((NR+1)/2)],"p95",a[int(NR*.95)],"max",a[NR]}')"
-
-      - name: Crashes
-        if: always()
-        run: |
-          set +e
-          sudo coredumpctl list --no-pager | tail -20
-          echo "CRASHES $RUN $(sudo coredumpctl list --no-pager --no-legend | grep -c WebProcess)"
-          for pid in $(sudo coredumpctl list --no-pager --no-legend | grep WebProcess | awk '{print $5}' | tail -3); do
-            echo "=== CRASH $pid"
-            sudo coredumpctl info "$pid" --no-pager | grep -vE '^ +(Boot ID|Machine ID|Hostname|Command Line|Owner UID|Slice|Unit|Control Group)' | sed -n '1,75p' | cut -c1-200
-            sudo timeout 120 coredumpctl debug "$pid" --debugger=gdb -A "-batch -ex 'bt 45' -ex 'info registers rip rax rdi rsi' -ex 'x/6i \$pc-12'" 2>/dev/null | grep -E '^#|^r|^=>|^ +0x' | cut -c1-240
-            echo "=== END CRASH"
+          # <experiment>-<arms joined by +>-<minutes per arm>-<machine>. Every arm
+          # runs on the same machine, in an order that turns with its number.
+          IFS=- read -r EXPERIMENT ARMS MINUTES MACHINE <<< "$RUN"
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          strings -n 8 ~/.cache/ms-playwright/webkit-*/minibrowser-wpe/lib/libWPEWebKit-2.0.so.1 | grep -E '^WEBKIT_(SKIA|DISABLE|FORCE)' | sort -u | tr '\n' ' '
+          echo
+          out=test-results-repro/out; mkdir -p "$out"
+          crashes() { sudo coredumpctl list --no-pager --no-legend 2>/dev/null | grep WebProcess | awk '{print $5}'; }
+          settled() { for _ in $(seq 60); do pgrep -f systemd-coredump@ >/dev/null || pgrep -x systemd-coredum >/dev/null || break; sleep 2; done; }
+          IFS=+ read -ra LIST <<< "$ARMS"
+          n=${#LIST[@]}
+          for ((i = 0; i < n; i++)); do
+            NAME="${LIST[$(((i + MACHINE) % n))]}"
+            git checkout -q -- apps/web/public
+            unset WEBKIT_SKIA_ENABLE_CPU_RENDERING LP_NUM_THREADS WEBKIT_SKIA_GPU_PAINTING_THREADS
+            ulimit -Sc unlimited 2>/dev/null
+            ARM=M
+            case "$NAME" in
+              cpu) export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1 ;;
+              lp0) export LP_NUM_THREADS=0 ;;
+              gp0) export WEBKIT_SKIA_GPU_PAINTING_THREADS=0 ;;
+              nocore) ulimit -Sc 0 ;;
+              *) ARM="$NAME" ;;
+            esac
+            export ARM REPRO_WATCH=1 REPRO_NAME="$NAME"
+            node scripts/repro-patch.mjs "$ARM"
+            rm -f "$out/watched.tsv" "$out/steps.tsv" "$out/open-steps.tsv"
+            crashes > before.txt
+            args=(--trace=retain-on-failure)
+            unset REPRO_REFUSE
+            case "$EXPERIMENT" in
+              refused) export REPRO_REFUSE=1; args+=(tests/e2e/repro-slot-style.spec.ts) ;;
+              phone) args+=(tests/e2e/workbench-followup.spec.ts -g '打開後外面的按鈕留在原位') ;;
+              patient) args+=(tests/e2e/patient-booking.spec.ts -g '文字 200% 在 390px：成功頁') ;;
+              walk) args+=(tests/e2e/phone-matrix.spec.ts -g '桌機 1280 › 預約頁') ;;
+            esac
+            pnpm exec playwright test --project=webkit --repeat-each=2000 --retries=0 --reporter=dot \
+              --global-timeout="$((MINUTES * 60000))" "${args[@]}" > output.log 2>&1
+            settled
+            crashes > after.txt
+            new=$(comm -13 <(sort before.txt) <(sort after.txt))
+            hung=$(grep -oE 'DUMPING [0-9]+' output.log | awk '{print $2}' | sort -u)
+            echo "RESULT $EXPERIMENT $NAME m$MACHINE crashes=$(echo "$new" | grep -c .) $(cut -f2 "$out/watched.tsv" | sort | uniq -c | tr -s ' \n' ' ')"
+            echo "TIMES $EXPERIMENT $NAME m$MACHINE $(grep -P '\tpassed\t' "$out/watched.tsv" | cut -f3 | sort -n | awk '{a[NR]=$1} END{print "p50",a[int((NR+1)/2)],"p95",a[int(NR*.95)],"max",a[NR]}')"
+            grep -E '^ +(Error:|Test timeout|[-+] +[0-9]+,$)' output.log | sort | uniq -c | sort -rn | head -6
+            grep -oE '=== HANG.*' output.log | cut -c1-230
+            for pid in $new; do
+              kind=closing; echo "$hung" | grep -qx "$pid" && kind=MIDPAGE
+              sudo coredumpctl info "$pid" --no-pager 2>/dev/null > info.txt
+              frames=$(awk '/Stack trace of thread/{n++} n==1 && /^ +#/' info.txt | sed -E 's/^ +#[0-9]+ +0x[0-9a-f]+ //')
+              echo "SIG $NAME $kind $(grep -oE 'Signal: [0-9]+' info.txt) | $(echo "$frames" | head -3 | tr '\n' ' ' | tr -s ' ')"
+              if [ "$kind" = MIDPAGE ]; then echo "STACK $pid"; echo "$frames" | head -30; echo "END STACK"; fi
+            done
+            if [ -s "$out/steps.tsv" ]; then
+              echo "STEPS $NAME"
+python3 -c "import sys,collections as c; d=c.OrderedDict(); [d.setdefault(l.split('\t')[0],[]).append(int(l.split('\t')[1])) for l in open('$out/steps.tsv')]; [print(k,'n',len(v),'p50',sorted(v)[len(v)//2],'p95',sorted(v)[int(len(v)*.95)],'max',max(v)) for k,v in d.items()]"
+              echo "LAST STEPS OF UNFINISHED"; cat "$out/open-steps.tsv" 2>/dev/null | tail -20
+            fi
           done

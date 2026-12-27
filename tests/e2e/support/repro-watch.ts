@@ -21,22 +21,8 @@ const shell = (command: string) => {
   }
 };
 const PROCESSES = `
-ps -eo pid,ppid,stat,pcpu,time,wchan:22,comm --sort=-pcpu | head -14
-pids=$(pgrep -f 'W(PE|ebKit)WebProcess' | head -12)
-declare -A before
-for p in $pids; do before[$p]=$(awk '{print $14+$15}' /proc/$p/stat 2>/dev/null); done
-sleep 2
-for p in $pids; do
-  after=$(awk '{print $14+$15}' /proc/$p/stat 2>/dev/null) || continue
-  used=$((after - before[$p]))
-  echo "## web process $p state=$(awk '{print $3}' /proc/$p/stat) cpuTicksIn2s=$used wchan=$(cat /proc/$p/wchan 2>/dev/null)"
-  for turn in 1 2 3; do
-    echo "# stack $turn"
-    sudo timeout 25 gdb -p $p -batch -ex 'set pagination off' -ex 'bt 60' 2>/dev/null | grep -E '^#' | cut -c1-260
-    [ "$used" -lt 20 ] && break
-    sleep 0.3
-  done
-done`;
+ps -eo pid,ppid,stat,pcpu,time,wchan:22,comm --sort=-pcpu | head -9
+ps -eo pid,wchan:22,comm | awk '$2=="anon_pipe_write" && $3=="WPEWebProcess"{print "DUMPING " $1}'`;
 
 /** Asks the page for a sign of life until told to stop; says so when none comes. */
 export function watch(page: Page, name: string, onHang: () => void) {
@@ -58,7 +44,7 @@ export function watch(page: Page, name: string, onHang: () => void) {
       ]);
       if (answer !== undefined || over) continue;
       console.log(
-        `=== HANG ${name} at +${Date.now() - began}ms url=${page.url()} last request ${last} ${new Date().toISOString()}\n${shell(PROCESSES)}\n=== END`
+        `=== HANG ${process.env['REPRO_NAME']} ${name} at +${Date.now() - began}ms url=${page.url()} last request ${last} ${new Date().toISOString()}\n${shell(PROCESSES)}\n=== END`
       );
       onHang();
       return true;
