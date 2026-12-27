@@ -89,9 +89,28 @@
     --allow-kms-iam-create 'google_kms_crypto_key_iam_member.step_up_api["enabled"]'
   ```
 
+  worker 讀備份清單的唯讀權限如果還沒套用，同一份計畫會多出這一條，改用這個指令：
+
+  ```bash
+  node scripts/c1-window-plan-check.mjs <計畫.json> \
+    --expect-sha <凍結的 40 碼 commit> \
+    --expect-step-up firebase:open \
+    --allow-create 'google_project_service.stage_f["cloudkms.googleapis.com"]' \
+    --allow-create 'google_kms_key_ring.step_up["enabled"]' \
+    --allow-create 'google_kms_crypto_key.step_up["enabled"]' \
+    --allow-kms-iam-create 'google_kms_crypto_key_iam_member.step_up_api["enabled"]' \
+    --allow-backup-viewer-iam-create 'google_project_iam_member.worker_backups_viewer[0]'
+  ```
+
+  這份計畫也要恢復 outbox 排程時，再加
+  `--allow-unpaused 'google_cloud_scheduler_job.outbox_drain[0]'`。告警和驗證碼排在同一次開窗時，先做到
+  第 2 步，再照[告警開窗順序](stage-e-operational.md#告警開窗順序)確認心跳、套用告警模組並實測，然後才往下做
+  第 3 步。
+
 - 檢查：套用後讀回 API 服務的三個變數，模式是 `firebase`、綁定是 `true`、金鑰是這個專案的那一把。
 - 退回：`staff_step_up_enrollment_open` 改回 `false` 再套用（`--expect-step-up firebase:closed`）。
-  金鑰留著：Cloud KMS 的金鑰圈與金鑰不能刪除，設定檔也擋下刪除。
+  金鑰留著，不要刪除，也不要停用或銷毀任何版本：已綁定的驗證器要靠它解密，刪掉的金鑰名稱也不能再用
+  （[官方說明](https://docs.cloud.google.com/kms/docs/delete-kms-resources)，2026-12-27 查）。設定檔會擋下刪除。
 
 **第 2 步：部署 Hosting**
 
@@ -145,13 +164,15 @@
 | --- | --- |
 | `permit` | 開一次性的綁定許可，見「[綁定](#綁定)」 |
 | `reset` | 重設一個人的驗證器，見「[重設](#重設)」 |
-| `end-sessions` | 結束一個員工帳號的全部登入並寫稽核，停用帳號時一起做。要 `--actor` 與 `--operator` |
+| `end-sessions` | 結束一個員工帳號的全部登入並寫稽核。**先停用帳號，再執行這個指令。** 要 `--actor` 與 `--operator` |
 | `retire-login-factor` | 清掉這個專案裡所有帳號的 Firebase 舊第二因子，只印人數；只在「[開窗步驟](#開窗步驟)」第 5 步用 |
 
 - **能操作哪個專案：** `GOOGLE_CLOUD_PROJECT` 要和登記的測試專案（`scripts/internal-test-c1-identity.mjs`
   的 `ISOLATED_C1_PROJECT_ID`）完全相同，名稱相似的不行。
 - **其他專案（例如正式專案）：** 另外要帶 `--production-project <專案編號>`，和 `GOOGLE_CLOUD_PROJECT`
   完全相同才會繼續，乾跑也一樣。加 `--apply` 時要在終端機再打一次編號；不是有人在操作的終端機就拒絕。
+- **停用員工帳號的先後：** 先把帳號從允許名單拿掉或停用，確認已生效，再執行 `end-sessions`。順序反過來，
+  那個人可以馬上再登入一次。
 - 設了 `FIRESTORE_EMULATOR_HOST` 或 `FIREBASE_AUTH_EMULATOR_HOST` 就拒絕執行，避免把模擬器的結果當成真的。
 - `retire-login-factor` 中途失敗會繼續清其他帳號，最後說還剩幾個；再跑一次即可。它不寫進系統的稽核，
   結果要記在開窗紀錄。依據：

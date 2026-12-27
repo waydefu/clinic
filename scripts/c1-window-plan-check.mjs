@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 
 import { isDirectRun } from './direct-run.mjs';
-import { ISOLATED_C1_REGION } from './internal-test-c1-identity.mjs';
+import {
+  ISOLATED_C1_PROJECT_ID,
+  ISOLATED_C1_REGION
+} from './internal-test-c1-identity.mjs';
 
 // Reads `terraform show -json <plan>` for the C1 internal-test run module and
 // says whether the plan has the shape an approved window expects. A window
@@ -14,7 +17,9 @@ import { ISOLATED_C1_REGION } from './internal-test-c1-identity.mjs';
 // only, never attribute values: the plan JSON stays in the private folder.
 //
 // Two IAM grants and the step-up state can be approved by name, and only in the
-// exact shape written here (docs/runbooks/staff-step-up.md).
+// exact shape written here (docs/runbooks/staff-step-up.md). Any of the three
+// needs a plan of the registered test project: a plan that ran in another one
+// agrees with itself everywhere.
 
 export const PLAN_CHECK_USAGE =
   'Usage: node scripts/c1-window-plan-check.mjs <plan.json> [--allow-create <address>]... [--expect-sha <40-hex>] [--allow-unpaused <address>]... [--expect-step-up <firebase|server>:<open|closed>] [--allow-kms-iam-create <address>]... [--allow-backup-viewer-iam-create <address>]...';
@@ -25,7 +30,7 @@ export const UPDATABLE_TYPES = Object.freeze([
 ]);
 export const FORBIDDEN_ENV_PREFIXES = Object.freeze(['STAFF_STEP_UP_']);
 export const SOURCE_SHA_ENV = 'INTERNAL_TEST_SOURCE_SHA';
-/** Fixed for good: Cloud KMS never deletes a key ring, and a key keeps its name. */
+/** Fixed for good: Cloud KMS never lets the name of a deleted key be used again. */
 export const STEP_UP_KEY_RING = 'c1-staff-step-up';
 export const STEP_UP_KEY = 'authenticator-secrets';
 
@@ -42,14 +47,13 @@ const API_SERVICE = 'google_cloud_run_v2_service.api';
 const isApiService = (address) =>
   [API_SERVICE, `${API_SERVICE}[0]`].includes(address);
 
-const stepUpKeyOf = (project) =>
-  `projects/${project}/locations/${ISOLATED_C1_REGION}/keyRings/${STEP_UP_KEY_RING}/cryptoKeys/${STEP_UP_KEY}`;
+export const STEP_UP_KEY_NAME = `projects/${ISOLATED_C1_PROJECT_ID}/locations/${ISOLATED_C1_REGION}/keyRings/${STEP_UP_KEY_RING}/cryptoKeys/${STEP_UP_KEY}`;
 
 /** The three step-up values the approved state puts on the API service. */
-const stepUpEnvOf = ({ mode, enrollment }, project) => ({
+const stepUpEnvOf = ({ mode, enrollment }) => ({
   STAFF_STEP_UP_MODE: mode,
   STAFF_STEP_UP_ENROLLMENT: enrollment === 'open' ? 'true' : 'false',
-  STAFF_STEP_UP_KMS_KEY: stepUpKeyOf(project)
+  STAFF_STEP_UP_KMS_KEY: STEP_UP_KEY_NAME
 });
 
 function stepUpFindings(address, service, approved) {
@@ -67,15 +71,14 @@ function stepUpFindings(address, service, approved) {
  * account, at an address the approval names. A value unknown at plan time does
  * not match, so it stays a stop.
  */
-function isApprovedGrant(rc, project, { allowKmsIam, allowBackupViewerIam }) {
-  if (typeof project !== 'string') return false;
+function isApprovedGrant(rc, { allowKmsIam, allowBackupViewerIam }) {
   const { actions, after } = rc.change;
   const isNewGrant = (type, role, account) =>
     rc.type === type &&
     actions.join() === 'create' &&
     after?.role === role &&
     after.member ===
-      `serviceAccount:${account}@${project}.iam.gserviceaccount.com`;
+      `serviceAccount:${account}@${ISOLATED_C1_PROJECT_ID}.iam.gserviceaccount.com`;
   return (
     (allowKmsIam.includes(rc.address) &&
       isNewGrant(
@@ -83,14 +86,14 @@ function isApprovedGrant(rc, project, { allowKmsIam, allowBackupViewerIam }) {
         'roles/cloudkms.cryptoKeyEncrypterDecrypter',
         'internal-test-api'
       ) &&
-      after.crypto_key_id === stepUpKeyOf(project)) ||
+      after.crypto_key_id === STEP_UP_KEY_NAME) ||
     (allowBackupViewerIam.includes(rc.address) &&
       isNewGrant(
         'google_project_iam_member',
         'roles/datastore.backupsViewer',
         'internal-test-outbox'
       ) &&
-      after.project === project)
+      after.project === ISOLATED_C1_PROJECT_ID)
   );
 }
 
@@ -171,24 +174,25 @@ export function evaluateC1WindowPlan(
   }
 
   const apiService = resourceChanges.find((rc) => isApiService(rc?.address));
-  // Every name below is checked against the project the API service runs in.
-  const project = apiService?.change?.after?.project;
-  const approvedStepUp =
-    expectStepUp === null ? {} : stepUpEnvOf(expectStepUp, project);
-  if (expectStepUp !== null) {
-    if (typeof project !== 'string')
-      findings.push(
-        `${API_SERVICE}: not in the plan with its project, so the step-up state cannot be checked`
-      );
-    else
-      findings.push(
-        ...stepUpFindings(
-          apiService.address,
-          apiService.change.after,
-          approvedStepUp
-        )
-      );
-  }
+  const approvesByName =
+    expectStepUp !== null ||
+    allowKmsIam.length + allowBackupViewerIam.length > 0;
+  if (
+    approvesByName &&
+    apiService?.change?.after?.project !== ISOLATED_C1_PROJECT_ID
+  )
+    findings.push(
+      `${API_SERVICE}: not in the plan as a service of the registered test project, so step-up and IAM changes cannot be approved`
+    );
+  const approvedStepUp = expectStepUp === null ? {} : stepUpEnvOf(expectStepUp);
+  if (expectStepUp !== null && apiService !== undefined)
+    findings.push(
+      ...stepUpFindings(
+        apiService.address,
+        apiService.change?.after,
+        approvedStepUp
+      )
+    );
 
   for (const rc of resourceChanges) {
     const address = String(rc?.address ?? '<unknown>');
@@ -230,7 +234,7 @@ export function evaluateC1WindowPlan(
       continue;
     }
     if (IAM_TYPE.test(type)) {
-      if (!isApprovedGrant(rc, project, { allowKmsIam, allowBackupViewerIam }))
+      if (!isApprovedGrant(rc, { allowKmsIam, allowBackupViewerIam }))
         findings.push(`${address}: IAM change`);
       continue;
     }

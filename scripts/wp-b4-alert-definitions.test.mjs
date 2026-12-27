@@ -227,7 +227,9 @@ describe('WP-B4 alert definitions', () => {
   });
 
   it('evaluates groups, numbers and missing fields like Cloud Logging', () => {
-    const entry = { jsonPayload: { code: 'A', age: 60, quoted: 'a "b"' } };
+    const entry = {
+      jsonPayload: { code: 'A', age: 60, build: '60', quoted: 'a "b"' }
+    };
     for (const [filter, expected] of [
       [
         'jsonPayload.code="A" AND (jsonPayload.age=1 OR jsonPayload.age=60)',
@@ -242,12 +244,27 @@ describe('WP-B4 alert definitions', () => {
         true
       ],
       ['jsonPayload.age>=61', false],
-      ['jsonPayload.age="60"', false],
+      ['jsonPayload.age="60"', true],
+      ['jsonPayload.age>="61"', false],
+      ['jsonPayload.build=60', true],
+      ['jsonPayload.code="a"', true],
+      ['jsonPayload.code!="a"', false],
+      ['jsonPayload.code="Ａ"', true],
       ['jsonPayload.code!="B"', true],
       ['jsonPayload.missing!="B"', false],
       ['jsonPayload.quoted="a \\"b\\""', true]
     ])
       expect(matchesLoggingFilter(filter, entry), filter).toBe(expected);
+  });
+
+  it.each([
+    ['text on a number', 'jsonPayload.age="old"', { age: 60 }],
+    ['text on a truth value', 'jsonPayload.ok="true"', { ok: true }],
+    ['a value on a group', 'jsonPayload.age=60', { age: { seconds: 60 } }]
+  ])('refuses %s instead of never matching', (_name, filter, jsonPayload) => {
+    expect(() => matchesLoggingFilter(filter, { jsonPayload })).toThrow(
+      /another type/
+    );
   });
 
   it('targets the resource types real events land on, never global alone', () => {

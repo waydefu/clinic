@@ -1,12 +1,13 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
   evaluateC1WindowPlan,
   parsePlanCheckArgs,
-  runC1WindowPlanCheckCli,
-  STEP_UP_KEY,
-  STEP_UP_KEY_RING
+  runC1WindowPlanCheckCli
 } from './c1-window-plan-check.mjs';
+import { ISOLATED_C1_PROJECT_ID } from './internal-test-c1-identity.mjs';
 
 const FROZEN = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
@@ -286,8 +287,10 @@ describe('evaluateC1WindowPlan', () => {
   });
 });
 
-const PROJECT = 'project-alpha-demo';
-const KEY = `projects/${PROJECT}/locations/asia-east1/keyRings/${STEP_UP_KEY_RING}/cryptoKeys/${STEP_UP_KEY}`;
+const PROJECT = ISOLATED_C1_PROJECT_ID;
+const KEY = `projects/${PROJECT}/locations/asia-east1/keyRings/c1-staff-step-up/cryptoKeys/authenticator-secrets`;
+const WRONG_PROJECT =
+  'google_cloud_run_v2_service.api: not in the plan as a service of the registered test project, so step-up and IAM changes cannot be approved';
 const account = (name, project = PROJECT) =>
   `serviceAccount:${name}@${project}.iam.gserviceaccount.com`;
 
@@ -402,9 +405,7 @@ describe('the approved step-up state', () => {
     for (const resource_changes of [plan.resource_changes, []])
       expect(
         evaluateC1WindowPlan({ resource_changes }, { expectStepUp }).findings
-      ).toContain(
-        'google_cloud_run_v2_service.api: not in the plan with its project, so the step-up state cannot be checked'
-      );
+      ).toContain(WRONG_PROJECT);
   });
 
   // A later window whose private variables lost them would go back to the
@@ -547,6 +548,109 @@ describe('the approved IAM grants', () => {
       expect(
         check(grant, { [grant.option]: [grant.address] }, { actions })
       ).toHaveLength(1);
+  });
+});
+
+// A plan that ran in another project agrees with itself on every name.
+describe('a plan of another project', () => {
+  const elsewhere = (plan) =>
+    JSON.parse(JSON.stringify(plan).replaceAll(PROJECT, 'project-beta-demo'));
+
+  it.each([
+    [
+      'the step-up state',
+      { expectStepUp: { mode: 'firebase', enrollment: 'open' } }
+    ],
+    ['a key grant', { allowKmsIam: ['a.b'] }],
+    ['a backup-list grant', { allowBackupViewerIam: ['a.b'] }]
+  ])('stops when the approval names %s', (_name, options) => {
+    const plan = stepUpPlan(OPEN_FIREBASE);
+    expect(evaluateC1WindowPlan(plan, options).findings).not.toContain(
+      WRONG_PROJECT
+    );
+    expect(evaluateC1WindowPlan(elsewhere(plan), options).findings).toContain(
+      WRONG_PROJECT
+    );
+  });
+});
+
+// Step 1 makes the key in the same plan that already names it, so Terraform has
+// to write the name out: a reference to the new key is unknown at plan time.
+describe('step 1 of docs/runbooks/staff-step-up.md', () => {
+  const runbook = readFileSync(
+    new URL('../docs/runbooks/staff-step-up.md', import.meta.url),
+    'utf8'
+  );
+  const commands = [
+    ...runbook.matchAll(/node scripts\/c1-window-plan-check\.mjs(.*?)```/gsu)
+  ].map(([, text]) =>
+    text
+      .replace('<計畫.json>', 'plan.json')
+      .replace('<凍結的 40 碼 commit>', FROZEN)
+      .match(/'[^']*'|[^\s\\]+/gu)
+      .map((word) => word.replaceAll("'", ''))
+  );
+  const create = (address, after, after_unknown = {}) => ({
+    address,
+    type: address.split('.')[0],
+    change: { actions: ['create'], before: null, after, after_unknown }
+  });
+  const viewer = create('google_project_iam_member.worker_backups_viewer[0]', {
+    project: PROJECT,
+    role: 'roles/datastore.backupsViewer',
+    member: account('internal-test-outbox')
+  });
+
+  function stepOnePlan(keyGrant = { crypto_key_id: KEY }, unknown = {}) {
+    const plan = stepUpPlan(OPEN_FIREBASE);
+    plan.resource_changes.push(
+      create('google_project_service.stage_f["cloudkms.googleapis.com"]', {
+        project: PROJECT,
+        service: 'cloudkms.googleapis.com'
+      }),
+      create('google_kms_key_ring.step_up["enabled"]', { project: PROJECT }),
+      create(
+        'google_kms_crypto_key.step_up["enabled"]',
+        { name: 'authenticator-secrets' },
+        { id: true, key_ring: true }
+      ),
+      create(
+        'google_kms_crypto_key_iam_member.step_up_api["enabled"]',
+        {
+          ...keyGrant,
+          role: 'roles/cloudkms.cryptoKeyEncrypterDecrypter',
+          member: account('internal-test-api')
+        },
+        unknown
+      )
+    );
+    return plan;
+  }
+
+  const findings = (command, plan) =>
+    evaluateC1WindowPlan(plan, parsePlanCheckArgs(command).options).findings;
+
+  it('passes with the written command, and stops without it', () => {
+    expect(commands).toHaveLength(2);
+    expect(findings(commands[0], stepOnePlan())).toEqual([]);
+    expect(findings(['plan.json'], stepOnePlan()).length).toBeGreaterThan(5);
+  });
+
+  it('needs the longer command when the backup grant is in the plan', () => {
+    const plan = stepOnePlan();
+    plan.resource_changes.push(viewer);
+    expect(findings(commands[1], plan)).toEqual([]);
+    expect(findings(commands[0], plan)).toEqual([
+      `${viewer.address}: IAM change`
+    ]);
+  });
+
+  it('stops when the key name is unknown until the apply', () => {
+    expect(
+      findings(commands[0], stepOnePlan({}, { crypto_key_id: true }))
+    ).toEqual([
+      'google_kms_crypto_key_iam_member.step_up_api["enabled"]: IAM change'
+    ]);
   });
 });
 

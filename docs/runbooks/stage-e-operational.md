@@ -4,7 +4,7 @@
 隔離 C1（[2026-09-26 套用與實測紀錄](../reviews/2026-09-26-p1-09-monitoring-and-rollback.md)），目前狀態沒有重新讀回；
 正式環境沒有套用。下面第一行是來源檔的固定字串，多支檢查依賴它，不代表 C1 沒有告警。
 2026-12-27 改過的條件（預約寫入失敗、Firestore 交易失敗、備份失敗、同步程式整個停掉）還沒套用：
-要先部署新版 API 與 worker，再套用告警模組，C1 才會照本文件發告警。
+要照「[告警開窗順序](#告警開窗順序)」做完，C1 才會照本文件發告警。
 
 ```text
 HUMAN_NOTIFICATION_PATH = IMPLEMENTED_NOT_DEPLOYED
@@ -316,8 +316,11 @@ id。
 **Detection.** Cloud Scheduler 每分鐘叫 worker 一次，worker 每答一次就寫一行
 `event=outbox_drain_answered`（`outcome` 是 `completed`、`failed`、`paused` 或 `disabled`）。
 15 分鐘內一行都沒有、再持續 5 分鐘就告警。Google 說記錄最多可能晚 10 分鐘才進來，所以停掉之後
-大約 20 到 30 分鐘會收到信（推算，未演練）。停多久都只有開啟與關閉各一封，不會每分鐘一封。
+大約 20 到 30 分鐘會收到信（推算，未演練）。同一次停掉只有開啟與關閉各一封，不會每分鐘一封。
 維護暫停時 worker 仍會回答，所以不會告警。
+
+事件最多開約 8 天，之後會自動關閉，**不代表已經恢復**：一直沒有資料時，過了自動關閉時間（7 天）再加
+24 小時就會關（[官方說明](https://docs.cloud.google.com/monitoring/alerts/concepts-indepth)，2026-12-27 查）。
 
 **Immediate containment.** 不用停預約。工作都留在 outbox，恢復後會補送。
 
@@ -326,11 +329,12 @@ id。
 1. Scheduler job `internal-test-outbox-drain` 是不是 `PAUSED`，或上次執行失敗。
 2. worker 服務有沒有可用的 revision、是不是開不起來。
 3. 呼叫有沒有被擋（401／403，Scheduler 的呼叫權限）。
-4. 每次都逾時：drain 沒有做完就不會寫那一行。
+4. 每次都逾時：drain 沒有做完，可能不會寫那一行。也要看請求紀錄裡的 504。
 
 **Recovery.** 排除原因後，下一分鐘就會有 `outbox_drain_answered`，告警自己關閉。
 
-**Rollback.** 停掉是因為剛部署新版時，回到前一個 exact-SHA revision。
+**Rollback.** 停掉是因為剛部署新版時，回到前一個 exact-SHA revision。退回到不寫 `outbox_drain_answered`
+的版本之前，先退告警模組或先建 snooze，不然心跳消失會一直告警。
 
 **Verification.** 連續幾分鐘都有 `outcome=completed`；outbox 最老年齡回到門檻下。
 
@@ -349,6 +353,30 @@ Monitoring 的 Alerting 頁為 `WP-B4 outbox worker silent` 建立 snooze，結�
 
 ---
 
+## 告警開窗順序
+
+**未演練。** 2026-12-27 改過的告警條件照這個順序開，由負責人在核准的窗口自己執行。前一步沒過就停在那一步。
+
+1. **備份清單的唯讀權限。** 宣告在 `infra/terraform/c1-internal-test-run/`，只給 outbox worker 帳號
+   `roles/datastore.backupsViewer`。開窗檢查加
+   `--allow-backup-viewer-iam-create 'google_project_iam_member.worker_backups_viewer[0]'`。
+2. **新的 API 與 worker 映像。** 和上一步在同一個模組，可以放在同一份計畫。API 換版後要重新部署 Hosting。
+   `internal-test-outbox-drain` 要照核准恢復執行（開窗檢查加
+   `--allow-unpaused 'google_cloud_scheduler_job.outbox_drain[0]'`），暫停時不會有心跳。
+   - 檢查：連續 10 分鐘，每分鐘都有一行 `outbox_drain_answered`，而且沒有 `BACKUP_CHECK_FAILED`。
+     權限剛給的頭幾分鐘可能還讀不到清單，等它停了再開始算 10 分鐘。
+   - 有 `BACKUP_FAILED` 代表清單讀得到、但真的沒有備份：先照「[Backup restore](#backup-restore)」處理。
+3. **告警模組** `infra/terraform/wp-b4-alerting/`。
+   - 檢查：政策都是啟用的，而且沒有開著的事件。
+4. **用合成錯誤實測**，照下一節。
+
+**退回：** 順序反過來。先退告警模組，或先為 `WP-B4 outbox worker silent` 建 snooze，再退映像；唯讀權限可以留著。
+
+和員工驗證碼的切換排在同一次開窗時，計畫會合成一份，檢查指令要帶的參數見
+[員工敏感操作驗證碼](staff-step-up.md#開窗步驟)第 1 步。
+
+---
+
 ## 開窗實測：短時間連續失敗會不會發告警
 
 **未演練。** 現在的條件是「5 分鐘內達到門檻，而且持續 5 分鐘」，所以幾次失敗擠在一分鐘內就停，可能
@@ -357,7 +385,7 @@ Monitoring 的 Alerting 頁為 `WP-B4 outbox worker silent` 建立 snooze，結�
 只用合成錯誤：直接寫幾行假紀錄，不真的弄壞預約，不用任何預約、患者或員工資料。由負責人在核准的窗口
 自己執行，只在隔離 C1。會真的寄信給告警收件人，先告訴他們。
 
-1. 確認告警模組已套用、`WP-B4 durable booking write failure` 是啟用的，而且現在沒有開著的事件。
+1. 照「[告警開窗順序](#告警開窗順序)」做完前三步。確認 `WP-B4 durable booking write failure` 是啟用的，而且現在沒有開著的事件。
 2. **短時間連續失敗：** 一分鐘內寫 5 行，然後停手。
 
    ```bash
@@ -534,6 +562,9 @@ Pub/Sub」。
 **Immediate containment.** 停 apply。不要疊下一個 SHA。
 
 **Diagnosis.** 對照 exact SHA 與先前 PASS revision。
+
+**切流量之前：告警。** 退回到不寫 `outbox_drain_answered` 的 worker 版本之前，先退告警模組或先建 snooze，
+不然心跳消失會一直告警（見「[Outbox worker silent](#outbox-worker-silent)」）。
 
 **切流量之前：不開放的時段。** 較舊的 API 版本不認得「某天某段不開放」
 （`SCHEDULE-CLOSURE-2026-12-17`；要退回的版本沒有 `packages/contracts/src/schedule.ts` 的
