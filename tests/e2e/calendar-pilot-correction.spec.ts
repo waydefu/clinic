@@ -471,7 +471,12 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     await expect(page.locator('#booking-suggestion-label')).toContainText(
       '合成患者甲'
     );
-    await expect(page.locator('#booking-slot-hint')).toContainText('2030');
+    const picked = page.locator('#slots .sc-picked');
+    await expect(picked).toBeVisible();
+    await expect(picked).toHaveText('已選：2030年9月4日（三）14:00');
+    await expect(page.locator('#booking-slot-hint')).toContainText(
+      /^9月4日（三）14:00/
+    );
     await expect(page.locator('#booking-patient')).toBeHidden();
     await page.locator('#booking-items [data-booking-item]').first().check();
     await page.locator('#booking-notice-channel [value="front_desk"]').check();

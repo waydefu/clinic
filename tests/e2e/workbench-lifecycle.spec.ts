@@ -2659,33 +2659,48 @@ test.describe('E2b 確認框、選單與對話框', () => {
     await page.evaluate((key) => {
       const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
       const source = state.appointments.at(-1);
-      state.appointments.push({
-        ...source,
-        id: 'appointment_long_date',
-        startsAt: '2026-12-31T04:00:00.000Z'
-      });
+      state.appointments.push(
+        {
+          ...source,
+          id: 'appointment_long_date',
+          startsAt: '2026-12-31T04:00:00.000Z'
+        },
+        // 隔年的前面多了年份，是清單裡最長的寫法。
+        {
+          ...source,
+          id: 'appointment_next_year',
+          startsAt: '2027-12-31T04:00:00.000Z'
+        }
+      );
       window.localStorage.setItem(key, JSON.stringify(state));
     }, STORAGE_KEY);
     await page.reload();
     await showAllAppointments(page);
-    const row = page.locator('[data-appointment-card="appointment_long_date"]');
     // 日期時間、姓名、狀態各只有一個行框。
-    const pieces = await row.evaluate((element) =>
-      [
-        ...element.querySelectorAll('.appt-when, .appt-name-text, .appt-status')
-      ].map((piece) => ({
-        text: piece.textContent ?? '',
-        lines: Math.round(
-          piece.getBoundingClientRect().height /
-            parseFloat(getComputedStyle(piece).fontSize) /
-            1.4
-        )
-      }))
-    );
-    expect(pieces.length).toBe(3);
-    expect(pieces[0]!.text).toMatch(/12月31日/);
-    for (const piece of pieces)
-      expect(piece.lines, piece.text).toBeLessThanOrEqual(1);
+    for (const [id, date] of [
+      ['appointment_long_date', '12月31日（四）12:00'],
+      ['appointment_next_year', '2027年12月31日（五）12:00']
+    ] as const) {
+      const row = page.locator(`[data-appointment-card="${id}"]`);
+      const pieces = await row.evaluate((element) =>
+        [
+          ...element.querySelectorAll(
+            '.appt-when, .appt-name-text, .appt-status'
+          )
+        ].map((piece) => ({
+          text: piece.textContent ?? '',
+          lines: Math.round(
+            piece.getBoundingClientRect().height /
+              parseFloat(getComputedStyle(piece).fontSize) /
+              1.4
+          )
+        }))
+      );
+      expect(pieces.length).toBe(3);
+      expect(pieces[0]!.text).toBe(date);
+      for (const piece of pieces)
+        expect(piece.lines, piece.text).toBeLessThanOrEqual(1);
+    }
     // 不撐出清單外，也不撐出整頁橫捲（E2b 第六輪：曾凸出 31px）。
     expect(
       await page
@@ -2703,6 +2718,30 @@ test.describe('E2b 確認框、選單與對話框', () => {
           document.documentElement.clientWidth
       )
     ).toBeLessThanOrEqual(1);
+    // 平板寬度一列本來就排兩行：隔年的日期可以和時間分開，日期自己不從中間斷開。
+    for (const width of [800, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      const lines = await page
+        .locator('[data-appointment-card="appointment_next_year"] .appt-when')
+        .evaluate((element) => {
+          const text = element.textContent;
+          const walker = document.createTreeWalker(element, 4);
+          const tops = new Set<number>();
+          let index = 0;
+          while (walker.nextNode()) {
+            const node = walker.currentNode as Text;
+            for (let at = 0; at < node.data.length; at += 1, index += 1) {
+              if (index >= text.length - 5) continue;
+              const range = document.createRange();
+              range.setStart(node, at);
+              range.setEnd(node, at + 1);
+              tops.add(Math.round(range.getBoundingClientRect().top));
+            }
+          }
+          return tops.size;
+        });
+      expect(lines, `${width}`).toBe(1);
+    }
   });
 
   for (const width of [320, 390, 600]) {

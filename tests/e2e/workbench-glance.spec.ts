@@ -1,10 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 
 import {
+  clinicDay,
   contact,
   hours,
   said,
   serve,
+  taipeiAt,
   taipeiDay as realDay,
   visit
 } from './support/followup';
@@ -360,7 +362,12 @@ test.describe('本週頁：能約的時間與可以按的範圍', () => {
     test(`手機展開一天就看得到哪些時間可約、哪些不開放（${width}px）`, async ({
       page
     }) => {
-      await openStaff(page, { rows: DAY() }, { width });
+      // 這一週一定有能約的時段：週五、週六跑時，「現在＋兩三天」已經是下一週。
+      await openStaff(
+        page,
+        { rows: DAY(), followUpSlotAt: taipeiAt(clinicDay(), '18:00') },
+        { width }
+      );
       await showPanel(page, 'week-section');
       const free = page.locator('#week-view .wk-free').first();
       const more = free.locator('summary');
