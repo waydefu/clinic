@@ -590,6 +590,26 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
       }
     );
 
+    it('does not undo a later move staff have to decide either', async () => {
+      const projected = await projectOutbound();
+      await runInbound(projected, SYNC_AT);
+      await runInbound(deletion('etag-deleted-1'), SYNC_AGAIN_AT);
+      await refuse('refuse_0001');
+      await runInbound(
+        {
+          ...projected,
+          etag: 'etag-put-back',
+          start: { dateTime: '2030-01-02T05:00:00.000Z' },
+          end: { dateTime: '2030-01-02T05:30:00.000Z' }
+        },
+        SYNC_AGAIN_AT
+      );
+      expect((await openCards()).map((card) => card.data())).toMatchObject([
+        { kind: 'update_appointment', startsAt: '2030-01-02T05:00:00.000Z' }
+      ]);
+      expect(await deliver()).toBe(0);
+    });
+
     it('still delivers what the clinic changed itself', async () => {
       await runInbound(await projectOutbound(), SYNC_AT);
       await moveInClinic();

@@ -366,6 +366,9 @@ async function bothSidesMoved(oldMarker?: string, id = EVENT_ID) {
   await reschedule(appointmentId, ONE_PM, 1);
   put(id, time(THREE_PM, HALF_PAST_THREE));
   await run();
+  expect(await openCards()).toMatchObject([
+    { kind: 'conflict', startsAt: THREE_PM, before: { startsAt: ONE_PM } }
+  ]);
   await decide('conflict', 'resolve_system');
   return appointmentId;
 }
@@ -1311,6 +1314,21 @@ describe.each([
       expect(await closures()).toEqual([]);
       await run();
       expect(await openCards()).toEqual([]);
+    });
+
+    it('takes it for a change of that time when it is back in Google', async () => {
+      await unreadableBusy();
+      remove(EVENT_ID);
+      await run();
+      await decide('release_block', 'reject');
+      put(EVENT_ID, {
+        status: 'confirmed',
+        ...time(THREE_PM, HALF_PAST_THREE)
+      });
+      await run();
+      expect(await openCards()).toMatchObject([
+        { kind: 'update_block', startsAt: THREE_PM }
+      ]);
     });
 
     it('does not let it pass unseen when the event cannot be read either', async () => {
