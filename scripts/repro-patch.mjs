@@ -3,7 +3,43 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
 
+const PRESS = 'apps/web/public/modules/press.js';
 const PATCHES = {
+  T: [
+    PRESS,
+    "const open = () => (link.sheet.media.mediaText = 'all');",
+    `const open = () => {
+    link.sheet.media.mediaText = 'all';
+    link.sheet.disabled = true;
+    link.sheet.disabled = false;
+  };`
+  ],
+  // The link becomes a stylesheet once the file is here and nothing is held;
+  // whoever waits for \`load\` hears only the second one.
+  P: [
+    PRESS,
+    `  link.media = 'not all';
+  // 改 link.media 會讓 Safari 重新載一次；改樣式表自己的才是當場生效。
+  const open = () => (link.sheet.media.mediaText = 'all');
+  link.addEventListener('load', () => afterPress(open), { once: true });`,
+    `  link.rel = 'preload';
+  link.as = 'style';
+  link.addEventListener(
+    'load',
+    (event) => {
+      event.stopImmediatePropagation();
+      afterPress(() => (link.rel = 'stylesheet'));
+    },
+    { once: true }
+  );`
+  ],
+  R: [
+    'apps/web/public/styles.css',
+    `    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;`,
+    `    animation-iteration-count: 1 !important;
+    transition-property: none !important;`
+  ],
   B: [
     'apps/web/public/modules/slot-calendar.js',
     '  styleWhenFree(stylesheet);\n',

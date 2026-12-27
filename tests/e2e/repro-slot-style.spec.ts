@@ -6,6 +6,8 @@
 //   ARM=C  main as it is, nothing refused
 //   ARM=D  main, but the stylesheet is switched on in the task after `load`
 //   ARM=N  same as A without Playwright's trace
+//   ARM=Q  same as A without prefers-reduced-motion
+//   ARM=T, P, R  see scripts/repro-patch.mjs
 import { execSync } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 
@@ -49,6 +51,8 @@ test(`slot style ${arm}`, async ({ page }) => {
   let stage = 'login';
   let served = 0;
   const flow = async () => {
+    if (arm === 'Q')
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
     await login(page);
     let failures = arm === 'C' ? 0 : 1;
     await page.route('**/slot-calendar*.css', (route) =>
