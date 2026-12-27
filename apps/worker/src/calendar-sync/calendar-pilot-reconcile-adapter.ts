@@ -26,6 +26,7 @@ import {
   type ReconcileSnapshot
 } from './calendar-pilot-reconciler.js';
 import {
+  hasOpenCandidate,
   markCalendarPilotReconciliationNeeded,
   settleReconciledCalendarPilotJob,
   verifyReconciliationDocuments
@@ -382,12 +383,18 @@ export class FirestoreCalendarPilotReconciliationAdapter implements CalendarPilo
       mirrors: mirrorQuery.docs,
       jobs
     };
-    if (hasOwner) {
+    const awaitingReview = await hasOpenCandidate(
+      this.options.db,
+      mirrorQuery.docs,
+      this.options.lease.generation
+    );
+    if (hasOwner || awaitingReview) {
       return this.remember(
         linkId,
         {
           linkId,
-          blockedByOwner: true,
+          blockedByOwner: hasOwner,
+          ...(awaitingReview ? { awaitingReview } : {}),
           inventoryComplete: false,
           projectionEventId: calendarEventId(linkId),
           projectionOwned: false,

@@ -18,6 +18,8 @@ export interface ReconcileEvent {
 export interface ReconcileSnapshot {
   readonly linkId: string;
   readonly blockedByOwner: boolean;
+  /** Staff still have to decide about the event: it is left as it is. */
+  readonly awaitingReview?: true;
   readonly inventoryComplete: boolean;
   readonly mirrorEventId?: string;
   readonly projectionEventId: string;
@@ -67,7 +69,8 @@ function sameEvent(
 export function planCalendarPilotReconciliation(
   snapshot: ReconcileSnapshot
 ): ReconcileAction {
-  if (snapshot.blockedByOwner) return { kind: 'blocked' };
+  if (snapshot.blockedByOwner || snapshot.awaitingReview === true)
+    return { kind: 'blocked' };
   if (
     !snapshot.inventoryComplete ||
     snapshot.projectionEventId !== calendarEventId(snapshot.linkId)

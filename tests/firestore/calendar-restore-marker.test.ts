@@ -23,8 +23,8 @@ import {
 import { syntheticOpenMaintenanceControl } from '../helpers/synthetic-maintenance.js';
 
 // A booking the clinic adopted is deleted or moved in Google: staff always get
-// to decide, and what they keep must reach the event they typed by hand,
-// whatever marker it carries.
+// to decide, no reconciliation answers for them, and what they keep must reach
+// the event they typed by hand, whatever marker it carries.
 vi.mock('../../apps/worker/src/google-calendar.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createCloudAdcTokenProvider: () => () => Promise.resolve('test')
@@ -193,6 +193,20 @@ async function decide(
     occurredAt: NOW
   });
 }
+
+const conflicts = async () =>
+  (
+    await db
+      .collection('calendar_pilot_audit_events')
+      .where('action', '==', 'calendar_reconciliation_conflict')
+      .get()
+  ).size;
+
+/** Every request so far that could change the Google calendar. */
+const googleWrites = () =>
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET').length;
 
 const restoreJobs = async () =>
   (
@@ -536,14 +550,6 @@ describe('keeping the clinic time after both sides moved a booking', () => {
 });
 
 describe('reconciling an adopted booking whose event has an old marker', () => {
-  const conflicts = async () =>
-    (
-      await db
-        .collection('calendar_pilot_audit_events')
-        .where('action', '==', 'calendar_reconciliation_conflict')
-        .get()
-    ).size;
-
   it.each([
     ['no marker', undefined],
     ['the marker of a record that is gone', 'released_busy_001']
@@ -588,4 +594,193 @@ describe('reconciling an adopted booking whose event has an old marker', () => {
       expect(await conflicts()).toBeGreaterThan(0);
     }
   );
+});
+
+describe('reconciling a booking while staff still have to decide', () => {
+  const moved = [
+    'moved',
+    'update_appointment',
+    time(THREE_PM, HALF_PAST_THREE)
+  ];
+  const deleted = ['deleted', 'cancel_appointment', { status: 'cancelled' }];
+  const changes = [moved, deleted] as [string, string, object][];
+  const markers = [
+    ['no marker', undefined],
+    ['the marker of a record that is gone', 'released_busy_001']
+  ] as const;
+
+  const everyMarker = markers.flatMap(([marker, oldMarker]) =>
+    changes.map(([name, kind, change]) => ({
+      name,
+      kind,
+      change,
+      marker,
+      oldMarker
+    }))
+  );
+
+  /** The worker syncs and then reconciles, every five minutes. */
+  async function round(): Promise<boolean> {
+    await run();
+    return reconcile();
+  }
+
+  it.each(everyMarker)(
+    'keeps the card and leaves Google alone: $name, $marker',
+    async ({ kind, change, oldMarker }) => {
+      await adopt(oldMarker);
+      const event = put(EVENT_ID, { ...change });
+
+      // Not reported as the same on both sides, and not as a conflict either.
+      expect(await round()).toBe(false);
+      expect(await round()).toBe(false);
+      expect(await openCards()).toMatchObject([{ kind, status: 'pending' }]);
+      expect(google.get(EVENT_ID)).toEqual(event);
+      expect(googleWrites()).toBe(0);
+      expect(await conflicts()).toBe(0);
+    }
+  );
+
+  it('leaves an event marked for another live booking alone too', async () => {
+    await adopt();
+    await seedOther();
+    mark('other_001');
+    const event = put(EVENT_ID, time(THREE_PM, HALF_PAST_THREE));
+
+    await round();
+    await round();
+    expect(google.get(EVENT_ID)).toEqual(event);
+    expect(googleWrites()).toBe(0);
+  });
+
+  it.each(everyMarker)(
+    'writes the clinic side back once staff refuse: $name, $marker',
+    async ({ kind, change, oldMarker }) => {
+      const appointmentId = await adopt(oldMarker);
+      put(EVENT_ID, { ...change });
+      await round();
+      await decide(kind, 'reject');
+
+      await round();
+      expect(google.get(EVENT_ID)).toMatchObject({
+        status: 'confirmed',
+        summary: TITLE,
+        start: { dateTime: NOON },
+        end: { dateTime: HALF_PAST_NOON }
+      });
+      expect(await booking(appointmentId)).toMatchObject({
+        status: 'confirmed',
+        startsAt: NOON
+      });
+      expect(await openCards()).toEqual([]);
+      // Reconciled again from here on.
+      put(EVENT_ID, { summary: '老師開會' });
+      await reconcile();
+      expect(google.get(EVENT_ID)).toMatchObject({ summary: TITLE });
+    }
+  );
+
+  it.each([
+    [...moved, { status: 'confirmed', startsAt: THREE_PM }],
+    [...deleted, { status: 'cancelled' }]
+  ] as [string, string, object, object][])(
+    'keeps what Google says once staff agree: %s',
+    async (_, kind, change, expected) => {
+      const appointmentId = await adopt();
+      const event = put(EVENT_ID, { ...change });
+      await round();
+      await decide(kind, 'accept');
+
+      expect(await round()).toBe(true);
+      expect(await booking(appointmentId)).toMatchObject(expected);
+      expect(google.get(EVENT_ID)).toEqual(event);
+      expect(googleWrites()).toBe(0);
+      expect(await openCards()).toEqual([]);
+    }
+  );
+
+  it('still reconciles the other bookings', async () => {
+    await adopt();
+    await db
+      .collection('calendar_pilot_patients')
+      .doc('A18')
+      .set({ enabled: true });
+    const other = '[預約] A18｜初診｜止鼾';
+    put('typed_by_staff_002', {
+      status: 'confirmed',
+      summary: other,
+      ...time(ONE_PM, HALF_PAST_ONE)
+    });
+    await run();
+    await decide('create_appointment', 'accept');
+    const event = put(EVENT_ID, time(THREE_PM, HALF_PAST_THREE));
+    await run();
+    put('typed_by_staff_002', { summary: '老師開會' });
+
+    await reconcile();
+    expect(google.get('typed_by_staff_002')).toMatchObject({ summary: other });
+    expect(google.get(EVENT_ID)).toEqual(event);
+    expect(await openCards()).toHaveLength(1);
+  });
+
+  describe('when the clinic changes the booking meanwhile', () => {
+    /** A booking made in the workbench, whose event somebody changed. */
+    async function changedInGoogle(change: object) {
+      const { appointment } = await calendar.createSyntheticAppointment({
+        patientCode: 'A17',
+        bookingKind: 'initial',
+        serviceId: 'service_snoring',
+        startsAt: NOON,
+        idempotencyKey: 'create_0001',
+        expectedVersion: 0,
+        actorId: 'manager_001',
+        occurredAt: NOW
+      });
+      await round();
+      const [ours] = [...google.keys()];
+      put(ours!, { ...change });
+      expect(await round()).toBe(false);
+      expect(await openCards()).toHaveLength(1);
+      return { appointmentId: appointment.appointmentId, ours: ours! };
+    }
+
+    it.each(changes)(
+      'closes the card and shows the new time: %s',
+      async (_, _kind, change) => {
+        const { appointmentId, ours } = await changedInGoogle(change);
+        await reschedule(appointmentId, ONE_PM, 1);
+
+        expect(await round()).toBe(true);
+        expect(google.get(ours)).toMatchObject({
+          status: 'confirmed',
+          start: { dateTime: ONE_PM }
+        });
+        expect(await openCards()).toEqual([]);
+        // The closed card holds nothing back.
+        put(ours, { summary: '老師開會' });
+        await reconcile();
+        expect(google.get(ours)).toMatchObject({ summary: TITLE });
+      }
+    );
+
+    it.each(changes)(
+      'closes the card and shows the cancellation: %s',
+      async (_, _kind, change) => {
+        const { appointmentId, ours } = await changedInGoogle(change);
+        await calendar.cancelSyntheticAppointment(appointmentId, {
+          idempotencyKey: 'cancel_0001',
+          expectedVersion: 1,
+          actorId: 'manager_001',
+          occurredAt: NOW
+        });
+
+        await round();
+        expect(google.get(ours)).toMatchObject({
+          summary: `取消｜${TITLE}`,
+          transparency: 'transparent'
+        });
+        expect(await openCards()).toEqual([]);
+      }
+    );
+  });
 });
