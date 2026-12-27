@@ -235,6 +235,52 @@ test('批次處理到一半過期：每一筆都說登入過期、沒有送出�
   expect(served.posted).toEqual([]);
 });
 
+test('批次第一筆還沒回來就過期、又接回來：剩下的不自己送，留著勾選', async ({
+  page
+}) => {
+  const { served, signIn } = await start(page, {
+    rows: ['one', 'two', 'three'].map((id) =>
+      visit(`appointment_${id}`, {
+        status: 'confirmed',
+        startsAt: at('16:00'),
+        endsAt: at('16:30'),
+        patient: { name: `合成客人${id}`, phone: '0912000333' }
+      })
+    )
+  });
+  let answer!: () => void;
+  const slow = new Promise<void>((resolve) => (answer = resolve));
+  let asked = 0;
+  await page.route('**/v1/bookings/*/cancel', async (route) => {
+    asked += 1;
+    await slow;
+    await route.fallback();
+  });
+  await page.goto('/staff?internalTestBooking=1#appointments-section');
+  await showAllAppointments(page);
+  await page.locator('#appointment-select-all').check();
+  const cancel = page.locator('#appointment-batch-cancel');
+  await cancel.click();
+  await page.locator('#appointment-batch-who input').first().check();
+  await cancel.click();
+  await page.locator('dialog[open] .button-danger').click();
+  await expect.poll(() => asked).toBe(1);
+  await expire(page, signIn);
+  await signBackIn(page);
+  answer();
+  const status = page.locator('#status');
+  await expect(status).toContainText(
+    '1 筆已取消並釋放時段；2 筆未處理，仍保持勾選'
+  );
+  expect(
+    (await status.textContent())!.split(
+      '登入過期，剛才那一筆沒有送出，請再按一次。'
+    )
+  ).toHaveLength(3);
+  expect(asked).toBe(1);
+  expect(served.posted).toHaveLength(1);
+});
+
 test('過期時停在「用量與匯出」：說明卡不說可以接著填，接回後請人重新填', async ({
   page
 }) => {

@@ -78,6 +78,7 @@ import {
 import { hasPermission } from './modules/permissions.js';
 import {
   EXPIRED_WRITE,
+  calendarPilotAuthenticationGeneration,
   setSessionHeld
 } from './modules/calendar-pilot-authority.js';
 import { disableWorkbenchCapability } from './modules/workbench-scope-policy.js';
@@ -2797,6 +2798,8 @@ async function runBatch(event) {
 
   const paths = { cancel: 'cancel', no_show: 'no-show' };
   const failures = [];
+  // 他是用這一次的登入按下確認的；中途過期又接回來，剩下的不自己送。
+  const signIn = calendarPilotAuthenticationGeneration();
   selectedAppointments.clear();
   await runUiAction({
     control: button,
@@ -2805,6 +2808,8 @@ async function runBatch(event) {
     action: async () => {
       for (const id of ids) {
         try {
+          if (signIn !== calendarPilotAuthenticationGeneration())
+            throw new Error(EXPIRED_WRITE);
           await post(
             `/bookings/${id}/${paths[action]}`,
             action === 'cancel' ? { changeRequestedBy: requestedBy } : {}

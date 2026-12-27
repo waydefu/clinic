@@ -22,7 +22,10 @@ import {
   cardActions,
   renderCardBody
 } from '../public/modules/appointment-card.js';
-import { subscribeCalendarPilotClientAuthority } from '../public/modules/calendar-pilot-authority.js';
+import {
+  invalidateCalendarPilotAuthority,
+  subscribeCalendarPilotClientAuthority
+} from '../public/modules/calendar-pilot-authority.js';
 import { editDraft } from '../public/modules/schedule-draft.js';
 import { initialState } from '../public/modules/state-schema.js';
 import {
@@ -250,6 +253,30 @@ describe('return-patient context isolation', () => {
       expect(announced).toEqual(expected);
     }
   );
+
+  it('leaves a newer sign-in alone when a request from before it is rejected late', async () => {
+    const { transport, fetchImpl } = setup('/index.html');
+    let rejectOld!: (response: never) => void;
+    fetchImpl.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          rejectOld = resolve;
+        })
+    );
+    const announced = vi.fn();
+    vi.stubGlobal('dispatchEvent', announced);
+    const late = expect(
+      transport('/bookings/synthetic_booking_001')
+    ).rejects.toBeDefined();
+    invalidateCalendarPilotAuthority(); // 這中間重新登入了。
+    const cleared = vi.fn();
+    const unsubscribe = subscribeCalendarPilotClientAuthority(cleared);
+    rejectOld(rejectedResponse(401) as never);
+    await late;
+    unsubscribe();
+    expect(announced).not.toHaveBeenCalled();
+    expect(cleared).not.toHaveBeenCalled();
+  });
 
   it('does not clear a new context on a late rejected old request', async () => {
     const { transport, fetchImpl, memory } = setup();
