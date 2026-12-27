@@ -16,20 +16,26 @@ jobs:
   repro:
     name: repro ${{ matrix.run }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 10
       matrix:
         run:
           - off-1
+          - off-2
           - on-1
+          - on-2
+          - on-3
+          - on-4
+          - on-5
+          - on-6
           - nocoop-1
+          - nocoop-2
     env:
       RUN: ${{ matrix.run }}
-      SECONDS_PER_BROWSER: '120'
+      SECONDS_PER_BROWSER: '1320'
       LOOPS: '4'
-      BROWSER_CPUS: 0,1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,17 +84,20 @@ jobs:
           export ARM="${RUN%-*}" MACHINE="${RUN##*-}"
           if [ "$ARM" = nocoop ]; then export REPRO_NO_COOP=true; fi
           TEST_ONLY_WEB_ENABLED=true WEB_ROOT=dist TEST_ONLY_WEB_PORT=3210 \
-            taskset -c 2,3 node apps/web/server.mjs &
+            node apps/web/server.mjs &
           server=$!
           for _ in $(seq 50); do
             curl -fsS -o /dev/null http://127.0.0.1:3210/privacy && break
             sleep 0.2
           done
           curl -fsSI http://127.0.0.1:3210/privacy | grep -i opener || echo 'no opener policy'
+          # Two cells per machine, each two browsers of four loops on two CPUs.
+          if [ "$ARM" = off ]; then export OPENS=1000; fi
           pids=()
-          for browser in 0 1; do
+          for browser in 0 1 2 3; do
             BROWSER="$browser" RUN_SECONDS="$SECONDS_PER_BROWSER" \
-              taskset -c "$BROWSER_CPUS" node scripts/repro-first-goto.mjs &
+              taskset -c "$([ "$browser" -lt 2 ] && echo 0,1 || echo 2,3)" \
+              node scripts/repro-first-goto.mjs &
             pids+=("$!")
           done
           for pid in "${pids[@]}"; do wait "$pid"; done

@@ -15,7 +15,17 @@ const limit = Number(process.env.OPENS ?? 1e9);
 const deadline = Date.now() + Number(process.env.RUN_SECONDS ?? 60) * 1_000;
 const BASE = 'http://127.0.0.1:3210';
 const TIMEOUT = 30_000;
-const PATHS = ['/privacy', '/staff', '/privacy', '/booking'];
+// Mostly the light page: the swap happens before the page's own files load.
+const PATHS = [
+  '/privacy',
+  '/staff',
+  '/privacy',
+  '/privacy',
+  '/privacy',
+  '/booking',
+  '/privacy',
+  '/privacy'
+];
 
 const { finishDownloadsBeforeLeaving: wrap } =
   arm === 'on'
@@ -72,9 +82,12 @@ function trace(id) {
     failedAt: index((line) =>
       line.includes('"Playwright.provisionalLoadFailed"')
     ),
-    sentAt: index(
-      (line) =>
-        line.includes('Network.requestWillBeSent') && line.includes(`run=${id}`)
+    // The request as the new web process announces it.
+    sentAt: kept.findIndex(
+      ({ line }, i) =>
+        line.includes('Network.requestWillBeSent') &&
+        line.includes(`run=${id}`) &&
+        i > index((other) => other.includes('Target.targetCreated'))
     )
   };
 }
@@ -142,7 +155,7 @@ async function open() {
     await page.goto(`${path}?run=${id}`, { timeout: TIMEOUT });
     times.push(Date.now() - began);
     // Taking the route away while the page still downloads must break nothing.
-    if (path !== '/privacy' && number % 3 === 0) {
+    if (path !== '/privacy' && number % 5 === 0) {
       total.lingered += 1;
       const ready =
         path === '/staff'
@@ -159,10 +172,10 @@ async function open() {
       total.pageErrors += errors;
       total.unfinished += waiting.size;
     }
-    if (!samples.has(path)) {
+    if (label.endsWith('-1-0') && !samples.has(path)) {
       samples.add(path);
       console.log(
-        [`SAMPLE ${id} ${path} loaded`, ...trace(id).text.slice(0, 24)].join(
+        [`SAMPLE ${id} ${path} loaded`, ...trace(id).text.slice(0, 10)].join(
           '\n'
         )
       );
