@@ -9,6 +9,7 @@ let held = false;
 export const isSessionHeld = () => held;
 export const setSessionHeld = (value) => {
   held = value;
+  document.documentElement.toggleAttribute('data-session-held', value);
 };
 export function calendarPilotAuthenticationGeneration() {
   return generation;

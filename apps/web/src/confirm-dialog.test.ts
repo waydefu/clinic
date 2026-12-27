@@ -33,6 +33,13 @@ class FakeNode {
   removeAttribute(name: string) {
     this.attributes.delete(name);
   }
+  hasAttribute(name: string) {
+    return this.attributes.has(name);
+  }
+  toggleAttribute(name: string, on: boolean) {
+    if (on) this.attributes.set(name, '');
+    else this.attributes.delete(name);
+  }
   addEventListener(type: string, listener: (event?: unknown) => void) {
     (this.listeners[type] ??= []).push(listener);
   }
@@ -59,7 +66,8 @@ it('授權碼欄在下一個一般確認框收起（委派刪除後不殘留）'
       return node;
     },
     createTextNode: (data: string) => ({ data, textContent: data }),
-    body: new FakeNode('body')
+    body: new FakeNode('body'),
+    documentElement: new FakeNode('html')
   });
   vi.stubGlobal(
     'Option',
@@ -114,7 +122,8 @@ it('登入過期時整個被拿掉：等人回來的期間不打開；之後照�
       return node;
     },
     createTextNode: (data: string) => ({ data, textContent: data }),
-    body
+    body,
+    documentElement: new FakeNode('html')
   });
   vi.stubGlobal(
     'Option',
@@ -174,7 +183,8 @@ it('提醒框只有一顆按鈕，按下即結束；下一個一般確認框恢�
       return node;
     },
     createTextNode: (data: string) => ({ data, textContent: data }),
-    body: new FakeNode('body')
+    body: new FakeNode('body'),
+    documentElement: new FakeNode('html')
   });
   vi.resetModules();
   const { confirmDialog, noticeDialog } =
@@ -208,7 +218,8 @@ it('確認框的說明連到內文，有清單時才連清單', async () => {
       return node;
     },
     createTextNode: (data: string) => ({ data, textContent: data }),
-    body: new FakeNode('body')
+    body: new FakeNode('body'),
+    documentElement: new FakeNode('html')
   });
   const { confirmDialog } = await import('../public/modules/confirm-dialog.js');
   void confirmDialog('王美玲 12月23日（三）14:00');
@@ -235,7 +246,8 @@ it('內文逐句可以換行，一字不少；標點留在前一句', async () =
       return node;
     },
     createTextNode: (data: string) => ({ data, textContent: data }),
-    body: new FakeNode('body')
+    body: new FakeNode('body'),
+    documentElement: new FakeNode('html')
   });
   const { confirmDialog } = await import('../public/modules/confirm-dialog.js');
   const asked = confirmDialog('取消後，時段會放出來。\n要取消嗎');
