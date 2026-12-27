@@ -929,9 +929,9 @@ function renderConfirmation() {
 // 送出鈕刻意保持可按。停用的按鈕不會說明「為什麼不能按」，使用者只能自己猜；
 // 改為按下後把問題逐欄指出來，並把焦點帶到第一個要修正的地方。
 function updateSubmitState() {
-  // 回診沿用原聯絡資料，不用勾這一項。
-  if (hasReturnSession()) clearUnconfirmed();
-  const problems = Object.keys(showFieldErrors()).length > 0;
+  // 回診沿用原聯絡資料：收起來的身分欄位不算沒填完。
+  const problems =
+    Object.keys(showFieldErrors()).length > 0 && !hasReturnSession();
   const notice = elements['patient-submit-status'].textContent;
   if (
     !problems &&
@@ -1322,22 +1322,23 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     return;
   }
   const reuseReturn = hasReturnSession();
+  // 測試版本那一格初診和回診都要勾（OWNER-ANSWERS-2026-12-27）。
+  // 沒勾也一起標出來，不等其他欄位都填完才說。
+  const unconfirmed = !elements['synthetic-confirmation'].checked;
+  if (unconfirmed) {
+    phrases(
+      elements['synthetic-confirmation-error'],
+      apiMode
+        ? API_STORAGE_NOTICE.confirmationError
+        : '請勾選此項才能送出：確認資料只保存在這台裝置的瀏覽器。'
+    );
+    elements['synthetic-confirmation-error'].hidden = false;
+  }
   if (!reuseReturn) {
     // 送出時把每一欄都視為已造訪，錯誤一次講完，並把焦點帶到第一個問題欄位。
     for (const field of formFields) touched.add(field);
     const errors = showFieldErrors();
     const [firstProblem] = Object.keys(errors);
-    // 測試版本沒勾也一起標出來，不等其他欄位都填完才說。
-    const unconfirmed = !elements['synthetic-confirmation'].checked;
-    if (unconfirmed) {
-      phrases(
-        elements['synthetic-confirmation-error'],
-        apiMode
-          ? API_STORAGE_NOTICE.confirmationError
-          : '請勾選此項才能送出：確認資料只保存在這台裝置的瀏覽器。'
-      );
-      elements['synthetic-confirmation-error'].hidden = false;
-    }
     if (firstProblem !== undefined) {
       const { input } = fieldUi(firstProblem);
       const target =
@@ -1353,15 +1354,15 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       );
       return;
     }
-    if (unconfirmed) {
-      elements['synthetic-confirmation'].focus();
-      message(
-        notSent('還沒送出', '請先勾選資料保存的確認項目。'),
-        'error',
-        'patient-submit-status'
-      );
-      return;
-    }
+  }
+  if (unconfirmed) {
+    elements['synthetic-confirmation'].focus();
+    message(
+      notSent('還沒送出', '請先勾選資料保存的確認項目。'),
+      'error',
+      'patient-submit-status'
+    );
+    return;
   }
 
   const submitButton = elements['confirm-patient-booking'];
@@ -1403,7 +1404,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     action: () => {
       if (
         bookingRequest().body !== request.body ||
-        (!reuseReturn && !elements['synthetic-confirmation'].checked)
+        !elements['synthetic-confirmation'].checked
       ) {
         throw new Error(CONTENT_CHANGED);
       }
