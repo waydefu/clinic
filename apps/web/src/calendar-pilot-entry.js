@@ -1601,6 +1601,7 @@ let lastAvailability;
  */
 async function renderApplication({ rereadUnsent = false } = {}) {
   if (leaving) return false;
+  const readAt = Date.now();
   const turn = ++renderCount;
   const plan = planCalendarScreen({
     search: location.search,
@@ -1786,7 +1787,9 @@ async function renderApplication({ rereadUnsent = false } = {}) {
       busyOnly: patients.length === 0 || availability === undefined,
       mayBook: plan.mayBook,
       expiresAt: sync.expiresAt,
-      expired: sync.health === 'expired'
+      expired: sync.health === 'expired',
+      // 這份清單什麼時候開始讀的：步驟單用它分辨清單是不是送出以前的。
+      readAt
     };
     for (const candidate of candidates)
       candidateList.append(candidateItem(candidate, context));
