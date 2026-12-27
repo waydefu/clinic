@@ -54,3 +54,8 @@ firebase_auth_domain                 = "beauessence-clinic-stg-c1a01.web.app"
 # Empty is the (default) database. Set only to a restored database, and then
 # kept in every later plan: docs/runbooks/backup-and-restore.md section 4.3.1.
 firestore_database_id                = ""
+# With these defaults there is no key and the API gets no STAFF_STEP_UP_* value.
+# The order of the change: docs/runbooks/staff-step-up.md.
+staff_step_up_key_enabled            = false
+staff_step_up_mode                   = "firebase"
+staff_step_up_enrollment_open        = false

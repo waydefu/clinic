@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { firestoreDatabaseId } from '../packages/domain/src/firestore-database.node.ts';
+import { STEP_UP_KEY, STEP_UP_KEY_RING } from './c1-window-plan-check.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -309,7 +310,7 @@ describe('C1 internal-test Cloud Run Terraform source', () => {
       'for_each = local.apply_enabled && local.business_delivery_maintenance_pin_numeric ? toset(["enabled"])'
     );
     expect(main).toMatch(
-      /resource "google_cloud_run_v2_service" "api" \{[\s\S]*?depends_on = \[\s*google_project_service\.stage_f,\s*google_secret_manager_secret_iam_member\.api_business_delivery_maintenance,\s*google_secret_manager_secret_iam_member\.api_calendar_pilot_system_admin\s*\]/
+      /resource "google_cloud_run_v2_service" "api" \{[\s\S]*?depends_on = \[\s*google_project_service\.stage_f,\s*google_secret_manager_secret_iam_member\.api_business_delivery_maintenance,\s*google_secret_manager_secret_iam_member\.api_calendar_pilot_system_admin,\s*google_kms_crypto_key_iam_member\.step_up_api\s*\]/
     );
     expect(outputs).not.toContain('business_delivery');
 
@@ -406,6 +407,99 @@ describe('C1 internal-test Cloud Run Terraform source', () => {
       );
     }
     expect(example).toMatch(/^firestore_database_id\s*=\s*""$/m);
+  });
+
+  // noop.tftest.hcl checks the planned values; these pin what a plan without a
+  // provider cannot show: accounts, references and lifecycle.
+  const resource = (type, name) => {
+    const block = main.match(
+      new RegExp(`^resource "${type}" "${name}" \\{\\n[\\s\\S]*?^\\}`, 'mu')
+    )?.[0];
+    expect(block, `${type}.${name}`).toBeDefined();
+    return block;
+  };
+
+  it('lets only the outbox worker read the backup list, and nothing more', () => {
+    const grant = resource(
+      'google_project_iam_member',
+      'worker_backups_viewer'
+    );
+    expect(grant).toContain('google_service_account.worker[0].email');
+    expect(grant).not.toMatch(/service_account\.(api|calendar_sync)/u);
+    expect(main.match(/"roles\/datastore\.[A-Za-z]+"/gu).sort()).toEqual([
+      '"roles/datastore.backupsViewer"',
+      '"roles/datastore.user"',
+      '"roles/datastore.user"',
+      '"roles/datastore.user"'
+    ]);
+  });
+
+  it('gives the authenticator key to the API only, and never lets a plan delete it', () => {
+    const grant = resource('google_kms_crypto_key_iam_member', 'step_up_api');
+    expect(grant).toContain('google_service_account.api[0].email');
+    // The name is written out: read from the new key, it is unknown until the
+    // apply and the window check stops.
+    expect(grant).toMatch(/crypto_key_id\s+= local\.step_up_key_name$/mu);
+    expect(grant).toMatch(
+      /depends_on\s+= \[google_kms_crypto_key\.step_up\]$/mu
+    );
+    expect(main.match(/^resource "google_kms_[a-z_]+" "[a-z_]+"/gmu)).toEqual([
+      'resource "google_kms_key_ring" "step_up"',
+      'resource "google_kms_crypto_key" "step_up"',
+      'resource "google_kms_crypto_key_iam_member" "step_up_api"'
+    ]);
+    expect(main.match(/roles\/cloudkms\.[A-Za-z]+/gu)).toEqual([
+      'roles/cloudkms.cryptoKeyEncrypterDecrypter'
+    ]);
+    for (const type of ['google_kms_key_ring', 'google_kms_crypto_key'])
+      expect(resource(type, 'step_up'), type).toMatch(
+        /lifecycle \{\s+prevent_destroy = true\s+\}/u
+      );
+  });
+
+  it('names the key as the window check expects it', () => {
+    expect(main).toContain(`step_up_key_ring = "${STEP_UP_KEY_RING}"`);
+    expect(main).toContain(`step_up_key      = "${STEP_UP_KEY}"`);
+    expect(main).toContain(
+      '"projects/${var.project_id}/locations/${var.region}/keyRings/${local.step_up_key_ring}/cryptoKeys/${local.step_up_key}"'
+    );
+  });
+
+  it('creates every address that step 1 of the runbook approves', () => {
+    const runbook = read('docs/runbooks/staff-step-up.md');
+    const addresses = new Set(
+      [...runbook.matchAll(/--allow-[a-z-]*create '([^']+)'/gu)].map(
+        ([, address]) => address
+      )
+    );
+    expect(addresses.size).toBe(5);
+    for (const address of addresses) {
+      const [, type, name, key] = /^(\w+)\.(\w+)\[(.+)\]$/u.exec(address);
+      const block = resource(type, name);
+      if (key === '0') expect(block, address).toMatch(/^\s+count\s+=/mu);
+      else if (name === 'stage_f')
+        expect(main).toContain(
+          `var.staff_step_up_key_enabled ? toset([${key}]) : toset([])`
+        );
+      else expect(block, address).toContain(`toset([${key}])`);
+    }
+  });
+
+  it('keeps step-up off by default', () => {
+    expect(example).toMatch(/^staff_step_up_key_enabled\s*= false$/mu);
+    expect(example).toMatch(/^staff_step_up_mode\s*= "firebase"$/mu);
+    expect(example).toMatch(/^staff_step_up_enrollment_open\s*= false$/mu);
+    for (const [name, value] of [
+      ['staff_step_up_key_enabled', 'false'],
+      ['staff_step_up_mode', '"firebase"'],
+      ['staff_step_up_enrollment_open', 'false']
+    ])
+      expect(variables, name).toMatch(
+        new RegExp(
+          `^variable "${name}" \\{\\n(?:  .*\\n)*?  default\\s+= ${value}$`,
+          'mu'
+        )
+      );
   });
 
   it('wires the optional maintainer allowlist (MAINTAINER-ROLE-2026-12-15) without a new required input', () => {
