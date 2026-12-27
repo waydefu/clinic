@@ -6,7 +6,7 @@ const cases = fixtureCases();
 describe('real-scanner fixture oracle', () => {
   it('covers every named value with positive, mixed and both boundary cases', () => {
     expect(new Set(cases.map(({ id }) => id)).size).toBe(cases.length);
-    expect(cases).toHaveLength(9 * 4 + 5 * 5 + 7 + 6);
+    expect(cases).toHaveLength(9 * 4 + 5 * 7 + 7 + 6 * 2);
     for (let index = 0; index < 9; index += 1) {
       expect(
         cases.filter(({ id }) => id.startsWith(`value-${index}-`))
@@ -15,7 +15,7 @@ describe('real-scanner fixture oracle', () => {
     for (let index = 0; index < 5; index += 1) {
       expect(
         cases.filter(({ id }) => id.startsWith(`c1-host-${index}-`))
-      ).toHaveLength(5);
+      ).toHaveLength(7);
     }
   });
 

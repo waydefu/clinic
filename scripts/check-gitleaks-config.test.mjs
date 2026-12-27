@@ -83,7 +83,7 @@ describe('gitleaks allowlist', () => {
       .filter(({ source }) => source.includes('beauessence-clinic-stg-c1a01'));
     expect(hostPatterns).toHaveLength(5);
     for (const { source } of hostPatterns) {
-      expect(source.startsWith('^')).toBe(true);
+      expect(source.startsWith('^\\n?[ \\t]*')).toBe(true);
       expect(source.endsWith('$')).toBe(true);
       expect(source).not.toContain('.*');
     }
@@ -99,11 +99,16 @@ describe('gitleaks allowlist', () => {
     }
     for (const fixture of fixtureCases()) {
       if (!fixture.id.startsWith('c1-host-')) continue;
-      // A separate-line canary cannot exempt or invalidate the host's own line.
-      const [line] = fixture.input.split('\n');
-      expect(matchesAllowlist(line, host)).toBe(
-        !fixture.expected.includes('fixture-c1-host')
-      );
+      // A separate-line canary cannot exempt or invalidate the host's own line,
+      // which the scanner reads with the newline before it.
+      const lines = fixture.input.split('\n');
+      const at = lines.findIndex((line) => line.includes(host));
+      const line = `${at === 0 ? '' : '\n'}${lines[at]}`;
+      const allowed = !fixture.expected.includes('fixture-c1-host');
+      expect(matchesAllowlist(line, host), fixture.id).toBe(allowed);
+      // One newline and nothing else may come first.
+      expect(matchesAllowlist(`\n\n${lines[at]}`, host)).toBe(false);
+      expect(matchesAllowlist(`other\n${lines[at]}`, host)).toBe(false);
     }
   });
 
