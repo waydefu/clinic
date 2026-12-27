@@ -411,9 +411,19 @@ async function deliver(
     { calendarId: 'synthetic-calendar', port }
   ).processDue(iso(now), Number.MAX_SAFE_INTEGER);
   await follow();
+  const waiting = await unfinished();
   for (const entry of all()) {
     entry.answer = entry.write = '200';
-    if (before.get(entry.eventId) !== google.get(entry.eventId))
+    const stored = google.get(entry.eventId);
+    // Written, or left to the sync, which asks about any change to the event of
+    // a completed booking but its deletion (F-W12-03): from here on staff are
+    // owed what they decide next, and not that one.
+    if (
+      before.get(entry.eventId) !== stored ||
+      (entry.status === 'completed' &&
+        stored?.event.status === 'confirmed' &&
+        !waiting.has(entry.appointmentId))
+    )
       entry.owed = false;
   }
   return unread
@@ -424,6 +434,14 @@ async function deliver(
     )
     .map(({ story }) => `${story.join(' → ')}: nobody had decided that`);
 }
+
+/** The bookings with a job that waits, or that an operator has to look at. */
+const unfinished = async () =>
+  new Set(
+    (await documents(OUTBOX_COLLECTION))
+      .filter((job) => job.data()['status'] !== 'completed')
+      .map((job) => String(job.data()['appointmentId']))
+  );
 
 /** An operator puts back in the queue what the outbox gave up. */
 async function requeue(chance: () => boolean = () => true): Promise<void> {
@@ -474,11 +492,7 @@ async function check(at: string, wrong: string[] = []): Promise<Checked> {
     ),
     (card) => String(card.data()['appointmentId'])
   );
-  const waiting = new Set(
-    (await documents(OUTBOX_COLLECTION))
-      .filter((job) => job.data()['status'] !== 'completed')
-      .map((job) => String(job.data()['appointmentId']))
-  );
+  const waiting = await unfinished();
   const open = new Map<string, Booking>();
   for (const entry of all()) {
     const { appointmentId, eventId, status } = entry;
@@ -507,8 +521,12 @@ async function check(at: string, wrong: string[] = []): Promise<Checked> {
       entry.owed = false;
       continue;
     }
-    // Nobody is asked about the event of a booking that is over.
-    const over = status !== 'confirmed' && !entry.owed;
+    // Nobody is asked about the event of a booking that is over, except when
+    // that of a completed one was changed and is still there.
+    const over =
+      !entry.owed &&
+      (status === 'cancelled' ||
+        (status === 'completed' && stored?.event.status === 'cancelled'));
     if (
       !shows(entry) &&
       !over &&
