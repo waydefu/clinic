@@ -2,7 +2,6 @@ import { bookableSlots } from './admin-view.js';
 import { noticeMemory } from './contact-view-model.js';
 import { decisionExtras } from './followup-page.js';
 import { whenFree } from './press.js';
-import { followUpSlotHtml } from './slot-hold.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import {
@@ -149,11 +148,10 @@ function mountReschedule(ctx, form, appointmentId) {
 const picks = new Map();
 const recorded = new Map(); // 已經記下的回診決定：預約編號 → 送出的內容
 
-/** 選了「需要回診」才掛月曆；位子由 slot-hold.js 的 holdFollowUpSlot 先佔好。 */
+/** 選了「需要回診」才掛月曆：直接換掉 slot-hold.js 的 holdFollowUpSlot 先佔好的位子，不先清空。 */
 export async function followUpPicker(ctx, form) {
   const group = form.querySelector('[data-follow-up-slot]');
   if (!(await stylesReady(group))) return;
-  group.innerHTML = assertRenderable(followUpSlotHtml());
   bindForm(ctx, form);
   mountFollowUp(ctx, form, group);
 }

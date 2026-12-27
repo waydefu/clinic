@@ -94,6 +94,8 @@ import {
 import {
   clearCoverForFocus,
   clearDockForFocus,
+  createScrollKeeper,
+  holdHeight,
   motionMs,
   scrollToElement
 } from './modules/scroll-motion.js';
@@ -275,10 +277,11 @@ async function activateBusinessView() {
 // 避免開機的頂層 await 期間觸發 hashchange 時落入暫時性死區。
 let inlineStatus;
 let statusHash;
+// 頂端多一句或少一句，整頁會往下或往上移：往下捲過的人，正在看的地方留在原來的位置。
+const keepScroll = createScrollKeeper();
+const panelTop = () => elements[activePanel]?.getBoundingClientRect().top ?? 0;
 function clearStatus() {
-  if (elements.status.dataset.state === 'error') return;
-  message('');
-  elements.status.replaceChildren(); // 讓 :empty 成立
+  if (elements.status.dataset.state !== 'error') wipeStatus();
 }
 
 // 營業時間、員工權限、公告與稽核四頁的程式與樣式，打開其中一頁才載入。
@@ -593,9 +596,6 @@ addEventListener('workbench:session-ended', (event) => {
   holdWorkbench();
 });
 
-const panelTop = () =>
-  document.getElementById(activePanel)?.getBoundingClientRect().top;
-
 /**
  * 登入過期的當下，把整個工作臺拿出文件。要在同一個同步工作裡做完：緊接著清掉登入資料會
  * 觸發未登入的重畫，那時 held 已經設好，畫面與網址才不會被退回今天頁。
@@ -860,7 +860,16 @@ let statusSeen = false; // 訊息黏夠久了；等放開的時候又來了新�
 const settleStatus = () => {
   if (statusSeen) elements.status.dataset.settled = '';
 };
-function message(text, tone = 'info', anchorId, retry) {
+function message(...said) {
+  keepScroll(panelTop, () => writeMessage(...said));
+}
+function wipeStatus() {
+  keepScroll(panelTop, () => {
+    writeMessage('');
+    elements.status.replaceChildren(); // 讓 :empty 成立
+  });
+}
+function writeMessage(text, tone = 'info', anchorId, retry) {
   if (held) held.said = [text, tone, anchorId, retry];
   statusHash = window.location.hash;
   setText(elements.status, text);
@@ -1296,15 +1305,17 @@ function renderFilters() {
   elements['appointment-kind-filter'].value = filters.kind;
   elements['appointment-search'].value = filters.query;
   elements['appointment-sort'].value = appointmentSort.column;
-  elements['appointment-sort-direction'].textContent =
-    SORT_DIRECTION_LABELS[appointmentSort.column === 'time' ? 'time' : 'other'][
-      appointmentSort.direction
-    ];
-  elements['appointment-filter-reset'].hidden =
-    filters.status === DEFAULT_FILTERS.status &&
-    filters.kind === DEFAULT_FILTERS.kind &&
-    filters.query === '' &&
-    filters.upcoming === DEFAULT_FILTERS.upcoming;
+  holdHeight(elements['appointments-section'], () => {
+    elements['appointment-sort-direction'].textContent =
+      SORT_DIRECTION_LABELS[
+        appointmentSort.column === 'time' ? 'time' : 'other'
+      ][appointmentSort.direction];
+    elements['appointment-filter-reset'].hidden =
+      filters.status === DEFAULT_FILTERS.status &&
+      filters.kind === DEFAULT_FILTERS.kind &&
+      filters.query === '' &&
+      filters.upcoming === DEFAULT_FILTERS.upcoming;
+  });
 }
 
 // 今天與找預約的樣式（workbench-daily.css）不放在 index.html 的靜態連結裡，
@@ -1466,6 +1477,9 @@ function setRows(container, html) {
 
 function renderAppointmentList() {
   if (!dailyStylesReady(renderAppointmentList)) return;
+  holdHeight(elements['appointments-section'], drawAppointmentList);
+}
+function drawAppointmentList() {
   const page = appointmentPage(state, filters, appointmentSort, {
     page: appointmentPageNumber,
     pageSize: DEFAULT_APPOINTMENT_PAGE_SIZE
@@ -1687,27 +1701,33 @@ function todayState(now = Date.now()) {
 
 // 提醒膠囊每分鐘用現在時間重算，不用上次讀 /state 時存的值；要打電話的名單讀到後也會再算。
 function renderTaskPills(overdue = overdueAppointments(state)) {
-  elements['task-list'].innerHTML = assertRenderable(
-    renderTasks({
-      ...state,
-      tasks: {
-        ...state.tasks,
-        overdueArrivals: overdue,
-        patientCancellations: patientCancelledAppointments(state),
-        patientReschedules: patientRescheduledAppointments(state),
-        pendingFollowUps:
-          followupPage?.badge(state) ?? state.tasks.pendingFollowUps
-      }
-    })
-  );
-  const openTasks = elements['task-list'].querySelectorAll('.task-card').length;
-  elements['task-summary'].textContent =
-    overdueUnread() ||
-    (openTasks === 0 ? '目前沒有待辦事項' : `${openTasks} 類待辦需要處理`);
+  holdHeight(elements.overview, () => {
+    elements['task-list'].innerHTML = assertRenderable(
+      renderTasks({
+        ...state,
+        tasks: {
+          ...state.tasks,
+          overdueArrivals: overdue,
+          patientCancellations: patientCancelledAppointments(state),
+          patientReschedules: patientRescheduledAppointments(state),
+          pendingFollowUps:
+            followupPage?.badge(state) ?? state.tasks.pendingFollowUps
+        }
+      })
+    );
+    const openTasks =
+      elements['task-list'].querySelectorAll('.task-card').length;
+    elements['task-summary'].textContent =
+      overdueUnread() ||
+      (openTasks === 0 ? '目前沒有待辦事項' : `${openTasks} 類待辦需要處理`);
+  });
 }
 
 function renderSummary() {
   if (!dailyStylesReady(renderSummary)) return;
+  holdHeight(elements.overview, drawSummary);
+}
+function drawSummary() {
   const day = shownDay();
   const isToday = viewDay === undefined;
   const now = Date.now();
@@ -1772,10 +1792,7 @@ const bookingContext = {
     heading?.focus({ preventScroll: true });
   },
   // 錯誤已經處理掉了，連同頂端那句一起收起來（clearStatus 會留著錯誤）。
-  clearStatus: () => {
-    message('');
-    elements.status.replaceChildren();
-  },
+  clearStatus: wipeStatus,
   confirm: confirmDialog,
   consultantPicked: () => extras?.picked(),
   elements,
@@ -1888,7 +1905,9 @@ function drawPanel(id) {
     }
   }
   setActivePanel(id);
-  if (state?.session?.authenticated === true) PANEL_DRAW[id]?.(entered);
+  if (state?.session?.authenticated !== true) return;
+  // 背景更新與「重新整理」都從這裡重畫：整頁先撐住，捲在下面的人留在原來的位置。
+  holdHeight(elements[id], () => PANEL_DRAW[id]?.(entered));
 }
 
 function renderFollowUpPanel() {

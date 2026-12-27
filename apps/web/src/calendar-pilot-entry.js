@@ -1,5 +1,9 @@
 import { assertRenderable } from '../public/modules/trusted-html.js';
-import { clearCoverForFocus } from '../public/modules/scroll-motion.js';
+import {
+  clearCoverForFocus,
+  holdHeight,
+  keepPlace
+} from '../public/modules/scroll-motion.js';
 import { showSessionEnded } from '../public/modules/session-ended.js';
 import {
   afterPress,
@@ -327,10 +331,8 @@ const listTop = () =>
  * 一樣多，手指下的卡不動。
  */
 function holdList(change) {
-  const was = listTop();
-  change();
-  if (was < window.innerHeight)
-    window.scrollBy({ top: listTop() - was, behavior: 'instant' });
+  if (listTop() < window.innerHeight) keepPlace(listTop, change);
+  else change();
 }
 /**
  * WebKit 偶爾文字已經寫上去、樣式隔一兩個畫面才套上，那時候才變高：一秒內照樣跟著捲。往下
@@ -1987,14 +1989,19 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   // 先換畫面再搬狀態列：從還在頁面上的舊畫面抽走它，上方內容會先少一行，
   // Chromium 的捲動錨定就把整頁往上捲，決定後下一張卡跟著偏移。
   const line = statusLine(previous);
-  previous.replaceWith(shell);
-  if (line !== null) statusLine(shell)?.replaceWith(line);
+  const swap = () =>
+    holdHeight(root, () => {
+      previous.replaceWith(shell);
+      if (line !== null) statusLine(shell)?.replaceWith(line);
+    });
   // 上面多了或少了別的東西：捲回來，讓那一格停在原本的地方。
   if (kept)
-    window.scrollBy({
-      top: kept.place.getBoundingClientRect().top - kept.top,
-      behavior: 'instant'
-    });
+    keepPlace(
+      () =>
+        shell.isConnected ? kept.place.getBoundingClientRect().top : kept.top,
+      swap
+    );
+  else swap();
   clearTimeout(closing);
   closing = setTimeout(closePlaces, 4_000);
   paintStatus();

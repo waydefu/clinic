@@ -95,3 +95,81 @@ export function clearDockForFocus(target, dock) {
       window.scrollBy({ top: overlap, behavior: 'instant' });
   });
 }
+
+/**
+ * 換掉一塊內容時先撐住它和整頁原本的高度，畫好才放掉；中途出錯也會放掉。Safari 換掉用自己寬度
+ * 排版的內容（container-type）後，第一次排版會先當它是空的：頁面短了一下，捲在下面的人就被拉回
+ * 上面。先讀一次高度，撐住才會在換掉之前生效；放掉之前再讀一次，新的內容才排好。整頁也要撐：
+ * 撐住的那一塊，最後一個元素的外距算法會變，頁面照樣短一點。
+ * @param {Element} node
+ * @param {() => void} change
+ */
+export function holdHeight(node, change) {
+  const box = /** @type {HTMLElement} */ (node);
+  const page = box.ownerDocument?.documentElement;
+  const was = [box.style.minHeight, page?.style.minHeight ?? ''];
+  const tall = page?.scrollHeight;
+  box.style.minHeight = `${box.offsetHeight}px`;
+  if (page) page.style.minHeight = `${tall}px`;
+  void box.scrollHeight;
+  try {
+    change();
+  } finally {
+    void box.scrollHeight;
+    box.style.minHeight = was[0];
+    if (page) page.style.minHeight = was[1];
+  }
+}
+
+/**
+ * 瀏覽器自己要不要補捲動。兩個都要寫：Chromium 看 html，Safari 只看 body，只寫 html 的話
+ * Safari 照樣補。
+ * @param {boolean} own
+ */
+export function browserKeepsPlace(own) {
+  for (const { style } of [document.documentElement, document.body])
+    if (own) style.removeProperty('overflow-anchor');
+    else style.setProperty('overflow-anchor', 'none');
+}
+
+let handBack = 0;
+/**
+ * 改內容時，讓 `topOf()` 量的那個地方留在畫面上原來的位置：移動多少就捲多少。瀏覽器自己也會補
+ * （捲動錨定），Safari 晚一拍才補，兩邊各補一次就捲過頭，按下去那一刻才拉回來、那一下落空。
+ * 所以這裡補的時候先請瀏覽器別補，兩個畫面之後還給它。
+ * @param {() => number} topOf
+ * @param {() => void} change
+ */
+export function keepPlace(topOf, change) {
+  browserKeepsPlace(false);
+  const was = topOf();
+  change();
+  const top = topOf() - was;
+  if (top) window.scrollBy({ top, behavior: 'instant' });
+  cancelAnimationFrame(handBack);
+  handBack = requestAnimationFrame(() => {
+    handBack = requestAnimationFrame(() => browserKeepsPlace(true));
+  });
+}
+
+/**
+ * 捲出畫面上緣的東西（標題列、頂端的訊息）變高變矮時，正在看的地方留在原來的位置。`edge()`
+ * 還看得到就不用補；頁面正在平滑捲動時不插手，免得捲到一半停住。
+ */
+export function createScrollKeeper() {
+  let at = 0;
+  let run = 0;
+  window.addEventListener(
+    'scroll',
+    () => {
+      run = performance.now() - at < 50 ? run + 1 : 0;
+      at = performance.now();
+    },
+    { passive: true }
+  );
+  return (edge, change) => {
+    const gliding = run > 2 && performance.now() - at < 50;
+    if (edge() < 0 && !gliding) keepPlace(edge, change);
+    else change();
+  };
+}

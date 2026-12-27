@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
 import { styleWhenFree } from './press.js';
+import { holdHeight, keepPlace } from './scroll-motion.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import {
   WEEKDAYS,
@@ -296,18 +297,6 @@ export function mountSlotCalendar(
   clear.type = 'button';
   clear.textContent = '不約時段';
   clear.hidden = true;
-  // Safari 換掉 .sc 的內容後，第一次排版會先當它是空的：頁面短了一下，捲動位置就被往回拉。
-  // 所以先撐住原本的高度，畫好、排好（讀一次 scrollHeight）才收掉。
-  const hold = () => {
-    container.style.minHeight = `${container.offsetHeight}px`;
-    void body.scrollHeight;
-  };
-  hold();
-  // 監聽都掛在自己的節點上：同一個容器重新掛載時，舊的那份跟著離開。
-  container.replaceChildren(body, picked, reading);
-  // 空的 .sc 也要先排過一次，不然畫上內容之後還是先當它是空的。
-  void body.scrollHeight;
-  if (optional) container.append(clear);
 
   const focusedDay = () => body.querySelector('[data-slot-day][tabindex="0"]');
   // 清單樣式（slot-calendar.css 的窄版）只列可約日期，星期列也收起來。
@@ -326,12 +315,12 @@ export function mountSlotCalendar(
       ?.focus({ preventScroll: true });
   });
 
-  const render = () => {
-    hold();
-    draw();
-    void body.scrollHeight;
-    container.style.minHeight = '';
-  };
+  // 時段變多變少，月曆自己留在原來的位置：瀏覽器會改去對齊下面的按鈕，日期就從手指下移走。
+  const render = () =>
+    keepPlace(
+      () => container.getBoundingClientRect().top,
+      () => holdHeight(container, draw)
+    );
   const draw = () => {
     today = taipeiTodayDate();
     const active = container.contains(document.activeElement)
@@ -486,7 +475,14 @@ export function mountSlotCalendar(
     void readMonth();
   }
 
-  render();
+  holdHeight(container, () => {
+    // 監聽都掛在自己的節點上：同一個容器重新掛載時，舊的那份跟著離開。
+    container.replaceChildren(body, picked, reading);
+    // 空的 .sc 也要先排過一次，不然畫上內容之後還是先當它是空的。
+    void body.scrollHeight;
+    if (optional) container.append(clear);
+    render();
+  });
   // 醫師希望的那個月可能還沒讀過。
   if (m !== undefined) void readMonth();
   return { update };

@@ -27,7 +27,7 @@ import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { afterPress, pressing, styleWhenFree, whenFree } from './press.js';
 import { assertRenderable } from './trusted-html.js';
 import { icon } from './icons.js';
-import { scrollToElement } from './scroll-motion.js';
+import { holdHeight, keepPlace, scrollToElement } from './scroll-motion.js';
 import {
   escapeHtml,
   formatTime,
@@ -293,10 +293,12 @@ function drawContacts(ctx) {
       return;
     }
     pendingDraw = false;
-    keepFocus(() => {
-      host.innerHTML = assertRenderable(parts[0]);
-      last.innerHTML = assertRenderable(parts[1]);
-    });
+    holdHeight(section, () =>
+      keepFocus(() => {
+        host.innerHTML = assertRenderable(parts[0]);
+        last.innerHTML = assertRenderable(parts[1]);
+      })
+    );
     host.dataset.html = html;
   }
   // 和內容一起收：正在那一塊填或按著時名單變空，不能先把它藏起來。
@@ -563,7 +565,9 @@ export function drawSummary(ctx) {
   const box = elements['follow-up-summary'];
   // 「正在載入…」蓋掉過，就算內容一樣也要重寫。
   if (summary !== html || box.dataset.ready !== 'true') {
-    box.innerHTML = assertRenderable(html);
+    holdHeight(elements['follow-up-section'], () => {
+      box.innerHTML = assertRenderable(html);
+    });
     box.dataset.ready = 'true';
     summary = html;
   }
@@ -625,9 +629,11 @@ export function bindFollowUpPage(ctx) {
   const rowNode = (key) =>
     section.querySelector(`[data-contact-row="${CSS.escape(key)}"]`);
   const redrawRow = (row) => {
-    rowNode(keyOf(row)).outerHTML = assertRenderable(
-      contactRowHtml(row, ctx.state, taipeiTodayDate())
-    );
+    holdHeight(section, () => {
+      rowNode(keyOf(row)).outerHTML = assertRenderable(
+        contactRowHtml(row, ctx.state, taipeiTodayDate())
+      );
+    });
     host.dataset.html = '';
     return rowNode(keyOf(row));
   };
@@ -676,12 +682,10 @@ export function bindFollowUpPage(ctx) {
       )
         return;
       // 上面那一列收起來，手指底下的按鈕不能跟著往上跑。
-      const { top } = target.getBoundingClientRect();
-      showMore(more, false);
-      window.scrollBy({
-        top: target.getBoundingClientRect().top - top,
-        behavior: 'instant'
-      });
+      keepPlace(
+        () => target.getBoundingClientRect().top,
+        () => showMore(more, false)
+      );
     },
     true
   );

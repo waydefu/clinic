@@ -57,7 +57,12 @@ import {
   userErrorMessage
 } from './modules/api-client.js';
 import { runPendingAction } from './modules/async-action.js';
-import { scrollBehavior, scrollToElement } from './modules/scroll-motion.js';
+import {
+  browserKeepsPlace,
+  holdHeight,
+  scrollBehavior,
+  scrollToElement
+} from './modules/scroll-motion.js';
 
 const identityKeyStorage = 'beauessence_patient_last_identity';
 const isOnline = !['127.0.0.1', 'localhost'].includes(window.location.hostname);
@@ -759,6 +764,9 @@ const calendar = {
 
 // 第二步與查詢視窗的改期共用；`slots` 至少要有一個。
 function drawCalendar(view, slots) {
+  holdHeight(view.list.parentElement, () => fillCalendar(view, slots));
+}
+function fillCalendar(view, slots) {
   view.list.style.minHeight = '';
   const groups = groupSlotsByDate(slots);
   const months = [...new Set(groups.map((group) => group.key.slice(0, 7)))];
@@ -2133,7 +2141,7 @@ if (apiMode) {
 
 // 換步驟時自己量、自己捲。Safari 27 起的捲動錨定（內容高度一變就跟著挪捲動位置）會在
 // 平滑捲動途中再挪一次：換到第二步時捲過頭好幾百 px，整張卡片跑到畫面外。
-document.documentElement.style.setProperty('overflow-anchor', 'none');
+browserKeepsPlace(false);
 
 // 頁首在窄寬會折成兩列（320 寬 108px）：捲動對齊與黏頂狀態列用實際高度，焦點才不被蓋住。
 // 寫成行內樣式：用固定高度的那兩條在 clinic-booking.css（官網凍結檔），不能改。

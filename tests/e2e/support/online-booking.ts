@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { initialState } from '../../../apps/web/public/modules/state-schema.js';
-import { styled } from './patient';
+import { click, styled, type Tap } from './patient';
 import { expect } from './test';
 
 // 線上預約頁的假 API 與走到第三步的共用步驟。電話、姓名、編號都是合成值。
@@ -128,14 +128,14 @@ export async function openBooking(
   return { sent, reads };
 }
 
-export async function fillLookup(page: Page) {
+export async function fillLookup(page: Page, tap: Tap = click) {
   await page.locator('#booking-lookup-phone').fill('0912345678');
   await page.locator('#booking-lookup-birth-month').fill('05');
   await page.locator('#booking-lookup-birth-day').fill('20');
-  await page.locator('#booking-lookup-form button[type="submit"]').click();
+  await tap(page.locator('#booking-lookup-form button[type="submit"]'));
 }
 /** 查到醫師請他回診、還沒約的客人，按到第三步。 */
-export async function toReturnForm(page: Page) {
+export async function toReturnForm(page: Page, tap: Tap = click) {
   await page.route('**/v1/return-lookup', (route) =>
     route.fulfill({
       json: {
@@ -146,11 +146,14 @@ export async function toReturnForm(page: Page) {
       }
     })
   );
-  await page.locator('[data-booking-type="follow_up"]').click();
-  await fillLookup(page);
-  await page.locator('[data-return-book]').click();
-  await page.locator('[data-patient-slot]').first().click();
+  await tap(page.locator('[data-booking-type="follow_up"]'));
+  await fillLookup(page, tap);
+  await tap(page.locator('[data-return-book]'));
+  await tap(page.locator('[data-patient-slot]').first());
   await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
   // 回診也要勾測試版那一格才能送出。
-  await page.locator('#synthetic-confirmation').check();
+  const confirmation = page.locator('#synthetic-confirmation');
+  if (tap === click) return confirmation.check();
+  await tap(confirmation);
+  await expect(confirmation).toBeChecked();
 }
