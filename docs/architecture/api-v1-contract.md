@@ -96,6 +96,21 @@ exports are accepted, and retention restarts from the last one. The single
 `GET` then carries `returnCoverage`: the returned dates, the dates missing
 between them, and how many receipts have no recorded period.
 
+An acknowledgement that is refused is a 409 with a `reason`; the first that
+applies is returned. For a `data_return`: `TERMINATION_CASE_CLOSED` (sent for
+review or cancelled), `TERMINATION_EXPORT_UNREADABLE`,
+`TERMINATION_NOTICE_NOT_DUE`, then the export itself:
+`TERMINATION_EXPORT_NOT_FOUND`, `TERMINATION_EXPORT_MISMATCH`,
+`TERMINATION_EXPORT_ALREADY_SIGNED`, `TERMINATION_EXPORT_REVOKED`,
+`TERMINATION_EXPORT_PURGED`, `TERMINATION_EXPORT_NOT_DOWNLOADED`. For the other
+kinds: `TERMINATION_CASE_CLOSED`, `TERMINATION_NOTICE_NOT_DUE`,
+`TERMINATION_RETURN_REQUIRED` (no data return recorded yet),
+`TERMINATION_RECEIPT_EXISTS` (recorded with other evidence; receipts are never
+corrected). The `TERMINATION_NOTICE_NOT_DUE` message carries the due time the
+case already shows. A request that conflicts for any other reason, such as a
+reused idempotency key, keeps the generic conflict without a reason
+(OWNER-ANSWERS-2026-12-27).
+
 Contracts and per-operation validation are owned by the corresponding
 business-delivery application services and `@beauessence/contracts` schemas;
 the CSV download uses `text/csv` and `Cache-Control: no-store`. This inventory
@@ -144,6 +159,15 @@ availability and review candidates (accept, reject, resolve, correct), and read
 `GET /v1/calendar/synthetic-patients` because the correction dialog offers its
 codes. The `sources` routes and the `synthetic-appointments` routes are
 `system_admin` only.
+
+`GET /v1/calendar/candidates` names the days of an all-day Google event in the
+optional `allDay: { startDate, endDate? }` (OWNER-ANSWERS-2026-12-27). Both are
+`YYYY-MM-DD` dates, never instants; `endDate` is the first day after the event,
+as [Google defines it](https://developers.google.com/workspace/calendar/api/v3/reference/events),
+and is left out for a one-day event. `startsAt` and `endsAt` stay `null`. The
+field is absent on a card stored before it existed, on a timed event, and on an
+all-day busy time whose title reads back. The accept, reject, resolve and
+correct replies never carry it.
 
 `CalendarWatchController` (`POST /v1/calendar-watch`) exists in source but is not
 in any module's `controllers` list, so it is not routed.
@@ -423,7 +447,8 @@ Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
 `CALENDAR_TAKEOVER_NOT_AVAILABLE`, `PATIENT_ACTIVE_RECORD_EXISTS`,
 `PATIENT_MERGE_BOOKING_LIMIT`, `PATIENT_MERGE_FOLLOW_UPS_CONFLICT`,
 `PATIENT_MERGE_OTHER_ACTIVE_RECORD`, `PATIENT_RECORD_MERGED`,
-`PATIENT_RECORD_UNREADABLE`) are sent only to a
+`PATIENT_RECORD_UNREADABLE`, `IDENTITY_REVIEW_OLD_RECORD_EXISTS`,
+`IDENTITY_REVIEW_RECORD_LIMIT`, `FOLLOW_UP_NEWER_VISIT`) are sent only to a
 signed-in manager, front-desk or system_admin caller; anonymous and patient callers keep the
 generic message and status. No message carries an id, name or phone.
 

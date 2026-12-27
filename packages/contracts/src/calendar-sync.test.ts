@@ -168,6 +168,46 @@ describe('calendar sync contracts', () => {
       ).toBe(false);
   });
 
+  it('adds the days of an all-day event as optional dates', () => {
+    const candidate = {
+      candidateId: 'candidate_004',
+      kind: 'unmatched',
+      status: 'unmatched',
+      displayLabel: '未對應事件',
+      startsAt: null,
+      endsAt: null,
+      sourceVersion: 2,
+      expectedVersion: 0,
+      validationErrors: [],
+      createdAt: '2026-08-28T08:00:00.000Z',
+      appointmentId: null,
+      before: null
+    };
+    // Without it: what an earlier worker stored, and what it still means.
+    expect(CalendarChangeCandidateSchema.parse(candidate)).toEqual(candidate);
+    for (const allDay of [
+      { startDate: '2026-12-27' },
+      { startDate: '2026-12-30', endDate: '2027-01-03' }
+    ])
+      expect(
+        CalendarChangeCandidateSchema.parse({ ...candidate, allDay })
+      ).toEqual({ ...candidate, allDay });
+    for (const allDay of [
+      null,
+      {},
+      { endDate: '2026-12-28' },
+      { startDate: '2026-02-30' },
+      { startDate: '2026-12-26T16:00:00.000Z' },
+      { startDate: '2026-12-27', endDate: '2026-12-27' },
+      { startDate: '2026-12-27', endDate: '2026-12-26' },
+      { startDate: '2026-12-27', summary: '合成標題' }
+    ])
+      expect(
+        CalendarChangeCandidateSchema.safeParse({ ...candidate, allDay })
+          .success
+      ).toBe(false);
+  });
+
   it('describes expiry and pending work without leaking connector state', () => {
     expect(
       CalendarSyncStatusSchema.parse({

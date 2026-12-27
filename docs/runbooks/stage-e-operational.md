@@ -3,7 +3,7 @@
 **狀態：** 本文件是隔離 C1 的操作手冊，不是部署授權。WP-B4 告警已於 2026-09-26 套用到
 隔離 C1（[2026-09-26 套用與實測紀錄](../reviews/2026-09-26-p1-09-monitoring-and-rollback.md)），目前狀態沒有重新讀回；
 正式環境沒有套用。下面第一行是來源檔的固定字串，多支檢查依賴它，不代表 C1 沒有告警。
-2026-12-27 改過的條件（預約寫入失敗、Firestore 交易失敗、備份失敗、同步程式整個停掉）還沒套用：
+2026-12-27 改過的條件（預約寫入失敗、Firestore 交易失敗、備份失敗、同步程式整個停掉、權限變更）還沒套用：
 要照「[告警開窗順序](#告警開窗順序)」做完，C1 才會照本文件發告警。
 
 ```text
@@ -366,9 +366,12 @@ Monitoring 的 Alerting 頁為 `WP-B4 outbox worker silent` 建立 snooze，結�
    - 檢查：連續 10 分鐘，每分鐘都有一行 `outbox_drain_answered`，而且沒有 `BACKUP_CHECK_FAILED`。
      權限剛給的頭幾分鐘可能還讀不到清單，等它停了再開始算 10 分鐘。
    - 有 `BACKUP_FAILED` 代表清單讀得到、但真的沒有備份：先照「[Backup restore](#backup-restore)」處理。
-3. **告警模組** `infra/terraform/wp-b4-alerting/`。
+3. **權限變更的紀錄條件與預算通知管道** `infra/terraform/c1-foundation/`。下一步的權限告警讀的就是這裡的紀錄條件，
+   沒套用的話，服務帳號、Cloud Run、Pub/Sub、儲存空間的權限變更照舊不會通知。
+   - 檢查：計畫只動預算主題的發送權限、`c1-iam-setiampolicy` 紀錄條件與 `C1 IAM SetIamPolicy` 告警，多一樣就停。
+4. **告警模組** `infra/terraform/wp-b4-alerting/`。
    - 檢查：政策都是啟用的，而且沒有開著的事件。
-4. **用合成錯誤實測**，照下一節。
+5. **用合成錯誤實測**，照下一節。
 
 **退回：** 順序反過來。先退告警模組，或先為 `WP-B4 outbox worker silent` 建 snooze，再退映像；唯讀權限可以留著。
 
@@ -385,7 +388,7 @@ Monitoring 的 Alerting 頁為 `WP-B4 outbox worker silent` 建立 snooze，結�
 只用合成錯誤：直接寫幾行假紀錄，不真的弄壞預約，不用任何預約、患者或員工資料。由負責人在核准的窗口
 自己執行，只在隔離 C1。會真的寄信給告警收件人，先告訴他們。
 
-1. 照「[告警開窗順序](#告警開窗順序)」做完前三步。確認 `WP-B4 durable booking write failure` 是啟用的，而且現在沒有開著的事件。
+1. 照「[告警開窗順序](#告警開窗順序)」做完前四步。確認 `WP-B4 durable booking write failure` 是啟用的，而且現在沒有開著的事件。
 2. **短時間連續失敗：** 一分鐘內寫 5 行，然後停手。
 
    ```bash
@@ -527,11 +530,13 @@ Canon）。
 
 ## IAM mutation alert
 
-**Symptom.** `SetIamPolicy`。
+**Symptom.** `SetIamPolicy`（含服務帳號、Cloud Run、Pub/Sub、儲存空間等各服務自己的寫法）。
 
 **Detection.** 既有 C1 `c1-iam-setiampolicy`（budget Pub/Sub）以及 WP-B4
 application channel（2026-09-26 已套用到隔離 C1，目前狀態沒有重新讀回；當時 30 天內沒有抓到任何
-`SetIamPolicy` 紀錄，這條可能不會響，所以窗口後仍要人工核對 IAM）。
+`SetIamPolicy` 紀錄）。2026-12-27 起程式改成一次變更就通知，還沒套用、沒有實測；
+窗口後照舊人工核對 IAM。告警開著的期間，同一個資源再改一次不會再通知，收到通知就要把那個資源
+的權限整份看過。通常幾分鐘後自己關掉；Google 沒有補上資料時，最少約 45 分鐘。
 
 **Immediate containment.** 不要在當下再改 IAM「修回來」除非指揮同意。先
 inspect。

@@ -458,10 +458,15 @@ describe('verify', () => {
   it('says the login has ended on the miss that ends it, when the account is not locked', async () => {
     const h = makeHarness();
     await h.enroll();
+    h.seedSession('session_two');
     for (let i = 0; i < 4; i += 1)
       await failure(h.service.verify(ACTOR, '000000'));
-    // A day later the account count starts over; the session count does not.
-    h.clock.ms += 25 * 60 * 60_000;
+    // Passing in another session clears the account count, not this session's.
+    h.clock.ms += 60_000;
+    await h.service.verify(
+      { ...ACTOR, sessionId: 'session_two' },
+      await h.codeAt()
+    );
     expect(await failure(h.service.verify(ACTOR, '000000'))).toBeInstanceOf(
       AuthenticationRequiredError
     );
@@ -472,6 +477,52 @@ describe('verify', () => {
     expect(
       h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`)?.['revokedAt']
     ).toEqual(expect.any(String));
+  });
+
+  const DAY = 24 * 60 * 60_000;
+  const session = (h: ReturnType<typeof makeHarness>) =>
+    h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`);
+  const missFourTimes = async () => {
+    const h = makeHarness();
+    await h.enroll();
+    for (let i = 0; i < 4; i += 1)
+      await failure(h.service.verify(ACTOR, '000000'));
+    return h;
+  };
+
+  it('starts the session count over a day after the last miss', async () => {
+    const h = await missFourTimes();
+    h.clock.ms += DAY;
+    expect(code(await failure(h.service.verify(ACTOR, '000000')))).toBe(
+      'STEP_UP_INVALID'
+    );
+    expect(session(h)).toMatchObject({ revokedAt: null, stepUpFailures: 1 });
+    // The day is counted from the latest miss.
+    h.clock.ms += DAY - 1;
+    await failure(h.service.verify(ACTOR, '000000'));
+    expect(session(h)).toMatchObject({ revokedAt: null, stepUpFailures: 2 });
+  });
+
+  it('still ends the session on the fifth miss just under a day later', async () => {
+    const h = await missFourTimes();
+    h.clock.ms += DAY - 1;
+    await failure(h.service.verify(ACTOR, '000000'));
+    expect(session(h)).toMatchObject({
+      revokedAt: expect.any(String),
+      stepUpFailures: 5
+    });
+  });
+
+  it('does not forget a count stored without its time', async () => {
+    const h = await missFourTimes();
+    const stored = { ...session(h) };
+    delete stored['stepUpLastFailureAtMs'];
+    h.db.seed(`calendar_pilot_sessions/${ACTOR.sessionId}`, stored);
+    h.clock.ms += 2 * DAY;
+    expect(await failure(h.service.verify(ACTOR, '000000'))).toBeInstanceOf(
+      AuthenticationRequiredError
+    );
+    expect(session(h)?.['revokedAt']).toEqual(expect.any(String));
   });
 
   it('counts per account, so another session does not reset it', async () => {

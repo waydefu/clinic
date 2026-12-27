@@ -93,8 +93,9 @@ overrides:
   # morgan: GHSA-jxfw-x594-9x9m; firebase-tools > morgan; same major.
   # Direct test runner (not an override): vitest 3.2.7 → 4.1.11 in package.json
   # (GHSA-82fw-gwwq-j7x9; 3.x will not be patched; do not take vitest 5).
-  # 2026-12-17 audit: first shared patched floor, same major.
-  hono: '4.13.16'
+  # 2026-12-27: GHSA-fchq-xxfc-3c5m (<4.13.26, AWS Lambda adapters), same
+  # dev-only hono path; first patched release, same major.
+  hono: '4.13.26'
   postcss@^8: '8.5.23'
   # GHSA-xjj6-f33q-929c: firebase-tools (development only); preserve 6.x.
   undici@^6: '6.29.1'
