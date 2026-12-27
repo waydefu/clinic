@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { inkOf, ownFace, setTheme } from './support/ink';
@@ -2551,6 +2551,144 @@ test.describe('followup page: register a follow-up and book it', () => {
       .getByRole('button', { name: '登錄回診' })
       .click();
     await expect(form.locator('select[name="wait"]')).toHaveValue('30');
+  });
+
+  // 甲還在存，就去填乙：甲收下了才收起來，沒收下就一直留著；乙不受影響。
+  test.describe('前一位還在存，又去填另一位', () => {
+    const one = (page: Page) => decided(page, 'appointment_visit_one');
+    const two = (page: Page) => decided(page, 'appointment_visit_two');
+    const save = (form: Locator) =>
+      form.locator('.follow-up-submit button').last();
+    const openForm = (page: Page, id: string) =>
+      page
+        .locator(`[data-followup-row="${id}"]`)
+        .getByRole('button', { name: '登錄回診' })
+        .click();
+
+    /** 甲填好送出、扣住回應；`answer` 決定伺服器怎麼回，之後的照常收下。 */
+    async function sending(page: Page) {
+      const answered = Promise.withResolvers<void>();
+      const keys: string[] = [];
+      let reply: ((route: Route) => Promise<void>) | undefined;
+      await serve(page, {
+        // 上面有要打電話的客人，頁面夠長才量得出有沒有跳。
+        contacts: ['a', 'b', 'c', 'd'].map((id) =>
+          contact(`appointment_${id}`)
+        ),
+        rows: [visit('appointment_visit_one'), visit('appointment_visit_two')]
+      });
+      await page.route('**/v1/bookings/*/follow-up', async (route) => {
+        keys.push(route.request().postDataJSON().idempotencyKey);
+        if (keys.length > 1) return route.fallback();
+        await answered.promise;
+        return reply === undefined ? route.fallback() : reply(route);
+      });
+      await open(page);
+      await openForm(page, 'appointment_visit_one');
+      await one(page).locator('select[name="status"]').selectOption('required');
+      await one(page).locator('select[name="wait"]').selectOption('30');
+      await save(one(page)).click();
+      await expect.poll(() => keys.length).toBe(1);
+      return {
+        keys,
+        answer: (how?: (route: Route) => Promise<void>) => {
+          reply = how;
+          answered.resolve();
+        }
+      };
+    }
+    async function fillTwo(page: Page) {
+      await openForm(page, 'appointment_visit_two');
+      await two(page).locator('select[name="status"]').selectOption('required');
+      await two(page).locator('select[name="wait"]').selectOption('custom');
+      const day = two(page).locator('input[name="customDate"]');
+      await day.fill(taipeiDay(20));
+      await day.focus();
+      await settle(page);
+      return day;
+    }
+
+    for (const width of [390, 1280])
+      test(`兩張都在、「儲存中…」只在前一位；存好只收前一位，正在填的那一格不動（${width}px）`, async ({
+        page
+      }) => {
+        await page.setViewportSize({ width, height: 844 });
+        const first = await sending(page);
+        const day = await fillTwo(page);
+        await expect(one(page).locator('select[name="wait"]')).toHaveValue(
+          '30'
+        );
+        await expect(save(one(page))).toHaveText('儲存中…');
+        await expect(save(one(page))).toBeDisabled();
+        await expect(save(two(page))).toHaveText('儲存回診指示');
+        await expect(save(two(page))).toBeEnabled();
+        const before = (await day.boundingBox())!.y;
+        first.answer();
+        await expect(page.locator('#status')).toContainText('回診指示已登錄');
+        await expect(one(page)).toHaveCount(0);
+        await settle(page);
+        await expect(day).toBeFocused();
+        await expect(day).toHaveValue(taipeiDay(20));
+        expect(Math.abs((await day.boundingBox())!.y - before)).toBeLessThan(1);
+      });
+
+    for (const [name, how, said, sameKey] of [
+      [
+        '被拒絕',
+        (route: Route) =>
+          route.fulfill({
+            status: 409,
+            json: { error: { code: 'CONFLICT', message: '這筆資料剛改過。' } }
+          }),
+        '這筆資料剛改過。',
+        false
+      ],
+      ['斷線', (route: Route) => route.abort(), '目前無法連線', true],
+      [
+        '不確定有沒有存到',
+        (route: Route) =>
+          route.fulfill({
+            status: 503,
+            json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+          }),
+        '服務暫時無法使用',
+        true
+      ]
+    ] as const)
+      test(`前一位${name}：兩張填的都還在，看得到原因，可以再按一次`, async ({
+        page
+      }) => {
+        const first = await sending(page);
+        const day = await fillTwo(page);
+        first.answer(how);
+        await expect(page.locator('#status')).toContainText(said);
+        await expect(one(page).locator('select[name="wait"]')).toHaveValue(
+          '30'
+        );
+        await expect(day).toBeFocused();
+        await expect(day).toHaveValue(taipeiDay(20));
+        await save(one(page)).click();
+        await expect(page.locator('#status')).toContainText('回診指示已登錄');
+        await expect(one(page)).toHaveCount(0);
+        await expect(day).toHaveValue(taipeiDay(20));
+        // 不確定的要沿用同一把識別值，不會存成兩次；確定被拒絕的是新的一次。
+        expect(first.keys[1] === first.keys[0]).toBe(sameKey);
+      });
+
+    test('等的時候換到別頁再回來，才被拒絕：填的還在', async ({ page }) => {
+      const first = await sending(page);
+      await showPanel(page, 'overview');
+      await showPanel(page, 'follow-up-section');
+      await expect(one(page).locator('select[name="wait"]')).toHaveValue('30');
+      first.answer((route) =>
+        route.fulfill({
+          status: 409,
+          json: { error: { code: 'CONFLICT', message: '這筆資料剛改過。' } }
+        })
+      );
+      await expect(page.locator('#status')).toContainText('這筆資料剛改過。');
+      await expect(one(page).locator('select[name="wait"]')).toHaveValue('30');
+    });
   });
 
   test('登錄被拒時寫出是哪一種原因，填好的內容還在', async ({ page }) => {

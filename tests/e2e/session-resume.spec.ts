@@ -202,6 +202,47 @@ test('送出時才發現過期：沒有寫入，接回後說沒有送出，再�
   expect(served.posted[0]!.body.noteText).toBe('合成備註要送出');
 });
 
+test('回診指示還在存就過期，接回後才被拒絕：填的還在，說得出原因，可以再按', async ({
+  page
+}) => {
+  const { served, signIn } = await start(page, {
+    rows: [
+      visit('appointment_visit_one', {
+        startsAt: at('08:00'),
+        endsAt: at('08:30')
+      })
+    ]
+  });
+  await page.goto('/staff?internalTestBooking=1#follow-up-section');
+  await page.getByRole('button', { name: '登錄回診' }).click();
+  const form = page.locator('[data-follow-up-form="appointment_visit_one"]');
+  await form.locator('select[name="status"]').selectOption('required');
+  await form.locator('select[name="wait"]').selectOption('30');
+  const answered = Promise.withResolvers<void>();
+  let sent = 0;
+  await page.route('**/v1/bookings/*/follow-up', async (route) => {
+    sent += 1;
+    if (sent > 1) return route.fallback();
+    await answered.promise;
+    return route.fulfill({
+      status: 409,
+      json: { error: { code: 'CONFLICT', message: '這筆資料剛改過。' } }
+    });
+  });
+  const save = form.locator('.follow-up-submit button').last();
+  await save.click();
+  await expect.poll(() => sent).toBe(1);
+  await expire(page, signIn);
+  await signBackIn(page);
+  await expect(form.locator('select[name="wait"]')).toHaveValue('30');
+  answered.resolve();
+  await expect(page.locator('#status')).toContainText('這筆資料剛改過。');
+  await expect(form.locator('select[name="wait"]')).toHaveValue('30');
+  await save.click();
+  await expect(page.locator('#status')).toContainText('回診指示已登錄');
+  expect(served.posted).toHaveLength(1);
+});
+
 test('批次處理到一半過期：每一筆都說登入過期、沒有送出，接回來可以再按', async ({
   page
 }) => {

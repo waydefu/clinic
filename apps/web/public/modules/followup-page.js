@@ -590,6 +590,17 @@ export function drawSummary(ctx) {
 
 /** 畫回診頁；回傳前 DOM 已更新，表單的占位與月曆由呼叫端接手。 */
 export function renderFollowUpPage(ctx) {
+  const field = document.activeElement;
+  // 正在填一位時，前一位剛存好、表單收起來：正在填的那一格留在原來的位置，焦點也還在。
+  if (field?.closest('#follow-up-list .followup-form') == null)
+    return drawFollowUpPage(ctx);
+  keepPlace(
+    () => field.getBoundingClientRect().top,
+    () => drawFollowUpPage(ctx)
+  );
+  /** @type {HTMLElement} */ (field).focus({ preventScroll: true });
+}
+function drawFollowUpPage(ctx) {
   const { state, elements, editingFollowUps } = ctx;
   const today = taipeiTodayDate();
   drawContacts(ctx);
