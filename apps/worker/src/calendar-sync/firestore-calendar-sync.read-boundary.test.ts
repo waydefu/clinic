@@ -1,3 +1,4 @@
+import { CalendarPilotCandidateRecordSchema } from '@beauessence/contracts';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import {
   buildClinicCalendarEventBody,
@@ -388,6 +389,32 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
       status: 'unmatched',
       displayLabel: 'Google 上已刪除的事件'
     });
+  });
+
+  it('stores the days of an all-day event as dates, with no clock time', async () => {
+    const { repository, writes } = candidateTransaction(undefined);
+    const [mutation] = commit.mutations;
+    const untitled = { ok: false, errors: ['title_format_invalid'] } as const;
+    const allDay = { startDate: '2030-01-02', endDate: '2030-01-05' };
+    await repository.commitSync({
+      ...commit,
+      mutations: [
+        {
+          mirror: { ...mutation!.mirror, parsed: untitled },
+          candidate: {
+            ...mutation!.candidate!,
+            kind: 'unmatched',
+            parsed: untitled,
+            allDay
+          }
+        }
+      ]
+    });
+    const stored = writes.mock.calls.find(
+      ([ref]) => ref.path === 'calendar_pilot_candidates/synthetic_candidate'
+    )?.[1];
+    expect(stored).toMatchObject({ startsAt: null, endsAt: null, allDay });
+    expect(CalendarPilotCandidateRecordSchema.parse(stored)).toEqual(stored);
   });
 
   it('removes the title pre-fill of a candidate a newer revision supersedes', async () => {

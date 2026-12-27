@@ -158,10 +158,12 @@ resource "google_pubsub_topic_iam_member" "monitoring_publisher" {
   project = var.project_id
   topic   = google_pubsub_topic.budget.name
   role    = "roles/pubsub.publisher"
-  member  = "serviceAccount:service-${data.google_project.c1.number}@gcp-sa-monitoring.iam.gserviceaccount.com"
+  # Monitoring creates this agent together with the project's first Pub/Sub
+  # channel, so the channel comes first.
+  member = "serviceAccount:service-${data.google_project.c1.number}@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
   depends_on = [
     google_project_service.c1,
-    google_pubsub_topic.budget
+    google_monitoring_notification_channel.budget_pubsub
   ]
 }
 
@@ -213,16 +215,16 @@ resource "google_monitoring_notification_channel" "budget_pubsub" {
   labels = {
     topic = google_pubsub_topic.budget.id
   }
-  depends_on = [
-    google_project_service.c1,
-    google_pubsub_topic_iam_member.monitoring_publisher
-  ]
+  depends_on = [google_project_service.c1]
 }
 
 resource "google_logging_metric" "iam_setiampolicy" {
   project = var.project_id
   name    = "c1-iam-setiampolicy"
-  filter  = "protoPayload.methodName=\"SetIamPolicy\""
+  # Each service writes its own method name (google.iam.admin.v1.SetIAMPolicy,
+  # google.cloud.run.v2.Services.SetIamPolicy, storage.setIamPermissions); ":"
+  # matches a substring and ignores case.
+  filter = "protoPayload.methodName:\"SetIamPolicy\" OR protoPayload.methodName:\"setIamPermissions\""
   metric_descriptor {
     metric_kind = "DELTA"
     value_type  = "INT64"
@@ -240,11 +242,17 @@ resource "google_monitoring_alert_policy" "iam_setiampolicy" {
   notification_channels = [
     google_monitoring_notification_channel.budget_pubsub.name
   ]
+  # An open incident hides the next change to the same resource. The next zero
+  # closes it; this does when no data arrives.
+  alert_strategy {
+    auto_close = "1800s"
+  }
   conditions {
     display_name = "c1-iam-setiampolicy above zero"
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/c1-iam-setiampolicy\" AND resource.type=one_of(\"project\", \"audited_resource\", \"cloud_run_revision\", \"pubsub_topic\", \"service_account\")"
-      duration        = "60s"
+      # One change is enough: do not wait for a second one.
+      filter          = "metric.type=\"logging.googleapis.com/user/c1-iam-setiampolicy\" AND resource.type=one_of(\"project\", \"audited_resource\", \"cloud_run_revision\", \"pubsub_topic\", \"pubsub_subscription\", \"service_account\", \"gcs_bucket\")"
+      duration        = "0s"
       comparison      = "COMPARISON_GT"
       threshold_value = 0
       aggregations {

@@ -97,8 +97,6 @@ export async function createSteps(k) {
   for (const [id, step] of Object.entries(progress()))
     if (Math.abs(step) > 5) lost.set(id, [{ label: SET_BUSY, at: 0 }]);
   const find = (id) => candidates.find((item) => item.candidateId === id);
-  const timeOf = ({ startsAt, endsAt }) =>
-    startsAt && endsAt ? k.rangeParts(startsAt, endsAt) : undefined;
 
   function button(label, primary, onClick) {
     const node = newButton(label, primary);
@@ -194,8 +192,8 @@ export async function createSteps(k) {
     head.append(title, button('關閉', false, shut));
     // 和清單同一種大時間；Google 上的讀不出來就寫診所那一筆的。
     const when = textNode('p', 'cp-value', '');
-    const google = timeOf(candidate);
-    const clinic = google ? undefined : timeOf(candidate.before ?? {});
+    const google = k.timed(candidate);
+    const clinic = google ? undefined : k.timed(candidate.before);
     if (clinic) when.append('診所：');
     if (google ?? clinic) when.append(...k.whenSpans(google ?? clinic));
     else when.append('讀不到時間');
@@ -472,7 +470,7 @@ export async function createSteps(k) {
         continue;
       const { candidate = { candidateId: id }, before = [] } =
         taken.get(id) ?? {};
-      const time = timeOf(candidate);
+      const time = k.timed(candidate);
       const place = textNode('li', 'cp-list-item cp-remind', '');
       place.dataset.remind = id;
       // 換到別的分類就先收起來，和「要看一下」的卡片一樣。
@@ -562,14 +560,16 @@ export async function createSteps(k) {
   /**
    * 不在清單上了：預約已經建好的，日曆上那一格還要刪；可能是忙碌的不叫人刪。步驟單還開
    * 著就還能再按，建立預約也可能還沒有結果：不知道結果的留著，之後才對得起來。這時才按的
-   * 「不採用」，不會是它把這一筆拿掉的，所以不算重讀過還在。
+   * 「不採用」，不會是它把這一筆拿掉的，所以不算重讀過還在。預約建好了也先記著：再按的
+   * 「不採用」成功了，就知道不是忙碌，那一格還是要刪。
    */
   function gone(id) {
-    const left = stepOf(id) % 4 > 1 && !maybeBusy(id);
-    if (sending.has(id) || sheet?.candidate.candidateId === id)
-      for (const one of lostOf(id)) one.since = undefined;
+    const built = stepOf(id) % 4 > 1;
+    const left = built && !maybeBusy(id);
+    const again = sending.has(id) || sheet?.candidate.candidateId === id;
+    if (again) for (const one of lostOf(id)) one.since = undefined;
     else lost.delete(id);
-    mark(id, left ? 3 : 0);
+    mark(id, left ? 3 : built && again ? -2 : 0);
   }
 
   // ---- 不採用 ----
@@ -598,7 +598,7 @@ export async function createSteps(k) {
     });
   const reviews = { book: review(stepTakenOff), none: review(closeAndTell) };
   function reject(candidate) {
-    const time = timeOf(candidate);
+    const time = k.timed(candidate);
     const send = reviews[sheet.kind];
     return button(STEPS[1], true, (node) =>
       send(candidate, 'reject', {}, node, {
@@ -705,11 +705,16 @@ export async function createSteps(k) {
       <p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-busy-error" hidden></p>`);
     const field = (name) => form.querySelector(`[name="${name}"]`);
     const times = form.querySelector('[data-busy-time]');
-    const known = timeOf(candidate) !== undefined;
+    // 整天的沒有幾點可以帶，一樣請人選。
+    const known = Boolean(candidate.startsAt && candidate.endsAt);
     times.hidden = known;
-    form.querySelector('[data-busy-note]').textContent = known
-      ? '這段時間會設成不開放。時間不對可以改。'
-      : '這段時間會設成不開放。讀不到原本的時間，請自己選。';
+    form.querySelector('[data-busy-note]').textContent =
+      '這段時間會設成不開放。' +
+      (known
+        ? '時間不對可以改。'
+        : candidate.allDay
+          ? '這一格是整天的，請選要擋的時間。要擋整天就選「整天／跨日」，結束日期選最後一天的隔天。'
+          : '讀不到原本的時間，請自己選。');
     const timeKind = field('timeKind');
     const toggle = () => {
       for (const part of form.querySelectorAll('[data-when]')) {

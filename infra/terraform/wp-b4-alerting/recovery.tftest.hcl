@@ -43,12 +43,13 @@ run "recovery_strategy_is_bounded" {
 
   assert {
     condition = (
-      google_monitoring_alert_policy.iam_setiampolicy_application[0].conditions[0].condition_threshold[0].evaluation_missing_data == "EVALUATION_MISSING_DATA_INACTIVE" &&
+      google_monitoring_alert_policy.iam_setiampolicy_application[0].conditions[0].condition_threshold[0].duration == "0s" &&
+      google_monitoring_alert_policy.iam_setiampolicy_application[0].conditions[0].condition_threshold[0].evaluation_missing_data == null &&
       google_monitoring_alert_policy.iam_setiampolicy_application[0].alert_strategy[0].auto_close == "1800s" &&
       contains(google_monitoring_alert_policy.iam_setiampolicy_application[0].alert_strategy[0].notification_prompts, "OPENED") &&
       contains(google_monitoring_alert_policy.iam_setiampolicy_application[0].alert_strategy[0].notification_prompts, "CLOSED")
     )
-    error_message = "WP-B4 IAM recovery must be explicit and bounded."
+    error_message = "WP-B4 IAM alert must open on one change and close by auto_close; Monitoring refuses evaluation_missing_data at 0s."
   }
 }
 

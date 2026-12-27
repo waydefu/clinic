@@ -1493,6 +1493,26 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       );
     });
 
+    test('步驟單開著時清單重畫，那一筆已經不在：再按「不採用」成功，就要提醒去刪', async ({
+      page
+    }) => {
+      const { book, leave, send, shut, slowly } = await start(page);
+      await book();
+      await send('忙碌', '斷線');
+      await shut();
+      // 「忙碌」其實沒有設成，拿掉它的是這一次「不採用」：兩次都收不到回答。
+      leave();
+      const drawn = await slowly();
+      await send('都不是', '斷線');
+      await drawn();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toHaveCount(0);
+      // 同一張單再按：伺服器回「就是你剛才做好的」。
+      await send('都不是', '做好了');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(reminder(page)).toContainText(REMIND);
+    });
+
     test('送出以前就開始讀的清單，畫好時那一筆還在：不當作沒有設成忙碌', async ({
       page
     }) => {
@@ -1662,6 +1682,48 @@ test.describe('忙碌', () => {
       kind: 'timed',
       startsAt: START,
       endsAt: '2030-09-04T08:15:00.000Z'
+    });
+  });
+
+  // OWNER-ANSWERS-2026-12-27：寫出是哪一天，但不會變成某個時間。
+  test('整天的事件：步驟單寫出是哪一天，時間還是請人選', async ({ page }) => {
+    const state = await open(page, {
+      candidates: [
+        unknown({
+          startsAt: null,
+          endsAt: null,
+          allDay: { startDate: '2030-09-10', endDate: '2030-09-12' }
+        })
+      ]
+    });
+    await expect(
+      card(page).getByRole('link', { name: '看 Google 上的標題' })
+    ).toHaveAttribute(
+      'href',
+      'https://calendar.google.com/calendar/r/day/2030/9/10'
+    );
+    await row(page, '忙碌').click();
+    const dialog = sheet(page, '忙碌');
+    await expect(dialog.locator('.cp-value')).toHaveText(
+      '9月10日（二）–9月11日（三）整天'
+    );
+    // 上面已經寫出是哪幾天，說明不能再說讀不到；「不含」的那一天也要講明。
+    await expect(dialog.locator('[data-busy-note]')).toHaveText(
+      '這段時間會設成不開放。這一格是整天的，請選要擋的時間。要擋整天就選「整天／跨日」，結束日期選最後一天的隔天。'
+    );
+    await expect(dialog.locator('[name="busyStartDate"]')).toHaveValue('');
+    await expect(dialog.locator('[name="busyStartTime"]')).toHaveValue('');
+    await dialog.getByRole('button', { name: '關閉' }).click();
+    await row(page, '都不是').click();
+    await sheet(page, '都不是')
+      .getByRole('button', { name: '不採用這筆事件' })
+      .click();
+    await expect(
+      page.getByText('已處理這一筆 9月10日（二）–9月11日（三）整天。')
+    ).toBeVisible();
+    expect(state.decisions[0]?.body).toEqual({
+      idempotencyKey: expect.any(String),
+      expectedVersion: 3
     });
   });
 

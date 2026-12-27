@@ -1416,6 +1416,47 @@ test.describe('followup page: customers to call', () => {
   });
 });
 
+// 樣式登入後才載入，一載好就畫清單、量位置。原本就在頁面上的每一個元素要當場換好：減少動態
+// 時以前晚一兩格，量到的位置差 28 到 32px；字級會傳給裡面的，Safari 上一層換完才換下一層。
+for (const [name, motion] of [
+  ['減少動態', 'reduce'],
+  ['一般動態', 'no-preference']
+] as const)
+  test(`回診頁第一次打開（${name}）：清單畫出來的當下，頁面上的元素都已經是新樣子`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.addInitScript(() => {
+      let nodes: Element[] = [];
+      const looks = () =>
+        nodes.map((node) => {
+          const style = getComputedStyle(node);
+          return `${node.localName}#${node.id} ${[
+            style.display,
+            style.fontSize,
+            style.lineHeight,
+            style.margin,
+            style.padding
+          ].join(' ')}`;
+        });
+      const drawn = new Promise((resolve) =>
+        new MutationObserver((_, watch) => {
+          if (document.querySelector('[data-contact-row]') === null) return;
+          watch.disconnect();
+          nodes = [...document.querySelectorAll('#follow-up-section *')];
+          resolve(looks());
+        }).observe(document, { childList: true, subtree: true })
+      );
+      Object.assign(window, { drawn, looks });
+    });
+    await serve(page, { contacts: [contact('appointment_a')] });
+    await open(page);
+    const drawn = await page.evaluate('drawn');
+    await page.waitForTimeout(500);
+    expect(drawn).toEqual(await page.evaluate('looks()'));
+  });
+
 // FOLLOWUP-PHONE-MORE-2026-12-26：手機上每一位外面只留常用的，其餘收進「更多」。
 test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
   const PEOPLE = () => [
@@ -2510,6 +2551,39 @@ test.describe('followup page: register a follow-up and book it', () => {
       .getByRole('button', { name: '登錄回診' })
       .click();
     await expect(form.locator('select[name="wait"]')).toHaveValue('30');
+  });
+
+  test('登錄被拒時寫出是哪一種原因，填好的內容還在', async ({ page }) => {
+    await serve(page, { rows: [visit('appointment_visit_one')] });
+    await open(page);
+    const refusals = [
+      [
+        'FOLLOW_UP_ALREADY_SCHEDULED',
+        '這位患者還有一筆回診預約沒處理，現在不能登錄這一次的回診指示。請先把那一筆完成看診、標記爽約或取消，再回來登錄。'
+      ],
+      [
+        'FOLLOW_UP_NEWER_VISIT',
+        '這位患者的回診已經以較新的一次看診為準，這一次不用再登錄。要登錄或修改，請改用較新的那一次。'
+      ]
+    ] as const;
+    let sent = 0;
+    await page.route('**/v1/bookings/*/follow-up', (route) => {
+      const [reason, message] = refusals[sent++]!;
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'CONFLICT', message, reason } }
+      });
+    });
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    await form.locator('select[name="wait"]').selectOption('30');
+    for (const [, message] of refusals) {
+      await form.getByRole('button', { name: '儲存回診指示' }).click();
+      await expect(page.locator('#status')).toContainText(message);
+      await expect(form.locator('select[name="wait"]')).toHaveValue('30');
+    }
+    expect(sent).toBe(refusals.length);
   });
 
   test('about two weeks becomes a bookable day; a closed day is refused before anything is sent', async ({

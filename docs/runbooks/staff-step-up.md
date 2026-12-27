@@ -32,7 +32,7 @@
 1. 建立測試與正式各自的金鑰；只有 API 服務帳號有加解密權限，worker 與重設腳本沒有。
 2. 設定 `STAFF_STEP_UP_KMS_KEY`，確認綁定與驗證端點不再回 503。
 3. 主管與維護者當面綁定（見下）。維護者也要綁：敏感操作看的是操作，不是人。
-4. 把檢查移進各敏感操作自己的交易（**2026-12-27 程式已完成**，切換時不用再做）、驗證後換 CSRF 值（[決策登記](../product/phase-1-decision-register.md) 切換的第三步）。10 分鐘是否到期，以那次請求進來的時間為準。網頁 6 位數對話框已先做好（見下方「網頁」），不必等這一步。
+4. 把檢查移進各敏感操作自己的交易（**2026-12-27 程式已完成**，切換時不用再做）。驗證後不換 CSRF 值：換了會中斷員工正在送出的操作（[決策登記](../product/phase-1-decision-register.md) `OWNER-ANSWERS-2026-12-27`）。10 分鐘是否到期，以那次請求進來的時間為準。網頁 6 位數對話框已先做好（見下方「網頁」），不必等這一步。
 5. 設 `STAFF_STEP_UP_MODE=server`，重新部署 Hosting 與 API 並讀回它指向的版本。
 6. 停用員工帳號的程序要同時撤銷該帳號所有 session。
 7. 曾切到 `server` 再退回 `firebase` 時，刪除預約與法律保全仍要重新登入憑證（**2026-12-27 程式已完成**）。
@@ -119,8 +119,8 @@
 
   這份計畫也要恢復 outbox 排程時，再加
   `--allow-unpaused 'google_cloud_scheduler_job.outbox_drain[0]'`。告警和驗證碼排在同一次開窗時，先做到
-  第 2 步，再照[告警開窗順序](stage-e-operational.md#告警開窗順序)確認心跳、套用告警模組並實測，然後才往下做
-  第 3 步。
+  第 2 步，再照[告警開窗順序](stage-e-operational.md#告警開窗順序)確認心跳、套用 `c1-foundation`
+  與告警模組並實測，然後才往下做第 3 步。
 
 - 檢查：套用後讀回 API 服務的三個變數，模式是 `firebase`、綁定是 `true`、金鑰是這個專案的那一把。
 - 退回：`staff_step_up_enrollment_open` 改回 `false` 再套用（`--expect-step-up firebase:closed`）。

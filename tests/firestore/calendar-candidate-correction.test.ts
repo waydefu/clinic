@@ -207,6 +207,24 @@ describe('controlled Calendar candidate correction transaction', () => {
     ).toBe(1);
   });
 
+  it('corrects and replays a card that names the day of an all-day event', async () => {
+    await seedInvalidCandidate({
+      validationErrors: ['appointment_all_day', 'time_missing'],
+      parsed: { ok: false, errors: ['appointment_all_day', 'time_missing'] },
+      allDay: { startDate: '2026-09-02' }
+    });
+    const repository = new FirestoreCalendarPilotRepository(db);
+    const first = await repository.correctCandidate(appointmentCommand());
+    expect(first.candidate).toMatchObject({
+      status: 'accepted',
+      startsAt: '2026-09-02T06:00:00.000Z'
+    });
+    expect(first.candidate).not.toHaveProperty('allDay');
+    await expect(
+      repository.correctCandidate(appointmentCommand())
+    ).resolves.toEqual(first);
+  });
+
   it('preserves all-day and cross-day busy ranges', async () => {
     const repository = new FirestoreCalendarPilotRepository(db);
     const response = await repository.correctCandidate({

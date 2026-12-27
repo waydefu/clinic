@@ -86,13 +86,15 @@ export async function resolveIdentityReview(
         ? []
         : await transaction.getAll(...known.map((id) => patients.doc(id)));
     const existing = snapshots.flatMap((row) => (row.exists ? [row.id] : []));
+    // The counter cannot clear the limit, so it is named first: the other
+    // refusal sends them to the second answer, which the limit also refuses.
+    if (existing.length > MAX_REJECTED_ARCHIVED_PATIENTS)
+      throw new ConflictError(undefined, 'IDENTITY_REVIEW_RECORD_LIMIT');
     if (
       request.outcome === 'old_record_deleted' &&
       pending.some((id) => existing.includes(id))
     )
-      throw new ConflictError();
-    if (existing.length > MAX_REJECTED_ARCHIVED_PATIENTS)
-      throw new ConflictError();
+      throw new ConflictError(undefined, 'IDENTITY_REVIEW_OLD_RECORD_EXISTS');
     // Each flagged appointment, the patient, the audit event and the
     // idempotency record.
     assertWriteLimit(flagged.length + 3);
