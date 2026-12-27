@@ -9,7 +9,7 @@ import {
 } from '@beauessence/domain';
 import {
   stepUpRecordFields,
-  type StepUpReceipt
+  type PassedSensitiveCheck
 } from '../../auth/step-up/sensitive-operation-gate.js';
 import type { DeletionResult } from '../../appointments/appointment.repository-port.js';
 import { isLiveFollowUp } from '../../patients/patient-directory.js';
@@ -61,7 +61,7 @@ async function newestOtherFollowUp(
 export async function deleteAppointment(
   booking: BookingContext,
   request: DeleteAppointmentRequest,
-  stepUp?: StepUpReceipt
+  check: PassedSensitiveCheck
 ): Promise<DeletionResult> {
   assertIdempotencyContext(request.idempotency, request.audit.actorId);
   const idempotencyRef = booking.db
@@ -72,6 +72,7 @@ export async function deleteAppointment(
     .doc(request.appointmentId);
 
   return booking.db.runTransaction(async (transaction) => {
+    const confirmed = await check.confirm(transaction);
     const replay = replayOf(
       await transaction.get(idempotencyRef),
       request.idempotency
@@ -236,7 +237,7 @@ export async function deleteAppointment(
         .collection(COLLECTIONS.auditEvents)
         .doc(plan.auditEvent.eventId),
       // The audit event also records which verification allowed the delete.
-      { ...plan.auditEvent, ...stepUpRecordFields(stepUp) }
+      { ...plan.auditEvent, ...stepUpRecordFields(confirmed) }
     );
     // The entitlement ended with the visit: say so on its own line, with the
     // same actor and reason, so the operation log explains where it went.

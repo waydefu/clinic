@@ -302,8 +302,8 @@
 - **猜錯與重複使用**：以帳號計數，連錯 5 次鎖定 15 分鐘，逐次加倍、上限 4 小時；同一組碼不能用兩次。
 - **重設**：主管的驗證器掉了，由負責人當面以腳本重設並留稽核紀錄，不提供線上重設；有第二位主管後改由第二位主管當面重綁。維護者由執行腳本的人自行重設，紀錄如實記為自行重設（待確認）。重設腳本直接寫入資料庫，是「`apps/api` 是唯一寫入者」的例外，只限負責人執行。
 - **金鑰**：驗證器的密鑰以雲端金鑰服務加密保存，只有 API 的服務帳號可以使用。密鑰與驗證碼不得出現在紀錄、稽核或錯誤訊息。
-- **切換**：分四步。一、以舊模式部署，行為不變；二、綁定新驗證器；三、切到新模式；四、移除 Firebase 上的舊因子。第一步在 12/25 的窗口，第二到四步另排窗口（原訂要主管在場，`OWNER-ANSWERS-2026-12-27` 已取消這個條件）。前三步可退回；第四步之後要退回得逐人重綁。
-- **網頁 8 分鐘沿用**：`REAUTH_REUSE_MS` 在第一步到第三步之間保留，伺服器的 10 分鐘上限照舊；第三步時刪除。這是 `DEMO-FOLLOWUP-2026-12-15` 要求的結論。
+- **切換**：分四步。一、以舊模式部署，行為不變，只有刪除預約與法律保全多一次重新登入（2026-12-27 補：退回舊模式時，這兩項才不會什麼都不問；我方補的細節）；二、綁定新驗證器；三、切到新模式；四、移除 Firebase 上的舊因子。第一步在 12/25 的窗口，第二到四步另排窗口（原訂要主管在場，`OWNER-ANSWERS-2026-12-27` 已取消這個條件）。前三步可退回；第四步之後要退回得逐人重綁。
+- **網頁 8 分鐘沿用**：`REAUTH_REUSE_MS` 保留到負責人確定不再退回舊模式之後才刪除（原訂第三步時刪除；退回要用到它，所以延後），伺服器的 10 分鐘上限照舊。這是 `DEMO-FOLLOWUP-2026-12-15` 要求的結論。
 - **接受的取捨**：登入只剩 Google 帳號一道。請診所替每個員工的 Google 帳號開兩步驟驗證、離座鎖電腦、共用電腦不保留主管的 Google 登入；登出系統不等於登出 Google。員工閒置自動登出排在 12/25 之後。
 - **取代**：`STAFF-SESSION-12H-2026-10-03` 與「2026-11-09 員工 session 時效」的「登入維持 Google＋TOTP」及「敏感操作要求 10 分鐘內 fresh Google＋TOTP」，自切換第三步起改依本條；在那之前照舊。ADR-0010「legal hold 不要求重新驗證」改依本條。
 - **安全掃描例外**：驗證碼依 RFC 6238 用 HMAC-SHA1（手機驗證器的預設）。負責人 2026-12-18 同意 Semgrep 只對 `packages/domain/src/step-up.node.ts` 產生驗證碼的那一行放行 `clinic.javascript.weak-cryptography`；其他地方的 SHA-1 照樣擋，規則本身不改。負責人同日同意掃描證據改用核准清單 `security/sast-approved-suppressions.json`：每個原始碼內的抑制都要在清單上有一筆同規則、同檔案的條目，一筆只能對一個結果；清單外的抑制、同檔案第二個抑制、沒有對應結果的條目都擋下。新增條目要先在本登記簿記下負責人的核准。
@@ -610,6 +610,7 @@
 - **其他一律照舊擋**：其他 project、測試中段的導覽卡住、其他錯誤（含斷言、外框量測、非本機或非 3210 的網址、非逾時的失敗）、重試仍失敗的測試。實作是 `scripts/e2e-flaky-allowance.mjs` reporter（`playwright.config.ts` 關掉 `failOnFlakyTests`，由它在 CI 判定，必須是最後一個 reporter；它只能把通過改成失敗，自身出錯或缺設定時也判失敗）。每次放行在 job log 印出 `[flaky-allowance] allowed WebKit goto stall`。
 - **同時補的診斷**：測試伺服器在 CI 的 e2e 寫存取紀錄（只有時間、方法、路徑、連接埠）到 CI 上傳的 `output/evidence/shards/`；手機矩陣外框量測記錄實際樣式值。
 - **期限**：2026-12-31 前依存取紀錄判斷是否找到可修的根因；找到就修並撤銷本條，找不到則重新審視（延長要另立條目）。
+- **2026-12-27 註記**：期限由 `E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27` 延到 2027-01-31，條件不變。
 - Status: approved
 
 ## WEB-BUILD-PROFILE-2026-12-08：網頁建置加 `WEB_BUILD_PROFILE`，production 產物不得含合成模式
@@ -4556,6 +4557,7 @@ clinic's own site. The owner selected the repository schedule later on
 | 2026-12-27 | 預約頁程式（`/patient.html` script） | 51,200 B（50 KiB） | 54,272 B（53 KiB） | 51,255 B | 放大文字時短詞整組換行；改期、取消完成後卡片停在頁首下面，不貼著也不被蓋住 |
 | 2026-12-27 | 預約頁總量（`/patient.html` total） | 82,432 B（80.5 KiB） | 86,528 B（84.5 KiB） | 82,436 B | 等改期或取消的結果時關掉視窗，結果到了眼前的內容不跳 |
 | 2026-12-27 | 工作臺總量（`/index.html` total） | 104,857 B（102.4 KiB） | 110,592 B（108 KiB） | 104,907 B | 到診改回後，如實說明要打的電話有沒有放回清單 |
+| 2026-12-27 | 日曆審核步驟單（`calendarSteps`），第二次 | 9,216 B | 9,728 B（9.5 KiB） | 9,319 B | 送出去還不知道結果的決定改成照編號記在一個地方，清單重畫後不會叫人刪掉剛設好的忙碌 |
 
 - Status: approved
 
@@ -4673,3 +4675,13 @@ Follow-up implementation issue:
 
 Changing an approved decision requires a dated superseding record and review of
 the affected contract, domain rule, audit behavior, privacy notice and runbook.
+
+## E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27 WebKit 首次導覽逾時的放行延到 2027-01-31
+
+決策人：負責人（2026-12-27）。Claude 說明「模擬的 Safari 第一次開頁卡住、重試就過，不算測試失敗」這條例外 12/31 到期，建議延一個月、條件不放寬，負責人原話：「延到 1/31」。未另提供 approval ID，不另造。本條只延長 `E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08` 的期限，不授權部署、雲端變更或真實資料。
+
+- **期限**：2027-01-31。再延要另立條目。
+- **條件不變**：與原條目完全相同，包含每次 Playwright 執行與每一組都最多 3 個；其他失敗照舊擋下。
+- **原因**：2026-12-08～12-27 的 4,555 個 WebKit 工作發生 41 次。研判是 WebKit 本身的錯誤（[bug 325840](https://bugs.webkit.org/show_bug.cgi?id=325840)），等級 `LIKELY`；我們這邊的避開方法還在 CI 驗證。
+- **提前撤銷**（由 Claude 補的細節）：避開方法合併後，連續 400 個 WebKit e2e 工作沒有出現 `[flaky-allowance] allowed WebKit goto stall`，就撤銷原條目與本條、恢復 `failOnFlakyTests: true`。合併後仍出現，代表根因判斷不完整，要重新診斷。
+- Status: approved

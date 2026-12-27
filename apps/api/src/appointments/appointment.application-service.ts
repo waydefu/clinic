@@ -50,10 +50,11 @@ import {
   PRE_LAUNCH_PATIENT_AUDIT_REASON,
   SLOT_DURATION_MINUTES
 } from '@beauessence/domain';
+import { STEP_UP_VALIDITY_SECONDS } from '@beauessence/domain/step-up.node';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
 import {
-  assertSensitiveServerOnly,
+  assertSensitive,
   type SensitiveOperationCheck
 } from '../auth/step-up/sensitive-operation-gate.js';
 import type { AppointmentAuthorizationPolicy } from './appointment.policy.js';
@@ -396,7 +397,7 @@ export class AppointmentApplicationService {
     private readonly patients: PatientDirectoryPort | undefined,
     private readonly consultants:
       Pick<ConsultantRepositoryPort, 'readNames'> | undefined,
-    /** The shared sensitive-operation check; in `firebase` mode it adds nothing. */
+    /** The shared sensitive-operation check, for deleting an appointment. */
     private readonly sensitiveOperations: SensitiveOperationCheck
   ) {}
 
@@ -1549,13 +1550,19 @@ export class AppointmentApplicationService {
   public async delete(
     appointmentId: string,
     command: DeleteAppointmentRequest,
+    reauthenticationToken: string | undefined,
     authentication: AuthenticationContext
   ): Promise<DeleteAppointmentResponse> {
     await this.authorization.assertCanDelete(authentication);
     const requestedAt = this.nowUtc();
-    const stepUp = await assertSensitiveServerOnly(
+    const check = await assertSensitive(
       this.sensitiveOperations,
-      { now: requestedAt },
+      {
+        idToken: reauthenticationToken,
+        now: requestedAt,
+        maxAgeSeconds: STEP_UP_VALIDITY_SECONDS,
+        reauthRefusal: 'denied'
+      },
       authentication
     );
     const result = await this.repository.deleteAppointment(
@@ -1570,7 +1577,7 @@ export class AppointmentApplicationService {
           policyVersion: null
         }
       }),
-      ...(stepUp === undefined ? [] : [stepUp])
+      check
     );
 
     return {

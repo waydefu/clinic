@@ -16,6 +16,7 @@ import { ZodError } from 'zod';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
+import type { PassedSensitiveCheck } from '../auth/step-up/sensitive-operation-gate.js';
 import type {
   ArchivePatientCommand,
   ConfirmArchivedIdentityCommand,
@@ -35,6 +36,7 @@ import {
   decodePendingDeletionCursor,
   encodePendingDeletionCursor
 } from './pending-deletion-cursor.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 const POLICY = resolveApprovedBusinessDeliveryPolicy(
   'BD-POLICY-2026-09-29',
@@ -112,7 +114,8 @@ function staff(actorRole: string): AuthenticationContext {
 
 function setup(
   config: BusinessDeliveryConfig = ENABLED,
-  reauthenticate: () => Promise<void> = () => Promise.resolve()
+  reauthenticate: () => Promise<PassedSensitiveCheck> = () =>
+    Promise.resolve(PASSED_CHECK)
 ) {
   const calls: {
     archive: ArchivePatientCommand[];
@@ -164,7 +167,7 @@ function setup(
     identityReviews: vi.fn(() => Promise.resolve({ patients: [] }))
   };
   const assertFresh = vi.fn(reauthenticate);
-  const assertServerStepUp = vi.fn(() => Promise.resolve(undefined));
+  const assertServerStepUp = vi.fn(() => Promise.resolve(PASSED_CHECK));
   const service = new BusinessRetentionApplicationService(
     config,
     repository,
@@ -211,12 +214,14 @@ describe('BusinessRetentionApplicationService authorization', () => {
       [
         'setting a hold',
         holding,
-        (service, body, role) => service.setLegalHold(body, staff(role))
+        (service, body, role) =>
+          service.setLegalHold(body, 'fresh', staff(role))
       ],
       [
         'clearing a hold',
         { ...holding, hold: false },
-        (service, body, role) => service.setLegalHold(body, staff(role))
+        (service, body, role) =>
+          service.setLegalHold(body, 'fresh', staff(role))
       ]
     ];
 
@@ -297,6 +302,7 @@ describe('BusinessRetentionApplicationService authorization', () => {
       await expect(
         service.setLegalHold(
           { ...patientRequest, hold: true, reasonCode: 'other' },
+          'fresh',
           staff(role)
         )
       ).rejects.toBeInstanceOf(AuthorizationDeniedError);
@@ -408,29 +414,45 @@ describe('BusinessRetentionApplicationService operations', () => {
     });
   });
 
-  it('does not require re-authentication to restore or manage legal hold', async () => {
+  it('does not require re-authentication to restore', async () => {
     const { service, calls, assertFresh } = setup();
     await expect(
       service.restore(patientRequest, staff(MANAGER))
     ).resolves.toEqual(RESTORED);
-    await expect(
-      service.setLegalHold(
-        { ...patientRequest, hold: true, reasonCode: 'other' },
-        staff(MANAGER)
-      )
-    ).resolves.toEqual(HELD);
     expect(assertFresh).not.toHaveBeenCalled();
     expect(calls.restore[0]).toMatchObject({
       ...patientRequest,
       scope: 'internal_synthetic',
       policy: POLICY
     });
-    expect(calls.setLegalHold[0]).toMatchObject({
-      ...patientRequest,
-      hold: true,
-      reasonCode: 'other'
-    });
   });
+
+  it.each([true, false])(
+    'requires re-authentication before a legal hold is set to %s',
+    async (hold) => {
+      const request = { ...patientRequest, hold, reasonCode: 'other' };
+      const denied = setup(ENABLED, () =>
+        Promise.reject(new AuthorizationDeniedError())
+      );
+      await expect(
+        denied.service.setLegalHold(request, undefined, staff(MANAGER))
+      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+      expect(denied.repository.setLegalHold).not.toHaveBeenCalled();
+
+      const { service, calls, assertFresh } = setup();
+      await expect(
+        service.setLegalHold(request, 'fresh-token', staff(MANAGER))
+      ).resolves.toEqual(HELD);
+      expect(assertFresh).toHaveBeenCalledWith({
+        idToken: 'fresh-token',
+        actorId: 'staff_uid_ret_1',
+        now: NOW,
+        maxAgeSeconds: 600,
+        reauthRefusal: 'denied'
+      });
+      expect(calls.setLegalHold).toEqual([expect.objectContaining(request)]);
+    }
+  );
 
   it('reauthenticates and validates the reason before permanent deletion', async () => {
     const { service, calls, assertFresh } = setup();

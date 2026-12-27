@@ -95,7 +95,7 @@ const sdkError = (code: string) => Object.assign(new Error(code), { code });
  */
 class FakeAuth {
   private accounts = new Map<string, FakeAccount>();
-  private idTokens = new Map<string, string>();
+  private idTokens = new Map<string, { uid: string; authTime?: number }>();
   private sessionCookies = new Map<string, string>();
   private minted = 0;
 
@@ -103,14 +103,20 @@ class FakeAuth {
     this.accounts.set(account.uid, account);
   }
 
-  mintIdToken(uid: string): string {
+  /** `signedInAt` fixes when the sign-in behind the token happened. */
+  mintIdToken(uid: string, signedInAt?: string): string {
     const token = `id_token_${uid}_${this.minted}`;
     this.minted += 1;
-    this.idTokens.set(token, uid);
+    this.idTokens.set(token, {
+      uid,
+      ...(signedInAt === undefined
+        ? {}
+        : { authTime: Date.parse(signedInAt) / 1000 })
+    });
     return token;
   }
 
-  private decodedFor(uid: string): DecodedIdToken {
+  private decodedFor(uid: string, authTime?: number): DecodedIdToken {
     const account = this.accounts.get(uid);
     if (account === undefined) throw new Error(`unknown account ${uid}`);
     return {
@@ -119,7 +125,7 @@ class FakeAuth {
       email_verified: true,
       // 往前一秒：session 的 now 在 await verifyIdToken 之前取得，若剛好跨秒，
       // auth_time 會晚於 now 而被 proofLifetime 拒絕（B-20）。
-      auth_time: Math.floor(Date.now() / 1000) - 1,
+      auth_time: authTime ?? Math.floor(Date.now() / 1000) - 1,
       firebase: {
         sign_in_provider: 'google.com',
         sign_in_second_factor: account.totp ? 'totp' : undefined
@@ -128,9 +134,9 @@ class FakeAuth {
   }
 
   verifyIdToken(idToken: string): Promise<DecodedIdToken> {
-    const uid = this.idTokens.get(idToken);
-    if (uid === undefined) return Promise.reject(new Error('invalid token'));
-    return Promise.resolve(this.decodedFor(uid));
+    const minted = this.idTokens.get(idToken);
+    if (minted === undefined) return Promise.reject(new Error('invalid token'));
+    return Promise.resolve(this.decodedFor(minted.uid, minted.authTime));
   }
 
   verifySessionCookie(
@@ -1179,10 +1185,38 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     });
     expect(denied.statusCode).toBe(403);
 
+    // No re-login, or one that is too old: 403, and nothing is written.
+    const before = await takeLogicalSnapshot(db);
+    for (const extra of [
+      {},
+      {
+        'x-reauth-id-token': fake.mintIdToken(
+          MANAGER_UID,
+          '2029-12-15T08:49:59.000Z'
+        )
+      }
+    ]) {
+      const refused = await harness.inject({
+        method: 'POST',
+        url: `/v1/bookings/${createdBody.appointmentId}/delete`,
+        headers: { ...managerHeaders(), ...extra },
+        payload: {
+          idempotencyKey: 'booking-idempotency-0016',
+          reasonCode: 'created_in_error'
+        }
+      });
+      expect(refused.statusCode).toBe(403);
+    }
+    expect(await takeLogicalSnapshot(db)).toEqual(before);
+
+    const headers = {
+      ...managerHeaders(),
+      'x-reauth-id-token': fake.mintIdToken(MANAGER_UID, NOW)
+    };
     const deleted = await harness.inject({
       method: 'POST',
       url: `/v1/bookings/${createdBody.appointmentId}/delete`,
-      headers: managerHeaders(),
+      headers,
       payload: {
         idempotencyKey: 'booking-idempotency-0016',
         reasonCode: 'created_in_error'
@@ -1203,7 +1237,7 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     const replayed = await harness.inject({
       method: 'POST',
       url: `/v1/bookings/${createdBody.appointmentId}/delete`,
-      headers: managerHeaders(),
+      headers,
       payload: {
         idempotencyKey: 'booking-idempotency-0016',
         reasonCode: 'created_in_error'

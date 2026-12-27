@@ -15,6 +15,7 @@ import {
 import { FirestoreBookingRepository } from './booking.repository.js';
 import { FirestoreBusinessExportRepository } from './business-delivery-export.repository.js';
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // Stored rows that do not match their shape are refused before any write.
 // The fake store throws on a read after a write and commits only on success.
@@ -309,16 +310,19 @@ describe('booking read boundary', () => {
         });
     if (kind === 'delete')
       return () =>
-        bookings.deleteAppointment({
-          ...base,
-          audit: { ...audit, reasonCode: 'staff_correction' },
-          idempotency: deleteAppointmentIdempotency({
-            key: 'delete_request_0001',
-            actorId: audit.actorId,
-            appointmentId: APPOINTMENT,
-            reasonCode: 'staff_correction'
-          })
-        });
+        bookings.deleteAppointment(
+          {
+            ...base,
+            audit: { ...audit, reasonCode: 'staff_correction' },
+            idempotency: deleteAppointmentIdempotency({
+              key: 'delete_request_0001',
+              actorId: audit.actorId,
+              appointmentId: APPOINTMENT,
+              reasonCode: 'staff_correction'
+            })
+          },
+          PASSED_CHECK
+        );
     return () =>
       bookings.reschedule({
         ...base,
@@ -366,6 +370,7 @@ describe('business export and retention read boundary', () => {
   );
   const exportAll = () =>
     new FirestoreBusinessExportRepository(db as never).create({
+      check: PASSED_CHECK,
       idempotencyKey: 'export_request_0001',
       from: '2029-12-01',
       to: '2030-01-31',
@@ -377,6 +382,7 @@ describe('business export and retention read boundary', () => {
     });
   const archive = (key = 'archive_request_0001') =>
     new FirestoreBusinessRetentionRepository(db as never).archive({
+      check: PASSED_CHECK,
       idempotencyKey: key,
       patientId: PATIENT,
       actorRef: 'c'.repeat(64),

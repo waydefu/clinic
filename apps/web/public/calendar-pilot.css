@@ -352,6 +352,12 @@
 .cp-card h1 {
   font-size: var(--text-xl);
 }
+/* 標題的大小寫在這裡，不放進晚到的 clear-banner.css：那一份載到時標題才縮小，下面的清單
+ * 會往上跳（320 寬約 50px）。 */
+.cp-head h1 {
+  font-family: var(--font-serif-tc);
+  font-size: var(--text-2xl);
+}
 .cp-head .cp-row {
   gap: var(--space-2xs);
 }
@@ -895,6 +901,11 @@ button.cp-side > :last-child {
   .cp-shell {
     width: calc(100% - min(1.5rem, 7.5vw));
     padding-top: 0;
+  }
+  /* 和工作臺的標題差不多大。九個字加更新時間放不進一排時，更新時間整行到標題下面，不把
+   * 標題縮得比下面卡片的標題還小。 */
+  .cp-head h1 {
+    font-size: clamp(var(--text-lg), 0.6rem + 4.3vw, var(--text-xl));
   }
   /* 和工作臺的手機頁首同一條：滿版淡彩、同樣大小的標誌與字。 */
   .cp-topbar {

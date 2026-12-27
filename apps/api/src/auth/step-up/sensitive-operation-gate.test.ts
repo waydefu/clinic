@@ -1,10 +1,14 @@
+import type { Transaction } from 'firebase-admin/firestore';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AuthenticationRequiredError } from '../../platform/errors/api-error.js';
 import {
   assertSensitive,
-  assertSensitiveServerOnly
+  assertSensitiveServerOnly,
+  stepUpRecordFields,
+  type PassedSensitiveCheck
 } from './sensitive-operation-gate.js';
+import { PASSED_CHECK } from '../../../../../tests/helpers/passed-check.js';
 import {
   ACTOR,
   makeHarness
@@ -26,6 +30,15 @@ const refusal = async (work: Promise<unknown>) => {
   }
   return 'PASSED';
 };
+
+/** Confirms a passed check the way an operation does: inside a transaction. */
+const confirmed = (
+  h: ReturnType<typeof makeHarness>,
+  passed: PassedSensitiveCheck
+) =>
+  h.db
+    .asFirestore()
+    .runTransaction((transaction) => passed.confirm(transaction));
 
 async function verified() {
   const h = makeHarness();
@@ -66,8 +79,10 @@ describe('SensitiveOperationGate in server mode', () => {
     const session = h.db.read(
       `calendar_pilot_sessions/${ACTOR.sessionId}`
     ) as Record<string, string>;
-    const receipt = await h.gate.assertFresh(input(h));
-    expect(receipt).toEqual({
+    const passed = await h.gate.assertFresh(input(h));
+    expect(passed.reauthenticated).toBe(true);
+    await expect(confirmed(h, passed)).resolves.toEqual({
+      reauthenticated: true,
       stepUpId: session['stepUpId'],
       factorVersion: 1
     });
@@ -89,9 +104,12 @@ describe('SensitiveOperationGate in server mode', () => {
       ...(h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`) as object),
       revokedAt: new Date(h.clock.ms).toISOString()
     });
-    await expect(h.gate.assertFresh(input(h))).rejects.toBeInstanceOf(
-      AuthenticationRequiredError
-    );
+    // Still an ended session (401) for the operations that answer 403 to a
+    // refused re-login: there is no re-login in this mode.
+    for (const extra of [{}, { reauthRefusal: 'denied' }])
+      await expect(h.gate.assertFresh(input(h, extra))).rejects.toBeInstanceOf(
+        AuthenticationRequiredError
+      );
   });
 
   it('refuses after the user ends the verification', async () => {
@@ -189,16 +207,90 @@ describe('SensitiveOperationGate in server mode', () => {
   });
 });
 
+describe('confirming a passed check inside the transaction', () => {
+  const sessionPath = `calendar_pilot_sessions/${ACTOR.sessionId}`;
+  const factorPath = `staff_step_up_factors/${ACTOR.actorId}`;
+  type Harness = Awaited<ReturnType<typeof verified>>;
+  const change = (h: Harness, path: string, fields: object) =>
+    h.db.seed(path, { ...h.db.read(path), ...fields });
+
+  it.each<[string, (h: Harness) => unknown, string]>([
+    [
+      'the session was ended',
+      (h) => change(h, sessionPath, { revokedAt: '2031-03-01T00:00:30.000Z' }),
+      'AUTHENTICATION_REQUIRED'
+    ],
+    [
+      'the user ended the verification',
+      (h) => h.service.end(ACTOR),
+      'STEP_UP_REQUIRED'
+    ],
+    [
+      'the authenticator was reset',
+      (h) => change(h, factorPath, { status: 'disabled', factorVersion: 2 }),
+      'STEP_UP_NOT_ENROLLED'
+    ],
+    [
+      'the authenticator was bound anew',
+      (h) => change(h, factorPath, { factorVersion: 2 }),
+      'STEP_UP_REQUIRED'
+    ]
+  ])('refuses with the same error as before when %s', async (_, act, code) => {
+    const h = await verified();
+    const passed = await h.gate.assertServerStepUp(input(h));
+    await expect(confirmed(h, passed)).resolves.toBeDefined();
+    await act(h);
+    expect(await refusal(confirmed(h, passed))).toBe(code);
+    expect(await refusal(h.gate.assertServerStepUp(input(h)))).toBe(code);
+  });
+
+  it('names the verification that is current when it confirms', async () => {
+    const h = await verified();
+    const passed = await h.gate.assertFresh(input(h));
+    change(h, sessionPath, { stepUpId: 'synthetic_step_up_later' });
+    await expect(confirmed(h, passed)).resolves.toMatchObject({
+      stepUpId: 'synthetic_step_up_later'
+    });
+  });
+
+  it('judges the ten minutes at the time of the request, like the check before it', async () => {
+    const h = await verified();
+    const passed = await h.gate.assertFresh(input(h));
+    h.clock.ms += 600_000;
+    await expect(confirmed(h, passed)).resolves.toMatchObject({
+      reauthenticated: true
+    });
+    expect(await refusal(h.gate.assertFresh(input(h)))).toBe(
+      'STEP_UP_REQUIRED'
+    );
+  });
+});
+
 describe('SensitiveOperationGate in firebase mode', () => {
-  it('asks only the re-login verifier, and only for the seven that always did', async () => {
+  it('asks only the re-login verifier, and not for the download', async () => {
     const reauthentication = vi.fn(() => Promise.resolve());
     const h = makeHarness({ mode: 'firebase', reauthentication });
-    await expect(
-      h.gate.assertFresh(input(h, { idToken: 'reauth_token_alpha' }))
-    ).resolves.toBeUndefined();
+    const fresh = await h.gate.assertFresh(
+      input(h, { idToken: 'reauth_token_alpha' })
+    );
     expect(reauthentication).toHaveBeenCalledTimes(1);
-    await expect(h.gate.assertServerStepUp(input(h))).resolves.toBeUndefined();
+    const unasked = await h.gate.assertServerStepUp(input(h));
+    // Confirming asks nobody again and reads nothing: there is no session here.
+    const transaction = {} as Transaction;
+    const receipts = [
+      await fresh.confirm(transaction),
+      await unasked.confirm(transaction)
+    ];
     expect(reauthentication).toHaveBeenCalledTimes(1);
+    expect([fresh.reauthenticated, unasked.reauthenticated]).toEqual([
+      true,
+      false
+    ]);
+    expect(receipts).toEqual([
+      { reauthenticated: true },
+      { reauthenticated: false }
+    ]);
+    expect(receipts.map(stepUpRecordFields)).toEqual([{}, {}]);
   });
 
   it('refuses a missing re-login credential and ignores a server verification', async () => {
@@ -211,47 +303,69 @@ describe('SensitiveOperationGate in firebase mode', () => {
       AuthenticationRequiredError
     );
   });
+
+  it('answers 403 to a refused re-login only where the operation asked for it', async () => {
+    const failing = (error: Error) =>
+      makeHarness({
+        mode: 'firebase',
+        reauthentication: () => Promise.reject(error)
+      });
+    const denied = failing(new AuthenticationRequiredError());
+    expect(
+      await refusal(
+        denied.gate.assertFresh(input(denied, { reauthRefusal: 'denied' }))
+      )
+    ).toBe('AUTHORIZATION_DENIED');
+    // Anything else that goes wrong is not a refusal and is passed on as it is.
+    const outage = failing(new Error('synthetic outage'));
+    await expect(
+      outage.gate.assertFresh(input(outage, { reauthRefusal: 'denied' }))
+    ).rejects.toThrow('synthetic outage');
+  });
 });
 
-describe('the receipt of a check', () => {
+describe('the result of a check', () => {
   const actor = { actorId: ACTOR.actorId, sessionId: ACTOR.sessionId };
   const now = '2031-03-01T00:00:00.000Z';
 
-  it.each([{ ok: true }, 'passed', 7, { stepUpId: 1, factorVersion: 'x' }])(
-    'throws on a result it does not recognise instead of reading it as no receipt (%j)',
-    async (odd) => {
-      const check = {
-        assertFresh: () => Promise.resolve(odd as never),
-        assertServerStepUp: () => Promise.resolve(odd as never)
-      };
-      await expect(
-        assertSensitive(
-          check,
-          { idToken: undefined, now, maxAgeSeconds: 600 },
-          actor
-        )
-      ).rejects.toThrow();
-      await expect(
-        assertSensitiveServerOnly(check, { now }, actor)
-      ).rejects.toThrow();
-    }
-  );
-
-  it('accepts no receipt (firebase mode) and a real one', async () => {
-    const receipt = { stepUpId: 'a'.repeat(16), factorVersion: 1 };
-    const none = {
-      assertFresh: () => Promise.resolve(undefined),
-      assertServerStepUp: () => Promise.resolve(undefined)
+  it.each([
+    undefined,
+    { ok: true },
+    'passed',
+    7,
+    { reauthenticated: true },
+    { stepUpId: 'a'.repeat(16), factorVersion: 1 }
+  ])('throws on a result no transaction could confirm (%j)', async (odd) => {
+    const check = {
+      assertFresh: () => Promise.resolve(odd as never),
+      assertServerStepUp: () => Promise.resolve(odd as never)
     };
     await expect(
-      assertSensitiveServerOnly(none, { now }, actor)
-    ).resolves.toBeUndefined();
-    await expect(
-      assertSensitiveServerOnly(
-        { ...none, assertServerStepUp: () => Promise.resolve(receipt) },
-        { now },
+      assertSensitive(
+        check,
+        { idToken: undefined, now, maxAgeSeconds: 600 },
         actor
       )
-    ).resolves.toEqual(receipt);
+    ).rejects.toThrow();
+    await expect(
+      assertSensitiveServerOnly(check, { now }, actor)
+    ).rejects.toThrow();
+  });
+
+  it('hands on a result that can be confirmed', async () => {
+    const check = {
+      assertFresh: () => Promise.resolve(PASSED_CHECK),
+      assertServerStepUp: () => Promise.resolve(PASSED_CHECK)
+    };
+    await expect(
+      assertSensitive(
+        check,
+        { idToken: undefined, now, maxAgeSeconds: 600 },
+        actor
+      )
+    ).resolves.toBe(PASSED_CHECK);
+    await expect(
+      assertSensitiveServerOnly(check, { now }, actor)
+    ).resolves.toBe(PASSED_CHECK);
   });
 });

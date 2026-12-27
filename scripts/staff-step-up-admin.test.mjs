@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { MemoryFirestore } from '../tests/helpers/memory-firestore.ts';
 import {
@@ -12,11 +12,15 @@ import {
   PERMIT as HARNESS_PERMIT,
   makeHarness
 } from '../tests/helpers/step-up-harness.ts';
+import { ISOLATED_C1_PROJECT_ID } from './internal-test-c1-identity.mjs';
 import {
   createPermit,
   describeResult,
+  endSessions,
   parse,
-  resetFactor
+  requireProject,
+  resetFactor,
+  retireLoginFactor
 } from './staff-step-up-admin.mjs';
 
 const NOW = Date.parse('2031-03-01T00:00:00.000Z');
@@ -67,6 +71,130 @@ describe('entry', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+const OTHER_PROJECT = 'project-alpha-demo';
+
+describe('the project it may touch', () => {
+  const terminal = (typed = OTHER_PROJECT, interactive = true) => ({
+    interactive,
+    ask: vi.fn(async () => typed)
+  });
+  const named = { 'production-project': OTHER_PROJECT };
+  const on = (projectId, more = {}) => ({
+    GOOGLE_CLOUD_PROJECT: projectId,
+    ...more
+  });
+
+  it('is the registered test project, without asking', async () => {
+    for (const options of [{}, { apply: true }]) {
+      const at = terminal('', false);
+      await expect(
+        requireProject(on(ISOLATED_C1_PROJECT_ID), options, at)
+      ).resolves.toBe(ISOLATED_C1_PROJECT_ID);
+      expect(at.ask).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([
+    ['no project', undefined, {}],
+    ['an empty project', '', {}],
+    ['another project', OTHER_PROJECT, {}],
+    // It has the shape of a test project, and is not the registered one.
+    ['a lookalike', ISOLATED_C1_PROJECT_ID.replace(/.$/, '2'), {}],
+    ['a different named project', OTHER_PROJECT, { 'production-project': 'x' }],
+    ['a name left out', OTHER_PROJECT, { 'production-project': undefined }],
+    [
+      'the test project as another one',
+      ISOLATED_C1_PROJECT_ID,
+      { 'production-project': ISOLATED_C1_PROJECT_ID }
+    ]
+  ])('refuses %s, dry run or not', async (_name, projectId, options) => {
+    for (const apply of [false, true])
+      await expect(
+        requireProject(on(projectId), { ...options, apply }, terminal())
+      ).rejects.toThrow();
+  });
+
+  it.each(['FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST'])(
+    'refuses while %s is set',
+    async (name) => {
+      await expect(
+        requireProject(
+          on(ISOLATED_C1_PROJECT_ID, { [name]: '127.0.0.1:1' }),
+          {},
+          terminal()
+        )
+      ).rejects.toThrow(name);
+    }
+  );
+
+  it('reads another project once it is named, and writes only after a person types it again', async () => {
+    const reading = terminal('', false);
+    await expect(
+      requireProject(on(OTHER_PROJECT), named, reading)
+    ).resolves.toBe(OTHER_PROJECT);
+    expect(reading.ask).not.toHaveBeenCalled();
+
+    const writing = { ...named, apply: true };
+    await expect(
+      requireProject(on(OTHER_PROJECT), writing, terminal())
+    ).resolves.toBe(OTHER_PROJECT);
+    for (const typed of ['', 'project-beta-demo', `${OTHER_PROJECT} `])
+      await expect(
+        requireProject(on(OTHER_PROJECT), writing, terminal(typed))
+      ).rejects.toThrow(/not the project id/);
+    const pipe = terminal(OTHER_PROJECT, false);
+    await expect(
+      requireProject(on(OTHER_PROJECT), writing, pipe)
+    ).rejects.toThrow(/interactive terminal/);
+    expect(pipe.ask).not.toHaveBeenCalled();
+  });
+
+  // The whole program, not only the check: a dry run of `permit` reads nothing,
+  // so it shows what the program let through without any connection.
+  it.each([
+    ['the test project', ISOLATED_C1_PROJECT_ID, [], 0, /^Dry run/],
+    ['another project', OTHER_PROJECT, [], 1, /Refusing to run/],
+    [
+      'another project, named',
+      OTHER_PROJECT,
+      ['--production-project', OTHER_PROJECT],
+      0,
+      /^Dry run/
+    ],
+    [
+      'a write to it from a pipe',
+      OTHER_PROJECT,
+      ['--production-project', OTHER_PROJECT, '--apply'],
+      1,
+      /interactive terminal/
+    ]
+  ])('as a program: %s', (_name, projectId, more, status, message) => {
+    const environment = {
+      ...process.env,
+      GOOGLE_CLOUD_PROJECT: projectId,
+      STAFF_STEP_UP_PERMIT: PERMIT
+    };
+    delete environment['FIRESTORE_EMULATOR_HOST'];
+    delete environment['FIREBASE_AUTH_EMULATOR_HOST'];
+    const result = spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('./staff-step-up-admin.mjs', import.meta.url)),
+        'permit',
+        '--actor',
+        'actor_alpha',
+        '--operator',
+        'owner_alpha',
+        ...more
+      ],
+      { env: environment, encoding: 'utf8', input: `${projectId}\n` }
+    );
+    expect(result.stdout + result.stderr).toMatch(message);
+    expect(result.stdout + result.stderr).not.toContain(PERMIT);
+    expect(result.status).toBe(status);
   });
 });
 
@@ -241,5 +369,146 @@ describe('reset', () => {
     await expect(
       h.service.enrollStart(ACTOR, HARNESS_PERMIT, undefined)
     ).rejects.toMatchObject({ apiCode: 'AUTHORIZATION_DENIED' });
+  });
+});
+
+describe('end-sessions', () => {
+  const args = { actor: 'actor_alpha', operator: 'owner_alpha', now: NOW };
+  const session = (actorId, revokedAt = null) => ({ actorId, revokedAt });
+  const seed = () =>
+    new MemoryFirestore({
+      calendar_pilot_sessions: {
+        session_one: session('actor_alpha'),
+        session_two: session('actor_alpha'),
+        session_ended: session('actor_alpha', '2031-02-01T00:00:00.000Z'),
+        session_beta: session('actor_beta')
+      },
+      staff_step_up_factors: {
+        actor_alpha: { status: 'active', factorVersion: 1 }
+      }
+    });
+
+  it('only counts them without --apply', async () => {
+    const db = seed();
+    const before = JSON.stringify([...db.docs]);
+    await expect(endSessions(db, { ...args, apply: false })).resolves.toEqual({
+      applied: false,
+      plan: 'end 2 session(s) of actor_alpha'
+    });
+    expect(JSON.stringify([...db.docs])).toBe(before);
+  });
+
+  it("ends every open session of that account, nobody else's, and audits it", async () => {
+    const db = seed();
+    await endSessions(db, { ...args, apply: true });
+    const revokedAt = (id) =>
+      db.read(`calendar_pilot_sessions/${id}`)?.revokedAt;
+    expect(revokedAt('session_one')).toBe('2031-03-01T00:00:00.000Z');
+    expect(revokedAt('session_two')).toBe('2031-03-01T00:00:00.000Z');
+    expect(revokedAt('session_ended')).toBe('2031-02-01T00:00:00.000Z');
+    expect(revokedAt('session_beta')).toBeNull();
+    // The authenticator itself stays as it was.
+    expect(db.read('staff_step_up_factors/actor_alpha')).toEqual({
+      status: 'active',
+      factorVersion: 1
+    });
+    expect(db.auditEvents()).toEqual([
+      {
+        actorId: 'actor_alpha',
+        event: 'sessions_ended',
+        at: '2031-03-01T00:00:00.000Z',
+        factorVersion: null,
+        operatorId: 'owner_alpha'
+      }
+    ]);
+  });
+
+  it('ends nothing when the audit entry cannot be written', async () => {
+    const db = seed();
+    db.failWrite = (path) => path.startsWith('staff_step_up_audit/');
+    await expect(endSessions(db, { ...args, apply: true })).rejects.toThrow();
+    expect(
+      db.read('calendar_pilot_sessions/session_one')?.revokedAt
+    ).toBeNull();
+  });
+
+  it('needs both an account and an operator', async () => {
+    for (const missing of ['actor', 'operator'])
+      await expect(
+        endSessions(seed(), { ...args, [missing]: undefined, apply: true })
+      ).rejects.toThrow(`--${missing}`);
+  });
+});
+
+describe('retire-login-factor', () => {
+  /** Two pages of accounts: two with a second factor, two without. */
+  function accounts() {
+    const totp = { enrolledFactors: [{ uid: 'factor', factorId: 'totp' }] };
+    const users = [
+      { uid: 'uid_one', email: 'one@example.test', multiFactor: totp },
+      { uid: 'uid_two', email: 'two@example.test' },
+      {
+        uid: 'uid_three',
+        email: 'three@example.test',
+        multiFactor: { enrolledFactors: [] }
+      },
+      { uid: 'uid_four', email: 'four@example.test', multiFactor: totp }
+    ];
+    return {
+      listUsers: vi.fn(async (_max, pageToken) =>
+        pageToken === undefined
+          ? { users: users.slice(0, 2), pageToken: 'next' }
+          : { users: users.slice(2) }
+      ),
+      updateUser: vi.fn(async (uid) => ({ uid }))
+    };
+  }
+  const NAMES = /uid_|@example/;
+
+  it('only counts, over every page, without --apply', async () => {
+    const auth = accounts();
+    const result = await retireLoginFactor(auth, { apply: false });
+    expect(result).toEqual({
+      applied: false,
+      plan: 'remove the Firebase second factor of 2 account(s)'
+    });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('removes them from those accounts only, and names nobody', async () => {
+    const auth = accounts();
+    const result = await retireLoginFactor(auth, { apply: true });
+    const none = { multiFactor: { enrolledFactors: null } };
+    expect(auth.updateUser.mock.calls).toEqual([
+      ['uid_one', none],
+      ['uid_four', none]
+    ]);
+    expect(result.applied).toBe(true);
+    expect(result.plan).not.toMatch(NAMES);
+  });
+
+  it('goes on after a failure, then says how many are left without naming them', async () => {
+    const auth = accounts();
+    auth.updateUser.mockRejectedValueOnce(
+      Object.assign(new Error('no such account one@example.test'), {
+        code: 'auth/user-not-found'
+      })
+    );
+    const failure = await retireLoginFactor(auth, { apply: true }).catch(
+      (error) => error
+    );
+    expect(auth.updateUser).toHaveBeenCalledTimes(2);
+    expect(failure.message).toMatch(/^1 of 2 .*auth\/user-not-found/);
+    expect(failure.message).not.toMatch(NAMES);
+  });
+
+  it('does not call it done while Firebase still reports a factor', async () => {
+    const auth = accounts();
+    auth.updateUser.mockResolvedValue({
+      multiFactor: { enrolledFactors: [{ uid: 'factor' }] }
+    });
+    await expect(retireLoginFactor(auth, { apply: true })).rejects.toThrow(
+      /^2 of 2/
+    );
   });
 });

@@ -8,7 +8,7 @@ import {
   type RescheduleRequest,
   type TransitionRequest
 } from '@beauessence/domain';
-import type { StepUpReceipt } from '../auth/step-up/sensitive-operation-gate.js';
+import type { PassedSensitiveCheck } from '../auth/step-up/sensitive-operation-gate.js';
 import type {
   DocumentSnapshot,
   Firestore,
@@ -175,9 +175,9 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
 
   public deleteAppointment(
     request: DeleteAppointmentRequest,
-    stepUp?: StepUpReceipt
+    check: PassedSensitiveCheck
   ): Promise<DeletionResult> {
-    return deleteAppointment(this.booking, request, stepUp);
+    return deleteAppointment(this.booking, request, check);
   }
 
   public reschedule(

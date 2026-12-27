@@ -384,8 +384,10 @@ resource "google_logging_metric" "outbox_heartbeat" {
 # lines and the ingestion delay of up to 10 minutes
 # (https://docs.cloud.google.com/logging/docs/logs-based-metrics/troubleshooting,
 # 2026-12-27). The sum over all series keeps a new revision, which starts its own
-# series, from looking like silence. It stays open while the silence lasts, so
-# there is one message for it, not one a minute.
+# series, from looking like silence. There is one message for a silence, not one a
+# minute. Google closes the incident by itself after auto_close plus 24 hours
+# without data, about 8 days here; that does not mean the worker is back (same
+# page as the missing-data setting).
 resource "google_monitoring_alert_policy" "outbox_silent" {
   count        = local.apply_enabled ? 1 : 0
   project      = var.project_id

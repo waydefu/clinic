@@ -1,4 +1,4 @@
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { UtcIsoTimestampSchema } from '@beauessence/contracts';
 import { STEP_UP_VALIDITY_SECONDS } from '@beauessence/domain/step-up.node';
@@ -125,22 +125,25 @@ export type StepUpCheck = 'reauth' | 'none';
 
 /**
  * Reads the session and factor and returns the live verification for this
- * session. Used by the one shared sensitive-operation check; it throws the
- * fixed step-up errors and never says why a record was refused.
+ * session. Used by the one shared sensitive-operation check, before and again
+ * inside the operation's transaction; it throws the fixed step-up errors and
+ * never says why a record was refused.
  */
 export async function readServerStepUp(
   db: Firestore,
   actorId: string,
   sessionId: string | undefined,
-  nowMs: number
+  nowMs: number,
+  transaction?: Transaction
 ): Promise<StepUpEvidence> {
   if (sessionId === undefined || sessionId === '')
     throw new StepUpError('STEP_UP_REQUIRED');
-  const [sessionSnap, factorSnap] = await Promise.all([
-    db.collection(STEP_UP_COLLECTIONS.sessions).doc(sessionId).get(),
-    db.collection(STEP_UP_COLLECTIONS.factors).doc(actorId).get()
-  ]);
-  const identity = sessionSnap.exists
+  const refs = [
+    db.collection(STEP_UP_COLLECTIONS.sessions).doc(sessionId),
+    db.collection(STEP_UP_COLLECTIONS.factors).doc(actorId)
+  ] as const;
+  const [sessionSnap, factorSnap] = await (transaction ?? db).getAll(...refs);
+  const identity = sessionSnap?.exists
     ? parseRecord(SessionIdentitySchema, sessionSnap.data())
     : undefined;
   if (
@@ -150,8 +153,8 @@ export async function readServerStepUp(
   )
     throw new AuthenticationRequiredError();
   // A damaged verification field is a session that has not entered a code.
-  const session = parseRecord(SessionStepUpSchema, sessionSnap.data());
-  if (!factorSnap.exists) throw new StepUpError('STEP_UP_NOT_ENROLLED');
+  const session = parseRecord(SessionStepUpSchema, sessionSnap?.data());
+  if (!factorSnap?.exists) throw new StepUpError('STEP_UP_NOT_ENROLLED');
   const factor = parseRecord(FactorRecordSchema, factorSnap.data());
   if (factor === undefined) throw new StepUpError('STEP_UP_REQUIRED');
   if (factor.status !== 'active') throw new StepUpError('STEP_UP_NOT_ENROLLED');

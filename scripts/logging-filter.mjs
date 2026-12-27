@@ -8,7 +8,10 @@
  * parentheses: OR binds tighter than AND there, which most readers do not
  * expect.
  *
- * A missing field never matches, `!=` included.
+ * As in Cloud Logging, letter case does not matter, a value is read as the type
+ * of the field (`"60"` is 60 on a number), and a missing field never matches,
+ * `!=` included. A value that cannot be read as the type of the field throws:
+ * Cloud Logging says nothing and never matches, so the filter is a mistake.
  */
 const TOKEN =
   /\s*(?:(\(|\))|(AND|OR)\b|([A-Za-z][\w.]*)(!=|>=|=)(?:"((?:\\.|[^"\\])*)"|(-?\d+(?:\.\d+)?)(?![\w.])))/uy;
@@ -30,19 +33,28 @@ function tokenize(filter) {
             kind: 'term',
             path: path.split('.'),
             operator,
-            value:
-              number === undefined ? JSON.parse(`"${string}"`) : Number(number)
+            value: number ?? JSON.parse(`"${string}"`)
           }
     );
   }
   return tokens;
 }
 
+const NUMBER = /^[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/iu;
+const fold = (text) => text.normalize('NFKC').toLowerCase();
+
 function matchesTerm({ path, operator, value }, entry) {
-  const actual = path.reduce((current, field) => current?.[field], entry);
-  if (typeof actual !== typeof value) return false;
-  if (operator === '>=') return actual >= value;
-  return operator === '=' ? actual === value : actual !== value;
+  const field = path.reduce((current, name) => current?.[name], entry);
+  if (field === undefined) return false;
+  const isNumber = typeof field === 'number';
+  if (!(isNumber ? NUMBER.test(value) : typeof field === 'string'))
+    throw new Error(
+      `The logging filter compares ${path.join('.')} with a value of another type: ${value}`
+    );
+  const actual = isNumber ? field : fold(field);
+  const wanted = isNumber ? Number(value) : fold(value);
+  if (operator === '>=') return actual >= wanted;
+  return operator === '=' ? actual === wanted : actual !== wanted;
 }
 
 /** True when a log-based metric with this filter counts this log entry. */

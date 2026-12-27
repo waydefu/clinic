@@ -439,7 +439,7 @@ function createBoundService(
     { next: () => 'corr_server_001' },
     patients,
     { readNames: readConsultantNames },
-    firebaseModeGate()
+    firebaseModeGate('reauth_token_alpha')
   );
   // An anonymous intake needs a limiter; these tests are about other rules.
   const createWithLimiter = service.create.bind(service);
@@ -1741,7 +1741,12 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
     const { assertCanDelete, deleteAppointment, service } = createBoundary();
 
     await expect(
-      service.delete('appointment_server_001', DELETE_COMMAND, STAFF)
+      service.delete(
+        'appointment_server_001',
+        DELETE_COMMAND,
+        'reauth_token_alpha',
+        STAFF
+      )
     ).resolves.toEqual({
       appointmentId: 'appointment_server_001',
       deleted: true,
@@ -1753,6 +1758,18 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
       audit: { reasonCode: 'created_in_error' }
     });
   });
+
+  it.each([undefined, 'reauth_token_beta'])(
+    'refuses a deletion with re-login token %j as 403 and writes nothing',
+    async (token) => {
+      const { deleteAppointment, service } = createBoundary();
+
+      await expect(
+        service.delete('appointment_server_001', DELETE_COMMAND, token, STAFF)
+      ).rejects.toMatchObject({ apiCode: 'AUTHORIZATION_DENIED' });
+      expect(deleteAppointment).not.toHaveBeenCalled();
+    }
+  );
 
   it('corrects a no-show with the server role, the closed reason and a scoped idempotency key', async () => {
     const { assertCanCorrectNoShow, correctNoShow, service } = createBoundary();
@@ -1875,7 +1892,12 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
     assertCanDelete.mockRejectedValueOnce(new Error('denied'));
 
     await expect(
-      service.delete('appointment_server_001', DELETE_COMMAND, STAFF)
+      service.delete(
+        'appointment_server_001',
+        DELETE_COMMAND,
+        'reauth_token_alpha',
+        STAFF
+      )
     ).rejects.toThrow('denied');
     expect(deleteAppointment).not.toHaveBeenCalled();
   });

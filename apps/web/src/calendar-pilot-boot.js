@@ -1,5 +1,6 @@
 import {
   CALENDAR_PILOT_AUTH_OUTCOME,
+  SESSION_EXPIRED_MESSAGE,
   clearCalendarPilotClientAuthState,
   calendarPilotAuthenticationGeneration,
   verifyCalendarPilotClientSession,
@@ -201,7 +202,7 @@ export function showBootFailure() {
  * mountRoot()、setCsrfToken(value)、registerReauthBridge()、bootStatusView(message)、
  * showLogin(message)、showLoadError(error)、showLogoutLocked()、
  * renderApplication()、handoffToStaffWorkbench()、awaitFirstAuthState(auth)、
- * completeGoogleSignIn()。
+ * completeGoogleSignIn({ loginSecondFactor })。
  */
 export async function bootCalendarPilot(ops) {
   const bootGeneration = calendarPilotAuthenticationGeneration();
@@ -270,7 +271,7 @@ export async function bootCalendarPilot(ops) {
       if (!verified) {
         ops.setCsrfToken(undefined);
         if (!isCalendarPilotLogoutInProgress(sessionStorage))
-          ops.showLogin('登入已經過期，請再登入一次。');
+          ops.showLogin(SESSION_EXPIRED_MESSAGE);
         return;
       }
       if (bootGeneration !== calendarPilotAuthenticationGeneration()) return;
@@ -304,7 +305,9 @@ export async function bootCalendarPilot(ops) {
     throw error;
   }
   try {
-    const result = await ops.completeGoogleSignIn();
+    // 伺服器說登入只要 Google 帳號（none）才跳過舊驗證器的設定；舊版 API 沒有這一欄。
+    const { loginSecondFactor } = config;
+    const result = await ops.completeGoogleSignIn({ loginSecondFactor });
     if (result.outcome === CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED) {
       ops.setCsrfToken(result.csrfToken);
       const verified = await verifyCalendarPilotClientSession(
@@ -313,7 +316,7 @@ export async function bootCalendarPilot(ops) {
       if (!verified) {
         ops.setCsrfToken(undefined);
         if (!isCalendarPilotLogoutInProgress(sessionStorage))
-          ops.showLogin('登入已經過期，請再登入一次。');
+          ops.showLogin(SESSION_EXPIRED_MESSAGE);
         return;
       }
       if (isCalendarPilotLogoutInProgress(sessionStorage)) return;

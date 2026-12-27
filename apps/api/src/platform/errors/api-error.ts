@@ -217,7 +217,7 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   PATIENT_ACTIVE_RECORD_EXISTS:
     '這支電話和生日已經有一筆使用中的資料，不能復原這一筆。請到「待確認的新紀錄」確認身分；沒列出的話，請交給維護者。',
   PATIENT_MERGE_BOOKING_LIMIT:
-    '兩筆資料合起來，尚未完成的預約會超過 2 筆。請先完成或取消其中一筆預約，再確認身分。',
+    '兩筆資料合起來，尚未完成的預約會超過 2 筆。請先完成或取消其中一筆預約，再確認身分。回診指示先不要登錄，確認身分後再登錄。',
   PATIENT_MERGE_FOLLOW_UPS_CONFLICT:
     '兩筆資料都有回診紀錄，系統不能決定要留哪一筆。請交給維護者處理，不要重複送出。',
   PATIENT_MERGE_OTHER_ACTIVE_RECORD:

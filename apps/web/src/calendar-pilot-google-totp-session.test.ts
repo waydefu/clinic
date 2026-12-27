@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CALENDAR_PILOT_AUTH_OUTCOME,
   CALENDAR_PILOT_LOGOUT_GUARD_KEY,
+  SESSION_EXPIRED_MESSAGE,
+  SIGN_IN_REFUSED_MESSAGE,
   STALE_FIRST_FACTOR_REAUTH_MESSAGE,
   TOTP_ENROLLMENT_REAUTH_MESSAGE,
   abandonFirebaseClientSession,
@@ -306,6 +308,89 @@ describe('completeGoogleSignIn', () => {
         '還是無法登入，這個 Google 帳號可能沒有工作臺的使用權限。請改用其他帳號登入，或請主管確認。'
     });
     expect(ports.signOut).toHaveBeenCalledOnce();
+  });
+
+  // STAFF-STEP-UP-2026-12-17：新模式登入只選 Google 帳號。
+  describe('with loginSecondFactor', () => {
+    const noFactor = { syntheticId: 'staff_synthetic_002' };
+
+    it('none, no old factor: goes straight to a session and enrolls nobody', async () => {
+      const bench = portsWith({
+        loginSecondFactor: 'none',
+        getRedirectResult: vi.fn(() => Promise.resolve({ user: noFactor }))
+      });
+
+      const result = await completeGoogleSignIn(bench.ports);
+
+      expect(result.outcome).toBe(CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED);
+      expect(bench.enroll).not.toHaveBeenCalled();
+      expect(bench.promptTotp).not.toHaveBeenCalled();
+      expect(bench.signOut).not.toHaveBeenCalled();
+      expect(bench.createCalendarSession).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['firebase', undefined])(
+      '%s, no old factor: still enrolls first',
+      async (loginSecondFactor) => {
+        const bench = portsWith({
+          loginSecondFactor,
+          getRedirectResult: vi.fn(() => Promise.resolve({ user: noFactor }))
+        });
+
+        const result = await completeGoogleSignIn(bench.ports);
+
+        expect(result).toEqual({
+          outcome: CALENDAR_PILOT_AUTH_OUTCOME.NEEDS_REAUTHENTICATION,
+          message: TOTP_ENROLLMENT_REAUTH_MESSAGE
+        });
+        expect(bench.enroll).toHaveBeenCalledTimes(1);
+        expect(bench.createCalendarSession).not.toHaveBeenCalled();
+      }
+    );
+
+    it('none, old factor still on the account: asks for that code, then signs in', async () => {
+      const mfaRequired = Object.assign(new Error('mfa'), {
+        code: 'auth/multi-factor-auth-required'
+      });
+      const bench = portsWith({
+        loginSecondFactor: 'none',
+        getRedirectResult: vi.fn(() => Promise.reject(mfaRequired))
+      });
+
+      const result = await completeGoogleSignIn(bench.ports);
+
+      expect(result.outcome).toBe(CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED);
+      expect(bench.promptTotp).toHaveBeenCalledTimes(1);
+      expect(bench.enroll).not.toHaveBeenCalled();
+      expect(bench.createCalendarSession).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['just picked the account', { user: noFactor }, SIGN_IN_REFUSED_MESSAGE],
+      ['a sign-in the browser kept', null, SESSION_EXPIRED_MESSAGE]
+    ])(
+      'none, refused (%s): never says a code is still missing',
+      async (_label, redirectResult, message) => {
+        const bench = portsWith({
+          loginSecondFactor: 'none',
+          getRedirectResult: vi.fn(() => Promise.resolve(redirectResult)),
+          resolveBootUser: vi.fn(() => Promise.resolve(noFactor)),
+          createCalendarSession: vi.fn(() =>
+            Promise.reject(authenticationRequired())
+          )
+        });
+
+        const result = await completeGoogleSignIn(bench.ports);
+
+        expect(result).toEqual({
+          outcome: CALENDAR_PILOT_AUTH_OUTCOME.NEEDS_REAUTHENTICATION,
+          message
+        });
+        expect(message).not.toBe(STALE_FIRST_FACTOR_REAUTH_MESSAGE);
+        expect(message).not.toContain('驗證碼這一步');
+        expect(bench.signOut).toHaveBeenCalledTimes(1);
+      }
+    );
   });
 
   it('marks a failed first-time setup', async () => {

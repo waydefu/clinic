@@ -174,6 +174,19 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 3. 在私有設定檔把 `firestore_database_id` 設成新 database 的名稱，除了步驟 1 的三個
    排程，其他值不動，產生計畫。計畫只能有三個服務（沒開日曆同步就是兩個）各多一個
    `FIRESTORE_DATABASE_ID`，而且值相同，最多再加上三個排程改成暫停；有別的變更就停手。
+   用開窗檢查確認（員工驗證碼已開窗的，再加上
+   [staff-step-up.md](staff-step-up.md) 的 `--expect-step-up`）：
+
+   ```bash
+   node scripts/c1-window-plan-check.mjs <計畫.json> \
+     --expect-database <新 database 的名稱>
+   ```
+
+   開窗檢查不會提醒兩件事，要自己看：
+
+   - 映像與其他環境變數有沒有跟著變：看 `terraform show <計畫檔>`。
+   - 排程本來就沒有暫停、計畫又沒有要改它：看 `terraform show -json <計畫檔>` 裡三個排程的 `paused`。
+
 4. 套用。三個服務要在同一次套用裡一起換，不要分兩次。
 5. **重新部署 Hosting。** `/v1/**` 固定指向 Hosting 部署當下的 API 版本；不重新
    部署，客人與員工的操作仍會進舊版本，也就是寫進舊 database。
@@ -191,7 +204,8 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
    2. 做 §4.5 第 1 項：清掉跟著備份回來的舊登入與驗證狀態。沒清完不得開放。
    3. 開放新 database 的寫入，到期時間設短，只夠做完 V5、V6。開放要另外核准；這段時間
       客人的預約也會進來。
-   4. 做 V5、V6。沒過就立刻改回停寫。
+   4. 做 V5、V6。outbox 排程還暫停著，V5 的預約不會自己寫進日曆：做 V6 之前先手動執行
+      一次 outbox，這一步也要列進核准的操作包。沒過就立刻改回停寫。
    5. 都過了，照 §4.5 其餘各項正式恢復。
 
 **切換以後不可以退到切換前的版本。** 資料庫的設定跟著每一次部署的版本走，切換前部署的
@@ -201,7 +215,8 @@ Cloud Run 版本（映像相同也一樣）開的是舊 database，Hosting 的�
 `FIRESTORE_DATABASE_ID`。舊 database 一直維持停寫，誤退時寫入會被擋下，不會兩邊各寫各的。
 
 **之後每一次套用都要帶著 `firestore_database_id`。** 私有設定檔漏了它，下一次套用
-就會把三個服務切回 `(default)`。產生計畫後先看有沒有 `FIRESTORE_DATABASE_ID` 的變更。
+就會把三個服務切回 `(default)`。產生計畫後先看有沒有 `FIRESTORE_DATABASE_ID` 的變更；開窗檢查沒帶
+`--expect-database` 時，會擋下這種變更。
 
 **在自己電腦上跑的腳本不會跟著切。** 它們讀的是當下終端機的環境變數，所以切換後要
 先設定 `FIRESTORE_DATABASE_ID` 再執行。腳本會先印出 `Firestore database: <名稱>`，
@@ -224,7 +239,13 @@ worker 的「備份失敗」告警會跟著改看新 database。新 database 還
 
 **切回來：** 一樣先停寫，把 `firestore_database_id` 改回空字串，再從步驟 3 走一次
 （步驟 6 的 `databaseId` 要是 `(default)`）。切換期間寫進新 database 的預約**不會**
-自動回到 `(default)`；切回去之前先決定這段資料由誰、怎麼補登。
+自動回到 `(default)`；切回去之前先決定這段資料由誰、怎麼補登。步驟 3 的計畫這時是三個服務各少一個
+`FIRESTORE_DATABASE_ID`，開窗檢查改用：
+
+```bash
+node scripts/c1-window-plan-check.mjs <計畫.json> \
+  --expect-database default
+```
 
 官方文件（2026-12-27 查）：
 [使用多個 database](https://firebase.google.com/docs/firestore/manage-databases)、
@@ -293,7 +314,9 @@ node scripts/recovery-clone-verify.mjs \
    讓全部驗證記號失效、重套還原點之後的驗證器重設紀錄（見
    [員工驗證碼 runbook](staff-step-up.md)）。做法要在核准的操作包內寫明。
 2. 只有上一步、停寫、還原驗證與解禁授權均已確認後，才解除實際生效且經驗證的維護
-   控制，恢復 worker 排程；不要以修改本機 static gate 或切換 UI 代替驗證。
+   控制，恢復 worker 排程；不要以修改本機 static gate 或切換 UI 代替驗證。唯一的例外
+   是切換 database 時，§4.3.1 步驟 7.3 為了做 V5、V6 的短時間開放：那一次另外核准，沒過
+   就改回停寫，也不算正式恢復。
 3. 執行一次完整對帳，把日曆拉回與 Firestore 一致（見
    [worker 執行與對帳計畫](../architecture/worker-runtime-and-reconciliation-plan-2026-07-24.md)）。
 4. 清點**還原時間點之後遺失的操作**，交給櫃台以紙本紀錄補登。

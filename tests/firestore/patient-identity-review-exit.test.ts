@@ -33,6 +33,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 // IDENTITY-REVIEW-EXITS-2026-12-23: the two ways the counter ends the "counter
 // must confirm" flag. Synthetic data only; one transaction, all or nothing.
@@ -200,6 +201,7 @@ async function seedLateArchived(id: string): Promise<void> {
 
 async function archive(id: string): Promise<void> {
   await retention.archive({
+    check: PASSED_CHECK,
     ...retentionBase,
     idempotencyKey: `archive-${id}`,
     patientId: id,
@@ -209,6 +211,7 @@ async function archive(id: string): Promise<void> {
 
 async function permanentlyDelete(id: string): Promise<void> {
   await retention.permanentlyDelete({
+    check: PASSED_CHECK,
     ...retentionBase,
     idempotencyKey: `delete-${id}`,
     patientId: id,
