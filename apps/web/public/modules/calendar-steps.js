@@ -57,9 +57,9 @@ export async function createSteps(k) {
   const full = new Set();
   const isFull = ({ startsAt }) => full.has(Date.parse(startsAt));
   /**
-   * 每一筆送出去、還不知道結果的決定：{ 候選編號: [{ label, flying, since }] }。flying＝
-   * 還沒有回答；since＝之後重讀，第一次看到它還在清單上是什麼時候。只記在這裡，不記在卡
-   * 片的資料上：清單一重畫，那一份就換掉了。
+   * 每一筆送出去、還不知道結果的決定：{ 候選編號: [{ label, at, since }] }。at＝什麼時候
+   * 知道收不到回答，還在等的沒有；since＝之後重讀，第一次看到它還在清單上是什麼時候。只記
+   * 在這裡，不記在卡片的資料上：清單一重畫，那一份就換掉了。
    */
   const lost = new Map();
   /** 正在回來、清單還沒重讀好：這時到的結果等它畫好再說。 */
@@ -68,7 +68,7 @@ export async function createSteps(k) {
   const taken = new Map();
 
   const lostOf = (id) => lost.get(id) ?? [];
-  const flying = (id) => lostOf(id).find((one) => one.flying);
+  const flying = (id) => lostOf(id).find(({ at }) => at === undefined);
   /**
    * 那一格可能已經是忙碌，不能叫人去刪。重讀過還在、人又按了「不採用」的，以「不採用」為
    * 準；「不採用」被擋下就又算數。
@@ -93,8 +93,9 @@ export async function createSteps(k) {
   /** 記下來的那一步；步驟單關著的是負的。 */
   const signed = (id) => (progress()[id] ?? 0) % 8;
   const stepOf = (id) => Math.abs(signed(id));
+  // 改版前存的 6 是「建好以後改設成忙碌，還不知道有沒有設成」。
   for (const [id, step] of Object.entries(progress()))
-    if (Math.abs(step) > 7) lost.set(id, [{ label: SET_BUSY }]);
+    if (Math.abs(step) > 5) lost.set(id, [{ label: SET_BUSY, at: 0 }]);
   const find = (id) => candidates.find((item) => item.candidateId === id);
   const timeOf = ({ startsAt, endsAt }) =>
     startsAt && endsAt ? k.rangeParts(startsAt, endsAt) : undefined;
@@ -175,6 +176,7 @@ export async function createSteps(k) {
     sheet = undefined;
     const id = own.candidate.candidateId;
     rest(id);
+    if (!find(id) && !flying(id)) gone(id);
     remind();
     // 回到打開它的那一列；那一筆已經拿掉的，回到原位的提醒。
     (
@@ -378,7 +380,7 @@ export async function createSteps(k) {
     const open = sheet?.kind === 'book' && sheet.candidate.candidateId === id;
     if (created) {
       mark(id, open ? 2 : -2);
-      if (!open && !find(id)) gone(id);
+      if (!open && !find(id) && !flying(id)) gone(id);
     } else if (!unknown) mark(id);
     const failure = `預約沒有建立：${reason}`;
     if (open) return go(created ? 2 : 1, !created && !unknown && failure);
@@ -526,7 +528,7 @@ export async function createSteps(k) {
    * 自己打開。
    */
   function deciding({ candidateId: id }, label) {
-    lost.set(id, [...lostOf(id), { label, flying: true }]);
+    lost.set(id, [...lostOf(id), { label }]);
     mark(id, sheet.kind === 'book' ? 2 : -stepOf(id));
     hold(id, 'true');
   }
@@ -540,7 +542,7 @@ export async function createSteps(k) {
     const own = flying(id);
     let left = error ? lostOf(id).filter((one) => one !== own) : [];
     if (error && !k.isRefusal(error)) {
-      own.flying = false;
+      own.at = Date.now();
       // 不知道有沒有拿掉：之前重讀過還在的，當作沒有做成。
       if (own.label !== SET_BUSY) left = left.filter(({ since }) => !since);
       left.push(own);
@@ -557,11 +559,16 @@ export async function createSteps(k) {
     return left.at(-1)?.label;
   }
 
-  /** 不在清單上了：預約已經建好的，日曆上那一格還要刪；可能是忙碌的不叫人刪，也不再記。 */
+  /**
+   * 不在清單上了：預約已經建好的，日曆上那一格還要刪；可能是忙碌的不叫人刪。步驟單還開
+   * 著就還能再按，建立預約也可能還沒有結果：不知道結果的留著，之後才對得起來。這時才按的
+   * 「不採用」，不會是它把這一筆拿掉的，所以不算重讀過還在。
+   */
   function gone(id) {
     const left = stepOf(id) % 4 > 1 && !maybeBusy(id);
-    // 還在建立預約的，等有了結果才用得到。
-    if (!sending.has(id)) lost.delete(id);
+    if (sending.has(id) || sheet?.candidate.candidateId === id)
+      for (const one of lostOf(id)) one.since = undefined;
+    else lost.delete(id);
     mark(id, left ? 3 : 0);
   }
 
@@ -774,9 +781,12 @@ export async function createSteps(k) {
     const fields = Object.fromEntries(new FormData(form));
     const { busyReason, startDate, endDate } = fields;
     if (!busyReason) throw invalid('請選原因。', 'busyReason');
+    // 日期欄收得下五、六位數的年份。
+    const longYear = (name) => /^\d{5}/u.test(String(fields[name]));
     if (fields.timeKind === 'all_day') {
-      if (!startDate) throw invalid('請選擇開始日期。', 'startDate');
-      if (!endDate || endDate <= startDate)
+      if (!startDate || longYear('startDate'))
+        throw invalid('請選擇開始日期。', 'startDate');
+      if (!endDate || longYear('endDate') || endDate <= startDate)
         throw invalid('整天忙碌的結束日期必須晚於開始日期。', 'endDate');
       return {
         kind: 'busy',
@@ -786,14 +796,11 @@ export async function createSteps(k) {
     }
     const [startsAt, endsAt] = ['busyStart', 'busyEnd'].map((name) => {
       for (const part of [`${name}Date`, `${name}Time`])
-        if (!fields[part]) throw invalid('請選擇完整日期與時間。', part);
-      const at = new Date(
+        if (!fields[part] || longYear(part))
+          throw invalid('請選擇完整日期與時間。', part);
+      return new Date(
         `${fields[`${name}Date`]}T${fields[`${name}Time`]}:00+08:00`
-      );
-      // 年份打成五位數之類的，讀不成時間。
-      if (Number.isNaN(at.getTime()))
-        throw invalid('請選擇完整日期與時間。', `${name}Date`);
-      return at.toISOString();
+      ).toISOString();
     });
     if (endsAt <= startsAt)
       throw invalid('忙碌結束時間必須晚於開始時間。', 'busyEndTime');
@@ -904,9 +911,10 @@ export async function createSteps(k) {
         const step = signed(id);
         if (find(id)) {
           // 還在清單上，可能只是還沒寫完：過了一分鐘還在，才當作沒有做成。太早當作沒做，寫
-          // 完以後會叫人刪掉剛設好的忙碌。
+          // 完以後會叫人刪掉剛設好的忙碌。斷線以前就開始讀的清單是舊的，不算看到。
           const now = Date.now();
-          for (const one of lostOf(id)) if (!one.flying) one.since ??= now;
+          for (const one of lostOf(id))
+            if (one.at < next.readAt) one.since ??= now;
           lost.set(
             id,
             lostOf(id).filter(({ since = now }) => now - since <= 60_000)

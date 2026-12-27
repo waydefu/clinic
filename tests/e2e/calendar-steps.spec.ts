@@ -1341,7 +1341,25 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       const leave = () => {
         state.candidates = [busy('cand_after', 5)];
       };
-      return { book, leave, reread, send, shut, state };
+      /** 按了重新整理，清單照現在的樣子卡著；回傳的函式放行並等它畫好。 */
+      const slowly = async () => {
+        const { held, release } = gate();
+        const { candidates } = state;
+        await page.route(
+          '**/v1/calendar/candidates',
+          async (route) => {
+            await held;
+            await route.fulfill({ json: candidates });
+          },
+          { times: 1 }
+        );
+        await page.locator('[data-refresh]').click();
+        return async () => {
+          release();
+          await expect(page.locator('[data-refresh]')).toBeEnabled();
+        };
+      };
+      return { book, leave, reread, send, shut, slowly, state };
     }
     const BUSY_TAKEN = {
       error: {
@@ -1435,6 +1453,80 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       leave();
       await reread();
       await expect(reminder(page)).toContainText(REMIND);
+    });
+
+    test('步驟單開著時清單重畫，那一筆已經不在：再按「不採用」也不叫人去刪', async ({
+      page
+    }) => {
+      const { book, leave, send, shut, slowly } = await start(page);
+      await book();
+      await send('忙碌', '斷線');
+      await shut();
+      // 其實設好了。清單還在讀的時候又打開步驟單。
+      leave();
+      const drawn = await slowly();
+      await row(page, '客人預約').click();
+      await drawn();
+      await expect(card(page)).toHaveCount(0);
+      await expect(await send('客人預約', '時段有客人')).toHaveText(
+        '這筆剛被別人處理過，已經不在清單上。'
+      );
+      await guest(page).getByRole('button', { name: '知道了' }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(reminder(page)).toHaveCount(0);
+      expect(await stored(page)).not.toContain(ID);
+    });
+
+    test('步驟單開著時清單重畫，那一筆已經不在：再按「忙碌」被擋下，也不說資料沒有變', async ({
+      page
+    }) => {
+      const { leave, send, shut, slowly } = await start(page);
+      await send('忙碌', '斷線');
+      await shut();
+      leave();
+      const drawn = await slowly();
+      await row(page, '忙碌').click();
+      await drawn();
+      await expect(card(page)).toHaveCount(0);
+      await expect(await send('忙碌', '太快')).toContainText(
+        '不確定「設成忙碌時段」有沒有完成'
+      );
+    });
+
+    test('送出以前就開始讀的清單，畫好時那一筆還在：不當作沒有設成忙碌', async ({
+      page
+    }) => {
+      const { book, leave, reread, send, shut, slowly } = await start(page);
+      await book();
+      const drawn = await slowly();
+      await send('忙碌', '斷線');
+      await shut();
+      // 其實設好了，畫出來的是舊的清單。
+      leave();
+      await drawn();
+      await send('都不是', '斷線');
+      await shut();
+      await reread();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toHaveCount(0);
+    });
+
+    test('改版前記下的「忙碌不明」，重新整理後那一筆不在了：不叫人去刪', async ({
+      page
+    }) => {
+      const { leave } = await start(page);
+      await page.evaluate(
+        (id) =>
+          sessionStorage.setItem('calPilotSteps', JSON.stringify({ [id]: -6 })),
+        ID
+      );
+      leave();
+      await page.reload();
+      await expect(page.locator('[data-candidates] > .cp-event')).toHaveCount(
+        1
+      );
+      await expect(reminder(page)).toHaveCount(0);
+      expect(await stored(page)).not.toContain(ID);
     });
 
     test('先「忙碌」不明，才說預約已經建好了，「不採用」被擋下：不叫人去刪', async ({
@@ -1583,6 +1675,13 @@ test.describe('忙碌', () => {
     await expect(dialog.getByRole('button', { name: '改時間' })).toHaveCount(0);
     await dialog.getByText('其他', { exact: true }).click();
     await dialog.getByLabel('時間類型').selectOption('all_day');
+    // 日期欄收得下五位數的年份：不送出，寫在那一格下面。
+    await dialog.locator('[name="startDate"]').fill('12030-09-10');
+    await dialog.locator('[name="endDate"]').fill('12030-09-12');
+    await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('請選擇開始日期。');
+    await expect(dialog.locator('[name="startDate"]')).toBeFocused();
+    expect(state.decisions).toEqual([]);
     await dialog.locator('[name="startDate"]').fill('2030-09-10');
     await dialog.locator('[name="endDate"]').fill('2030-09-12');
     await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
