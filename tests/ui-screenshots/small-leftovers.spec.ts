@@ -301,9 +301,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await staff(page, 'front');
     await doubleText(page);
-    await openForms(page, (name) =>
-      shot(page, `工作臺-${name}文字放大200%`)
-    );
+    await openForms(page, (name) => shot(page, `工作臺-${name}文字放大200%`));
   });
 
 for (const [width, height] of [
