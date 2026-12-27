@@ -1839,8 +1839,9 @@
       var(--control-height-md) minmax(0, auto) minmax(max-content, 1fr)
       auto;
   }
-  /* 電話那一欄照號碼的長度；跨欄的時間和項目不把它撐寬，狀態的圖示才不會被擠小。 */
-  .appt-row.is-find :is(.appt-when, .appt-what) {
+  /* 電話那一欄照號碼的長度；跨欄的時間、項目和諮詢師選單（名字可能很長）不把它撐寬，狀態的
+     圖示才不會被擠小，整頁也不會比畫面寬。 */
+  .appt-row.is-find :is(.appt-when, .appt-what, .appt-consultant) {
     min-width: 100%;
     width: 0;
   }
@@ -2150,6 +2151,10 @@
 }
 .appt-panel {
   --ink-muted: var(--ink-muted-plain);
+}
+/* 單選、勾選與欄位名是要讀、要選的字，灰字會像不能選：用正文色。 */
+.appt-panel label {
+  color: var(--ink);
 }
 .appt-row.is-open .appt-status.is-overdue,
 .wk-open .wk-status.is-late {

@@ -229,6 +229,8 @@ for (const [width, percent] of [
     await panel.getByRole('button', { name: '登錄回診' }).click();
     const form = panel.locator('.followup-form');
     await form.locator('select[name="status"]').selectOption('required');
+    // 月曆載好之前先佔著位子，說明也在裡面：等換上真的月曆才量。
+    await expect(form.locator('.sc:not(.is-hold)')).toBeVisible();
     await expect(form.locator('.sc-note')).toContainText('有底色的日期才能約');
     if (percent > 100) await doubleText(page, percent);
     expect(await broken(page, 'follow-up-section', '.contact-line')).toEqual(
@@ -269,6 +271,9 @@ for (const [width, percent] of [
   }) => {
     await open(page, () => ({ rows: DAY() }), width, at('14:05'));
     await showPanel(page, 'booking-section');
+    await expect(
+      page.locator('#booking-section .sc:not(.is-hold)')
+    ).toBeVisible();
     await expect(page.locator('#booking-section .sc-note')).toContainText(
       '有底色的日期才能約'
     );

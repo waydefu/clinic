@@ -2233,7 +2233,7 @@ select {
   inset: 50% auto auto 50%;
   justify-items: center;
   max-width: 100%;
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--space-xs) min(var(--space-sm), 5vw);
   position: absolute;
   text-align: center;
   transform: translate(-50%, -50%);

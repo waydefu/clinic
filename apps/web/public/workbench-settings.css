@@ -10,6 +10,7 @@
   syntax: '<number>';
 }
 
+/* 橫條算好的長度（.st-seg）。 */
 @property --at {
   inherits: false;
   initial-value: 0px;
@@ -20,7 +21,37 @@
   initial-value: 0px;
   syntax: '<length>';
 }
-@property --frame {
+@property --text {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --short {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --end {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --start {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --both {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --x {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --drop {
   inherits: false;
   initial-value: 0px;
   syntax: '<length>';
@@ -30,6 +61,27 @@
   initial-value: 0px;
   syntax: '<length>';
 }
+@property --edge {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --pad {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --above {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --wide {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+
 @property --from {
   inherits: false;
   initial-value: 0;
@@ -273,11 +325,25 @@
 }
 
 /* ---------- 營業時間 ---------- */
-/* 七天共用同一組欄寬：有的日子刪除鍵比較多，鐘點仍對得到每一條的格線。 */
+/* 七天共用同一組欄寬：鐘點對得到每一條的格線。一天有兩段以上時，一段一行。 */
 .st-week {
   column-gap: var(--space-xs);
   display: grid;
   grid-template-columns: var(--space-lg) minmax(0, 1fr) auto;
+}
+
+.st-lines {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: subgrid;
+  row-gap: var(--space-3xs);
+}
+
+.st-line {
+  align-items: center;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
 }
 
 .st-day {
@@ -332,29 +398,41 @@
   position: relative;
 }
 
-/* 色塊照真正的起訖畫；可以按的外框至少撐到放得下時間字，並貼在軸內。1cqw 是整條軸的
-   百分之一。 */
+/* 框照真正的起訖畫，1cqw 是整條軸的百分之一。時間字放得下就寫在框裡，按鈕本身就是框；放不
+   下寫在右邊，靠近軸尾寫在左邊；兩邊都放不下（窄手機、放大字）就寫在框下面，框矮一點。這時
+   按鈕包住框和字，框由 ::before 畫。
+   --short、--end、--start、--both 是 0 或 1px 的開關：框裡、右邊、左邊、兩邊都放不下。 */
 .st-seg {
+  --pad: var(--space-2xs);
   --at: calc(var(--from) * 1cqw);
   --long: calc((var(--to) - var(--from)) * 1cqw);
-  --frame: max(var(--long), calc(11ch + var(--space-sm)));
-  --left: max(0px, min(var(--at), calc(100cqw - var(--frame))));
-  align-items: center;
-  background: linear-gradient(
-      90deg,
-      var(--tint-honey-1),
-      var(--tint-honey-2)
-        calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
-      var(--tint-leaf-1)
-        calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
-      var(--tint-leaf-2)
-        calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
-      var(--tint-mist-1)
-        calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
-      var(--tint-mist-2)
-    )
-    calc(var(--at) - var(--left)) 0 / var(--long) 100% no-repeat border-box;
-  border: 1px solid var(--field-border);
+  --text: calc(11ch + 2 * var(--pad));
+  --short: clamp(0px, (var(--text) - var(--long)) * 9999, 1px);
+  --end: clamp(
+    0px,
+    (var(--at) + var(--long) + var(--text) - 100cqw) * 9999,
+    1px
+  );
+  --start: clamp(0px, (var(--text) - var(--at)) * 9999, 1px);
+  --both: max(0px, var(--short) + var(--end) + var(--start) - 2px);
+  --x: calc(
+    var(--at) + min(max(0px, var(--short) - var(--end)) * 9999, var(--long)) -
+      min(
+        max(0px, var(--short) + var(--end) - var(--start) - 1px) * 9999,
+        var(--text)
+      ) -
+      min(var(--both) * 9999, max(0px, var(--at) + var(--text) - 100cqw))
+  );
+  --drop: min(var(--both) * 9999, 1lh);
+  --left: min(var(--at), var(--x));
+  --wide: calc(
+    max(var(--at) + var(--long), var(--x) + var(--text)) - var(--left)
+  );
+  --edge: calc(1px - var(--short));
+  --above: calc((var(--control-height-md) - 1lh) / 2);
+  align-items: flex-start;
+  background: none;
+  border: var(--edge) solid var(--field-border);
   border-radius: var(--radius-xs);
   bottom: 0;
   color: var(--ink);
@@ -362,33 +440,50 @@
   display: flex;
   font: inherit;
   font-variant-numeric: tabular-nums;
+  isolation: isolate;
   left: var(--left);
-  max-width: 100%;
-  padding-inline: var(--space-2xs);
+  padding: calc(
+      var(--above) + min(var(--both) * 9999, var(--above)) - var(--edge)
+    )
+    0 0 calc(var(--x) - var(--left) + var(--pad) - var(--edge));
   position: absolute;
   top: 0;
   white-space: nowrap;
-  width: var(--frame);
+  width: var(--wide);
 }
 
-/* 窄畫面一天有兩段以上：一段一行，外框不互相蓋住；刪除鍵跟著排在同一行。 */
-@container (width < 40rem) {
-  .st-track:has(> .st-seg + .st-seg) {
-    display: grid;
-    height: auto;
-    row-gap: var(--space-3xs);
-  }
-
-  .st-track > .st-seg:not(:only-child) {
-    bottom: auto;
-    height: var(--control-height-md);
-    position: relative;
-  }
-
-  .st-track:has(> .st-seg + .st-seg) + .st-xs {
-    flex-direction: column;
-    gap: var(--space-3xs);
-  }
+.st-seg::before {
+  --at: inherit;
+  --drop: inherit;
+  --edge: inherit;
+  --from: inherit;
+  --left: inherit;
+  --long: inherit;
+  --short: inherit;
+  --to: inherit;
+  background: linear-gradient(
+    90deg,
+    var(--tint-honey-1),
+    var(--tint-honey-2)
+      calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
+    var(--tint-leaf-1)
+      calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
+    var(--tint-leaf-2)
+      calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
+    var(--tint-mist-1)
+      calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
+    var(--tint-mist-2)
+  );
+  border: var(--short) solid var(--field-border);
+  border-radius: calc(var(--radius-xs) - var(--edge));
+  bottom: var(--drop);
+  box-sizing: border-box;
+  content: '';
+  left: calc(var(--at) - var(--left));
+  position: absolute;
+  top: 0;
+  width: calc(var(--long) - 2 * var(--edge));
+  z-index: -1;
 }
 
 .st-off {
@@ -396,7 +491,8 @@
   padding-inline: var(--space-2xs);
 }
 
-.st-seg:hover {
+.st-seg:hover,
+.st-seg:hover::before {
   border-color: var(--ink);
 }
 
@@ -922,7 +1018,7 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   }
 
   .st-seg {
-    padding-inline: var(--space-3xs);
+    --pad: var(--space-3xs);
   }
 }
 
@@ -957,23 +1053,38 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 
 /* 文字放大到兩倍：橫條換到第二行，整行寬度都給時間字，不碰到刪除鍵。 */
 #schedule-weekly {
-  container-type: inline-size;
+  container: st-weekly / inline-size;
 }
 
-@container (width < 14rem) {
+@container st-weekly (width < 14rem) {
   .st-week {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .st-day > .st-track {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .st-day > b {
+    align-self: start;
+    line-height: var(--control-height-md);
   }
 
-  .st-day > .st-track.st-track + .st-xs {
-    flex-direction: row;
-    gap: 0;
-    justify-content: flex-end;
+  .st-day > :is(b, .st-lines) {
+    grid-area: 1 / 1 / auto / -1;
+  }
+
+  .st-lines {
+    row-gap: var(--space-sm);
+  }
+
+  .st-line {
+    row-gap: var(--space-3xs);
+  }
+
+  .st-line > .st-track {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .st-line > .st-xs {
+    grid-area: 1 / 2;
+    min-height: var(--control-height-md);
   }
 
   .st-hours {
@@ -1014,15 +1125,30 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .st-day > .st-track {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .st-day > b {
+    align-self: start;
+    line-height: var(--control-height-md);
   }
 
-  .st-day > .st-track.st-track + .st-xs {
-    flex-direction: row;
-    gap: 0;
-    justify-content: flex-end;
+  .st-day > :is(b, .st-lines) {
+    grid-area: 1 / 1 / auto / -1;
+  }
+
+  .st-lines {
+    row-gap: var(--space-sm);
+  }
+
+  .st-line {
+    row-gap: var(--space-3xs);
+  }
+
+  .st-line > .st-track {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .st-line > .st-xs {
+    grid-area: 1 / 2;
+    min-height: var(--control-height-md);
   }
 
   .st-hours {
