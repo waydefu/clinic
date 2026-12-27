@@ -66,6 +66,8 @@ let calendar: FirestoreCalendarPilotRepository;
 /** The events of the synthetic Google calendar, by id. */
 let google: Map<string, GoogleEvent>;
 let revision: number;
+/** Google promises only the id of a deleted event in its list. */
+let listsDeletedEtags: boolean;
 
 function put(id: string, change: Record<string, unknown>): GoogleEvent {
   revision += 1;
@@ -131,9 +133,13 @@ async function answer(
           .get('privateExtendedProperty')
           ?.replace('beauessenceLinkId=', '');
         return Response.json({
-          items: [...google.values()].filter(
-            (event) => link === undefined || markerOf(event) === link
-          ),
+          items: [...google.values()]
+            .filter((event) => link === undefined || markerOf(event) === link)
+            .map((event) =>
+              event['status'] === 'cancelled' && !listsDeletedEtags
+                ? { ...event, etag: undefined }
+                : event
+            ),
           nextSyncToken: 'next'
         });
       }
@@ -296,6 +302,7 @@ beforeEach(async () => {
   await wipe();
   google = new Map();
   revision = 0;
+  listsDeletedEtags = true;
   vi.stubGlobal('fetch', vi.fn(answer));
   await db.collection('calendar_pilot_configuration').doc('active').set({
     activeSourceId: C1_SYNTHETIC_CALENDAR_SOURCE_ID,
@@ -441,6 +448,39 @@ describe('keeping a booking whose Google event was deleted', () => {
     expect(await restoreJobs()).toMatchObject([{ status: 'completed' }]);
     // The event that came back is the booking's own, not a new one.
     expect(await openCards()).toEqual([]);
+  });
+
+  describe('when Google lists the deletion without a version', () => {
+    beforeEach(() => {
+      listsDeletedEtags = false;
+    });
+
+    it('brings the event back', async () => {
+      await adoptThenKeepAfterDeletion();
+      await expect(run()).resolves.toMatchObject({ failedJobs: 0 });
+
+      expect(google.get(EVENT_ID)).toMatchObject({
+        status: 'confirmed',
+        start: { dateTime: NOON }
+      });
+      expect(await restoreJobs()).toMatchObject([{ status: 'completed' }]);
+      expect(await openCards()).toEqual([]);
+    });
+
+    it('leaves the event alone when somebody brought it back at another time', async () => {
+      await adoptThenKeepAfterDeletion();
+      const before = put(EVENT_ID, {
+        status: 'confirmed',
+        ...time(THREE_PM, HALF_PAST_THREE)
+      });
+      await expect(run()).resolves.toMatchObject({ failedJobs: 0 });
+
+      expect(google.get(EVENT_ID)).toEqual(before);
+      expect(await restoreJobs()).toMatchObject([{ status: 'superseded' }]);
+      expect(await openCards()).toMatchObject([
+        { kind: 'update_appointment', startsAt: THREE_PM }
+      ]);
+    });
   });
 
   it('never writes to an event that another live booking is marked on', async () => {
@@ -658,6 +698,20 @@ describe('reconciling a booking while staff still have to decide', () => {
       expect(await conflicts()).toBe(0);
     }
   );
+
+  it('keeps the card of a deletion that Google lists without a version', async () => {
+    listsDeletedEtags = false;
+    await adopt();
+    const event = remove(EVENT_ID);
+
+    expect(await round()).toBe(false);
+    expect(await round()).toBe(false);
+    expect(await openCards()).toMatchObject([
+      { kind: 'cancel_appointment', status: 'pending' }
+    ]);
+    expect(google.get(EVENT_ID)).toEqual(event);
+    expect(googleWrites()).toBe(0);
+  });
 
   it('leaves an event marked for another live booking alone too', async () => {
     await adopt();

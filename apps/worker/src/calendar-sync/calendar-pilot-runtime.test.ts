@@ -15,6 +15,7 @@ import {
   GoogleCalendarEventReader,
   GoogleCalendarEventWriter,
   GoogleCalendarSyncError,
+  deletionEtag,
   type CalendarWriteEvent
 } from './google-sync-client.js';
 import {
@@ -1255,13 +1256,16 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       version: 1
     });
 
-    async function restore(stored: Record<string, unknown>) {
+    async function restore(
+      stored: Record<string, unknown>,
+      reviewed = '"reviewed"'
+    ) {
       const { runtime, store } = setup({
         job_1: {
           kind: 'calendar_projection_restore',
           status: 'pending',
           mirrorId: 'mirror_1',
-          expectedEtag: '"reviewed"',
+          expectedEtag: reviewed,
           generation: 0,
           createdAt: '2026-12-02T00:00:00.000Z'
         }
@@ -1373,6 +1377,23 @@ describe('calendar pilot lease after a failed Calendar request', () => {
         });
         expect(patches).toEqual([]);
         expect(job).toMatchObject({ status: 'superseded' });
+      }
+    );
+
+    it.each([
+      ['writes to the event while it is still deleted', 'cancelled', true],
+      ['leaves the event alone once it is back', 'confirmed', false]
+    ])(
+      '%s when the deletion was listed without a version',
+      async (_, status, written) => {
+        const { patches, job } = await restore(
+          { etag: '"now"', status },
+          deletionEtag(EVENT_ID)
+        );
+        expect(patches).toMatchObject(written ? [{ ifMatch: '"now"' }] : []);
+        expect(job).toMatchObject({
+          status: written ? 'completed' : 'superseded'
+        });
       }
     );
 

@@ -58,6 +58,7 @@ import {
   GoogleCalendarEventReader,
   GoogleCalendarEventWriter,
   GoogleCalendarSyncError,
+  deletionEtag,
   type CalendarWriteEvent
 } from './google-sync-client.js';
 import { CalendarSyncEngine, type CalendarSyncSummary } from './sync-engine.js';
@@ -1527,8 +1528,13 @@ export class CalendarPilotRuntime {
         : calendarWriteEventForMirror(mirror, mirrorId);
     const written = await writer.restore(event, async (stored) => {
       // Changed or deleted in Google since staff decided: the next sync brings
-      // it to them.
-      if (stored.etag !== reviewedEtag) return false;
+      // it to them. A deletion listed without a version has none to compare, so
+      // it counts as the reviewed one while the event is still deleted.
+      if (
+        stored.etag !== reviewedEtag &&
+        !(stored.deleted && reviewedEtag === deletionEtag(event.eventId))
+      )
+        return false;
       // An event typed by hand has no marker, and one that was released and
       // adopted again has the old one. Only a marker that still names a record
       // makes the event somebody else's.

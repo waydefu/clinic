@@ -83,6 +83,15 @@ function dateTimeOrDate(value: unknown): unknown {
   return fields['dateTime'] ?? fields['date'];
 }
 
+/**
+ * Google guarantees only the id of a deleted event
+ * (https://developers.google.com/workspace/calendar/api/v3/reference/events),
+ * so a deletion listed without an etag gets this fixed one.
+ */
+export function deletionEtag(eventId: string): string {
+  return `cancelled:${eventId}`;
+}
+
 function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const raw = value as Record<string, unknown>;
@@ -93,14 +102,11 @@ function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
     !['confirmed', 'tentative', 'cancelled'].includes(raw['status'])
   )
     return undefined;
-  // Google guarantees only the id of a deleted event
-  // (https://developers.google.com/workspace/calendar/api/v3/reference/events),
-  // so a deletion without an etag gets a fixed one instead of being dropped.
   const etag =
     typeof raw['etag'] === 'string' && raw['etag'].trim() !== ''
       ? raw['etag']
       : raw['status'] === 'cancelled'
-        ? `cancelled:${raw['id']}`
+        ? deletionEtag(raw['id'])
         : undefined;
   if (etag === undefined) return undefined;
 
