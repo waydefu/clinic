@@ -1,6 +1,10 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 import { STORAGE_KEY } from './workbench.js';
+
+/** 怎麼按一個按鈕。共用步驟沒有指定時，就是 Playwright 的點擊。 */
+export type Tap = (target: Locator) => Promise<void>;
+export const click: Tap = (target) => target.click();
 
 /**
  * 患者預約頁的共用操作。
@@ -136,10 +140,13 @@ export async function createPatientInitialBooking(
 }
 
 /** 按「改期」，展開和第二步同一套的月曆（PATIENT-BOOKING-2026-12-25）。 */
-export async function expandReschedule(page: Page): Promise<void> {
+export async function expandReschedule(
+  page: Page,
+  tap: Tap = click
+): Promise<void> {
   const picker = page.locator('[data-managed-reschedule-slot]');
   if (!(await picker.isVisible()))
-    await page.locator('[data-managed-reschedule]').click();
+    await tap(page.locator('[data-managed-reschedule]'));
   await expect(picker.locator('[data-target-slot]').first()).toBeVisible();
 }
 
@@ -171,18 +178,19 @@ export async function rescheduleTargets(page: Page): Promise<string[]> {
 /** 選一個新時段；按下時段就會跳出改期確認框。沒指定就選畫面上第一個，'last' 是最後一個。 */
 export async function pickRescheduleSlot(
   page: Page,
-  slotId?: string
+  slotId?: string,
+  tap: Tap = click
 ): Promise<void> {
-  await expandReschedule(page);
+  await expandReschedule(page, tap);
   const picker = page.locator('[data-managed-reschedule-slot]');
   if (slotId === 'last') {
-    await picker.locator('[data-slot-month]').last().click();
-    await picker.locator('[data-slot-date]').last().click();
-    await picker.locator('[data-target-slot]').last().click();
+    await tap(picker.locator('[data-slot-month]').last());
+    await tap(picker.locator('[data-slot-date]').last());
+    await tap(picker.locator('[data-target-slot]').last());
     return;
   }
   if (slotId === undefined) {
-    await picker.locator('[data-target-slot]').first().click();
+    await tap(picker.locator('[data-target-slot]').first());
     return;
   }
   const target = picker.locator(`[data-target-slot="${slotId}"]`);
@@ -192,13 +200,13 @@ export async function pickRescheduleSlot(
   ];
   for (let month = 0; month < (await months.count()); month += 1) {
     if (await target.isVisible()) break;
-    await months.nth(month).click();
+    await tap(months.nth(month));
     for (let date = 0; date < (await dates.count()); date += 1) {
       if (await target.isVisible()) break;
-      await dates.nth(date).click();
+      await tap(dates.nth(date));
     }
   }
-  await target.click();
+  await tap(target);
 }
 
 /** 打開查詢卡，看得到「改期」與「取消這筆預約」。 */
