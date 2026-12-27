@@ -79,6 +79,7 @@ import { hasPermission } from './modules/permissions.js';
 import {
   EXPIRED_WRITE,
   calendarPilotAuthenticationGeneration,
+  calendarPilotVerifiedActor,
   setSessionHeld
 } from './modules/calendar-pilot-authority.js';
 import { disableWorkbenchCapability } from './modules/workbench-scope-policy.js';
@@ -735,9 +736,11 @@ function showBootFailure(error) {
     logoutRecoveryView().hidden = false;
     return;
   }
-  // 沒登入或登入過期：登入畫面會接手。已經交接給工作臺才由「請重新登入」說明。
+  // 沒登入或登入過期：登入畫面會接手。已經交接給工作臺才由「請重新登入」說明；這次讀取
+  // 是登入之前送的、現在已經登入好了，也不說，登入那一邊會重新載入。
   if (error?.code === 'AUTHENTICATION_REQUIRED') {
     if (
+      calendarPilotVerifiedActor() === undefined &&
       document.documentElement.classList.contains('synthetic-workbench-ready')
     )
       showEnded();

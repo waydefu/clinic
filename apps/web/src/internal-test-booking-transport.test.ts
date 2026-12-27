@@ -278,6 +278,20 @@ describe('return-patient context isolation', () => {
     expect(cleared).not.toHaveBeenCalled();
   });
 
+  it('leaves a sign-in alone when it happens while the clearing module is loading', async () => {
+    const { transport, fetchImpl } = setup('/index.html');
+    fetchImpl.mockResolvedValueOnce(rejectedResponse(401) as never);
+    vi.stubGlobal('dispatchEvent', () => {
+      // 通知之後才去載入清除登入的模組；載入的這段時間登入好了。
+      queueMicrotask(invalidateCalendarPilotAuthority);
+    });
+    const removeItem = vi.spyOn(sessionStorage, 'removeItem');
+    await expect(
+      transport('/bookings/synthetic_booking_001')
+    ).rejects.toBeDefined();
+    expect(removeItem).not.toHaveBeenCalledWith('calPilotCsrf');
+  });
+
   it('does not clear a new context on a late rejected old request', async () => {
     const { transport, fetchImpl, memory } = setup();
     memory.set('itrs', 'synthetic_return_old');

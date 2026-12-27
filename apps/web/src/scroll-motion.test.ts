@@ -507,6 +507,19 @@ describe('程式自己開始的平滑捲動，停下來之前別的程式不能�
     expect(place.y).toBe(at);
   });
 
+  it('途中手指只是點一下、捲動沒有停，自己會補位置的內容變高：照樣停在目標', () => {
+    const { place, target, frame, landed, fire } = road();
+    scrollToElement(target);
+    frame(2);
+    fire('touchstart');
+    frame();
+    keepPlace(
+      () => place.at - place.y,
+      () => (place.at += 90)
+    );
+    expect(landed()).toBe(0);
+  });
+
   it('手指按停之後，自己會補位置的內容變高：手指下的東西留在原來的位置', () => {
     const { place, target, frame, fire } = road();
     scrollToElement(target);

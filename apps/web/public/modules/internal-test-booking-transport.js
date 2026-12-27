@@ -3,7 +3,10 @@ import {
   EXPIRED_WRITE
 } from './calendar-pilot-authority.js';
 async function clearCalendarPilotClientAuthState(storage) {
+  const generation = calendarPilotAuthenticationGeneration();
   const session = await import('./pilot-google-totp-session.js');
+  // 載入的這段時間又登入了：不清掉新的。
+  if (generation !== calendarPilotAuthenticationGeneration()) return;
   session.clearCalendarPilotClientAuthState(storage);
 }
 export { forgetAllSends } from './booking-retry-store.js';

@@ -9,6 +9,7 @@ import {
   serveSignIn,
   signOutElsewhere
 } from './support/google-sign-in';
+import { hold } from './support/hold';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
 import {
@@ -364,6 +365,145 @@ test('清掉之後要有人按登入才會登入，重新整理也一樣；按�
   await expect(page.locator('#sync-line')).toBeVisible();
   expect(signIn.sessions).toHaveLength(1);
   await expect(page.locator('#booking-name')).not.toHaveValue(NAME);
+});
+
+/**
+ * 從登入畫面開始，按登入、選好帳號轉回來。工作臺在登入成立之前就先讀資料：扣住那幾個讀取，
+ * 伺服器收下登入之後，叫 `refuseEarlyReads` 才回答 401。
+ */
+async function signInWithEarlyReads(page: Page, url: string) {
+  await serve(page, {});
+  const signIn = await serveSignIn(page);
+  signIn.expired = true;
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let early!: () => void;
+  const waiting = new Promise<void>((resolve) => (early = resolve));
+  // 第一次讀取失敗、處理完了：頁面自己送一個記號（重新載入的途中不能問頁面）。
+  await page.addInitScript(() => {
+    new MutationObserver((_, watching) => {
+      if (document.getElementById('status')?.dataset.state !== 'error') return;
+      watching.disconnect();
+      void fetch('/privacy?handled');
+    }).observe(document, { subtree: true, attributeFilter: ['data-state'] });
+  });
+  // 從 Google 轉回來的那一頁開始載入以後才算；按下登入時，原本那一頁可能還在讀。
+  let atGoogle = false;
+  let returned = false;
+  let done!: () => void;
+  const handled = new Promise<void>((resolve) => (done = resolve));
+  page.on('request', (request) => {
+    if (returned && request.url().endsWith('/privacy?handled')) done();
+    if (!request.isNavigationRequest()) return;
+    returned ||= atGoogle;
+    atGoogle ||= request.url().includes('/__/auth/handler');
+  });
+  await page.route('**/v1/bookings*', async (route) => {
+    if (!returned || signIn.sessions.length > 0) return route.fallback();
+    early();
+    await hold(route, released);
+    await route.fulfill({
+      status: 401,
+      json: { error: { code: 'AUTHENTICATION_REQUIRED' } }
+    });
+  });
+  await page.route('**/v1/calendar-session', async (route) => {
+    if (route.request().method() === 'POST') await waiting;
+    return route.fallback();
+  });
+  return {
+    signIn,
+    /** 現在才回答 401，等工作臺處理完。 */
+    refuseEarlyReads: () => {
+      release();
+      return handled;
+    },
+    enter: async () => {
+      await page.goto(url);
+      await loginPage(page).click();
+    }
+  };
+}
+
+for (const { name, url, landed } of [
+  {
+    name: '工作臺',
+    url: '/staff?internalTestBooking=1#overview',
+    landed: '.app-shell'
+  },
+  {
+    name: '日曆審核',
+    url: '/staff?internalTestBooking=1&calendarPilot=1',
+    landed: '.cp-shell'
+  }
+])
+  test(`登入之前送出的讀取，登入好了才被拒：只登入一次，停在${name}`, async ({
+    page
+  }) => {
+    const { signIn, refuseEarlyReads, enter } = await signInWithEarlyReads(
+      page,
+      url
+    );
+    const calendar: Record<string, unknown> = {
+      status: {
+        health: 'healthy',
+        activeSource: null,
+        lastSuccessfulSyncAt: null,
+        nextScheduledSyncAt: null,
+        pendingCandidateCount: 0,
+        conflictCount: 0,
+        expiresAt: '2030-12-31T00:00:00.000Z'
+      },
+      availability: { sourceVersion: 1, blocks: [] }
+    };
+    await page.route('**/v1/calendar/*', (route) =>
+      route.fulfill({
+        json: calendar[new URL(route.request().url()).pathname.slice(13)] ?? []
+      })
+    );
+    // 登入好了之後第一次確認身分的途中。
+    let checks = 0;
+    await page.route('**/v1/calendar-session/me', async (route) => {
+      if (signIn.sessions.length > 0 && (checks += 1) === 1)
+        await refuseEarlyReads();
+      return route.fallback();
+    });
+    await enter();
+    await expect(page.locator(landed)).toBeVisible();
+    if (name === '工作臺')
+      await expect(page.locator('#sync-line')).toBeVisible();
+    await expect(loginPage(page)).toHaveCount(0);
+    expect(signIn.sessions).toHaveLength(1);
+  });
+
+test('登入好了、正要重新載入時，登入之前的讀取才被拒：不出現「請重新登入」', async ({
+  page
+}) => {
+  const { signIn, refuseEarlyReads, enter } = await signInWithEarlyReads(
+    page,
+    '/staff?internalTestBooking=1#overview'
+  );
+  let reloading!: () => void;
+  const leaving = new Promise<void>((resolve) => (reloading = resolve));
+  let go!: () => void;
+  const gone = new Promise<void>((resolve) => (go = resolve));
+  await page.route(/\/staff\?/, async (route) => {
+    if (signIn.sessions.length > 0) {
+      reloading();
+      await hold(route, gone);
+    }
+    return route.fallback();
+  });
+  await enter();
+  await leaving;
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(request.url()));
+  await refuseEarlyReads();
+  // 說明卡要顯示才下載，而且比記號早送。
+  expect(asked.filter((url) => url.includes('session-ended'))).toEqual([]);
+  go();
+  await expect(page.locator('#sync-line')).toBeVisible();
+  expect(signIn.sessions).toHaveLength(1);
 });
 
 test.describe('一律清掉，回到登入畫面', () => {

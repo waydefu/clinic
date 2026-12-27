@@ -31,7 +31,6 @@ import {
   firstAuthStateChanged,
   resolveBootUser
 } from '../public/modules/pilot-auth-state.js';
-import { invalidateCalendarPilotAuthority } from '../public/modules/calendar-pilot-authority.js';
 import {
   CALENDAR_PILOT_ASK_SIGN_IN_KEY,
   CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT,
@@ -40,6 +39,7 @@ import {
   completeGoogleSignIn as completeGoogleTotpSignIn,
   isCalendarPilotLogoutInProgress,
   registerCalendarPilotReauthenticationBridge,
+  startCalendarPilotClientSession,
   teardownCalendarPilotSessions
 } from '../public/modules/pilot-google-totp-session.js';
 import {
@@ -571,15 +571,12 @@ export async function resumeCalendarPilotSignIn({
   });
   if (!open()) throw changed('SESSION_CHANGED');
   csrfToken = undefined;
-  // 這之前送出去、還沒回來的請求都是上一次登入的：晚到的 401 不能算在新的登入上。
-  invalidateCalendarPilotAuthority();
   const session = await read('/calendar-session', {
     method: 'POST',
     body: JSON.stringify({ idToken })
   });
   if (session.role !== role) throw changed('SESSION_CHANGED');
-  sessionStorage.setItem('calPilotRole', session.role);
-  sessionStorage.setItem('calPilotCsrf', session.csrfToken);
+  startCalendarPilotClientSession(sessionStorage, session);
   csrfToken = session.csrfToken;
   if (!(await verifyCalendarPilotClientSession(actorId))) {
     csrfToken = undefined;

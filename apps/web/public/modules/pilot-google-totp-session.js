@@ -160,6 +160,17 @@ export function clearCalendarPilotClientAuthState(storage) {
   invalidateCalendarPilotAuthority();
 }
 
+/**
+ * 伺服器收下新的登入了。這之前送出去、還沒回來的請求都不是用它送的（開機時的第一次讀取，
+ * 或上一次登入），晚到的 401 不能算在它上面。
+ */
+export function startCalendarPilotClientSession(storage, { role, csrfToken }) {
+  invalidateCalendarPilotAuthority();
+  if (role === 'manager' || role === 'front_desk' || role === 'system_admin')
+    storage.setItem('calPilotRole', role);
+  storage.setItem('calPilotCsrf', csrfToken);
+}
+
 export function beginCalendarPilotLogout(storage) {
   storage.setItem(CALENDAR_PILOT_LOGOUT_GUARD_KEY, '1');
   invalidateCalendarPilotAuthority();
@@ -471,14 +482,7 @@ export async function completeGoogleSignIn(ports) {
     };
   }
 
-  if (
-    session.role === 'manager' ||
-    session.role === 'front_desk' ||
-    session.role === 'system_admin'
-  ) {
-    ports.storage.setItem('calPilotRole', session.role);
-  }
-  ports.storage.setItem('calPilotCsrf', session.csrfToken);
+  startCalendarPilotClientSession(ports.storage, session);
   return {
     outcome: CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED,
     csrfToken: session.csrfToken,
