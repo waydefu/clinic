@@ -400,7 +400,7 @@ describe('refusal reasons raised as a plain conflict', () => {
     ],
     [
       'PATIENT_ACTIVE_RECORD_EXISTS',
-      '這支電話和生日已經有一筆使用中的資料，不能再復原這一筆。請改到「待確認的新紀錄」確認身分；那裡沒有列出的話，請交給維護者。'
+      '這支電話和生日已經有一筆使用中的資料，不能復原這一筆。請到「待確認的新紀錄」確認身分；沒列出的話，請交給維護者。'
     ],
     [
       'PATIENT_MERGE_BOOKING_LIMIT',

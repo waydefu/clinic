@@ -1268,6 +1268,9 @@ class FakeNode {
   get length() {
     return this.children.length;
   }
+  get lastElementChild() {
+    return this.children.at(-1);
+  }
   get textContent(): string {
     return this.own + this.children.map((node) => node.textContent).join('');
   }
@@ -1282,6 +1285,8 @@ class FakeNode {
       node.remove();
       node.parent = this;
       this.children.push(node);
+      // 和瀏覽器一樣：下拉一開始停在第一個選項。
+      if (this.tag === 'select') this.value ||= node.value;
     }
   }
   prepend(...nodes: FakeNode[]) {
@@ -1405,10 +1410,10 @@ describe('合作終止：已簽收的匯出「顯示更多」（OWNER-ANSWERS-20
       more: nodes().find(
         (node) => node.tag === 'button' && node.textContent === '顯示更多'
       )!,
+      // 表單裡下拉後面的那一句。
       note: () => {
-        const siblings = choice.parent.parent.children as any[];
-        return siblings.find((node) => node.className === 'field-hint')!
-          .textContent;
+        const fields = choice.parent.parent.parent.children as any[];
+        return fields[fields.indexOf(choice.parent.parent) + 1]!.textContent;
       },
       status: () =>
         nodes().find((node) => node.className === 'form-status')!.textContent
@@ -1441,6 +1446,8 @@ describe('合作終止：已簽收的匯出「顯示更多」（OWNER-ANSWERS-20
     expect(view.listed()).toEqual(ids(0, 23));
     expect(view.more.hidden).toBe(true);
     expect(view.note()).toBe('已列出最近 23 筆。');
+    // 同一句不在上方的訊息框再講一次，也就不會留到別的分頁。
+    expect(view.status()).toBe('');
     expect(view.asked).toEqual(['', '?cursor=after_9', '?cursor=after_19']);
     // 同一個選項還在原位，沒有被換掉。
     expect(view.choice.children[4]).toBe(picked);
@@ -1461,6 +1468,8 @@ describe('合作終止：已簽收的匯出「顯示更多」（OWNER-ANSWERS-20
     view.more.click();
     await settle();
     expect(view.listed()).toEqual(ids(0, 11));
+    // 讀到了，上一次的錯誤就收掉。
+    expect(view.status()).toBe('');
     expect(view.asked.slice(1)).toEqual(['?cursor=after_9', '?cursor=after_9']);
   });
 

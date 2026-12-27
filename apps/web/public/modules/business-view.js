@@ -315,9 +315,21 @@ function element(tag, className, label) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (label !== undefined)
-    if (tag === 'p') appendPhrases(node, zhDates(label));
+    if (tag === 'p') writeText(node, label);
     else node.textContent = zhDates(label);
   return node;
+}
+
+/** 整句換掉。日期、時間、數字和單位、引號裡的名稱和下面兩個詞整塊換行；文字不當成 HTML。 */
+function writeText(node, text) {
+  node.textContent = '';
+  zhDates(text)
+    .split(/(維護者|多輸入幾個字)/)
+    .forEach((part, index) =>
+      index % 2
+        ? node.append(element('span', 'nowrap', part))
+        : appendPhrases(node, part)
+    );
 }
 
 /**
@@ -790,8 +802,7 @@ export function initializeBusinessView({
     authorized() &&
     isCurrentSession();
   const setStatus = (message, state = 'info') => {
-    status.textContent = '';
-    appendPhrases(status, zhDates(message));
+    writeText(status, message);
     status.dataset.state = state;
   };
   // 這一頁只用商務交付這一組路徑，前綴寫在這一處。
@@ -943,21 +954,21 @@ export function initializeBusinessView({
     receiptKind.append(new Option(TERMINATION_RECEIPT_LABELS[kind], kind));
   const evidenceRef = evidenceInput();
   const recentExports = select('recentExport');
-  const exportField = element('div', 'field-group');
-  const exportNote = element('span', 'field-hint');
+  // 下拉照選項的寬度，不縮成一般欄寬，所以外面多一層。
+  const exportField = element('div');
+  exportField.append(makeField('已簽收的匯出', recentExports));
+  // 列到第幾筆只寫在這裡，按「顯示更多」後讀螢幕的人聽到的也是這一句。
+  const exportNote = element('p', 'result-summary');
+  exportNote.setAttribute('role', 'status');
   const exportMore = button('顯示更多');
-  exportMore.hidden = true;
-  exportField.append(
-    makeField('已簽收的匯出', recentExports),
-    exportNote,
-    exportMore
-  );
   const evidenceField = evidenceLabel('核對', evidenceRef);
   const acknowledgmentSubmit = submitButton('重新登入並記錄確認');
   const acknowledgmentForm = formOf(
     makeField('確認項目', receiptKind),
     exportField,
+    exportNote,
     evidenceField,
+    exportMore,
     acknowledgmentSubmit
   );
   const closeSubmit = submitButton('重新登入並送交結案審查', 'danger-outline');
@@ -1050,7 +1061,7 @@ export function initializeBusinessView({
       );
       if (!disposed) monthOutput.replaceChildren(monthStatus(data));
     } catch (error) {
-      if (!disposed) monthOutput.textContent = reportError(error);
+      if (!disposed) writeText(monthOutput, reportError(error));
     } finally {
       monthSubmit.disabled = false;
     }
@@ -1370,7 +1381,7 @@ export function initializeBusinessView({
     // 永久刪除的確認只對一個人有效：換人或清空就取消勾選。
     if (confirmation) confirmation.checked = false;
     for (const line of targets)
-      line.textContent = patient ? `已選：${label}` : NO_PATIENT;
+      writeText(line, patient ? `已選：${label}` : NO_PATIENT);
   };
   // 四種患者寫入的唯一入口：對象和欄位在按下時固定，送出前再核對，成功訊息寫明是誰。
   const writePatient = (
@@ -1544,27 +1555,29 @@ export function initializeBusinessView({
       const data = await api('retention/identity-reviews');
       if (disposed || !isLatest()) return;
       reviewsOutput.replaceChildren();
-      reviewsSummary.textContent =
+      writeText(
+        reviewsSummary,
         data.patients.length === 0
           ? '沒有待確認的新紀錄。'
           : listNote(
               data,
               `還有更多，這裡只列最新的 ${LIST_LIMIT} 筆，處理完會接著顯示。`,
               `最多列出 ${LIST_LIMIT} 筆，處理完再看有沒有其他筆。`
-            );
+            )
+      );
       for (const p of data.patients)
         reviewsOutput.append(
           listCard(p, [p.detail], '找封存的資料', () => {
             provisional = { patientId: p.patientId, label: p.label };
             archivedCandidate = undefined;
-            identityTarget.textContent = `新紀錄：${p.label}`;
+            writeText(identityTarget, `新紀錄：${p.label}`);
             identityCandidate.textContent = '';
             void lookupCandidates(provisional);
           })
         );
     } catch (error) {
       if (!disposed && isLatest())
-        reviewsSummary.textContent = reportError(error);
+        writeText(reviewsSummary, reportError(error));
     }
   }
   async function lookupCandidates(record) {
@@ -1592,7 +1605,7 @@ export function initializeBusinessView({
             '選這一筆',
             () => {
               archivedCandidate = { patientId: c.patientId, label };
-              identityCandidate.textContent = `已選：${label}（${when}）`;
+              writeText(identityCandidate, `已選：${label}（${when}）`);
               identitySubmit.focus();
             },
             label
@@ -1689,10 +1702,12 @@ export function initializeBusinessView({
       pendingShown += patients.length;
       pendingNextCursor = next;
       pendingMore.hidden = next === undefined;
-      pendingSummary.textContent =
+      writeText(
+        pendingSummary,
         next === undefined
           ? `${pendingShown} 位患者待處理。`
-          : `已顯示 ${pendingShown} 位患者，還有更多。`;
+          : `已顯示 ${pendingShown} 位患者，還有更多。`
+      );
       const offset = pendingShown - patients.length;
       patients.forEach((patient, index) => {
         const position = offset + index + 1;
@@ -1724,7 +1739,7 @@ export function initializeBusinessView({
         pendingList.replaceChildren();
         pendingMore.hidden = true;
       }
-      pendingSummary.textContent = reportError(error);
+      writeText(pendingSummary, reportError(error));
     } finally {
       if (isLatest()) {
         refreshPending.disabled = false;
@@ -1749,7 +1764,10 @@ export function initializeBusinessView({
     cancelForm.hidden =
       record?.state !== 'termination_pending' || record.receipts.length > 0;
     if (record)
-      caseLine.textContent = `對象：通知日 ${zhDates(record.noticeDate)}（${dateLabel(record.noticeStartedAt)} 建立）`;
+      writeText(
+        caseLine,
+        `對象：通知日 ${record.noticeDate}（${dateLabel(record.noticeStartedAt)} 建立）`
+      );
   };
   const renderTerminationCase = (record) => {
     caseReads(); // 還沒回來的讀取作廢，不能蓋掉剛顯示的這一案。
@@ -1830,7 +1848,7 @@ export function initializeBusinessView({
       renderTerminationCase(record);
     } catch (error) {
       if (disposed || !isLatest()) return;
-      terminationOutput.textContent = reportError(error);
+      writeText(terminationOutput, reportError(error));
       if (!preserveStatus) setStatus(reportError(error), 'error');
     }
   }
@@ -1847,15 +1865,20 @@ export function initializeBusinessView({
         ({ state }) => !/review|cancelled/.test(state)
       );
       noticeForm.hidden = Boolean(running);
-      noticeHint.textContent = running
-        ? `已有進行中的終止通知（通知日 ${zhDates(running.noticeDate)}），處理完或取消才能再開。`
-        : '';
-      terminationListSummary.textContent =
+      writeText(
+        noticeHint,
+        running
+          ? `已有進行中的終止通知（通知日 ${running.noticeDate}），處理完或取消才能再開。`
+          : ''
+      );
+      writeText(
+        terminationListSummary,
         terminations.length === 0
           ? '目前沒有合作終止個案。'
           : terminations.length >= LIST_LIMIT
             ? `最多列出最近 ${LIST_LIMIT} 筆。`
-            : '';
+            : ''
+      );
       terminationList.replaceChildren(
         ...terminations.map((record) =>
           listCard(
@@ -1872,7 +1895,7 @@ export function initializeBusinessView({
     } catch (error) {
       if (disposed || !isLatest()) return;
       terminationList.replaceChildren();
-      terminationListSummary.textContent = reportError(error);
+      writeText(terminationListSummary, reportError(error));
     } finally {
       if (isLatest()) refreshTerminations.disabled = false;
     }
@@ -1882,13 +1905,19 @@ export function initializeBusinessView({
     () => void loadTerminationList()
   );
 
+  const evidenceHint = evidenceField.lastElementChild;
+  let exportCursor;
   const updateAcknowledgementFields = () => {
     const dataReturn = receiptKind.value === 'data_return';
     exportField.hidden = recentExports.disabled = !dataReturn;
+    exportNote.hidden = !dataReturn;
+    exportMore.hidden = !dataReturn || !exportCursor;
     evidenceField.hidden = evidenceRef.disabled = dataReturn;
+    // 欄位下面有說明的表單，樣式另有一套對齊（:has）；說明沒顯示時要拿掉，兩個下拉才會同高。
+    if (dataReturn) evidenceHint.remove();
+    else evidenceField.append(evidenceHint);
   };
   const exportReads = createLatestGuard();
-  let exportCursor;
   // 只在下拉後面加，不重建：選好的那一筆不動。
   const listExports = ({ exports: jobs, nextCursor }) => {
     for (const job of jobs)
@@ -1896,13 +1925,15 @@ export function initializeBusinessView({
         new Option((job.label = zhDates(job.label)), job.exportId)
       );
     exportCursor = nextCursor;
-    exportMore.hidden = !nextCursor;
+    updateAcknowledgementFields();
     exportMore.disabled = false;
     const shown = recentExports.length - 1;
-    exportNote.textContent = shown
-      ? `已列出最近 ${shown} 筆${nextCursor ? '，還有更早的' : ''}。`
-      : '';
+    writeText(
+      exportNote,
+      shown ? `已列出最近 ${shown} 筆${nextCursor ? '，還有更早的' : ''}。` : ''
+    );
   };
+  let moreFailed;
   exportMore.addEventListener('click', async () => {
     const isLatest = exportReads();
     exportMore.disabled = true;
@@ -1910,11 +1941,13 @@ export function initializeBusinessView({
       const page = await api(`exports?cursor=${exportCursor}`);
       if (disposed || !isLatest()) return;
       listExports(page);
-      setStatus(exportNote.textContent);
+      // 讀到了就收掉上一次的錯誤；別的訊息留著。
+      if (moreFailed && status.textContent === moreFailed) setStatus('');
     } catch (error) {
       if (disposed || !isLatest()) return;
       exportMore.disabled = false;
       setStatus(reportError(error), 'error');
+      moreFailed = status.textContent;
     }
     // 按鈕停用或收起會丟掉焦點：接回按鈕，到底了就接到下拉。人已經移到別處就不動。
     if ([document.body, exportMore].includes(document.activeElement))
@@ -1932,7 +1965,8 @@ export function initializeBusinessView({
       if (!disposed && isLatest()) {
         recentExports.replaceChildren(new Option(EXPORTS_FAILED, ''));
         exportNote.textContent = '';
-        exportMore.hidden = true;
+        exportCursor = undefined;
+        updateAcknowledgementFields();
         exportRetry.hidden = false;
         exportListStatus.textContent = EXPORTS_FAILED;
         return true;

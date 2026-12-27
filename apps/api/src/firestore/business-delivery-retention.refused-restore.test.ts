@@ -136,7 +136,7 @@ describe('restore of an archived patient', () => {
     const { reason, message } = await refusal(store(), restore);
     expect(reason).toBe('PATIENT_ACTIVE_RECORD_EXISTS');
     expect(message).toContain('已經有一筆使用中的資料');
-    expect(message).toContain('請改到「待確認的新紀錄」確認身分');
+    expect(message).toContain('請到「待確認的新紀錄」確認身分');
   });
 
   it('PATIENT_RECORD_MERGED: the record already went into another one', async () => {

@@ -215,7 +215,7 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   TERMINATION_ALREADY_OPEN: '已有進行中的終止通知，請先處理或取消那一張。',
   TERMINATION_NOT_CANCELLABLE: '資料返還已經開始，這張終止通知不能取消。',
   PATIENT_ACTIVE_RECORD_EXISTS:
-    '這支電話和生日已經有一筆使用中的資料，不能再復原這一筆。請改到「待確認的新紀錄」確認身分；那裡沒有列出的話，請交給維護者。',
+    '這支電話和生日已經有一筆使用中的資料，不能復原這一筆。請到「待確認的新紀錄」確認身分；沒列出的話，請交給維護者。',
   PATIENT_MERGE_BOOKING_LIMIT:
     '兩筆資料合起來，尚未完成的預約會超過 2 筆。請先完成或取消其中一筆預約，再確認身分。',
   PATIENT_MERGE_FOLLOW_UPS_CONFLICT:

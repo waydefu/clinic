@@ -1,4 +1,4 @@
-import { expect, test, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../../apps/api/src/platform/authorization/rbac.js';
@@ -215,6 +215,57 @@ function json(route: Route, body: unknown, status = 200) {
     body: JSON.stringify(body)
   });
 }
+
+/** 換寬度，等畫面照新的寬度排好再量。 */
+async function widen(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.waitForFunction((wanted) => innerWidth === wanted, width);
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done()))
+      )
+  );
+}
+
+/** 畫面上的說明文字裡，被拆成兩行的日期、時間、數量和幾個詞。 */
+const brokenWords = (page: Page) =>
+  page
+    .locator('#business-section :is(.form-status, .result-summary)')
+    .evaluateAll((nodes) =>
+      nodes.flatMap((node) => {
+        const pieces: { text: Text; from: number }[] = [];
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let whole = '';
+        while (walker.nextNode()) {
+          const text = walker.currentNode as Text;
+          pieces.push({ text, from: whole.length });
+          whole += text.data;
+        }
+        const point = (offset: number) => {
+          const piece = pieces.findLast((item) => item.from <= offset)!;
+          return [piece.text, offset - piece.from] as const;
+        };
+        return [
+          ...whole.matchAll(
+            /維護者|多輸入幾個字|\d+ [筆位]|\d{4}年|\d{1,2}月\d{1,2}日|\d{1,2}:\d{2}/g
+          )
+        ]
+          .filter(({ 0: word, index }) => {
+            const tops = [...word].map((_, step) => {
+              const range = document.createRange();
+              const [text, at] = point(index + step);
+              range.setStart(text, at);
+              range.setEnd(text, at + 1);
+              return range.getBoundingClientRect();
+            });
+            return tops.some(
+              (rect) => rect.height > 0 && rect.top - tops[0]!.top > 8
+            );
+          })
+          .map(({ 0: word }) => word);
+      })
+    );
 
 test.describe('用量與匯出工作區', () => {
   test('hides an already-rendered account list when session revalidation fails', async ({
@@ -2035,6 +2086,12 @@ test.describe('用量與匯出工作區', () => {
     await expect(section).toContainText(
       '還有更多，這裡只列最新的 20 位。請多輸入幾個字。'
     );
+    const size = page.viewportSize()!;
+    for (const width of [320, 340, 360, 375, 390, 414, 430]) {
+      await widen(page, width);
+      expect(await brokenWords(page), `${width} 寬`).toEqual([]);
+    }
+    await page.setViewportSize(size);
     found = 19;
     await page.getByRole('button', { name: '找患者' }).click();
     await expect(section.getByText('陳美18')).toBeVisible();
@@ -2121,8 +2178,16 @@ test.describe('用量與匯出工作區', () => {
     page
   }) => {
     await enableServerSession(page);
-    const refusal =
-      '兩筆資料合起來，尚未完成的預約會超過 2 筆。請先完成或取消其中一筆預約，再確認身分。';
+    const refusals = [
+      [
+        'PATIENT_MERGE_BOOKING_LIMIT',
+        '兩筆資料合起來，尚未完成的預約會超過 2 筆。請先完成或取消其中一筆預約，再確認身分。'
+      ],
+      [
+        'PATIENT_MERGE_FOLLOW_UPS_CONFLICT',
+        '兩筆資料都有回診紀錄，系統不能決定要留哪一筆。請交給維護者處理，不要重複送出。'
+      ]
+    ] as const;
     const writes = [];
     const lookups = [];
     await page.route('**/v1/business-delivery/**', async (route) => {
@@ -2159,14 +2224,15 @@ test.describe('用量與匯出工作區', () => {
       if (request.method() === 'POST' && path.endsWith('/confirm-identity')) {
         const body = request.postDataJSON();
         writes.push({ path, body, headers: request.headers() });
-        if (writes.length === 1)
+        const refused = refusals[writes.length - 1];
+        if (refused)
           return json(
             route,
             {
               error: {
                 code: 'CONFLICT',
-                message: refusal,
-                details: { reason: 'PATIENT_MERGE_BOOKING_LIMIT' }
+                message: refused[1],
+                details: { reason: refused[0] }
               }
             },
             409
@@ -2201,14 +2267,23 @@ test.describe('用量與匯出工作區', () => {
       page.getByLabel('確認原因').locator('option[value="retention_expired"]')
     ).toHaveCount(0);
     const confirm = page.getByRole('button', { name: '確認為同一人並復原' });
-    await confirm.click();
-    // 被拒時照伺服器說的原因與下一步寫，不會只叫人重新整理。
-    await expect(page.locator('#business-section')).toContainText(refusal);
-    await expect(confirm).toBeEnabled();
+    const size = page.viewportSize()!;
+    for (const [, refusal] of refusals) {
+      await confirm.click();
+      // 被拒時照伺服器說的原因與下一步寫，不會只叫人重新整理。
+      await expect(page.locator('#business-section')).toContainText(refusal);
+      await expect(confirm).toBeEnabled();
+      // 訊息框和「已選」那一行：日期、時間、數量和「維護者」不拆成兩行。
+      for (const width of [320, 340, 360, 375, 390, 414, 430]) {
+        await widen(page, width);
+        expect(await brokenWords(page), `${width} 寬`).toEqual([]);
+      }
+      await page.setViewportSize(size);
+    }
     await confirm.click();
     await expect(page.locator('#business-section')).toContainText('身分已確認');
     expect(lookups).toEqual(['patient_test_provisional_001']);
-    expect(writes).toHaveLength(2);
+    expect(writes).toHaveLength(3);
     expect(writes[0].body).toMatchObject({
       provisionalPatientId: 'patient_test_provisional_001',
       archivedPatientId: 'patient_test_candidate_001',
@@ -2574,12 +2649,48 @@ test.describe('用量與匯出工作區', () => {
     // 多出來的一個是「請選擇」。
     await expect(options).toHaveCount(11);
     await choice.selectOption(exported[3]!.exportId);
+    // 「對象」那一行的日期時間不拆開；兩個下拉上下緣同高；「顯示更多」電腦照文字寬度、手機整行。
+    const size = page.viewportSize()!;
+    for (const width of [320, 360, 390, 1280]) {
+      await widen(page, width);
+      expect(await brokenWords(page), `${width} 寬`).toEqual([]);
+      const at = await choice.evaluate((select) => {
+        const form = select.closest('form')!;
+        const box = (node: Element) => node.getBoundingClientRect();
+        const kind = form.querySelector('[name="receiptKind"]')!;
+        const buttons = [...form.querySelectorAll('button')].map(box);
+        const note = form.querySelector('[role="status"]')!;
+        return {
+          form: box(form).width,
+          more: buttons[0]!.width,
+          gap: buttons[0]!.top - box(note).bottom,
+          tops: box(kind).top - box(select).top,
+          bottoms: box(kind).bottom - box(select).bottom,
+          labels:
+            box(kind.closest('label')!).top - box(select.closest('label')!).top
+        };
+      });
+      if (width === 1280) {
+        expect(Math.abs(at.tops)).toBeLessThan(1);
+        expect(Math.abs(at.bottoms)).toBeLessThan(1);
+        expect(Math.abs(at.labels)).toBeLessThan(1);
+        expect(at.more).toBeLessThan(at.form / 4);
+      } else expect(at.form - at.more).toBeLessThan(1);
+      expect(at.gap).toBeLessThan(24);
+    }
+    await page.setViewportSize(size);
 
     await more.focus();
     await page.keyboard.press('Enter');
     await expect(options).toHaveCount(21);
     await expect(choice).toHaveValue(exported[3]!.exportId);
     await expect(more).toBeFocused();
+    // 列到第幾筆只寫在下拉下面，讀螢幕的人也聽得到；上方的訊息框不重複，換分頁就不會留著。
+    const said = page
+      .getByRole('status')
+      .filter({ hasText: '已列出最近 20 筆，還有更早的。' });
+    await expect(said).toHaveCount(1);
+    await expect(page.locator('#business-content > .form-status')).toBeEmpty();
     await more.click();
     await expect(options).toHaveCount(TOTAL + 1);
     await expect(more).toBeHidden();

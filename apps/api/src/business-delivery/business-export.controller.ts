@@ -14,6 +14,7 @@ import {
 import {
   BusinessExportIdSchema,
   BusinessExportJobSchema,
+  BusinessExportListQuerySchema,
   BusinessExportListResponseSchema
 } from '@beauessence/contracts';
 
@@ -68,7 +69,10 @@ export class BusinessExportController {
   ) {
     return admitResponse(
       BusinessExportListResponseSchema,
-      await this.application.list(request.calendarPilotAuthentication, query)
+      // Parsed when the service asks for it, after its feature and role checks.
+      await this.application.list(request.calendarPilotAuthentication, () =>
+        BusinessExportListQuerySchema.parse(query)
+      )
     );
   }
 

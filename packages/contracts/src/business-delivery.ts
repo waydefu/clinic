@@ -559,6 +559,9 @@ export const BusinessExportListQuerySchema = z
       .optional()
   })
   .strict();
+export type BusinessExportListQuery = z.infer<
+  typeof BusinessExportListQuerySchema
+>;
 
 /**
  * Exports as ready-to-show choices: date range, created time, status. Newest

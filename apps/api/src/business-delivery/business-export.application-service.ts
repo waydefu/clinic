@@ -1,9 +1,9 @@
 import { NotFoundException } from '@nestjs/common';
 import {
-  BusinessExportListQuerySchema,
   CreateBusinessExportRequestSchema,
   RevokeBusinessExportRequestSchema,
   type BusinessExportJob,
+  type BusinessExportListQuery,
   type BusinessExportListResponse
 } from '@beauessence/contracts';
 import { isRole, taipeiDateRange } from '@beauessence/domain';
@@ -111,15 +111,15 @@ export class BusinessExportApplicationService {
 
   /**
    * Exports (newest first, a page at a time) so a manager picks one instead of
-   * typing an ID. Feature and role are checked before the query is looked at.
+   * typing an ID. Feature and role are checked before `readQuery` is called.
    */
   public async list(
     authentication: AuthenticationContext,
-    query: unknown = {}
+    readQuery: () => BusinessExportListQuery = () => ({})
   ): Promise<BusinessExportListResponse> {
     this.enabledConfig();
     authorizeExport(authentication);
-    const { cursor } = BusinessExportListQuerySchema.parse(query);
+    const { cursor } = readQuery();
     const after = cursor === undefined ? undefined : decodeListCursor(cursor);
     const { jobs, next } = await this.repository.list(
       this.nowUtc(),
