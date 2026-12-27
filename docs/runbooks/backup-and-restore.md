@@ -156,6 +156,7 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 
 | 項目 | 會不會跟著還原 | 要做的事 |
 | --- | --- | --- |
+| 三個服務現在的映像 | 不適用 | 要認得 `FIRESTORE_DATABASE_ID`：啟動時有寫 `firestore_database_opened`（步驟 6 的查法）。沒有這一行就是映像太舊，設定會被默默忽略；先更新映像再切 |
 | 索引 | 會 | 確認都是可用狀態，並和 `firestore.indexes.json` 相符；少了就先部署到這個 database |
 | 安全規則 | 不會；沒部署前瀏覽器端一律拒絕 | 把 `firestore.rules` 部署到這個 database。`firebase.json` 現在沒有指定 database，只會部署到 `(default)`；要指定別的 database，做法見官方文件 |
 | 自動刪除（TTL） | 不會 | 照 `infra/terraform/c5-firestore/main.tf` 重建三條，否則到期資料不會自動清除 |
@@ -165,11 +166,14 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 **切換步驟（指令由取得授權的人執行）：**
 
 1. **先停寫。** 照 §4.2 停住寫入、暫停三個排程（outbox、日曆同步、每晚日曆檢查），
-   並等執行中的工作結束。§4.2 是 BLOCKED 就不能往下。
+   並等執行中的工作結束。§4.2 是 BLOCKED 就不能往下。排程不管用什麼方式暫停，都要在
+   私有設定檔把 `worker_schedule_paused`、`calendar_sync_schedule_paused`、
+   `calendar_invariants_schedule_paused` 設成 `true`：排程的開關由設定檔決定，漏了的話，
+   步驟 3 的計畫會多出「把排程打開」的變更，照著套用就提早恢復。
 2. 確認上表每一項，且 §4.4 的 V1～V3 已通過。
-3. 在私有設定檔把 `firestore_database_id` 設成新 database 的名稱，其他值不動，產生
-   計畫。計畫只能有三個服務（沒開日曆同步就是兩個）各多一個
-   `FIRESTORE_DATABASE_ID`，而且值相同；有別的變更就停手。
+3. 在私有設定檔把 `firestore_database_id` 設成新 database 的名稱，除了步驟 1 的三個
+   排程，其他值不動，產生計畫。計畫只能有三個服務（沒開日曆同步就是兩個）各多一個
+   `FIRESTORE_DATABASE_ID`，而且值相同，最多再加上三個排程改成暫停；有別的變更就停手。
 4. 套用。三個服務要在同一次套用裡一起換，不要分兩次。
 5. **重新部署 Hosting。** `/v1/**` 固定指向 Hosting 部署當下的 API 版本；不重新
    部署，客人與員工的操作仍會進舊版本，也就是寫進舊 database。
@@ -182,7 +186,19 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
    對 `event="firestore_database_opened"` 查三個服務**現在接流量的版本**，每一行的
    `databaseId` 都要是新 database。服務沒有流量時不會啟動，看不到紀錄就先呼叫一次
    再查；看不到不等於已經切過去。還要確認 Hosting 指向的 API 版本就是這一版。
-7. 做 §4.4 的 V4～V6，再照 §4.5 復原。
+7. **驗證與復原，順序不能換**（新 database 還在停寫，V5 建不了預約）：
+   1. 做 §4.4 的 V4，不需要開放寫入。
+   2. 做 §4.5 第 1 項：清掉跟著備份回來的舊登入與驗證狀態。沒清完不得開放。
+   3. 開放新 database 的寫入，到期時間設短，只夠做完 V5、V6。開放要另外核准；這段時間
+      客人的預約也會進來。
+   4. 做 V5、V6。沒過就立刻改回停寫。
+   5. 都過了，照 §4.5 其餘各項正式恢復。
+
+**切換以後不可以退到切換前的版本。** 資料庫的設定跟著每一次部署的版本走，切換前部署的
+Cloud Run 版本（映像相同也一樣）開的是舊 database，Hosting 的上一版也指向它。
+[stage-e-operational.md](stage-e-operational.md) 的一般退版在這裡不適用：要退就照下面的
+「切回來」；只是程式有問題，就用舊映像加上現在的設定部署成新的版本，那個映像也要認得
+`FIRESTORE_DATABASE_ID`。舊 database 一直維持停寫，誤退時寫入會被擋下，不會兩邊各寫各的。
 
 **之後每一次套用都要帶著 `firestore_database_id`。** 私有設定檔漏了它，下一次套用
 就會把三個服務切回 `(default)`。產生計畫後先看有沒有 `FIRESTORE_DATABASE_ID` 的變更。
@@ -191,8 +207,17 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 先設定 `FIRESTORE_DATABASE_ID` 再執行。腳本會先印出 `Firestore database: <名稱>`，
 不是新 database 就中斷。
 
+**文件裡寫死 `(default)` 的指令也不會跟著切。** 切換後照抄，看到或改到的是舊 database。
+執行前把 `databases/(default)` 或 `--database='(default)'` 換成新名稱：
+
+- 本文件 §3 的備份排程檢查；
+- [日曆設定續期](c1-calendar-config-renewal.md)的設定讀回與續期稽核；
+- [C1 部署批次](../plans/2026-10-01-c1-batch-deployment-packet.md)開關維護控制的兩個
+  指令。關錯邊的話，舊的關了、新的還在收單。
+
 **備份檢查：** `pnpm inspect:internal-test-backup` 目前只認 `(default)`，切換後不能用它
-證明新 database 有備份，要直接看 §3 兩個指令的輸出。
+證明新 database 有備份，要直接看 §3 兩個指令的輸出（第一個先換成新名稱）。
+`scripts/internal-test-migration-inspect.mjs` 也只認 `(default)`。
 worker 的「備份失敗」告警會跟著改看新 database。新 database 還沒有第一份 `READY` 備份就切過去，
 會一直告警到有為止；這段時間照
 [stage-e-operational.md](stage-e-operational.md)「Backup restore」處理，不要因此關掉告警。
@@ -217,7 +242,7 @@ Admin SDK 指定 database 的 `getFirestore(app, databaseId)` 在
 | V2 | 抽樣比對 | 隨機抽 10 筆預約，欄位與稽核紀錄一致 |
 | V3 | 稽核連續性 | 稽核事件在還原時間點前是連續的，沒有缺口 |
 | V4 | 冪等鍵 | outbox 與冪等記錄同步還原，不會重放已完成的動作 |
-| V5 | 應用可用 | 建立並完成一筆合成預約；另建立並取消一筆，全程成功 |
+| V5 | 應用可用 | 建立並完成一筆合成預約；另建立並取消一筆，全程成功。要先做 §4.5 第 1 項才能開放寫入 |
 | V6 | 日曆一致 | 執行一次對帳，漂移數在預期範圍內 |
 
 #### 4.4.1 隔離 clone 唯讀驗證器（只涵蓋 V1～V3）

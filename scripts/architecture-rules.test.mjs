@@ -525,7 +525,29 @@ describe('Firestore 只能從共用函式開', () => {
     ['自己建 client', 'const db = new Firestore({ projectId });'],
     ['低階 client', 'const db = new v1.FirestoreClient();'],
     ['舊的整包 SDK', "import admin from 'firebase-admin';"],
-    ['底層套件', "const sdk = await import('@google-cloud/firestore');"]
+    ['底層套件', "const sdk = await import('@google-cloud/firestore');"],
+    [
+      '底層套件的子路徑',
+      "import { Firestore } from '@google-cloud/firestore/build/src/index.js';"
+    ],
+    [
+      '改名匯入 client',
+      "import { Firestore as Database } from 'firebase-admin/firestore';\nnew Database();"
+    ],
+    [
+      '改名解構 client',
+      'const { FirestoreClient: Client } = v1;\nnew Client();'
+    ],
+    ['繼承 client', 'class Store extends Firestore {}'],
+    ['用字串取 client', "new sdk['Firestore']();"],
+    ['整包轉匯出', "export * from 'firebase-admin/firestore';"],
+    ['整包轉匯出底層套件', "export * as sdk from '@google-cloud/firestore';"],
+    [
+      '改名轉匯出 client',
+      "export { Firestore as Database } from 'firebase-admin/firestore';"
+    ],
+    ['require', "require('firebase-admin').firestore();"],
+    ['import = require', "import admin = require('firebase-admin');"]
   ])('擋下%s', (_name, source) => {
     expect(bypasses(source).join()).toContain('synthetic/other.ts:');
   });
@@ -537,6 +559,15 @@ describe('Firestore 只能從共用函式開', () => {
       "import { FieldValue } from 'firebase-admin/firestore';"
     ],
     ['底層套件的型別', "import type { Query } from '@google-cloud/firestore';"],
+    [
+      '改名的型別',
+      "import { type Firestore as Db } from 'firebase-admin/firestore';\nimport type { Firestore as Store } from 'firebase-admin/firestore';"
+    ],
+    [
+      '型別的轉匯出',
+      "export type { Firestore } from 'firebase-admin/firestore';\nexport type * from '@google-cloud/firestore';"
+    ],
+    ['自己的介面', 'interface Store extends Firestore {}'],
     ['共用函式', 'const db = openFirestore();'],
     ['註解', '// 不要寫 getFirestore()\nrun();'],
     ['說明文字', "throw new Error('getFirestore is refused');"],
@@ -545,12 +576,13 @@ describe('Firestore 只能從共用函式開', () => {
     expect(bypasses(source)).toEqual([]);
   });
 
-  it('擋下共用函式自己漏寫資料庫', () => {
+  it.each([
+    'getFirestore(app);',
+    // 第二個參數是設定，第三個才是資料庫。
+    'initializeFirestore(app, { preferRest: true });'
+  ])('擋下共用函式自己漏寫資料庫：%s', (source) => {
     expect(
-      firestoreBypasses(
-        [{ path: opener.path, source: 'getFirestore(app);' }],
-        [opener.path]
-      )[0]
+      firestoreBypasses([{ path: opener.path, source }], [opener.path])[0]
     ).toContain('沒有指明資料庫');
   });
 

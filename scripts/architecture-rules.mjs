@@ -410,11 +410,25 @@ export const FIRESTORE_OPENERS = Object.freeze([
   'scripts/recovery-clone-verify.mjs'
 ]);
 
-const OPENING_NAMES = new Set(['getFirestore', 'initializeFirestore']);
-/** 整包匯入就能開資料庫的模組；`import type` 不算。 */
-const OPENING_MODULES = new Set(['firebase-admin', '@google-cloud/firestore']);
+/** 開資料庫的函式，和指明資料庫時至少要給幾個參數。 */
+const OPENING_NAMES = new Map([
+  ['getFirestore', 2],
+  ['initializeFirestore', 3]
+]);
+/** 自己建 client 的類別。 */
+const CLIENT_CLASS = /(?:^|\.|\[['"`])Firestore(?:Client)?(?:['"`]\])?$/;
+/** 改名以後，用到的地方就看不出是在開資料庫。 */
+const hidesOpening = (name) =>
+  name !== undefined && (OPENING_NAMES.has(name) || CLIENT_CLASS.test(name));
+/** 整包匯入就能開資料庫的模組，含底層套件的子路徑；`import type` 不算。 */
+const isOpeningModule = (name) =>
+  name === 'firebase-admin' || /^@google-cloud\/firestore(?:\/|$)/.test(name);
 
-/** 這份原始碼裡每一處開 Firestore 的寫法，以及它有沒有指明資料庫。 */
+/**
+ * 這份原始碼裡每一處開 Firestore 的寫法，以及它有沒有指明資料庫。
+ *
+ * 不涵蓋：算出來的屬性名稱（`sdk['get' + 'Firestore']`）、用 fetch 直接打 REST。
+ */
 function firestoreOpenings(source) {
   // 只省時間：下面認得的每一種寫法都含有其中一個字。
   if (!/Firestore|firebase-admin|@google-cloud\/firestore/.test(source))
@@ -437,23 +451,45 @@ function firestoreOpenings(source) {
     if (ts.isImportDeclaration(node)) {
       if (
         !node.importClause?.isTypeOnly &&
-        OPENING_MODULES.has(literalModuleSpecifier(node.moduleSpecifier))
+        isOpeningModule(literalModuleSpecifier(node.moduleSpecifier))
       )
         add(node, false);
       // 只匯入名字還沒有開；用到的地方會各自算到。改名匯入會讓用的地方看不出來。
       for (const element of node.importClause?.namedBindings?.elements ?? [])
         if (
-          element.propertyName !== undefined &&
-          OPENING_NAMES.has(element.propertyName.text)
+          !node.importClause.isTypeOnly &&
+          !element.isTypeOnly &&
+          hidesOpening(element.propertyName?.text)
         )
           add(element, false);
       return;
     }
-    if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      OPENING_MODULES.has(literalModuleSpecifier(node.arguments[0]))
-    )
+    // 整包轉匯出，或改名轉匯出：匯入那一份的地方看不出來。
+    if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
+      const from =
+        node.moduleSpecifier && literalModuleSpecifier(node.moduleSpecifier);
+      if (
+        node.exportClause?.elements === undefined &&
+        (isOpeningModule(from) || from === 'firebase-admin/firestore')
+      )
+        add(node, false);
+      for (const element of node.exportClause?.elements ?? [])
+        if (
+          !element.isTypeOnly &&
+          CLIENT_CLASS.test(element.propertyName?.text ?? '')
+        )
+          add(element, false);
+    }
+    // import(…)、require(…) 與 import x = require(…)
+    const loaded = ts.isExternalModuleReference(node)
+      ? node.expression
+      : ts.isCallExpression(node) &&
+          (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+            (ts.isIdentifier(node.expression) &&
+              node.expression.text === 'require'))
+        ? node.arguments[0]
+        : undefined;
+    if (loaded !== undefined && isOpeningModule(literalModuleSpecifier(loaded)))
       add(node, false);
     if (
       (ts.isIdentifier(node) ||
@@ -466,18 +502,18 @@ function firestoreOpenings(source) {
         node,
         ts.isCallExpression(node.parent) &&
           node.parent.expression === node &&
-          node.parent.arguments.length >= 2
+          node.parent.arguments.length >= OPENING_NAMES.get(node.text)
       );
     // 改名解構：const { getFirestore: open } = …
-    if (
-      ts.isBindingElement(node) &&
-      node.propertyName !== undefined &&
-      OPENING_NAMES.has(node.propertyName.text)
-    )
+    if (ts.isBindingElement(node) && hidesOpening(node.propertyName?.text))
       add(node, false);
     if (
-      ts.isNewExpression(node) &&
-      /(?:^|\.)Firestore(?:Client)?$/.test(node.expression.getText(parsed))
+      (ts.isNewExpression(node) ||
+        // class X extends Firestore
+        (ts.isExpressionWithTypeArguments(node) &&
+          node.parent.token === ts.SyntaxKind.ExtendsKeyword &&
+          ts.isClassLike(node.parent.parent))) &&
+      CLIENT_CLASS.test(node.expression.getText(parsed))
     )
       add(node, false);
     ts.forEachChild(node, visit);
