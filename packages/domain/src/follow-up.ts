@@ -368,8 +368,18 @@ export interface FollowUpVisitFacts {
 }
 
 /**
+ * Why a visit may not record the doctor's instruction: its facts or the
+ * source's cannot be compared, a later visit already owns the round, or a
+ * return visit of the earlier round is still open.
+ */
+export type FollowUpSourceRefusal =
+  'unreadable' | 'newer_visit' | 'open_follow_up';
+
+/**
  * Whether `visit` may record the doctor's instruction, given the patient's
- * effective state and the visit that state names as its source.
+ * effective state and the visit that state names as its source: undefined, or
+ * the refusal. Only an open return visit is staff's to settle, so it is named
+ * last; settling it would not help a visit that another reason refuses too.
  *
  * A different source may advance the entitlement only from a later completed
  * visit, never by revising a historical round, and a live scheduled
@@ -382,20 +392,34 @@ export interface FollowUpVisitFacts {
  * The decision transaction enforces it; the staff list uses the same rule so
  * it never offers a visit whose instruction would be refused.
  */
-export function mayBecomeFollowUpSource(
+export function followUpSourceRefusal(
   visit: FollowUpVisitFacts & { readonly id: string },
   state: PatientFollowUpState | undefined,
   currentSource: FollowUpVisitFacts | undefined
-): boolean {
+): FollowUpSourceRefusal | undefined {
   const sourceId = state?.sourceAppointmentId;
-  if (sourceId === undefined || sourceId === visit.id) return true;
+  if (sourceId === undefined || sourceId === visit.id) return undefined;
+  if (visit.startsAt === undefined) return 'unreadable';
+  if (currentSource !== undefined) {
+    if (
+      currentSource.patientId !== visit.patientId ||
+      currentSource.startsAt === undefined
+    )
+      return 'unreadable';
+    const later =
+      Date.parse(visit.startsAt) - Date.parse(currentSource.startsAt);
+    if (Number.isNaN(later)) return 'unreadable';
+    if (later <= 0) return 'newer_visit';
+  }
   const active = state?.activeFollowUpAppointmentId;
-  if (active !== undefined && active !== visit.id) return false;
-  if (visit.startsAt === undefined) return false;
-  return (
-    currentSource === undefined ||
-    (currentSource.patientId === visit.patientId &&
-      currentSource.startsAt !== undefined &&
-      Date.parse(visit.startsAt) > Date.parse(currentSource.startsAt))
-  );
+  return active !== undefined && active !== visit.id
+    ? 'open_follow_up'
+    : undefined;
+}
+
+/** `followUpSourceRefusal` as a yes or no. */
+export function mayBecomeFollowUpSource(
+  ...facts: Parameters<typeof followUpSourceRefusal>
+): boolean {
+  return followUpSourceRefusal(...facts) === undefined;
 }

@@ -9,6 +9,7 @@ import { HttpException, NotFoundException } from '@nestjs/common';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import {
   EMPTY_STEP_UP_ATTEMPTS,
+  STEP_UP_FAILURE_MEMORY_MS,
   STEP_UP_SECRET_BYTES,
   STEP_UP_SESSION_FAILURE_LIMIT,
   STEP_UP_VALIDITY_SECONDS,
@@ -562,11 +563,18 @@ export class StaffStepUpService {
           }
           if (result.kind === 'invalid') {
             const next = recordStepUpFailure(state, nowMs);
-            const failures = (session.stepUpFailures ?? 0) + 1;
+            // Like the account count, the session count starts over after a
+            // quiet day. A count stored without its time never does.
+            const lastFailure = session.stepUpLastFailureAtMs ?? nowMs;
+            const failures =
+              nowMs - lastFailure >= STEP_UP_FAILURE_MEMORY_MS
+                ? 1
+                : (session.stepUpFailures ?? 0) + 1;
             const revoke = failures >= STEP_UP_SESSION_FAILURE_LIMIT;
             this.writeAttempts(transaction, actor.actorId, next);
             transaction.update(sessionRef, {
               stepUpFailures: failures,
+              stepUpLastFailureAtMs: nowMs,
               ...(revoke ? { revokedAt: now } : {})
             });
             this.audit(

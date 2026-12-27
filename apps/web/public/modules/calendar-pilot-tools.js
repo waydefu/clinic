@@ -83,6 +83,7 @@ export function createTools(k) {
     rerender,
     request,
     showInlineError,
+    timed,
     timeParts,
     phrases,
     whenSpans,
@@ -320,13 +321,11 @@ export function createTools(k) {
     // 標題列就超過對話框的四分之一。
     const original = document.createElement('p');
     original.className = 'cp-subtle';
-    const known = [candidate, candidate.before].find(
-      (item) => item?.startsAt && item.endsAt
-    );
+    const known = [candidate, candidate.before].find((item) => timed(item));
     if (known) {
       const value = document.createElement('span');
       value.className = 'cp-value';
-      value.append(...whenSpans(rangeParts(known.startsAt, known.endsAt)));
+      value.append(...whenSpans(timed(known)));
       original.append(known === candidate ? 'Google 日曆：' : '診所：', value);
     } else original.append('讀不到時間');
     original.append(' ', openInGoogle(candidate));

@@ -23,8 +23,7 @@ import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../platform/authorization/rbac.js';
 import {
   AuthenticationRequiredError,
-  AuthorizationDeniedError,
-  ConflictError
+  AuthorizationDeniedError
 } from '../platform/errors/api-error.js';
 import type { BusinessDeliveryConfig } from './business-delivery.config.js';
 import { BusinessTerminationApplicationService } from './business-termination.application-service.js';
@@ -314,7 +313,10 @@ describe('BusinessTerminationApplicationService validation', () => {
         'fresh',
         staff(MANAGER)
       )
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({
+      name: 'ConflictError',
+      reason: 'TERMINATION_EXPORT_NOT_FOUND'
+    });
     expect(repository.acknowledge).not.toHaveBeenCalled();
   });
 

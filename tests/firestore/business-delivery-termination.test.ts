@@ -1477,7 +1477,283 @@ describe('returning data in several exports', () => {
     ]);
     expect(
       results.find((result) => result.status === 'rejected')?.reason
-    ).toBeInstanceOf(ConflictError);
+    ).toMatchObject({
+      name: 'ConflictError',
+      reason: 'TERMINATION_EXPORT_ALREADY_SIGNED'
+    });
+  });
+
+  const refused = async (
+    run: () => Promise<unknown>,
+    reason: string | undefined
+  ) => {
+    const before = await storedDeliveryState();
+    await expect(run()).rejects.toMatchObject({
+      name: 'ConflictError',
+      reason
+    });
+    expect(await storedDeliveryState()).toEqual(before);
+  };
+
+  it('names why an export cannot be signed for, as a first or a further receipt', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const missing = `exp_${'9'.repeat(40)}`;
+    const unread = await exports.create(
+      createExportCommand({ idempotencyKey: 'termination-export-unread02' })
+    );
+    const revoked = await period('2030-09-01', '2030-09-30', 'revoked-2031');
+    await exports.revoke(
+      revoked.exportId,
+      'termination-revoke-0002',
+      ACTOR,
+      NOTICE_DUE
+    );
+    const kept = await period('2030-08-01', '2030-08-31', 'kept-2030');
+    const purged = await period('2030-07-01', '2030-07-31', 'purged-2030');
+    const afterPurge = at(NOTICE_DUE, 7 * 24 * HOUR);
+    const refusals = [
+      [missing, NOTICE_DUE, 'TERMINATION_EXPORT_NOT_FOUND'],
+      ['not-an-export-id', NOTICE_DUE, 'TERMINATION_EXPORT_NOT_FOUND'],
+      [unread.exportId, NOTICE_DUE, 'TERMINATION_EXPORT_NOT_DOWNLOADED'],
+      [revoked.exportId, NOTICE_DUE, 'TERMINATION_EXPORT_REVOKED'],
+      [purged.exportId, afterPurge, 'TERMINATION_EXPORT_PURGED'],
+      // Downloading is no longer possible, so that is not the way out.
+      [unread.exportId, afterPurge, 'TERMINATION_EXPORT_PURGED']
+    ] as const;
+    for (const key of ['first-0002', 'further-0002']) {
+      for (const [exportId, now, reason] of refusals)
+        await refused(
+          () => returnData(terminationId, exportId, key, now),
+          reason
+        );
+      if (key === 'first-0002')
+        await returnData(terminationId, kept.exportId, 'kept-0001');
+    }
+  });
+
+  it('says an export is already signed for on this case, not to export it again', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const job = await downloadedExport();
+    await returnData(terminationId, job.exportId, 'signed-0001');
+    await refused(
+      () =>
+        returnData(
+          terminationId,
+          job.exportId,
+          'signed-0002',
+          at(NOTICE_DUE, 7 * 24 * HOUR)
+        ),
+      'TERMINATION_EXPORT_ALREADY_SIGNED'
+    );
+  });
+
+  it('names a receipt whose hash differs from the export, before anything staff could redo', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const job = await downloadedExport();
+    await returnData(terminationId, job.exportId, 'mismatch-0001');
+    await db
+      .collection(EXPORT_COLLECTIONS.jobs)
+      .doc(job.exportId)
+      .update({ sha256: 'f'.repeat(64) });
+    for (const now of [NOTICE_DUE, at(NOTICE_DUE, 7 * 24 * HOUR)])
+      await refused(
+        () => returnData(terminationId, job.exportId, 'mismatch-0002', now),
+        'TERMINATION_EXPORT_MISMATCH'
+      );
+  });
+
+  const otherItem = (
+    terminationId: string,
+    receiptKind: 'backup_disposition' | 'audit_disposition',
+    evidenceRef: string,
+    key: string,
+    now: string
+  ) =>
+    terminations.acknowledge(
+      acknowledgement(
+        terminationId,
+        { idempotencyKey: `termination-${key}`, receiptKind, evidenceRef },
+        now
+      )
+    );
+
+  it('names the day the notice ends, for every kind of acknowledgement', async () => {
+    const good = await downloadedExport({ now: at(NOTICE_DUE, -HOUR) });
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const early = at(NOTICE_DUE, -1);
+    const notDue = {
+      name: 'ConflictError',
+      reason: 'TERMINATION_NOTICE_NOT_DUE',
+      // The due time the case itself shows, in Taipei.
+      detail:
+        '通知期還沒滿，2030年11月19日 12:00 起才能登記。匯出檔要在匯出後 7 天內登記簽收，太早匯出的，期滿後請重新匯出一份。'
+    };
+    const before = await storedDeliveryState();
+    // Another export would not help before the notice ends either.
+    for (const exportId of [good.exportId, `exp_${'9'.repeat(40)}`])
+      await expect(
+        returnData(terminationId, exportId, 'early-0001', early)
+      ).rejects.toMatchObject(notDue);
+    await expect(
+      otherItem(
+        terminationId,
+        'backup_disposition',
+        'evidence_backup',
+        'early-check-0001',
+        early
+      )
+    ).rejects.toMatchObject(notDue);
+    expect(await storedDeliveryState()).toEqual(before);
+    await returnData(terminationId, good.exportId, 'due-0001', NOTICE_DUE);
+  });
+
+  it('asks for the data return before any other acknowledgement', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    await refused(
+      () =>
+        otherItem(
+          terminationId,
+          'backup_disposition',
+          'evidence_backup',
+          'order-0001',
+          NOTICE_DUE
+        ),
+      'TERMINATION_RETURN_REQUIRED'
+    );
+  });
+
+  it('says an acknowledged item cannot be corrected', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const job = await downloadedExport();
+    await returnData(terminationId, job.exportId, 'correct-0001');
+    const record = (evidenceRef: string, key: string) =>
+      otherItem(
+        terminationId,
+        'backup_disposition',
+        evidenceRef,
+        key,
+        NOTICE_DUE
+      );
+    await record('evidence_backup', 'correct-0002');
+    await refused(
+      () => record('evidence_other', 'correct-0003'),
+      'TERMINATION_RECEIPT_EXISTS'
+    );
+  });
+
+  it('says a stored export that cannot be read needs the maintainer', async () => {
+    const job = await downloadedExport();
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const stored = db.collection(EXPORT_COLLECTIONS.jobs).doc(job.exportId);
+    // One refused by the stored shape, one by the recorded policy.
+    for (const damage of [
+      { rowCount: 'many' },
+      { rowCount: job.rowCount, policyVersion: 'BD-POLICY-UNKNOWN' }
+    ]) {
+      await stored.update(damage);
+      for (const now of [NOTICE_DUE, at(NOTICE_DUE, -1)])
+        await refused(
+          () => returnData(terminationId, job.exportId, 'damaged-0001', now),
+          'TERMINATION_EXPORT_UNREADABLE'
+        );
+    }
+  });
+
+  it('says a cancelled or submitted case takes nothing more, before any other reason', async () => {
+    const good = await period('2030-08-01', '2030-08-31', 'good-2030');
+    const damaged = await period('2030-07-01', '2030-07-31', 'damaged-2030');
+    await db
+      .collection(EXPORT_COLLECTIONS.jobs)
+      .doc(damaged.exportId)
+      .update({ rowCount: 'many' });
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    await terminations.cancel(cancelCommand(terminationId));
+    const signed = await period('2030-06-01', '2030-06-30', 'signed-2030');
+    const submitted = await legacyCase('7', {
+      state: 'manual_close_review',
+      returnManifestReference: signed.exportId,
+      recipientConfirmationReference: 'receipt_synthetic',
+      returnCompletedAt: NOTICE_DUE,
+      controlledRetentionUntil: RETENTION_DUE,
+      closeReviewRequestedAt: RETENTION_DUE,
+      receipts: [
+        {
+          receiptKind: 'data_return',
+          exportId: signed.exportId,
+          actorRef: ACTOR,
+          acknowledgedAt: NOTICE_DUE,
+          sha256: signed.sha256
+        },
+        {
+          receiptKind: 'backup_disposition',
+          evidenceRef: 'evidence_backup',
+          actorRef: ACTOR,
+          acknowledgedAt: NOTICE_DUE
+        }
+      ]
+    });
+    for (const id of [terminationId, submitted]) {
+      for (const exportId of [
+        good.exportId,
+        damaged.exportId,
+        `exp_${'9'.repeat(40)}`
+      ])
+        await refused(
+          () => returnData(id, exportId, 'closed-0001'),
+          'TERMINATION_CASE_CLOSED'
+        );
+      await refused(
+        () =>
+          otherItem(
+            id,
+            'backup_disposition',
+            'evidence_other',
+            'closed-0002',
+            NOTICE_DUE
+          ),
+        'TERMINATION_CASE_CLOSED'
+      );
+    }
+    // The export already signed for is still answered from the receipt.
+    expect(
+      await returnData(submitted, signed.exportId, 'closed-0003')
+    ).toMatchObject({ replayed: true, state: 'manual_close_review' });
+  });
+
+  it('keeps the generic refusal for a request or a version that no longer matches', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const jobs = [
+      await period('2030-08-01', '2030-08-31', 'same-key-a'),
+      await period('2030-09-01', '2030-09-30', 'same-key-b')
+    ] as const;
+    await returnData(terminationId, jobs[0].exportId, 'same-key-0001');
+    await refused(
+      () => returnData(terminationId, jobs[1].exportId, 'same-key-0001'),
+      undefined
+    );
+    // Someone else recorded an item after this page was read.
+    await refused(
+      () => terminations.close(closeCommand(terminationId, 1, RETENTION_DUE)),
+      undefined
+    );
   });
 
   it('refuses an export that was not downloaded or was revoked, and writes nothing', async () => {

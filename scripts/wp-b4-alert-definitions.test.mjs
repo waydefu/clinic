@@ -40,7 +40,7 @@ describe('WP-B4 alert definitions', () => {
       terraform.match(
         /evaluation_missing_data = "EVALUATION_MISSING_DATA_INACTIVE"/g
       )
-    ).toHaveLength(3);
+    ).toHaveLength(2);
     expect(terraform.match(/auto_close\s+= "1800s"/g)).toHaveLength(3);
     expect(
       terraform.match(/notification_prompts = \["OPENED", "CLOSED"\]/g)
@@ -270,7 +270,7 @@ describe('WP-B4 alert definitions', () => {
   it('targets the resource types real events land on, never global alone', () => {
     const cloudRun = 'AND resource.type=\\"cloud_run_revision\\""';
     const auditTypes =
-      'AND resource.type=one_of(\\"project\\", \\"audited_resource\\", \\"cloud_run_revision\\", \\"pubsub_topic\\", \\"service_account\\")"';
+      'AND resource.type=one_of(\\"project\\", \\"audited_resource\\", \\"cloud_run_revision\\", \\"pubsub_topic\\", \\"pubsub_subscription\\", \\"service_account\\", \\"gcs_bucket\\")"';
     const alerting = readFileSync(
       join(root, 'infra/terraform/wp-b4-alerting/main.tf'),
       'utf8'
@@ -285,6 +285,28 @@ describe('WP-B4 alert definitions', () => {
     expect(alerting.split(cloudRun)).toHaveLength(4);
     expect(alerting.split(auditTypes)).toHaveLength(2);
     expect(foundation.split(auditTypes)).toHaveLength(2);
+  });
+
+  it('opens on a single IAM change, with settings Monitoring accepts', () => {
+    const conditions = [
+      'infra/terraform/wp-b4-alerting/main.tf',
+      'infra/terraform/c1-foundation/main.tf'
+    ].flatMap((file) =>
+      readFileSync(join(root, file), 'utf8')
+        .split('condition_threshold {')
+        .slice(1)
+        .map((rest) => rest.split('\n  }\n')[0])
+    );
+    const seconds = (condition) =>
+      Number(/\bduration\s*=\s*"(\d+)s"/u.exec(condition)?.[1]);
+    // Monitoring answers 400 to evaluation_missing_data with a shorter duration.
+    for (const condition of conditions)
+      if (/\bevaluation_missing_data\s*=/u.test(condition))
+        expect(seconds(condition), condition).toBeGreaterThanOrEqual(60);
+    const iam = conditions.filter((condition) =>
+      condition.includes('c1-iam-setiampolicy')
+    );
+    expect(iam.map(seconds)).toEqual([0, 0]);
   });
 
   it('rejects JSON and Terraform filter drift', () => {
