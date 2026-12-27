@@ -3660,14 +3660,16 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         const waits: number[] = [];
         Object.assign(window, { waits });
         const timeout = AbortSignal.timeout.bind(AbortSignal);
+        const isStuck = () =>
+          (window as unknown as { stuck?: boolean }).stuck === true;
+        // 只有卡住的那一次縮短；其他照原本的時限，慢的機器才不會把正常的讀取也切斷。
         AbortSignal.timeout = (ms) => {
           waits.push(ms);
-          return timeout(200);
+          return timeout(isStuck() ? 200 : ms);
         };
         const real = window.fetch.bind(window);
         window.fetch = (input, init) => {
-          const { stuck = false } = window as unknown as { stuck?: boolean };
-          if (!stuck) return real(input, init);
+          if (!isStuck()) return real(input, init);
           const { signal } = init!;
           if (!half)
             return new Promise((_, reject) =>
