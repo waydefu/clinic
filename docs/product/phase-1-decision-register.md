@@ -4555,6 +4555,7 @@ clinic's own site. The owner selected the repository schedule later on
 | 2026-12-27 | 工作臺程式（`/index.html` script） | 73,728 B（72 KiB） | 77,824 B（76 KiB） | 73,898 B | 每分鐘重畫後焦點留在原位；本週打開一筆時不搶焦點 |
 | 2026-12-27 | 預約頁程式（`/patient.html` script） | 51,200 B（50 KiB） | 54,272 B（53 KiB） | 51,255 B | 放大文字時短詞整組換行；改期、取消完成後卡片停在頁首下面，不貼著也不被蓋住 |
 | 2026-12-27 | 預約頁總量（`/patient.html` total） | 82,432 B（80.5 KiB） | 86,528 B（84.5 KiB） | 82,436 B | 等改期或取消的結果時關掉視窗，結果到了眼前的內容不跳 |
+| 2026-12-27 | 工作臺總量（`/index.html` total） | 104,857 B（102.4 KiB） | 110,592 B（108 KiB） | 104,907 B | 到診改回後，如實說明要打的電話有沒有放回清單 |
 
 - Status: approved
 

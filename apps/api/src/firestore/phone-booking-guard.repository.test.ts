@@ -855,6 +855,17 @@ describe('arrival correction (OWNER-ANSWERS-2026-12-17)', () => {
       expect(contactOf()).toEqual(closed);
     });
 
+    it('is open again after a second arrival is taken back too', async () => {
+      const before = await movedToToday();
+      await arrive();
+      await correctArrival('appointment_a', '2030-01-02T02:00:00.000Z');
+      await transition('appointment_a', 'arrive', '2030-01-02T03:00:00.000Z');
+      await expect(
+        correctArrival('appointment_a', AFTER_VISIT)
+      ).resolves.toMatchObject({ contactReopened: true });
+      expect(contactOf()).toEqual({ ...before, revision: 5 });
+    });
+
     it('is put back once when the same request is sent twice', async () => {
       await movedToToday();
       await arrive();
