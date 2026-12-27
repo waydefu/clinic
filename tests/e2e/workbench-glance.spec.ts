@@ -569,10 +569,9 @@ test.describe('沒有預約、約好了與更新不了', () => {
       })
     );
     await page.evaluate(() => document.getElementById('sync-refresh')?.click());
-    await expect(page.locator('#next-up [data-clear] span span')).toHaveText([
-      dayName(taipeiDay()),
-      '可約 3 個時段'
-    ]);
+    await expect(
+      page.locator('#next-up [data-clear] > span > span')
+    ).toHaveText([dayName(taipeiDay()), '可約 3 個時段']);
   });
 
   test('約好了：橫幅寫哪一天幾點、誰；電話欄沒有閃過紅字；「看這一筆」直接打開', async ({
@@ -849,10 +848,15 @@ test.describe('回診頁', () => {
     await expect(fixed).toHaveText('誰在追：還沒指派');
     expect(
       await fixed.evaluate((node) =>
-        [node, ...node.querySelectorAll(':not(wbr)')].map((part) => {
-          const look = getComputedStyle(part);
-          return `${look.fontWeight} ${look.borderTopWidth} ${look.backgroundColor}`;
-        })
+        // 裡面每一層都看，樣子只能有這一種。
+        [
+          ...new Set(
+            [node, ...node.querySelectorAll('*')].map((part) => {
+              const look = getComputedStyle(part);
+              return `${look.fontWeight} ${look.borderTopWidth} ${look.backgroundColor}`;
+            })
+          )
+        ]
       )
     ).toEqual(['400 0px rgba(0, 0, 0, 0)']);
     // 「之後再打」今天不用處理：排在整頁最後，在「還沒登錄」「還沒約」之後。
@@ -2915,16 +2919,17 @@ test.describe('手機版面', () => {
       const lines = await page
         .locator('#overview-heading')
         .evaluate((heading) => {
+          // 只量字：包字的那一層比字高，混在一起會多算一行。
           const tops = (node: Node) => {
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            return [
-              ...new Set(
-                [...range.getClientRects()]
-                  .filter(({ width }) => width > 1)
-                  .map(({ bottom }) => Math.round(bottom / 8))
-              )
-            ];
+            const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+            const bottoms = new Set<number>();
+            while (texts.nextNode()) {
+              const range = document.createRange();
+              range.selectNodeContents(texts.currentNode);
+              for (const { width, bottom } of range.getClientRects())
+                if (width > 1) bottoms.add(Math.round(bottom / 8));
+            }
+            return [...bottoms];
           };
           const date = document.getElementById('overview-date')!;
           return {
