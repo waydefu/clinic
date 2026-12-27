@@ -7230,6 +7230,129 @@ test.describe('CAL-PILOT time blocks', () => {
     );
   });
 
+  // OWNER-ANSWERS-2026-12-27：整天的事件寫出是哪一天，排在那一天有時間的前面。
+  for (const width of [390, 1280])
+    test(`整天的事件寫出是哪一天，照那一天排（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const card = (id: string, extra: Record<string, unknown> = {}) => ({
+        ...REVIEW_BASE,
+        candidateId: id,
+        kind: 'unmatched',
+        status: 'unmatched',
+        displayLabel: '未對應事件',
+        startsAt: null,
+        endsAt: null,
+        before: null,
+        ...extra
+      });
+      await mockReview(page, {
+        candidatesGet: async (_, route) => {
+          await route.fulfill({
+            json: [
+              // 舊的卡片沒有日期：和以前一樣排最後。
+              card('cand_old'),
+              card('cand_timed', slot(10, 1)),
+              card('cand_days', {
+                allDay: { startDate: '2030-09-11', endDate: '2030-09-14' }
+              }),
+              card('cand_day', { allDay: { startDate: '2030-09-10' } }),
+              card('cand_moved', {
+                kind: 'update_appointment',
+                status: 'pending',
+                displayLabel: '診所預約',
+                appointmentId: 'apt_allday_002',
+                appointmentPatientName: '王小明',
+                allDay: { startDate: '2030-09-12' },
+                before: {
+                  kind: 'appointment',
+                  displayLabel: '診所預約',
+                  ...slot(8, 2)
+                }
+              })
+            ]
+          });
+          return true;
+        }
+      });
+      await page.goto('/staff?calendarPilot=1');
+      const items = page.locator('[data-candidates] > li');
+      await expect(items).toHaveCount(5);
+      expect(
+        await items.evaluateAll((nodes) =>
+          nodes.map((node) => (node as HTMLElement).dataset['candidateId'])
+        )
+      ).toEqual([
+        'cand_moved',
+        'cand_day',
+        'cand_timed',
+        'cand_days',
+        'cand_old'
+      ]);
+      const google = (id: string) =>
+        page.locator(`[data-candidate-id="${id}"] .cp-diff dd`).last();
+      await expect(google('cand_day')).toHaveText(
+        'Google 日曆 9月10日（二）整天'
+      );
+      await expect(google('cand_days')).toHaveText(
+        'Google 日曆 9月11日（三）–9月13日（五）整天'
+      );
+      await expect(google('cand_moved')).toHaveText(
+        'Google 日曆 9月12日（四）整天'
+      );
+      await expect(google('cand_timed')).toHaveText(
+        'Google 日曆 9月10日（二）09:00'
+      );
+      await expect(google('cand_old')).toHaveText('Google 日曆 讀不到時間');
+      // 兩個日期一樣大，大字只給「整天」。
+      const sizes = await google('cand_days')
+        .locator('.cp-when')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => [
+            node.textContent,
+            Number.parseFloat(getComputedStyle(node).fontSize)
+          ])
+        );
+      expect(sizes.map(([text]) => text)).toEqual([
+        '9月11日（三）–9月13日（五）',
+        '整天'
+      ]);
+      expect(sizes[1]![1]).toBeGreaterThan(sizes[0]![1] as number);
+      // 開日曆的連結到那一天；跨多天的到第一天。舊的卡片只打開日曆。
+      for (const [id, day] of [
+        ['cand_day', '/day/2030/9/10'],
+        ['cand_days', '/day/2030/9/11'],
+        ['cand_old', '']
+      ])
+        await expect(
+          page
+            .locator(`[data-candidate-id="${id}"]`)
+            .getByRole('link', { name: '在 Google 日曆打開' })
+        ).toHaveAttribute(
+          'href',
+          `https://calendar.google.com/calendar/r${day}`
+        );
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        )
+      ).toBe(0);
+      // 處理完的那一句也寫出是哪一天。
+      await page
+        .locator('[data-candidate-id="cand_days"]')
+        .getByRole('button', { name: '標記已處理' })
+        .click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText('9月11日（三）–9月13日（五）整天');
+      await dialog.getByRole('button', { name: '標記已處理' }).click();
+      await expect(
+        page.getByText('已處理這一筆 9月11日（三）–9月13日（五）整天。')
+      ).toBeVisible();
+    });
+
   test('只有一筆時說明不寫排序；手機上說明不把一個詞拆成兩行', async ({
     page
   }) => {

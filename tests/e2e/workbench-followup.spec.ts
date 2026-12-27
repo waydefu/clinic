@@ -2553,6 +2553,39 @@ test.describe('followup page: register a follow-up and book it', () => {
     await expect(form.locator('select[name="wait"]')).toHaveValue('30');
   });
 
+  test('登錄被拒時寫出是哪一種原因，填好的內容還在', async ({ page }) => {
+    await serve(page, { rows: [visit('appointment_visit_one')] });
+    await open(page);
+    const refusals = [
+      [
+        'FOLLOW_UP_ALREADY_SCHEDULED',
+        '這位患者還有一筆回診預約沒處理，現在不能登錄這一次的回診指示。請先把那一筆完成看診、標記爽約或取消，再回來登錄。'
+      ],
+      [
+        'FOLLOW_UP_NEWER_VISIT',
+        '這位患者的回診已經以較新的一次看診為準，這一次不用再登錄。要登錄或修改，請改用較新的那一次。'
+      ]
+    ] as const;
+    let sent = 0;
+    await page.route('**/v1/bookings/*/follow-up', (route) => {
+      const [reason, message] = refusals[sent++]!;
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'CONFLICT', message, reason } }
+      });
+    });
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    await form.locator('select[name="wait"]').selectOption('30');
+    for (const [, message] of refusals) {
+      await form.getByRole('button', { name: '儲存回診指示' }).click();
+      await expect(page.locator('#status')).toContainText(message);
+      await expect(form.locator('select[name="wait"]')).toHaveValue('30');
+    }
+    expect(sent).toBe(refusals.length);
+  });
+
   test('about two weeks becomes a bookable day; a closed day is refused before anything is sent', async ({
     page
   }) => {
@@ -2711,6 +2744,62 @@ test.describe('followup page: register a follow-up and book it', () => {
     await form.locator('button[type="submit"]').click();
     await expect(page.locator('#status')).toContainText('預約已改期');
     expect(server.posted).toHaveLength(2);
+  });
+
+  test('改期的新時段剛被別人約走，月曆換上新的：日期留在原來的位置，第一次按就有效', async ({
+    page
+  }) => {
+    await serve(page, {
+      rows: [
+        visit('appointment_move', {
+          status: 'confirmed',
+          bookingKind: 'follow_up',
+          startsAt: hours(24),
+          endsAt: hours(24.5)
+        })
+      ],
+      moreFollowUpSlots: [96],
+      bookingFails: [
+        { status: 409, error: { code: 'CONFLICT', reason: 'SLOT_TAKEN' } }
+      ]
+    });
+    await open(page);
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const form = await openRescheduleFromCard(
+      page,
+      page.locator('#appointments [data-appointment-card="appointment_move"]')
+    );
+    await chooseWho(form, 'clinic');
+    await chooseCalendarSlot(form, 'slot_followup_open');
+    const send = form.locator('button[type="submit"]');
+    await send.evaluate((node) =>
+      node.scrollIntoView({ block: 'end', behavior: 'instant' })
+    );
+    await waitForScrollIdle(page);
+    // 還能約的那一天：重掛前後是同一天。
+    const day = form.locator('[data-slot-day]:not(.is-empty)').last();
+    const top = () => day.evaluate((node) => node.getBoundingClientRect().top);
+    const before = await top();
+    await send.click();
+    await expect(page.locator('#status')).toContainText('未改期');
+    await expect(
+      form.locator('[data-select-slot="slot_followup_open"]')
+    ).toHaveCount(0);
+    await expect(page.locator('#sync-text')).toContainText('有新資料');
+    await waitForScrollIdle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThan(1.5);
+
+    const scrolled = await page.evaluate(() => window.scrollY);
+    await day.click();
+    await expect(day).toHaveAttribute('aria-pressed', 'true');
+    const time = form.locator('[data-select-slot="slot_followup_96"]');
+    await expect(time).toBeInViewport();
+    // 當天的時段在下面：頁面只會往下捲到看得到它，不往回跳。
+    await waitForScrollIdle(page);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(
+      scrolled
+    );
   });
 
   // 填到一半，標題下多出「有新資料」那一行時，手上的月曆不能往下掉：iPhone 的 Safari

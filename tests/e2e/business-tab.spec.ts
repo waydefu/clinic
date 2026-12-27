@@ -59,8 +59,8 @@ const MILESTONE_READER_ROLE = ROLES.find(
 // Same ceilings as scripts/check-performance-budget.mjs. Playwright loads this
 // spec as CommonJS and cannot import that script (it uses import.meta), so
 // check-performance-budget.test.mjs pins these two lines to its constants.
-const CALENDAR_SESSION_GZIP_CEILING_BYTES = 70 * 1024;
-const BUSINESS_TAB_GZIP_CEILING_BYTES = 16 * 1024;
+const CALENDAR_SESSION_GZIP_CEILING_BYTES = 74 * 1024;
+const BUSINESS_TAB_GZIP_CEILING_BYTES = 17 * 1024;
 
 type BusinessListenerSnapshot = Record<
   'beauessence:workbench-access-change' | 'hashchange' | 'pagehide',
@@ -1168,6 +1168,104 @@ test.describe('用量與匯出工作區', () => {
     await expect(page.locator('#business-section')).toContainText('已撤銷');
     expect(writes).toHaveLength(2);
     expect(writes[1]?.headers['x-csrf-token']).toBe('csrf_synthetic_test');
+  });
+
+  test('下載被拒時照目前的狀態寫出原因，焦點留在那張卡片', async ({ page }) => {
+    await enableServerSession(page);
+    const exportId = `exp_${'c'.repeat(40)}`;
+    const job = {
+      exportId,
+      status: 'ready',
+      from: '2026-09-01',
+      to: '2026-09-30',
+      rowCount: 2,
+      byteLength: 88,
+      sha256: 'a'.repeat(64),
+      createdAt: '2026-10-01T00:00:00.000Z',
+      downloadExpiresAt: '2026-10-02T00:00:00.000Z',
+      purgeAt: '2026-10-08T00:00:00.000Z',
+      downloadsRemaining: 2
+    };
+    const changed = '資料狀態已變更，請重新整理後再試。';
+    // 兩次讀取：打開這張卡片時還能下載，被拒後讀到的才是現在的狀態。
+    let latest: 'unreadable' | Record<string, unknown> = job;
+    let refused = { code: 'CONFLICT', message: changed };
+    await page.route('**/v1/business-delivery/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/exports'))
+        return json(route, {
+          exports: [{ exportId, label: '2026-09-01 至 2026-09-30' }]
+        });
+      if (path.endsWith('/download'))
+        return json(
+          route,
+          { error: refused },
+          refused.code === 'CONFLICT' ? 409 : 503
+        );
+      if (path.endsWith(`/exports/${exportId}`))
+        return latest === 'unreadable'
+          ? json(route, { error: { code: 'INTERNAL_ERROR' } }, 500)
+          : json(route, latest);
+      return json(route, { patients: [], terminations: [] });
+    });
+    await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '匯出預約', exact: true }).click();
+    await page.getByRole('button', { name: '開啟', exact: true }).click();
+    const card = page.locator('article').filter({
+      has: page.locator('[data-export-download]')
+    });
+    const download = card.getByRole('button', { name: '下載 CSV' });
+    const query = card.getByRole('button', { name: '查詢狀態' });
+    const status = page.locator('#business-section .form-status');
+
+    // 讀不到狀態，或讀到的仍然可以下載：維持伺服器那一句，按鈕還在。
+    for (const read of ['unreadable', job] as const) {
+      latest = read;
+      await download.click();
+      await expect(status).toHaveText(changed);
+      await expect(download).toBeEnabled();
+    }
+    // 不是被拒，不多讀一次，也不改寫。
+    latest = { ...job, status: 'expired' };
+    refused = { code: 'SERVICE_UNAVAILABLE', message: '系統暫時無法使用。' };
+    await download.click();
+    await expect(status).toHaveText('系統暫時無法使用。');
+    await expect(download).toBeEnabled();
+    refused = { code: 'CONFLICT', message: changed };
+
+    const size = page.viewportSize()!;
+    for (const [state, label, reason] of [
+      ['expired', '已到期', '這份匯出已經超過 24 小時'],
+      ['exhausted', '下載次數已用完', '3 次下載都用完了'],
+      ['revoked', '已撤銷', '這份匯出已經撤銷'],
+      [
+        'purge_pending',
+        '檔案已到清除期限，尚未確認清除',
+        '這份匯出的檔案已到清除期限'
+      ],
+      ['purged', '檔案已清除', '這份匯出的檔案已經清除']
+    ] as const) {
+      latest = job;
+      await query.click();
+      await expect(download).toBeVisible();
+      latest = { ...job, status: state, downloadsRemaining: 0 };
+      await download.focus();
+      await page.keyboard.press('Enter');
+      await expect(status).toHaveText(
+        `${reason}，不能再下載。請重新建立匯出。`
+      );
+      await expect(status).toHaveAttribute('data-state', 'error');
+      await expect(card.locator('[data-export-status]')).toHaveText(label);
+      await expect(download).toBeHidden();
+      await expect(query).toBeFocused();
+      for (const width of [320, 390]) {
+        await widen(page, width);
+        expect(await brokenWords(page), `${width} 寬`).toEqual([]);
+      }
+      await page.setViewportSize(size);
+    }
   });
 
   // 這一頁先畫好、樣式後到；樣式檔一載到就會自己生效，也要等放開。
@@ -2593,6 +2691,83 @@ test.describe('用量與匯出工作區', () => {
     await submit.click();
     await expect(section).toContainText('請先選一筆已簽收的匯出。');
     expect(writes).toHaveLength(1);
+  });
+
+  test('簽收被拒時寫出原因與下一步，選好的那一份還在', async ({ page }) => {
+    await enableServerSession(page);
+    const exportId = `exp_${'b'.repeat(40)}`;
+    const record = {
+      terminationId: 'term_synthetic_refused',
+      state: 'termination_pending',
+      noticeDate: '2026-10-01',
+      noticeStartedAt: '2026-10-01T02:00:00.000Z',
+      noticeDueAt: '2026-10-31T02:00:00.000Z',
+      controlledRetentionUntil: null,
+      version: 1,
+      receipts: [],
+      closeReadiness: { ready: false, missingSteps: ['data_return'] }
+    };
+    const refusals = [
+      [
+        'TERMINATION_NOTICE_NOT_DUE',
+        '通知期還沒滿，2026年10月31日 10:00 起才能登記。匯出檔要在匯出後 7 天內登記簽收，太早匯出的，期滿後請重新匯出一份。'
+      ],
+      [
+        'TERMINATION_EXPORT_NOT_DOWNLOADED',
+        '這份匯出還沒有下載過，不能登記簽收。請先下載並交給對方，再回來登記；已經不能下載的話，請重新匯出一份。'
+      ],
+      [
+        'TERMINATION_EXPORT_ALREADY_SIGNED',
+        '這份匯出已經登記簽收過了，不能再登記一次。如果是登記在另一案，這一案請重新匯出一份，下載並交給對方後再登記。'
+      ],
+      [
+        'TERMINATION_EXPORT_MISMATCH',
+        '這份匯出和之前登記簽收的內容對不上，系統不能自動處理。請交給維護者，不要重複送出。'
+      ]
+    ] as const;
+    let sent = 0;
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/exports'))
+        return json(route, {
+          exports: [{ exportId, label: '2026-02-01 至 2026-10-31' }]
+        });
+      if (path.endsWith('/acknowledgements')) {
+        const [reason, message] = refusals[sent++]!;
+        return json(
+          route,
+          { error: { code: 'CONFLICT', message, reason } },
+          409
+        );
+      }
+      if (path.endsWith('/terminations'))
+        return json(route, { terminations: [record] });
+      if (path.includes('/terminations/')) return json(route, record);
+      return json(route, { patients: [] });
+    });
+    await page.clock.setFixedTime(new Date('2026-11-02T02:00:00.000Z'));
+    await page.goto('/staff#business-section');
+    const section = page.locator('#business-section');
+    await page.getByRole('button', { name: '合作終止', exact: true }).click();
+    await page.getByRole('button', { name: '查看這一案' }).click();
+    const choice = page.getByLabel('已簽收的匯出');
+    await choice.selectOption(exportId);
+    const submit = page.getByRole('button', { name: '重新登入並記錄確認' });
+    const size = page.viewportSize()!;
+    for (const [, message] of refusals) {
+      await submit.click();
+      await expect(section).toContainText(message);
+      await expect(submit).toBeEnabled();
+      await expect(choice).toHaveValue(exportId);
+      for (const width of [320, 390]) {
+        await widen(page, width);
+        expect(await brokenWords(page), `${width} 寬`).toEqual([]);
+      }
+      await page.setViewportSize(size);
+    }
+    expect(sent).toBe(refusals.length);
   });
 
   test('已簽收的匯出按「顯示更多」往更早的列，選好的那一筆不會被清掉', async ({

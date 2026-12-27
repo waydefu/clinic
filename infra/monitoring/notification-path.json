@@ -12,7 +12,7 @@
     "secretName": "wp-b4-alert-email"
   },
   "iamSetIamPolicyExistingPath": {
-    "topic": "c1-budget-alerts",
+    "topic": "c1-budget-notifications",
     "channel": "budget_pubsub",
     "note": "C1 IAM SetIamPolicy continues to notify the existing budget Pub/Sub. WP-B4 application alerts use c1-application-alerts plus the human email channel."
   },

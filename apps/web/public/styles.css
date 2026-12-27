@@ -2504,12 +2504,17 @@ dialog {
   color: var(--on-accent);
 }
 
-/* 尊重使用者的減少動態偏好（WCAG 2.3.3）。 */
+/* 尊重使用者的減少動態偏好（WCAG 2.3.3）。過渡要整個關掉，不能只縮成 0.01ms：那樣每個屬性
+   都會變成過渡，Safari 晚幾格才到位，這期間量到的高度和位置是錯的，頁面會多捲再收回來。 */
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  }
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
   }
 }
 

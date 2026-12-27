@@ -164,7 +164,7 @@ Google 比對。同一批的其他事件照常同步。
 | `pending`，帶 `nextAttemptAt` | 這次失敗可證明沒有送到 Google，排入退避後重試。退避 `30 × 2^(n-1)` 秒，第 1～5 次失敗依序為 30、60、120、240、480 秒（`BASE_BACKOFF_SECONDS`＝30）；第 6 次失敗即轉 `dead_letter`，實際碰不到 `MAX_BACKOFF_SECONDS`＝3600 的上限；`attemptCount` 為已失敗次數 | 自動重試，不需人工 |
 | `dead_letter` | 不可重試的失敗，或失敗次數達 `MAX_ATTEMPTS`＝6。寫入 `deadLetteredAt`、`lastErrorCode`，`nextAttemptAt` 清為 null | 人工排除根因後由負責人重新排入（見下） |
 | `failed` ＋ `needs_reconcile` | **結果不明**：寫入可能已在 Google 生效。永不重試 | 交給 reconciler 全掃描處理；不要手動重送 |
-| `superseded` | 來源 generation 已不是現行的，工作作廢。預約已取消不在此列：取消的預約照樣寫回 Google，事件標成空閒 | 無 |
+| `superseded` | 來源 generation 已不是現行的，工作作廢；或員工按「保留診所」之後，有人又在 Google 改了同一個事件，所以不蓋掉，下一次同步會開新的待審卡片。預約已取消不在此列：取消的預約照樣寫回 Google，事件標成空閒 | 無；有新卡片就照卡片處理 |
 
 ### 錯誤分類（`classifyCalendarPilotJobFailure`）
 

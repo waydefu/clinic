@@ -2516,8 +2516,9 @@ function runCardAction(kind, id, payload, control) {
       message(plan.done(who), 'success');
       flashRows([id]);
     },
+    // 伺服器說得出原因就照它寫；沒有原因的才用這裡的說明。
     failureMessage: (error) =>
-      `${plan.failed}：${(error.code === 'CONFLICT' && plan.conflict) || error.message}`
+      `${plan.failed}：${(error.code === 'CONFLICT' && !error.reason && plan.conflict) || error.message}`
   });
 }
 const cardDeps = {

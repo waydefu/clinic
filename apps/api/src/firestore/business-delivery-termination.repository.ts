@@ -17,6 +17,7 @@ import {
   BusinessTerminationRecordSchema
 } from '@beauessence/contracts';
 import type {
+  ApiErrorReason,
   BusinessTerminationAcknowledgementRequest,
   BusinessTerminationCancelReason,
   BusinessTerminationChecklistItem,
@@ -225,15 +226,77 @@ function replay<T>(
   return { found: true, result: existing.result as T };
 }
 
+/** Undefined when the stored job cannot be read; the caller refuses it. */
 function exportForAcknowledgement(data: unknown, exportId: string) {
   try {
     return decodeStoredExportJob(data, exportId);
   } catch (error) {
-    // Preserve this receipt boundary's conflict contract for unreadable
-    // persisted facts. Firestore reads happen outside this decoder catch.
-    if (error instanceof DomainError) throw new ConflictError();
+    // Firestore reads happen outside this decoder catch.
+    if (error instanceof DomainError || error instanceof ConflictError)
+      return undefined;
     throw error;
   }
+}
+
+const isClosed = (record: StoredTermination) =>
+  record.state === 'manual_close_review' || record.state === 'cancelled';
+
+/** `2030年11月19日 12:00`, Taipei, as the case shows its own dates. */
+function taipeiMinute(isoUtc: string): string {
+  const [date, time] = new Date(Date.parse(isoUtc) + 8 * 60 * 60 * 1000)
+    .toISOString()
+    .split('T') as [string, string];
+  const [year, month, day] = date.split('-').map(Number);
+  return `${year}年${month}月${day}日 ${time.slice(0, 5)}`;
+}
+
+/** Why this case takes no acknowledgement at all now, or undefined. */
+function caseRefusal(
+  record: StoredTermination,
+  now: string,
+  policy: ApprovedBusinessDeliveryPolicy
+): ConflictError | undefined {
+  if (isClosed(record))
+    return new ConflictError(undefined, 'TERMINATION_CASE_CLOSED');
+  if (
+    record.state === 'termination_pending' &&
+    Date.parse(now) < Date.parse(record.noticeDueAt)
+  )
+    return new ConflictError(
+      undefined,
+      'TERMINATION_NOTICE_NOT_DUE',
+      `通知期還沒滿，${taipeiMinute(record.noticeDueAt)} 起才能登記。匯出檔要在匯出後 ${policy.export.fileRetentionDays} 天內登記簽收，太早匯出的，期滿後請重新匯出一份。`
+    );
+  return undefined;
+}
+
+/**
+ * Why this export cannot be signed for on this case, or undefined. What staff
+ * cannot put right themselves comes first, and an export already signed for is
+ * never answered with "export again": a further receipt restarts retention.
+ */
+function exportReceiptRefusal(
+  exportData: ReturnType<typeof decodeStoredExportJob>,
+  now: string,
+  existingReceipt: StoredTerminationReceipt | undefined,
+  signedElsewhere: boolean
+): ApiErrorReason | undefined {
+  if (
+    existingReceipt !== undefined &&
+    existingReceipt.sha256 !== exportData.sha256
+  )
+    return 'TERMINATION_EXPORT_MISMATCH';
+  const unusable =
+    exportData.revokedAt !== null
+      ? 'TERMINATION_EXPORT_REVOKED'
+      : Date.parse(now) >= exportData.purgeAt.toMillis()
+        ? 'TERMINATION_EXPORT_PURGED'
+        : exportData.downloadCount < 1
+          ? 'TERMINATION_EXPORT_NOT_DOWNLOADED'
+          : undefined;
+  if (existingReceipt !== undefined)
+    return unusable && 'TERMINATION_EXPORT_ALREADY_SIGNED';
+  return signedElsewhere ? 'TERMINATION_EXPORT_ALREADY_SIGNED' : unusable;
 }
 
 const LIST_PAGE = 50;
@@ -695,7 +758,7 @@ export class FirestoreBusinessTerminationRepository {
             .doc(request.exportId)
         : undefined;
     if (request.receiptKind === 'data_return' && exportRef === undefined)
-      throw new ConflictError();
+      throw new ConflictError(undefined, 'TERMINATION_EXPORT_NOT_FOUND');
 
     return this.db.runTransaction(async (transaction) => {
       const confirmed = await command.check.confirm(transaction);
@@ -723,14 +786,23 @@ export class FirestoreBusinessTerminationRepository {
           record.state !== 'controlled_retention' ||
           record.returnCompletedAt === null
         ) {
-          throw new ConflictError();
+          throw (
+            caseRefusal(record, command.now, command.policy) ??
+            new ConflictError(
+              undefined,
+              record.state === 'termination_pending'
+                ? 'TERMINATION_RETURN_REQUIRED'
+                : undefined
+            )
+          );
         }
         const existingReceipt = record.receipts.find(
           (receipt) => receipt.receiptKind === request.receiptKind
         );
         if (existingReceipt !== undefined) {
+          // Receipts are only ever added, so there is no way to correct one.
           if (existingReceipt.evidenceRef !== request.evidenceRef)
-            throw new ConflictError();
+            throw new ConflictError(undefined, 'TERMINATION_RECEIPT_EXISTS');
           const response = view(record, command.now, true);
           writeOperationLog(transaction, logRef, {
             terminationId: command.terminationId,
@@ -781,18 +853,25 @@ export class FirestoreBusinessTerminationRepository {
       // export reads and writes. The exact operation replay above stays valid
       // even after the file is purged; no new download is required to sign an
       // already downloaded export whose download window has expired.
-      if (!exportSnapshot?.exists) throw new ConflictError();
+      // What staff cannot put right comes first: a closed case, an unreadable
+      // export, a notice still running. Then what they can: the export itself.
+      const refusedCase = caseRefusal(record, command.now, command.policy);
+      if (!exportSnapshot?.exists)
+        throw (
+          refusedCase ??
+          new ConflictError(undefined, 'TERMINATION_EXPORT_NOT_FOUND')
+        );
       const exportData = exportForAcknowledgement(
         exportSnapshot.data(),
         request.exportId
       );
-      if (
-        exportData.downloadCount < 1 ||
-        exportData.revokedAt !== null ||
-        Date.parse(command.now) >= exportData.purgeAt.toMillis()
-      ) {
-        throw new ConflictError();
-      }
+      if (exportData === undefined)
+        throw new ConflictError(
+          undefined,
+          isClosed(record)
+            ? 'TERMINATION_CASE_CLOSED'
+            : 'TERMINATION_EXPORT_UNREADABLE'
+        );
       const { from, to, rowCount, byteLength } = exportData;
       const coverage = { from, to, rowCount, byteLength };
 
@@ -804,9 +883,13 @@ export class FirestoreBusinessTerminationRepository {
       const existingReceipt = returns.find(
         (receipt) => receipt.exportId === request.exportId
       );
-      if (existingReceipt !== undefined) {
-        if (existingReceipt.sha256 !== exportData.sha256)
-          throw new ConflictError();
+      const refusal = exportReceiptRefusal(
+        exportData,
+        command.now,
+        existingReceipt,
+        snapshots[3]?.exists === true
+      );
+      if (existingReceipt !== undefined && refusal === undefined) {
         const response = view(record, command.now, true);
         writeOperationLog(transaction, logRef, {
           terminationId: command.terminationId,
@@ -821,9 +904,7 @@ export class FirestoreBusinessTerminationRepository {
         });
         return response;
       }
-
-      const exportReceiptSnapshot = snapshots[3];
-      if (exportReceiptSnapshot?.exists) throw new ConflictError();
+      if (refusedCase !== undefined) throw refusedCase;
 
       const recipientConfirmationReference = `receipt_${sha256(`${command.terminationId}:${request.idempotencyKey}`).slice(0, 40)}`;
       const common = {
@@ -860,6 +941,7 @@ export class FirestoreBusinessTerminationRepository {
           operation: 'start_controlled_retention'
         });
       }
+      if (refusal !== undefined) throw new ConflictError(undefined, refusal);
       const receipt: StoredTerminationReceipt = {
         receiptKind: 'data_return',
         exportId: request.exportId,

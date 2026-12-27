@@ -280,6 +280,30 @@ describe('CAL-PILOT candidate reject decision matrix (D-33)', () => {
     });
   });
 
+  // An earlier version reads the stored reply with a strict schema, so a field
+  // it does not know would make its replay fail after a rollback.
+  it('leaves the days of an all-day event out of the stored reply', async () => {
+    const allDay = { startDate: '2030-01-02' };
+    const { db, repository } = fixture({
+      candidate: {
+        kind: 'unmatched',
+        status: 'unmatched',
+        localRecordId: undefined,
+        startsAt: null,
+        endsAt: null,
+        allDay
+      }
+    });
+    const review = command();
+    const reply = await repository.reviewCandidate(review);
+    expect(reply.candidate.status).toBe('rejected');
+    expect(reply.candidate).not.toHaveProperty('allDay');
+    expect(
+      JSON.stringify(db.collections['calendar_pilot_idempotency'])
+    ).not.toContain('allDay');
+    await expect(repository.reviewCandidate(review)).resolves.toEqual(reply);
+  });
+
   describe('candidate status', () => {
     it.each(['accepted', 'rejected', 'superseded'])(
       'refuses a fresh decision on a %s candidate',
@@ -378,9 +402,17 @@ describe('CAL-PILOT candidate reject decision matrix (D-33)', () => {
         command({ action: 'resolve_system' })
       );
       expect(response.candidate.status).toBe('accepted');
-      expect(
-        Object.keys(db.collections['calendar_pilot_outbox'] ?? {})
-      ).toEqual([jobId('restore')]);
+      expect(db.collections['calendar_pilot_outbox']).toEqual({
+        [jobId('restore')]: {
+          kind: 'calendar_projection_restore',
+          mirrorId: MIRROR_ID,
+          expectedEtag: ETAG,
+          generation: 1,
+          status: 'pending',
+          createdAt: NOW,
+          attemptCount: 0
+        }
+      });
     });
   });
 
@@ -472,6 +504,7 @@ describe('CAL-PILOT candidate reject decision matrix (D-33)', () => {
         {
           kind: 'calendar_projection_restore',
           mirrorId: MIRROR_ID,
+          expectedEtag: ETAG,
           generation: 1,
           status: 'pending',
           createdAt: NOW,

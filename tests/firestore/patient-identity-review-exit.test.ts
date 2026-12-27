@@ -422,10 +422,15 @@ describe('not the same person', () => {
 describe('the old record was deleted', () => {
   const deleted = { outcome: 'old_record_deleted' as const };
 
+  const stillThere = {
+    name: 'ConflictError',
+    reason: 'IDENTITY_REVIEW_OLD_RECORD_EXISTS'
+  };
+
   it('is refused while the old record exists, and clears once it is gone', async () => {
     await seedArchived(OLD_ID);
     await book(FIRST);
-    await expectRefusedUnchanged(review(deleted));
+    await expectRefusedUnchanged(review(deleted), stillThere);
 
     await permanentlyDelete(OLD_ID);
     await bookings.resolveIdentityReview(review(deleted));
@@ -455,11 +460,37 @@ describe('the old record was deleted', () => {
     await seedArchived(OTHER_OLD_ID, '合成患者戊');
     await book(FIRST);
     await permanentlyDelete(OLD_ID);
-    await expectRefusedUnchanged(review(deleted));
+    await expectRefusedUnchanged(review(deleted), stillThere);
   });
 });
 
 describe('refusals and races', () => {
+  it('names the record limit for either answer, before the old record that still exists', async () => {
+    await seedArchived(OLD_ID);
+    await book(FIRST);
+    // 50 already answered + the one waiting = 51, over the limit of 50.
+    const answered = Array.from(
+      { length: 50 },
+      (_, index) => `patient_exit_answered_${index}`
+    );
+    const batch = db.batch();
+    for (const id of answered) batch.set(patientDoc(id), { name: NAME });
+    batch.update(patientDoc(ACTIVE_ID), {
+      rejectedArchivedPatientIds: answered
+    });
+    await batch.commit();
+    for (const outcome of ['not_same_person', 'old_record_deleted'] as const)
+      await expectRefusedUnchanged(review({ outcome }), {
+        name: 'ConflictError',
+        reason: 'IDENTITY_REVIEW_RECORD_LIMIT'
+      });
+
+    // At the limit the answer is taken.
+    await patientDoc(answered[0]!).delete();
+    await bookings.resolveIdentityReview(review());
+    expect(await isFlagged(FIRST)).toBe(false);
+  });
+
   it('writes nothing over the write limit, and everything at the limit', async () => {
     await seedArchived(OLD_ID);
     await book(FIRST);
@@ -526,7 +557,11 @@ describe('refusals and races', () => {
       .where('action', '==', 'identity_review_not_same_person')
       .get();
     expect(audit.size).toBe(1);
-    await expectRefusedUnchanged(review({ key: 'identity-review-key-0002' }));
+    // Settled by someone else in the meantime: the generic wording is right.
+    await expectRefusedUnchanged(review({ key: 'identity-review-key-0002' }), {
+      name: 'ConflictError',
+      reason: undefined
+    });
   });
 
   it('leaves no flag behind when a new booking races the answer', async () => {

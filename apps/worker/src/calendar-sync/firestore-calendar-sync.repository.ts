@@ -384,6 +384,16 @@ export class FirestoreCalendarSyncRepository
     return undefined;
   }
 
+  /** No busy time and no booking, readable or not, is kept under the link. */
+  public async isReleasedLink(linkId: string): Promise<boolean> {
+    const kept = await this.db.getAll(
+      this.db.collection(PROJECTIONS).doc(linkId),
+      this.db.collection(APPOINTMENTS).doc(linkId),
+      this.db.collection(CLINIC_COLLECTIONS.appointments).doc(linkId)
+    );
+    return !kept.some((document) => document.exists);
+  }
+
   public async hasPendingClinicProjection(
     appointmentId: string
   ): Promise<boolean> {

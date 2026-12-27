@@ -1,5 +1,9 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  getFirestore,
+  type Firestore
+} from 'firebase-admin/firestore';
 import {
   afterAll,
   beforeAll,
@@ -637,6 +641,79 @@ describe('Stage D Calendar inbound emulator', () => {
     expect(CalendarChangeCandidateSchema.safeParse(listed[0]).success).toBe(
       true
     );
+  });
+
+  it('stores and lists the days of all-day events as dates, never as a time', async () => {
+    const appointmentId = 'appointment_001';
+    await db.collection('appointments').doc(appointmentId).set({
+      appointmentId,
+      status: 'confirmed',
+      startsAt: '2030-01-02T06:15:00.000Z',
+      bookingKind: 'follow_up'
+    });
+    await new CalendarSyncEngine(
+      {
+        listEvents: () =>
+          Promise.resolve({
+            events: [
+              {
+                id: calendarEventIdForAppointment(appointmentId),
+                etag: 'etag-all-day-booking',
+                status: 'confirmed',
+                summary: 'manual all day',
+                start: { date: '2030-01-02' },
+                end: { date: '2030-01-03' }
+              },
+              {
+                id: 'manual-all-day',
+                etag: 'etag-all-day-manual',
+                status: 'confirmed',
+                summary: 'Birthday trip',
+                start: { date: '2026-12-30' },
+                end: { date: '2027-01-02' }
+              }
+            ],
+            nextSyncToken: 'sync-all-day'
+          })
+      },
+      new FirestoreCalendarSyncRepository(
+        db,
+        'synthetic-pseudonym-key-32-characters-min'
+      )
+    ).run(NOW);
+
+    const documents = (await db.collection('calendar_pilot_candidates').get())
+      .docs;
+    expect(JSON.stringify(documents.map((one) => one.data()))).not.toMatch(
+      /Birthday|manual all day/
+    );
+    const repository = new FirestoreCalendarPilotRepository(db);
+    const listed = await repository.listCandidates();
+    expect(listed).toMatchObject([
+      {
+        kind: 'update_appointment',
+        startsAt: null,
+        endsAt: null,
+        allDay: { startDate: '2030-01-02' }
+      },
+      {
+        kind: 'unmatched',
+        startsAt: null,
+        endsAt: null,
+        allDay: { startDate: '2026-12-30', endDate: '2027-01-02' }
+      }
+    ]);
+    for (const candidate of listed)
+      expect(CalendarChangeCandidateSchema.safeParse(candidate).success).toBe(
+        true
+      );
+
+    // What an earlier worker stored: the same card without the field.
+    await Promise.all(
+      documents.map((one) => one.ref.update({ allDay: FieldValue.delete() }))
+    );
+    const older = await repository.listCandidates();
+    expect(older).toEqual(listed.map(({ allDay: _allDay, ...rest }) => rest));
   });
 
   it('does not auto-create a patient or appointment for an unmatched event', async () => {
