@@ -6248,9 +6248,9 @@ test.describe('patient booking page failure and result states', () => {
   }) => {
     await stubV1(page, bothKinds);
     const phones: string[] = [];
-    const answers: [number, string][] = [
-      [429, 'RATE_LIMITED'],
-      [503, 'SERVICE_UNAVAILABLE']
+    const answers: [number, string, string][] = [
+      [429, 'RATE_LIMITED', '操作過於頻繁，請稍後再試。'],
+      [503, 'SERVICE_UNAVAILABLE', '服務暫時無法使用，請稍後再試。']
     ];
     await page.route('**/v1/return-lookup', (route) => {
       phones.push((route.request().postDataJSON() as { phone: string }).phone);
@@ -6266,7 +6266,7 @@ test.describe('patient booking page failure and result states', () => {
           })
         : route.fulfill({
             status: answer[0],
-            json: { error: { code: answer[1], message: '合成錯誤。' } }
+            json: { error: { code: answer[1], message: answer[2] } }
           });
     });
     await page.goto('/booking?internalTestBooking=1');
