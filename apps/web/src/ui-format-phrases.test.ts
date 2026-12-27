@@ -50,6 +50,7 @@ describe('短詞整組換行的標記', () => {
       '2026年12月3日',
       '<span class="nowrap">2026年</span><span class="cut"></span><span class="nowrap">12月3日</span>'
     ],
+    ['還可以寫 40 個字', '還可以寫 <span class="nowrap">40 個字</span>'],
     ['一週前的只列還沒處理完的', '一週前的只列還沒處理完的'],
     // 別人打的字也走這裡：要跳脫。
     ['改成「<b>」&', `改成${blocks('[「&lt;]b[&gt;」]')}&amp;`],

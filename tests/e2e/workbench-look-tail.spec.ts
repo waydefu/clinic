@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/test';
 import { serve, taipeiDay as realDay, visit } from './support/followup';
 import { textLines } from './support/line-breaks';
-import { doubleText, settle } from './support/text-size';
+import { doubleText, partedNames, settle, strays } from './support/text-size';
 import {
   login,
   openCard,
@@ -102,6 +102,11 @@ for (const [width, percent] of [
           .map((part) => `${part.tagName}.${part.className}`);
       });
       expect(out).toEqual([]);
+      // 日期、數字和單位、按鈕名、欄位名不拆開。
+      for (const name of await panel.locator('.button').all())
+        expect(await textLines(name)).toHaveLength(1);
+      expect(await partedNames(page, '#appointments .appt-panel')).toEqual([]);
+      expect(await strays(page, '#appointments .appt-panel')).toEqual([]);
     }
   });
 

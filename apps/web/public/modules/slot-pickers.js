@@ -10,6 +10,7 @@ import {
   mountSlotCalendar,
   slotWhen
 } from './slot-calendar.js';
+import { phraseHtml } from './ui-format.js';
 
 /**
  * 工作臺三處「選時段」的接線：建立預約、改期、約回診。
@@ -120,20 +121,15 @@ function mountReschedule(ctx, form, appointmentId) {
     const slot = ctx.state.slots.find(
       ({ id }) => id === form.elements.slotId.value
     );
-    form
-      .querySelector('[data-reschedule-hint]')
-      .replaceChildren(
-        ...[
-          slot !== undefined
-            ? slotWhen(slot.startsAt)
-            : `還沒選${host.querySelector('[data-slot-day][aria-pressed="true"]') === null ? '日期' : '時間'}`,
-          form.querySelector('input:checked') === null
-            ? '，還沒選是誰要改的'
-            : ''
-        ].map((text) =>
-          Object.assign(document.createElement('span'), { textContent: text })
-        )
-      );
+    const asked = form.querySelector('input:checked') !== null;
+    // 「，」跟著前一句，換行時才不會自己掉到行首。
+    form.querySelector('[data-reschedule-hint]').innerHTML = assertRenderable(
+      `<span>${phraseHtml(
+        slot !== undefined
+          ? slotWhen(slot.startsAt)
+          : `還沒選${host.querySelector('[data-slot-day][aria-pressed="true"]') === null ? '日期' : '時間'}`
+      )}${asked ? '' : '<span>，</span>'}</span>${asked ? '' : '<span>還沒選是誰要改的</span>'}`
+    );
   };
   mountSlotCalendar(host, {
     ...slotSource(ctx, appointment.bookingKind),

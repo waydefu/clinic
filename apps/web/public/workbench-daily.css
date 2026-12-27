@@ -885,7 +885,11 @@
   > :first-child,
 .appt-panel:has(.appt-who .appt-error:not(:empty))
   [data-reschedule-hint]
-  > :last-child:not(:first-child) {
+  > :last-child:not(:first-child),
+.appt-panel:has(.appt-who .appt-error:not(:empty))
+  [data-reschedule-hint]
+  > :first-child:not(:last-child)
+  > span:last-child {
   display: none;
 }
 /* 還沒填完：確認鍵淡色，但按得到，按了會說漏了什麼。 */
@@ -1296,6 +1300,11 @@
   .appt-actions > :is(.appt-card-btn, .appt-more),
   .appt-panel-actions > .button {
     flex: 1 1 calc(var(--space-3xl) * 2);
+  }
+  /* 文字放大時左右留白不跟著變大：按鈕名才放得進一行。 */
+  .appt-card-btn,
+  .appt-panel-actions > .button {
+    padding-inline: min(var(--space-sm), 5vw);
   }
   .appt-panel-actions > p {
     flex: 1 0 100%;

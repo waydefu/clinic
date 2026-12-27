@@ -3,7 +3,12 @@ import type { Page } from '@playwright/test';
 import { contact, said, serve, taipeiDay, visit } from './support/followup';
 import { linesOf } from './support/line-breaks';
 import { expectSpokenAsShown } from './support/spoken-names';
-import { doubleText, partedNames, splitWords } from './support/text-size';
+import {
+  doubleText,
+  partedNames,
+  splitWords,
+  strays
+} from './support/text-size';
 import { expect, test } from './support/test';
 import { login, settingsReady, showPanel } from './support/workbench';
 
@@ -64,37 +69,6 @@ async function drawn(page: Page, panel: string) {
       page.locator('#appointments [data-appointment-card]').first()
     ).toBeVisible();
 }
-
-/** 自己掉到行首的標點：每一段文字逐字看，換行後第一個字是標點就記下那一段。 */
-const strays = (page: Page, scope: string) =>
-  page.evaluate((root) => {
-    const found = new Set<string>();
-    const range = document.createRange();
-    for (const block of document.querySelectorAll(root)) {
-      const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-      let last: DOMRect | undefined;
-      while (walk.nextNode()) {
-        const text = walk.currentNode as Text;
-        for (let index = 0; index < text.length; index += 1) {
-          range.setStart(text, index);
-          range.setEnd(text, index + 1);
-          // 行首的字在 WebKit 會多一個寬度 0 的框，留在上一行。
-          const box = [...range.getClientRects()].find(
-            ({ width }) => width > 1
-          );
-          if (!box || text.data[index]!.trim() === '') continue;
-          if (
-            last !== undefined &&
-            box.top + box.height / 2 > last.bottom &&
-            /[，。、；：）]/.test(text.data[index])
-          )
-            found.add(block.textContent.trim());
-          last = box;
-        }
-      }
-    }
-    return [...found];
-  }, scope);
 
 /** 從中間斷開的短詞，和自己掉到行首的標點。`sentence` 裡的一般句子不管短詞。 */
 const broken = async (page: Page, panel: string, sentence: string) =>
