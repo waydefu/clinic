@@ -286,9 +286,15 @@ for (const [width, percent] of [
     if (percent > 100) await doubleText(page, percent);
     const found: string[] = [];
     for (const panel of [
+      'overview',
+      'week-section',
       'follow-up-section',
+      'appointments-section',
       'booking-section',
-      'schedule-section'
+      'schedule-section',
+      'accounts-section',
+      'communications-section',
+      'audit-section'
     ]) {
       await showPanel(page, panel);
       if (panel === 'booking-section')
