@@ -315,7 +315,7 @@ describe('bootCalendarPilot load and sign-in failures', () => {
     }
   );
 
-  it('填到一半的內容剛被清掉：停在登入畫面，不自己換登入；旗標只用一次', async () => {
+  it('清掉之後要有人按登入才會登入，重新整理也一樣', async () => {
     const run = bootHarness({
       search: '',
       values: {
@@ -324,15 +324,19 @@ describe('bootCalendarPilot load and sign-in failures', () => {
         calPilotRole: 'manager'
       }
     });
-    await run.boot();
-    expect(run.ops.showLogin).toHaveBeenCalledExactlyOnceWith(
-      '登入已經過期，請再登入一次。'
-    );
-    expect(run.ops.completeGoogleSignIn).not.toHaveBeenCalled();
-    expect(run.ops.handoffToStaffWorkbench).not.toHaveBeenCalled();
-    expect(run.storage.getItem('calPilotAsk')).toBeNull();
-    expect(run.storage.getItem('calPilotCsrf')).toBeNull();
+    for (const times of [1, 2, 3]) {
+      await run.boot();
+      expect(run.ops.showLogin).toHaveBeenCalledTimes(times);
+      expect(run.ops.showLogin).toHaveBeenLastCalledWith(
+        '登入已經過期，請再登入一次。'
+      );
+      expect(run.ops.completeGoogleSignIn).not.toHaveBeenCalled();
+      expect(run.ops.handoffToStaffWorkbench).not.toHaveBeenCalled();
+      expect(run.storage.getItem('calPilotCsrf')).toBeNull();
+    }
 
+    // 按了登入（那顆按鈕會拿掉旗標），從 Google 回來照常完成。
+    run.storage.removeItem('calPilotAsk');
     await run.boot();
     expect(run.ops.completeGoogleSignIn).toHaveBeenCalledOnce();
   });

@@ -246,6 +246,26 @@ test('結果不明之後才過期：接回來重試，用的是第一次那一�
   expect(second!.body.idempotencyKey).toBe(first!.body.idempotencyKey);
 });
 
+test('清掉之後要有人按登入才會登入，重新整理也一樣；按了登入照常進工作臺', async ({
+  page
+}) => {
+  const { signIn } = await start(page);
+  await fillBooking(page);
+  await expire(page, signIn);
+  await expect(signInButton(page)).toBeEnabled();
+  await page.clock.runFor(10 * 60_000 + 1_000);
+  await expectCleared(page, signIn.sessions);
+  for (let times = 0; times < 2; times += 1) {
+    await page.reload();
+    await expectCleared(page, signIn.sessions);
+  }
+  await loginPage(page).click();
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(page.locator('#sync-line')).toBeVisible();
+  expect(signIn.sessions).toHaveLength(1);
+  await expect(page.locator('#booking-name')).not.toHaveValue(NAME);
+});
+
 test.describe('一律清掉，回到登入畫面', () => {
   test('滿 10 分鐘', async ({ page }) => {
     const { signIn } = await start(page);

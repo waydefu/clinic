@@ -264,9 +264,9 @@ export async function bootCalendarPilot(ops) {
   window.__beauessenceReauthBridgeFailed = false;
   window.__beauessenceReauthBridgeReady = true;
   window.dispatchEvent(new Event('beauessence:reauth-bridge-ready'));
-  // 填到一半的內容剛被清掉（逾時、停用、別處登出）：停在登入畫面等人自己登入。
+  // 填到一半的內容清掉了（逾時、停用、別處登出）：停在登入畫面，等人按登入才登入。
+  // 旗標由登入鈕拿掉（calendar-pilot-entry.js）。
   if (sessionStorage.getItem(CALENDAR_PILOT_ASK_SIGN_IN_KEY) !== null) {
-    sessionStorage.removeItem(CALENDAR_PILOT_ASK_SIGN_IN_KEY);
     clearCalendarPilotClientAuthState(sessionStorage);
     ops.showLogin(SESSION_EXPIRED_MESSAGE);
     return;

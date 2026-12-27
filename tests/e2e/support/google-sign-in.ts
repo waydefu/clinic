@@ -94,6 +94,12 @@ export async function serveSignIn(page: Page): Promise<SignIn> {
         });
       if (pathname.endsWith('/projects'))
         return json({ authorizedDomains: ['127.0.0.1'] });
+      // 整頁轉到 Google 登入：選好帳號就轉回來。
+      if (pathname === '/__/auth/handler')
+        return route.fulfill({
+          contentType: 'text/html',
+          body: '<script>location.replace(new URL(location.href).searchParams.get("redirectUrl"))</script>'
+        });
       return route.abort();
     }
   );
@@ -152,6 +158,10 @@ export async function serveSignIn(page: Page): Promise<SignIn> {
           })
         );
       }
+      // 剛從 Google 整頁轉回來。
+      const returning = Object.keys(sessionStorage).some((key) =>
+        key.startsWith('firebase:pendingRedirect')
+      );
       // Google 視窗與它傳話用的框架。
       const google: Google = { blocked: false, windows: [] };
       const frame = {
@@ -162,6 +172,19 @@ export async function serveSignIn(page: Page): Promise<SignIn> {
         },
         register: (_type: string, handler: (event: unknown) => void) => {
           google.handler = handler;
+          if (returning)
+            handler({
+              type: 'authEvent',
+              authEvent: {
+                type: 'signInViaRedirect',
+                eventId: null,
+                urlResponse: 'https://example.invalid/__/auth/handler',
+                sessionId: 'synthetic-session',
+                postBody: null,
+                tenantId: null,
+                error: null
+              }
+            });
         },
         send: (_type: string, _body: unknown, reply: (r: unknown) => void) => {
           try {

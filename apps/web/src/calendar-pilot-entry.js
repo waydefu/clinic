@@ -26,6 +26,7 @@ import {
   resolveBootUser
 } from '../public/modules/pilot-auth-state.js';
 import {
+  CALENDAR_PILOT_ASK_SIGN_IN_KEY,
   CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT,
   verifyCalendarPilotClientSession,
   calendarPilotVerifiedActor,
@@ -669,6 +670,7 @@ function showLogin(statusMessage = '') {
     .addEventListener('click', async () => {
       const status = root.querySelector('[data-login-status]');
       status.textContent = '正在前往 Google 登入…';
+      sessionStorage.removeItem(CALENDAR_PILOT_ASK_SIGN_IN_KEY);
       try {
         await whenFree(signInWithRedirect(auth, googleProvider()));
       } catch {
