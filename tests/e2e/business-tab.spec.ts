@@ -773,8 +773,7 @@ test.describe('用量與匯出工作區', () => {
     await show();
     for (const width of [320, 375, 1280]) {
       await page.setViewportSize({ width, height: 800 });
-      // 視窗剛變寬窄的那一格，標題的字級和左右邊距還是舊的（減少動態時過渡是 0.01ms，
-      // 不是沒有）：等換好再量，標準不變。
+      // 視窗剛變寬窄：等標題的字級和左右邊距換好再量，標準不變。
       await expect
         .poll(
           () =>

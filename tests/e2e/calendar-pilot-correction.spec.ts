@@ -3806,8 +3806,8 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       expect(await applied()).toBe(false);
       release();
       await expect.poll(applied).toBe(true);
-      // Reduced motion still runs every change through a 0.01ms transition, so
-      // the first frame shows the old size. Measure once those have finished.
+      // Reduced motion switches transitions off but keeps animations, at 0.01ms.
+      // Measure once whatever is still running has finished.
       await page.evaluate(() =>
         Promise.all(
           document
@@ -4604,13 +4604,13 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await mockReview(page);
     await page.goto('/staff?calendarPilot=1');
     await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
-    // Reduced motion shortens every transition to 0.01ms but keeps it, and a
-    // nested element starts only after its parent. On a busy WebKit runner the
-    // buttons were still growing while they were clicked (#946, #964). Longer
-    // transitions make that happen every time.
+    // With transitions on, a nested element starts only after its parent. On a
+    // busy WebKit runner the buttons were still growing while they were clicked
+    // (#946, #964). Reduced motion now switches transitions off, so turn them
+    // back on for every property, slow enough to be caught every time.
     await page.evaluate(() => {
       const slow = new CSSStyleSheet();
-      slow.replaceSync('* { transition-duration: 600ms !important }');
+      slow.replaceSync('* { transition: all 600ms !important }');
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, slow];
       // The styles inside a closed <details> are worked out only when something
       // reads them. Reading before and after, as a Playwright trace does, starts
