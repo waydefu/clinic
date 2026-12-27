@@ -5,6 +5,8 @@ import {
   type Route
 } from '@playwright/test';
 
+import { watch } from './repro-watch';
+
 // Linux 版 WebKit 在下載途中換頁，取消的請求偶爾會弄壞它的網路程序：接下來的
 // goto／reload／goBack／goForward 停到逾時，或報 internal error（waydefu/clinic#861，
 // 實測約 1/500）。
@@ -93,7 +95,27 @@ export function finishDownloadsBeforeLeaving(page: Page): void {
   page.goForward = (...args) => leave(() => goForward(...args));
 }
 
-export const test = base.extend({
+export const test = base.extend<{ watched: void }>({
+  // THROWAWAY: only for the runs that ask for it.
+  watched: [
+    async ({ page }, use, info) => {
+      if (!process.env['REPRO_WATCH']) return use();
+      const until = Number(process.env['REPRO_UNTIL'] ?? 0) * 1_000;
+      info.skip(until > 0 && Date.now() > until, 'time is up');
+      info.setTimeout(240_000);
+      if (process.env['REPRO_MOTION'])
+        await page.emulateMedia({
+          reducedMotion: process.env['REPRO_MOTION'] as 'reduce'
+        });
+      const began = Date.now();
+      const done = watch(page, process.env['RUN'] ?? 'local', () =>
+        info.setTimeout(Date.now() - began + 2_000)
+      );
+      await use();
+      await done(info.status ?? 'unknown');
+    },
+    { auto: true }
+  ],
   context: async ({ context, browserName }, use) => {
     if (browserName === 'webkit')
       context.on('page', finishDownloadsBeforeLeaving);
