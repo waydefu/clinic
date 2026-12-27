@@ -16,6 +16,7 @@ import { ZodError } from 'zod';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
+import type { PassedSensitiveCheck } from '../auth/step-up/sensitive-operation-gate.js';
 import type {
   ArchivePatientCommand,
   ConfirmArchivedIdentityCommand,
@@ -35,6 +36,7 @@ import {
   decodePendingDeletionCursor,
   encodePendingDeletionCursor
 } from './pending-deletion-cursor.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 const POLICY = resolveApprovedBusinessDeliveryPolicy(
   'BD-POLICY-2026-09-29',
@@ -112,7 +114,8 @@ function staff(actorRole: string): AuthenticationContext {
 
 function setup(
   config: BusinessDeliveryConfig = ENABLED,
-  reauthenticate: () => Promise<void> = () => Promise.resolve()
+  reauthenticate: () => Promise<PassedSensitiveCheck> = () =>
+    Promise.resolve(PASSED_CHECK)
 ) {
   const calls: {
     archive: ArchivePatientCommand[];
@@ -164,7 +167,7 @@ function setup(
     identityReviews: vi.fn(() => Promise.resolve({ patients: [] }))
   };
   const assertFresh = vi.fn(reauthenticate);
-  const assertServerStepUp = vi.fn(() => Promise.resolve(undefined));
+  const assertServerStepUp = vi.fn(() => Promise.resolve(PASSED_CHECK));
   const service = new BusinessRetentionApplicationService(
     config,
     repository,

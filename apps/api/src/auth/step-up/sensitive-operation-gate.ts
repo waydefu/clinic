@@ -1,5 +1,5 @@
 import { getAuth } from 'firebase-admin/auth';
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
 
 import { FreshReauthenticationVerifier } from '../../business-delivery/reauthentication.js';
 import {
@@ -7,11 +7,7 @@ import {
   openFirestore
 } from '../../platform/runtime/firebase-admin-app.js';
 import { readStepUpMode, type StepUpMode } from './step-up-config.js';
-import {
-  readServerStepUp,
-  type StepUpCheck,
-  type StepUpEvidence
-} from './step-up-records.js';
+import { readServerStepUp, type StepUpCheck } from './step-up-records.js';
 
 export interface SensitiveOperationInput {
   readonly idToken: string | undefined;
@@ -21,29 +17,46 @@ export interface SensitiveOperationInput {
   readonly maxAgeSeconds: number;
 }
 
-/** What a sensitive operation may keep about the check that let it through. */
-export type StepUpReceipt = Pick<StepUpEvidence, 'stepUpId' | 'factorVersion'>;
+/**
+ * What a sensitive operation may keep about the check that let it through.
+ * `reauthenticated` is false only for the operations that ask for nothing in
+ * `firebase` mode; the other two fields exist in `server` mode alone.
+ */
+export interface StepUpReceipt {
+  readonly reauthenticated: boolean;
+  readonly stepUpId?: string;
+  readonly factorVersion?: number;
+}
+
+/**
+ * A check that passed before the operation's transaction opened. The session
+ * can still be ended, or the authenticator reset, before the write commits, so
+ * every transaction that does the work calls `confirm` as its first read and
+ * keeps only the receipt it gets there. A retried transaction confirms again.
+ */
+export interface PassedSensitiveCheck {
+  readonly reauthenticated: boolean;
+  confirm(transaction: Transaction): Promise<StepUpReceipt>;
+}
 
 /**
  * The shape the services depend on. `assertServerStepUp` is for the
  * operations that never asked for a re-login (delete appointment, legal hold,
- * export download); in `firebase` mode it passes with no receipt.
+ * export download); in `firebase` mode it asks for nothing.
  */
 export interface SensitiveOperationCheck {
-  assertFresh(
-    input: SensitiveOperationInput
-  ): Promise<StepUpReceipt | undefined | void>;
+  assertFresh(input: SensitiveOperationInput): Promise<PassedSensitiveCheck>;
   assertServerStepUp(
     input: Omit<SensitiveOperationInput, 'idToken' | 'maxAgeSeconds'>
-  ): Promise<StepUpReceipt | undefined>;
+  ): Promise<PassedSensitiveCheck>;
 }
 
 /** Fields a business record keeps about the check; nothing in `firebase` mode. */
-export function stepUpRecordFields(receipt: StepUpReceipt | undefined | void): {
+export function stepUpRecordFields(receipt: StepUpReceipt | undefined): {
   stepUpId?: string;
   factorVersion?: number;
 } {
-  return receipt === undefined
+  return receipt?.stepUpId === undefined || receipt.factorVersion === undefined
     ? {}
     : { stepUpId: receipt.stepUpId, factorVersion: receipt.factorVersion };
 }
@@ -61,46 +74,57 @@ export class SensitiveOperationGate implements SensitiveOperationCheck {
       FreshReauthenticationVerifier,
       'assertFresh'
     >,
-    private readonly db: Pick<Firestore, 'collection'>
+    private readonly db: Firestore
   ) {}
 
   private async check(
     input: SensitiveOperationInput,
     firebase: StepUpCheck
-  ): Promise<StepUpReceipt | undefined> {
+  ): Promise<PassedSensitiveCheck> {
     if (this.mode === 'firebase') {
-      if (firebase === 'reauth')
+      const reauthenticated = firebase === 'reauth';
+      if (reauthenticated)
         await this.reauthentication.assertFresh({
           idToken: input.idToken,
           actorId: input.actorId,
           now: input.now,
           maxAgeSeconds: input.maxAgeSeconds
         });
-      return undefined;
+      return {
+        reauthenticated,
+        confirm: () => Promise.resolve({ reauthenticated })
+      };
     }
-    const evidence = await readServerStepUp(
-      this.db as Firestore,
-      input.actorId,
-      input.sessionId,
-      Date.parse(input.now)
-    );
+    // Both reads judge the ten minutes at the time of the request.
+    const read = (transaction?: Transaction) =>
+      readServerStepUp(
+        this.db,
+        input.actorId,
+        input.sessionId,
+        Date.parse(input.now),
+        transaction
+      );
+    await read();
     return {
-      stepUpId: evidence.stepUpId,
-      factorVersion: evidence.factorVersion
+      reauthenticated: true,
+      confirm: async (transaction) => {
+        const { stepUpId, factorVersion } = await read(transaction);
+        return { reauthenticated: true, stepUpId, factorVersion };
+      }
     };
   }
 
   /** The seven operations that already asked for a fresh re-login. */
   public assertFresh(
     input: SensitiveOperationInput
-  ): Promise<StepUpReceipt | undefined> {
+  ): Promise<PassedSensitiveCheck> {
     return this.check(input, 'reauth');
   }
 
   /** Delete appointment, legal hold, export download. */
   public assertServerStepUp(
     input: Omit<SensitiveOperationInput, 'idToken' | 'maxAgeSeconds'>
-  ): Promise<StepUpReceipt | undefined> {
+  ): Promise<PassedSensitiveCheck> {
     return this.check(
       { ...input, idToken: undefined, maxAgeSeconds: 0 },
       'none'
@@ -108,16 +132,15 @@ export class SensitiveOperationGate implements SensitiveOperationCheck {
   }
 }
 
-/** No receipt (`firebase` mode) or a real one; anything else is a defect. */
-function receiptOf(value: unknown): StepUpReceipt | undefined {
-  if (value === undefined) return undefined;
+/** Anything a transaction could not confirm is a defect, never a pass. */
+function passedCheckOf(value: unknown): PassedSensitiveCheck {
   if (
     typeof value === 'object' &&
     value !== null &&
-    typeof (value as StepUpReceipt).stepUpId === 'string' &&
-    typeof (value as StepUpReceipt).factorVersion === 'number'
+    typeof (value as PassedSensitiveCheck).reauthenticated === 'boolean' &&
+    typeof (value as PassedSensitiveCheck).confirm === 'function'
   )
-    return value as StepUpReceipt;
+    return value as PassedSensitiveCheck;
   throw new Error('The sensitive-operation check returned an unknown result.');
 }
 
@@ -128,8 +151,8 @@ export async function assertSensitive(
   check: SensitiveOperationCheck,
   input: Omit<SensitiveOperationInput, 'actorId' | 'sessionId'>,
   actor: SessionBound
-): Promise<StepUpReceipt | undefined> {
-  return receiptOf(
+): Promise<PassedSensitiveCheck> {
+  return passedCheckOf(
     await check.assertFresh({
       ...input,
       actorId: actor.actorId,
@@ -143,8 +166,8 @@ export async function assertSensitiveServerOnly(
   check: SensitiveOperationCheck,
   input: { readonly now: string },
   actor: SessionBound
-): Promise<StepUpReceipt | undefined> {
-  return receiptOf(
+): Promise<PassedSensitiveCheck> {
+  return passedCheckOf(
     await check.assertServerStepUp({
       now: input.now,
       actorId: actor.actorId,

@@ -2,6 +2,7 @@ import { resolveApprovedBusinessDeliveryPolicy } from '@beauessence/domain';
 import { describe, expect, it } from 'vitest';
 
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // 規則層拒絕時，倉庫層要依資料狀態帶出明確 reason（HTTP 狀態不變）。
 const NOW = '2030-10-20T00:00:00.000Z';
@@ -34,7 +35,8 @@ const base = {
   actorRef: 'a'.repeat(64),
   now: NOW,
   scope: 'internal_synthetic' as const,
-  policy: POLICY
+  policy: POLICY,
+  check: PASSED_CHECK
 };
 const del = (patient: Record<string, unknown>) =>
   repositoryWith(patient).permanentlyDelete({

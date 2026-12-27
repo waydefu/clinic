@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryFirestore } from '../../../../tests/helpers/memory-firestore.js';
 import { ConflictError } from '../platform/errors/api-error.js';
 import { FirestoreBusinessDeliveryRepository } from './business-delivery.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // bd_milestones documents are read through the contract schema: a damaged
 // one is refused and the acknowledgement transaction writes nothing.
@@ -48,7 +49,8 @@ const command = {
   policy: resolveApprovedBusinessDeliveryPolicy(
     'BD-POLICY-2026-09-29',
     'internal_synthetic'
-  )
+  ),
+  check: PASSED_CHECK
 };
 
 describe('milestone stored read boundary', () => {

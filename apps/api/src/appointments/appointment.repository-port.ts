@@ -3,7 +3,7 @@ import type {
   PrivacyNoticeRecord,
   ResolveIdentityReviewRequest
 } from '@beauessence/contracts';
-import type { StepUpReceipt } from '../auth/step-up/sensitive-operation-gate.js';
+import type { PassedSensitiveCheck } from '../auth/step-up/sensitive-operation-gate.js';
 import type { PreparedPatientIntake } from '../patients/patient-directory.js';
 import type {
   AppointmentStatusValue,
@@ -251,8 +251,8 @@ export interface AppointmentRepositoryPort {
   recordFollowUp(request: FollowUpDecisionRequest): Promise<FollowUpResult>;
   deleteAppointment(
     request: DeleteAppointmentRequest,
-    /** What the sensitive-operation check recorded; absent in `firebase` mode. */
-    stepUp?: StepUpReceipt
+    /** Confirmed again as the first read of the delete transaction. */
+    check: PassedSensitiveCheck
   ): Promise<DeletionResult>;
   read(appointmentId: string): Promise<AppointmentRecord | undefined>;
   /** Owner of the appointment, or `undefined` when the row is missing. */

@@ -30,14 +30,13 @@
 1. 建立測試與正式各自的金鑰；只有 API 服務帳號有加解密權限，worker 與重設腳本沒有。
 2. 設定 `STAFF_STEP_UP_KMS_KEY`，確認綁定與驗證端點不再回 503。
 3. 主管與維護者當面綁定（見下）。維護者也要綁：敏感操作看的是操作，不是人。
-4. 把檢查移進各敏感操作自己的交易、驗證後換 CSRF 值、移除 8 分鐘沿用與 `x-reauth-id-token`、移除登入時的 Firebase 綁定分支（[決策登記](../product/phase-1-decision-register.md) 切換的第三步）。網頁 6 位數對話框已先做好（見下方「網頁」），不必等這一步。
+4. 把檢查移進各敏感操作自己的交易（**2026-12-27 程式已完成**，切換時不用再做）、驗證後換 CSRF 值、移除 8 分鐘沿用與 `x-reauth-id-token`、移除登入時的 Firebase 綁定分支（[決策登記](../product/phase-1-decision-register.md) 切換的第三步）。網頁 6 位數對話框已先做好（見下方「網頁」），不必等這一步。
 5. 設 `STAFF_STEP_UP_MODE=server`，重新部署 Hosting 與 API 並讀回它指向的版本。
 6. 停用員工帳號的程序要同時撤銷該帳號所有 session。
 7. 曾切到 `server` 再退回 `firebase` 時，刪除預約與法律保全仍要重新登入憑證。**目前未實作**：
    `firebase` 模式下這兩項目前照舊什麼都不問，切換前要補成要重新登入憑證，否則退回後這兩項就沒有這道檢查。
-8. 業務紀錄交給 domain 規劃器的 `reauthenticated` 目前在 `business-delivery-termination.repository.ts` 與
-   `business-delivery-retention.repository.ts` 仍是固定值。兩種模式下都要檢查通過才會走到那裡，但 `firebase`
-   模式的檢查沒有回傳值可以推導，所以尚未改成由檢查結果產生；切換前要讓檢查結果帶出此值（需改共用檢查的回傳形狀）。
+8. 業務紀錄交給 domain 規劃器的 `reauthenticated` 由檢查結果帶出，不再是固定值（**2026-12-27 程式已完成**，
+   兩種模式都是）。到期自動封存是系統動作，沒有人可以驗證，不經過這道檢查。
 
 ## 網頁
 

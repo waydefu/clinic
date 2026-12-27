@@ -8,6 +8,7 @@ import { ZodError } from 'zod';
 import { describe, expect, it } from 'vitest';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
+import type { PassedSensitiveCheck } from '../auth/step-up/sensitive-operation-gate.js';
 import type {
   AcknowledgeMilestoneCommand,
   CorrectLaunchDateCommand,
@@ -21,6 +22,7 @@ import {
 import { BusinessDeliveryApplicationService } from './business-delivery.application-service.js';
 import type { BusinessDeliveryConfig } from './business-delivery.config.js';
 import { actorRefForUid } from './usage-events.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 const POLICY = resolveApprovedBusinessDeliveryPolicy(
   'BD-POLICY-2026-09-29',
@@ -91,8 +93,8 @@ function fakeRepository(
 function service(
   now: string,
   repository = fakeRepository().repository,
-  reauthentication: { assertFresh: () => Promise<void> } = {
-    assertFresh: () => Promise.resolve()
+  reauthentication: { assertFresh: () => Promise<PassedSensitiveCheck> } = {
+    assertFresh: () => Promise.resolve(PASSED_CHECK)
   },
   config: BusinessDeliveryConfig = ENABLED
 ) {
@@ -100,7 +102,7 @@ function service(
     config,
     repository,
     {
-      assertServerStepUp: () => Promise.resolve(undefined),
+      assertServerStepUp: () => Promise.resolve(PASSED_CHECK),
       ...reauthentication
     },
     () => now
@@ -404,7 +406,8 @@ describe('acknowledge', () => {
         launchDate: '2030-10-15',
         actorRef: actorRefForUid('staff_uid_01'),
         now: '2030-10-20T00:00:00.000Z',
-        policy: POLICY
+        policy: POLICY,
+        check: PASSED_CHECK
       }
     ]);
   });
@@ -470,7 +473,8 @@ describe('correctLaunchDate', () => {
         ...body,
         actorRef: actorRefForUid('staff_uid_01'),
         now: NOW,
-        policy: POLICY
+        policy: POLICY,
+        check: PASSED_CHECK
       }
     ]);
   });

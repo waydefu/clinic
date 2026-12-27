@@ -1553,7 +1553,7 @@ export class AppointmentApplicationService {
   ): Promise<DeleteAppointmentResponse> {
     await this.authorization.assertCanDelete(authentication);
     const requestedAt = this.nowUtc();
-    const stepUp = await assertSensitiveServerOnly(
+    const check = await assertSensitiveServerOnly(
       this.sensitiveOperations,
       { now: requestedAt },
       authentication
@@ -1570,7 +1570,7 @@ export class AppointmentApplicationService {
           policyVersion: null
         }
       }),
-      ...(stepUp === undefined ? [] : [stepUp])
+      check
     );
 
     return {

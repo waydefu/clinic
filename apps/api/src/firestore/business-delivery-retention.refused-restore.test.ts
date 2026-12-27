@@ -14,6 +14,7 @@ import {
 import { mapErrorToApiResponse } from '../platform/errors/api-error.js';
 import { COLLECTIONS } from './booking/collections.js';
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // 復原封存、確認身分被拒時，重新整理也不會好的情況要說出真正原因與下一步
 // （OWNER-ANSWERS-2026-12-27）。HTTP 狀態照舊是 409，回應不帶姓名、電話或編號。
@@ -223,6 +224,8 @@ describe('confirming that the new record is the archived patient', () => {
     expect(reason).toBe('PATIENT_MERGE_BOOKING_LIMIT');
     expect(message).toContain('會超過 2 筆');
     expect(message).toContain('請先完成或取消其中一筆預約');
+    // 封存那筆已有回診紀錄時，先登錄就會變成兩筆都有，只能交給維護者。
+    expect(message).toMatch(/回診指示先不要登錄，確認身分後再登錄。$/);
   });
 
   it('PATIENT_MERGE_FOLLOW_UPS_CONFLICT: both have follow-up records', async () => {
@@ -282,7 +285,110 @@ describe('confirming that the new record is the archived patient', () => {
     expect(reason).toBe('PATIENT_RECORD_UNREADABLE');
   });
 
+  // 員工解不開的先說：不讓人白白解除保全或取消預約，再送一次才知道要交給維護者。
+  const bothFollowUps = (data: MemoryCollections) => {
+    const state = { required: true, updatedAt: NOW };
+    data[COLLECTIONS.followUpState] = { [OLD]: state, [NEW]: { ...state } };
+  };
+  const thirdInUse = (data: MemoryCollections) => {
+    (data[PATIENT_COLLECTIONS.patients] ??= {})[THIRD] = { ...contact };
+    data[PATIENT_COLLECTIONS.lookupIndex] = {
+      [LOOKUP]: { patientIds: [OLD, NEW, THIRD] }
+    };
+  };
+  const brokenDates = (data: MemoryCollections) => {
+    patient(data, OLD)['restorableUntil'] = '2030-11-30T00:00:00.000Z';
+  };
+  const brokenIndex = (data: MemoryCollections) => {
+    data[PATIENT_COLLECTIONS.lookupIndex] = { [LOOKUP]: { patientIds: [NEW] } };
+  };
+  const brokenGuard = (data: MemoryCollections) => {
+    data[COLLECTIONS.patientBookingGuards] = {
+      [OLD]: { ...guard(), activeAppointmentIds: 'visit_1' }
+    };
+  };
+  const brokenFollowUp = (data: MemoryCollections) => {
+    data[COLLECTIONS.followUps] = follow('visit_1', {
+      appointmentId: 'visit_2'
+    });
+  };
+  const tooManyBookings = (data: MemoryCollections) => {
+    data[COLLECTIONS.patientBookingGuards] = {
+      [OLD]: guard('visit_1', 'visit_2'),
+      [NEW]: guard('visit_3')
+    };
+  };
+  const onHold = (id: string) => (data: MemoryCollections) => {
+    patient(data, id)['legalHold'] = true;
+  };
+  it.each<[string, string, ((data: MemoryCollections) => void)[]]>([
+    [
+      'PATIENT_MERGE_FOLLOW_UPS_CONFLICT',
+      'both have follow-up records',
+      [bothFollowUps]
+    ],
+    [
+      'PATIENT_MERGE_OTHER_ACTIVE_RECORD',
+      'a third record is in use',
+      [thirdInUse]
+    ],
+    [
+      'PATIENT_RECORD_UNREADABLE',
+      'the archive dates contradict',
+      [brokenDates]
+    ],
+    ['PATIENT_RECORD_UNREADABLE', 'the index lacks a record', [brokenIndex]],
+    ['PATIENT_RECORD_UNREADABLE', 'the bookings are unreadable', [brokenGuard]],
+    [
+      'PATIENT_RECORD_UNREADABLE',
+      'a follow-up is unreadable, with too many bookings',
+      [brokenFollowUp, tooManyBookings]
+    ]
+  ])('%s comes before a hold: %s', async (expected, _label, changes) => {
+    for (const held of [OLD, NEW]) {
+      const db = store((data) => {
+        for (const change of [...changes, onHold(held)]) change(data);
+      });
+      expect((await refusal(db, confirm)).reason).toBe(expected);
+    }
+  });
+
+  it('an unreadable follow-up comes before too many bookings', async () => {
+    const db = store((data) => {
+      brokenFollowUp(data);
+      tooManyBookings(data);
+    });
+    const { reason } = await refusal(db, confirm);
+    expect(reason).toBe('PATIENT_RECORD_UNREADABLE');
+  });
+
+  it('a hold still comes before too many bookings', async () => {
+    const db = store((data) => {
+      onHold(OLD)(data);
+      tooManyBookings(data);
+    });
+    const { reason } = await refusal(db, confirm);
+    expect(reason).toBe('PATIENT_LEGAL_HOLD');
+  });
+
   it.each<[string, (data: MemoryCollections) => void]>([
+    [
+      'the archived record was restored meanwhile, also when it is on hold',
+      (data) => {
+        const record = patient(data, OLD);
+        delete record['archivedAt'];
+        delete record['restorableUntil'];
+        record['legalHold'] = true;
+      }
+    ],
+    [
+      'the archived record was restored meanwhile',
+      (data) => {
+        const record = patient(data, OLD);
+        delete record['archivedAt'];
+        delete record['restorableUntil'];
+      }
+    ],
     [
       'the archived record was deleted meanwhile',
       (data) => {
@@ -331,9 +437,10 @@ it('archiving a record nobody can read still gives the plain conflict', async ()
   });
   await expect(
     refusal(db, (target) =>
-      new FirestoreBusinessRetentionRepository(target.asFirestore()).archive(
-        base
-      )
+      new FirestoreBusinessRetentionRepository(target.asFirestore()).archive({
+        ...base,
+        check: PASSED_CHECK
+      })
     )
   ).resolves.toEqual({ reason: undefined, message: STALE });
 });
