@@ -22,6 +22,7 @@ import {
   FIELD_INPUTS,
   monthDayValue
 } from './modules/patient-app/form.js';
+import { lookupPhone } from './modules/patient-app/lookup-phone.js';
 // Trusted Types 的 default policy。必須第一個匯入：它要在任何模組
 // 有機會寫 innerHTML 之前就註冊好。
 import { assertRenderable } from './modules/trusted-html.js';
@@ -44,7 +45,6 @@ import {
   formatFullDate,
   formatTime,
   groupSlotsByDate,
-  lookupPhone,
   spriteIcon
 } from './modules/ui-format.js';
 import { apiClient } from './modules/api-client.js';

@@ -12,7 +12,6 @@ import {
   isUpcomingSlot,
   isWithinSyntheticBookingWindow
 } from './schedule-engine.js';
-import { without886 } from './ui-format.js';
 
 export class PatientBookingManagementError extends Error {
   constructor(code, message) {
@@ -27,7 +26,8 @@ function managementError(code, message = PATIENT_LOOKUP_ERROR) {
 }
 
 function normalizedPhone(value) {
-  return without886(String(value ?? '').replace(/\D/g, ''));
+  const digits = String(value ?? '').replace(/\D/g, '');
+  return digits.startsWith('886') ? `0${digits.slice(3)}` : digits;
 }
 
 // 回診查詢只有「電話＋月日」一種方式（BOOKING-MINIMIZATION-2026-09-22）。
