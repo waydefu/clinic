@@ -271,9 +271,11 @@ for (const [width, percent] of [
     await serve(page, {
       rows: DAY(),
       contacts: [
-        contact('appointment_a', { reason: 'needs_booking' }),
+        contact('appointment_a', {
+          target: { kind: 'follow_up', id: 'appointment_a' }
+        }),
         contact('appointment_b', {
-          reason: 'needs_booking',
+          target: { kind: 'follow_up', id: 'appointment_b' },
           nextCallOn: taipeiDay(3)
         })
       ]
@@ -299,6 +301,12 @@ for (const [width, percent] of [
       await showPanel(page, panel);
       if (panel === 'booking-section')
         await expect(page.locator('#booking-consultant-field')).toBeVisible();
+      if (panel === 'follow-up-section') {
+        await expect(page.locator('[data-also-listed]')).toContainText(
+          '也沒約回診：1 位在「要聯絡的客人」，1 位在「之後再打」。'
+        );
+        expect(await linesOf(page, '[data-also-listed]', '沒約回診')).toBe(1);
+      }
       found.push(
         ...(await partedNames(page, `#${panel}`)).map(
           (word) => `${panel}：${word}`

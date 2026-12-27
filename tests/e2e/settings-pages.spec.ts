@@ -388,6 +388,42 @@ test.describe('設定頁既有操作都還在', () => {
     ).toEqual([true, 'none', 'none']);
   });
 
+  test('改時段出現紅字，不按「先不改」直接改另一段：上下兩句都收掉；別的訊息留著', async ({
+    page
+  }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    const said = page.locator('#weekly-form-status');
+    const top = page.locator('#status');
+    const change = async (name: string) => {
+      await page.getByRole('button', { name, exact: true }).click();
+      await expect(
+        page.getByRole('button', { name: '改成這個時間' })
+      ).toBeVisible();
+    };
+    const wrong = async () => {
+      await page.locator('#weekly-end').fill('11:00');
+      await page.getByRole('button', { name: '改成這個時間' }).click();
+      await expect(said).toContainText('還沒改：結束時間要晚於開始時間。');
+    };
+    await change('改週三 12:00–20:00');
+    await wrong();
+    await expect(top).toContainText('還沒改：結束時間要晚於開始時間。');
+    await change('改週四 12:00–20:00');
+    await expect(said).toBeHidden();
+    await expect(top).toBeEmpty();
+
+    // 最上面已經換成別件事的訊息：只收掉表單旁邊那一句。
+    await wrong();
+    await top.evaluate((node) => {
+      node.textContent = '目前沒有網路。';
+    });
+    await change('改週三 12:00–20:00');
+    await expect(said).toBeHidden();
+    await expect(top).toHaveText('目前沒有網路。');
+  });
+
   test('按「先不改」只收掉改時段的那一句，頁面最上面別的訊息留著', async ({
     page
   }) => {
