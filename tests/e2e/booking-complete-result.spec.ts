@@ -8,7 +8,7 @@ import {
   openSlots,
   toReturnForm
 } from './support/online-booking';
-import { pickRescheduleSlot, styled } from './support/patient';
+import { click, pickRescheduleSlot, styled, type Tap } from './support/patient';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
 
@@ -53,12 +53,69 @@ async function expectCalendar(page: Page, startsAt: string) {
   );
 }
 
+/**
+ * 按下去，但不等按鈕連續兩格不動。Playwright 的點擊會等，慢機器上的 WebKit 一格要
+ * 0.1～0.2 秒，一次點擊八成五的時間都在等它；一條測試按十幾次，就離 30 秒很近。
+ *
+ * 其他檢查照舊：沒停用、看得到、正中央沒被蓋住。檢查和按下是同一個 task，不會按空。
+ * 事件照滑鼠的順序送：產品從 `mousedown` 起算「按著」，`detail` 是 0 會當成鍵盤。
+ *
+ * 真的用滑鼠點的留在：「關掉視窗之後結果才到」每一條（開視窗、改期、取消、關閉）、
+ * 「診所幫忙改了時間或取消」（查詢其他預約）、「斷線後按重試」、「按過再約一筆之後才到」，
+ * 以及走完整個訂位流程的「建立預約回了成功、內容卻斷掉」。
+ */
+const press: Tap = (target) =>
+  expect
+    .poll(
+      () =>
+        target.evaluate((node) => {
+          const button = node as HTMLElement;
+          if (
+            button.matches(':disabled') ||
+            button.closest('[aria-disabled="true"]') !== null
+          )
+            return '停用中';
+          const middle = () => {
+            const box = button.getBoundingClientRect();
+            return {
+              clientX: box.x + box.width / 2,
+              clientY: box.y + box.height / 2
+            };
+          };
+          const reachable = () => {
+            const { clientX, clientY } = middle();
+            return button.contains(document.elementFromPoint(clientX, clientY));
+          };
+          if (!reachable())
+            button.scrollIntoView({ block: 'center', behavior: 'instant' });
+          if (!reachable()) return '看不到，或被蓋住';
+          const mouse = {
+            ...middle(),
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+            view: window,
+            detail: 1
+          };
+          const pointer = { ...mouse, pointerId: 1, pointerType: 'mouse' };
+          button.dispatchEvent(new PointerEvent('pointerdown', pointer));
+          if (button.dispatchEvent(new MouseEvent('mousedown', mouse)))
+            button.focus({ preventScroll: true });
+          button.dispatchEvent(new PointerEvent('pointerup', pointer));
+          button.dispatchEvent(new MouseEvent('mouseup', mouse));
+          button.dispatchEvent(new MouseEvent('click', mouse));
+          return '按了';
+        }),
+      { intervals: [20, 50, 100] }
+    )
+    .toBe('按了');
+
 /** 約好一筆回診，停在完成頁；改期與取消的答覆由測試決定什麼時候回來。 */
 async function complete(page: Page) {
   // 不約今天：今天的過了 10:00 就不能再自己改。
   await openBooking(page, { slots: openSlots('2027-01-13', 30) });
-  await toReturnForm(page);
-  await page.locator('#confirm-patient-booking').click();
+  await toReturnForm(page, press);
+  await press(page.locator('#confirm-patient-booking'));
   await expect(heading(page)).toBeVisible();
   await expect(heading(page)).toHaveText('預約已建立');
   await styled(page, 'patient-managed');
@@ -117,14 +174,15 @@ async function complete(page: Page) {
   };
 }
 
-const openCard = (page: Page) => page.locator('#booking-result-manage').click();
-async function reschedule(page: Page) {
-  await pickRescheduleSlot(page, 'last');
-  await page.getByRole('button', { name: '確認改期' }).click();
+const openCard = (page: Page, tap: Tap = press) =>
+  tap(page.locator('#booking-result-manage'));
+async function reschedule(page: Page, tap: Tap = press, slot?: 'first') {
+  await pickRescheduleSlot(page, slot === 'first' ? undefined : 'last', tap);
+  await tap(page.getByRole('button', { name: '確認改期' }));
 }
-async function cancel(page: Page) {
-  await page.locator('[data-managed-cancel]').click();
-  await page.getByRole('button', { name: '確認取消' }).click();
+async function cancel(page: Page, tap: Tap = press) {
+  await tap(page.locator('[data-managed-cancel]'));
+  await tap(page.getByRole('button', { name: '確認取消' }));
 }
 
 /**
@@ -138,7 +196,8 @@ async function searchAgain(
     startsAt: string;
     status?: string;
     name?: string;
-  }
+  },
+  tap: Tap = press
 ) {
   await page.route('**/v1/return-lookup', (route) =>
     route.fulfill({
@@ -169,8 +228,8 @@ async function searchAgain(
       }
     });
   });
-  await page.locator('[data-lookup-again]').click();
-  await fillLookup(page);
+  await tap(page.locator('[data-lookup-again]'));
+  await fillLookup(page, tap);
   await asking;
   return async () => {
     answer();
@@ -203,6 +262,40 @@ const settled = (page: Page) =>
       )
   );
 
+// 最短的放在最前面：每個 worker 的第一條要多等瀏覽器啟動（CI 的 WebKit 上 2～7 秒）。
+for (const [width, percent] of [
+  [320, 100],
+  [320, 200],
+  [390, 100],
+  [390, 200],
+  [1280, 100]
+] as const)
+  test(`第一步的測試提示整組換行（${width}px，文字 ${percent}%）`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openBooking(page);
+    const notice = page.locator('#patient-announcement');
+    await expect(notice).toContainText(
+      '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
+    );
+    if (percent !== 100) await doubleText(page, percent);
+    for (const words of [
+      '測試中：',
+      '測試版本，',
+      '輸入的資料',
+      '會送到',
+      '診所的',
+      '測試伺服器。'
+    ])
+      expect(await linesOf(page, '#patient-announcement', words)).toBe(1);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+    ).toBeLessThanOrEqual(0);
+  });
+
 test.describe('關掉視窗之後結果才到', () => {
   const top = (page: Page, selector: string) =>
     page
@@ -234,8 +327,8 @@ test.describe('關掉視窗之後結果才到', () => {
             width === 390 && percent === 150 ? 0 : 1
           );
         }
-        await openCard(page);
-        await act(page);
+        await openCard(page, click);
+        await act(page, click);
         const { answer } = await take(1);
         await page.locator('#booking-management-close').click();
         await expect(dialog(page)).toBeHidden();
@@ -387,17 +480,17 @@ test.describe('換了查詢之後結果才到', () => {
     await complete(page);
     await openCard(page);
     await (
-      await searchAgain(page, { id: MINE, startsAt: LATEST })
+      await searchAgain(page, { id: MINE, startsAt: LATEST }, click)
     )();
     await expect(heading(page)).toHaveText('預約已改期');
     await expect(card(page)).toHaveText(/1月16日.*16:00/);
     await expectCalendar(page, LATEST);
     await (
-      await searchAgain(page, {
-        id: MINE,
-        startsAt: LATEST,
-        status: 'cancelled'
-      })
+      await searchAgain(
+        page,
+        { id: MINE, startsAt: LATEST, status: 'cancelled' },
+        click
+      )
     )();
     await expect(heading(page)).toHaveText('預約已取消');
     await expect(google(page)).toBeHidden();
@@ -421,10 +514,7 @@ test.describe('換了查詢之後結果才到', () => {
       'error'
     );
     await expectCalendar(page, '2027-01-13T07:00:00.000Z');
-    await page
-      .locator('#booking-lookup-status')
-      .getByRole('button', { name: '重試' })
-      .click();
+    await retry(page);
     await (await take(2)).answer();
     await expect(page.locator('#booking-lookup-status')).toContainText(
       '預約已改期'
@@ -473,8 +563,7 @@ test.describe('連續改', () => {
     await expect(page.locator('#booking-lookup-status')).toContainText(
       '預約已改期'
     );
-    await pickRescheduleSlot(page);
-    await page.getByRole('button', { name: '確認改期' }).click();
+    await reschedule(page, press, 'first');
     await (await take(2)).answer({ startsAt: LATEST });
     await expect(card(page)).toHaveText(/1月16日.*16:00/);
     await expectCalendar(page, LATEST);
@@ -645,10 +734,10 @@ test.describe('結果不明', () => {
     await reschedule(page);
     await (await take(1)).answer(lost);
     await expect(google(page)).toBeHidden();
-    await page.locator('#booking-management-close').click();
-    await page.locator('#book-another').click();
-    await toReturnForm(page);
-    await page.locator('#confirm-patient-booking').click();
+    await press(page.locator('#booking-management-close'));
+    await press(page.locator('#book-another'));
+    await toReturnForm(page, press);
+    await press(page.locator('#confirm-patient-booking'));
     await expect(heading(page)).toBeVisible();
     await expectCalendar(page, FIRST);
   });
@@ -678,7 +767,7 @@ const LOST = { status: 503, code: 'SERVICE_UNAVAILABLE' };
 const REFUSED = { status: 409, code: 'CONFLICT' };
 const lookupStatus = (page: Page) => page.locator('#booking-lookup-status');
 const retry = (page: Page) =>
-  lookupStatus(page).getByRole('button', { name: '重試' }).click();
+  press(lookupStatus(page).getByRole('button', { name: '重試' }));
 
 // 先送出的那一次（A）晚回來。規則：晚送出、而且真的換過內容的，不被早送出的蓋掉；
 // 查詢只讀到原本的時間時，A 還是算數。
@@ -891,8 +980,7 @@ test.describe('結果不明之後再送', () => {
     await reschedule(page);
     await (await take(1)).answer(LOST);
     await expect(google(page)).toBeHidden();
-    await pickRescheduleSlot(page);
-    await page.getByRole('button', { name: '確認改期' }).click();
+    await reschedule(page, press, 'first');
     await (await take(2)).answer(REFUSED);
     await settled(page);
     await expect(google(page)).toBeHidden();
@@ -945,36 +1033,3 @@ test('建立預約回了成功、內容卻斷掉：說結果還不確定，「�
   await expect(heading(page)).toHaveText('預約已建立');
   expect(keys[1]).toBe(keys[0]);
 });
-
-for (const [width, percent] of [
-  [320, 100],
-  [320, 200],
-  [390, 100],
-  [390, 200],
-  [1280, 100]
-] as const)
-  test(`第一步的測試提示整組換行（${width}px，文字 ${percent}%）`, async ({
-    page
-  }) => {
-    await page.setViewportSize({ width, height: 800 });
-    await openBooking(page);
-    const notice = page.locator('#patient-announcement');
-    await expect(notice).toContainText(
-      '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
-    );
-    if (percent !== 100) await doubleText(page, percent);
-    for (const words of [
-      '測試中：',
-      '測試版本，',
-      '輸入的資料',
-      '會送到',
-      '診所的',
-      '測試伺服器。'
-    ])
-      expect(await linesOf(page, '#patient-announcement', words)).toBe(1);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth
-      )
-    ).toBeLessThanOrEqual(0);
-  });
