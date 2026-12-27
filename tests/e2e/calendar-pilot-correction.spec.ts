@@ -3713,6 +3713,52 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(count).toHaveText('共 9 筆');
   });
 
+  // clear-banner.css is decoration that arrives after the first paint. It once
+  // set the size of the page heading, so the list jumped 8px at 390 and 50px at 320.
+  for (const width of [320, 390, 1280])
+    test(`the late decoration sheet moves nothing at ${width}px`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/clear-banner*.css', async (route) => {
+        await gate;
+        await route.continue();
+      });
+      await mockReview(page);
+      // The held sheet can hold the load event too.
+      await page.goto('/staff?calendarPilot=1', {
+        waitUntil: 'domcontentloaded'
+      });
+      await expect(page.locator('[data-lead]')).toContainText('9 筆要確認');
+      const applied = () =>
+        page.evaluate(() =>
+          [...document.styleSheets].some(
+            ({ href, disabled, media }) =>
+              href?.includes('clear-banner') &&
+              !disabled &&
+              media.mediaText !== 'not all'
+          )
+        );
+      const boxes = () =>
+        page.evaluate(() =>
+          ['.cp-head h1', '.cp-head .sync-line', '[data-candidates]'].map(
+            (selector) => {
+              const box = document
+                .querySelector(selector)!
+                .getBoundingClientRect();
+              return [box.top + window.scrollY, box.height].map(Math.round);
+            }
+          )
+        );
+      const before = await boxes();
+      expect(await applied()).toBe(false);
+      release();
+      await expect.poll(applied).toBe(true);
+      expect(await boxes()).toEqual(before);
+    });
+
   for (const width of [390, 1280])
     test(`the lead line fills the row the result message takes over at ${width}px`, async ({
       page
