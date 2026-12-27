@@ -1,0 +1,2130 @@
+diff --git a/apps/web/public/admin-bootstrap.js b/apps/web/public/admin-bootstrap.js
+index 75d5381..9770bd3 100644
+--- a/apps/web/public/admin-bootstrap.js
++++ b/apps/web/public/admin-bootstrap.js
+@@ -724,16 +724,22 @@ new ResizeObserver(() => {
+ }).observe(tabs);
+ 
+ let statusSettle;
++let statusSeen = false; // 訊息黏夠久了；等放開的時候又來了新的一句，新的照樣黏滿六秒
++const settleStatus = () => {
++  if (statusSeen) elements.status.dataset.settled = '';
++};
+ function message(text, tone = 'info', anchorId, retry) {
+   statusHash = window.location.hash;
+   setText(elements.status, text);
+   elements.status.dataset.state = tone;
+   // 成功的訊息黏在頂端幾秒就夠了；之後回到原來的位置，不一直蓋住下面的內容。
+   window.clearTimeout(statusSettle);
++  statusSeen = false;
+   delete elements.status.dataset.settled;
+   if (tone === 'success')
+     statusSettle = window.setTimeout(() => {
+-      elements.status.dataset.settled = '';
++      statusSeen = true;
++      afterPress(settleStatus);
+     }, 6000);
+   const target = anchorId === undefined ? undefined : elements[anchorId];
+   if (inlineStatus !== undefined && inlineStatus !== target) {
+@@ -1214,7 +1220,7 @@ function dailyStylesReady(draw) {
+ // Date.now()。按鈕先標成停用的樣子並說明原因，按下時再用當下時間判斷一次。
+ const VISIT_NOT_DUE = {
+   arrive: '看診當天才能記到診。',
+-  no_show: '預約開始後才能記爽約。'
++  no_show: '預約開始後才能標記爽約。'
+ };
+ let isVisitDue;
+ let visitTiming;
+@@ -1492,8 +1498,8 @@ const pickerContext = {
+ };
+ const pickerTurn = latestTurn();
+ async function picker(name, host, ...args) {
+-  if (!host.hasChildNodes())
+-    host.innerHTML = assertRenderable('<span role="status">載入月曆中…</span>');
++  // 進來時已經佔好月曆的位子（slot-hold.js）；讀不到就收回，按「重試」再佔一次。
++  const waiting = host.innerHTML;
+   // 「約回診」會先後要求畫初診、回診兩次；後面那次的程式可能先載好。
+   const isLatest = pickerTurn(host);
+   let pickers;
+@@ -1508,16 +1514,21 @@ async function picker(name, host, ...args) {
+     host.innerHTML = assertRenderable(
+       `<span role="alert">月曆目前無法載入。</span><button class="button" type="button">${pickers ? '重試' : '重新整理頁面'}</button>`
+     );
+-    host.lastElementChild.onclick = () =>
+-      pickers ? picker(name, host, ...args) : location.reload();
++    host.lastElementChild.onclick = () => {
++      if (!pickers) return location.reload();
++      host.innerHTML = assertRenderable(waiting);
++      return picker(name, host, ...args);
++    };
+   }
+ }
+ 
+ function pickFollowUpSlots(forms) {
+   for (const form of forms) {
+     const group = form.querySelector('[data-follow-up-slot]:empty');
+-    if (group && form.elements.status.value === 'required')
+-      picker('followUpPicker', group, form);
++    if (group && form.elements.status.value === 'required') {
++      if (followupPage.holdFollowUpSlot(state, form, group))
++        picker('followUpPicker', group, form);
++    }
+   }
+ }
+ 
+diff --git a/apps/web/public/index.html b/apps/web/public/index.html
+index ad8793c..86c9834 100644
+--- a/apps/web/public/index.html
++++ b/apps/web/public/index.html
+@@ -465,7 +465,7 @@
+               class="subsection-title"
+               tabindex="-1"
+             >
+-              看完了，還沒<wbr />登錄醫師指示
++              看完了，還沒<span class="cut"></span>登錄醫師指示
+             </h3>
+             <div
+               id="follow-up-list"
+@@ -483,7 +483,7 @@
+               class="subsection-title"
+               tabindex="-1"
+             >
+-              醫師要他<wbr />回診，還沒約
++              醫師要他<span class="cut"></span>回診，還沒約
+             </h3>
+             <div id="follow-up-pending-list"></div>
+           </section>
+@@ -507,7 +507,8 @@
+           </div>
+           <div id="appointment-filters" class="find-tools">
+             <label class="find-search"
+-              >姓名、電話或<wbr />病歷號<input
++              ><span>姓名、電話或<span class="cut"></span>病歷號</span
++              ><input
+                 id="appointment-search"
+                 type="search"
+                 inputmode="search"
+@@ -787,16 +788,25 @@
+                 </fieldset>
+                 <fieldset id="booking-items" class="chip-set">
+                   <legend>
+-                    看什麼<span class="phrase">（最多 5 項）</span>
++                    看什麼<span class="phrase"
++                      ><span class="nowrap">（最多 5 項）</span></span
++                    >
+                   </legend>
+                 </fieldset>
+                 <fieldset id="booking-tags" class="chip-set">
+-                  <legend>備註<span class="phrase">（可以不填）</span></legend>
++                  <legend>
++                    備註<span class="phrase"
++                      ><span class="nowrap">（可以不填）</span></span
++                    >
++                  </legend>
+                 </fieldset>
+                 <label
+                   ><span
+-                    >自己寫備註<span class="phrase">（不寫病情、</span
+-                    ><span class="phrase">診斷、用藥）</span></span
++                    >自己寫備註<span class="phrase"
++                      ><span class="nowrap">（不寫病情、</span></span
++                    ><span class="phrase"
++                      ><span class="nowrap">診斷、用藥）</span></span
++                    ></span
+                   ><input id="booking-note" maxlength="120" autocomplete="off"
+                 /></label>
+                 <fieldset
+@@ -804,7 +814,9 @@
+                   class="chip-set"
+                   role="radiogroup"
+                 >
+-                  <legend>已經怎麼告訴客人<wbr />隱私政策</legend>
++                  <legend>
++                    已經怎麼告訴客人<span class="cut"></span>隱私政策
++                  </legend>
+                 </fieldset>
+                 <p id="booking-privacy-note" class="field-hint">
+                   要先口頭告知，並給客人<a
+@@ -855,19 +867,22 @@
+               >已發布</span
+             >
+             <p class="section-description">
+-              改完後下面會出現<span class="phrase">「發布」，</span
++              改完後下面會出現<span class="phrase"
++                ><span class="nowrap">「發布」，</span></span
+               >按了客人才看得到新的時段。
+             </p>
+           </div>
+           <div id="draft-schedule">
+             <section class="st-block" aria-labelledby="st-weekly-title">
+-              <h3 id="st-weekly-title">每週<wbr />固定時段</h3>
++              <h3 id="st-weekly-title">
++                每週<span class="cut"></span>固定時段
++              </h3>
+               <p class="st-hint">按時段就能改時間。</p>
+               <div id="schedule-weekly"></div>
+               <form id="weekly-form" class="st-bar">
+                 <p id="weekly-edit-what" class="st-edit-what" hidden></p>
+                 <fieldset class="weekday-picker">
+-                  <legend>加一段<wbr />時間到</legend>
++                  <legend>加一段<span class="cut"></span>時間到</legend>
+                   <div class="st-chips">
+                     <label class="st-chip"
+                       ><input id="weekday-1" type="checkbox" value="1" /><span
+@@ -979,7 +994,9 @@
+               </form>
+             </section>
+             <section class="st-block" aria-labelledby="st-closure-title">
+-              <h3 id="st-closure-title">某天某段<wbr />不開放</h3>
++              <h3 id="st-closure-title">
++                某天某段<span class="cut"></span>不開放
++              </h3>
+               <p class="st-hint">只關當天的幾個小時，例如開會。</p>
+               <ul id="schedule-closures" class="st-list"></ul>
+               <form id="closure-form" class="st-bar">
+@@ -1014,7 +1031,9 @@
+               </form>
+             </section>
+             <section class="st-block" aria-labelledby="st-blocked-title">
+-              <h3 id="st-blocked-title">營業時間內<wbr />也不開放的時段</h3>
++              <h3 id="st-blocked-title">
++                營業時間內<span class="cut"></span>也不開放的時段
++              </h3>
+               <p class="st-hint">
+                 醫師固定有事的時間。初診是整點或
+                 <span class="nowrap">30 分</span>，回診是
+@@ -1162,7 +1181,9 @@
+             class="st-block governance-grid"
+             aria-labelledby="st-delegation-title"
+           >
+-            <h3 id="st-delegation-title">讓櫃台可以<wbr />刪除預約</h3>
++            <h3 id="st-delegation-title">
++              讓櫃台可以<span class="cut"></span>刪除預約
++            </h3>
+             <p class="st-hint">
+               櫃台平常不能刪除。給他們授權碼，刪除時要輸入，紀錄會寫下用了哪一組。
+             </p>
+@@ -1208,7 +1229,9 @@
+             </p>
+           </div>
+           <section class="st-block" aria-labelledby="st-announcement-title">
+-            <h3 id="st-announcement-title">預約頁上的<wbr />公告</h3>
++            <h3 id="st-announcement-title">
++              預約頁上的<span class="cut"></span>公告
++            </h3>
+             <div class="st-split">
+               <form id="announcement-form" class="st-stack">
+                 <label
+@@ -1385,7 +1408,11 @@
+           </div>
+           <div id="audit-events" class="st-log"></div>
+           <details class="st-fold">
+-            <summary>日曆同步<span class="phrase">（維護用）</span></summary>
++            <summary>
++              日曆同步<span class="phrase"
++                ><span class="nowrap">（維護用）</span></span
++              >
++            </summary>
+             <p class="st-hint">
+               示範用：這裡不會真的連到 Google
+               日曆。同步失敗的項目可按「重新排入」再試一次。
+diff --git a/apps/web/public/modules/admin-bootstrap/week.js b/apps/web/public/modules/admin-bootstrap/week.js
+index 4a0c5ca..70ff939 100644
+--- a/apps/web/public/modules/admin-bootstrap/week.js
++++ b/apps/web/public/modules/admin-bootstrap/week.js
+@@ -19,6 +19,7 @@ import {
+   initialWeekStart,
+   weekRangeText
+ } from '../week-view.js';
++import { escapeHtml } from '../ui-format.js';
+ 
+ // 這幾個還在原檔（和事件、其他畫面綁在一起），小檔不能匯入原檔，由它傳進來。
+ let bookingContext, applyVisitTiming, dailyStylesReady;
+@@ -152,12 +153,12 @@ function renderWeek() {
+   }
+   const current = weekStart === currentWeekStart(state, today);
+   elements['week-title'].textContent = current ? '本週' : '一週';
+-  elements['week-range'].replaceChildren(
+-    ...weekRangeText(weekStart, today)
++  // 日期只在「到」的後面換行，不拆開月日。標題是整組換行，中間要補一個換行點。
++  elements['week-range'].innerHTML = assertRenderable(
++    weekRangeText(weekStart, today)
+       .match(/.+到|.+/g)
+-      .map((text) =>
+-        Object.assign(document.createElement('span'), { textContent: text })
+-      )
++      .map((text) => `<span class="nowrap">${escapeHtml(text)}</span>`)
++      .join('<span class="cut"></span>')
+   );
+   elements['week-today'].hidden = current;
+   elements['week-today'].style.display = current ? 'none' : '';
+diff --git a/apps/web/public/modules/admin-view.js b/apps/web/public/modules/admin-view.js
+index 7958d92..27f2992 100644
+--- a/apps/web/public/modules/admin-view.js
++++ b/apps/web/public/modules/admin-view.js
+@@ -245,8 +245,6 @@ export const itemText = (label) =>
+ export const whatLine = (appointment) =>
+   `${BOOKING_KIND_LABELS[appointment.bookingKind] ?? ''} ${itemText(appointment.itemLabel)}`.trim();
+ 
+-const lastDigits = (phone) => String(phone).replace(/\D/g, '').slice(-3);
+-
+ /**
+  * 一列（今天與找預約共用）。展開的卡片由 appointment-card.js 接在 .appt-line 後面。
+  * options：find（找預約的列）、selected、next（下一位）、canManageFollowUp、
+@@ -273,11 +271,7 @@ function appointmentRow(state, entry, options) {
+   const chips = noteChips(state, entry);
+   const statusHtml = `<span class="appt-status is-${key}">${statusIcon(key)}<span>${STATUS_ROW[key][0]}</span></span>`;
+   const whatHtml = `<span class="appt-what"><span class="appt-kindline"><span class="appt-kind is-${kind === 'follow_up' ? 'follow' : 'initial'}">${escapeHtml(BOOKING_KIND_LABELS[kind] ?? '')}</span><span class="appt-item">${escapeHtml(itemText(appointment.itemLabel))}</span></span>${chips === '' ? '' : `<span class="appt-tags">${chips}</span>`}</span>`;
+-  const phoneHtml = `<span class="appt-phone">${
+-    phone === ''
+-      ? ''
+-      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">電話末三碼 <span class="nowrap">${escapeHtml(lastDigits(phone))}</span></span>`
+-  }</span>`;
++  const phoneHtml = `<span class="appt-phone">${escapeHtml(phone)}</span>`;
+   const consultant = options.cell?.(appointment) ?? '';
+   const consultantHtml =
+     consultant === ''
+@@ -390,7 +384,7 @@ function endedTodo(ended) {
+       count(({ appointment, decision }) =>
+         needsInstruction(appointment, decision)
+       ),
+-      '<wbr>還沒登錄<wbr>回診'
++      '<span class="cut"></span>還沒登錄<span class="cut"></span>回診'
+     ],
+     [
+       count(({ appointment }) => appointment.identityReviewRequired === true),
+@@ -401,7 +395,7 @@ function endedTodo(ended) {
+   return parts
+     .map(
+       ([number, text], index) =>
+-        `<span class="appt-todo">${index === 0 ? '（' : ''}${number}\u00a0位${text}${index === parts.length - 1 ? '）' : '，'}</span>`
++        `<span class="appt-todo phrase"><span class="nowrap">${index === 0 ? '（' : ''}${number}\u00a0位</span>${text}${index === parts.length - 1 ? '）' : '，'}</span>`
+     )
+     .join('');
+ }
+@@ -697,7 +691,7 @@ export function renderNextUp(state, now = Date.now()) {
+     .filter(([text]) => Boolean(text))
+     .map(([text, attrs = '']) => `<span${attrs}>${escapeHtml(text)}</span>`)
+     .join('');
+-  return `<button class="next-up-open is-${tint}" type="button" data-appointment-open="${escapeHtml(next.id)}" data-next-up-open="${escapeHtml(next.id)}"><span class="next-up-time"><strong><span class="visually-hidden">${period} </span>${escapeHtml(formatTime(next.startsAt))}</strong></span><span class="next-up-body"><span class="next-up-lead">下一位會到的，<wbr><span class="nowrap">${awayText(Date.parse(next.startsAt), now)}</span></span><span class="next-up-name">${escapeHtml(patientLabel(state, next.patientId))}</span></span><span class="next-up-meta">${meta}</span></button>`;
++  return `<button class="next-up-open is-${tint}" type="button" data-appointment-open="${escapeHtml(next.id)}" data-next-up-open="${escapeHtml(next.id)}"><span class="next-up-time"><strong><span class="visually-hidden">${period} </span>${escapeHtml(formatTime(next.startsAt))}</strong></span><span class="next-up-body"><span class="next-up-lead">下一位會到的，<span class="cut"></span><span class="nowrap">${awayText(Date.parse(next.startsAt), now)}</span></span><span class="next-up-name">${escapeHtml(patientLabel(state, next.patientId))}</span></span><span class="next-up-meta">${meta}</span></button>`;
+ }
+ 
+ /**
+diff --git a/apps/web/public/modules/appointment-card.js b/apps/web/public/modules/appointment-card.js
+index f7f74c1..53388ef 100644
+--- a/apps/web/public/modules/appointment-card.js
++++ b/apps/web/public/modules/appointment-card.js
+@@ -19,9 +19,10 @@ import { icon } from './icons.js';
+ import { telHref } from './contact-view-model.js';
+ import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
+ import { scrollToElement } from './scroll-motion.js';
++import { slotHoldHtml } from './slot-hold.js';
+ import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
+ import { assertRenderable } from './trusted-html.js';
+-import { escapeHtml, phraseHtml } from './ui-format.js';
++import { escapeHtml, phrase, phraseHtml } from './ui-format.js';
+ import {
+   appointmentTarget,
+   notesEditable,
+@@ -212,7 +213,7 @@ const BLOCKED_WORD = {
+   arrived: '已到診',
+   completed: '已完成',
+   cancelled: '已取消',
+-  no_show: '已記爽約'
++  no_show: '已標記爽約'
+ };
+ /**
+  * 找預約勾選後不能按的原因。`closed`＝狀態不能一起處理的（擋兩顆），`early`＝還沒開始的
+@@ -225,18 +226,18 @@ export function batchWhy(closed, early, total) {
+     closed.length === 0
+       ? ''
+       : total > 1
+-        ? `${[...new Set(words)].map((word) => `${word} ${words.filter((each) => each === word).length} 筆`).join('、')}，不能一起取消或記爽約。`
++        ? `${[...new Set(words)].map((word) => `${word} ${words.filter((each) => each === word).length} 筆`).join('、')}，不能一起取消或標記爽約。`
+         : first === BLOCKED_WORD.arrived
+-          ? `這筆${first}，要取消或記爽約請打開它。`
+-          : `這筆${first}，不能再取消或記爽約。`;
++          ? `這筆${first}，要取消或標記爽約請打開它。`
++          : `這筆${first}，不能再取消或標記爽約。`;
+   const noShow =
+     early === undefined
+       ? '「標記爽約」目前無法載入，請重新整理後再試。'
+       : early.length === 0
+         ? ''
+         : total > 1
+-          ? `還沒開始 ${early.length} 筆，不能記爽約。`
+-          : '還沒開始的預約不能記爽約。';
++          ? `還沒開始 ${early.length} 筆，不能標記爽約。`
++          : '還沒開始的預約不能標記爽約。';
+   return { both, noShow };
+ }
+ 
+@@ -308,7 +309,7 @@ function factsHtml(state, appointment) {
+       : '';
+   const requested =
+     appointment.status === 'cancellation_requested'
+-      ? `<p class="appt-legacy">這筆原本寫著<span class="phrase">「取消待確認」，</span>現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按<span class="phrase">「取消預約」。</span></p>`
++      ? `<p class="appt-legacy">這筆原本寫著${phrase('「取消待確認」，')}現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按${phrase('「取消預約」。')}</p>`
+       : '';
+   const message = appointment.patientNote
+     ? `<p class="appt-message"><span>客人留言</span>${escapeHtml(appointment.patientNote)}</p>`
+@@ -360,7 +361,7 @@ const panelsHtml = (appointment) => {
+   const close = (label) =>
+     `<button class="button button-tertiary" type="button" data-card-panel-close>${label}</button>`;
+   return [
+-    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden><p class="appt-panel-who">改期，原本是：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><span class="appt-error" data-slot-error role="alert"></span><input type="hidden" name="slotId"><div class="appt-panel-actions"><p data-reschedule-hint></p>${close('不改期')}<button class="button button-primary" type="submit">確認改期</button></div></div>`,
++    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden><p class="appt-panel-who">改期，原本是：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><span class="appt-error" data-slot-error role="alert"></span><input type="hidden" name="slotId"><div class="appt-panel-actions"><p data-reschedule-hint><span>還沒選日期</span><span>，還沒選是誰要改的</span></p>${close('不改期')}<button class="button button-primary" type="submit">確認改期</button></div></div>`,
+     `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden><p class="appt-panel-who">取消這一筆：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><p data-cancel-hint>還沒選是誰要取消的</p>${close('不要取消')}<button class="button is-danger" type="submit">確認取消</button></div></div>`,
+     `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>${countText(FLAG_REASON_MAX)}</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('先不加')}<button class="button button-primary" type="submit">加上注意</button></div></div>`,
+     ...Object.entries(IDENTITY_ACTIONS).map(
+@@ -383,7 +384,7 @@ function actionParts(state, appointment, options) {
+   const html = (items) =>
+     items.map((action) => actionHtml(state, appointment, action)).join('');
+   const identity = html(list.filter(({ id }) => id in IDENTITY_ACTIONS));
+-  // 「預約開始後才能記爽約」接在爽約按鈕後面，所以爽約自己一格。
++  // 「預約開始後才能標記爽約」接在爽約按鈕後面，所以爽約自己一格。
+   const risk = list
+     .filter(({ id }) => RISK_IDS.has(id))
+     .map((action) => `<span>${actionHtml(state, appointment, action)}</span>`)
+@@ -1036,7 +1037,19 @@ export async function showCardPanel(kind, opener) {
+   current.opener = opener;
+   placePanel(current.detail, form, opener);
+   const host = form.querySelector('[data-slot-host]:empty');
+-  if (host !== null) current.deps.mountReschedule(form, current.id);
++  if (host !== null) {
++    // 月曆還沒載好就先留好高度：下面捲到定位之後，頁面不再動。
++    const state = current.deps.getState();
++    const appointment = state.appointments.find(
++      (item) => item.id === current.id
++    );
++    host.innerHTML = assertRenderable(
++      slotHoldHtml(state, appointment.bookingKind, {
++        original: taipeiDate(appointment.startsAt)
++      })
++    );
++    current.deps.mountReschedule(form, current.id);
++  }
+   form.scrollIntoView({ block: 'nearest' });
+   // 第一次改期由月曆接手焦點；先放進表單，就分不出是不是人自己點的。
+   if (host === null)
+diff --git a/apps/web/public/modules/booking-page.js b/apps/web/public/modules/booking-page.js
+index f3d0b4c..c9f6009 100644
+--- a/apps/web/public/modules/booking-page.js
++++ b/apps/web/public/modules/booking-page.js
+@@ -17,12 +17,14 @@ import { hasPermission } from './permissions.js';
+ import { styleWhenFree } from './press.js';
+ import { scrollToElement } from './scroll-motion.js';
+ import { dayText, slotWhen } from './slot-calendar.js';
++import { slotHoldHtml } from './slot-hold.js';
+ import { renderTagOptions } from './tag-picker.js';
+ import { taipeiDate } from './taipei-time.js';
+ import { assertRenderable } from './trusted-html.js';
+ import {
+   escapeHtml,
+   formatTime,
++  phrase,
+   phraseBreaks,
+   phraseHtml
+ } from './ui-format.js';
+@@ -345,7 +347,7 @@ function returningHtml(state) {
+         `<li class="booking-row"><div><b>${escapeHtml(row.patient?.name ?? '這位客人')}</b>${telHtml(row.patient?.phone)}<p class="booking-hint">${wishHtml(row)}</p></div><button class="button button-primary" type="button" data-booking-pick="${escapeHtml(row.id)}" aria-label="幫${escapeHtml(row.patient?.name ?? '這位客人')}選回診時間">選時間</button></li>`
+     )
+     .join('');
+-  return `${source}<h4>哪一位要回診？</h4><p class="booking-hint">名單是醫師說要回診、還沒約的客人。沒有的，先到<span class="phrase">「回診」</span>登錄，或改約初診。</p>${rows === '' ? '<p class="booking-empty">現在沒有要約回診的客人。</p>' : `<ul class="booking-rows">${rows}</ul>`}`;
++  return `${source}<h4>哪一位要回診？</h4><p class="booking-hint">名單是醫師說要回診、還沒約的客人。沒有的，先到${phrase('「回診」')}登錄，或改約初診。</p>${rows === '' ? '<p class="booking-empty">現在沒有要約回診的客人。</p>' : `<ul class="booking-rows">${rows}</ul>`}`;
+ }
+ 
+ /** 已經知道是哪一位（從看診紀錄約回診）：一張卡，可以換一位。 */
+@@ -566,12 +568,20 @@ function draw(ctx) {
+     }
+     locked.textContent = `${BOOKING_KIND_LABELS[kind]}，${slotWhen(takeover.startsAt)}。照 Google 日曆上的時間，不能改`;
+   }
+-  if (!list && takeover === undefined && ctx.isActive())
++  if (!list && takeover === undefined && ctx.isActive()) {
++    // 月曆載好之前先留好高度，下面的欄位和按鈕不會往下掉。
++    if (elements.slots.childElementCount === 0)
++      elements.slots.innerHTML = assertRenderable(
++        slotHoldHtml(state, kind, {
++          from: slot ? taipeiDate(slot.startsAt) : followUp?.from
++        })
++      );
+     ctx.picker('bookingPicker', elements.slots, {
+       kind,
+       selectedSlotId: slotId,
+       from: followUp?.from
+     });
++  }
+ }
+ 
+ // 這一次門診的欄位：看什麼、告知方式、備註（含常用備註）、諮詢師。
+diff --git a/apps/web/public/modules/consultant-ui.js b/apps/web/public/modules/consultant-ui.js
+index 6866cad..f16873c 100644
+--- a/apps/web/public/modules/consultant-ui.js
++++ b/apps/web/public/modules/consultant-ui.js
+@@ -11,7 +11,7 @@ import { PERMISSIONS } from './constants.js';
+ import { isNotHere } from './contact-view-model.js';
+ import { readContacts, reassignContact } from './contact-transport.js';
+ import { styleWhenFree } from './press.js';
+-import { escapeHtml } from './ui-format.js';
++import { escapeHtml, phrase } from './ui-format.js';
+ import { assertRenderable } from './trusted-html.js';
+ 
+ export const UNASSIGNED = '還沒指派';
+@@ -89,7 +89,7 @@ export function bookingFieldHtml(roster, keep = false) {
+   const active = roster.filter((item) => item.active);
+   return active.length === 0 && !keep
+     ? ''
+-    : `<label id="booking-consultant-field"><span>諮詢師<span class="phrase">（可以不選）</span></span><select id="booking-consultant">${option('', UNASSIGNED, true)}${active.map((item) => option(item.consultantId, item.displayName, false)).join('')}</select></label>`;
++    : `<label id="booking-consultant-field"><span>諮詢師${phrase('（可以不選）')}</span><select id="booking-consultant">${option('', UNASSIGNED, true)}${active.map((item) => option(item.consultantId, item.displayName, false)).join('')}</select></label>`;
+ }
+ 
+ /** 主管的名單維護：新增、改名、停用／恢復。 */
+diff --git a/apps/web/public/modules/followup-page.js b/apps/web/public/modules/followup-page.js
+index 9f45ad9..68adc47 100644
+--- a/apps/web/public/modules/followup-page.js
++++ b/apps/web/public/modules/followup-page.js
+@@ -22,6 +22,7 @@ import {
+   splitContacts,
+   telHref
+ } from './contact-view-model.js';
++export { holdFollowUpSlot } from './slot-hold.js';
+ import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
+ import { afterPress, pressing, styleWhenFree, whenFree } from './press.js';
+ import { assertRenderable } from './trusted-html.js';
+@@ -30,6 +31,7 @@ import { scrollToElement } from './scroll-motion.js';
+ import {
+   escapeHtml,
+   formatTime,
++  phrase,
+   phraseBreaks,
+   phraseHtml
+ } from './ui-format.js';
+@@ -148,7 +150,7 @@ function ownerParts(row, state) {
+   );
+   const name = current?.displayName ?? known?.displayName;
+   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
+-  const text = `<p class="contact-owner"><span>誰在追：${current === undefined ? `<span class="phrase">${shown}</span>` : `<b class="phrase">${escapeHtml(shown)}</b>`}</span></p>`;
++  const text = `<p class="contact-owner"><span>誰在追：${current === undefined ? phrase(shown) : `<b>${phrase(escapeHtml(shown))}</b>`}</span></p>`;
+   // 未到與過了時間還沒處理的：先處理那筆預約，這裡改不了誰在追。
+   if (roster === undefined || row.reason === 'overdue')
+     return { text, field: '' };
+@@ -164,7 +166,7 @@ function ownerParts(row, state) {
+ 
+ function formHtml({ kind, value }, today) {
+   const later = kind === 'call_later';
+-  return `<div class="contact-form" data-contact-form="${kind}"><div class="contact-when"><label>${later ? '哪一天再打' : '<span>下次哪天打<span class="phrase">（可以不選）</span></span>'}<input type="date" name="nextCallOn" min="${today}" value="${escapeHtml(value)}"${later ? ' required' : ''}></label><p class="field-error" data-contact-error role="alert" hidden></p></div><button class="button button-tertiary" type="button" data-contact-cancel>先不要</button><button class="button button-primary" type="button" data-contact-send>${later ? '記下，之後再打' : '記下沒接'}</button></div>`;
++  return `<div class="contact-form" data-contact-form="${kind}"><div class="contact-when"><label>${later ? '哪一天再打' : `<span>下次哪天打${phrase('（可以不選）')}</span>`}<input type="date" name="nextCallOn" min="${today}" value="${escapeHtml(value)}"${later ? ' required' : ''}></label><p class="field-error" data-contact-error role="alert" hidden></p></div><button class="button button-tertiary" type="button" data-contact-cancel>先不要</button><button class="button button-primary" type="button" data-contact-send>${later ? '記下，之後再打' : '記下沒接'}</button></div>`;
+ }
+ 
+ // 為什麼要聯絡，用今天、找預約同一套狀態圖示；沒列到的是未到與過了時間還沒處理。
+@@ -445,7 +447,7 @@ function unbookedHtml(state) {
+     .map(({ appointment, decision }) => {
+       const id = escapeHtml(appointment.id);
+       const item = appointment.itemLabel
+-        ? `<span class="phrase">${escapeHtml(appointment.itemLabel)}，</span>`
++        ? phrase(`${escapeHtml(appointment.itemLabel)}，`)
+         : '';
+       // 項目寫在前面：「（三）」後面接逗號，中間會空一格。
+       const why =
+@@ -479,12 +481,12 @@ export function summaryHtml(
+       ['contact-heading', '要打', calls],
+       ['follow-up-workflow-heading', '沒登錄', unregistered],
+       ['follow-up-pending-heading', '沒約', unbooked],
+-      ['contact-overdue', '過了時間', overdue]
++      ['contact-overdue', '過了時間', overdue, '另有<span class="cut"></span>']
+     ]
+       .filter(([, , count]) => count > 0)
+       .map(
+-        ([id, label, count]) =>
+-          `<button type="button" data-jump="${id}">${label} <b>${count}</b></button>`
++        ([id, label, count, more = '']) =>
++          `<button type="button" data-jump="${id}">${more}<span class="nowrap">${label} <b>${count}</b></span></button>`
+       )
+       .join('');
+   }
+diff --git a/apps/web/public/modules/online-panels.js b/apps/web/public/modules/online-panels.js
+index ad68518..c781854 100644
+--- a/apps/web/public/modules/online-panels.js
++++ b/apps/web/public/modules/online-panels.js
+@@ -91,12 +91,12 @@ export function limitOnlinePanels(doc = document) {
+   );
+   describe(
+     '#communications-section .section-description',
+-    '維護時間：線上版由系統管理者設定。'
++    '維護時間由系統管理者設定，這裡不能改。'
+   );
+   hide('#audit-filter, #audit-events');
+   describe(
+     '#audit-section .section-description',
+-    '線上版的稽核紀錄由伺服器保存，不在這裡列出；需要查詢請洽系統管理者。'
++    '稽核紀錄存在伺服器，這裡不列出；要查請找系統管理者。'
+   );
+   // 日曆同步由伺服器在背景處理；這裡的模擬同步與重新排入只對本機資料有用，按了只會
+   // 看到失敗，讓人誤以為同步故障（WS-4）。
+diff --git a/apps/web/public/modules/patient-booking-cards.js b/apps/web/public/modules/patient-booking-cards.js
+index d660144..6b01b94 100644
+--- a/apps/web/public/modules/patient-booking-cards.js
++++ b/apps/web/public/modules/patient-booking-cards.js
+@@ -59,7 +59,7 @@ export function managedCardHtml(
+   const choosing = picking && !busy && targets.length > 0;
+   // 挑選時整張卡只留一行原本的時間，時段才在畫面裡；「返回」在視窗的標題列。
+   if (choosing)
+-    return `<article class="booking-lookup-card"><div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼<wbr>時候？</h3><p>${escapeHtml(appointment.maskedName ?? '')} 原本：<wbr>${escapeHtml(shortWhen)}</p><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div></div></article>`;
++    return `<article class="booking-lookup-card"><div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼<span class="cut"></span>時候？</h3><p>${escapeHtml(appointment.maskedName ?? '')} 原本：<wbr>${escapeHtml(shortWhen)}</p><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div></div></article>`;
+   const rescheduleAction =
+     targets.length > 0
+       ? `<button class="button button-secondary" type="button" data-managed-reschedule="${id}" ${pending}>改期</button>`
+diff --git a/apps/web/public/modules/patient-managed-actions.js b/apps/web/public/modules/patient-managed-actions.js
+index 8c004a3..c13c43b 100644
+--- a/apps/web/public/modules/patient-managed-actions.js
++++ b/apps/web/public/modules/patient-managed-actions.js
+@@ -236,20 +236,27 @@ export async function createManagedCards(app) {
+     );
+ 
+   // `written`：改期或取消成功；否則是查詢讀到的，和完成頁不同才換。
++  // 晚送出的贏，唯一例外是取消成功：取消了就不能再改，別的一定都發生在它之前。
+   async function show(id, sent, { startsAt, cancelled }, written = false) {
+     const page = onPage(id);
+-    if (page === undefined || sent < (written ? page.sent : page.heard)) return;
++    if (page === undefined) return;
++    const final = written && cancelled;
++    if (!final && sent < (written ? page.sent : page.heard)) return;
++    if (written && !cancelled && page.cancelled) return;
++    // 取消的答覆沒有時間：寫完成頁上最新的那個。
++    startsAt ??= page.startsAt;
+     const moved = startsAt !== page.startsAt;
+     const same = !moved && cancelled === Boolean(page.cancelled);
+     // 讀到同一個時間，要在知道不明之後才查的才算確認；換了內容的，比那一次晚送出就算。
+     const settled = [...page.unsure].filter(
+-      ([, lost]) => sent > (same && !written ? lost.heard : lost.sent)
++      ([, lost]) => final || sent > (same && !written ? lost.heard : lost.sent)
+     );
+     if (same && !written && settled.length === 0) return;
+     for (const [key] of settled) page.unsure.delete(key);
+     const turn = ++clock;
+     Object.assign(page, { startsAt, cancelled, turn });
+-    if (written) Object.assign(page, { sent, heard: turn });
++    if (written)
++      Object.assign(page, { sent: Math.max(sent, page.sent), heard: turn });
+     // 查詢真的換了內容：比它早送出的改期、取消晚回來，不能蓋回去。讀到同一個時間不記，
+     // 那一次稍後成功還是要換上去。
+     else if (!same) page.sent = sent;
+@@ -329,10 +336,7 @@ export async function createManagedCards(app) {
+       id,
+       sent,
+       {
+-        startsAt:
+-          result.startsAt ??
+-          result.appointment?.startsAt ??
+-          appointment.startsAt,
++        startsAt: result.startsAt ?? result.appointment?.startsAt,
+         cancelled: action === 'cancel'
+       },
+       true
+diff --git a/apps/web/public/modules/settings-page.js b/apps/web/public/modules/settings-page.js
+index cffb8d5..10819ce 100644
+--- a/apps/web/public/modules/settings-page.js
++++ b/apps/web/public/modules/settings-page.js
+@@ -558,6 +558,17 @@ export function bindSettingsPages(ctx) {
+     );
+     const replaced =
+       old !== undefined && exceptionText(old) !== exceptionText(entry);
++    // 換掉之前先問；時間填反的不會存進去，不用問。
++    const [span] = entry.intervals;
++    if (
++      replaced &&
++      !(span?.startLocalTime >= span?.endLocalTime) &&
++      !(await confirmDialog(
++        `${chineseDate(entry.date)}原本是${exceptionText(old)}，要換成${exceptionText(entry)}${kind === 'extra_open' ? ' ' : ''}嗎？\n發布後才生效。`,
++        { title: '換掉這一天原本的設定？', confirmLabel: '換成新的' }
++      ))
++    )
++      return;
+     await updateDraft(
+       (draft) => {
+         draft.dateExceptions = [
+diff --git a/apps/web/public/modules/slot-calendar.js b/apps/web/public/modules/slot-calendar.js
+index 4fafef2..f4160e0 100644
+--- a/apps/web/public/modules/slot-calendar.js
++++ b/apps/web/public/modules/slot-calendar.js
+@@ -1,6 +1,15 @@
+ import { icon } from './icons.js';
+ import { styleWhenFree } from './press.js';
+ import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
++import {
++  WEEKDAYS,
++  daysInMonth,
++  monthCells,
++  pad,
++  pickNote,
++  utc,
++  weekdayIndex
++} from './slot-hold.js';
+ import { assertRenderable } from './trusted-html.js';
+ import { dayLabel, escapeHtml, formatTime, phraseBreaks } from './ui-format.js';
+ 
+@@ -12,9 +21,7 @@ import { dayLabel, escapeHtml, formatTime, phraseBreaks } from './ui-format.js';
+  * 不碰本機時區。週日起始，照負責人選的樣稿。
+  */
+ 
+-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+-const pad = (n) => String(n).padStart(2, '0');
+-const utc = (date) => new Date(`${date}T00:00:00Z`);
++export { monthCells, weekdayIndex };
+ 
+ export function addDays(date, days) {
+   const next = utc(date);
+@@ -28,14 +35,6 @@ export function shiftMonth(ym, months) {
+   return `${Math.floor(total / 12)}-${pad((total % 12) + 1)}`;
+ }
+ 
+-const daysInMonth = (ym) => {
+-  const [year, month] = ym.split('-').map(Number);
+-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+-};
+-
+-/** 週日為 0、週六為 6。 */
+-export const weekdayIndex = (date) => utc(date).getUTCDay();
+-
+ /** 依台北日期分組，每天的時段由早到晚。 */
+ export function groupByDay(slots) {
+   const days = new Map();
+@@ -48,18 +47,6 @@ export function groupByDay(slots) {
+   return days;
+ }
+ 
+-/** 一個月的格子：前面補空白到週日，null 是空格。 */
+-export function monthCells(ym) {
+-  const first = `${ym}-01`;
+-  return [
+-    ...Array.from({ length: weekdayIndex(first) }, () => null),
+-    ...Array.from(
+-      { length: daysInMonth(ym) },
+-      (_, index) => `${ym}-${pad(index + 1)}`
+-    )
+-  ];
+-}
+-
+ /**
+  * 鍵盤移動：方向鍵動一天或一週，PageUp／PageDown 動一個月。
+  * 走出可約的月份範圍就停在原地。
+@@ -276,7 +263,7 @@ export function mountSlotCalendar(
+     if (list === undefined)
+       return `<p class="sc-note">${phraseBreaks(
+         m.keys.some((key) => key.startsWith(view.ym))
+-          ? `${optional ? '不約可以<wbr>直接儲存；要約，先選日期。' : '先選日期。'}有底色的日期<wbr>才能約，其他是休診、約滿，或還沒開放。`
++          ? pickNote(optional)
+           : `${Number(view.ym.slice(5))}月沒有可約的時段，請看別的月份。`
+       )}</p>`;
+     return `<h4 class="sc-times-title">${phraseBreaks(escapeHtml(dayText(view.selectedDay, today)))}</h4>${dayParts(
+diff --git a/apps/web/public/modules/slot-hold.js b/apps/web/public/modules/slot-hold.js
+new file mode 100644
+index 0000000..c745b9c
+--- /dev/null
++++ b/apps/web/public/modules/slot-hold.js
+@@ -0,0 +1,112 @@
++import { bookableSlots } from './admin-view.js';
++import { PERMISSIONS } from './constants.js';
++import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
++import { assertRenderable } from './trusted-html.js';
++import { phraseBreaks } from './ui-format.js';
++
++/**
++ * 月曆載好之前先佔的位子：和真的月曆（slot-calendar.js）同一份版面，只是看不見。按「改期」
++ * 「約回診」時高度就留好了，載好後換上真的，下面的按鈕不會移動。版面的樣式在 workbench.css。
++ */
++
++export const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
++export const pad = (n) => String(n).padStart(2, '0');
++export const utc = (date) => new Date(`${date}T00:00:00Z`);
++
++export const daysInMonth = (ym) => {
++  const [year, month] = ym.split('-').map(Number);
++  return new Date(Date.UTC(year, month, 0)).getUTCDate();
++};
++
++/** 週日為 0、週六為 6。 */
++export const weekdayIndex = (date) => utc(date).getUTCDay();
++
++/** 一個月的格子：前面補空白到週日，null 是空格。 */
++export function monthCells(ym) {
++  const first = `${ym}-01`;
++  return [
++    ...Array.from({ length: weekdayIndex(first) }, () => null),
++    ...Array.from(
++      { length: daysInMonth(ym) },
++      (_, index) => `${ym}-${pad(index + 1)}`
++    )
++  ];
++}
++
++/** 還沒選日期時的說明。 */
++export const pickNote = (optional) =>
++  `${optional ? '不約可以<wbr>直接儲存；要約，先選日期。' : '先選日期。'}有底色的日期<wbr>才能約，其他是休診、約滿，或還沒開放。`;
++
++const FOLLOW_UP_LABEL =
++  '<p class="field-label"><span>直接約<span class="nowrap">回診時段</span><span class="nowrap">（可以不選）</span></span></p>';
++
++/** 「約回診」那一格：標題、月曆的位置、說明。 */
++export const followUpSlotHtml = (calendar = '') =>
++  `${FOLLOW_UP_LABEL}<div class="slot-host" data-slot-host role="group" aria-label="回診時段">${calendar}</div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>`;
++
++/** `from` 是月曆會從哪一天打開；不給就是第一個有時段的月份。 */
++export function slotHoldHtml(
++  state,
++  kind,
++  { original = '', optional = false, from = '' } = {}
++) {
++  const open = new Set(
++    bookableSlots(state, kind).map(({ startsAt }) => taipeiDate(startsAt))
++  );
++  const months = state.slotMonths ?? [...open].map((date) => date.slice(0, 7));
++  const ym = months.includes(from.slice(0, 7))
++    ? from.slice(0, 7)
++    : ([...open].sort()[0]?.slice(0, 7) ?? months.toSorted()[0]);
++  if (ym === undefined) return '<span role="status">載入月曆中…</span>';
++  const today = taipeiTodayDate();
++  const cell = (date) => {
++    if (date === null) return '<span class="sc-blank"></span>';
++    const marks = [
++      date === today ? '今天' : '',
++      date === original ? '原本' : ''
++    ].filter(Boolean);
++    return `<span class="sc-day${open.has(date) ? '' : ' is-empty'}"><span>${Number(date.slice(8))}<span class="sc-listed">（${WEEKDAYS[weekdayIndex(date)]}）</span>${marks.map((mark) => `<small>${mark}</small>`).join('')}</span></span>`;
++  };
++  const note =
++    open.size > 0
++      ? pickNote(optional)
++      : `${Number(ym.slice(5))}月沒有可約的時段，請看別的月份。`;
++  return `<div class="sc is-hold"><div class="sc-nav" aria-hidden="true"><span class="sc-nav-button"></span><span class="sc-month"></span><span class="sc-nav-button"></span></div><div class="sc-month-body"><div class="sc-grid" aria-hidden="true">${WEEKDAYS.map((name) => `<span class="sc-weekday">${name}</span>`).join('')}${monthCells(ym).map(cell).join('')}</div><div class="sc-status"><p role="status">載入月曆中…</p></div></div><div class="sc-times" aria-hidden="true"><p class="sc-note">${phraseBreaks(note)}</p></div></div>`;
++}
++
++/**
++ * 直接約回診時段只在還沒約過、有可帶的看診項目、且角色同時能登錄回診與建立
++ * 預約時提供。
++ */
++export function followUpAllowed(state, appointmentId) {
++  const permissions = state.session?.permissions ?? [];
++  return (
++    state.appointments.find((item) => item.id === appointmentId)?.itemIds
++      ?.length > 0 &&
++    state.followUps.find((item) => item.appointmentId === appointmentId)
++      ?.scheduledAppointmentId === undefined &&
++    permissions.includes(PERMISSIONS.MANAGE_FOLLOW_UP) &&
++    permissions.includes(PERMISSIONS.CREATE_BOOKING)
++  );
++}
++
++/**
++ * 選了「需要回診」：先佔好月曆的位子。不能用的（沒權限、已約過）把空位拿掉，回傳 false。
++ * 改選別項時收起來，月曆本身留著。
++ */
++export function holdFollowUpSlot(state, form, group) {
++  if (!followUpAllowed(state, form.dataset.followUpForm)) {
++    group.remove();
++    return false;
++  }
++  group.className = 'follow-up-field follow-up-slot';
++  group.innerHTML = assertRenderable(
++    followUpSlotHtml(slotHoldHtml(state, 'follow_up', { optional: true }))
++  );
++  group.hidden = false;
++  form.addEventListener('change', (event) => {
++    if (event.target.name === 'status')
++      group.hidden = event.target.value !== 'required';
++  });
++  return true;
++}
+diff --git a/apps/web/public/modules/slot-pickers.js b/apps/web/public/modules/slot-pickers.js
+index e5096a2..78c5542 100644
+--- a/apps/web/public/modules/slot-pickers.js
++++ b/apps/web/public/modules/slot-pickers.js
+@@ -1,8 +1,8 @@
+ import { bookableSlots } from './admin-view.js';
+-import { PERMISSIONS } from './constants.js';
+ import { noticeMemory } from './contact-view-model.js';
+ import { decisionExtras } from './followup-page.js';
+ import { whenFree } from './press.js';
++import { followUpSlotHtml } from './slot-hold.js';
+ import { taipeiDate } from './taipei-time.js';
+ import { assertRenderable } from './trusted-html.js';
+ import {
+@@ -80,7 +80,7 @@ export async function bookingPicker(ctx, { kind, selectedSlotId, from }) {
+     onSelect: (slotId) => ctx.selectSlot(slotId)
+   };
+   // 失敗說明會蓋掉月曆；月曆不在畫面上就重新掛，不能更新已經脫離頁面的那一份。
+-  if (host.querySelector('.sc') === null)
++  if (host.querySelector('.sc:not(.is-hold)') === null)
+     booking = mountSlotCalendar(host, options);
+   else booking.update(options);
+ }
+@@ -97,7 +97,10 @@ export async function reschedulePicker(ctx, form, appointmentId) {
+     (now === before || now === document.body) &&
+     !now.matches('input, select, textarea')
+   )
+-    form.querySelector('[data-slot-host] [tabindex="0"]')?.focus();
++    // 按「改期」時就捲到定位了：月曆接手焦點，頁面不跟著捲。
++    form
++      .querySelector('[data-slot-host] [tabindex="0"]')
++      ?.focus({ preventScroll: true });
+ }
+ 
+ /** 選好的時段剛被約走：放掉它、重讀那個月，只把月曆換上最新的，其他填好的留著。 */
+@@ -150,34 +153,12 @@ function mountReschedule(ctx, form, appointmentId) {
+ const picks = new Map();
+ const recorded = new Map(); // 已經記下的回診決定：預約編號 → 送出的內容
+ 
+-/**
+- * 直接約回診時段只在還沒約過、有可帶的看診項目、且角色同時能登錄回診與建立
+- * 預約時提供。
+- */
+-export function followUpAllowed(state, appointmentId) {
+-  const permissions = state.session?.permissions ?? [];
+-  return (
+-    state.appointments.find((item) => item.id === appointmentId)?.itemIds
+-      ?.length > 0 &&
+-    state.followUps.find((item) => item.appointmentId === appointmentId)
+-      ?.scheduledAppointmentId === undefined &&
+-    permissions.includes(PERMISSIONS.MANAGE_FOLLOW_UP) &&
+-    permissions.includes(PERMISSIONS.CREATE_BOOKING)
+-  );
+-}
+-
+-/** 選了「需要回診」才掛月曆；不能用的（沒權限、已約過）就把空位拿掉。 */
++/** 選了「需要回診」才掛月曆；位子由 slot-hold.js 的 holdFollowUpSlot 先佔好。 */
+ export async function followUpPicker(ctx, form) {
+-  const id = form.dataset.followUpForm;
+   const group = form.querySelector('[data-follow-up-slot]');
+-  if (!followUpAllowed(ctx.state, id)) return group.remove();
+   if (!(await stylesReady(group))) return;
+-  group.className = 'follow-up-field follow-up-slot';
+-  group.innerHTML = assertRenderable(
+-    '<p class="field-label"><span>直接約<span class="nowrap">回診時段</span><span class="nowrap">（可以不選）</span></span></p><div class="slot-host" data-slot-host role="group" aria-label="回診時段"></div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>'
+-  );
+-  group.hidden = false;
+-  bindForm(ctx, form, group);
++  group.innerHTML = assertRenderable(followUpSlotHtml());
++  bindForm(ctx, form);
+   mountFollowUp(ctx, form, group);
+ }
+ 
+@@ -318,12 +299,8 @@ async function saveAndBook(ctx, form, slotId, extras) {
+ }
+ 
+ // 選了時段才接手送出；沒選就放給原本的回診決定處理。第一步成功後表單要留著，
+-// 所以把這一張記進 editingFollowUps。改選別項時月曆收起來（月曆本身留著）。
+-function bindForm(ctx, form, group) {
+-  form.addEventListener('change', (event) => {
+-    if (event.target.name === 'status')
+-      group.hidden = event.target.value !== 'required';
+-  });
++// 所以把這一張記進 editingFollowUps。
++function bindForm(ctx, form) {
+   form.addEventListener('submit', (event) => {
+     const slotId =
+       form.elements.status.value === 'required'
+diff --git a/apps/web/public/modules/staff-step-up.js b/apps/web/public/modules/staff-step-up.js
+index a9f88ca..b3dde23 100644
+--- a/apps/web/public/modules/staff-step-up.js
++++ b/apps/web/public/modules/staff-step-up.js
+@@ -1,4 +1,4 @@
+-import { whenFree } from './press.js';
++import { afterPress, whenFree } from './press.js';
+ import { taipeiMinutes } from './taipei-time.js';
+ import { appendPhrases } from './ui-format.js';
+ 
+@@ -672,8 +672,10 @@ export function mountStaffStepUpPanel({
+     }
+   };
+   const unsubscribe = stepUp.subscribe(paint);
+-  // 到期時把「到幾點」換回說明，不必等下一次操作。
+-  const clock = globalThis.setInterval(() => paint(stepUp.status), 30_000);
++  // 到期時把「到幾點」換回說明，不必等下一次操作。這一塊會變高或變矮，下面的分頁鈕跟著移：
++  // 正按著就等放開；交出去的是同一個函式，按很久也只排一次。
++  const expire = () => paint(stepUp.status);
++  const clock = globalThis.setInterval(() => afterPress(expire), 30_000);
+ 
+   endButton.addEventListener('click', async () => {
+     endButton.disabled = true;
+diff --git a/apps/web/public/modules/ui-format.js b/apps/web/public/modules/ui-format.js
+index 213d38b..d1000e2 100644
+--- a/apps/web/public/modules/ui-format.js
++++ b/apps/web/public/modules/ui-format.js
+@@ -7,12 +7,34 @@ export function escapeHtml(value) {
+     .replaceAll('"', '&quot;')
+     .replaceAll("'", '&#039;');
+ }
++/**
++ * 一整塊換到下一行的短詞（`.phrase`），放大到比整行還寬才在裡面斷。它是一般的行內文字：做成
++ * inline-block，或在兩塊中間放 <wbr>，Chrome 算報讀名稱時都會多一個空格（「12月31日 （四）」）。
++ * 所以裡面本來會斷開的地方（空格、括號、冒號、「–」兩邊）各用一小段 nowrap 黏住；塊和塊之間能
++ * 斷開，靠 `.phrase` 和 `.cut` 後面那個不會唸出來的換行點（workbench.css）。`html` 已經跳脫過。
++ */
++const LETTER = '(?:&[^;\\s]+;|\\d+|[^<>&\\s])';
++const GAP = '[ –—／/·:：（）「」『』，、；。]';
++const GLUED = new RegExp(
++  `((?:${LETTER})?(?:${GAP}+${LETTER})+${GAP}*|${LETTER}${GAP}+)`,
++  'g'
++);
++const glued = (html) =>
++  html
++    .split(/(<[^>]*>)/)
++    .map((part, index) =>
++      index % 2 === 1
++        ? part
++        : part.replace(GLUED, '<span class="nowrap">$1</span>')
++    )
++    .join('');
+ /**
+  * 短詞整組換行的句子：在標點後面、括號前後、時間後面、年份和日期之間切成一塊一塊，每一塊是一個
+- * `.phrase`（inline-block），放不下就整塊到下一行。以前只在這些地方放 <wbr>，但 WebKit 的 keep-all 會
+- * 改從「（」「：」後面斷，變成「12月31日（／三）12:／30」。`html` 已經跳脫過；標籤不從中間切開，
+- * 裡面寫好的 <wbr> 也算一個切點。
++ * `.phrase`，放不下就整塊到下一行。`html` 已經跳脫過；標籤不從中間切開，裡面寫好的 <wbr> 也算
++ * 一個切點。
+  */
++/** 一塊放不下就整塊換行的短詞；`html` 已經跳脫過。 */
++export const phrase = (html) => `<span class="phrase">${glued(html)}</span>`;
+ const CUT = '\u0000';
+ export const phraseBreaks = (html) => {
+   const pieces = [];
+@@ -35,8 +57,7 @@ export const phraseBreaks = (html) => {
+     ? pieces.join('')
+     : pieces
+         .map(
+-          (text) =>
+-            `<span class="phrase">${text.trimEnd()}</span>${text.endsWith(' ') ? ' ' : ''}`
++          (text) => `${phrase(text.trimEnd())}${text.endsWith(' ') ? ' ' : ''}`
+         )
+         .join('');
+ };
+@@ -46,7 +67,7 @@ const WHOLE =
+ /**
+  * 訊息那一類的句子照一般中文換行，只有上面那幾種小段整個一起換到下一行。引號裡的名稱放大後
+  * 可能比整行還寬，所以是 phrase（放不下才在裡面斷），不是 nowrap；後面的標點放在同一塊，才不會
+- * 自己掉到行首。兩個小段連在一起時中間沒有可以換行的地方，補一個 <wbr>。
++ * 自己掉到行首。兩個小段連在一起時中間沒有可以換行的地方，補一個 `.cut`。
+  */
+ const phraseParts = (text) =>
+   String(text ?? '')
+@@ -59,33 +80,40 @@ const phraseParts = (text) =>
+             ? 'phrase'
+             : 'nowrap'
+           : part === '' && index > 0 && index < all.length - 1
+-            ? 'wbr'
++            ? 'cut'
+             : ''
+     }));
+ export const phraseHtml = (text) =>
+   phraseParts(text)
+-    .map(({ part, kind }) =>
+-      kind === 'wbr'
+-        ? '<wbr>'
+-        : kind === ''
+-          ? escapeHtml(part)
+-          : `<span class="${kind}">${escapeHtml(part)}</span>`
+-    )
++    .map(({ part, kind }) => {
++      const words = escapeHtml(part);
++      if (kind === 'phrase') return phrase(words);
++      return kind === '' ? words : `<span class="${kind}">${words}</span>`;
++    })
+     .join('');
+ /** 同上，直接放進節點；文字照原樣，不經過 HTML。 */
+-export const appendPhrases = (node, text, create = document) =>
++export const appendPhrases = (node, text, create = document) => {
++  const span = (className, ...inside) => {
++    const made = create.createElement('span');
++    made.className = className;
++    made.append(...inside);
++    return made;
++  };
+   node.append(
+     ...phraseParts(text).flatMap(({ part, kind }) =>
+       kind === ''
+         ? part || []
+-        : kind === 'wbr'
+-          ? create.createElement('wbr')
+-          : Object.assign(create.createElement('span'), {
+-              className: kind,
+-              textContent: part
+-            })
++        : span(
++            kind,
++            ...(kind === 'phrase' ? part.split(GLUED) : [part])
++              .map((words, index) =>
++                index % 2 ? span('nowrap', words) : words
++              )
++              .filter((words) => words !== '')
++          )
+     )
+   );
++};
+ export function formatFullDate(value) {
+   return new Intl.DateTimeFormat('zh-TW', {
+     dateStyle: 'full',
+diff --git a/apps/web/public/modules/week-page.js b/apps/web/public/modules/week-page.js
+index 7d6325e..1ecff34 100644
+--- a/apps/web/public/modules/week-page.js
++++ b/apps/web/public/modules/week-page.js
+@@ -590,7 +590,7 @@ function listHtml(model, openId, cell) {
+         })
+         .join('');
+       const free = day.free;
+-      const head = `<h3 id="wk-head-${day.date}">${phraseBreaks(`${monthDay(day.date)}（${day.weekday}）`)}${day.today ? '<span class="wk-today-mark">今天</span>' : ''}${markOf(day) && `<span class="wk-today-mark">${markOf(day)}</span>`}</h3>`;
++      const head = `<h3 id="wk-head-${day.date}"><span>${phraseBreaks(`${monthDay(day.date)}（${day.weekday}）`)}</span>${day.today ? '<span class="wk-today-mark">今天</span>' : ''}${markOf(day) && `<span class="wk-today-mark">${markOf(day)}</span>`}</h3>`;
+       const closures = day.off.closed
+         .filter((block) => block.label !== '休診')
+         .map(
+diff --git a/apps/web/public/patient-app.js b/apps/web/public/patient-app.js
+index 7a2cef9..edf8ae4 100644
+--- a/apps/web/public/patient-app.js
++++ b/apps/web/public/patient-app.js
+@@ -1829,7 +1829,7 @@ function renderManagedAppointments() {
+ function openBookingManagement(trigger, title = '查詢／取消回診') {
+   if (bookingSubmissionPending) return;
+   elements['booking-management-heading'].innerHTML = assertRenderable(
+-    title.replace('／', '／<wbr>')
++    title.replace('／', '／<span class="cut"></span>')
+   );
+   elements['booking-management-close'].setAttribute(
+     'aria-label',
+diff --git a/apps/web/public/patient-brand.css b/apps/web/public/patient-brand.css
+index a5f2eb3..f981cb3 100644
+--- a/apps/web/public/patient-brand.css
++++ b/apps/web/public/patient-brand.css
+@@ -547,7 +547,7 @@ button.patient-slot-date {
+         auto;
+     }
+     .booking-facts .keep-phrase wbr,
+-    .booking-facts .phone + wbr {
++    .booking-facts .phone + .cut {
+       display: none;
+     }
+   }
+diff --git a/apps/web/public/patient.html b/apps/web/public/patient.html
+index 856bda6..c4ca601 100644
+--- a/apps/web/public/patient.html
++++ b/apps/web/public/patient.html
+@@ -267,7 +267,7 @@
+           aria-labelledby="patient-title"
+         >
+           <div class="patient-hero-inner">
+-            <h1 id="patient-title">線上<wbr />門診預約</h1>
++            <h1 id="patient-title">線上<span class="cut"></span>門診預約</h1>
+             <!-- 2026-11-16：手機不顯示資訊卡，卡住的人要捲到頁尾才找得到電話；
+                  這行只在手機顯示，純文字不是連結（2026-10-20 決定）。 -->
+             <p class="booking-hero-phone">
+@@ -312,10 +312,9 @@
+                 <strong>電話</strong>
+                 <span>02-2577-1314</span>
+                 <span
+-                  ><span class="phone">0800-000-913</span><wbr /><span
+-                    class="keep-phrase"
+-                    >（免付費）</span
+-                  ></span
++                  ><span class="phone">0800-000-913</span
++                  ><span class="cut"></span
++                  ><span class="keep-phrase">（免付費）</span></span
+                 >
+               </li>
+               <li>
+@@ -374,7 +373,9 @@
+             >
+               <div class="booking-choice-flow">
+                 <div class="booking-panel-heading">
+-                  <h2 id="booking-type-heading">這次是初診<wbr />還是回診？</h2>
++                  <h2 id="booking-type-heading">
++                    這次是初診<span class="cut"></span>還是回診？
++                  </h2>
+                 </div>
+                 <div class="service-choice-grid">
+                   <button
+@@ -416,7 +417,10 @@
+                         aria-hidden="true"
+                       >
+                         <use href="#ret" /></svg></span
+-                    ><strong>回診</strong><span>約時間、改期或取消</span>
++                    ><strong>回診</strong
++                    ><span class="keep-phrase"
++                      >約時間、<span class="cut"></span>改期或取消</span
++                    >
+                     <svg
+                       class="icon"
+                       width="1em"
+@@ -481,7 +485,9 @@
+                   </button>
+                 </div>
+                 <div class="booking-panel-title">
+-                  <h2 id="slot-choice-heading">選擇日期<wbr />與時段</h2>
++                  <h2 id="slot-choice-heading">
++                    選擇日期<span class="cut"></span>與時段
++                  </h2>
+                 </div>
+               </div>
+               <div
+@@ -528,7 +534,9 @@
+                   </button>
+                 </div>
+                 <div class="booking-panel-title">
+-                  <h2 id="confirmation-heading">填寫<wbr />基本資料</h2>
++                  <h2 id="confirmation-heading">
++                    填寫<span class="cut"></span>基本資料
++                  </h2>
+                   <!-- 字緊接在標籤後面：中間有換行的話，第一行會比第二行多一格空白。 -->
+                   <!-- prettier-ignore -->
+                   <div id="booking-slot-gone" class="form-status" data-state="error" hidden><span id="booking-slot-gone-text"></span>
+@@ -728,7 +736,12 @@
+                      而且沒有任何痕跡。上限 120 字，與工作臺的 noteText 一致。 -->
+                         <label
+                           ><span class="field-label keep-phrase"
+-                            >想先告訴<wbr />診所的事<wbr />（選填）</span
++                            ><span
++                              >想先告訴<span class="cut"></span>診所的事<span
++                                class="cut"
++                              ></span
++                              >（選填）</span
++                            ></span
+                           >
+                           <textarea
+                             id="patient-note"
+@@ -740,7 +753,10 @@
+                           <span
+                             id="patient-note-hint"
+                             class="field-hint keep-phrase"
+-                            >最多 120 字。<wbr />不要寫病情<wbr />或健康資料，<wbr />看診時再說。</span
++                            >最多 120 字。<span class="cut"></span
++                            >不要寫病情<span class="cut"></span
++                            >或健康資料，<span class="cut"></span
++                            >看診時再說。</span
+                           >
+                         </label>
+ 
+@@ -878,7 +894,9 @@
+     >
+       <div class="booking-management-heading-row">
+         <div>
+-          <h2 id="booking-management-heading">查詢／<wbr />取消回診</h2>
++          <h2 id="booking-management-heading">
++            查詢／<span class="cut"></span>取消回診
++          </h2>
+         </div>
+         <button
+           id="booking-management-close"
+diff --git a/apps/web/public/slot-calendar.css b/apps/web/public/slot-calendar.css
+index d6a96a4..bf3761d 100644
+--- a/apps/web/public/slot-calendar.css
++++ b/apps/web/public/slot-calendar.css
+@@ -1,26 +1,12 @@
+ /* 選時段的月曆（modules/slot-calendar.js）。打開建立預約、改期或約回診時才載入。
+- * 可約的日子是淡葉綠（workbench.css 的變數）；選到的樣子在 workbench.css。 */
+-.sc {
+-  container-type: inline-size;
+-  display: grid;
+-  gap: var(--space-xs);
+-  min-width: 0;
+-}
+-.sc-nav {
+-  display: grid;
+-  grid-template-columns: var(--control-height-md) minmax(0, 1fr) var(
+-      --control-height-md
+-    );
+-  gap: var(--space-2xs);
+-  align-items: center;
+-}
++ * 可約的日子是淡葉綠（workbench.css 的變數）；選到的樣子也在 workbench.css，格子的大小與排列
++ * 也在那裡：月曆載好之前先佔的位子（modules/slot-hold.js）要用。 */
+ .sc-nav-button,
+ .sc-month {
+   border: 1px solid var(--line-strong);
+   border-radius: var(--radius-sm);
+   color: var(--ink);
+   font: inherit;
+-  min-height: var(--control-height-md);
+ }
+ .sc-nav-button {
+   background: var(--surface);
+@@ -40,14 +26,6 @@
+   max-width: 100%;
+   min-width: 0;
+ }
+-.sc-month-body {
+-  position: relative;
+-}
+-.sc-grid {
+-  display: grid;
+-  grid-template-columns: repeat(7, minmax(0, 1fr));
+-  gap: var(--space-3xs);
+-}
+ /* 還沒讀到的月份：整片調淡，和「這天沒有時段」分得出來。 */
+ .sc-grid.is-unread {
+   opacity: 0.45;
+@@ -56,23 +34,13 @@
+   color: var(--ink-muted);
+   text-align: center;
+ }
+-.sc-listed {
+-  display: none;
+-}
+ .sc-day {
+   background: var(--tint-leaf-1);
+-  border: 1px solid var(--tint-leaf-2);
++  border-color: var(--tint-leaf-2);
+   border-radius: var(--radius-sm);
+   color: var(--ink);
+   cursor: pointer;
+-  display: grid;
+-  font: inherit;
+   font-variant-numeric: tabular-nums;
+-  font-weight: var(--weight-bold);
+-  min-height: var(--control-height-md);
+-  min-width: 0;
+-  padding: 0;
+-  place-items: center;
+   position: relative;
+ }
+ /* 不能約的日子：灰字、沒有底色也沒有框。 */
+@@ -84,16 +52,6 @@
+   font-weight: var(--weight-regular);
+   opacity: 1;
+ }
+-/* 「今天」「原本」寫在數字下面，不用另外猜底線的意思。 */
+-.sc-day small {
+-  display: block;
+-  font-size: var(--text-body);
+-  font-weight: var(--weight-regular);
+-  line-height: 1.2;
+-}
+-.sc-day:has(small) {
+-  padding-block: var(--space-2xs) var(--space-3xs);
+-}
+ /* 焦點框要蓋過右邊與下面的鄰格，不能被它們遮住。 */
+ .sc-day:focus-visible {
+   z-index: 1;
+@@ -108,10 +66,6 @@
+   font-size: var(--text-body);
+   margin: 0;
+ }
+-.sc-times {
+-  display: grid;
+-  gap: var(--space-xs);
+-}
+ .sc-part > p {
+   color: var(--ink-muted);
+   margin: 0 0 var(--space-3xs);
+@@ -128,36 +82,6 @@
+ .sc .slot-chip:hover {
+   border-width: 1px;
+ }
+-.sc-note,
+-.sc-picked {
+-  font-size: var(--text-body);
+-  margin: 0;
+-  overflow-wrap: anywhere;
+-  word-break: keep-all;
+-}
+-.sc-note {
+-  color: var(--ink-muted);
+-}
+-/* 正在讀、讀不到：蓋在調淡的日期上面，下面的內容不跟著跳動。 */
+-.sc-status {
+-  align-content: center;
+-  background: var(--surface);
+-  border: 1px solid var(--line);
+-  border-radius: var(--radius-md);
+-  display: grid;
+-  gap: var(--space-2xs);
+-  inset: 50% auto auto 50%;
+-  justify-items: center;
+-  max-width: 100%;
+-  padding: var(--space-xs) var(--space-sm);
+-  position: absolute;
+-  text-align: center;
+-  transform: translate(-50%, -50%);
+-  width: max-content;
+-}
+-.sc-status > .sc-note {
+-  color: var(--ink);
+-}
+ .sc-status .button {
+   min-height: var(--control-height-md);
+   padding-block: 0;
+@@ -169,35 +93,6 @@
+ .sc-picked:empty {
+   margin: 0;
+ }
+-.slot-host {
+-  flex: 1 1 100%;
+-  min-width: 0;
+-}
+-/* 七欄各放不下 44px（320px 手機、放大字級）時改成清單：只列有時段的日子，
+- * 日期旁寫星期，不再需要星期列與空格。寬度用 rem，字放大時門檻跟著變大。 */
+-@container (max-width: 19.99rem) {
+-  .sc-nav {
+-    grid-template-columns: 1fr 1fr;
+-  }
+-  .sc-month {
+-    grid-column: 1 / -1;
+-    order: -1;
+-  }
+-  .sc-grid {
+-    grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+-    gap: var(--space-2xs);
+-    min-height: 8rem;
+-  }
+-  .sc-weekday,
+-  .sc-blank,
+-  .sc .sc-day.is-empty {
+-    display: none;
+-  }
+-  .sc-listed {
+-    display: inline;
+-  }
+-}
+-
+ /* 高對比：底色會被系統抹掉。不能約的日子不畫框，選到的那天加粗框。 */
+ @media (forced-colors: active) {
+   .sc .sc-day.is-empty {
+diff --git a/apps/web/public/store.js b/apps/web/public/store.js
+index faf3f3c..6381ca8 100644
+--- a/apps/web/public/store.js
++++ b/apps/web/public/store.js
+@@ -143,7 +143,7 @@ function assertVisitDue(timing, state, id, transition) {
+     throw new Error(
+       transition === 'arrive'
+         ? '看診當天才能記到診。'
+-        : '預約開始後才能記爽約。'
++        : '預約開始後才能標記爽約。'
+     );
+ }
+ 
+diff --git a/apps/web/public/styles.css b/apps/web/public/styles.css
+index 26f2750..f88211e 100644
+--- a/apps/web/public/styles.css
++++ b/apps/web/public/styles.css
+@@ -2527,6 +2527,11 @@ dialog {
+   min-height: var(--control-height-md);
+ }
+ 
++/* 可以換行的地方，報讀時不唸：<wbr> 會讓標題、欄位名、按鈕的報讀名稱多一個空格。 */
++.cut::after {
++  content: '\200b';
++  content: '\200b' / '';
++}
+ /* 詞拆到兩行會讀錯（「健康資／料」，畫面驗收 12/18）：整個詞一起換行；放大字時自己
+    一行都放不下才折開，不伸到隔壁欄。 */
+ .patient-body .keep-phrase,
+diff --git a/apps/web/public/workbench-booking.css b/apps/web/public/workbench-booking.css
+index d05f845..e15ab6b 100644
+--- a/apps/web/public/workbench-booking.css
++++ b/apps/web/public/workbench-booking.css
+@@ -116,7 +116,8 @@
+   min-height: var(--control-height-md);
+   min-width: var(--control-height-md);
+   overflow-wrap: anywhere;
+-  padding: var(--space-3xs) var(--space-sm);
++  /* 最窄的手機放大字時左右少留一點，六個字的項目才排得進一行。 */
++  padding: var(--space-3xs) min(var(--space-sm), 9vw);
+   position: relative;
+ }
+ .chip-set > .tag-option:hover {
+diff --git a/apps/web/public/workbench-daily.css b/apps/web/public/workbench-daily.css
+index 39d3cb4..35f902f 100644
+--- a/apps/web/public/workbench-daily.css
++++ b/apps/web/public/workbench-daily.css
+@@ -28,11 +28,6 @@
+ .today-head .heading-date {
+   overflow-wrap: anywhere;
+ }
+-/* 日期只在「到」的後面換行，不拆開月日。兩段各是一塊：標題是整組換行，中間沒有可以換行的地方。 */
+-.today-head .heading-date > span {
+-  display: inline-block;
+-  white-space: nowrap;
+-}
+ .today-head h2 {
+   min-width: 0;
+   overflow-wrap: anywhere;
+@@ -391,8 +386,21 @@
+   margin-inline: 0;
+   padding-inline: var(--space-2xs);
+ }
+-.appt-todo {
+-  display: inline-block;
++/* 一件一段：放得下就整段換行，不從中間斷；比整行還寬（手機放大字）才各自從新的一行開始、
++   用裡面的換行點。 */
++.appt-todo > .cut::after {
++  content: none;
++}
++@container (max-width: 12rem) {
++  .appt-todo::before {
++    content: '\a';
++    content: '\a' / '';
++    white-space: pre;
++  }
++  .appt-todo > .cut::after {
++    content: '\200b';
++    content: '\200b' / '';
++  }
+ }
+ .appt-ended > details > summary::-webkit-details-marker,
+ .appt-more > summary::-webkit-details-marker {
+@@ -497,9 +505,6 @@
+ .appt-when {
+   font-variant-numeric: tabular-nums;
+ }
+-.phone-tail {
+-  display: none;
+-}
+ .appt-what {
+   display: flex;
+   flex-wrap: wrap;
+@@ -1186,10 +1191,6 @@
+   .appt-line > * {
+     min-width: 0;
+   }
+-  .phone-full,
+-  .phone-tail {
+-    overflow-wrap: anywhere;
+-  }
+   /* 月曆要七欄各 44px：改期面板的內距縮小，月曆和上面的字左右對齊。 */
+   .appt-panel:has(.slot-host) {
+     padding-inline: var(--space-2xs);
+@@ -1280,12 +1281,6 @@
+   .appt-row.is-find .appt-status {
+     justify-self: end;
+   }
+-  .appt-row.is-find .phone-full {
+-    display: none;
+-  }
+-  .appt-row.is-find .phone-tail {
+-    display: inline;
+-  }
+   .appt-row.is-find .appt-consultant {
+     display: none;
+   }
+@@ -1402,12 +1397,15 @@
+   .appt-row.appt-row.appt-row.appt-row:not(.is-find) .appt-name {
+     font-size: var(--text-body);
+   }
++}
++/* 找預約：姓名、電話、狀態一行放不下，電話自己一行。 */
++@container (max-width: 21rem) {
+   .appt-row.appt-row.appt-row.is-find .appt-line {
+     grid-template-areas:
+       'sel name stat'
+-      'sel when open'
++      'sel when when'
+       'sel phone open'
+-      'sel what what'
++      'sel what open'
+       'sel cons cons';
+     grid-template-columns: var(--control-height-md) minmax(0, 1fr) auto;
+   }
+@@ -1445,6 +1443,13 @@
+       'open open';
+     grid-template-columns: var(--control-height-md) minmax(0, 1fr);
+   }
++  /* 疊成一欄之後，一位和下一位之間畫一條線、留得比同一位裡面的距離大。 */
++  .appt-list:not(.is-find) > .appt-row + .appt-row {
++    border-top: 1px solid var(--line-strong);
++  }
++  .appt-list:not(.is-find) > .appt-row.appt-row.appt-row {
++    padding-block: var(--space-md);
++  }
+   /* 打開時多了諮詢師下拉：給它自己的一列，不擠到姓名與日期。 */
+   .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.is-find.is-open
+     .appt-line {
+@@ -1618,6 +1623,10 @@
+   height: var(--control-height-md);
+   min-height: var(--control-height-md);
+ }
++/* 和旁邊的選單同一種外框。 */
++#appointment-sort-direction {
++  border-color: var(--field-border);
++}
+ .appt-open,
+ .appt-row.is-open .appt-open {
+   background: var(--tint-quiet-1);
+@@ -1817,7 +1826,7 @@
+     flex-wrap: wrap;
+     gap: var(--space-4xs) var(--space-sm);
+   }
+-  /* 找預約：三行。姓名＋末三碼｜狀態；日期時間｜打開；初診或回診、項目與提醒。 */
++  /* 找預約：三行。姓名＋電話｜狀態；日期時間｜打開；初診或回診、項目與提醒。 */
+   .appt-row.is-find .appt-line {
+     align-items: center;
+     column-gap: var(--space-2xs);
+@@ -1827,9 +1836,14 @@
+       'sel what what open'
+       'sel cons cons cons';
+     grid-template-columns:
+-      var(--control-height-md) minmax(0, auto) minmax(0, 1fr)
++      var(--control-height-md) minmax(0, auto) minmax(max-content, 1fr)
+       auto;
+   }
++  /* 電話那一欄照號碼的長度；跨欄的時間和項目不把它撐寬，狀態的圖示才不會被擠小。 */
++  .appt-row.is-find :is(.appt-when, .appt-what) {
++    min-width: 100%;
++    width: 0;
++  }
+   .appt-row.is-find.is-open .appt-what {
+     display: none;
+   }
+@@ -1890,7 +1904,7 @@
+     flex: 1 1 4rem;
+   }
+   .find-tools label:has(#appointment-status-filter) {
+-    flex-basis: 6rem;
++    flex: 3 1 6rem;
+   }
+   /* 欄名五個字，字放大也不折行；右邊多留一點，才不會和「排序」連成一句。 */
+   .find-tools label:has(#appointment-kind-filter) {
+@@ -1898,7 +1912,10 @@
+     white-space: nowrap;
+   }
+   /* 「客人自己改期」「客人自己取消」比較長：選了才讓出一整行的一半。 */
+-  .find-tools label:has(option:is([value='moved'], [value='self']):checked) {
++  .find-tools
++    label:has(#appointment-status-filter):has(
++      option:is([value='moved'], [value='self']):checked
++    ) {
+     flex-basis: 9rem;
+   }
+   .find-tools select {
+@@ -1907,19 +1924,23 @@
+   }
+   #appointment-sort-direction {
+     min-width: 0;
+-    padding-inline: var(--space-3xs);
++    padding-inline: calc(var(--space-2xs) - var(--space-4xs));
+     white-space: nowrap;
+   }
+-  .appt-row.is-find .appt-when,
+-  .appt-row.is-find .phone-tail {
++  .appt-row.is-find :is(.appt-when, .appt-phone) {
+     font-size: var(--text-body);
++  }
++  .appt-row.is-find .appt-phone {
+     min-width: 0;
+   }
+   .appt-row.is-find .appt-when {
+     white-space: nowrap;
+   }
+-  .appt-row.is-find .phone-tail {
+-    white-space: normal;
++}
++/* 390 上下的手機：多出來的寬度也分給排序，「時間」和箭頭不貼在一起。 */
++@container (min-width: 22.25rem) and (max-width: 26rem) {
++  .find-tools label:has(#appointment-sort) {
++    flex-grow: 3;
+   }
+ }
+ /* 320px 的手機：膠囊窄一點，旁邊的人數少折一行。 */
+@@ -2118,11 +2139,18 @@
+   }
+ }
+ 
+-/* 展開的卡片與「下一位」是漸層底：次要文字用正文色，深的那一端才讀得清楚。 */
++/* 展開的卡片與「下一位」是漸層底：次要文字用正文色，深的那一端才讀得清楚。卡片裡的表單
++   是白底，換回原本的灰：月曆上不能約的日子才分得出來。 */
++:root {
++  --ink-muted-plain: var(--ink-muted);
++}
+ .appt-row.is-open,
+ .next-up-open {
+   --ink-muted: var(--ink);
+ }
++.appt-panel {
++  --ink-muted: var(--ink-muted-plain);
++}
+ .appt-row.is-open .appt-status.is-overdue,
+ .wk-open .wk-status.is-late {
+   color: var(--ink);
+@@ -2152,6 +2180,19 @@
+     column-gap: var(--space-2xs);
+   }
+ }
++/* 320px 的手機：上一頁、第幾頁、下一頁排同一行。 */
++.appointment-pagination {
++  column-gap: clamp(var(--space-4xs), 100vw - 20rem, var(--space-xs));
++  container-type: inline-size;
++}
++@container (max-width: 19rem) {
++  .appointment-pagination > .page-step {
++    padding-inline: var(--space-3xs);
++  }
++  #appointment-page-status {
++    min-inline-size: 0;
++  }
++}
+ /* 手機看別天、別週：「回到今天、回到本週」接在日期右邊，更新時間讓到按鈕下面。 */
+ @container (max-width: 26rem) {
+   .today-head h2:has(~ .today-pick:not([hidden])) {
+@@ -2162,6 +2203,10 @@
+   }
+ }
+ @container (max-width: 19rem) {
++  /* 重新整理和下面的「建立預約」右邊對齊。 */
++  .today-head > .sync-line {
++    margin-inline: auto 0;
++  }
+   .today-word {
+     clip-path: inset(50%);
+     height: 1px;
+@@ -2184,6 +2229,9 @@
+ }
+ /* 文字放大到兩倍：標題一行、日期一行，不從括號中間斷。 */
+ @container (max-width: 15rem) {
++  .today-head > .sync-line {
++    margin-inline: 0 auto;
++  }
+   .today-head.today-head.today-head h2 {
+     flex: 1 0 100%;
+     max-width: none;
+diff --git a/apps/web/public/workbench-followup.css b/apps/web/public/workbench-followup.css
+index 7386bb1..f1027a4 100644
+--- a/apps/web/public/workbench-followup.css
++++ b/apps/web/public/workbench-followup.css
+@@ -153,6 +153,7 @@
+   color: var(--ink);
+   display: inline-block;
+   font-weight: var(--weight-bold);
++  text-wrap: wrap;
+ }
+ 
+ /* 上次、下次、誰在追收在同一行；放不下才換行。 */
+@@ -334,6 +335,8 @@
+   border-radius: var(--radius-md);
+   display: block;
+   margin-top: var(--space-2xs);
++  /* 灰底和裡面的欄位同寬，右邊不空一條。 */
++  max-width: calc(52rem + 2 * var(--space-xs));
+   padding: var(--space-xs);
+ }
+ 
+@@ -358,7 +361,7 @@
+   min-width: 0;
+ }
+ 
+-.followup-form select,
++.followup-form select:not(.sc-month),
+ .followup-form input:not([type='checkbox']) {
+   max-width: 100%;
+   width: 100%;
+diff --git a/apps/web/public/workbench-settings.css b/apps/web/public/workbench-settings.css
+index 1da5220..2bb22b8 100644
+--- a/apps/web/public/workbench-settings.css
++++ b/apps/web/public/workbench-settings.css
+@@ -10,6 +10,26 @@
+   syntax: '<number>';
+ }
+ 
++@property --at {
++  inherits: false;
++  initial-value: 0px;
++  syntax: '<length>';
++}
++@property --long {
++  inherits: false;
++  initial-value: 0px;
++  syntax: '<length>';
++}
++@property --frame {
++  inherits: false;
++  initial-value: 0px;
++  syntax: '<length>';
++}
++@property --left {
++  inherits: false;
++  initial-value: 0px;
++  syntax: '<length>';
++}
+ @property --from {
+   inherits: false;
+   initial-value: 0;
+@@ -224,6 +244,7 @@
+ .weekday-picker legend {
+   color: var(--ink-muted);
+   margin-bottom: var(--space-2xs);
++  padding: 0;
+ }
+ 
+ /* 刪除：只有叉叉，旁邊的文字寫在 aria-label。 */
+@@ -305,27 +326,34 @@
+     var(--tint-quiet-1) 1px calc(100% / var(--hours))
+   );
+   border-radius: var(--radius-xs);
++  container-type: inline-size;
+   display: flex;
+   height: var(--control-height-md);
+   position: relative;
+ }
+ 
+-/* 時間字比橫條窄時，橫條至少撐到放得下字，並貼在軸內。 */
++/* 色塊照真正的起訖畫；可以按的外框至少撐到放得下時間字，並貼在軸內。1cqw 是整條軸的
++   百分之一。 */
+ .st-seg {
++  --at: calc(var(--from) * 1cqw);
++  --long: calc((var(--to) - var(--from)) * 1cqw);
++  --frame: max(var(--long), calc(11ch + var(--space-sm)));
++  --left: max(0px, min(var(--at), calc(100cqw - var(--frame))));
+   align-items: center;
+   background: linear-gradient(
+-    90deg,
+-    var(--tint-honey-1),
+-    var(--tint-honey-2)
+-      calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
+-    var(--tint-leaf-1)
+-      calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
+-    var(--tint-leaf-2)
+-      calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
+-    var(--tint-mist-1)
+-      calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
+-    var(--tint-mist-2)
+-  );
++      90deg,
++      var(--tint-honey-1),
++      var(--tint-honey-2)
++        calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
++      var(--tint-leaf-1)
++        calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
++      var(--tint-leaf-2)
++        calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
++      var(--tint-mist-1)
++        calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
++      var(--tint-mist-2)
++    )
++    calc(var(--at) - var(--left)) 0 / var(--long) 100% no-repeat border-box;
+   border: 1px solid var(--field-border);
+   border-radius: var(--radius-xs);
+   bottom: 0;
+@@ -334,19 +362,33 @@
+   display: flex;
+   font: inherit;
+   font-variant-numeric: tabular-nums;
+-  left: max(
+-    0px,
+-    min(calc(var(--from) * 1%), calc(100% - 11ch - var(--space-sm)))
+-  );
++  left: var(--left);
++  max-width: 100%;
+   padding-inline: var(--space-2xs);
+   position: absolute;
+   top: 0;
+-  max-width: 100%;
+   white-space: nowrap;
+-  width: max(
+-    calc((var(--to) - var(--from)) * 1%),
+-    calc(11ch + var(--space-sm))
+-  );
++  width: var(--frame);
++}
++
++/* 窄畫面一天有兩段以上：一段一行，外框不互相蓋住；刪除鍵跟著排在同一行。 */
++@container (width < 40rem) {
++  .st-track:has(> .st-seg + .st-seg) {
++    display: grid;
++    height: auto;
++    row-gap: var(--space-3xs);
++  }
++
++  .st-track > .st-seg:not(:only-child) {
++    bottom: auto;
++    height: var(--control-height-md);
++    position: relative;
++  }
++
++  .st-track:has(> .st-seg + .st-seg) + .st-xs {
++    flex-direction: column;
++    gap: var(--space-3xs);
++  }
+ }
+ 
+ .st-off {
+@@ -444,6 +486,10 @@
+   gap: var(--space-xs);
+ }
+ 
++.st-dock-actions .button {
++  white-space: nowrap;
++}
++
+ .st-dock > .form-status,
+ .st-dock > .st-blocked {
+   grid-column: 1 / -1;
+@@ -881,6 +927,10 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
+ }
+ 
+ @media (max-width: 30rem) {
++  .st-dock-actions .button {
++    padding-inline: var(--space-xs);
++  }
++
+   .st-fields > label {
+     flex: 1 1 9rem;
+   }
+@@ -920,6 +970,12 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
+     grid-row: 2;
+   }
+ 
++  .st-day > .st-track.st-track + .st-xs {
++    flex-direction: row;
++    gap: 0;
++    justify-content: flex-end;
++  }
++
+   .st-hours {
+     grid-column: 1 / -1;
+   }
+@@ -963,6 +1019,12 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
+     grid-row: 2;
+   }
+ 
++  .st-day > .st-track.st-track + .st-xs {
++    flex-direction: row;
++    gap: 0;
++    justify-content: flex-end;
++  }
++
+   .st-hours {
+     grid-column: 1 / -1;
+   }
+diff --git a/apps/web/public/workbench-week.css b/apps/web/public/workbench-week.css
+index e6fc6fe..eafa0db 100644
+--- a/apps/web/public/workbench-week.css
++++ b/apps/web/public/workbench-week.css
+@@ -465,6 +465,11 @@
+   margin-top: var(--space-md);
+ }
+ .wk-list h3 {
++  /* 「今天」「休診」換到下一行時靠左，和日期對齊。 */
++  align-items: baseline;
++  column-gap: var(--space-2xs);
++  display: flex;
++  flex-wrap: wrap;
+   font-size: var(--text-lg);
+   margin: 0;
+   overflow-wrap: anywhere;
+@@ -477,7 +482,6 @@
+   border-radius: var(--radius-xs);
+   font-size: var(--text-body);
+   font-weight: var(--weight-regular);
+-  margin-left: var(--space-2xs);
+   padding: 0 var(--space-3xs);
+ }
+ .wk-meta {
+diff --git a/apps/web/public/workbench.css b/apps/web/public/workbench.css
+index b6573ab..71d4143 100644
+--- a/apps/web/public/workbench.css
++++ b/apps/web/public/workbench.css
+@@ -1453,11 +1453,16 @@ a.button {
+ .nowrap {
+   white-space: nowrap;
+ }
+-/* 引號裡的按鈕名、短詞切成的一塊：整塊換到下一行，放大到比整行還寬才在裡面斷。 */
++/* 引號裡的按鈕名、短詞切成的一塊：整塊換到下一行，放大到比整行還寬才在裡面斷。前後的換行點
++   報讀時不唸；inline-block 與 <wbr> 都會讓報讀名稱多出空格（modules/ui-format.js）。 */
+ .phrase {
+-  display: inline-block;
+-  max-width: 100%;
+   overflow-wrap: anywhere;
++  word-break: keep-all;
++}
++.phrase::before,
++.phrase::after {
++  content: '\200b';
++  content: '\200b' / '';
+ }
+ /* styles.css 讓下拉可以比選項文字窄（min-width: 0）；WebKit 不會自己裁掉放不下的
+    選項文字，它會撐出頁面的水平捲動（320 寬、文字 200% 時多出 34px，E2b 第四輪 #1）。 */
+@@ -2146,3 +2151,123 @@ select {
+   overflow-wrap: anywhere;
+   word-break: keep-all;
+ }
++
++/* 選時段的月曆，格子的大小與排列。真的月曆（slot-calendar.js）和載好之前先佔的位子
++   （slot-hold.js）用同一份，換上去的時候下面的東西不會移動；顏色與狀態在 slot-calendar.css。 */
++.slot-host {
++  flex: 1 1 100%;
++  min-width: 0;
++}
++.sc {
++  container-type: inline-size;
++  display: grid;
++  gap: var(--space-xs);
++  min-width: 0;
++}
++.sc-nav {
++  align-items: center;
++  display: grid;
++  gap: var(--space-2xs);
++  grid-template-columns: var(--control-height-md) minmax(0, 1fr) var(
++      --control-height-md
++    );
++}
++.sc-nav-button,
++.sc-month {
++  min-height: var(--control-height-md);
++}
++.sc-month-body {
++  position: relative;
++}
++.sc-grid {
++  display: grid;
++  gap: var(--space-3xs);
++  grid-template-columns: repeat(7, minmax(0, 1fr));
++}
++.sc-listed {
++  display: none;
++}
++.sc-day {
++  border: 1px solid transparent;
++  display: grid;
++  font: inherit;
++  font-weight: var(--weight-bold);
++  min-height: var(--control-height-md);
++  min-width: 0;
++  padding: 0;
++  place-items: center;
++}
++/* 「今天」「原本」寫在數字下面，不用另外猜底線的意思。 */
++.sc-day small {
++  display: block;
++  font-size: var(--text-body);
++  font-weight: var(--weight-regular);
++  line-height: 1.2;
++}
++.sc-day:has(small) {
++  padding-block: var(--space-2xs) var(--space-3xs);
++}
++.sc-times {
++  display: grid;
++  gap: var(--space-xs);
++}
++.sc-note,
++.sc-picked {
++  font-size: var(--text-body);
++  margin: 0;
++  overflow-wrap: anywhere;
++  text-wrap: wrap;
++  word-break: keep-all;
++}
++.sc-note {
++  color: var(--ink-muted);
++}
++/* 正在讀、讀不到：蓋在調淡的日期上面，下面的內容不跟著跳動。 */
++.sc-status {
++  align-content: center;
++  background: var(--surface);
++  border: 1px solid var(--line);
++  border-radius: var(--radius-md);
++  display: grid;
++  gap: var(--space-2xs);
++  inset: 50% auto auto 50%;
++  justify-items: center;
++  max-width: 100%;
++  padding: var(--space-xs) var(--space-sm);
++  position: absolute;
++  text-align: center;
++  transform: translate(-50%, -50%);
++  width: max-content;
++}
++.sc-status > p {
++  color: var(--ink);
++  font-size: var(--text-body);
++  margin: 0;
++}
++.is-hold :is(.sc-nav, .sc-grid, .sc-times > *) {
++  visibility: hidden;
++}
++/* 七欄各放不下 44px（320px 手機、放大字級）時改成清單：只列有時段的日子，日期旁寫星期，
++   不再需要星期列與空格。寬度用 rem，字放大時門檻跟著變大。 */
++@container (max-width: 19.99rem) {
++  .sc-nav {
++    grid-template-columns: 1fr 1fr;
++  }
++  .sc-month {
++    grid-column: 1 / -1;
++    order: -1;
++  }
++  .sc-grid {
++    gap: var(--space-2xs);
++    grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
++    min-height: 8rem;
++  }
++  .sc-weekday,
++  .sc-blank,
++  .sc .sc-day.is-empty {
++    display: none;
++  }
++  .sc-listed {
++    display: inline;
++  }
++}
+diff --git a/apps/web/src/calendar-pilot-entry.js b/apps/web/src/calendar-pilot-entry.js
+index 48edb48..2949978 100644
+--- a/apps/web/src/calendar-pilot-entry.js
++++ b/apps/web/src/calendar-pilot-entry.js
+@@ -1565,7 +1565,7 @@ function applicationShell({ view, denied, showMaintainerLink }) {
+   // 上限很緊，縮排也算在內。
+   const topbar = `<header class="cp-topbar"><div class="brand cp-brand"><img class="brand-mark" src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><div class="cp-page"><span>日曆審核</span><b class="cp-badge">測試資料</b></div></div></div><div class="cp-actions">${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div></header>`;
+   const body = reviewPage
+-    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view).replace('診所', '診所<wbr>')}</h1><div class="sync-line"><span>更新於 <span class="cp-nowrap">${taipeiClock(new Date().toISOString())}</span></span><button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
++    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view).replace('診所', '診所<span class="cut"></span>')}</h1><div class="sync-line"><span>更新於 <span class="cp-nowrap">${taipeiClock(new Date().toISOString())}</span></span><button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
+     : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert">${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`;
+   template.innerHTML = assertRenderable(
+     `<div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}><a class="skip-link" href="#cp-main">跳至主要內容</a>${topbar}<main class="cp-grid" id="cp-main">${body}</main></div>`
+diff --git a/apps/web/src/calendar-pilot-review.js b/apps/web/src/calendar-pilot-review.js
+index 5d5507e..585393d 100644
+--- a/apps/web/src/calendar-pilot-review.js
++++ b/apps/web/src/calendar-pilot-review.js
+@@ -576,15 +576,14 @@ export function whenChunks(piece) {
+   return piece.split(/(?=（)|(?=–.)/);
+ }
+ 
+-/** 每一段之間可以換行。 */
+-export const withBreaks = (nodes) =>
+-  nodes.flatMap((node, index) =>
+-    index === 0 ? [node] : [document.createElement('wbr'), node]
+-  );
++/** 每一段之間放一個換行點。 */
++const withBreaks = (nodes, make) =>
++  nodes.flatMap((node, index) => (index === 0 ? [node] : [make(), node]));
+ 
+ /**
+  * 每段日期或時間一個整塊的 span（.cp-when），塊與塊之間放 <wbr>（keep-all 下
+- * 仍可在此換行）；塊裡再分成不斷行的小塊。一般文字原樣，放大字級時仍可換行。
++ * 仍可在此換行）；塊裡再分成不斷行的小塊，中間用 `.cut`（styles.css）：<wbr> 會讓選時間的
++ * 按鈕唸成「9月4日 （三）」。一般文字原樣，放大字級時仍可換行。
+  */
+ export function whenSpans(value) {
+   if (!Array.isArray(value)) return [value];
+@@ -593,11 +592,13 @@ export function whenSpans(value) {
+       const block = textNode('span', 'cp-when', '');
+       block.append(
+         ...withBreaks(
+-          whenChunks(piece).map((chunk) => textNode('span', '', chunk))
++          whenChunks(piece).map((chunk) => textNode('span', '', chunk)),
++          () => textNode('span', 'cut', '')
+         )
+       );
+       return block;
+-    })
++    }),
++    () => document.createElement('wbr')
+   );
+ }
+ 
+diff --git a/scripts/e2e-groups.mjs b/scripts/e2e-groups.mjs
+index 63b36e7..0c1d96b 100644
+--- a/scripts/e2e-groups.mjs
++++ b/scripts/e2e-groups.mjs
+@@ -62,6 +62,7 @@ export const E2E_GROUPS = {
+   // mobile 組，也不吃掉其他組 20 分鐘的 job 上限。
+   phone: [
+     'phone-matrix.spec.ts',
++    'workbench-look-tail.spec.ts',
+     'workbench-phrases.spec.ts',
+     'workbench-press.spec.ts',
+     'workbench-own-write.spec.ts'

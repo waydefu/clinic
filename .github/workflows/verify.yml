@@ -88,7 +88,8 @@ jobs:
           n=${#LIST[@]}
           for ((i = 0; i < n; i++)); do
             NAME="${LIST[$(((i + MACHINE) % n))]}"
-            git checkout -q -- apps/web/public
+            git checkout -q -- apps/web/public/modules/press.js
+            if [ -e patched ]; then git apply -R scripts/repro-1032.patch; rm patched; fi
             unset WEBKIT_SKIA_ENABLE_CPU_RENDERING LP_NUM_THREADS WEBKIT_SKIA_GPU_PAINTING_THREADS
             ulimit -Sc unlimited 2>/dev/null
             ARM=M
@@ -97,6 +98,8 @@ jobs:
               lp0) export LP_NUM_THREADS=0 ;;
               gp0) export WEBKIT_SKIA_GPU_PAINTING_THREADS=0 ;;
               nocore) ulimit -Sc 0 ;;
+              # N: main with PR 1032. SN: main with PR 1029 and PR 1032.
+              N|SN) git apply scripts/repro-1032.patch && touch patched; [ "$NAME" = SN ] && ARM=S ;;
               *) ARM="$NAME" ;;
             esac
             export ARM REPRO_WATCH=1 REPRO_NAME="$NAME"
@@ -130,7 +133,7 @@ jobs:
             done
             if [ -s "$out/steps.tsv" ]; then
               echo "STEPS $NAME"
-python3 -c "import sys,collections as c; d=c.OrderedDict(); [d.setdefault(l.split('\t')[0],[]).append(int(l.split('\t')[1])) for l in open('$out/steps.tsv')]; [print(k,'n',len(v),'p50',sorted(v)[len(v)//2],'p95',sorted(v)[int(len(v)*.95)],'max',max(v)) for k,v in d.items()]"
+              node scripts/repro-steps.mjs "$out/steps.tsv"
               echo "LAST STEPS OF UNFINISHED"; cat "$out/open-steps.tsv" 2>/dev/null | tail -20
             fi
           done
