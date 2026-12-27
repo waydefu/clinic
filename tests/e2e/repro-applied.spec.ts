@@ -26,31 +26,46 @@ for (const motion of ['reduce', 'no-preference'] as const)
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ reducedMotion: motion });
     await page.addInitScript((from) => {
-      const seen: [string, string, number, number][] = [];
-      Object.assign(window, { __seen: seen });
-      const read = (index: number, at: string) => {
-        if (index < from) return;
+      const seen: [string, string, number, number, string][] = [];
+      const style = () => {
         const block = getComputedStyle(
           document.querySelector('#contact-section')!
         );
         const title = getComputedStyle(
           document.querySelector('#contact-heading')!
         );
+        return [
+          block.display,
+          block.marginTop,
+          title.marginTop,
+          title.paddingTop,
+          title.borderTopWidth,
+          title.fontSize
+        ].join(' ');
+      };
+      const sheet = () => {
+        const found = [...document.styleSheets].find((one) =>
+          one.href?.includes('workbench-followup')
+        );
+        return found === undefined
+          ? 'no sheet'
+          : `media=${found.media.mediaText} disabled=${found.disabled}`;
+      };
+      Object.assign(window, {
+        __seen: seen,
+        __now: () => `${sheet()} ${style()}`
+      });
+      const read = (index: number, at: string) => {
+        if (index < from) return;
         seen.push([
           at,
-          [
-            block.display,
-            block.marginTop,
-            title.marginTop,
-            title.paddingTop,
-            title.borderTopWidth,
-            title.fontSize
-          ].join(' '),
+          style(),
           Math.round(
             document.querySelector('.contact-more')!.getBoundingClientRect()
               .top + scrollY
           ),
-          document.getAnimations().length
+          document.getAnimations().length,
+          sheet()
         ]);
       };
       const watch = new MutationObserver(() => {
@@ -72,8 +87,11 @@ for (const motion of ['reduce', 'no-preference'] as const)
     await page.waitForFunction(() => '__done' in window);
     const seen = await page.evaluate(
       () =>
-        (window as unknown as { __seen: [string, string, number, number][] })
-          .__seen
+        (
+          window as unknown as {
+            __seen: [string, string, number, number, string][];
+          }
+        ).__seen
     );
     const top = () =>
       page
@@ -89,7 +107,7 @@ for (const motion of ['reduce', 'no-preference'] as const)
     appendFileSync(
       'test-results-repro/out/applied.tsv',
       seen
-        .map(([at, style, y, running], index) =>
+        .map(([at, style, y, running, sheet], index) =>
           [
             arm,
             motion,
@@ -98,7 +116,8 @@ for (const motion of ['reduce', 'no-preference'] as const)
             style === DONE ? 'applied' : 'NOT',
             style,
             y - before,
-            running
+            running,
+            sheet
           ].join('\t')
         )
         .concat(
