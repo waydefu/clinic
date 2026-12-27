@@ -1,4 +1,4 @@
-import { getAuth } from 'firebase-admin/auth';
+import { getAuth, type Auth } from 'firebase-admin/auth';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 
 import { FreshReauthenticationVerifier } from '../../business-delivery/reauthentication.js';
@@ -6,6 +6,10 @@ import {
   defaultFirebaseApp,
   openFirestore
 } from '../../platform/runtime/firebase-admin-app.js';
+import {
+  AuthenticationRequiredError,
+  AuthorizationDeniedError
+} from '../../platform/errors/api-error.js';
 import { readStepUpMode, type StepUpMode } from './step-up-config.js';
 import { readServerStepUp, type StepUpCheck } from './step-up-records.js';
 
@@ -15,6 +19,12 @@ export interface SensitiveOperationInput {
   readonly sessionId?: string | undefined;
   readonly now: string;
   readonly maxAgeSeconds: number;
+  /**
+   * `denied`: a re-login token that is missing or not accepted answers 403, for
+   * the pages that read a 401 as an ended session. Only `firebase` mode looks at
+   * it; an ended session is still a 401 in `server` mode.
+   */
+  readonly reauthRefusal?: 'denied';
 }
 
 /**
@@ -40,14 +50,17 @@ export interface PassedSensitiveCheck {
 }
 
 /**
- * The shape the services depend on. `assertServerStepUp` is for the
- * operations that never asked for a re-login (delete appointment, legal hold,
- * export download); in `firebase` mode it asks for nothing.
+ * The shape the services depend on. `assertServerStepUp` is for the export
+ * download, which never asked for a re-login; in `firebase` mode it asks for
+ * nothing.
  */
 export interface SensitiveOperationCheck {
   assertFresh(input: SensitiveOperationInput): Promise<PassedSensitiveCheck>;
   assertServerStepUp(
-    input: Omit<SensitiveOperationInput, 'idToken' | 'maxAgeSeconds'>
+    input: Omit<
+      SensitiveOperationInput,
+      'idToken' | 'maxAgeSeconds' | 'reauthRefusal'
+    >
   ): Promise<PassedSensitiveCheck>;
 }
 
@@ -84,12 +97,19 @@ export class SensitiveOperationGate implements SensitiveOperationCheck {
     if (this.mode === 'firebase') {
       const reauthenticated = firebase === 'reauth';
       if (reauthenticated)
-        await this.reauthentication.assertFresh({
-          idToken: input.idToken,
-          actorId: input.actorId,
-          now: input.now,
-          maxAgeSeconds: input.maxAgeSeconds
-        });
+        await this.reauthentication
+          .assertFresh({
+            idToken: input.idToken,
+            actorId: input.actorId,
+            now: input.now,
+            maxAgeSeconds: input.maxAgeSeconds
+          })
+          .catch((error: unknown) => {
+            throw input.reauthRefusal === 'denied' &&
+              error instanceof AuthenticationRequiredError
+              ? new AuthorizationDeniedError()
+              : error;
+          });
       return {
         reauthenticated,
         confirm: () => Promise.resolve({ reauthenticated })
@@ -114,16 +134,19 @@ export class SensitiveOperationGate implements SensitiveOperationCheck {
     };
   }
 
-  /** The seven operations that already asked for a fresh re-login. */
+  /** Every sensitive operation except the export download. */
   public assertFresh(
     input: SensitiveOperationInput
   ): Promise<PassedSensitiveCheck> {
     return this.check(input, 'reauth');
   }
 
-  /** Delete appointment, legal hold, export download. */
+  /** The export download. */
   public assertServerStepUp(
-    input: Omit<SensitiveOperationInput, 'idToken' | 'maxAgeSeconds'>
+    input: Omit<
+      SensitiveOperationInput,
+      'idToken' | 'maxAgeSeconds' | 'reauthRefusal'
+    >
   ): Promise<PassedSensitiveCheck> {
     return this.check(
       { ...input, idToken: undefined, maxAgeSeconds: 0 },
@@ -146,7 +169,7 @@ function passedCheckOf(value: unknown): PassedSensitiveCheck {
 
 type SessionBound = { readonly actorId: string; readonly sessionId?: string };
 
-/** Runs the shared check for one of the seven operations that asked for a re-login. */
+/** Runs the shared check for an operation that asks for a re-login in `firebase` mode. */
 export async function assertSensitive(
   check: SensitiveOperationCheck,
   input: Omit<SensitiveOperationInput, 'actorId' | 'sessionId'>,
@@ -161,7 +184,7 @@ export async function assertSensitive(
   );
 }
 
-/** Runs the shared check for an operation that never asked for a re-login. */
+/** Runs the shared check for the operation that asks for nothing in `firebase` mode. */
 export async function assertSensitiveServerOnly(
   check: SensitiveOperationCheck,
   input: { readonly now: string },
@@ -178,12 +201,12 @@ export async function assertSensitiveServerOnly(
 
 /** The process-wide gate: mode from the environment, real verifier and store. */
 export function createSensitiveOperationGate(
-  environment: NodeJS.ProcessEnv = process.env
+  environment: NodeJS.ProcessEnv = process.env,
+  auth: Pick<Auth, 'verifyIdToken'> = getAuth(defaultFirebaseApp())
 ): SensitiveOperationGate {
-  const app = defaultFirebaseApp();
   return new SensitiveOperationGate(
     readStepUpMode(environment),
-    new FreshReauthenticationVerifier(getAuth(app)),
+    new FreshReauthenticationVerifier(auth),
     openFirestore()
   );
 }

@@ -352,6 +352,7 @@ const legalHold = (hold: boolean): Operation['prepare'] => {
           hold,
           reasonCode: 'other'
         },
+        undefined,
         STAFF
       );
   };
@@ -558,6 +559,7 @@ const OPERATIONS: readonly Operation[] = [
             idempotencyKey: 'run_delete_booking_0001',
             reasonCode: 'created_in_error'
           },
+          undefined,
           STAFF
         );
     }

@@ -7,6 +7,7 @@ import type { BusinessDeliveryConfig } from '../../business-delivery/business-de
 import { BusinessExportApplicationService } from '../../business-delivery/business-export.application-service.js';
 import { BusinessRetentionApplicationService } from '../../business-delivery/business-retention.application-service.js';
 import { BusinessTerminationApplicationService } from '../../business-delivery/business-termination.application-service.js';
+import { AuthenticationRequiredError } from '../../platform/errors/api-error.js';
 import type { AuthenticationContext } from '../authentication-context.js';
 import type { PassedSensitiveCheck } from './sensitive-operation-gate.js';
 import {
@@ -60,7 +61,8 @@ interface Operation {
   readonly run: (
     h: ReturnType<typeof makeHarness>,
     repository: object,
-    authentication: AuthenticationContext
+    authentication: AuthenticationContext,
+    idToken?: string
   ) => Promise<unknown>;
 }
 
@@ -76,7 +78,7 @@ const OPERATIONS: readonly Operation[] = [
     name: 'confirm milestone',
     roles: ['manager'],
     method: 'acknowledge',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessDeliveryApplicationService(
         CONFIG,
         r as never,
@@ -90,7 +92,7 @@ const OPERATIONS: readonly Operation[] = [
           evidenceRef: 'evidence_alpha',
           launchDate: '2031-03-01'
         },
-        undefined,
+        idToken,
         a
       )
   },
@@ -98,7 +100,7 @@ const OPERATIONS: readonly Operation[] = [
     name: 'correct launch date',
     roles: ['manager'],
     method: 'correctLaunchDate',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessDeliveryApplicationService(
         CONFIG,
         r as never,
@@ -111,7 +113,7 @@ const OPERATIONS: readonly Operation[] = [
           launchDate: '2031-02-27',
           reasonCode: 'wrong_date'
         },
-        undefined,
+        idToken,
         a
       )
   },
@@ -119,7 +121,7 @@ const OPERATIONS: readonly Operation[] = [
     name: 'create export',
     roles: ['manager', 'system_admin'],
     method: 'create',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessExportApplicationService(
         CONFIG,
         r as never,
@@ -132,7 +134,7 @@ const OPERATIONS: readonly Operation[] = [
           from: '2031-02-01',
           to: '2031-02-28'
         },
-        undefined,
+        idToken,
         a
       )
   },
@@ -140,19 +142,19 @@ const OPERATIONS: readonly Operation[] = [
     name: 'archive patient',
     roles: ['manager', 'system_admin'],
     method: 'archive',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessRetentionApplicationService(
         CONFIG,
         r as never,
         business(h),
         () => NOW
-      ).archive(patient, undefined, a)
+      ).archive(patient, idToken, a)
   },
   {
     name: 'permanently delete patient',
     roles: ['manager'],
     method: 'permanentlyDelete',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessRetentionApplicationService(
         CONFIG,
         r as never,
@@ -160,7 +162,7 @@ const OPERATIONS: readonly Operation[] = [
         () => NOW
       ).permanentlyDelete(
         { ...patient, reasonCode: 'patient_request' },
-        undefined,
+        idToken,
         a
       )
   },
@@ -168,7 +170,7 @@ const OPERATIONS: readonly Operation[] = [
     name: 'open termination',
     roles: ['manager', 'system_admin'],
     method: 'create',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessTerminationApplicationService(
         CONFIG,
         r as never,
@@ -176,7 +178,7 @@ const OPERATIONS: readonly Operation[] = [
         () => NOW
       ).create(
         { idempotencyKey: idem('termination'), noticeDate: '2031-03-01' },
-        undefined,
+        idToken,
         a
       )
   },
@@ -184,7 +186,7 @@ const OPERATIONS: readonly Operation[] = [
     name: 'confirm termination step',
     roles: ['manager', 'system_admin'],
     method: 'acknowledge',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessTerminationApplicationService(
         CONFIG,
         r as never,
@@ -197,7 +199,7 @@ const OPERATIONS: readonly Operation[] = [
           receiptKind: 'data_return',
           exportId: EXPORT_ID
         },
-        undefined,
+        idToken,
         a
       )
   },
@@ -205,7 +207,7 @@ const OPERATIONS: readonly Operation[] = [
     name: 'close termination',
     roles: ['manager', 'system_admin'],
     method: 'close',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessTerminationApplicationService(
         CONFIG,
         r as never,
@@ -214,7 +216,7 @@ const OPERATIONS: readonly Operation[] = [
       ).close(
         TERMINATION_ID,
         { idempotencyKey: idem('close'), expectedVersion: 2 },
-        undefined,
+        idToken,
         a
       )
   },
@@ -222,7 +224,7 @@ const OPERATIONS: readonly Operation[] = [
     name: 'cancel termination',
     roles: ['manager', 'system_admin'],
     method: 'cancel',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessTerminationApplicationService(
         CONFIG,
         r as never,
@@ -235,7 +237,7 @@ const OPERATIONS: readonly Operation[] = [
           expectedVersion: 1,
           reasonCode: 'opened_by_mistake'
         },
-        undefined,
+        idToken,
         a
       )
   },
@@ -243,7 +245,7 @@ const OPERATIONS: readonly Operation[] = [
     name: 'delete appointment',
     roles: ['manager', 'system_admin'],
     method: 'deleteAppointment',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new AppointmentApplicationService(
         r as never,
         { assertCanDelete: () => Promise.resolve() } as never,
@@ -256,6 +258,7 @@ const OPERATIONS: readonly Operation[] = [
       ).delete(
         'appointment_alpha',
         { idempotencyKey: idem('delete'), reasonCode: 'duplicate' } as never,
+        idToken,
         a
       )
   },
@@ -263,25 +266,33 @@ const OPERATIONS: readonly Operation[] = [
     name: 'set legal hold',
     roles: ['manager'],
     method: 'setLegalHold',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessRetentionApplicationService(
         CONFIG,
         r as never,
         business(h),
         () => NOW
-      ).setLegalHold({ ...patient, hold: true, reasonCode: 'other' }, a)
+      ).setLegalHold(
+        { ...patient, hold: true, reasonCode: 'other' },
+        idToken,
+        a
+      )
   },
   {
     name: 'clear legal hold',
     roles: ['manager'],
     method: 'setLegalHold',
-    run: (h, r, a) =>
+    run: (h, r, a, idToken) =>
       new BusinessRetentionApplicationService(
         CONFIG,
         r as never,
         business(h),
         () => NOW
-      ).setLegalHold({ ...patient, hold: false, reasonCode: 'other' }, a)
+      ).setLegalHold(
+        { ...patient, hold: false, reasonCode: 'other' },
+        idToken,
+        a
+      )
   },
   {
     name: 'download export',
@@ -380,43 +391,73 @@ describe('manager-only operations stay refused for system_admin after the code',
   });
 });
 
-describe('the same operations in firebase mode (behaviour unchanged)', () => {
-  const NEW_THREE = [
+describe('the same operations in firebase mode', () => {
+  // The page reads a 401 as an ended session, so these answer 403 instead.
+  const ANSWERS_403 = [
     'delete appointment',
     'set legal hold',
-    'clear legal hold',
-    'download export'
+    'clear legal hold'
   ];
+  const DOWNLOAD = 'download export';
+  const harness = () =>
+    makeHarness({
+      mode: 'firebase',
+      reauthentication: ({ idToken }) =>
+        idToken === 'reauth_token_alpha'
+          ? Promise.resolve()
+          : Promise.reject(new AuthenticationRequiredError())
+    });
 
-  it.each(OPERATIONS.filter((operation) => NEW_THREE.includes(operation.name)))(
-    '$name still asks for nothing and records nothing extra',
-    async (operation) => {
-      const h = makeHarness({ mode: 'firebase' });
-      const { calls, repository } = recorder();
-      await operation.run(h, repository, context('manager', ACTOR.sessionId));
-      await expect(receiptFor(h, calls, operation)).resolves.toEqual({
-        reauthenticated: false
-      });
-    }
-  );
+  it('download export still asks for nothing and records nothing extra', async () => {
+    const operation = OPERATIONS.find(({ name }) => name === DOWNLOAD)!;
+    const h = harness();
+    const { calls, repository } = recorder();
+    await operation.run(h, repository, context('manager', ACTOR.sessionId));
+    await expect(receiptFor(h, calls, operation)).resolves.toEqual({
+      reauthenticated: false
+    });
+  });
 
-  it.each(
-    OPERATIONS.filter((operation) => !NEW_THREE.includes(operation.name))
-  )(
-    '$name still needs the re-login credential and ignores any server verification',
-    async (operation) => {
-      const h = makeHarness({
-        mode: 'firebase',
-        reauthentication: ({ idToken }) =>
-          idToken === undefined
-            ? Promise.reject(new Error('no credential'))
-            : Promise.resolve()
+  describe.each(OPERATIONS.filter(({ name }) => name !== DOWNLOAD))(
+    '$name',
+    (operation) => {
+      it.each([
+        ['missing', undefined],
+        ['not accepted', 'reauth_token_beta']
+      ])(
+        'is refused when the re-login credential is %s, and the repository is never called',
+        async (_label, idToken) => {
+          const h = harness();
+          const { calls, repository } = recorder();
+          await expect(
+            operation.run(
+              h,
+              repository,
+              context('manager', ACTOR.sessionId),
+              idToken
+            )
+          ).rejects.toMatchObject({
+            apiCode: ANSWERS_403.includes(operation.name)
+              ? 'AUTHORIZATION_DENIED'
+              : 'AUTHENTICATION_REQUIRED'
+          });
+          expect(calls).toEqual([]);
+        }
+      );
+
+      it('goes through with the credential and records nothing about a code', async () => {
+        const h = harness();
+        const { calls, repository } = recorder();
+        await operation.run(
+          h,
+          repository,
+          context('manager', ACTOR.sessionId),
+          'reauth_token_alpha'
+        );
+        await expect(receiptFor(h, calls, operation)).resolves.toEqual({
+          reauthenticated: true
+        });
       });
-      const { calls, repository } = recorder();
-      await expect(
-        operation.run(h, repository, context('manager', ACTOR.sessionId))
-      ).rejects.toThrow('no credential');
-      expect(calls).toEqual([]);
     }
   );
 });

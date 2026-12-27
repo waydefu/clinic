@@ -346,7 +346,7 @@ export class InternalTestBookingModule {
               { next: opaqueBookingId },
               patients,
               consultants,
-              createSensitiveOperationGate()
+              createSensitiveOperationGate(process.env, options.auth)
             )
         },
         {
