@@ -183,7 +183,10 @@ function open(
   messageNode.textContent = '';
   // 預約頁的內文整段不拆字（keep-all）；WebKit 這時連標點後面也不換行，補上換行點。
   for (const part of message.match(/[^，。]*[，。]|[^，。]+/g) ?? []) {
-    appendPhrases(messageNode, part);
+    // 工作臺的內文照一般換行，日期、件數、按鈕名各自不拆；預約頁整段都不拆，日期時間由它自己加粗。
+    if (document.body.className?.includes('patient-body'))
+      messageNode.append(part);
+    else appendPhrases(messageNode, part);
     messageNode.append(document.createElement('wbr'));
   }
   // 打開時連內文一起讀（哪一位、哪個時段）；藏起來的清單被引用仍會被讀，不連。
