@@ -1,10 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
+import { hold } from './support/hold.js';
 import { expect, test } from './support/test';
 import { inkOf, setTheme } from './support/ink.js';
 import { splitWords, textLines } from './support/line-breaks.js';
-import { paintedContrast } from './support/painted-contrast.js';
+import { paintedContrasts } from './support/painted-contrast.js';
+import { click, press, tick, type Tap } from './support/tap.js';
 import { doubleText, settle } from './support/text-size.js';
 import { suppressDailyNotice } from './support/workbench.js';
 
@@ -199,24 +201,25 @@ async function expectTitleLink(area: Locator) {
 const stored = (page: Page) =>
   page.evaluate(() => JSON.stringify([{ ...sessionStorage }, location.href]));
 
-async function toWorkbench(page: Page) {
-  await row(page, '客人預約').click();
-  await guest(page).getByRole('button', { name: '去建立預約' }).click();
+async function toWorkbench(page: Page, tap: Tap = click) {
+  await tap(row(page, '客人預約'));
+  await tap(guest(page).getByRole('button', { name: '去建立預約' }));
   await expect(page.locator('#booking-section')).toBeVisible();
   await expect(page.locator('#booking-suggestion')).toBeVisible();
 }
 
-async function fillAndBook(page: Page) {
+async function fillAndBook(page: Page, tap: Tap = click) {
   await page.locator('#booking-name').fill(NAME);
   await page.locator('#booking-phone').fill(PHONE);
   await page.locator('#booking-birth-month').fill('3');
   await page.locator('#booking-birth-day').fill('8');
-  await page.locator('#booking-nationality [value="domestic"]').check();
-  await page
-    .locator('#booking-items [data-booking-item="service_snoring"]')
-    .check();
-  await page.locator('#booking-notice-channel [value="front_desk"]').check();
-  await page.locator('#booking-form button[type="submit"]').click();
+  for (const box of [
+    '#booking-nationality [value="domestic"]',
+    '#booking-items [data-booking-item="service_snoring"]',
+    '#booking-notice-channel [value="front_desk"]'
+  ])
+    await tick(page.locator(box), tap);
+  await tap(page.locator('#booking-form button[type="submit"]'));
 }
 
 /** 三步裡的第 2 步：預約已經在別的地方建好。 */
@@ -224,6 +227,15 @@ async function toStepTwo(page: Page) {
   await row(page, '客人預約').click();
   await guest(page).getByRole('button', { name: '已經建好了' }).click();
   await expect(now(page)).toContainText(STEP_2);
+}
+
+/** 打開「忙碌」的步驟單，選「會議」送出。準備步驟用；真的用滑鼠點的測試自己寫。 */
+async function setBusy(page: Page) {
+  await press(row(page, '忙碌'));
+  const dialog = sheet(page, '忙碌');
+  await press(dialog.getByText('會議', { exact: true }));
+  await press(dialog.getByRole('button', { name: '設成忙碌時段' }));
+  return dialog;
 }
 
 test.describe('這個事件要看一下：卡片', () => {
@@ -711,14 +723,14 @@ test.describe('建立預約還沒有結果就回來', () => {
     const { held, release } = gate();
     const state = await open(page, {
       booking: async (_count, route) => {
-        await held;
+        await hold(route, held);
         if (answer === undefined) return false;
         await answer(route);
         return true;
       }
     });
-    await toWorkbench(page);
-    await fillAndBook(page);
+    await toWorkbench(page, press);
+    await fillAndBook(page, press);
     await expect.poll(() => state.bookings.length).toBe(1);
     await leave(page);
     await expect(now(page)).toContainText('正在建立預約');
@@ -800,7 +812,7 @@ test.describe('建立預約還沒有結果就回來', () => {
       const second = gate();
       const state = await open(page, {
         booking: async (count, route) => {
-          if (count > 1) await second.held;
+          if (count > 1) await hold(route, second.held);
           await route.fulfill(
             count === 1
               ? { status: 500, json: {} }
@@ -809,19 +821,20 @@ test.describe('建立預約還沒有結果就回來', () => {
           return true;
         }
       });
-      await toWorkbench(page);
-      await fillAndBook(page);
+      await toWorkbench(page, press);
+      await fillAndBook(page, press);
       await expect(page.locator('#booking-form-status')).toContainText(
         '不確定有沒有建立'
       );
       await page.goBack();
       await expect(now(page)).toContainText('不確定預約有沒有建好');
-      await guest(page).getByRole('button', { name: '去建立預約' }).click();
-      await page
-        .locator('.confirm-dialog')
-        .getByRole('button', { name: '清掉並打開' })
-        .click();
-      await fillAndBook(page);
+      await press(guest(page).getByRole('button', { name: '去建立預約' }));
+      await press(
+        page
+          .locator('.confirm-dialog')
+          .getByRole('button', { name: '清掉並打開' })
+      );
+      await fillAndBook(page, press);
       await expect.poll(() => state.bookings.length).toBe(2);
       if (where === '在工作臺等到結果') {
         second.release();
@@ -847,13 +860,13 @@ test.describe('建立預約還沒有結果就回來', () => {
       const answer = gate();
       const state = await open(page, {
         booking: async (_count, route) => {
-          await answer.held;
+          await hold(route, answer.held);
           await route.fulfill({ status: 409, json: TAKEN });
           return true;
         }
       });
-      await toWorkbench(page);
-      await fillAndBook(page);
+      await toWorkbench(page, press);
+      await fillAndBook(page, press);
       await expect.poll(() => state.bookings.length).toBe(1);
       if (where === '在工作臺等到結果') {
         answer.release();
@@ -1061,21 +1074,19 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     const { held, release } = gate();
     const state = await open(page, {
       // 伺服器收到了，第一次重讀以後才寫好；瀏覽器等不到回答。
-      decide: async () => {
-        await held;
+      decide: async (_count, route) => {
+        await hold(route, held);
         return false;
       }
     });
-    await toWorkbench(page);
-    await fillAndBook(page);
+    await toWorkbench(page, press);
+    await fillAndBook(page, press);
     await expect(now(page)).toContainText(STEP_2);
-    await guest(page).getByRole('button', { name: '關閉' }).click();
-    await row(page, '忙碌').click();
-    const dialog = sheet(page, '忙碌');
-    await dialog.getByText('會議', { exact: true }).click();
-    await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+    await press(guest(page).getByRole('button', { name: '關閉' }));
+    await setBusy(page);
     await expect.poll(() => state.decisions.length).toBe(1);
-    await page.waitForTimeout(200);
+    // 還在等回答：卡片鎖著。
+    await expect(card(page)).toHaveAttribute('aria-busy', 'true');
     await page.reload();
     // 第一次重讀：還沒寫好，看起來還在清單上。
     await expect(card(page)).toBeVisible();
@@ -1101,22 +1112,19 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
           return answers.fail;
         }
       });
-      await toWorkbench(page);
-      await fillAndBook(page);
+      await toWorkbench(page, press);
+      await fillAndBook(page, press);
       await expect(now(page)).toContainText(STEP_2);
-      await guest(page).getByRole('button', { name: '關閉' }).click();
+      await press(guest(page).getByRole('button', { name: '關閉' }));
       const set = async () => {
-        await row(page, '忙碌').click();
-        const dialog = sheet(page, '忙碌');
-        await dialog.getByText('會議', { exact: true }).click();
-        await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+        const dialog = await setBusy(page);
         await expect(dialog.getByRole('alert')).toContainText('不確定');
-        await dialog.getByRole('button', { name: '關閉' }).click();
+        await press(dialog.getByRole('button', { name: '關閉' }));
       };
       /** 按標題旁邊的「重新整理」，等新的清單畫好。 */
       const reread = async () => {
         const answered = page.waitForResponse('**/v1/calendar/candidates');
-        await page.locator('[data-refresh]').click();
+        await press(page.locator('[data-refresh]'));
         await answered;
         await expect(page.locator('[data-refresh]')).toBeEnabled();
       };
@@ -1249,26 +1257,26 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     ])
       test(`「不採用」也不知道結果，${name}：提醒要留著`, async ({ page }) => {
         const { answers, reread, state } = await unsure(page);
-        const press = async (kind: string) => {
-          await row(page, kind).click();
+        const send = async (kind: string) => {
+          await press(row(page, kind));
           const dialog = sheet(page, kind);
           if (kind === '忙碌')
-            await dialog.getByText('會議', { exact: true }).click();
-          await dialog
-            .getByRole('button', {
+            await press(dialog.getByText('會議', { exact: true }));
+          await press(
+            dialog.getByRole('button', {
               name: kind === '忙碌' ? '設成忙碌時段' : '不採用這筆事件'
             })
-            .click();
+          );
           await expect(dialog.getByRole('alert')).toBeVisible();
-          await dialog.getByRole('button', { name: '關閉' }).click();
+          await press(dialog.getByRole('button', { name: '關閉' }));
         };
         answers.tooFast = true;
-        for (const kind of before) await press(kind);
+        for (const kind of before) await send(kind);
         answers.tooFast = false;
-        await press('都不是');
+        await send('都不是');
         if (reload) await reread();
         answers.tooFast = true;
-        for (const kind of after) await press(kind);
+        for (const kind of after) await send(kind);
         gone(state);
         await reread();
         await expect(card(page)).toHaveCount(0);
@@ -1333,8 +1341,8 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       };
       /** 在工作臺真的建好預約，關上步驟單。 */
       const book = async () => {
-        await toWorkbench(page);
-        await fillAndBook(page);
+        await toWorkbench(page, press);
+        await fillAndBook(page, press);
         await expect(now(page)).toContainText(STEP_2);
         await shut();
       };
@@ -2275,50 +2283,62 @@ test.describe('步驟單怎麼開、怎麼關', () => {
     });
 });
 
-// 一個主題一條：WebKit 上三個主題放在同一條要一分鐘，超過這條的時限。
-for (const theme of ['light', 'warm', 'dark'])
-  test(`步驟單與提醒的字都看得清楚，沒有無障礙的嚴重問題（${theme}）`, async ({
-    page
-  }) => {
-    test.setTimeout(60_000);
+// 一個主題、兩個畫面一條：每個畫面都要量字、跑 axe，四個畫面放在同一條，CI 慢的 WebKit 上
+// 要半分鐘以上。
+for (const theme of ['light', 'warm', 'dark']) {
+  const start = async (page: Page) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await open(page);
-    const check = async (scope: string, words: string[]) => {
-      await page.evaluate(
-        (name) => document.documentElement.setAttribute('data-theme', name),
-        theme
+    await page.evaluate(
+      (name) => document.documentElement.setAttribute('data-theme', name),
+      theme
+    );
+  };
+  const check = async (page: Page, scope: string, words: string[]) => {
+    const seen = words.map((part) => page.locator(`${scope} ${part}`).first());
+    for (const part of seen) await expect(part).toBeVisible();
+    // 等畫面停好只量一次：每量一次要截一張圖，慢的機器上一次就會超過 poll 的五秒。
+    await settle(page);
+    const ratios = await paintedContrasts(page, seen);
+    for (const [index, part] of words.entries())
+      expect(ratios[index], `${theme} ${scope} ${part}`).toBeGreaterThanOrEqual(
+        4.5
       );
-      for (const part of words) {
-        const seen = page.locator(`${scope} ${part}`).first();
-        await expect(seen).toBeVisible();
-        // 等畫面停好只量一次：每量一次要截一張圖，慢的機器上一次就會超過 poll 的五秒。
-        await settle(page);
-        expect(
-          await paintedContrast(page, seen),
-          `${theme} ${scope} ${part}`
-        ).toBeGreaterThanOrEqual(4.5);
-      }
-      const { violations } = await new AxeBuilder({ page })
-        .include(scope)
-        .withTags(['wcag2a', 'wcag2aa'])
-        .analyze();
-      expect(
-        violations.filter(({ impact }) =>
-          ['serious', 'critical'].includes(impact ?? '')
-        ),
-        theme
-      ).toEqual([]);
-    };
-    await check(`li[data-candidate-id="${ID}"]`, [
+    // legacy：在這一頁跑完，規則一樣。預設會另開空白分頁整理結果，CI 的 WebKit 開一個
+    // 分頁偶爾要十秒；它少驗的只有別的網站的內嵌框，這裡沒有內嵌框。
+    await expect(page.locator('iframe')).toHaveCount(0);
+    const { violations } = await new AxeBuilder({ page })
+      .setLegacyMode()
+      .include(scope)
+      .withTags(['wcag2a', 'wcag2aa'])
+      .analyze();
+    expect(
+      violations.filter(({ impact }) =>
+        ['serious', 'critical'].includes(impact ?? '')
+      ),
+      theme
+    ).toEqual([]);
+  };
+
+  test(`卡片與「忙碌」步驟單的字都看得清楚，沒有無障礙的嚴重問題（${theme}）`, async ({
+    page
+  }) => {
+    await start(page);
+    await check(page, `li[data-candidate-id="${ID}"]`, [
       '.cp-ask small',
       '.cp-ask h3'
     ]);
     await row(page, '忙碌').click();
     await sheet(page, '忙碌').getByText('會議', { exact: true }).click();
-    await check('.cp-steps', ['.cp-why label', '[data-busy-note]']);
-    await page.keyboard.press('Escape');
+    await check(page, '.cp-steps', ['.cp-why label', '[data-busy-note]']);
+  });
+
+  test(`「客人預約」步驟單與提醒的字都看得清楚，沒有無障礙的嚴重問題（${theme}）`, async ({
+    page
+  }) => {
+    await start(page);
     await toStepTwo(page);
-    await check('.cp-steps', [
+    await check(page, '.cp-steps', [
       'li[data-done] h3',
       '[data-now] h3',
       '[data-now] p',
@@ -2327,8 +2347,9 @@ for (const theme of ['light', 'warm', 'dark'])
     await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
     await expect(now(page)).toContainText(STEP_3);
     await guest(page).getByRole('button', { name: '關閉' }).click();
-    await check(`[data-remind="${ID}"]`, ['p']);
+    await check(page, `[data-remind="${ID}"]`, ['p']);
   });
+}
 
 test('「不採用」不知道有沒有做到，再按又被擋下：還是說不確定', async ({
   page

@@ -29,8 +29,12 @@ import {
   splitWords,
   textLines
 } from './support/line-breaks.js';
-import { paintedContrast } from './support/painted-contrast.js';
+import {
+  paintedContrast,
+  paintedContrasts
+} from './support/painted-contrast.js';
 import { pressOn, watchClicks } from './support/press.js';
+import { click, press, type Tap } from './support/tap.js';
 import { CLEAR_LOOK, clearLook } from './support/clear-screen.js';
 
 test('TOTP help is keyboard accessible', async ({ page }) => {
@@ -659,11 +663,15 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
 
 // CAL-UI-1: review feedback. Synthetic candidates only; every route is mocked.
 /** 新增忙碌時段會先問一次；按下確認框右邊那一顆才送出。 */
-async function confirmBusy(page: import('@playwright/test').Page) {
-  await page
-    .getByRole('dialog', { name: '新增忙碌時段？' })
-    .getByRole('button', { name: '新增忙碌時段', exact: true })
-    .click();
+async function confirmBusy(
+  page: import('@playwright/test').Page,
+  tap: Tap = click
+) {
+  await tap(
+    page
+      .getByRole('dialog', { name: '新增忙碌時段？' })
+      .getByRole('button', { name: '新增忙碌時段', exact: true })
+  );
 }
 
 const REVIEW_BASE = {
@@ -1005,15 +1013,17 @@ const asMaintainer = (page: import('@playwright/test').Page) =>
   );
 
 /** 採用 Google 的時間 on the first card, through its confirmation. */
-async function useGoogleTime(page: import('@playwright/test').Page) {
+async function useGoogleTime(
+  page: import('@playwright/test').Page,
+  tap: Tap = click
+) {
   const name = '採用 Google 的時間';
-  await card(page, '測試患者 17 初診 止鼾')
-    .getByRole('button', { name })
-    .click();
-  await page
-    .getByRole('dialog', { name: `${name}？` })
-    .getByRole('button', { name })
-    .click();
+  await tap(card(page, '測試患者 17 初診 止鼾').getByRole('button', { name }));
+  await tap(
+    page
+      .getByRole('dialog', { name: `${name}？` })
+      .getByRole('button', { name })
+  );
 }
 
 test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
@@ -2367,6 +2377,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
   test('a decision that did not go through never looks like a success, and says what happened to the data', async ({
     page
   }) => {
+    await page.clock.install();
     let answer = { status: 422, json: {} as unknown };
     const state = await mockReview(page, {
       decide: async (_decision, route) => {
@@ -2385,10 +2396,11 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(first.getByRole('alert')).toHaveText(
       '「新增忙碌時段」沒有完成，資料沒有變。目前無法完成操作，請稍後再試。'
     );
+    // 第一次用真的滑鼠；之後每一次按的都是同一顆，要看的是伺服器回答以後寫什麼。
     // 伺服器自己擋下來的 429：還沒開始做，不說「不確定」，按鈕馬上可以再按。
     answer = { status: 429, json: { error: { code: 'RATE_LIMITED' } } };
-    await add.click();
-    await confirmBusy(page);
+    await press(add);
+    await confirmBusy(page, press);
     await expect(first.getByRole('alert')).toHaveText(
       '「新增忙碌時段」沒有完成，資料沒有變。操作太快了，請等一分鐘再按。'
     );
@@ -2396,22 +2408,22 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(add).not.toHaveAttribute('aria-disabled', 'true');
     // 沒有那個代碼的 429 可能是中間的代理，結果不明。
     answer = { status: 429, json: {} };
-    await add.click();
-    await confirmBusy(page);
+    await press(add);
+    await confirmBusy(page, press);
     await expect(first.getByRole('alert')).toContainText(
       '不確定「新增忙碌時段」有沒有完成。'
     );
     answer = { status: 503, json: {} };
-    await add.click();
-    await confirmBusy(page);
+    await press(add);
+    await confirmBusy(page, press);
     await expect(first.getByRole('alert')).toContainText(
       '不確定「新增忙碌時段」有沒有完成。'
     );
     await expect(first.getByRole('alert')).toContainText('不會做兩次');
     // 前一次還不知道做了沒有：這一次被擋下，也不能說資料沒有變。
     answer = { status: 429, json: { error: { code: 'RATE_LIMITED' } } };
-    await add.click();
-    await confirmBusy(page);
+    await press(add);
+    await confirmBusy(page, press);
     await expect(first.getByRole('alert')).toHaveText(
       '不確定「新增忙碌時段」有沒有完成。操作太快了，請等一分鐘再按。'
     );
@@ -2423,8 +2435,11 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     state.candidates = state.candidates.filter(
       ({ candidateId }) => candidateId !== 'cand_upd_002'
     );
-    await useGoogleTime(page);
+    await useGoogleTime(page, press);
     await expect(page.getByRole('status')).toContainText('不會寫入');
+    // 先寫在原位，四秒後收起，同一句話才留在上面那一條：時間由測試往前撥。
+    await page.mouse.move(1, 1);
+    await page.clock.runFor(8_000);
     await expect(page.getByRole('status')).toHaveAttribute(
       'data-tone',
       'error'
@@ -4326,8 +4341,8 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         .toBe('none');
     });
 
-  // 一個主題一支，手機與電腦分開：每次量都要截一張圖，全部放在同一支，在 CI 的 WebKit 上
-  // 要一分多鐘。標題旁的更新時間在每個寬度壓到的葉子不同，所以四個寬度都量。
+  // 一個主題一支，手機與電腦分開：全部放在同一支，在 CI 的 WebKit 上會碰到 30 秒的上限。
+  // 標題旁的更新時間在每個寬度壓到的葉子不同，所以四個寬度都量。
   for (const theme of ['light', 'warm', 'dark'])
     for (const widths of [
       [320, 390],
@@ -4345,19 +4360,17 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         );
         for (const width of widths) {
           await page.setViewportSize({ width, height: 844 });
-          for (const words of [
-            '.cp-head h1',
-            '.cp-head .sync-line',
-            '.cp-lead'
-          ]) {
-            await expect(page.locator(words)).toBeVisible();
-            // 等畫面停好只量一次：每量一次要截一張圖，慢的機器上一次就會超過 poll 的五秒。
-            await settle(page);
+          const words = ['.cp-head h1', '.cp-head .sync-line', '.cp-lead'];
+          const seen = words.map((one) => page.locator(one));
+          for (const one of seen) await expect(one).toBeVisible();
+          // 等畫面停好只量一次：每量一次要截一張圖，慢的機器上一次就會超過 poll 的五秒。
+          await settle(page);
+          const ratios = await paintedContrasts(page, seen);
+          for (const [index, one] of words.entries())
             expect(
-              await paintedContrast(page, page.locator(words)),
-              `${theme} ${width} ${words}`
+              ratios[index],
+              `${theme} ${width} ${one}`
             ).toBeGreaterThanOrEqual(4.5);
-          }
         }
       });
 
@@ -4501,16 +4514,11 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         .locator('button.cp-side')
         .last();
       await choice.scrollIntoViewIfNeeded();
-      for (const words of await choice
-        .locator('.cp-when, span:last-child')
-        .all()) {
-        await expect(words).toBeVisible();
-        await settle(page);
-        expect(
-          await paintedContrast(page, words),
-          theme
-        ).toBeGreaterThanOrEqual(4.5);
-      }
+      const words = await choice.locator('.cp-when, span:last-child').all();
+      for (const one of words) await expect(one).toBeVisible();
+      await settle(page);
+      for (const ratio of await paintedContrasts(page, words))
+        expect(ratio, theme).toBeGreaterThanOrEqual(4.5);
     });
 
   test('on the maintainer page, occupied times that cannot be read are not called none, and no time is offered', async ({
@@ -7593,12 +7601,23 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     await settledScroll(page);
   };
   /** 按在按鈕正中間，回傳那一點。 */
-  const press = async (
+  const clickCentre = async (
     page: import('@playwright/test').Page,
     button: ReturnType<typeof card>
   ) => {
     await button.scrollIntoViewIfNeeded();
-    await settledScroll(page);
+    // 時間停著，頁面的動畫格不會走，不能用 `settledScroll`：連兩次量到同一個位置就是停好了。
+    let at = '';
+    await expect
+      .poll(
+        async () => {
+          const was = at;
+          at = JSON.stringify(await button.boundingBox());
+          return at === was;
+        },
+        { intervals: [50] }
+      )
+      .toBe(true);
     const box = (await button.boundingBox())!;
     const point = [box.x + box.width / 2, box.y + box.height / 2] as const;
     await page.mouse.click(...point);
@@ -7618,13 +7637,19 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
       await page.clock.pauseAt(
         (await page.evaluate(() => Date.now())) + 20_000
       );
-    const pressing = press(page, button);
-    await expect(async () => {
-      await page.clock.runFor(50);
-      expect(await place(page).count()).toBe(places);
-    }).toPass();
+    const point = await clickCentre(page, button);
+    // 回答走真的時間，頁面收到以後撥 1 毫秒就會畫：每次只撥這麼多，等再久也不會撥到 4 秒。
+    await expect
+      .poll(
+        async () => {
+          await page.clock.runFor(1);
+          return place(page).count();
+        },
+        { intervals: [50] }
+      )
+      .toBe(places);
     await page.clock.runFor(100);
-    return pressing;
+    return point;
   };
   const underPoint = (
     page: import('@playwright/test').Page,
@@ -9135,13 +9160,11 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
     await expect(nav(page).locator('.is-active')).toHaveCount(1);
   };
 
-  test('back from the workbench, 日曆 is marked and every item leaves the review page', async ({
-    page
-  }) => {
-    await page.setViewportSize({ width: 375, height: 700 });
-    for (const [name, hash] of TABS) {
-      if (hash === '') continue;
-      await page.unrouteAll({ behavior: 'ignoreErrors' });
+  for (const [name, hash] of TABS.filter(([, hash]) => hash !== ''))
+    test(`back from the workbench, 日曆 is marked and ${name} leaves the review page`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width: 375, height: 700 });
       await mockTakeover(page);
       await page.goto(TAKE_REVIEW);
       await bookTakenOver(page);
@@ -9153,15 +9176,11 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
       await expect(nav(page).locator('[aria-current="page"]')).toContainText(
         name
       );
-    }
-    await expect(
-      page.locator('#more-section').getByRole('button', { name: '登出' })
-    ).toBeVisible();
-    await page
-      .locator('#more-section')
-      .getByRole('button', { name: '登出' })
-      .click({ trial: true });
-  });
+      if (hash !== '#more-section') return;
+      const logout = page.locator(hash).getByRole('button', { name: '登出' });
+      await expect(logout).toBeVisible();
+      await logout.click({ trial: true });
+    });
 
   test('back from the workbench when the list cannot be read again, the menu still works', async ({
     page
