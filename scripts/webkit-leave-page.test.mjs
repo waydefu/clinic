@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hold } from '../tests/e2e/support/hold.ts';
 import { finishDownloadsBeforeLeaving } from '../tests/e2e/support/test.ts';
 
 function fakePage() {
@@ -126,6 +127,33 @@ describe('WebKit 測試離開一頁之前', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await leaving;
     expect(page.left).toEqual([{ url: '/staff', at: 3_100 }]);
+  });
+
+  it('用 `hold` 扣住的不等，其他下載照樣等；放行以後就和一般的一樣', async () => {
+    const page = fakePage();
+    const request = { isNavigationRequest: () => false };
+    let release;
+    page.emit('request', request);
+    void hold(
+      { request: () => request },
+      new Promise((resolve) => (release = resolve))
+    );
+    download(page, 100, 700);
+    await vi.advanceTimersByTimeAsync(200);
+    const leaving = page.goto('/staff');
+    await vi.advanceTimersByTimeAsync(5_000);
+    await leaving;
+    // 另一個下載 700 毫秒結束，再安靜半秒。
+    expect(page.left[0].at).toBeGreaterThanOrEqual(1_200);
+    expect(page.left[0].at).toBeLessThan(1_300);
+
+    page.emit('request', request);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    const again = page.reload();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await again;
+    expect(page.left[1].at).toBe(5_200 + 3_000);
   });
 });
 

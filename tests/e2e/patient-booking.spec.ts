@@ -11,8 +11,10 @@ import {
   pickRescheduleSlot,
   rescheduleDone,
   submitBooking,
-  styled
+  styled,
+  toRescheduleControls
 } from './support/patient';
+import { press } from './support/tap';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
 import { linesOf, pulledDown } from './support/line-breaks.js';
 import { doubleText } from './support/text-size.js';
@@ -1063,7 +1065,8 @@ test.describe('患者線上預約', () => {
   test('查詢卡：取消是危險外框鈕且排在改期之後；查詢、改期、取消後焦點在結果', async ({
     page
   }) => {
-    await openPatientRescheduleControls(page);
+    // 每條測試開始前預約頁已經開好；約好、查詢的步驟由這個檔別的測試用真的滑鼠走。
+    await toRescheduleControls(page, press);
     await expect(page.locator('.booking-lookup-card')).toBeFocused();
 
     const cancel = page.locator('[data-managed-cancel]');

@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+import { initialState } from '../../../apps/web/public/modules/state-schema.js';
+
 /**
  * 工作臺 E2E 的共用操作。
  *
@@ -194,6 +196,65 @@ export async function createBooking(
     /[0-9a-f]{32}|appointment_/
   );
   if (!stay) await openBooked(page, name);
+}
+
+/**
+ * 開頁以前就放好：管理者已登入、有一筆一般姓名的預約，內容和 `login` 加 `createBooking` 做出來
+ * 的一樣（少了稽核與待送的紀錄）。那兩段畫面在 CI 慢的 WebKit 上要六秒，不是在驗它們的測試用
+ * 這個。`edit` 可以再改，例如改成看診完成。之後重新載入，沿用頁面自己存的。
+ */
+export async function seedBooked(
+  page: Page,
+  edit: (state: Record<string, any>) => void = () => {}
+): Promise<void> {
+  const state: Record<string, any> = initialState();
+  const slot = state['slots'].find(
+    ({ kind }: { kind: string }) => kind === 'initial'
+  );
+  const at = new Date().toISOString();
+  const [id, patientId] = ['appointment_001', 'patient_001'];
+  slot.reservationId = id;
+  state['workspace'].authenticated = true;
+  Object.assign(state, {
+    sequence: 2,
+    patientSequence: 2,
+    patients: [
+      {
+        id: patientId,
+        name: '測試患者甲',
+        phone: '0912345678',
+        birthDate: '--05-20',
+        nationality: 'domestic',
+        createdAt: at
+      }
+    ],
+    appointments: [
+      {
+        id,
+        slotId: slot.id,
+        startsAt: slot.startsAt,
+        patientId,
+        bookingKind: 'initial',
+        itemIds: ['procedure_septum'],
+        itemLabel: '鼻中膈彎曲',
+        noteTags: [],
+        noteText: '',
+        intakeNationality: 'domestic',
+        status: 'confirmed',
+        createdAt: at,
+        updatedAt: at
+      }
+    ]
+  });
+  edit(state);
+  await suppressDailyNotice(page);
+  await page.addInitScript(
+    ([key, value]) => {
+      if (window.localStorage.getItem(key) === null)
+        window.localStorage.setItem(key, value);
+    },
+    [STORAGE_KEY, JSON.stringify(state)] as const
+  );
 }
 
 /** 建立預約送出之後：等結果出現，按「看這一筆」到「找預約」。 */
