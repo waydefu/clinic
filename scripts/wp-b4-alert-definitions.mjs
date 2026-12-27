@@ -91,6 +91,17 @@ export function evaluateWpB4Definitions({ policies, notification }) {
       'WP-B4 recovery must close on missing data within 30 minutes and notify on open/close.'
     );
   }
+  const { silence } = policies ?? {};
+  if (
+    silence?.id !== 'outbox_worker_silent' ||
+    silence.threshold !== 1 ||
+    silence.comparison !== 'lt' ||
+    silence.evaluationMissingData !== 'EVALUATION_MISSING_DATA_ACTIVE'
+  ) {
+    issues.push(
+      'WP-B4 needs the outbox_worker_silent policy: fewer than one heartbeat, with missing data counted as silence.'
+    );
+  }
   return { ok: issues.length === 0, issues };
 }
 
@@ -111,6 +122,8 @@ export function inspectWpB4TerraformSource(readFile = readFileSync) {
     'wp-b4-auth-failure',
     'wp-b4-authz-denial',
     'wp-b4-outbox-oldest-age',
+    'wp-b4-outbox-heartbeat',
+    'resource "google_monitoring_alert_policy" "outbox_silent"',
     'value_type  = "DISTRIBUTION"',
     'ALIGN_PERCENTILE_99',
     'EXTRACT(jsonPayload.oldestPendingAgeSeconds)',
@@ -141,7 +154,7 @@ export function inspectWpB4TerraformSource(readFile = readFileSync) {
     ...terraform.matchAll(/^\s*filter\s*=\s*"(metric\.type=.*)"$/gm)
   ].map((match) => match[1]);
   if (
-    conditionFilters.length !== 3 ||
+    conditionFilters.length !== 4 ||
     conditionFilters.some((filter) => !filter.includes(' AND resource.type='))
   ) {
     issues.push(
@@ -151,7 +164,10 @@ export function inspectWpB4TerraformSource(readFile = readFileSync) {
   for (const [needle, expectedCount] of [
     ['evaluation_missing_data = "EVALUATION_MISSING_DATA_INACTIVE"', 3],
     ['auto_close           = "1800s"', 3],
-    ['notification_prompts = ["OPENED", "CLOSED"]', 3]
+    // Only the silence policy may treat missing data as a violation.
+    ['evaluation_missing_data = "EVALUATION_MISSING_DATA_ACTIVE"', 1],
+    ['auto_close           = "604800s"', 1],
+    ['notification_prompts = ["OPENED", "CLOSED"]', 4]
   ]) {
     const count = terraform.split(needle).length - 1;
     if (count !== expectedCount) {
@@ -184,7 +200,7 @@ export function evaluateWpB4FilterParity(policies, terraform) {
   const immediate = Array.isArray(policies?.immediate)
     ? policies.immediate
     : [];
-  for (const item of immediate) {
+  for (const item of [...immediate, policies?.silence ?? {}]) {
     if (typeof item.logMetric !== 'string' || typeof item.filter !== 'string') {
       continue;
     }

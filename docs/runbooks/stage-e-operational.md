@@ -3,6 +3,8 @@
 **狀態：** 本文件是隔離 C1 的操作手冊，不是部署授權。WP-B4 告警已於 2026-09-26 套用到
 隔離 C1（[2026-09-26 套用與實測紀錄](../reviews/2026-09-26-p1-09-monitoring-and-rollback.md)），目前狀態沒有重新讀回；
 正式環境沒有套用。下面第一行是來源檔的固定字串，多支檢查依賴它，不代表 C1 沒有告警。
+2026-12-27 改過的條件（預約寫入失敗、Firestore 交易失敗、備份失敗、同步程式整個停掉）還沒套用：
+要先部署新版 API 與 worker，再套用告警模組，C1 才會照本文件發告警。
 
 ```text
 HUMAN_NOTIFICATION_PATH = IMPLEMENTED_NOT_DEPLOYED
@@ -102,8 +104,9 @@ booking。
 
 **Symptom.** 5 分鐘內 durable booking write 5xx ≥ 3；病患看到建立失敗。
 
-**Detection.** WP-B4 `durable_booking_write_failure`；log
-`operation=POST_v1_bookings` 且 `errorCode != SERVICE_UNAVAILABLE`。
+**Detection.** WP-B4 `durable_booking_write_failure`：建立、改期、取消的 log
+`errorCode=INTERNAL_ERROR`。時段被別人先約走（`CONFLICT`）、輸入不合格、gate 關閉或維護暫停
+（`SERVICE_UNAVAILABLE`）都不算。
 
 **Immediate containment.** 保持 IP-001 gate 現況。不要用 localStorage 當
 SoT。不要重試未帶同一 `idempotencyKey` 的建立。
@@ -144,8 +147,9 @@ Firestore 故障：API 不探測 Firestore，ready 照樣 200，`firestore` 是 
 
 **Detection.** HTTP 5xx（WP-B4 `api_outage_or_5xx_burst`）；Cloud Run 記錄裡 API
 structured log 的 `errorCode`（`SERVICE_UNAVAILABLE`、`INTERNAL_ERROR`）與
-`operation`。`SERVICE_UNAVAILABLE` 不計入 5xx 告警，要直接看記錄。**不要等 `persistent_firestore_transaction_failure`：** 程式目前沒有
-寫出它要找的紀錄（`operation="booking_transaction"`），這條告警不會響，要人工看 5xx。
+`operation`。`SERVICE_UNAVAILABLE` 不計入 5xx 告警，要直接看記錄。預約寫入是被 Firestore 自己中斷時
+（SDK 重試過仍失敗），API 多寫一行 `operation=booking_transaction`，`errorCode` 是 `FIRESTORE_` 加
+狀態名稱（例如 `FIRESTORE_UNAVAILABLE`），由 WP-B4 `persistent_firestore_transaction_failure` 告警。
 
 **Immediate containment.** 維護模式；暫停 worker。保留事故現場，不要
 overwrite restore。
@@ -303,16 +307,98 @@ id。
 
 ---
 
+## Outbox worker silent
+
+同步程式整個停掉：預約照常成立，但不會送到 Google 日曆，也不會有任何錯誤紀錄。
+
+**Symptom.** 收到 `WP-B4 outbox worker silent`；或新預約一直沒有出現在日曆。
+
+**Detection.** Cloud Scheduler 每分鐘叫 worker 一次，worker 每答一次就寫一行
+`event=outbox_drain_answered`（`outcome` 是 `completed`、`failed`、`paused` 或 `disabled`）。
+15 分鐘內一行都沒有、再持續 5 分鐘就告警。Google 說記錄最多可能晚 10 分鐘才進來，所以停掉之後
+大約 20 到 30 分鐘會收到信（推算，未演練）。停多久都只有開啟與關閉各一封，不會每分鐘一封。
+維護暫停時 worker 仍會回答，所以不會告警。
+
+**Immediate containment.** 不用停預約。工作都留在 outbox，恢復後會補送。
+
+**Diagnosis.** 依序看：
+
+1. Scheduler job `internal-test-outbox-drain` 是不是 `PAUSED`，或上次執行失敗。
+2. worker 服務有沒有可用的 revision、是不是開不起來。
+3. 呼叫有沒有被擋（401／403，Scheduler 的呼叫權限）。
+4. 每次都逾時：drain 沒有做完就不會寫那一行。
+
+**Recovery.** 排除原因後，下一分鐘就會有 `outbox_drain_answered`，告警自己關閉。
+
+**Rollback.** 停掉是因為剛部署新版時，回到前一個 exact-SHA revision。
+
+**Verification.** 連續幾分鐘都有 `outcome=completed`；outbox 最老年齡回到門檻下。
+
+**Escalation.** 超過半天沒恢復，或當日門診的預約沒進日曆 → SEV2。
+
+**Forbidden actions.** 為了讓告警停下來而刪掉或停用這條政策。
+
+**Evidence to capture.** 最後一行 `outbox_drain_answered` 的時間、Scheduler 狀態、revision、SHA。
+
+### 刻意停掉排程之前
+
+窗口之間會刻意把 Scheduler job 設成 `PAUSED`，這跟壞掉分不出來，一定會告警。停之前先在
+Monitoring 的 Alerting 頁為 `WP-B4 outbox worker silent` 建立 snooze，結束時間設成預計恢復的時間
+（[官方說明](https://docs.cloud.google.com/monitoring/alerts/manage-snooze)，2026-12-27 查）。
+恢復排程後把 snooze 提早結束，不然真的停掉也不會通知。
+
+---
+
+## 開窗實測：短時間連續失敗會不會發告警
+
+**未演練。** 現在的條件是「5 分鐘內達到門檻，而且持續 5 分鐘」，所以幾次失敗擠在一分鐘內就停，可能
+不會發告警。負責人決定先實測再決定要不要改條件（`OWNER-ANSWERS-2026-12-27`）。
+
+只用合成錯誤：直接寫幾行假紀錄，不真的弄壞預約，不用任何預約、患者或員工資料。由負責人在核准的窗口
+自己執行，只在隔離 C1。會真的寄信給告警收件人，先告訴他們。
+
+1. 確認告警模組已套用、`WP-B4 durable booking write failure` 是啟用的，而且現在沒有開著的事件。
+2. **短時間連續失敗：** 一分鐘內寫 5 行，然後停手。
+
+   ```bash
+   for i in 1 2 3 4 5; do
+     gcloud logging write alert-burst-test \
+       '{"service":"api","operation":"POST_v1_bookings","result":"error","errorCode":"INTERNAL_ERROR"}' \
+       --project=<isolated C1 project id> --payload-type=json --severity=ERROR \
+       --monitored-resource-type=cloud_run_revision \
+       --monitored-resource-labels=project_id=<isolated C1 project id>,service_name=alert-burst-test,configuration_name=alert-burst-test,revision_name=alert-burst-test,location=asia-east1
+     sleep 5
+   done
+   ```
+
+3. 在 Metrics Explorer 看 `wp-b4-booking-write-failure`，確認有算到 5。沒有算到就先查原因，下面的
+   結果不算數。
+4. 等 30 分鐘（記錄可能晚 10 分鐘進來），記下有沒有開事件、有沒有收到信、各在幾點。
+5. **對照組：** 同一個指令改成每 30 秒一行、連續 15 分鐘。這次應該會告警；沒有的話，問題在通知路徑，
+   不是短時間的問題。
+6. 對照組的事件關閉後結束。`WP-B4 API 5xx burst` 也認得同一個代碼，會一起響，屬於正常。
+7. 把兩組的時間與結果寫成有日期的紀錄，交給負責人決定要不要改條件。結果出來前，把短時間連續失敗當成
+   **不會通知**。
+
+---
+
 ## Backup restore
 
 見 [backup-and-restore.md](backup-and-restore.md)。Stage E **不 apply**。
 
 **Symptom.** 備份失敗告警，或需要還原。
 
-**Detection.** 人工用 `pnpm inspect:internal-test-backup` 看（inspect，不是 apply）；快照要含
-`gcloud firestore backups list` 的輸出，48 小時內沒有 `READY` 備份就不通過。
-**不要等 WP-B4 `backup_failure`：** 程式沒有寫出它要找的 `BACKUP_FAILED`，另一個條件（雲端稽核的
-`CreateBackup` 失敗）沒有實測過，不能當成備份失敗一定會通知。
+**Detection.** WP-B4 `backup_failure`。備份是 Google 的排程做的，漏做一次不會留下任何失敗紀錄，所以由
+worker 每次 drain 時去看備份清單，用 `errorCode` 說明：
+
+| `errorCode` | 意思 | 先做什麼 |
+| --- | --- | --- |
+| `BACKUP_FAILED` | 清單讀得到，但 48 小時內沒有 `READY` 備份 | 看備份排程還在不在，再看清單 |
+| `BACKUP_CHECK_FAILED` | 讀不到清單，不知道備份好不好 | 看 worker 帳號有沒有 `roles/datastore.backupsViewer` |
+
+worker 停掉時不會檢查備份，要先處理上面的「Outbox worker silent」。剛建立或剛還原出來的資料庫，在第一份
+備份完成前（最多約一天）也會告警。人工檢查照舊用 `pnpm inspect:internal-test-backup`（inspect，不是
+apply）；快照要含 `gcloud firestore backups list` 的輸出，48 小時內沒有 `READY` 備份就不通過。
 
 **Immediate containment.** 停寫入。
 

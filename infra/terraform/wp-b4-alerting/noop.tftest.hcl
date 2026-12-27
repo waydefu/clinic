@@ -32,6 +32,11 @@ run "default_sha_is_noop" {
   }
 
   assert {
+    condition     = length(google_monitoring_alert_policy.outbox_silent) == 0
+    error_message = "WP-B4 must create zero outbox-silent policies when SHA is not_granted."
+  }
+
+  assert {
     condition     = length(google_monitoring_alert_policy.iam_setiampolicy_application) == 0
     error_message = "WP-B4 must create zero IAM application policies when SHA is not_granted."
   }

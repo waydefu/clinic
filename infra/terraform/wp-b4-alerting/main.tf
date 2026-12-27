@@ -145,24 +145,29 @@ resource "google_logging_metric" "http_5xx" {
   count   = local.apply_enabled ? 1 : 0
   project = var.project_id
   name    = "wp-b4-http-5xx"
-  filter  = "jsonPayload.errorCode=\"INTERNAL_ERROR\" OR jsonPayload.errorCode=\"INTERNAL\""
+  filter  = "jsonPayload.errorCode=\"INTERNAL_ERROR\""
   metric_descriptor {
     metric_kind = "DELTA"
     value_type  = "INT64"
   }
 }
 
+# A slot someone else took is a CONFLICT and a closed gate or a pause is
+# SERVICE_UNAVAILABLE; only INTERNAL_ERROR is the system failing. The operations
+# are the names the API gives its create, reschedule and cancel routes.
 resource "google_logging_metric" "booking_write_failure" {
   count   = local.apply_enabled ? 1 : 0
   project = var.project_id
   name    = "wp-b4-booking-write-failure"
-  filter  = "jsonPayload.operation=\"POST_v1_bookings\" AND jsonPayload.result=\"error\" AND jsonPayload.errorCode!=\"SERVICE_UNAVAILABLE\""
+  filter  = "jsonPayload.errorCode=\"INTERNAL_ERROR\" AND (jsonPayload.operation=\"POST_v1_bookings\" OR jsonPayload.operation=\"POST_v1_bookings__appointmentId_reschedule\" OR jsonPayload.operation=\"POST_v1_bookings__appointmentId_cancel\")"
   metric_descriptor {
     metric_kind = "DELTA"
     value_type  = "INT64"
   }
 }
 
+# The API writes this line when Firestore itself ended a booking write, after
+# the SDK's own retries (api-exception.filter.ts).
 resource "google_logging_metric" "booking_transaction_failure" {
   count   = local.apply_enabled ? 1 : 0
   project = var.project_id
@@ -174,11 +179,17 @@ resource "google_logging_metric" "booking_transaction_failure" {
   }
 }
 
+# Google makes the scheduled backups and logs nothing when one is missed: there
+# is no backup-creation audit method and no failed backup state
+# (https://docs.cloud.google.com/firestore/docs/audit-logging, 2026-12-27). The
+# outbox worker looks for a recent backup and writes these codes itself. It may
+# only do so with roles/datastore.backupsViewer, which this module does not
+# grant (README.md); without it every drain writes BACKUP_CHECK_FAILED.
 resource "google_logging_metric" "backup_failure" {
   count   = local.apply_enabled ? 1 : 0
   project = var.project_id
   name    = "wp-b4-backup-failure"
-  filter  = "jsonPayload.errorCode=\"BACKUP_FAILED\" OR (protoPayload.methodName=~\"google.firestore.admin.v1.FirestoreAdmin.CreateBackup\" AND protoPayload.status.code!=0)"
+  filter  = "jsonPayload.errorCode=\"BACKUP_FAILED\" OR jsonPayload.errorCode=\"BACKUP_CHECK_FAILED\""
   metric_descriptor {
     metric_kind = "DELTA"
     value_type  = "INT64"
@@ -348,6 +359,67 @@ resource "google_monitoring_alert_policy" "outbox_age" {
   }
   documentation {
     content   = "Outbox oldest age remains 60 seconds. Do not relax to 5 minutes. Recipients are not stored in git."
+    mime_type = "text/markdown"
+  }
+}
+
+# One line per answered drain. Cloud Scheduler asks for a drain every minute,
+# and a maintenance pause is answered too, so a pause keeps this going.
+resource "google_logging_metric" "outbox_heartbeat" {
+  count   = local.apply_enabled ? 1 : 0
+  project = var.project_id
+  name    = "wp-b4-outbox-heartbeat"
+  filter  = "jsonPayload.service=\"internal-test-outbox-worker\" AND jsonPayload.event=\"outbox_drain_answered\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+# The only policy that fires on nothing at all. "Fewer than one line" covers the
+# zeros a log-based metric can still report, EVALUATION_MISSING_DATA_ACTIVE
+# covers no data
+# (https://docs.cloud.google.com/monitoring/alerts/concepts-indepth, 2026-12-27).
+# 15 minutes hold about 15 lines: Google asks for a window that holds several
+# lines and the ingestion delay of up to 10 minutes
+# (https://docs.cloud.google.com/logging/docs/logs-based-metrics/troubleshooting,
+# 2026-12-27). The sum over all series keeps a new revision, which starts its own
+# series, from looking like silence. It stays open while the silence lasts, so
+# there is one message for it, not one a minute.
+resource "google_monitoring_alert_policy" "outbox_silent" {
+  count        = local.apply_enabled ? 1 : 0
+  project      = var.project_id
+  display_name = "WP-B4 outbox worker silent"
+  combiner     = "OR"
+  enabled      = true
+  notification_channels = [
+    google_monitoring_notification_channel.application_pubsub[0].name,
+    google_monitoring_notification_channel.human_email[0].name
+  ]
+  alert_strategy {
+    auto_close           = "604800s"
+    notification_prompts = ["OPENED", "CLOSED"]
+  }
+  conditions {
+    display_name = "WP-B4 outbox worker silent threshold"
+    condition_threshold {
+      filter                  = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.outbox_heartbeat[0].name}\" AND resource.type=\"cloud_run_revision\""
+      duration                = "300s"
+      comparison              = "COMPARISON_LT"
+      threshold_value         = 1
+      evaluation_missing_data = "EVALUATION_MISSING_DATA_ACTIVE"
+      aggregations {
+        alignment_period     = "900s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+      trigger {
+        count = 1
+      }
+    }
+  }
+  documentation {
+    content   = "The outbox worker answered no drain for about 15 minutes, a pause included: bookings are not reaching the calendar. Check the Cloud Scheduler job internal-test-outbox-drain, then the worker service. See docs/runbooks/stage-e-operational.md. Snooze this policy before pausing the Scheduler job on purpose."
     mime_type = "text/markdown"
   }
 }

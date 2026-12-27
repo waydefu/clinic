@@ -21,14 +21,31 @@ The status string in `infra/monitoring/` stays
 `HUMAN_NOTIFICATION_PATH_IMPLEMENTED_NOT_DEPLOYED`: it describes the source and
 several checks read it. It does not mean that C1 has no alerts.
 
-Two policies cannot be relied on: nothing in the apps logs
-`operation="booking_transaction"` or `errorCode="BACKUP_FAILED"`. Watch HTTP 5xx
-and `pnpm inspect:internal-test-backup` instead.
+The conditions changed on 2026-12-27 are not applied yet. Deploy the API and
+worker images that write these lines first, then apply this module; the other way
+round, `WP-B4 outbox worker silent` has no heartbeat to watch.
 
-All nine sparse log-metric policies treat missing data as non-violating,
+**The worker needs one more role, which nothing in this repository grants yet:**
+`roles/datastore.backupsViewer` for `internal-test-outbox@<project>`. It allows
+`datastore.backups.get` and `datastore.backups.list` (metadata, never content or
+restore); the worker's `roles/datastore.user` has neither
+([Firestore IAM](https://docs.cloud.google.com/firestore/native/docs/security/iam),
+2026-12-27). This module deliberately holds no project-level grant. Without the
+role the worker writes `BACKUP_CHECK_FAILED` on every drain and
+`WP-B4 backup failure` stays open.
+
+The nine sparse log-metric policies treat missing data as non-violating,
 auto-close after 30 minutes as a fallback, and notify on both opening and
 closure. This prevents a one-shot proof or recovered workload from leaving a
 seven-day incident open merely because no later matching log arrives.
+
+`WP-B4 outbox worker silent` is the opposite: missing data is the violation. The
+worker writes one `outbox_drain_answered` line for every drain it answers, a
+maintenance pause included, and Cloud Scheduler asks every minute. Fewer than one
+line in 15 minutes, for 5 more minutes, opens one incident that stays open while
+the silence lasts (`auto_close` 7 days). Snooze it before pausing the Scheduler
+job on purpose. A condition that has never seen a heartbeat has not been observed
+to fire.
 
 Do not claim `HUMAN_NOTIFICATION_PROVEN`. Do not `terraform apply` until
 a local packet names this directory's exact SHA. Agent sandbox does not

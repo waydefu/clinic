@@ -37,11 +37,12 @@ Immediate WP-B4 thresholds (stricter existing Canon kept for outbox age):
 | Alert | Threshold |
 | --- | --- |
 | HTTP 5xx | ≥ 3 / 5 min (not fail-closed `SERVICE_UNAVAILABLE`) |
-| Booking write failures | ≥ 3 / 5 min |
+| Booking write failures (create, reschedule, cancel; `INTERNAL_ERROR` only) | ≥ 3 / 5 min |
 | Auth / authz spike | ≥ 10 / 5 min |
 | Dead-letter | > 0 |
 | Outbox oldest age | ≥ 60 s |
-| Backup failure | ≥ 1 |
+| Backup failure (no `READY` backup for 48 hours, or the list cannot be read) | ≥ 1 |
+| Outbox worker silent (no answered drain) | 15 min + 5 min |
 | IAM SetIamPolicy | ≥ 1 |
 
 Notification path: alert policy → Pub/Sub `c1-application-alerts` + email

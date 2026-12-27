@@ -19,7 +19,7 @@
       "comparison": "gte",
       "window": "5m",
       "logMetric": "wp-b4-http-5xx",
-      "filter": "jsonPayload.errorCode=\"INTERNAL_ERROR\" OR jsonPayload.errorCode=\"INTERNAL\"",
+      "filter": "jsonPayload.errorCode=\"INTERNAL_ERROR\"",
       "exclude": "SERVICE_UNAVAILABLE fail-closed gate"
     },
     {
@@ -30,7 +30,8 @@
       "comparison": "gte",
       "window": "5m",
       "logMetric": "wp-b4-booking-write-failure",
-      "filter": "jsonPayload.operation=\"POST_v1_bookings\" AND jsonPayload.result=\"error\" AND jsonPayload.errorCode!=\"SERVICE_UNAVAILABLE\""
+      "filter": "jsonPayload.errorCode=\"INTERNAL_ERROR\" AND (jsonPayload.operation=\"POST_v1_bookings\" OR jsonPayload.operation=\"POST_v1_bookings__appointmentId_reschedule\" OR jsonPayload.operation=\"POST_v1_bookings__appointmentId_cancel\")",
+      "exclude": "CONFLICT (someone else took the slot) and SERVICE_UNAVAILABLE (closed gate or pause)"
     },
     {
       "id": "persistent_firestore_transaction_failure",
@@ -40,7 +41,8 @@
       "comparison": "gte",
       "window": "5m",
       "logMetric": "wp-b4-booking-transaction-failure",
-      "filter": "jsonPayload.operation=\"booking_transaction\" AND jsonPayload.result=\"error\""
+      "filter": "jsonPayload.operation=\"booking_transaction\" AND jsonPayload.result=\"error\"",
+      "note": "Written by the API when Firestore itself ended a booking write, after the SDK's own retries."
     },
     {
       "id": "backup_failure",
@@ -50,7 +52,8 @@
       "comparison": "gte",
       "window": "5m",
       "logMetric": "wp-b4-backup-failure",
-      "filter": "jsonPayload.errorCode=\"BACKUP_FAILED\" OR (protoPayload.methodName=~\"google.firestore.admin.v1.FirestoreAdmin.CreateBackup\" AND protoPayload.status.code!=0)"
+      "filter": "jsonPayload.errorCode=\"BACKUP_FAILED\" OR jsonPayload.errorCode=\"BACKUP_CHECK_FAILED\"",
+      "note": "Google logs no missed scheduled backup. The outbox worker looks for a READY backup of the last 48 hours and writes these codes every minute while there is none or the list cannot be read."
     },
     {
       "id": "outbox_dead_letter",
@@ -105,6 +108,20 @@
       "dimension": "route_family_only"
     }
   ],
+  "silence": {
+    "id": "outbox_worker_silent",
+    "authority": "OWNER-ANSWERS-2026-12-27",
+    "displayName": "WP-B4 outbox worker silent",
+    "signal": "outbox_heartbeat",
+    "threshold": 1,
+    "comparison": "lt",
+    "window": "15m",
+    "logMetric": "wp-b4-outbox-heartbeat",
+    "filter": "jsonPayload.service=\"internal-test-outbox-worker\" AND jsonPayload.event=\"outbox_drain_answered\"",
+    "evaluationMissingData": "EVALUATION_MISSING_DATA_ACTIVE",
+    "autoClose": "604800s",
+    "note": "The only policy that fires on no data. A maintenance pause still writes the line; pausing the Cloud Scheduler job does not, so snooze the policy first."
+  },
   "weekday": {
     "id": "weekday_operational_summary",
     "severity": "weekday",

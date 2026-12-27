@@ -71,6 +71,7 @@ export const ALERT_POLICY_ALLOWLIST: ReadonlySet<string> = new Set([
   'WP-B4 auth failure spike',
   'WP-B4 authorization denial spike',
   'WP-B4 excessive outbox age',
+  'WP-B4 outbox worker silent',
   'WP-B4 IAM SetIamPolicy'
 ]);
 
