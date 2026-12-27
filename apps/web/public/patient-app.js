@@ -1863,19 +1863,17 @@ elements['booking-management-dialog'].addEventListener('close', () => {
 elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   if (bookingSubmissionPending) return;
-  // 886 開頭的本國手機換成 09 開頭，欄位也換：客人看得到實際查的號碼。
-  const phoneField = /** @type {HTMLInputElement} */ (
-    elements['booking-lookup-phone']
-  );
-  const typedPhone = phoneField.value;
-  phoneField.value = lookupPhone(typedPhone);
   const verification = lookupVerification();
+  // 欄位留著客人打的樣子：改寫了，再按一次就不知道他原本打什麼。
+  const typedPhone = verification.phone;
+  verification.phone = lookupPhone(typedPhone);
   // 送出當下就記住：查詢途中關掉視窗會清空查詢表單，成功時不能再從欄位讀。
   const typedContact = [
     'booking-lookup-phone',
     'booking-lookup-birth-month',
     'booking-lookup-birth-day'
   ].map((id) => elements[id].value);
+  typedContact[0] = verification.phone;
   // 新一次身份查詢不得留下前一次的卡片與授權，即使表單在本地驗證失敗。
   resetManagedContext();
   // 只清回診確認帶入的值；使用者自己打的電話與生日（初診、本機回診）要保留。
@@ -1952,15 +1950,18 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
           body: JSON.stringify({ ...verification, phone })
         });
       const result = await ask(verification.phone).catch((error) => {
-        // 外國籍客人可能就是留 +886…：換成 09 查不到，再用他打的號碼查一次。
+        // 外國籍客人可能就是留 +886…：換成 09 查不到，再用他打的號碼查一次。每次
+        // 查不到都算 09 的次數，所以 09 查太多次時也要查；他打的號碼另外計次。
         if (
           typedPhone === verification.phone ||
-          error.code !== 'NOT_FOUND' ||
+          !['NOT_FOUND', 'RATE_LIMITED'].includes(error.code) ||
           !currentPatientContext(context)
         )
           throw error;
         typedContact[0] = typedPhone;
-        return ask(typedPhone);
+        return ask(typedPhone).catch((again) => {
+          throw again.code === 'NOT_FOUND' ? error : again;
+        });
       });
       if (apiMode) {
         if (result?.sessionId !== currentReturnSession() || !result?.sessionId)

@@ -6136,17 +6136,41 @@ test.describe('patient booking page failure and result states', () => {
 
   // OWNER-ANSWERS-2026-12-27：手機自動填入的 +886 先換成 09 查；預約時就留 +886
   // 的外國籍客人，換掉會查不到，要再用他打的號碼查一次。
-  for (const { name, stored, asked } of [
-    { name: '存 09', stored: '0912000001', asked: ['0912000001'] },
+  for (const { name, stored, limited, asked, says } of [
+    {
+      name: '存 09',
+      stored: '0912000001',
+      limited: false,
+      asked: ['0912000001'],
+      says: '找到您的回診資料'
+    },
     {
       name: '存 +886',
       stored: '+886 912 000 001',
-      asked: ['0912000001', '+886 912 000 001']
+      limited: false,
+      asked: ['0912000001', '+886 912 000 001'],
+      says: '找到您的回診資料'
+    },
+    {
+      name: '存 +886，09 已經查太多次',
+      stored: '+886 912 000 001',
+      limited: true,
+      asked: ['0912000001', '+886 912 000 001'],
+      says: '找到您的回診資料'
     },
     {
       name: '兩個都沒有',
       stored: undefined,
-      asked: ['0912000001', '+886 912 000 001']
+      limited: false,
+      asked: ['0912000001', '+886 912 000 001'],
+      says: '找不到'
+    },
+    {
+      name: '兩個都沒有，09 已經查太多次',
+      stored: undefined,
+      limited: true,
+      asked: ['0912000001', '+886 912 000 001'],
+      says: '操作過於頻繁'
     }
   ])
     test(`查詢回診填 +886 的手機：${name}`, async ({ page }) => {
@@ -6164,26 +6188,38 @@ test.describe('patient booking page failure and result states', () => {
                 expiresAt: upcomingIso(0.25)
               }
             })
-          : route.fulfill({
-              status: 404,
-              json: {
-                error: { code: 'NOT_FOUND', message: '找不到指定的資料。' }
-              }
-            });
+          : limited && phone === '0912000001'
+            ? route.fulfill({
+                status: 429,
+                json: {
+                  error: {
+                    code: 'RATE_LIMITED',
+                    message: '操作過於頻繁，請稍後再試。'
+                  }
+                }
+              })
+            : route.fulfill({
+                status: 404,
+                json: {
+                  error: { code: 'NOT_FOUND', message: '找不到指定的資料。' }
+                }
+              });
       });
       await page.goto('/booking?internalTestBooking=1');
       await page.locator('#booking-management-open').click();
-      await page.locator('#booking-lookup-phone').fill('+886 912 000 001');
+      const status = page.locator('#booking-lookup-status');
+      const submit = page.locator('#booking-lookup-form button[type="submit"]');
+      const field = page.locator('#booking-lookup-phone');
+      await field.fill('+886 912 000 001');
+      // 先漏填生日：第二次按的時候，還要記得他打的是 +886。
+      await submit.click();
+      await expect(status).toHaveText('請填寫出生的月份。');
       await page.locator('#booking-lookup-birth-month').fill('01');
       await page.locator('#booking-lookup-birth-day').fill('15');
-      await page.locator('#booking-lookup-form button[type="submit"]').click();
-      await expect(page.locator('#booking-lookup-status')).toContainText(
-        stored === undefined ? '找不到' : '找到您的回診資料'
-      );
+      await submit.click();
+      await expect(status).toContainText(says);
       expect(phones).toEqual(asked);
-      await expect(page.locator('#booking-lookup-phone')).toHaveValue(
-        '0912000001'
-      );
+      await expect(field).toHaveValue('+886 912 000 001');
     });
 
   test('a failed lookup reports at once while the cards are still stalled', async ({
