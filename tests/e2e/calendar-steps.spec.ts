@@ -1292,6 +1292,170 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     });
   });
 
+  // 送過什麼、結果知不知道，都照那一筆的編號記：清單重畫、步驟單關掉再打開都不會忘。
+  test.describe('同一筆連續送好幾次', () => {
+    type Answer = '斷線' | '太快' | '時段有客人' | '做好了';
+    /** 照順序回答每一次決定；held 的等放行才回答。 */
+    async function start(page: Page) {
+      const next: { answer: Answer; held?: Promise<void> }[] = [];
+      const state = await open(page, {
+        decide: async (_count, route) => {
+          const { answer, held } = next.shift()!;
+          await held;
+          if (answer === '斷線') await route.abort();
+          if (answer === '太快') await route.fulfill(TOO_FAST);
+          if (answer === '時段有客人')
+            await route.fulfill({ status: 409, json: BUSY_TAKEN });
+          return answer !== '做好了';
+        }
+      });
+      const SEND = { 忙碌: '設成忙碌時段', 都不是: STEP_2, 客人預約: STEP_2 };
+      type Kind = keyof typeof SEND;
+      /** 打開步驟單送出；同一張還開著就直接再按一次。 */
+      const send = async (kind: Kind, answer: Answer, held?: Promise<void>) => {
+        next.push({ answer, held });
+        const dialog = sheet(page, kind);
+        if (!(await dialog.isVisible())) await row(page, kind).click();
+        if (kind === '忙碌')
+          await dialog.getByText('會議', { exact: true }).click();
+        const sent = state.decisions.length + 1;
+        await dialog.getByRole('button', { name: SEND[kind] }).click();
+        await expect.poll(() => state.decisions.length).toBe(sent);
+        return dialog.getByRole('alert');
+      };
+      const shut = () =>
+        page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
+      const reread = async () => {
+        const answered = page.waitForResponse('**/v1/calendar/candidates');
+        await page.locator('[data-refresh]').click();
+        await answered;
+        await expect(page.locator('[data-refresh]')).toBeEnabled();
+      };
+      /** 在工作臺真的建好預約，關上步驟單。 */
+      const book = async () => {
+        await toWorkbench(page);
+        await fillAndBook(page);
+        await expect(now(page)).toContainText(STEP_2);
+        await shut();
+      };
+      const leave = () => {
+        state.candidates = [busy('cand_after', 5)];
+      };
+      return { book, leave, reread, send, shut, state };
+    }
+    const BUSY_TAKEN = {
+      error: {
+        code: 'CONFLICT',
+        reason: 'APPOINTMENT_IN_RANGE',
+        message: '這段已有客人，先改期再採用。'
+      }
+    };
+
+    test('「忙碌」先被擋下，同一張單再送才斷線：關掉再送也還是不確定，不叫人去刪', async ({
+      page
+    }) => {
+      const { book, leave, reread, send, shut } = await start(page);
+      await book();
+      await expect(await send('忙碌', '時段有客人')).toContainText(
+        '資料沒有變'
+      );
+      await expect(await send('忙碌', '斷線')).toContainText(
+        '不確定「設成忙碌時段」有沒有完成'
+      );
+      await shut();
+      // 其實上一次就設好了。
+      leave();
+      await expect(await send('忙碌', '時段有客人')).toContainText(
+        '不確定「設成忙碌時段」有沒有完成'
+      );
+      await shut();
+      await reread();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toHaveCount(0);
+      expect(await stored(page)).not.toContain(ID);
+    });
+
+    test('「忙碌」不明，「不採用」還沒回答清單就沒有它了，之後才說被擋下：不叫人去刪', async ({
+      page
+    }) => {
+      const { held, release } = gate();
+      const { book, leave, reread, send, shut } = await start(page);
+      await book();
+      await send('忙碌', '斷線');
+      await shut();
+      await reread();
+      await send('都不是', '太快', held);
+      await shut();
+      leave();
+      await reread();
+      await expect(card(page)).toHaveCount(0);
+      release();
+      await expect(page.locator('[data-status-line]')).toContainText(
+        '不確定「設成忙碌時段」有沒有完成'
+      );
+      await expect(reminder(page)).toHaveCount(0);
+      expect(await stored(page)).not.toContain(ID);
+    });
+
+    test('「忙碌」不明，「不採用」還沒回答清單就沒有它了，之後才說做好了：提醒要留著', async ({
+      page
+    }) => {
+      const { held, release } = gate();
+      const { book, leave, reread, send, shut } = await start(page);
+      await book();
+      await send('忙碌', '斷線');
+      await shut();
+      await send('都不是', '做好了', held);
+      await shut();
+      leave();
+      await reread();
+      await expect(card(page)).toHaveCount(0);
+      release();
+      await expect(reminder(page)).toContainText(REMIND);
+    });
+
+    test('「忙碌」還沒回答就重讀清單：不能再送第二個；被擋下以後照原本的提醒', async ({
+      page
+    }) => {
+      const { held, release } = gate();
+      const { book, leave, reread, send, shut, state } = await start(page);
+      await book();
+      await send('忙碌', '太快', held);
+      await shut();
+      await reread();
+      await expect(card(page)).toHaveAttribute('aria-busy', 'true');
+      await row(page, '都不是').click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      expect(state.decisions).toHaveLength(1);
+      release();
+      await expect(card(page)).not.toHaveAttribute('aria-busy');
+      // 「設成忙碌」確定沒有做：之後被擋下，資料就是沒有變。
+      await expect(await send('都不是', '太快')).toContainText('資料沒有變');
+      await shut();
+      leave();
+      await reread();
+      await expect(reminder(page)).toContainText(REMIND);
+    });
+
+    test('先「忙碌」不明，才說預約已經建好了，「不採用」被擋下：不叫人去刪', async ({
+      page
+    }) => {
+      const { leave, reread, send, shut } = await start(page);
+      await send('忙碌', '斷線');
+      await shut();
+      await toStepTwo(page);
+      await expect(await send('客人預約', '太快')).toContainText(
+        '不確定「設成忙碌時段」有沒有完成'
+      );
+      await shut();
+      leave();
+      await reread();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toHaveCount(0);
+      expect(await stored(page)).not.toContain(ID);
+    });
+  });
+
   test('步驟單第 3 步和清單上的提醒：同一個順序，「去 Google 日曆刪」都是主要的', async ({
     page
   }) => {
