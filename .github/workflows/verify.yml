@@ -4,9 +4,13 @@ name: verify
 # WebKit tab hangs once the slot calendar's stylesheet loads. It is never merged.
 on:
   workflow_dispatch:
+    inputs:
+      runs:
+        description: JSON list of <experiment>-<arm>-<motion>-<machine>
+        required: true
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -19,23 +23,8 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      max-parallel: 10
       matrix:
-        # <experiment>-<arm>-<motion>-<machine>
-        run:
-          - refused-M-reduce-1
-          - patient-M-reduce-1
-          - phone-M-reduce-1
-          - applied-M-both-1
-          - refused-M-full-1
-          - first-M-reduce-1
-          - patient-M-reduce-2
-          - patient-M-full-1
-          - phone-R-reduce-1
-          - applied-P-both-1
-          - applied-R-both-1
-          - refused-P-reduce-1
-          - phone-P-reduce-1
+        run: ${{ fromJSON(inputs.runs) }}
     env:
       RUN: ${{ matrix.run }}
       MINUTES: '12'
@@ -119,7 +108,7 @@ jobs:
             phone) run --trace="$trace" tests/e2e/workbench-followup.spec.ts -g '打開後外面的按鈕留在原位' ;;
             patient) run --trace="$trace" tests/e2e/patient-booking.spec.ts -g '文字 200% 在 390px：成功頁' ;;
           esac
-          sed -n '/^=== HANG/,/^=== END/p' output.log
+          sed -n '/=== HANG/,/=== END/p' output.log
           echo "ERRORS $RUN"
           grep -E '^ +(Error:|Test timeout|[-+] +[0-9]+,$)' output.log | sort | uniq -c | sort -rn | head -20
           echo "RESULT $RUN $(cut -f2 "$out/watched.tsv" | sort | uniq -c | tr -s ' \n' ' ')"

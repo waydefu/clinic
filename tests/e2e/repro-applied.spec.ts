@@ -113,7 +113,7 @@ for (const motion of ['reduce', 'no-preference'] as const)
             motion,
             index === 0 ? 'first' : 'later',
             at,
-            style === DONE ? 'applied' : 'NOT',
+            style.replace('19.200001px', '19.2px') === DONE ? 'applied' : 'NOT',
             style,
             y - before,
             running,
