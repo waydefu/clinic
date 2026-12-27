@@ -85,6 +85,20 @@ export function fixtureCases() {
       control: ['fixture-c1-host'],
       expected: []
     },
+    // The scanner hands over a line that is not the first one together with the
+    // newline before it.
+    {
+      id: `c1-host-${index}-after-another-line`,
+      input: `unrelated line\n${line}\nunrelated line`,
+      control: ['fixture-c1-host'],
+      expected: []
+    },
+    {
+      id: `c1-host-${index}-after-a-canary-line`,
+      input: `LEAK_CANARY_COMPANION\n${line}`,
+      control: ['fixture-c1-host', 'fixture-canary'],
+      expected: ['fixture-canary']
+    },
     {
       id: `c1-host-${index}-mixed`,
       input: `${line} LEAK_CANARY_COMPANION`,
@@ -118,12 +132,17 @@ export function fixtureCases() {
   return [
     ...cases,
     ...hostCases,
-    ...deniedHostLines.map((input, index) => ({
-      id: `c1-host-denied-${index}`,
-      input,
-      control: ['fixture-c1-host'],
-      expected: ['fixture-c1-host']
-    })),
+    ...deniedHostLines.flatMap((input, index) =>
+      [
+        [`c1-host-denied-${index}`, input],
+        [`c1-host-denied-${index}-after-another-line`, `other\n${input}`]
+      ].map(([id, text]) => ({
+        id,
+        input: text,
+        control: ['fixture-c1-host'],
+        expected: ['fixture-c1-host']
+      }))
+    ),
     {
       id: 'c1-host-probe-is-not-an-approved-field',
       input: `probe = '${host}'`,

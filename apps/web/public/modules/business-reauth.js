@@ -7,7 +7,7 @@ let preparation;
 function waitForBridge(target) {
   if (target.__beauessenceReauthBridgeReady === true) return Promise.resolve();
   if (target.__beauessenceReauthBridgeFailed === true)
-    return Promise.reject(new Error('重新登入功能目前無法使用'));
+    return Promise.reject(new Error(BRIDGE_FAILED_EVENT));
 
   return new Promise((resolve, reject) => {
     const cleanup = () => {
@@ -21,11 +21,11 @@ function waitForBridge(target) {
     };
     const onFailure = () => {
       cleanup();
-      reject(new Error('重新登入功能目前無法使用'));
+      reject(new Error(BRIDGE_FAILED_EVENT));
     };
     const timer = globalThis.setTimeout(() => {
       cleanup();
-      reject(new Error('重新登入功能載入逾時'));
+      reject(new Error('bridge timeout'));
     }, BRIDGE_TIMEOUT_MS);
     // cleanup 會把兩個都拿掉，只會跑一次。
     target.addEventListener(BRIDGE_READY_EVENT, onReady);
@@ -52,7 +52,7 @@ function loadStylesheet(documentRef) {
       'error',
       () => {
         stylesheet.remove();
-        reject(new Error('重新登入樣式目前無法載入'));
+        reject(new Error('stylesheet failed'));
       },
       { once: true }
     );
@@ -60,7 +60,8 @@ function loadStylesheet(documentRef) {
   });
 }
 
-/** Loads Google + TOTP only after a manager opens the Business tab. */
+/** Loads Google + TOTP only once it is needed: the Business tab, or a deletion.
+ * The reasons inside are only the `cause`; people read the one text below. */
 export function prepareBusinessReauthentication({
   target = globalThis.window,
   documentRef = globalThis.document

@@ -152,15 +152,16 @@ describe('staff step-up against the Firestore emulator', () => {
     expect(status.verifiedUntil).toBe(
       new Date(clock.ms + 600_000).toISOString()
     );
+    const passed = await gate.assertFresh({
+      idToken: undefined,
+      actorId: ACTOR.actorId,
+      sessionId: ACTOR.sessionId,
+      now: new Date(clock.ms).toISOString(),
+      maxAgeSeconds: 600
+    });
     await expect(
-      gate.assertFresh({
-        idToken: undefined,
-        actorId: ACTOR.actorId,
-        sessionId: ACTOR.sessionId,
-        now: new Date(clock.ms).toISOString(),
-        maxAgeSeconds: 600
-      })
-    ).resolves.toMatchObject({ factorVersion: 1 });
+      db.runTransaction((transaction) => passed.confirm(transaction))
+    ).resolves.toMatchObject({ reauthenticated: true, factorVersion: 1 });
   });
 
   it('keeps the failure count and the lock after the error is returned', async () => {

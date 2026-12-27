@@ -33,6 +33,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
@@ -61,6 +62,7 @@ function baseCommand(overrides: Partial<ArchivePatientCommand> = {}) {
     now: NOW,
     scope: 'internal_synthetic' as const,
     policy: POLICY,
+    check: PASSED_CHECK,
     ...overrides
   };
 }
@@ -834,7 +836,8 @@ describe('permanent deletion', () => {
       endAt: '2030-10-31T16:00:00.000Z',
       actorRef: ACTOR_REF,
       now: NOW,
-      policy: POLICY
+      policy: POLICY,
+      check: PASSED_CHECK
     });
     expect(job.rowCount).toBe(0);
   });
@@ -869,7 +872,8 @@ describe('permanent deletion', () => {
       endAt: '2030-10-31T16:00:00.000Z',
       actorRef: ACTOR_REF,
       now: NOW,
-      policy: POLICY
+      policy: POLICY,
+      check: PASSED_CHECK
     });
     // Only the active patient's row is exported.
     expect(job.rowCount).toBe(1);

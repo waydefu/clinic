@@ -12,6 +12,7 @@ import { ZodError } from 'zod';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
+import type { PassedSensitiveCheck } from '../auth/step-up/sensitive-operation-gate.js';
 import type {
   AcknowledgeTerminationCommand,
   CancelTerminationCommand,
@@ -27,6 +28,7 @@ import {
 } from '../platform/errors/api-error.js';
 import type { BusinessDeliveryConfig } from './business-delivery.config.js';
 import { BusinessTerminationApplicationService } from './business-termination.application-service.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 const POLICY = resolveApprovedBusinessDeliveryPolicy(
   'BD-POLICY-2026-09-29',
@@ -73,7 +75,8 @@ function staff(actorRole: string): AuthenticationContext {
 
 function setup(
   config: BusinessDeliveryConfig = ENABLED,
-  assertFresh: () => Promise<void> = () => Promise.resolve(),
+  assertFresh: () => Promise<PassedSensitiveCheck> = () =>
+    Promise.resolve(PASSED_CHECK),
   nowUtc: () => string = () => NOW
 ) {
   const calls: {
@@ -132,7 +135,7 @@ function setup(
     repository,
     {
       assertFresh: assertFreshMock,
-      assertServerStepUp: () => Promise.resolve(undefined)
+      assertServerStepUp: () => Promise.resolve(PASSED_CHECK)
     },
     nowUtc
   );
@@ -278,7 +281,7 @@ describe('BusinessTerminationApplicationService validation', () => {
     const nextTaipeiDay = '2030-10-20T16:00:00.000Z';
     const { service, repository, calls, assertFresh } = setup(
       ENABLED,
-      () => Promise.resolve(),
+      () => Promise.resolve(PASSED_CHECK),
       () => nextTaipeiDay
     );
 
@@ -424,7 +427,8 @@ describe('BusinessTerminationApplicationService cancel', () => {
         actorRef: expect.stringMatching(/^[a-f0-9]{64}$/),
         now: NOW,
         scope: 'internal_synthetic',
-        policy: POLICY
+        policy: POLICY,
+        check: PASSED_CHECK
       }
     ]);
   });

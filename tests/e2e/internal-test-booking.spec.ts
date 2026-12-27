@@ -26,6 +26,7 @@ import {
   showPanel,
   setWorkbenchTime,
   showAllAppointments,
+  suppressDailyNotice,
   waitForScrollIdle
 } from './support/workbench';
 
@@ -93,6 +94,7 @@ type MutationKind =
 type CapturedPost = {
   path?: string;
   body?: Record<string, unknown>;
+  headers?: Record<string, string>;
 };
 
 type StateReadName = 'slots' | 'schedule' | 'bookings';
@@ -148,6 +150,8 @@ async function stubV1(
     publish?: PublishStub;
     returnLookup?: ReturnLookupStub;
     readFailures?: Partial<Record<StateReadName, StateReadFailure>>;
+    /** 刪除前網頁會先問要怎麼確認身分（GET /v1/staff-step-up）；null 是查不到。 */
+    stepUpMode?: 'firebase' | 'server' | null;
   } = {}
 ): Promise<{
   body?: Record<string, unknown>;
@@ -273,6 +277,20 @@ async function stubV1(
       });
       return;
     }
+    if (
+      path === '/v1/staff-step-up' &&
+      mutations.delete !== undefined &&
+      extras.stepUpMode !== null
+    ) {
+      await route.fulfill({
+        json: {
+          mode: extras.stepUpMode ?? 'server',
+          enrolled: true,
+          verifiedUntil: null
+        }
+      });
+      return;
+    }
     if (path === '/v1/bookings' && method === 'POST') {
       posted.body = route.request().postDataJSON() as Record<string, unknown>;
       posted.createHeaders = route.request().headers();
@@ -326,7 +344,8 @@ async function stubV1(
       if (matched !== undefined) {
         posted[matched.kind] = {
           path,
-          body: route.request().postDataJSON() as Record<string, unknown>
+          body: route.request().postDataJSON() as Record<string, unknown>,
+          headers: route.request().headers()
         };
         if (patientPage && !verifiedPatient) {
           await denyUnverified();
@@ -3246,6 +3265,165 @@ test.describe('internal-test booking occupancy overlay', () => {
       '服務暫時無法使用，請稍後再試。'
     );
     await expect(card).toBeVisible();
+  });
+
+  // STAFF-STEP-UP-2026-12-17：線上刪除預約要確認是本人。
+  test.describe('線上刪除預約要確認身分', () => {
+    const ID = 'appointment_online_delete_001';
+
+    type ReauthWindow = Window & {
+      __pressing?: boolean;
+      __reauths?: { inPress: boolean }[];
+    };
+
+    /** 已登入的主管打開刪除確認框，選好理由，還沒按確認。 */
+    async function openDeletion(
+      page: Page,
+      stepUpMode: 'firebase' | 'server' | null,
+      reauth: Record<string, string> = { idToken: 'synthetic-fresh-token' }
+    ) {
+      const rows: ContractBooking[] = [
+        {
+          appointmentId: ID,
+          status: 'confirmed',
+          startsAt: upcomingIso(48),
+          endsAt: upcomingIso(48.5),
+          bookingKind: 'initial',
+          slotId: 'slot_overlay_open',
+          patientId: 'patient_opaque_delete_001'
+        }
+      ];
+      const posted = await stubV1(
+        page,
+        { slots: [] },
+        'closed',
+        {
+          delete: {
+            appointmentId: ID,
+            deleted: true,
+            auditEventId: 'audit_online_delete_001'
+          }
+        },
+        { listBookings: () => rows, stepUpMode }
+      );
+      await page.route('**/v1/calendar-session/*', (route) =>
+        route.fulfill({
+          json: route.request().url().endsWith('/me')
+            ? { actorId: 'opaque_delete_manager', actorRole: 'manager' }
+            : {
+                apiKey: 'test-api-key',
+                authDomain: 'example.invalid',
+                projectId: 'test-project',
+                appId: 'test-app-id'
+              }
+        })
+      );
+      await suppressDailyNotice(page);
+      await page.addInitScript((answer) => {
+        sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+        sessionStorage.setItem('calPilotRole', 'manager');
+        const w = window as ReauthWindow;
+        w.__reauths = [];
+        // 瀏覽器只在按下的當下准許開視窗：記下是不是同一口氣要求的。
+        window.addEventListener(
+          'click',
+          () => {
+            w.__pressing = true;
+            setTimeout(() => (w.__pressing = false), 0);
+          },
+          { capture: true }
+        );
+        // Google 重新登入：不開真的視窗，照指定的結果回答。
+        window.addEventListener(
+          'beauessence:reauth-request',
+          (event) => {
+            event.stopImmediatePropagation();
+            w.__reauths!.push({ inPress: w.__pressing === true });
+            const { requestId } = (event as CustomEvent<{ requestId: string }>)
+              .detail;
+            window.dispatchEvent(
+              new CustomEvent('beauessence:reauth-result', {
+                detail: { requestId, ...answer }
+              })
+            );
+          },
+          { capture: true }
+        );
+      }, reauth);
+      const modeRead = page.waitForResponse('**/v1/staff-step-up');
+      await page.goto('/staff?internalTestBooking=1#appointments-section');
+      await showAllAppointments(page);
+      const card = page.locator(`[data-appointment-card="${ID}"]`);
+      await openCard(card);
+      await clickDelete(card);
+      const dialog = page.locator('.confirm-dialog');
+      await dialog
+        .locator('.confirm-dialog-reason select')
+        .selectOption('created_in_error');
+      await modeRead;
+      return {
+        rows,
+        posted,
+        card,
+        confirm: dialog.locator('.confirm-dialog-actions .button-danger'),
+        reauths: () => page.evaluate(() => (window as ReauthWindow).__reauths)
+      };
+    }
+
+    test('舊模式：按下確認的當下才重新登入，憑證只放在標頭', async ({
+      page
+    }) => {
+      const view = await openDeletion(page, 'firebase');
+      // 打開確認框時只準備，不要求登入，也不送出。
+      expect(await view.reauths()).toEqual([]);
+      expect(view.posted.delete.path).toBeUndefined();
+
+      view.rows.length = 0;
+      await view.confirm.click();
+
+      await expect(page.locator('#status')).toContainText('已刪除');
+      expect(await view.reauths()).toEqual([{ inPress: true }]);
+      expect(view.posted.delete.headers?.['x-reauth-id-token']).toBe(
+        'synthetic-fresh-token'
+      );
+      expect(JSON.stringify(view.posted.delete.body)).not.toContain(
+        'synthetic-fresh-token'
+      );
+    });
+
+    test('舊模式：重新登入沒完成就不送出，預約還在', async ({ page }) => {
+      const view = await openDeletion(page, 'firebase', {
+        error: '重新登入已取消'
+      });
+      await view.confirm.click();
+      await expect(page.locator('#status')).toContainText(
+        '未刪除：重新登入已取消'
+      );
+      expect(view.posted.delete.path).toBeUndefined();
+      await expect(view.card).toBeVisible();
+    });
+
+    test('新模式：不要求重新登入，直接交給伺服器判斷', async ({ page }) => {
+      const view = await openDeletion(page, 'server');
+      view.rows.length = 0;
+      await view.confirm.click();
+      await expect(page.locator('#status')).toContainText('已刪除');
+      expect(await view.reauths()).toEqual([]);
+      expect(view.posted.delete.headers).not.toHaveProperty(
+        'x-reauth-id-token'
+      );
+    });
+
+    test('查不到要用哪一種：不送出，並說明', async ({ page }) => {
+      const view = await openDeletion(page, null);
+      await view.confirm.click();
+      await expect(page.locator('#status')).toContainText(
+        '未刪除：現在查不到要怎麼確認是你本人。請稍後再試一次。'
+      );
+      expect(await view.reauths()).toEqual([]);
+      expect(view.posted.delete.path).toBeUndefined();
+      await expect(view.card).toBeVisible();
+    });
   });
 
   test('online supervisor panels hide browser-only controls and say why', async ({

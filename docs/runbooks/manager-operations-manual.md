@@ -13,11 +13,15 @@
 > **2026-11-09 決定與現況：** 登入維持 Google＋TOTP；負責人決定 session 改為
 > 7 天、無閒置登出，六位數畫面加教學。新時效與教學的來源實作及實測尚未完成；
 > 以下仍描述現有 source。敏感操作維持 10 分鐘內 fresh Google＋TOTP，離座須鎖定電腦。
+>
+> **切換到新的驗證碼之後（`STAFF-STEP-UP-2026-12-17`）：** 登入只選 Google 帳號，不再輸入驗證碼；
+> 只有做敏感操作時才輸入 6 位數驗證碼。切換日由負責人通知，切換前照舊。步驟見
+> [員工敏感操作驗證碼](staff-step-up.md)的「開窗步驟」。
 
 ### 已有的登入方式（source 已有，部署與人工走查待驗證）
 
 1. 使用核准的 C1 `internal-preproduction` Hosting 網址，開啟 `/staff`。先核對瀏覽器網址的主機屬於 isolated C1；不可用正式網站、`beauessence-clinic-staging` 或舊 `synthetic-review` 預覽。
-2. 選「用 Google 帳號登入」，登入已授權的員工身分，完成 TOTP 動態驗證碼。第一次建立 TOTP 後，依畫面重新用 Google 帳號登入，再輸入 TOTP；完成雙因素驗證之前不會建立 staff session。
+2. 選「用 Google 帳號登入」，登入已授權的員工身分。**切換後** 到這裡就登入完成。**切換前照舊：** 接著完成 TOTP 動態驗證碼；第一次建立 TOTP 後，依畫面重新用 Google 帳號登入，再輸入 TOTP；完成雙因素驗證之前不會建立 staff session。
 3. 登入後確認工作臺角色與權限正確。只有 manager（主管）與 system_admin（維護者）能查看核准的商務交付操作，其中確認上線與尾款、永久刪除病患資料、設定或解除法律保全只有主管可以；`front_desk` 不能匯出或執行 CP-05 病患 lifecycle。遇到「帳號停用」、「需要重新登入」或 401／403，停止並請負責人檢查帳號，不換另一帳號代做。
 4. session 的期限為建立時驗證 token 的 `auth_time` 加 7 天，期間不會因閒置自動登出；確認里程碑、匯出、封存、刪除與終止仍會要求重新驗證。之後恢復若使用重新驗證後的新 `auth_time`，新 session 以該時間起算。人員離座時請鎖定電腦。
 5. 離開共用電腦前，按「登出」，等待成功訊息，再重新載入確認仍在登入頁。登出錯誤時不要假設 session 已清除；停止使用該瀏覽器並回報。
@@ -70,7 +74,7 @@ CP-05 API 只接受單筆患者（畫面以選取帶入，不手打代碼）；�
 
 1. **封存：** 由負責人核准一筆合成記錄與範圍。候選表單只用選取的單一患者（不手打代碼），沒有 preview/fingerprint；必須先在同一核准 release 的受驗收 Workbench 讀回該 synthetic record 與其預約，確認沒有未來 `confirmed`／`arrived` 預約，否則停止。source 要求封存動作有 fresh Google＋TOTP。若畫面不能讓操作者把唯一對象對到本次核准並核對 30 日後才可送人工刪除審理的日期，就不要執行。
 2. **復原：** 未永久刪除前（不限 30 日，登記簿 2026-10-30 條），由 manager 核對同一合成記錄後申請復原。source contract 不要求此動作 fresh reauth；仍須 manager 登入並在畫面確認。30 日只決定何時可送人工刪除審理，不限制復原；復原不會重啟已撤銷登入 session。被拒時畫面會寫出原因與下一步，照著做：最常見的是同一支電話和生日已經有一筆使用中的資料，這時不能復原，請改到「待確認的新紀錄」確認身分；這一筆已經併入另一筆的，改選合併後的那一筆；資料讀不懂的（例如回診追蹤紀錄），停止並交給維護者。只寫「資料狀態已變更」時，是資料剛被別人改過，重新整理後再試；重新整理也不會好，就停止並交給維護者，不要重複送出。沒有已驗證畫面時停止。
-3. **Legal hold：** 只有主管（`delete_or_hold_patient_records` 權限）可以，維護者不行；依已核准理由及範圍設定或解除；source contract 不要求此動作 fresh reauth。確認狀態讀回；有 hold 的資料不可永久刪除。權限或讀回不明時停止。
+3. **Legal hold：** 只有主管（`delete_or_hold_patient_records` 權限）可以，維護者不行；依已核准理由及範圍設定或解除；按下「重新登入並更新法律保全」後，要重新完成 Google＋TOTP 才會送出（2026-12-27 起）。確認狀態讀回；有 hold 的資料不可永久刪除。權限或讀回不明時停止。
 4. **永久刪除：** 只有主管可以，維護者不行。不會自動發生。只可在封存滿 30 天、無 legal hold、依存關係已對帳、reason code 屬核准選項時，對另行核准的 exact synthetic record 重新 Google＋TOTP 後執行。UI 候選提供已選患者、原因與確認勾選，但 source 沒有 preview/fingerprint 確認步驟；沒有正式 UI 的單一對象核對與本次範圍核准前，禁止操作。不得用「全部」選擇或擴大 scope。
 5. 執行後按回傳結果確認患者及預約狀態；audit 記錄與備份／PITR 依政策保留，因此不可宣稱所有副本已即時刪除。還原備份時須依核准流程處理既有刪除紀錄。操作未完成、任何層 partial 或出現 hold 時保持未結，不重複操作、不把失敗改標 complete。
 
@@ -170,7 +174,7 @@ CP-05 API 只接受單筆患者（畫面以選取帶入，不手打代碼）；�
 | --- | --- | --- |
 | CP-03 月用量 | `GET /v1/business-delivery/monthly-usage?month=YYYY-MM`；`GET /v1/business-delivery/milestones`；`POST /v1/business-delivery/milestones/:milestoneId/acknowledgements`；`POST /v1/business-delivery/milestones/formal_launch/corrections` | 兩個 POST 都需 fresh Google＋TOTP，header `x-reauth-id-token`；10 分鐘有效；仍需 session/CSRF。 |
 | CP-04 CSV | `POST /v1/business-delivery/exports`；`GET /v1/business-delivery/exports/:exportId`；`GET /v1/business-delivery/exports/:exportId/download`；`POST /v1/business-delivery/exports/:exportId/revoke` | Create POST requires 10-minute fresh reauth (`x-reauth-id-token`) plus session/CSRF/manager scope. Download rechecks manager/scope/status/expiry each time but has no fresh-reauth header; revoke is session/CSRF/manager guarded and idempotent. |
-| CP-05 retention | `POST /v1/business-delivery/retention/archive`、`restore`、`legal-hold`、`permanent-delete`；`GET /v1/business-delivery/retention/pending-deletion` | POST request 有 `idempotencyKey` 與單一 `patientId`；permanent-delete 加 `reasonCode`；legal-hold 加 `hold` 和 `reasonCode`。Archive/permanent-delete 要求 10 分鐘內 fresh Google＋TOTP (`x-reauth-id-token`)；restore/legal-hold 不要求 reauth。session/CSRF/manager permission 均需；沒有 preview/fingerprint endpoint。 |
+| CP-05 retention | `POST /v1/business-delivery/retention/archive`、`restore`、`legal-hold`、`permanent-delete`；`GET /v1/business-delivery/retention/pending-deletion` | POST request 有 `idempotencyKey` 與單一 `patientId`；permanent-delete 加 `reasonCode`；legal-hold 加 `hold` 和 `reasonCode`。Archive/permanent-delete/legal-hold 要求 10 分鐘內 fresh Google＋TOTP (`x-reauth-id-token`)；restore 不要求 reauth。session/CSRF/manager permission 均需；沒有 preview/fingerprint endpoint。 |
 | CP-07 termination | `POST /v1/business-delivery/terminations`；`GET /v1/business-delivery/terminations/:terminationId`；`POST /v1/business-delivery/terminations/:terminationId/acknowledgements`；`POST /v1/business-delivery/terminations/:terminationId/close`；`POST /v1/business-delivery/terminations/:terminationId/cancel` | 每個 POST 均需 session/CSRF、manager permission 與 10 分鐘內 fresh Google＋TOTP，header `x-reauth-id-token`。Notice body `{idempotencyKey, noticeDate}`；data-return body `{idempotencyKey, receiptKind:"data_return", exportId}`；其他 receipts 分別用 `receiptKind:"backup_disposition" \| "audit_disposition" \| "access_revocation"` 加 `evidenceRef`；close body `{idempotencyKey, expectedVersion}`，只能導向 `manual_close_review`；cancel body `{idempotencyKey, expectedVersion, reasonCode}`，只限還沒有任何收據的通知。 |
 
 PR #213 contract 定義通知期 30 日，以及 data-return receipt 登記後 controlled-copy retention 30 日。時間未到或 evidence 不齊全時不可 close；HTTP contract 拒絕不應由人工繞過。

@@ -619,9 +619,11 @@ describe('isolated C1 staff client-config authDomain', () => {
   }
 
   it('returns the authorized isolated preview host and rejects firebaseapp.com', () => {
-    const controller = new CalendarPilotSessionController(
-      {} as CalendarPilotSessionService
-    );
+    const controllerIn = (stepUpMode: 'firebase' | 'server') =>
+      new CalendarPilotSessionController({
+        stepUpMode
+      } as CalendarPilotSessionService);
+    const controller = controllerIn('firebase');
     try {
       process.env['CALENDAR_PILOT_FIREBASE_WEB_API_KEY'] = 'synthetic-api-key';
       process.env['GOOGLE_CLOUD_PROJECT'] = 'beauessence-clinic-stg-c1a01';
@@ -630,7 +632,12 @@ describe('isolated C1 staff client-config authDomain', () => {
       expect(controller.clientConfig()).toEqual({
         apiKey: 'synthetic-api-key',
         authDomain: 'beauessence-clinic-stg-c1a01.web.app',
-        projectId: 'beauessence-clinic-stg-c1a01'
+        projectId: 'beauessence-clinic-stg-c1a01',
+        loginSecondFactor: 'firebase'
+      });
+      // Once the server checks a code itself, signing in asks for Google only.
+      expect(controllerIn('server').clientConfig()).toMatchObject({
+        loginSecondFactor: 'none'
       });
       process.env['CALENDAR_PILOT_FIREBASE_AUTH_DOMAIN'] =
         'beauessence-clinic-stg-c1a01.firebaseapp.com';

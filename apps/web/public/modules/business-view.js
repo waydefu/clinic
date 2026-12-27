@@ -48,7 +48,8 @@ const dayBefore = (day) => isoDay(Date.parse(day) - 86400000);
 const NO_PATIENT = '尚未選擇患者，請先用上面的「找患者」。';
 const TARGET_CHANGED = '對象已變更，沒有送出，請重新選擇並確認。';
 const CONTENT_CHANGED = '欄位內容已變更，沒有送出，請核對後再按一次。';
-const REAUTH_PENDING =
+export const REAUTH_REFUSED = '重新登入沒有通過，或沒有權限。請再試一次。';
+export const REAUTH_PENDING =
   '正在重新登入…如果打開了 Google 視窗，完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。';
 const TERMINATION_STATE_LABELS = {
   termination_pending: '合作終止通知進行中',
@@ -281,12 +282,18 @@ export async function requestBusinessApi(
       }
     }
     const { message, code } = parsed?.error ?? {};
-    const error = new Error(message ?? '目前無法完成操作。');
-    Object.assign(error, { status: response.status, code });
+    // 法律保全不收這次的重新登入時也回 403，和沒有權限分不開：兩種都說。
+    const refused =
+      reauthToken &&
+      code === 'AUTHORIZATION_DENIED' &&
+      path.endsWith('/legal-hold');
     // 伺服器不收這個再驗證 token：通知日曆端橋接丟掉沿用中的那一份。
-    if (code === 'AUTHENTICATION_REQUIRED')
+    if (refused || code === 'AUTHENTICATION_REQUIRED')
       target?.dispatchEvent(customEvent('beauessence:reauth-discard', {}));
-    throw error;
+    throw Object.assign(
+      new Error(refused ? REAUTH_REFUSED : (message ?? '目前無法完成操作。')),
+      { status: response.status, code }
+    );
   }
   onResponse?.(response);
   return responseType === 'text' ? { response, content: raw } : raw;
@@ -1481,7 +1488,7 @@ export function initializeBusinessView({
     new Option('解除法律保全', 'false')
   );
   const holdReason = reasonSelect('reasonCode');
-  const holdSubmit = submitButton('更新法律保全', 'secondary');
+  const holdSubmit = submitButton('重新登入並更新法律保全', 'secondary');
   const holdForm = formOf(
     element('h4', '', '法律保全'),
     makeField('要做的事', hold),
@@ -1495,8 +1502,7 @@ export function initializeBusinessView({
       () => ({ hold: hold.value === 'true', reasonCode: holdReason.value }),
       (result, who) =>
         `${result.legalHold ? '法律保全已設定' : '法律保全已解除'}：${who}。`,
-      // 新模式要驗證碼（負責人 2026-12-16 答覆 2）；舊模式照舊不重新登入。
-      { reauthenticate: stepUpView?.stepUp.serverMode }
+      { reauthenticate: true }
     );
   });
 

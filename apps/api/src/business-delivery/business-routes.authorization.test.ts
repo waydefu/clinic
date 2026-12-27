@@ -32,6 +32,7 @@ import { BusinessRetentionApplicationService } from './business-retention.applic
 import { BusinessRetentionController } from './business-retention.controller.js';
 import { BusinessTerminationApplicationService } from './business-termination.application-service.js';
 import { BusinessTerminationController } from './business-termination.controller.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // Wrap the real evaluator so each route's required permission can be observed.
 const evaluateAccessSpy = vi.hoisted(() => vi.fn());
@@ -73,8 +74,8 @@ const emptyRepository = new Proxy(
   }
 ) as never;
 const reauthentication = {
-  assertFresh: () => Promise.resolve(),
-  assertServerStepUp: () => Promise.resolve(undefined)
+  assertFresh: () => Promise.resolve(PASSED_CHECK),
+  assertServerStepUp: () => Promise.resolve(PASSED_CHECK)
 };
 const make = <T>(Service: new (...args: never[]) => T): T =>
   new (Service as new (...args: unknown[]) => T)(

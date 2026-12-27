@@ -104,7 +104,7 @@ export const RETENTION_COLLECTIONS = {
 
 import {
   stepUpRecordFields,
-  type StepUpReceipt
+  type PassedSensitiveCheck
 } from '../auth/step-up/sensitive-operation-gate.js';
 import { assertWriteLimit } from './transaction-write-limit.js';
 const OPAQUE_REQUEST_PREFIX = 'retention_';
@@ -115,8 +115,6 @@ const PATIENT_REFERENCE_LISTS = [
 ] as const;
 
 interface RetentionCommand {
-  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
-  readonly stepUp?: StepUpReceipt;
   readonly idempotencyKey: string;
   readonly patientId: string;
   readonly actorRef: string;
@@ -125,7 +123,13 @@ interface RetentionCommand {
   readonly policy: ApprovedBusinessDeliveryPolicy;
 }
 
-export type ArchivePatientCommand = RetentionCommand;
+/** The operations that ask who is there again: archive, delete, legal hold. */
+interface SensitiveRetentionCommand extends RetentionCommand {
+  /** Confirmed again as the first read of the transaction. */
+  readonly check: PassedSensitiveCheck;
+}
+
+export type ArchivePatientCommand = SensitiveRetentionCommand;
 /** Internal synthetic capability only; callers cannot choose the audit actor. */
 export type ArchiveExpiredPatientCommand = Omit<
   RetentionCommand,
@@ -142,10 +146,10 @@ export interface ConfirmArchivedIdentityCommand extends RetentionCommand {
   readonly provisionalPatientId: string;
   readonly reasonCode: Exclude<RetentionReasonCode, 'retention_expired'>;
 }
-export interface PermanentlyDeletePatientCommand extends RetentionCommand {
+export interface PermanentlyDeletePatientCommand extends SensitiveRetentionCommand {
   readonly reasonCode: RetentionReasonCode;
 }
-export interface SetPatientLegalHoldCommand extends RetentionCommand {
+export interface SetPatientLegalHoldCommand extends SensitiveRetentionCommand {
   readonly hold: boolean;
   readonly reasonCode: RetentionReasonCode;
 }
@@ -328,13 +332,13 @@ function planRetention(input: {
   readonly command: RetentionCommand;
   readonly requestId: string;
   readonly patient: Record<string, unknown>;
+  /** From the check's receipt; false for the operations that ask for none. */
+  readonly reauthenticated: boolean;
   readonly dependenciesReconciled?: boolean;
 }): ReturnType<typeof planRetentionOperation> {
   const archivedAt = stringField(input.patient, 'archivedAt') ?? null;
   const recoverableUntil =
     stringField(input.patient, 'restorableUntil') ?? null;
-  const requiresReauthentication =
-    input.operation === 'archive' || input.operation === 'permanent_delete';
   try {
     return planRetentionOperation({
       operation: input.operation,
@@ -353,11 +357,11 @@ function planRetention(input: {
         scopeId: input.command.scope,
         requestId: input.requestId,
         authorizationReference: input.command.actorRef,
-        ...(requiresReauthentication
+        ...(input.reauthenticated
           ? { reauthenticationReference: input.command.actorRef }
           : {}),
         authorized: true,
-        reauthenticated: requiresReauthentication
+        reauthenticated: input.reauthenticated
       }
     });
   } catch (error) {
@@ -437,7 +441,7 @@ export class FirestoreBusinessRetentionRepository {
   public async archive(
     command: ArchivePatientCommand
   ): Promise<PatientArchivedResponse> {
-    return this.archivePatient(command, false);
+    return this.archivePatient(command, command.check);
   }
 
   /** No route, role grant, scheduler or human re-authentication is created. */
@@ -452,14 +456,16 @@ export class FirestoreBusinessRetentionRepository {
     }
     return this.archivePatient(
       { ...command, actorRef: RETENTION_EXPIRY_SYSTEM_ACTOR_REF },
-      true
+      'automatic'
     );
   }
 
   private async archivePatient(
-    command: ArchivePatientCommand,
-    automatic: boolean
+    command: RetentionCommand,
+    /** The system's own expiry archive has no person to ask again. */
+    check: PassedSensitiveCheck | 'automatic'
   ): Promise<PatientArchivedResponse> {
+    const automatic = check === 'automatic';
     const action = 'archive';
     // Automatic requests cannot replay a manually authorized operation's log.
     const identity = automatic
@@ -490,6 +496,8 @@ export class FirestoreBusinessRetentionRepository {
       .where('patientId', '==', command.patientId);
 
     return this.db.runTransaction(async (transaction) => {
+      const confirmed =
+        check === 'automatic' ? undefined : await check.confirm(transaction);
       const existingLog = await transaction.get(logRef);
       const replay = replayResult<PatientArchivedResponse>(existingLog, hash);
       if (replay.found) return replay.result;
@@ -542,7 +550,8 @@ export class FirestoreBusinessRetentionRepository {
               operation: 'archive',
               command,
               requestId,
-              patient
+              patient,
+              reauthenticated: confirmed?.reauthenticated === true
             });
       } catch (error) {
         if (error instanceof DomainError) throw new ConflictError();
@@ -590,7 +599,7 @@ export class FirestoreBusinessRetentionRepository {
         action,
         patientId: command.patientId,
         actorRef: command.actorRef,
-        ...stepUpRecordFields(command.stepUp),
+        ...stepUpRecordFields(confirmed),
         ...(automatic ? { reasonCode: RETENTION_EXPIRY_REASON_CODE } : {}),
         at: command.now,
         requestHash: hash,
@@ -636,7 +645,8 @@ export class FirestoreBusinessRetentionRepository {
         operation: 'restore',
         command,
         requestId,
-        patient
+        patient,
+        reauthenticated: false
       });
 
       const identity = validStoredIdentity(patient);
@@ -971,6 +981,7 @@ export class FirestoreBusinessRetentionRepository {
       // someone changed them meanwhile, and a refresh shows it.
       if (
         !archivedSnapshot.exists ||
+        !hasArchivedAt(archived) ||
         hasArchivedAt(provisional) ||
         provisional['identityReviewRequired'] !== true ||
         !stringArrayField(provisional, 'pendingArchivedPatientIds').includes(
@@ -980,15 +991,15 @@ export class FirestoreBusinessRetentionRepository {
       ) {
         throw new ConflictError();
       }
-      if (provisional['legalHold'] === true || archived['legalHold'] === true) {
-        throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
-      }
-      // Throws (409) unless the candidate is still archived and unrestored.
+      // What staff cannot clear themselves is said first; a hold or a booking
+      // settled before that would only be a wasted step.
+      // Throws (409) when the archive dates contradict each other.
       planRetention({
         operation: 'restore',
         command,
         requestId,
-        patient: archived
+        patient: archived,
+        reauthenticated: false
       });
 
       // The candidate must still match the lookup key, and no other active
@@ -1046,9 +1057,7 @@ export class FirestoreBusinessRetentionRepository {
       const provisionalState = await transaction.get(states.doc(provisionalId));
       const archivedState = await transaction.get(states.doc(archivedId));
 
-      // Two follow-up states are never merged by guesswork, and the merged
-      // guard must still respect the per-patient booking limit: fail closed.
-      // States first: settling a booking would only be a wasted step.
+      // Two follow-up states are never merged by guesswork.
       if (provisionalState.exists && archivedState.exists) {
         throw new ConflictError(undefined, 'PATIENT_MERGE_FOLLOW_UPS_CONFLICT');
       }
@@ -1058,9 +1067,6 @@ export class FirestoreBusinessRetentionRepository {
           ...guardAppointmentIds(provisionalGuard)
         ])
       ];
-      if (activeIds.length > ACTIVE_BOOKING_LIMIT) {
-        throw new ConflictError(undefined, 'PATIENT_MERGE_BOOKING_LIMIT');
-      }
 
       // Same restore projections as the plain restore. The moved bookings are
       // this return visit, so they are re-added too (their event ids differ
@@ -1098,6 +1104,15 @@ export class FirestoreBusinessRetentionRepository {
           calendarJobs.length +
           9
       );
+
+      // Now what staff can clear: the hold, then the per-patient booking limit
+      // the merged guard must still respect.
+      if (provisional['legalHold'] === true || archived['legalHold'] === true) {
+        throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
+      }
+      if (activeIds.length > ACTIVE_BOOKING_LIMIT) {
+        throw new ConflictError(undefined, 'PATIENT_MERGE_BOOKING_LIMIT');
+      }
 
       const response: PatientIdentityConfirmedResponse = {
         patientId: archivedId,
@@ -1234,6 +1249,7 @@ export class FirestoreBusinessRetentionRepository {
       .doc(command.patientId);
 
     return this.db.runTransaction(async (transaction) => {
+      const confirmed = await command.check.confirm(transaction);
       const existingLog = await transaction.get(logRef);
       const replay = replayResult<PatientPermanentlyDeletedResponse>(
         existingLog,
@@ -1267,6 +1283,7 @@ export class FirestoreBusinessRetentionRepository {
         command,
         requestId,
         patient,
+        reauthenticated: confirmed.reauthenticated,
         dependenciesReconciled: true
       });
       const calendarJobs = planRetentionCalendarProjections({
@@ -1434,7 +1451,7 @@ export class FirestoreBusinessRetentionRepository {
         action,
         patientId: command.patientId,
         actorRef: command.actorRef,
-        ...stepUpRecordFields(command.stepUp),
+        ...stepUpRecordFields(confirmed),
         at: command.now,
         requestHash: hash,
         reasonCode: command.reasonCode,
@@ -1462,6 +1479,7 @@ export class FirestoreBusinessRetentionRepository {
       .doc(command.patientId);
 
     return this.db.runTransaction(async (transaction) => {
+      const confirmed = await command.check.confirm(transaction);
       const existingLog = await transaction.get(logRef);
       const replay = replayResult<PatientLegalHoldResponse>(existingLog, hash);
       if (replay.found) return replay.result;
@@ -1482,7 +1500,7 @@ export class FirestoreBusinessRetentionRepository {
         action,
         patientId: command.patientId,
         actorRef: command.actorRef,
-        ...stepUpRecordFields(command.stepUp),
+        ...stepUpRecordFields(confirmed),
         at: command.now,
         requestHash: hash,
         reasonCode: command.reasonCode,

@@ -21,7 +21,10 @@ export const StaffSessionClientConfigResponseSchema = z
   .object({
     apiKey: z.string().min(1),
     authDomain: z.string().min(1),
-    projectId: z.string().min(1)
+    projectId: z.string().min(1),
+    // Whether signing in still sets up and asks for the Firebase second factor
+    // (STAFF-STEP-UP-2026-12-17). Absent, from an older API, means `firebase`.
+    loginSecondFactor: z.enum(['firebase', 'none']).optional()
   })
   .strict();
 

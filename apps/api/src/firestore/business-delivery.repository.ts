@@ -28,7 +28,7 @@ import { parseStoredRecord } from './stored-record.js';
 
 import {
   stepUpRecordFields,
-  type StepUpReceipt
+  type PassedSensitiveCheck
 } from '../auth/step-up/sensitive-operation-gate.js';
 export const MILESTONE_ACKNOWLEDGEMENT_LOG = 'bd_milestone_acknowledgement_log';
 
@@ -46,8 +46,8 @@ export interface AcknowledgeMilestoneCommand {
   readonly launchDate?: string;
   /** sha256 of the server-verified staff UID. */
   readonly actorRef: string;
-  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
-  readonly stepUp?: StepUpReceipt;
+  /** Confirmed again as the first read of the transaction. */
+  readonly check: PassedSensitiveCheck;
   readonly now: string;
   readonly policy: ApprovedBusinessDeliveryPolicy;
 }
@@ -59,8 +59,8 @@ export interface CorrectLaunchDateCommand {
   readonly reasonCode: LaunchDateCorrectionReason;
   /** sha256 of the server-verified staff UID. */
   readonly actorRef: string;
-  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
-  readonly stepUp?: StepUpReceipt;
+  /** Confirmed again as the first read of the transaction. */
+  readonly check: PassedSensitiveCheck;
   readonly now: string;
   readonly policy: ApprovedBusinessDeliveryPolicy;
 }
@@ -226,6 +226,7 @@ export class FirestoreBusinessDeliveryRepository {
       .doc(MILESTONE_ACKNOWLEDGEMENTS_DOC);
     const hash = requestHash(command);
     return this.db.runTransaction(async (transaction) => {
+      const confirmed = await command.check.confirm(transaction);
       const snapshot = await transaction.get(ref);
       const stored = readAcknowledgements(snapshot);
       const existing = stored?.[command.milestoneId];
@@ -273,7 +274,7 @@ export class FirestoreBusinessDeliveryRepository {
           milestoneId: command.milestoneId,
           revision: next,
           ...entry,
-          ...stepUpRecordFields(command.stepUp)
+          ...stepUpRecordFields(confirmed)
         }
       );
       return { revision: next, replayed: false };
@@ -294,6 +295,7 @@ export class FirestoreBusinessDeliveryRepository {
       .update(JSON.stringify([command.launchDate, command.reasonCode]))
       .digest('hex');
     return this.db.runTransaction(async (transaction) => {
+      const confirmed = await command.check.confirm(transaction);
       const stored = readAcknowledgements(await transaction.get(ref));
       const corrections = stored?.launch_corrections ?? [];
       const revision = stored?.revision ?? 0;
@@ -351,7 +353,7 @@ export class FirestoreBusinessDeliveryRepository {
           action: 'launch_date_corrected',
           revision: next,
           ...entry,
-          ...stepUpRecordFields(command.stepUp)
+          ...stepUpRecordFields(confirmed)
         }
       );
       return { revision: next, replayed: false };
