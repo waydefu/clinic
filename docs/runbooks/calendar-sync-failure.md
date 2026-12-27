@@ -28,6 +28,7 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 - **員工決定之後又有新卡片，前一次的寫回就不送了**：以新卡片的決定為準。正式預約的那筆工作
   （`outbox_jobs`，編號 `outbox_calendar_review_` 開頭）會標成 `completed`，`lastError` 寫
   `Not sent: staff have a newer Google change to decide.`，不用重送。
+  已經進死信的不會自動收掉：重送這種工作之前，先確認那筆預約沒有新卡片在等，有就請員工處理卡片，不要重送。
 - **忙碌時段的紀錄讀不懂，事件又被刪掉**（紀錄檔 `calendar_sync_projection_unreadable`）：審核頁照樣開
   「忙碌時段被刪了」的卡片，時間寫的是事件最後在 Google 上的時間，同意後時段就重新開放。連事件最後的
   標題也讀不懂時，只會有一張「日曆上有一筆被刪掉了」：標成已處理不會打開時段，請工程師處理那筆紀錄。
