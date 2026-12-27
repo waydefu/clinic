@@ -973,6 +973,8 @@ async function post(path, body = {}, accepted = undefined) {
           client.request(nextPath, nextOptions),
         currentState: () => state,
         applyContractWrite: (writePath, writeBody, writeResult) => {
+          if (writePath.endsWith('/arrival-correction'))
+            contactReopened = writeResult?.contactReopened;
           if (
             !transport.applyEditWrite(
               state,
@@ -2314,13 +2316,23 @@ const CARD_ACTIONS = {
     path: 'arrival-correction',
     pending: '處理中…',
     working: `正在把到診改回${APPOINTMENT_STATUS_LABELS.confirmed}，請稍候。`,
-    // 到診會把「已改期、要打電話」那一件結掉，改回後不會自己回來。
+    // 到診會把「要打電話」那一件結掉；舊版伺服器不回這一欄，也不會放回，照舊提醒。
     done: (who) =>
-      `${who}已改回${APPOINTMENT_STATUS_LABELS.confirmed}。如果還沒通知客人新時間，請記得打電話。`,
+      `${who}已改回${APPOINTMENT_STATUS_LABELS.confirmed}。` +
+      (contactReopened === true
+        ? '要打電話通知客人的那一件已回到「要聯絡的客人」。'
+        : contactReopened === false
+          ? ''
+          : '如果還沒通知客人新時間，請記得打電話。'),
     failed: '未改回',
-    body: ({ reasonCode }) => ({ reasonCode })
+    body: ({ reasonCode }) => {
+      contactReopened = undefined;
+      return { reasonCode };
+    }
   }
 };
+// 到診改回的回應：那一件有沒有回到「要聯絡的客人」。
+let contactReopened;
 function runCardAction(kind, id, payload, control) {
   const plan = CARD_ACTIONS[kind] ?? cardModule.CARD_PLANS[kind];
   const who = appointmentTarget(state, id);
