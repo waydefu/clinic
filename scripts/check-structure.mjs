@@ -56,6 +56,7 @@ const requiredPaths = [
   'docs/design/test-only-operations-ui.md',
   'docs/legal/phase-1-privacy-approval-packet.md',
   'docs/product/phase-1-decision-register.md',
+  'docs/product/phase-1-owner-words.md',
   'docs/product/luna-local-project-completion-master-plan.md',
   'docs/product/luna-local-authorized-playbook.md',
   'docs/product/current-execution-and-approval-plan.md',
