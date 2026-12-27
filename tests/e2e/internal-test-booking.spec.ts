@@ -584,6 +584,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('#patient-env-boundary')).toContainText(
       '公開網址持有人可存取'
     );
+    // 頁面載好後還在代抓的圖檔先收完；測試先結束的話，那幾次代抓會報錯。
+    await page.unrouteAll({ behavior: 'wait' });
   });
 
   test('opt-in with valid empty read arrays shows the successful empty state', async ({
