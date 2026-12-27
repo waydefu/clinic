@@ -143,7 +143,7 @@ function assertVisitDue(timing, state, id, transition) {
     throw new Error(
       transition === 'arrive'
         ? '看診當天才能記到診。'
-        : '預約開始後才能記爽約。'
+        : '預約開始後才能標記爽約。'
     );
 }
 

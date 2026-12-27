@@ -8,11 +8,33 @@ export function escapeHtml(value) {
     .replaceAll("'", '&#039;');
 }
 /**
- * 短詞整組換行的句子：在標點後面、括號前後、時間後面、年份和日期之間切成一塊一塊，每一塊是一個
- * `.phrase`（inline-block），放不下就整塊到下一行。以前只在這些地方放 <wbr>，但 WebKit 的 keep-all 會
- * 改從「（」「：」後面斷，變成「12月31日（／三）12:／30」。`html` 已經跳脫過；標籤不從中間切開，
- * 裡面寫好的 <wbr> 也算一個切點。
+ * 一整塊換到下一行的短詞（`.phrase`），放大到比整行還寬才在裡面斷。它是一般的行內文字：做成
+ * inline-block，或在兩塊中間放 <wbr>，Chrome 算報讀名稱時都會多一個空格（「12月31日 （四）」）。
+ * 所以裡面本來會斷開的地方（空格、括號、冒號、「–」兩邊）各用一小段 nowrap 黏住；塊和塊之間能
+ * 斷開，靠 `.phrase` 和 `.cut` 後面那個不會唸出來的換行點（workbench.css）。`html` 已經跳脫過。
  */
+const LETTER = '(?:&[^;\\s]+;|\\d+|[^<>&\\s])';
+const GAP = '[ –—／/·:：（）「」『』，、；。]';
+const GLUED = new RegExp(
+  `((?:${LETTER})?(?:${GAP}+${LETTER})+${GAP}*|${LETTER}${GAP}+)`,
+  'g'
+);
+const glued = (html) =>
+  html
+    .split(/(<[^>]*>)/)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part.replace(GLUED, '<span class="nowrap">$1</span>')
+    )
+    .join('');
+/**
+ * 短詞整組換行的句子：在標點後面、括號前後、時間後面、年份和日期之間切成一塊一塊，每一塊是一個
+ * `.phrase`，放不下就整塊到下一行。`html` 已經跳脫過；標籤不從中間切開，裡面寫好的 <wbr> 也算
+ * 一個切點。
+ */
+/** 一塊放不下就整塊換行的短詞；`html` 已經跳脫過。 */
+export const phrase = (html) => `<span class="phrase">${glued(html)}</span>`;
 const CUT = '\u0000';
 export const phraseBreaks = (html) => {
   const pieces = [];
@@ -35,8 +57,7 @@ export const phraseBreaks = (html) => {
     ? pieces.join('')
     : pieces
         .map(
-          (text) =>
-            `<span class="phrase">${text.trimEnd()}</span>${text.endsWith(' ') ? ' ' : ''}`
+          (text) => `${phrase(text.trimEnd())}${text.endsWith(' ') ? ' ' : ''}`
         )
         .join('');
 };
@@ -46,7 +67,7 @@ const WHOLE =
 /**
  * 訊息那一類的句子照一般中文換行，只有上面那幾種小段整個一起換到下一行。引號裡的名稱放大後
  * 可能比整行還寬，所以是 phrase（放不下才在裡面斷），不是 nowrap；後面的標點放在同一塊，才不會
- * 自己掉到行首。兩個小段連在一起時中間沒有可以換行的地方，補一個 <wbr>。
+ * 自己掉到行首。兩個小段連在一起時中間沒有可以換行的地方，補一個 `.cut`。
  */
 const phraseParts = (text) =>
   String(text ?? '')
@@ -59,33 +80,40 @@ const phraseParts = (text) =>
             ? 'phrase'
             : 'nowrap'
           : part === '' && index > 0 && index < all.length - 1
-            ? 'wbr'
+            ? 'cut'
             : ''
     }));
 export const phraseHtml = (text) =>
   phraseParts(text)
-    .map(({ part, kind }) =>
-      kind === 'wbr'
-        ? '<wbr>'
-        : kind === ''
-          ? escapeHtml(part)
-          : `<span class="${kind}">${escapeHtml(part)}</span>`
-    )
+    .map(({ part, kind }) => {
+      const words = escapeHtml(part);
+      if (kind === 'phrase') return phrase(words);
+      return kind === '' ? words : `<span class="${kind}">${words}</span>`;
+    })
     .join('');
 /** 同上，直接放進節點；文字照原樣，不經過 HTML。 */
-export const appendPhrases = (node, text, create = document) =>
+export const appendPhrases = (node, text, create = document) => {
+  const span = (className, ...inside) => {
+    const made = create.createElement('span');
+    made.className = className;
+    made.append(...inside);
+    return made;
+  };
   node.append(
     ...phraseParts(text).flatMap(({ part, kind }) =>
       kind === ''
         ? part || []
-        : kind === 'wbr'
-          ? create.createElement('wbr')
-          : Object.assign(create.createElement('span'), {
-              className: kind,
-              textContent: part
-            })
+        : span(
+            kind,
+            ...(kind === 'phrase' ? part.split(GLUED) : [part])
+              .map((words, index) =>
+                index % 2 ? span('nowrap', words) : words
+              )
+              .filter((words) => words !== '')
+          )
     )
   );
+};
 export function formatFullDate(value) {
   return new Intl.DateTimeFormat('zh-TW', {
     dateStyle: 'full',

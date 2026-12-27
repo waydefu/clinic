@@ -23,6 +23,7 @@ import { assertRenderable } from './trusted-html.js';
 import {
   escapeHtml,
   formatTime,
+  phrase,
   phraseBreaks,
   phraseHtml
 } from './ui-format.js';
@@ -345,7 +346,7 @@ function returningHtml(state) {
         `<li class="booking-row"><div><b>${escapeHtml(row.patient?.name ?? '這位客人')}</b>${telHtml(row.patient?.phone)}<p class="booking-hint">${wishHtml(row)}</p></div><button class="button button-primary" type="button" data-booking-pick="${escapeHtml(row.id)}" aria-label="幫${escapeHtml(row.patient?.name ?? '這位客人')}選回診時間">選時間</button></li>`
     )
     .join('');
-  return `${source}<h4>哪一位要回診？</h4><p class="booking-hint">名單是醫師說要回診、還沒約的客人。沒有的，先到<span class="phrase">「回診」</span>登錄，或改約初診。</p>${rows === '' ? '<p class="booking-empty">現在沒有要約回診的客人。</p>' : `<ul class="booking-rows">${rows}</ul>`}`;
+  return `${source}<h4>哪一位要回診？</h4><p class="booking-hint">名單是醫師說要回診、還沒約的客人。沒有的，先到${phrase('「回診」')}登錄，或改約初診。</p>${rows === '' ? '<p class="booking-empty">現在沒有要約回診的客人。</p>' : `<ul class="booking-rows">${rows}</ul>`}`;
 }
 
 /** 已經知道是哪一位（從看診紀錄約回診）：一張卡，可以換一位。 */

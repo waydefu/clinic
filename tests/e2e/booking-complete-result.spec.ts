@@ -678,7 +678,8 @@ const retry = (page: Page) =>
   lookupStatus(page).getByRole('button', { name: '重試' }).click();
 
 // 先送出的那一次（A）晚回來。規則：晚送出、而且真的換過內容的，不被早送出的蓋掉；
-// 查詢只讀到原本的時間時，A 還是算數。
+// 查詢只讀到原本的時間時，A 還是算數。唯一例外是取消成功：取消了就不能再改，不看先後
+// 一律換成「預約已取消」，時間寫完成頁上最新的那個。
 test.describe('先送出的晚回來：後來發生的事 × 最後的結果', () => {
   type Look = {
     title: string;
@@ -704,6 +705,10 @@ test.describe('先送出的晚回來：後來發生的事 × 最後的結果', (
   const CANCELLED: Look = {
     title: '預約已取消',
     text: /^2027年1月13日 星期三\s*15:00\s*已取消$/
+  };
+  const LATEST_CANCELLED: Look = {
+    title: '預約已取消',
+    text: /^2027年1月16日 星期六\s*16:00\s*已取消$/
   };
 
   async function expectLook(page: Page, look: Look) {
@@ -804,7 +809,15 @@ test.describe('先送出的晚回來：後來發生的事 × 最後的結果', (
           await expectLook(page, after);
           await answer(reply);
           await settled(page);
-          await expectLook(page, counts ? look : after);
+          const cancelled = first === '取消' && result === '成功';
+          await expectLook(
+            page,
+            counts
+              ? look
+              : cancelled && after === TO_LATEST
+                ? LATEST_CANCELLED
+                : after
+          );
         });
 
     test(`${first}結果不明，更早就送出的查詢才讀到新的時間：照新的時間放回來`, async ({
@@ -821,6 +834,21 @@ test.describe('先送出的晚回來：後來發生的事 × 最後的結果', (
       await expectLook(page, TO_LATEST);
     });
   }
+
+  test('取消成功之後，更晚送出的改期才回來：仍然是已取消', async ({ page }) => {
+    const { take } = await complete(page);
+    await openCard(page);
+    await cancel(page);
+    const first = await take(1);
+    await look(page, { startsAt: FIRST });
+    await reschedule(page);
+    const second = await take(2);
+    await first.answer();
+    await expectLook(page, CANCELLED);
+    await second.answer({ startsAt: LATEST });
+    await settled(page);
+    await expectLook(page, CANCELLED);
+  });
 });
 
 test.describe('結果不明之後再送', () => {
@@ -898,6 +926,27 @@ test.describe('結果不明之後再送', () => {
     await settled(page);
     expect(new Set(sent.map(({ key }) => key)).size).toBe(3);
     await expect(google(page)).toBeHidden();
+  });
+
+  test('超過五分鐘的「重試」又不明，再重試被拒絕：最早那一次仍然不明，不放回來', async ({
+    page
+  }) => {
+    const { take, sent } = await complete(page);
+    await openCard(page);
+    await reschedule(page);
+    await (await take(1)).answer(LOST);
+    await expect(google(page)).toBeHidden();
+    await page.clock.setFixedTime(new Date(Date.parse(NOW) + 301_000));
+    await retry(page);
+    await (await take(2)).answer(LOST);
+    await expect(lookupStatus(page)).toHaveAttribute('data-state', 'error');
+    await retry(page);
+    await (await take(3)).answer(REFUSED);
+    await settled(page);
+    expect(sent[1]!.key).not.toBe(sent[0]!.key);
+    expect(sent[2]!.key).toBe(sent[1]!.key);
+    await expect(google(page)).toBeHidden();
+    await expect(reminder(page)).toBeHidden();
   });
 
   test('超過五分鐘才按「重試」：是新的請求，被拒絕也不放回來', async ({

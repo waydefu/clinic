@@ -267,7 +267,7 @@
           aria-labelledby="patient-title"
         >
           <div class="patient-hero-inner">
-            <h1 id="patient-title">線上<wbr />門診預約</h1>
+            <h1 id="patient-title">線上<span class="cut"></span>門診預約</h1>
             <!-- 2026-11-16：手機不顯示資訊卡，卡住的人要捲到頁尾才找得到電話；
                  這行只在手機顯示，純文字不是連結（2026-10-20 決定）。 -->
             <p class="booking-hero-phone">
@@ -312,10 +312,9 @@
                 <strong>電話</strong>
                 <span>02-2577-1314</span>
                 <span
-                  ><span class="phone">0800-000-913</span><wbr /><span
-                    class="keep-phrase"
-                    >（免付費）</span
-                  ></span
+                  ><span class="phone">0800-000-913</span
+                  ><span class="cut"></span
+                  ><span class="keep-phrase">（免付費）</span></span
                 >
               </li>
               <li>
@@ -374,7 +373,9 @@
             >
               <div class="booking-choice-flow">
                 <div class="booking-panel-heading">
-                  <h2 id="booking-type-heading">這次是初診<wbr />還是回診？</h2>
+                  <h2 id="booking-type-heading">
+                    這次是初診<span class="cut"></span>還是回診？
+                  </h2>
                 </div>
                 <div class="service-choice-grid">
                   <button
@@ -416,7 +417,10 @@
                         aria-hidden="true"
                       >
                         <use href="#ret" /></svg></span
-                    ><strong>回診</strong><span>約時間、改期或取消</span>
+                    ><strong>回診</strong
+                    ><span class="keep-phrase"
+                      >約時間、<span class="cut"></span>改期或取消</span
+                    >
                     <svg
                       class="icon"
                       width="1em"
@@ -481,7 +485,9 @@
                   </button>
                 </div>
                 <div class="booking-panel-title">
-                  <h2 id="slot-choice-heading">選擇日期<wbr />與時段</h2>
+                  <h2 id="slot-choice-heading">
+                    選擇日期<span class="cut"></span>與時段
+                  </h2>
                 </div>
               </div>
               <div
@@ -528,7 +534,9 @@
                   </button>
                 </div>
                 <div class="booking-panel-title">
-                  <h2 id="confirmation-heading">填寫<wbr />基本資料</h2>
+                  <h2 id="confirmation-heading">
+                    填寫<span class="cut"></span>基本資料
+                  </h2>
                   <!-- 字緊接在標籤後面：中間有換行的話，第一行會比第二行多一格空白。 -->
                   <!-- prettier-ignore -->
                   <div id="booking-slot-gone" class="form-status" data-state="error" hidden><span id="booking-slot-gone-text"></span>
@@ -728,7 +736,12 @@
                      而且沒有任何痕跡。上限 120 字，與工作臺的 noteText 一致。 -->
                         <label
                           ><span class="field-label keep-phrase"
-                            >想先告訴<wbr />診所的事<wbr />（選填）</span
+                            ><span
+                              >想先告訴<span class="cut"></span>診所的事<span
+                                class="cut"
+                              ></span
+                              >（選填）</span
+                            ></span
                           >
                           <textarea
                             id="patient-note"
@@ -740,7 +753,10 @@
                           <span
                             id="patient-note-hint"
                             class="field-hint keep-phrase"
-                            >最多 120 字。<wbr />不要寫病情<wbr />或健康資料，<wbr />看診時再說。</span
+                            >最多 120 字。<span class="cut"></span
+                            >不要寫病情<span class="cut"></span
+                            >或健康資料，<span class="cut"></span
+                            >看診時再說。</span
                           >
                         </label>
 
@@ -878,7 +894,9 @@
     >
       <div class="booking-management-heading-row">
         <div>
-          <h2 id="booking-management-heading">查詢／<wbr />取消回診</h2>
+          <h2 id="booking-management-heading">
+            查詢／<span class="cut"></span>取消回診
+          </h2>
         </div>
         <button
           id="booking-management-close"

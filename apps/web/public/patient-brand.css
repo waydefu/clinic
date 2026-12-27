@@ -547,7 +547,7 @@ button.patient-slot-date {
         auto;
     }
     .booking-facts .keep-phrase wbr,
-    .booking-facts .phone + wbr {
+    .booking-facts .phone + .cut {
       display: none;
     }
   }

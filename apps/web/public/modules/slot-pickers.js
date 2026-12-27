@@ -1,8 +1,8 @@
 import { bookableSlots } from './admin-view.js';
-import { PERMISSIONS } from './constants.js';
 import { noticeMemory } from './contact-view-model.js';
 import { decisionExtras } from './followup-page.js';
 import { whenFree } from './press.js';
+import { followUpSlotHtml } from './slot-hold.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import {
@@ -97,7 +97,10 @@ export async function reschedulePicker(ctx, form, appointmentId) {
     (now === before || now === document.body) &&
     !now.matches('input, select, textarea')
   )
-    form.querySelector('[data-slot-host] [tabindex="0"]')?.focus();
+    // 按「改期」時就捲到定位了：月曆接手焦點，頁面不跟著捲。
+    form
+      .querySelector('[data-slot-host] [tabindex="0"]')
+      ?.focus({ preventScroll: true });
 }
 
 /** 選好的時段剛被約走：放掉它、重讀那個月，只把月曆換上最新的，其他填好的留著。 */
@@ -150,34 +153,12 @@ function mountReschedule(ctx, form, appointmentId) {
 const picks = new Map();
 const recorded = new Map(); // 已經記下的回診決定：預約編號 → 送出的內容
 
-/**
- * 直接約回診時段只在還沒約過、有可帶的看診項目、且角色同時能登錄回診與建立
- * 預約時提供。
- */
-export function followUpAllowed(state, appointmentId) {
-  const permissions = state.session?.permissions ?? [];
-  return (
-    state.appointments.find((item) => item.id === appointmentId)?.itemIds
-      ?.length > 0 &&
-    state.followUps.find((item) => item.appointmentId === appointmentId)
-      ?.scheduledAppointmentId === undefined &&
-    permissions.includes(PERMISSIONS.MANAGE_FOLLOW_UP) &&
-    permissions.includes(PERMISSIONS.CREATE_BOOKING)
-  );
-}
-
-/** 選了「需要回診」才掛月曆；不能用的（沒權限、已約過）就把空位拿掉。 */
+/** 選了「需要回診」才掛月曆；位子由 slot-hold.js 的 holdFollowUpSlot 先佔好。 */
 export async function followUpPicker(ctx, form) {
-  const id = form.dataset.followUpForm;
   const group = form.querySelector('[data-follow-up-slot]');
-  if (!followUpAllowed(ctx.state, id)) return group.remove();
   if (!(await stylesReady(group))) return;
-  group.className = 'follow-up-field follow-up-slot';
-  group.innerHTML = assertRenderable(
-    '<p class="field-label"><span>直接約<span class="nowrap">回診時段</span><span class="nowrap">（可以不選）</span></span></p><div class="slot-host" data-slot-host role="group" aria-label="回診時段"></div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>'
-  );
-  group.hidden = false;
-  bindForm(ctx, form, group);
+  group.innerHTML = assertRenderable(followUpSlotHtml());
+  bindForm(ctx, form);
   mountFollowUp(ctx, form, group);
 }
 
@@ -318,12 +299,8 @@ async function saveAndBook(ctx, form, slotId, extras) {
 }
 
 // 選了時段才接手送出；沒選就放給原本的回診決定處理。第一步成功後表單要留著，
-// 所以把這一張記進 editingFollowUps。改選別項時月曆收起來（月曆本身留著）。
-function bindForm(ctx, form, group) {
-  form.addEventListener('change', (event) => {
-    if (event.target.name === 'status')
-      group.hidden = event.target.value !== 'required';
-  });
+// 所以把這一張記進 editingFollowUps。
+function bindForm(ctx, form) {
   form.addEventListener('submit', (event) => {
     const slotId =
       form.elements.status.value === 'required'

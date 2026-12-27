@@ -724,16 +724,22 @@ new ResizeObserver(() => {
 }).observe(tabs);
 
 let statusSettle;
+let statusSeen = false; // 訊息黏夠久了；等放開的時候又來了新的一句，新的照樣黏滿六秒
+const settleStatus = () => {
+  if (statusSeen) elements.status.dataset.settled = '';
+};
 function message(text, tone = 'info', anchorId, retry) {
   statusHash = window.location.hash;
   setText(elements.status, text);
   elements.status.dataset.state = tone;
   // 成功的訊息黏在頂端幾秒就夠了；之後回到原來的位置，不一直蓋住下面的內容。
   window.clearTimeout(statusSettle);
+  statusSeen = false;
   delete elements.status.dataset.settled;
   if (tone === 'success')
     statusSettle = window.setTimeout(() => {
-      elements.status.dataset.settled = '';
+      statusSeen = true;
+      afterPress(settleStatus);
     }, 6000);
   const target = anchorId === undefined ? undefined : elements[anchorId];
   if (inlineStatus !== undefined && inlineStatus !== target) {
@@ -1210,7 +1216,7 @@ function dailyStylesReady(draw) {
 // Date.now()。按鈕先標成停用的樣子並說明原因，按下時再用當下時間判斷一次。
 const VISIT_NOT_DUE = {
   arrive: '看診當天才能記到診。',
-  no_show: '預約開始後才能記爽約。'
+  no_show: '預約開始後才能標記爽約。'
 };
 let isVisitDue;
 let visitTiming;
@@ -1488,8 +1494,8 @@ const pickerContext = {
 };
 const pickerTurn = latestTurn();
 async function picker(name, host, ...args) {
-  if (!host.hasChildNodes())
-    host.innerHTML = assertRenderable('<span role="status">載入月曆中…</span>');
+  // 進來時已經佔好月曆的位子（slot-hold.js）；讀不到就收回，按「重試」再佔一次。
+  const waiting = host.innerHTML;
   // 「約回診」會先後要求畫初診、回診兩次；後面那次的程式可能先載好。
   const isLatest = pickerTurn(host);
   let pickers;
@@ -1504,16 +1510,21 @@ async function picker(name, host, ...args) {
     host.innerHTML = assertRenderable(
       `<span role="alert">月曆目前無法載入。</span><button class="button" type="button">${pickers ? '重試' : '重新整理頁面'}</button>`
     );
-    host.lastElementChild.onclick = () =>
-      pickers ? picker(name, host, ...args) : location.reload();
+    host.lastElementChild.onclick = () => {
+      if (!pickers) return location.reload();
+      host.innerHTML = assertRenderable(waiting);
+      return picker(name, host, ...args);
+    };
   }
 }
 
 function pickFollowUpSlots(forms) {
   for (const form of forms) {
     const group = form.querySelector('[data-follow-up-slot]:empty');
-    if (group && form.elements.status.value === 'required')
-      picker('followUpPicker', group, form);
+    if (group && form.elements.status.value === 'required') {
+      if (followupPage.holdFollowUpSlot(state, form, group))
+        picker('followUpPicker', group, form);
+    }
   }
 }
 

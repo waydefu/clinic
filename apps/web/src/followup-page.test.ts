@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { phraseBreaks } from '../public/modules/ui-format.js';
 import { PERMISSIONS } from '../public/modules/constants.js';
 import { initialState } from '../public/modules/state-schema.js';
 
@@ -142,19 +143,21 @@ describe('最上面那一塊', () => {
   it('都做完了才說「要追的回診都處理完了」，並寫下一位哪天要追', async () => {
     const none = { rows: [], truncated: false };
     expect(await show(none)).toContain('要追的回診<wbr>都處理完了');
-    expect(await show(none)).not.toContain('下一位要追的');
+    expect((await show(none)).replace(/<[^>]+>/g, '')).not.toContain(
+      '下一位要追的'
+    );
     expect(
       await show({
         rows: [row({ nextCallOn: '2026-12-23' })],
         truncated: false
       })
-    ).toContain(
-      '<span class="phrase">下一位要追的：</span><span class="phrase">12月23日</span><span class="phrase">（三）</span>'
-    );
+    ).toContain(phraseBreaks('下一位要追的：12月23日（三）'));
   });
   it('還有要打的、名單沒讀完或讀不到、正在填的時候都不說', async () => {
     const left = await show({ rows: [row()], truncated: false });
-    expect(left).toMatch(/data-jump="contact-heading"[^>]*>要打 <b>1<\/b>/);
+    expect(left).toMatch(
+      /data-jump="contact-heading"[^>]*><span class="nowrap">要打 <b>1<\/b>/
+    );
     expect(left).not.toContain('都追完了');
     const none = { rows: [], truncated: false };
     for (const html of [
@@ -254,7 +257,7 @@ describe('the rows', () => {
     expect(html).toContain('合成客人甲');
     expect(html).toContain('href="tel:0912000111"');
     expect(html).toContain(
-      '診所取消：<b><span class="phrase">12月18日</span><span class="phrase">（五）</span><span class="phrase">14:00</span></b>'
+      `診所取消：<b>${phraseBreaks('12月18日（五）14:00')}</b>`
     );
     // 電話前有圖示；動作順序＝畫面順序，主要的在最右邊；沒有裸的 .button
     expect(html).toContain('class="followup-tel"');
@@ -262,12 +265,8 @@ describe('the rows', () => {
       [...html.matchAll(/data-contact-outcome="(\w+)"/g)].map((m) => m[1])
     ).toEqual(['do_not_contact', 'call_later', 'no_answer', 'reached']);
     expect(html).not.toMatch(/class="button"/);
-    expect(html).toContain(
-      '<span class="phrase">上次：</span><span class="phrase">沒接</span><span class="phrase">（12月17日）</span>'
-    );
-    expect(html).toContain(
-      '<span class="phrase">下次打電話：</span><span class="phrase">12月20日</span><span class="phrase">（日）</span>'
-    );
+    expect(html).toContain(phraseBreaks('上次：沒接（12月17日）'));
+    expect(html).toContain(phraseBreaks('下次打電話：12月20日（日）'));
     expect(html).toContain(
       '<option value="consultant_alpha" selected>合成諮詢師甲</option>'
     );
@@ -293,10 +292,8 @@ describe('the rows', () => {
     expect(missed).toContain(
       '<span class="contact-today">約好的日子過了</span>'
     );
-    expect(missed).toContain(
-      '<span class="phrase">下次打電話：</span><span class="phrase">12月14日</span>'
-    );
-    expect(missed).not.toContain('約好今天打');
+    expect(missed).toContain(phraseBreaks('下次打電話：12月14日'));
+    expect(missed.replace(/<[^>]+>/g, '')).not.toContain('約好今天打');
     expect(missed).toContain('class="contact-row is-today"');
     const overdue = contactRowHtml(
       row({ reason: 'overdue', appointmentId: 'appointment_beta' }),

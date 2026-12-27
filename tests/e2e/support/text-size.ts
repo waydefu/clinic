@@ -140,7 +140,7 @@ export const splitWords = (page: Page, scope: string, sentence: string) =>
         return tops.length;
       };
       const words =
-        /\d+月\d+日|（[一二三四五六日]）|[週星期]+[一二三四五六日]|\d{1,2}:\d{2}(?:–\d{1,2}:\d{2})?|(?:初診|回診|電話末三碼) \d+|\d+ (?:位|筆|個時段|分鐘)|(?<![^，。、；：？！（）「」\s])[^，。、；：？！（）「」\s]{2,8}(?![^，。、；：？！（）「」\s])/g;
+        /\d+月\d+日|（[一二三四五六日]）|[週星期]+[一二三四五六日]|\d{1,2}:\d{2}(?:–\d{1,2}:\d{2})?|(?:初診|回診) \d+|\d+ (?:位|筆|個時段|分鐘)|(?<![^，。、；：？！（）「」\s])[^，。、；：？！（）「」\s]{2,8}(?![^，。、；：？！（）「」\s])/g;
       const split = new Set<string>();
       for (const part of document.querySelectorAll(root)) {
         const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);

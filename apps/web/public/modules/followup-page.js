@@ -22,6 +22,7 @@ import {
   splitContacts,
   telHref
 } from './contact-view-model.js';
+export { holdFollowUpSlot } from './slot-hold.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { afterPress, pressing, styleWhenFree, whenFree } from './press.js';
 import { assertRenderable } from './trusted-html.js';
@@ -30,6 +31,7 @@ import { scrollToElement } from './scroll-motion.js';
 import {
   escapeHtml,
   formatTime,
+  phrase,
   phraseBreaks,
   phraseHtml
 } from './ui-format.js';
@@ -148,7 +150,7 @@ function ownerParts(row, state) {
   );
   const name = current?.displayName ?? known?.displayName;
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
-  const text = `<p class="contact-owner"><span>誰在追：${current === undefined ? `<span class="phrase">${shown}</span>` : `<b class="phrase">${escapeHtml(shown)}</b>`}</span></p>`;
+  const text = `<p class="contact-owner"><span>誰在追：${current === undefined ? phrase(shown) : `<b>${phrase(escapeHtml(shown))}</b>`}</span></p>`;
   // 未到與過了時間還沒處理的：先處理那筆預約，這裡改不了誰在追。
   if (roster === undefined || row.reason === 'overdue')
     return { text, field: '' };
@@ -164,7 +166,7 @@ function ownerParts(row, state) {
 
 function formHtml({ kind, value }, today) {
   const later = kind === 'call_later';
-  return `<div class="contact-form" data-contact-form="${kind}"><div class="contact-when"><label>${later ? '哪一天再打' : '<span>下次哪天打<span class="phrase">（可以不選）</span></span>'}<input type="date" name="nextCallOn" min="${today}" value="${escapeHtml(value)}"${later ? ' required' : ''}></label><p class="field-error" data-contact-error role="alert" hidden></p></div><button class="button button-tertiary" type="button" data-contact-cancel>先不要</button><button class="button button-primary" type="button" data-contact-send>${later ? '記下，之後再打' : '記下沒接'}</button></div>`;
+  return `<div class="contact-form" data-contact-form="${kind}"><div class="contact-when"><label>${later ? '哪一天再打' : `<span>下次哪天打${phrase('（可以不選）')}</span>`}<input type="date" name="nextCallOn" min="${today}" value="${escapeHtml(value)}"${later ? ' required' : ''}></label><p class="field-error" data-contact-error role="alert" hidden></p></div><button class="button button-tertiary" type="button" data-contact-cancel>先不要</button><button class="button button-primary" type="button" data-contact-send>${later ? '記下，之後再打' : '記下沒接'}</button></div>`;
 }
 
 // 為什麼要聯絡，用今天、找預約同一套狀態圖示；沒列到的是未到與過了時間還沒處理。
@@ -445,7 +447,7 @@ function unbookedHtml(state) {
     .map(({ appointment, decision }) => {
       const id = escapeHtml(appointment.id);
       const item = appointment.itemLabel
-        ? `<span class="phrase">${escapeHtml(appointment.itemLabel)}，</span>`
+        ? phrase(`${escapeHtml(appointment.itemLabel)}，`)
         : '';
       // 項目寫在前面：「（三）」後面接逗號，中間會空一格。
       const why =
@@ -479,12 +481,12 @@ export function summaryHtml(
       ['contact-heading', '要打', calls],
       ['follow-up-workflow-heading', '沒登錄', unregistered],
       ['follow-up-pending-heading', '沒約', unbooked],
-      ['contact-overdue', '過了時間', overdue]
+      ['contact-overdue', '過了時間', overdue, '另有<span class="cut"></span>']
     ]
       .filter(([, , count]) => count > 0)
       .map(
-        ([id, label, count]) =>
-          `<button type="button" data-jump="${id}">${label} <b>${count}</b></button>`
+        ([id, label, count, more = '']) =>
+          `<button type="button" data-jump="${id}">${more}<span class="nowrap">${label} <b>${count}</b></span></button>`
       )
       .join('');
   }

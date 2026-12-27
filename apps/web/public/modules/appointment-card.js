@@ -19,9 +19,10 @@ import { icon } from './icons.js';
 import { telHref } from './contact-view-model.js';
 import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
 import { scrollToElement } from './scroll-motion.js';
+import { slotHoldHtml } from './slot-hold.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
-import { escapeHtml, phraseHtml } from './ui-format.js';
+import { escapeHtml, phrase, phraseHtml } from './ui-format.js';
 import {
   appointmentTarget,
   notesEditable,
@@ -212,7 +213,7 @@ const BLOCKED_WORD = {
   arrived: '已到診',
   completed: '已完成',
   cancelled: '已取消',
-  no_show: '已記爽約'
+  no_show: '已標記爽約'
 };
 /**
  * 找預約勾選後不能按的原因。`closed`＝狀態不能一起處理的（擋兩顆），`early`＝還沒開始的
@@ -225,18 +226,18 @@ export function batchWhy(closed, early, total) {
     closed.length === 0
       ? ''
       : total > 1
-        ? `${[...new Set(words)].map((word) => `${word} ${words.filter((each) => each === word).length} 筆`).join('、')}，不能一起取消或記爽約。`
+        ? `${[...new Set(words)].map((word) => `${word} ${words.filter((each) => each === word).length} 筆`).join('、')}，不能一起取消或標記爽約。`
         : first === BLOCKED_WORD.arrived
-          ? `這筆${first}，要取消或記爽約請打開它。`
-          : `這筆${first}，不能再取消或記爽約。`;
+          ? `這筆${first}，要取消或標記爽約請打開它。`
+          : `這筆${first}，不能再取消或標記爽約。`;
   const noShow =
     early === undefined
       ? '「標記爽約」目前無法載入，請重新整理後再試。'
       : early.length === 0
         ? ''
         : total > 1
-          ? `還沒開始 ${early.length} 筆，不能記爽約。`
-          : '還沒開始的預約不能記爽約。';
+          ? `還沒開始 ${early.length} 筆，不能標記爽約。`
+          : '還沒開始的預約不能標記爽約。';
   return { both, noShow };
 }
 
@@ -308,7 +309,7 @@ function factsHtml(state, appointment) {
       : '';
   const requested =
     appointment.status === 'cancellation_requested'
-      ? `<p class="appt-legacy">這筆原本寫著<span class="phrase">「取消待確認」，</span>現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按<span class="phrase">「取消預約」。</span></p>`
+      ? `<p class="appt-legacy">這筆原本寫著${phrase('「取消待確認」，')}現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按${phrase('「取消預約」。')}</p>`
       : '';
   const message = appointment.patientNote
     ? `<p class="appt-message"><span>客人留言</span>${escapeHtml(appointment.patientNote)}</p>`
@@ -360,7 +361,7 @@ const panelsHtml = (appointment) => {
   const close = (label) =>
     `<button class="button button-tertiary" type="button" data-card-panel-close>${label}</button>`;
   return [
-    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden><p class="appt-panel-who">改期，原本是：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><span class="appt-error" data-slot-error role="alert"></span><input type="hidden" name="slotId"><div class="appt-panel-actions"><p data-reschedule-hint></p>${close('不改期')}<button class="button button-primary" type="submit">確認改期</button></div></div>`,
+    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden><p class="appt-panel-who">改期，原本是：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><span class="appt-error" data-slot-error role="alert"></span><input type="hidden" name="slotId"><div class="appt-panel-actions"><p data-reschedule-hint><span>還沒選日期</span><span>，還沒選是誰要改的</span></p>${close('不改期')}<button class="button button-primary" type="submit">確認改期</button></div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden><p class="appt-panel-who">取消這一筆：<b data-card-target></b></p>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><p data-cancel-hint>還沒選是誰要取消的</p>${close('不要取消')}<button class="button is-danger" type="submit">確認取消</button></div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>${countText(FLAG_REASON_MAX)}</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('先不加')}<button class="button button-primary" type="submit">加上注意</button></div></div>`,
     ...Object.entries(IDENTITY_ACTIONS).map(
@@ -383,7 +384,7 @@ function actionParts(state, appointment, options) {
   const html = (items) =>
     items.map((action) => actionHtml(state, appointment, action)).join('');
   const identity = html(list.filter(({ id }) => id in IDENTITY_ACTIONS));
-  // 「預約開始後才能記爽約」接在爽約按鈕後面，所以爽約自己一格。
+  // 「預約開始後才能標記爽約」接在爽約按鈕後面，所以爽約自己一格。
   const risk = list
     .filter(({ id }) => RISK_IDS.has(id))
     .map((action) => `<span>${actionHtml(state, appointment, action)}</span>`)
@@ -1036,7 +1037,19 @@ export async function showCardPanel(kind, opener) {
   current.opener = opener;
   placePanel(current.detail, form, opener);
   const host = form.querySelector('[data-slot-host]:empty');
-  if (host !== null) current.deps.mountReschedule(form, current.id);
+  if (host !== null) {
+    // 月曆還沒載好就先留好高度：下面捲到定位之後，頁面不再動。
+    const state = current.deps.getState();
+    const appointment = state.appointments.find(
+      (item) => item.id === current.id
+    );
+    host.innerHTML = assertRenderable(
+      slotHoldHtml(state, appointment.bookingKind, {
+        original: taipeiDate(appointment.startsAt)
+      })
+    );
+    current.deps.mountReschedule(form, current.id);
+  }
   form.scrollIntoView({ block: 'nearest' });
   // 第一次改期由月曆接手焦點；先放進表單，就分不出是不是人自己點的。
   if (host === null)

@@ -465,7 +465,7 @@
               class="subsection-title"
               tabindex="-1"
             >
-              看完了，還沒<wbr />登錄醫師指示
+              看完了，還沒<span class="cut"></span>登錄醫師指示
             </h3>
             <div
               id="follow-up-list"
@@ -483,7 +483,7 @@
               class="subsection-title"
               tabindex="-1"
             >
-              醫師要他<wbr />回診，還沒約
+              醫師要他<span class="cut"></span>回診，還沒約
             </h3>
             <div id="follow-up-pending-list"></div>
           </section>
@@ -507,7 +507,8 @@
           </div>
           <div id="appointment-filters" class="find-tools">
             <label class="find-search"
-              >姓名、電話或<wbr />病歷號<input
+              ><span>姓名、電話或<span class="cut"></span>病歷號</span
+              ><input
                 id="appointment-search"
                 type="search"
                 inputmode="search"
@@ -787,16 +788,25 @@
                 </fieldset>
                 <fieldset id="booking-items" class="chip-set">
                   <legend>
-                    看什麼<span class="phrase">（最多 5 項）</span>
+                    看什麼<span class="phrase"
+                      ><span class="nowrap">（最多 5 項）</span></span
+                    >
                   </legend>
                 </fieldset>
                 <fieldset id="booking-tags" class="chip-set">
-                  <legend>備註<span class="phrase">（可以不填）</span></legend>
+                  <legend>
+                    備註<span class="phrase"
+                      ><span class="nowrap">（可以不填）</span></span
+                    >
+                  </legend>
                 </fieldset>
                 <label
                   ><span
-                    >自己寫備註<span class="phrase">（不寫病情、</span
-                    ><span class="phrase">診斷、用藥）</span></span
+                    >自己寫備註<span class="phrase"
+                      ><span class="nowrap">（不寫病情、</span></span
+                    ><span class="phrase"
+                      ><span class="nowrap">診斷、用藥）</span></span
+                    ></span
                   ><input id="booking-note" maxlength="120" autocomplete="off"
                 /></label>
                 <fieldset
@@ -804,7 +814,9 @@
                   class="chip-set"
                   role="radiogroup"
                 >
-                  <legend>已經怎麼告訴客人<wbr />隱私政策</legend>
+                  <legend>
+                    已經怎麼告訴客人<span class="cut"></span>隱私政策
+                  </legend>
                 </fieldset>
                 <p id="booking-privacy-note" class="field-hint">
                   要先口頭告知，並給客人<a
@@ -855,19 +867,22 @@
               >已發布</span
             >
             <p class="section-description">
-              改完後下面會出現<span class="phrase">「發布」，</span
+              改完後下面會出現<span class="phrase"
+                ><span class="nowrap">「發布」，</span></span
               >按了客人才看得到新的時段。
             </p>
           </div>
           <div id="draft-schedule">
             <section class="st-block" aria-labelledby="st-weekly-title">
-              <h3 id="st-weekly-title">每週<wbr />固定時段</h3>
+              <h3 id="st-weekly-title">
+                每週<span class="cut"></span>固定時段
+              </h3>
               <p class="st-hint">按時段就能改時間。</p>
               <div id="schedule-weekly"></div>
               <form id="weekly-form" class="st-bar">
                 <p id="weekly-edit-what" class="st-edit-what" hidden></p>
                 <fieldset class="weekday-picker">
-                  <legend>加一段<wbr />時間到</legend>
+                  <legend>加一段<span class="cut"></span>時間到</legend>
                   <div class="st-chips">
                     <label class="st-chip"
                       ><input id="weekday-1" type="checkbox" value="1" /><span
@@ -979,7 +994,9 @@
               </form>
             </section>
             <section class="st-block" aria-labelledby="st-closure-title">
-              <h3 id="st-closure-title">某天某段<wbr />不開放</h3>
+              <h3 id="st-closure-title">
+                某天某段<span class="cut"></span>不開放
+              </h3>
               <p class="st-hint">只關當天的幾個小時，例如開會。</p>
               <ul id="schedule-closures" class="st-list"></ul>
               <form id="closure-form" class="st-bar">
@@ -1014,7 +1031,9 @@
               </form>
             </section>
             <section class="st-block" aria-labelledby="st-blocked-title">
-              <h3 id="st-blocked-title">營業時間內<wbr />也不開放的時段</h3>
+              <h3 id="st-blocked-title">
+                營業時間內<span class="cut"></span>也不開放的時段
+              </h3>
               <p class="st-hint">
                 醫師固定有事的時間。初診是整點或
                 <span class="nowrap">30 分</span>，回診是
@@ -1162,7 +1181,9 @@
             class="st-block governance-grid"
             aria-labelledby="st-delegation-title"
           >
-            <h3 id="st-delegation-title">讓櫃台可以<wbr />刪除預約</h3>
+            <h3 id="st-delegation-title">
+              讓櫃台可以<span class="cut"></span>刪除預約
+            </h3>
             <p class="st-hint">
               櫃台平常不能刪除。給他們授權碼，刪除時要輸入，紀錄會寫下用了哪一組。
             </p>
@@ -1208,7 +1229,9 @@
             </p>
           </div>
           <section class="st-block" aria-labelledby="st-announcement-title">
-            <h3 id="st-announcement-title">預約頁上的<wbr />公告</h3>
+            <h3 id="st-announcement-title">
+              預約頁上的<span class="cut"></span>公告
+            </h3>
             <div class="st-split">
               <form id="announcement-form" class="st-stack">
                 <label
@@ -1385,7 +1408,11 @@
           </div>
           <div id="audit-events" class="st-log"></div>
           <details class="st-fold">
-            <summary>日曆同步<span class="phrase">（維護用）</span></summary>
+            <summary>
+              日曆同步<span class="phrase"
+                ><span class="nowrap">（維護用）</span></span
+              >
+            </summary>
             <p class="st-hint">
               示範用：這裡不會真的連到 Google
               日曆。同步失敗的項目可按「重新排入」再試一次。

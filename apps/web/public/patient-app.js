@@ -1819,7 +1819,7 @@ function renderManagedAppointments() {
 function openBookingManagement(trigger, title = '查詢／取消回診') {
   if (bookingSubmissionPending) return;
   elements['booking-management-heading'].innerHTML = assertRenderable(
-    title.replace('／', '／<wbr>')
+    title.replace('／', '／<span class="cut"></span>')
   );
   elements['booking-management-close'].setAttribute(
     'aria-label',

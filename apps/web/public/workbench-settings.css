@@ -10,6 +10,26 @@
   syntax: '<number>';
 }
 
+@property --at {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --long {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --frame {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
+@property --left {
+  inherits: false;
+  initial-value: 0px;
+  syntax: '<length>';
+}
 @property --from {
   inherits: false;
   initial-value: 0;
@@ -224,6 +244,7 @@
 .weekday-picker legend {
   color: var(--ink-muted);
   margin-bottom: var(--space-2xs);
+  padding: 0;
 }
 
 /* 刪除：只有叉叉，旁邊的文字寫在 aria-label。 */
@@ -305,27 +326,34 @@
     var(--tint-quiet-1) 1px calc(100% / var(--hours))
   );
   border-radius: var(--radius-xs);
+  container-type: inline-size;
   display: flex;
   height: var(--control-height-md);
   position: relative;
 }
 
-/* 時間字比橫條窄時，橫條至少撐到放得下字，並貼在軸內。 */
+/* 色塊照真正的起訖畫；可以按的外框至少撐到放得下時間字，並貼在軸內。1cqw 是整條軸的
+   百分之一。 */
 .st-seg {
+  --at: calc(var(--from) * 1cqw);
+  --long: calc((var(--to) - var(--from)) * 1cqw);
+  --frame: max(var(--long), calc(11ch + var(--space-sm)));
+  --left: max(0px, min(var(--at), calc(100cqw - var(--frame))));
   align-items: center;
   background: linear-gradient(
-    90deg,
-    var(--tint-honey-1),
-    var(--tint-honey-2)
-      calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
-    var(--tint-leaf-1)
-      calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
-    var(--tint-leaf-2)
-      calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
-    var(--tint-mist-1)
-      calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
-    var(--tint-mist-2)
-  );
+      90deg,
+      var(--tint-honey-1),
+      var(--tint-honey-2)
+        calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
+      var(--tint-leaf-1)
+        calc((var(--noon) - var(--from)) / (var(--to) - var(--from)) * 100%),
+      var(--tint-leaf-2)
+        calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
+      var(--tint-mist-1)
+        calc((var(--dusk) - var(--from)) / (var(--to) - var(--from)) * 100%),
+      var(--tint-mist-2)
+    )
+    calc(var(--at) - var(--left)) 0 / var(--long) 100% no-repeat border-box;
   border: 1px solid var(--field-border);
   border-radius: var(--radius-xs);
   bottom: 0;
@@ -334,19 +362,33 @@
   display: flex;
   font: inherit;
   font-variant-numeric: tabular-nums;
-  left: max(
-    0px,
-    min(calc(var(--from) * 1%), calc(100% - 11ch - var(--space-sm)))
-  );
+  left: var(--left);
+  max-width: 100%;
   padding-inline: var(--space-2xs);
   position: absolute;
   top: 0;
-  max-width: 100%;
   white-space: nowrap;
-  width: max(
-    calc((var(--to) - var(--from)) * 1%),
-    calc(11ch + var(--space-sm))
-  );
+  width: var(--frame);
+}
+
+/* 窄畫面一天有兩段以上：一段一行，外框不互相蓋住；刪除鍵跟著排在同一行。 */
+@container (width < 40rem) {
+  .st-track:has(> .st-seg + .st-seg) {
+    display: grid;
+    height: auto;
+    row-gap: var(--space-3xs);
+  }
+
+  .st-track > .st-seg:not(:only-child) {
+    bottom: auto;
+    height: var(--control-height-md);
+    position: relative;
+  }
+
+  .st-track:has(> .st-seg + .st-seg) + .st-xs {
+    flex-direction: column;
+    gap: var(--space-3xs);
+  }
 }
 
 .st-off {
@@ -442,6 +484,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs);
+}
+
+.st-dock-actions .button {
+  white-space: nowrap;
 }
 
 .st-dock > .form-status,
@@ -881,6 +927,10 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 }
 
 @media (max-width: 30rem) {
+  .st-dock-actions .button {
+    padding-inline: var(--space-xs);
+  }
+
   .st-fields > label {
     flex: 1 1 9rem;
   }
@@ -918,6 +968,12 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   .st-day > .st-track {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+
+  .st-day > .st-track.st-track + .st-xs {
+    flex-direction: row;
+    gap: 0;
+    justify-content: flex-end;
   }
 
   .st-hours {
@@ -961,6 +1017,12 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   .st-day > .st-track {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+
+  .st-day > .st-track.st-track + .st-xs {
+    flex-direction: row;
+    gap: 0;
+    justify-content: flex-end;
   }
 
   .st-hours {

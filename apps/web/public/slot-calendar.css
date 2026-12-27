@@ -1,26 +1,12 @@
 /* 選時段的月曆（modules/slot-calendar.js）。打開建立預約、改期或約回診時才載入。
- * 可約的日子是淡葉綠（workbench.css 的變數）；選到的樣子在 workbench.css。 */
-.sc {
-  container-type: inline-size;
-  display: grid;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-.sc-nav {
-  display: grid;
-  grid-template-columns: var(--control-height-md) minmax(0, 1fr) var(
-      --control-height-md
-    );
-  gap: var(--space-2xs);
-  align-items: center;
-}
+ * 可約的日子是淡葉綠（workbench.css 的變數）；選到的樣子也在 workbench.css，格子的大小與排列
+ * 也在那裡：月曆載好之前先佔的位子（modules/slot-hold.js）要用。 */
 .sc-nav-button,
 .sc-month {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   color: var(--ink);
   font: inherit;
-  min-height: var(--control-height-md);
 }
 .sc-nav-button {
   background: var(--surface);
@@ -40,14 +26,6 @@
   max-width: 100%;
   min-width: 0;
 }
-.sc-month-body {
-  position: relative;
-}
-.sc-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--space-3xs);
-}
 /* 還沒讀到的月份：整片調淡，和「這天沒有時段」分得出來。 */
 .sc-grid.is-unread {
   opacity: 0.45;
@@ -56,23 +34,13 @@
   color: var(--ink-muted);
   text-align: center;
 }
-.sc-listed {
-  display: none;
-}
 .sc-day {
   background: var(--tint-leaf-1);
-  border: 1px solid var(--tint-leaf-2);
+  border-color: var(--tint-leaf-2);
   border-radius: var(--radius-sm);
   color: var(--ink);
   cursor: pointer;
-  display: grid;
-  font: inherit;
   font-variant-numeric: tabular-nums;
-  font-weight: var(--weight-bold);
-  min-height: var(--control-height-md);
-  min-width: 0;
-  padding: 0;
-  place-items: center;
   position: relative;
 }
 /* 不能約的日子：灰字、沒有底色也沒有框。 */
@@ -83,16 +51,6 @@
   cursor: default;
   font-weight: var(--weight-regular);
   opacity: 1;
-}
-/* 「今天」「原本」寫在數字下面，不用另外猜底線的意思。 */
-.sc-day small {
-  display: block;
-  font-size: var(--text-body);
-  font-weight: var(--weight-regular);
-  line-height: 1.2;
-}
-.sc-day:has(small) {
-  padding-block: var(--space-2xs) var(--space-3xs);
 }
 /* 焦點框要蓋過右邊與下面的鄰格，不能被它們遮住。 */
 .sc-day:focus-visible {
@@ -107,10 +65,6 @@
 .sc .sc-times-title {
   font-size: var(--text-body);
   margin: 0;
-}
-.sc-times {
-  display: grid;
-  gap: var(--space-xs);
 }
 .sc-part > p {
   color: var(--ink-muted);
@@ -128,36 +82,6 @@
 .sc .slot-chip:hover {
   border-width: 1px;
 }
-.sc-note,
-.sc-picked {
-  font-size: var(--text-body);
-  margin: 0;
-  overflow-wrap: anywhere;
-  word-break: keep-all;
-}
-.sc-note {
-  color: var(--ink-muted);
-}
-/* 正在讀、讀不到：蓋在調淡的日期上面，下面的內容不跟著跳動。 */
-.sc-status {
-  align-content: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  display: grid;
-  gap: var(--space-2xs);
-  inset: 50% auto auto 50%;
-  justify-items: center;
-  max-width: 100%;
-  padding: var(--space-xs) var(--space-sm);
-  position: absolute;
-  text-align: center;
-  transform: translate(-50%, -50%);
-  width: max-content;
-}
-.sc-status > .sc-note {
-  color: var(--ink);
-}
 .sc-status .button {
   min-height: var(--control-height-md);
   padding-block: 0;
@@ -169,35 +93,6 @@
 .sc-picked:empty {
   margin: 0;
 }
-.slot-host {
-  flex: 1 1 100%;
-  min-width: 0;
-}
-/* 七欄各放不下 44px（320px 手機、放大字級）時改成清單：只列有時段的日子，
- * 日期旁寫星期，不再需要星期列與空格。寬度用 rem，字放大時門檻跟著變大。 */
-@container (max-width: 19.99rem) {
-  .sc-nav {
-    grid-template-columns: 1fr 1fr;
-  }
-  .sc-month {
-    grid-column: 1 / -1;
-    order: -1;
-  }
-  .sc-grid {
-    grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
-    gap: var(--space-2xs);
-    min-height: 8rem;
-  }
-  .sc-weekday,
-  .sc-blank,
-  .sc .sc-day.is-empty {
-    display: none;
-  }
-  .sc-listed {
-    display: inline;
-  }
-}
-
 /* 高對比：底色會被系統抹掉。不能約的日子不畫框，選到的那天加粗框。 */
 @media (forced-colors: active) {
   .sc .sc-day.is-empty {

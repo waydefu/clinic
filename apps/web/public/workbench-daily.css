@@ -28,11 +28,6 @@
 .today-head .heading-date {
   overflow-wrap: anywhere;
 }
-/* 日期只在「到」的後面換行，不拆開月日。兩段各是一塊：標題是整組換行，中間沒有可以換行的地方。 */
-.today-head .heading-date > span {
-  display: inline-block;
-  white-space: nowrap;
-}
 .today-head h2 {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -391,8 +386,22 @@
   margin-inline: 0;
   padding-inline: var(--space-2xs);
 }
-.appt-todo {
-  display: inline-block;
+/* 一件一段：放得下就整段換行，不從中間斷；比整行還寬（手機放大字）才用裡面的換行點，
+   件數後面那一個最後才用。 */
+.appt-todo > .cut::after {
+  content: none;
+}
+@container (max-width: 10.5rem) {
+  .appt-todo > .cut:not(.nowrap + .cut)::after {
+    content: '\200b';
+    content: '\200b' / '';
+  }
+}
+@container (max-width: 9.5rem) {
+  .appt-todo > .cut.cut.cut::after {
+    content: '\200b';
+    content: '\200b' / '';
+  }
 }
 .appt-ended > details > summary::-webkit-details-marker,
 .appt-more > summary::-webkit-details-marker {
@@ -496,9 +505,6 @@
 .appt-phone,
 .appt-when {
   font-variant-numeric: tabular-nums;
-}
-.phone-tail {
-  display: none;
 }
 .appt-what {
   display: flex;
@@ -1186,10 +1192,6 @@
   .appt-line > * {
     min-width: 0;
   }
-  .phone-full,
-  .phone-tail {
-    overflow-wrap: anywhere;
-  }
   /* 月曆要七欄各 44px：改期面板的內距縮小，月曆和上面的字左右對齊。 */
   .appt-panel:has(.slot-host) {
     padding-inline: var(--space-2xs);
@@ -1279,12 +1281,6 @@
   }
   .appt-row.is-find .appt-status {
     justify-self: end;
-  }
-  .appt-row.is-find .phone-full {
-    display: none;
-  }
-  .appt-row.is-find .phone-tail {
-    display: inline;
   }
   .appt-row.is-find .appt-consultant {
     display: none;
@@ -1405,9 +1401,9 @@
   .appt-row.appt-row.appt-row.is-find .appt-line {
     grid-template-areas:
       'sel name stat'
-      'sel when open'
+      'sel when when'
       'sel phone open'
-      'sel what what'
+      'sel what open'
       'sel cons cons';
     grid-template-columns: var(--control-height-md) minmax(0, 1fr) auto;
   }
@@ -1444,6 +1440,13 @@
       'stat stat'
       'open open';
     grid-template-columns: var(--control-height-md) minmax(0, 1fr);
+  }
+  /* 疊成一欄之後，一位和下一位之間畫一條線、留得比同一位裡面的距離大。 */
+  .appt-list:not(.is-find) > .appt-row + .appt-row {
+    border-top: 1px solid var(--line-strong);
+  }
+  .appt-list:not(.is-find) > .appt-row.appt-row.appt-row {
+    padding-block: var(--space-md);
   }
   /* 打開時多了諮詢師下拉：給它自己的一列，不擠到姓名與日期。 */
   .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.is-find.is-open
@@ -1617,6 +1620,10 @@
   box-sizing: border-box;
   height: var(--control-height-md);
   min-height: var(--control-height-md);
+}
+/* 和旁邊的選單同一種外框。 */
+#appointment-sort-direction {
+  border-color: var(--field-border);
 }
 .appt-open,
 .appt-row.is-open .appt-open {
@@ -1817,7 +1824,7 @@
     flex-wrap: wrap;
     gap: var(--space-4xs) var(--space-sm);
   }
-  /* 找預約：三行。姓名＋末三碼｜狀態；日期時間｜打開；初診或回診、項目與提醒。 */
+  /* 找預約：三行。姓名＋電話｜狀態；日期時間｜打開；初診或回診、項目與提醒。 */
   .appt-row.is-find .appt-line {
     align-items: center;
     column-gap: var(--space-2xs);
@@ -1907,19 +1914,15 @@
   }
   #appointment-sort-direction {
     min-width: 0;
-    padding-inline: var(--space-3xs);
+    padding-inline: var(--space-2xs);
     white-space: nowrap;
   }
-  .appt-row.is-find .appt-when,
-  .appt-row.is-find .phone-tail {
+  .appt-row.is-find :is(.appt-when, .appt-phone) {
     font-size: var(--text-body);
     min-width: 0;
   }
   .appt-row.is-find .appt-when {
     white-space: nowrap;
-  }
-  .appt-row.is-find .phone-tail {
-    white-space: normal;
   }
 }
 /* 320px 的手機：膠囊窄一點，旁邊的人數少折一行。 */
@@ -2118,10 +2121,17 @@
   }
 }
 
-/* 展開的卡片與「下一位」是漸層底：次要文字用正文色，深的那一端才讀得清楚。 */
+/* 展開的卡片與「下一位」是漸層底：次要文字用正文色，深的那一端才讀得清楚。卡片裡的表單
+   是白底，換回原本的灰：月曆上不能約的日子才分得出來。 */
+:root {
+  --ink-muted-plain: var(--ink-muted);
+}
 .appt-row.is-open,
 .next-up-open {
   --ink-muted: var(--ink);
+}
+.appt-panel {
+  --ink-muted: var(--ink-muted-plain);
 }
 .appt-row.is-open .appt-status.is-overdue,
 .wk-open .wk-status.is-late {
@@ -2152,6 +2162,19 @@
     column-gap: var(--space-2xs);
   }
 }
+/* 320px 的手機：上一頁、第幾頁、下一頁排同一行。 */
+.appointment-pagination {
+  column-gap: clamp(var(--space-4xs), 100vw - 20rem, var(--space-xs));
+  container-type: inline-size;
+}
+@container (max-width: 19rem) {
+  .appointment-pagination > .page-step {
+    padding-inline: var(--space-3xs);
+  }
+  #appointment-page-status {
+    min-inline-size: 0;
+  }
+}
 /* 手機看別天、別週：「回到今天、回到本週」接在日期右邊，更新時間讓到按鈕下面。 */
 @container (max-width: 26rem) {
   .today-head h2:has(~ .today-pick:not([hidden])) {
@@ -2162,6 +2185,10 @@
   }
 }
 @container (max-width: 19rem) {
+  /* 重新整理和下面的「建立預約」右邊對齊。 */
+  .today-head > .sync-line {
+    margin-inline: auto 0;
+  }
   .today-word {
     clip-path: inset(50%);
     height: 1px;
@@ -2184,6 +2211,9 @@
 }
 /* 文字放大到兩倍：標題一行、日期一行，不從括號中間斷。 */
 @container (max-width: 15rem) {
+  .today-head > .sync-line {
+    margin-inline: 0 auto;
+  }
   .today-head.today-head.today-head h2 {
     flex: 1 0 100%;
     max-width: none;

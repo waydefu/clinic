@@ -69,14 +69,14 @@ describe('batchWhy', () => {
 
   it('只勾一筆：直接說這一筆怎麼了', () => {
     const one = (status: string) => batchWhy(of(status), [], 1);
-    expect(one('no_show').both).toBe('這筆已記爽約，不能再取消或記爽約。');
-    expect(one('cancelled').both).toBe('這筆已取消，不能再取消或記爽約。');
-    expect(one('completed').both).toBe('這筆已完成，不能再取消或記爽約。');
+    expect(one('no_show').both).toBe('這筆已標記爽約，不能再取消或標記爽約。');
+    expect(one('cancelled').both).toBe('這筆已取消，不能再取消或標記爽約。');
+    expect(one('completed').both).toBe('這筆已完成，不能再取消或標記爽約。');
     // 已到診的單筆還能處理，只是不能在這裡一起做。
-    expect(one('arrived').both).toBe('這筆已到診，要取消或記爽約請打開它。');
+    expect(one('arrived').both).toBe('這筆已到診，要取消或標記爽約請打開它。');
     expect(batchWhy([], of('confirmed'), 1)).toEqual({
       both: '',
-      noShow: '還沒開始的預約不能記爽約。'
+      noShow: '還沒開始的預約不能標記爽約。'
     });
   });
 
@@ -84,8 +84,8 @@ describe('batchWhy', () => {
     expect(
       batchWhy(of('no_show', 'completed', 'no_show'), of('confirmed'), 5)
     ).toEqual({
-      both: '已記爽約 2 筆、已完成 1 筆，不能一起取消或記爽約。',
-      noShow: '還沒開始 1 筆，不能記爽約。'
+      both: '已標記爽約 2 筆、已完成 1 筆，不能一起取消或標記爽約。',
+      noShow: '還沒開始 1 筆，不能標記爽約。'
     });
   });
 

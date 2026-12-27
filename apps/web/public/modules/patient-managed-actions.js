@@ -236,20 +236,27 @@ export async function createManagedCards(app) {
     );
 
   // `written`：改期或取消成功；否則是查詢讀到的，和完成頁不同才換。
+  // 晚送出的贏，唯一例外是取消成功：取消了就不能再改，別的一定都發生在它之前。
   async function show(id, sent, { startsAt, cancelled }, written = false) {
     const page = onPage(id);
-    if (page === undefined || sent < (written ? page.sent : page.heard)) return;
+    if (page === undefined) return;
+    const final = written && cancelled;
+    if (!final && sent < (written ? page.sent : page.heard)) return;
+    if (written && !cancelled && page.cancelled) return;
+    // 取消的答覆沒有時間：寫完成頁上最新的那個。
+    startsAt ??= page.startsAt;
     const moved = startsAt !== page.startsAt;
     const same = !moved && cancelled === Boolean(page.cancelled);
     // 讀到同一個時間，要在知道不明之後才查的才算確認；換了內容的，比那一次晚送出就算。
     const settled = [...page.unsure].filter(
-      ([, lost]) => sent > (same && !written ? lost.heard : lost.sent)
+      ([, lost]) => final || sent > (same && !written ? lost.heard : lost.sent)
     );
     if (same && !written && settled.length === 0) return;
     for (const [key] of settled) page.unsure.delete(key);
     const turn = ++clock;
     Object.assign(page, { startsAt, cancelled, turn });
-    if (written) Object.assign(page, { sent, heard: turn });
+    if (written)
+      Object.assign(page, { sent: Math.max(sent, page.sent), heard: turn });
     // 查詢真的換了內容：比它早送出的改期、取消晚回來，不能蓋回去。讀到同一個時間不記，
     // 那一次稍後成功還是要換上去。
     else if (!same) page.sent = sent;
@@ -329,10 +336,7 @@ export async function createManagedCards(app) {
       id,
       sent,
       {
-        startsAt:
-          result.startsAt ??
-          result.appointment?.startsAt ??
-          appointment.startsAt,
+        startsAt: result.startsAt ?? result.appointment?.startsAt,
         cancelled: action === 'cancel'
       },
       true

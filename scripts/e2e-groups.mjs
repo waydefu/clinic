@@ -62,6 +62,7 @@ export const E2E_GROUPS = {
   // mobile 組，也不吃掉其他組 20 分鐘的 job 上限。
   phone: [
     'phone-matrix.spec.ts',
+    'workbench-look-tail.spec.ts',
     'workbench-phrases.spec.ts',
     'workbench-press.spec.ts',
     'workbench-own-write.spec.ts'

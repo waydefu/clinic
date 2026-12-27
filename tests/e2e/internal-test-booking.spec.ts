@@ -3235,7 +3235,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await expect(
       page.locator('#communications-section .section-description').first()
-    ).toContainText('線上版由系統管理者設定');
+    ).toContainText('維護時間由系統管理者設定，這裡不能改。');
     await expect(
       page.locator('#audit-section .section-description').first()
     ).toContainText('稽核紀錄由伺服器保存');

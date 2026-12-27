@@ -1,6 +1,15 @@
 import { icon } from './icons.js';
 import { styleWhenFree } from './press.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
+import {
+  WEEKDAYS,
+  daysInMonth,
+  monthCells,
+  pad,
+  pickNote,
+  utc,
+  weekdayIndex
+} from './slot-hold.js';
 import { assertRenderable } from './trusted-html.js';
 import { dayLabel, escapeHtml, formatTime, phraseBreaks } from './ui-format.js';
 
@@ -12,9 +21,7 @@ import { dayLabel, escapeHtml, formatTime, phraseBreaks } from './ui-format.js';
  * 不碰本機時區。週日起始，照負責人選的樣稿。
  */
 
-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
-const pad = (n) => String(n).padStart(2, '0');
-const utc = (date) => new Date(`${date}T00:00:00Z`);
+export { monthCells, weekdayIndex };
 
 export function addDays(date, days) {
   const next = utc(date);
@@ -28,14 +35,6 @@ export function shiftMonth(ym, months) {
   return `${Math.floor(total / 12)}-${pad((total % 12) + 1)}`;
 }
 
-const daysInMonth = (ym) => {
-  const [year, month] = ym.split('-').map(Number);
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
-};
-
-/** 週日為 0、週六為 6。 */
-export const weekdayIndex = (date) => utc(date).getUTCDay();
-
 /** 依台北日期分組，每天的時段由早到晚。 */
 export function groupByDay(slots) {
   const days = new Map();
@@ -46,18 +45,6 @@ export function groupByDay(slots) {
   for (const list of days.values())
     list.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   return days;
-}
-
-/** 一個月的格子：前面補空白到週日，null 是空格。 */
-export function monthCells(ym) {
-  const first = `${ym}-01`;
-  return [
-    ...Array.from({ length: weekdayIndex(first) }, () => null),
-    ...Array.from(
-      { length: daysInMonth(ym) },
-      (_, index) => `${ym}-${pad(index + 1)}`
-    )
-  ];
 }
 
 /**
@@ -276,7 +263,7 @@ export function mountSlotCalendar(
     if (list === undefined)
       return `<p class="sc-note">${phraseBreaks(
         m.keys.some((key) => key.startsWith(view.ym))
-          ? `${optional ? '不約可以<wbr>直接儲存；要約，先選日期。' : '先選日期。'}有底色的日期<wbr>才能約，其他是休診、約滿，或還沒開放。`
+          ? pickNote(optional)
           : `${Number(view.ym.slice(5))}月沒有可約的時段，請看別的月份。`
       )}</p>`;
     return `<h4 class="sc-times-title">${phraseBreaks(escapeHtml(dayText(view.selectedDay, today)))}</h4>${dayParts(

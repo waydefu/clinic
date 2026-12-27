@@ -558,6 +558,17 @@ export function bindSettingsPages(ctx) {
     );
     const replaced =
       old !== undefined && exceptionText(old) !== exceptionText(entry);
+    // 換掉之前先問；時間填反的不會存進去，不用問。
+    const [span] = entry.intervals;
+    if (
+      replaced &&
+      !(span?.startLocalTime >= span?.endLocalTime) &&
+      !(await confirmDialog(
+        `${chineseDate(entry.date)}原本是${exceptionText(old)}，要換成${exceptionText(entry)}${kind === 'extra_open' ? ' ' : ''}嗎？\n發布後才生效。`,
+        { title: '換掉這一天原本的設定？', confirmLabel: '換成新的' }
+      ))
+    )
+      return;
     await updateDraft(
       (draft) => {
         draft.dateExceptions = [

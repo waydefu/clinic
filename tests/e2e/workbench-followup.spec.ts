@@ -118,7 +118,7 @@ test.describe('followup page: customers to call', () => {
       '要打 3',
       '沒登錄 1',
       '沒約 1',
-      '過了時間 1'
+      '另有過了時間 1'
     ]);
     await expect(page.locator('#nav-follow-up-count')).toHaveText('5');
     await expect(
@@ -155,7 +155,7 @@ test.describe('followup page: customers to call', () => {
       });
       for (const [name, title] of [
         ['沒登錄 4', '看完了，還沒登錄醫師指示'],
-        ['過了時間 1', '過了時間還沒處理的'],
+        ['另有過了時間 1', '過了時間還沒處理的'],
         ['沒約 1', '醫師要他回診，還沒約'],
         ['要打 3', '要聯絡的客人']
       ] as const) {
