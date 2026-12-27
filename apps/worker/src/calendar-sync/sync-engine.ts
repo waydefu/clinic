@@ -251,9 +251,19 @@ export interface CalendarSyncRepository {
     sourceId: string,
     externalEventId: string
   ): Promise<CalendarStoredMirror | undefined>;
+  /**
+   * Whether the booking kept under the link is what `parsed` says. For a
+   * deleted event (`deletion`) what it said last does not count: only a booking
+   * the clinic cancelled, or one that another event still shows, matches.
+   */
   matchesManagedProjection(
     linkId: string,
-    parsed: ParsedCalendarEntry
+    parsed: ParsedCalendarEntry,
+    deletion?: {
+      readonly sourceId: string;
+      /** Every event this run read as deleted, committed or not. */
+      readonly eventIds: ReadonlySet<string>;
+    }
   ): Promise<{
     readonly matches: boolean;
     readonly readVersion?: {
@@ -262,6 +272,8 @@ export interface CalendarSyncRepository {
     };
     /** The linked record could not be read, so it never counts as a match. */
     readonly unreadable?: true;
+    /** The booking the clinic keeps although no event shows it any more. */
+    readonly lostBooking?: ParsedCalendarEntry;
   }>;
   /**
    * The busy time the clinic adopted under this link, as adopted. `absent` when
@@ -465,6 +477,7 @@ export class CalendarSyncEngine {
     const pageTokens = new Set<string>();
     let pages = 0;
     let seen = 0;
+    const deletedEventIds = new Set<string>();
     let candidates = 0;
     let skipped = 0;
     let parseFailures = 0;
@@ -529,6 +542,7 @@ export class CalendarSyncEngine {
           mutations = [];
         }
         seen += 1;
+        if (event.status === 'cancelled') deletedEventIds.add(event.id);
         try {
           if (event.id.trim() === '' || event.etag.trim() === '') {
             skipped += 1;
@@ -590,7 +604,7 @@ export class CalendarSyncEngine {
           // an adopted busy time keeps customers out until it is released.
           const adoptedBusy =
             event.status === 'cancelled' ? closedInClinic : undefined;
-          const parsed =
+          let parsed =
             event.status === 'cancelled'
               ? (adoptedBusy ?? existing?.parsed ?? invalidCancelledEntry())
               : parseCalendarEntry(event, configuration.knownPatientCodes);
@@ -815,14 +829,37 @@ export class CalendarSyncEngine {
           // Nothing changed since the mirror and its candidate were committed
           // together: only the mirror is rewritten.
           if (unchanged) kind = undefined;
+          // An adopted busy time is released, whatever booking had its id.
+          const deletion =
+            event.status === 'cancelled' && adoptedBusy === undefined
+              ? {
+                  sourceId: configuration.activeSourceId,
+                  eventIds: deletedEventIds
+                }
+              : undefined;
           const projection =
             managedLink === undefined
               ? undefined
               : await fromRepository(
-                  this.repository.matchesManagedProjection(managedLink, parsed)
+                  this.repository.matchesManagedProjection(
+                    managedLink,
+                    parsed,
+                    deletion
+                  )
                 );
           if (projection?.unreadable === true) malformed += 1;
           const managedProjectionMatch = projection?.matches === true;
+          // What a deletion takes back is the booking as the clinic keeps it,
+          // whatever the event was renamed or moved to. An event that was never
+          // mirrored is a duplicate the reconciliation removed.
+          const lostBooking =
+            existing === undefined || unchanged || unknownDeletion
+              ? undefined
+              : projection?.lostBooking;
+          if (lostBooking !== undefined) {
+            kind = 'cancel_appointment';
+            if (lostBooking.ok) parsed = lostBooking;
+          }
           // The match read happened outside the commit transaction; carry its
           // version so the commit can revalidate the same document.
           const managedProjectionGuard =
@@ -925,7 +962,11 @@ export class CalendarSyncEngine {
             // Google time.
             ...(existing?.parsed === undefined
               ? {}
-              : { previousParsed: closedInClinic ?? existing.parsed }),
+              : {
+                  previousParsed:
+                    closedInClinic ??
+                    (lostBooking === undefined ? existing.parsed : parsed)
+                }),
             ...(managedLink === undefined || unknownDeletion
               ? {}
               : { localRecordId: managedLink }),

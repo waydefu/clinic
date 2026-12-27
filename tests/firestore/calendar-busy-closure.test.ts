@@ -37,6 +37,9 @@ const PILOT_COLLECTIONS = [
   'calendar_pilot_mirrors',
   'calendar_pilot_projections',
   'calendar_pilot_availability_blocks',
+  'calendar_pilot_appointments',
+  'calendar_pilot_patient_guards',
+  'calendar_pilot_patients',
   'calendar_pilot_idempotency',
   'calendar_pilot_audit_events',
   'calendar_pilot_outbox'
@@ -570,6 +573,41 @@ describe('adopting a Google busy event closes that time for customers', () => {
       await acceptOnly();
       expect(await closuresOf()).toEqual([]);
       await expect(bookings.reserve(bookingRequest())).resolves.toBeDefined();
+    });
+
+    it('can still open the time after the event was deleted as adopted', async () => {
+      await acceptOnly();
+      await sync({ id: meeting.id, etag: '"etag-2"', status: 'cancelled' });
+
+      expect(await open()).toMatchObject([
+        { kind: 'release_block', startsAt: NOON, endsAt: ONE_PM }
+      ]);
+    });
+
+    it('can still open the time of an event that was a booking before', async () => {
+      await db.collection('calendar_pilot_patients').doc('A17').set({
+        enabled: true
+      });
+      await sync({
+        ...meeting,
+        etag: '"etag-2"',
+        summary: '[預約] A17｜初診｜止鼾',
+        end: { dateTime: '2030-01-02T12:30:00+08:00' }
+      });
+      await acceptOnly();
+      await sync({ ...meeting, etag: '"etag-3"' });
+      // The booking is cancelled now, under the same id as the busy time.
+      const link = (await acceptOnly()).projection?.projectionId ?? '';
+      expect(
+        (
+          await db.collection('calendar_pilot_appointments').doc(link).get()
+        ).data()
+      ).toMatchObject({ status: 'cancelled' });
+      await sync({ id: meeting.id, etag: '"etag-4"', status: 'cancelled' });
+
+      expect(await open()).toMatchObject([
+        { kind: 'release_block', startsAt: NOON, endsAt: ONE_PM }
+      ]);
     });
 
     describe('an event restored in Google after its busy time was released', () => {

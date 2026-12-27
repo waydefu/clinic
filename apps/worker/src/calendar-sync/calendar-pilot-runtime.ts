@@ -1628,6 +1628,8 @@ export class CalendarPilotRuntime {
         const reader = this.reader(sourceId, lease);
         const writer = this.writer(sourceId, lease);
         const deadline = monotonic + 15_000;
+        const isReleasedLink = (linkId: string): Promise<boolean> =>
+          this.repository.isReleasedLink(linkId);
         const audit = (identifier: string): Promise<void> =>
           this.recordConflictAudit(lease, sourceId, generation, identifier);
         const reconciler = new FirestoreCalendarPilotReconciliationAdapter({
@@ -1638,6 +1640,7 @@ export class CalendarPilotRuntime {
           buildDesired: calendarWriteEventForAppointment,
           reader,
           writer,
+          isReleasedLink,
           deadline,
           now: this.monotonicClock,
           onUncertainWrite: (error) => {
@@ -1663,6 +1666,7 @@ export class CalendarPilotRuntime {
           sourceId,
           reader,
           reconciler,
+          isReleasedLink,
           recordUnattributedConflict: audit
         });
         const checkpoint = await this.beginReconciliationSlice(

@@ -18,7 +18,9 @@ import {
 } from '@beauessence/contracts';
 import {
   CALENDAR_INBOUND_AUDIT_ACTIONS,
+  formatSyntheticAppointmentTitle,
   isUtcIsoTimestamp,
+  parseCalendarEntry,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
 import { takeoverClaimId } from '@beauessence/domain/calendar-takeover.node';
@@ -324,7 +326,11 @@ export class FirestoreCalendarSyncRepository
 
   public async matchesManagedProjection(
     linkId: string,
-    parsed: ParsedCalendarEntry
+    parsed: ParsedCalendarEntry,
+    deletion?: {
+      readonly sourceId: string;
+      readonly eventIds: ReadonlySet<string>;
+    }
   ) {
     const appointment = await this.db
       .collection(APPOINTMENTS)
@@ -352,16 +358,50 @@ export class FirestoreCalendarSyncRepository
       };
     }
     const data = stored.data;
-    const matches = !parsed.ok
-      ? data['status'] === 'cancelled'
-      : parsed.kind === 'appointment' &&
-        data['status'] === 'confirmed' &&
-        data['patientCode'] === parsed.patientCode &&
-        data['bookingKind'] === parsed.bookingKind &&
-        data['serviceId'] === parsed.serviceId &&
-        data['startsAt'] === parsed.startsAt &&
-        data['endsAt'] === parsed.endsAt;
-    return { matches, ...(readVersion === undefined ? {} : { readVersion }) };
+    const shows = (entry: ParsedCalendarEntry): boolean =>
+      entry.ok &&
+      entry.kind === 'appointment' &&
+      data['patientCode'] === entry.patientCode &&
+      data['bookingKind'] === entry.bookingKind &&
+      data['serviceId'] === entry.serviceId &&
+      data['startsAt'] === entry.startsAt &&
+      data['endsAt'] === entry.endsAt;
+    const version = readVersion === undefined ? {} : { readVersion };
+    if (data['status'] === 'cancelled')
+      return { matches: deletion !== undefined || !parsed.ok, ...version };
+    if (deletion === undefined) return { matches: shows(parsed), ...version };
+    // A booking has the event staff typed and at most one of ours per source.
+    const events = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .where('linkId', '==', linkId)
+      .limit(20)
+      .get();
+    const stillShown = events.docs.some((document) => {
+      const mirror = CalendarPilotMirrorRecordSchema.safeParse(document.data());
+      return (
+        mirror.success &&
+        mirror.data.sourceId === deletion.sourceId &&
+        mirror.data.externalStatus !== 'cancelled' &&
+        !deletion.eventIds.has(mirror.data.externalEventId) &&
+        shows(mirror.data.parsed)
+      );
+    });
+    return {
+      matches: stillShown,
+      ...version,
+      ...(stillShown
+        ? {}
+        : {
+            lostBooking: parseCalendarEntry(
+              {
+                summary: formatSyntheticAppointmentTitle(data),
+                start: { dateTime: data.startsAt },
+                end: { dateTime: data.endsAt }
+              },
+              new Set([data.patientCode])
+            )
+          })
+    };
   }
 
   public async loadAdoptedBusy(

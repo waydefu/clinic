@@ -82,17 +82,27 @@ class MemoryRepository implements CalendarSyncRepository {
     string,
     { readonly seconds: number; readonly nanoseconds: number }
   >();
+  /** Confirmed bookings, by link: the deletion of their event is not ours. */
+  public readonly keptBookings = new Map<
+    string,
+    import('@beauessence/domain').ParsedCalendarEntry
+  >();
   public matchesManagedProjection(
     linkId: string,
-    _parsed: import('@beauessence/domain').ParsedCalendarEntry
+    _parsed: import('@beauessence/domain').ParsedCalendarEntry,
+    deletion?: { readonly eventIds: ReadonlySet<string> }
   ): Promise<{
     readonly matches: boolean;
     readonly readVersion?: { seconds: number; nanoseconds: number };
+    readonly lostBooking?: import('@beauessence/domain').ParsedCalendarEntry;
   }> {
     const readVersion = this.projectionVersions.get(linkId);
+    const lostBooking =
+      deletion === undefined ? undefined : this.keptBookings.get(linkId);
     return Promise.resolve({
-      matches: this.managedLinks.has(linkId),
-      ...(readVersion === undefined ? {} : { readVersion })
+      matches: this.managedLinks.has(linkId) && lostBooking === undefined,
+      ...(readVersion === undefined ? {} : { readVersion }),
+      ...(lostBooking === undefined ? {} : { lostBooking })
     });
   }
   public readonly adoptedBusy = new Map<
@@ -206,6 +216,95 @@ describe('CalendarSyncEngine', () => {
     const summary = await new CalendarSyncEngine(reader, repository).run(NOW);
     expect(summary.candidates).toBe(0);
     expect(repository.commits[0]?.mutations[0]?.candidate).toBeUndefined();
+  });
+
+  describe('deleting the event of a booking kept under its link', () => {
+    const typed = {
+      ...appointment('event-managed', 'etag-1'),
+      extendedProperties: { private: { beauessenceLinkId: 'appointment_001' } }
+    };
+    const gone = {
+      id: 'event-managed',
+      etag: 'etag-gone',
+      status: 'cancelled' as const
+    };
+    /** The clinic adopted the event as typed, and keeps the booking. */
+    async function adopted() {
+      const repository = new MemoryRepository();
+      const run = (next: ExternalCalendarEvent) =>
+        new CalendarSyncEngine(
+          new FakeReader([{ events: [next], nextSyncToken: next.etag }]),
+          repository
+        ).run(NOW);
+      repository.managedLinks.add('appointment_001');
+      await run(typed);
+      const booking = repository.mirrors.get('event-managed')!.parsed;
+      repository.keptBookings.set('appointment_001', booking);
+      const lastCard = () =>
+        repository.commits.at(-1)?.mutations.at(-1)?.candidate;
+      return { repository, run, booking, lastCard };
+    }
+
+    it('asks staff although the event still said what the clinic keeps', async () => {
+      const { repository, run, booking, lastCard } = await adopted();
+      await run(gone);
+
+      expect(lastCard()).toMatchObject({
+        kind: 'cancel_appointment',
+        localRecordId: 'appointment_001',
+        parsed: booking,
+        previousParsed: booking
+      });
+      // The same deletion read again.
+      const commits = repository.commits.length;
+      await run(gone);
+      expect(
+        repository.commits.slice(commits).flatMap((commit) => commit.mutations)
+      ).toEqual([]);
+    });
+
+    it.each([
+      ['a title we cannot read', { summary: '老師開會' }],
+      ['a busy time', { summary: '[忙碌] 會議' }],
+      [
+        'another time',
+        {
+          start: { dateTime: '2026-09-02T16:00:00+08:00' },
+          end: { dateTime: '2026-09-02T16:30:00+08:00' }
+        }
+      ]
+    ])(
+      'names the booking when the event was changed to %s first',
+      async (_, change) => {
+        const { repository, run, booking, lastCard } = await adopted();
+        repository.managedLinks.clear();
+        await run({ ...typed, ...change, etag: 'etag-2' });
+        await run(gone);
+
+        expect(lastCard()).toMatchObject({
+          kind: 'cancel_appointment',
+          localRecordId: 'appointment_001',
+          parsed: booking,
+          previousParsed: booking
+        });
+      }
+    );
+
+    it('says nothing when the clinic cancelled the booking itself', async () => {
+      const { repository, run, lastCard } = await adopted();
+      repository.keptBookings.clear();
+      await run(gone);
+      expect(repository.mirrors.get('event-managed')?.externalStatus).toBe(
+        'cancelled'
+      );
+      expect(lastCard()).toBeUndefined();
+    });
+
+    it('says nothing about a duplicate the reconciliation removed', async () => {
+      const { run, lastCard } = await adopted();
+      await run({ ...typed, ...gone, id: 'event-never-mirrored' });
+      expect(lastCard()).toBeUndefined();
+    });
   });
 
   it('rebuilds the rolling window at least once per night', async () => {

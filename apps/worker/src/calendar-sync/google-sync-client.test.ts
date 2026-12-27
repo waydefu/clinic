@@ -17,6 +17,9 @@ function response(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
+/** No clinic record is gone: a marker always names one. */
+const nothingReleased = () => Promise.resolve(false);
+
 describe('GoogleCalendarEventReader', () => {
   it('pages the whole calendar without hiding events without our marker', async () => {
     const fetchImpl = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) =>
@@ -92,7 +95,7 @@ describe('GoogleCalendarEventReader', () => {
       fetchImpl
     );
     await expect(
-      reader.getReconciliationOriginal('original', 'link_a')
+      reader.getReconciliationOriginal('original', 'link_a', nothingReleased)
     ).resolves.toMatchObject({
       id: 'original',
       linkId: 'link_a',
@@ -112,9 +115,45 @@ describe('GoogleCalendarEventReader', () => {
       fetchImpl
     );
     await expect(
-      reader.getReconciliationOriginal('original', 'link_a')
+      reader.getReconciliationOriginal('original', 'link_a', nothingReleased)
     ).rejects.toThrow();
   });
+
+  it.each([
+    ['confirmed', '"v1"'],
+    ['cancelled', '"v2"']
+  ])(
+    'reads a %s original whose marker names a record that is gone as unmarked',
+    async (status, etag) => {
+      const reader = new GoogleCalendarEventReader(
+        'synthetic',
+        () => Promise.resolve('synthetic-token'),
+        () =>
+          Promise.resolve(
+            response({
+              id: 'original',
+              etag,
+              status,
+              summary: 'synthetic',
+              start: { dateTime: '2026-11-06T01:00:00Z' },
+              end: { dateTime: '2026-11-06T01:30:00Z' },
+              extendedProperties: { private: { beauessenceLinkId: 'old_link' } }
+            })
+          )
+      );
+      const isReleasedLink = vi.fn((link: string) =>
+        Promise.resolve(link === 'old_link')
+      );
+      const event = await reader.getReconciliationOriginal(
+        'original',
+        'link_a',
+        isReleasedLink
+      );
+      expect(event).toMatchObject({ id: 'original', linkId: 'link_a', etag });
+      expect(event).not.toHaveProperty('linkMarker');
+      expect(isReleasedLink).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it('returns a returned original with another link as an unreadable event, not an error', async () => {
     const fetchImpl = vi.fn(() =>
@@ -133,7 +172,7 @@ describe('GoogleCalendarEventReader', () => {
       fetchImpl
     );
     await expect(
-      reader.getReconciliationOriginal('original', 'link_a')
+      reader.getReconciliationOriginal('original', 'link_a', nothingReleased)
     ).resolves.toMatchObject({ id: 'original', linkId: '', etag: '' });
   });
 
