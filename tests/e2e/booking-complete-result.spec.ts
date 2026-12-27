@@ -238,6 +238,8 @@ test.describe('關掉視窗之後結果才到', () => {
         const { answer } = await take(1);
         await page.locator('#booking-management-close').click();
         await expect(dialog(page)).toBeHidden();
+        // 視窗先收起來，下一拍才把焦點還給原本的按鈕；等它還完，測試才移焦點。
+        await settled(page);
         return async () => {
           await answer();
           await expect(heading(page)).toHaveText(done);
