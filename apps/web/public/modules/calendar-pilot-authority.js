@@ -4,6 +4,12 @@
 let generation = 0;
 let principal;
 const listeners = new Set();
+// 工作臺登入過期、內容先收在記憶體裡等同一個人回來（session-hold.js）。
+let held = false;
+export const isSessionHeld = () => held;
+export const setSessionHeld = (value) => {
+  held = value;
+};
 export function calendarPilotAuthenticationGeneration() {
   return generation;
 }

@@ -101,6 +101,70 @@ it('授權碼欄在下一個一般確認框收起（委派刪除後不殘留）'
   vi.unstubAllGlobals();
 });
 
+it('登入過期時整個被拿掉：等人回來的期間不打開；之後照常，舊的理由與授權碼不在', async () => {
+  const nodes: FakeNode[] = [];
+  const body = new FakeNode('body');
+  vi.stubGlobal('document', {
+    createElement: (tag: string) => {
+      const node = new FakeNode(tag);
+      Object.defineProperty(node, 'isConnected', {
+        get: () => body.children.includes(node)
+      });
+      nodes.push(node);
+      return node;
+    },
+    createTextNode: (data: string) => ({ data, textContent: data }),
+    body
+  });
+  vi.stubGlobal(
+    'Option',
+    class {
+      constructor(
+        readonly text: string,
+        readonly value: string
+      ) {}
+    }
+  );
+  vi.resetModules();
+  const { confirmDialog, confirmWithReason } =
+    await import('../public/modules/confirm-dialog.js');
+  const { setSessionHeld } =
+    await import('../public/modules/calendar-pilot-authority.js');
+  const find = (tag: string, type?: string) =>
+    nodes.find(
+      (node) =>
+        node.tag === tag &&
+        (type === undefined ||
+          (node as unknown as { type: string }).type === type)
+    )!;
+  const deletion = confirmWithReason('刪除這筆？', {
+    reasons: [{ id: 'duplicate', label: '重複建立' }],
+    secret: { label: '管理者提供的授權碼' }
+  });
+  const dialog = find('dialog');
+  find('input', 'password').value = 'morning-key';
+  find('input', 'text').value = '填到一半的理由';
+  // 登入過期：admin-bootstrap.js 關掉並拿出文件。
+  dialog.close('');
+  for (const run of dialog.listeners['close']!) run();
+  body.children = [];
+  setSessionHeld(true);
+  await expect(deletion).resolves.toBeUndefined();
+  await expect(confirmDialog('等人回來時')).resolves.toBe(false);
+  expect(dialog.open).toBe(false);
+
+  setSessionHeld(false);
+  const next = confirmDialog('接回來之後');
+  expect(dialog.open).toBe(true);
+  expect(body.children).toEqual([dialog]);
+  expect(find('input', 'password').value).toBe('');
+  expect(find('input', 'text').value).toBe('');
+  expect(find('select').children).toEqual([]);
+  nodes.find((node) => node.className === 'button button-primary')!.click();
+  await expect(next).resolves.toBe(true);
+  vi.unstubAllGlobals();
+});
+
 it('提醒框只有一顆按鈕，按下即結束；下一個一般確認框恢復取消鍵', async () => {
   const nodes: FakeNode[] = [];
   vi.stubGlobal('document', {

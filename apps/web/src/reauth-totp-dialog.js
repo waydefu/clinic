@@ -1,6 +1,6 @@
 import { assertRenderable } from '../public/modules/trusted-html.js';
 import { whenFree } from '../public/modules/press.js';
-import { normalizeTotpCode } from './calendar-pilot-boot.js';
+import { normalizeTotpCode, reauthCancelled } from './calendar-pilot-boot.js';
 import { totpHelp } from './totp-help.js';
 
 // 敏感操作的重新登入驗證碼框（F-W12-33）。沿用工作臺的 .confirm-dialog 外觀：
@@ -88,7 +88,7 @@ export function promptReauthTotp({ verify }) {
       dialog.remove();
       settle(value);
     };
-    const onCancel = () => finish(reject, new Error('已取消重新登入'));
+    const onCancel = () => finish(reject, reauthCancelled());
     const showError = (message) => {
       error.textContent = message;
       error.hidden = false;

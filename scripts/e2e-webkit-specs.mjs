@@ -10,6 +10,7 @@ export const WEBKIT_SPECS = [
   'booking-complete-result.spec.ts',
   'legacy-login-flash.spec.ts',
   'signin.spec.ts',
+  'session-resume.spec.ts',
   'week-calendar.spec.ts',
   'workbench-lifecycle.spec.ts',
   'workbench-booking.spec.ts',

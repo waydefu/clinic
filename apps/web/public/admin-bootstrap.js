@@ -76,6 +76,7 @@ import {
   PERMISSIONS
 } from './modules/constants.js';
 import { hasPermission } from './modules/permissions.js';
+import { setSessionHeld } from './modules/calendar-pilot-authority.js';
 import { disableWorkbenchCapability } from './modules/workbench-scope-policy.js';
 import {
   overdueAppointments,
@@ -87,7 +88,8 @@ import { addDays, currentWeekStart } from './modules/week-view.js';
 import {
   applyWorkspacePanel,
   bootStaffWorkbench,
-  initWorkspaceTabs
+  initWorkspaceTabs,
+  placeMoreItems
 } from './modules/workspace-tabs.js';
 import {
   clearCoverForFocus,
@@ -151,6 +153,14 @@ if (isOnline) {
 }
 const mobileViewport = window.matchMedia('(max-width: 48rem)');
 const appShell = document.querySelector('.app-shell');
+/**
+ * 登入過期、等同一個人在 10 分鐘內重新登入（modules/session-hold.js）。這期間外框只在這個
+ * 分頁的記憶體裡：不重畫、不同步、不換頁，還在路上的請求回來也只記下要說的話。
+ * `top` 是眼前這一頁的上緣離畫面多遠；沒有就從頂端看起。
+ * @type {{ id: string, role: string, at: number, hash: string, top?: number,
+ *   focus: Element | null, said?: Parameters<typeof message> } | undefined}
+ */
+let held;
 // 商務區的操作回饋在區內；點擊時清掉頂端橫條殘留的舊訊息，避免兩處互相矛盾。
 elements['business-section']?.addEventListener('click', () => {
   elements.status.textContent = '';
@@ -178,6 +188,7 @@ function isBusinessViewActivationCurrent(generation) {
 }
 
 async function activateBusinessView() {
+  if (held) return;
   const generation = ++businessViewGeneration;
   if (!isBusinessViewActivationCurrent(generation)) return;
   const root = elements['business-section'];
@@ -426,13 +437,7 @@ function loadFollowUp() {
   return followupLoading;
 }
 
-// 換頁（網址井號變了，或程式用 openPanel 換）時的收尾；面板的內容由 drawPanel 畫。
-function panelChanged() {
-  if (statusHash !== window.location.hash) clearStatus();
-  if (window.location.hash === '#business-section') {
-    void activateBusinessView();
-    return;
-  }
+function leaveBusinessView() {
   businessViewGeneration += 1;
   activeBusinessViewGeneration = 0;
   // 載入到一半就切走時，不能把「正在載入」留在畫面上（F-1201-15）。
@@ -440,6 +445,17 @@ function panelChanged() {
     elements['business-availability'].textContent = '';
   disposeBusinessView();
   disposeBusinessView = () => {};
+}
+
+// 換頁（網址井號變了，或程式用 openPanel 換）時的收尾；面板的內容由 drawPanel 畫。
+function panelChanged() {
+  if (held) return;
+  if (statusHash !== window.location.hash) clearStatus();
+  if (window.location.hash === '#business-section') {
+    void activateBusinessView();
+    return;
+  }
+  leaveBusinessView();
 }
 window.addEventListener('hashchange', panelChanged);
 
@@ -449,6 +465,11 @@ window.addEventListener('hashchange', panelChanged);
  * 已經在那一頁就只重畫。
  */
 function openPanel(id) {
+  // 送出的那一筆在保留期間才存好：接回來時就在它要去的那一頁。
+  if (held) {
+    Object.assign(held, { hash: `#${id}`, top: undefined, focus: null });
+    return;
+  }
   if (window.location.hash !== `#${id}`) {
     window.history.pushState(null, '', `#${id}`);
     panelChanged();
@@ -548,6 +569,8 @@ function renderGate() {
   else if (logoutRecovery) logoutRecovery.hidden = true;
 }
 
+const importSignInClient = () => import('./calendar-pilot-client.js');
+
 // 登入中途收到 401：線上模式的登入頁與主畫面都藏著，不顯示說明卡就是整頁空白。
 // 登出進行中與尚未登入（開機第一次讀取）不算。卡片模組收到 401 才載入；載入失敗就
 // 重新載入頁面，同樣回到登入流程。
@@ -556,9 +579,118 @@ const showEnded = () =>
     (card) => card.showSessionEnded(),
     () => location.reload()
   );
-addEventListener('workbench:session-ended', () => {
-  if (state?.session?.authenticated && !logoutPending) showEnded();
+addEventListener('workbench:session-ended', (event) => {
+  if (held || !state?.session?.authenticated || logoutPending) return;
+  // 帳號停用、日曆審核蓋著、或不是伺服器登入：不保留，照原本的請人重新登入。
+  if (
+    /** @type {CustomEvent} */ (event).detail === 'ACCOUNT_DISABLED' ||
+    serverAuthority === undefined ||
+    document.documentElement.classList.contains('calendar-pilot-active')
+  ) {
+    void showEnded();
+    return;
+  }
+  holdWorkbench();
 });
+
+const panelTop = () =>
+  document.getElementById(activePanel)?.getBoundingClientRect().top;
+
+/**
+ * 登入過期的當下，把整個工作臺拿出文件。要在同一個同步工作裡做完：緊接著清掉登入資料會
+ * 觸發未登入的重畫，那時 held 已經設好，畫面與網址才不會被退回今天頁。
+ */
+function holdWorkbench() {
+  const { id, role } = state.session.account;
+  const { hash } = window.location;
+  held = {
+    id,
+    role,
+    at: Date.now(),
+    hash,
+    top: panelTop(),
+    focus: appShell.contains(document.activeElement)
+      ? document.activeElement
+      : null
+  };
+  setSessionHeld(true);
+  if (hash === '#business-section') leaveBusinessView();
+  appShell.remove();
+  // 外框以外也可能有客人的資料：列印區，和掛在 body 的確認框（關著的也算）。
+  elements['intake-print'].toggleAttribute('hidden', true);
+  elements['intake-print'].replaceChildren();
+  for (const dialog of document.querySelectorAll('dialog')) {
+    dialog.close();
+    dialog.remove();
+  }
+  const forget = () => {
+    try {
+      forgetDrafts();
+    } finally {
+      appShell.replaceChildren();
+    }
+  };
+  whenFree(import('./modules/session-hold.js')).then(
+    (module) =>
+      module.holdSession({
+        id,
+        role,
+        at: held.at,
+        loadClient: importSignInClient,
+        putBack: putWorkbenchBack,
+        forget
+      }),
+    () => {
+      forget();
+      location.reload();
+    }
+  );
+}
+
+/**
+ * 同一個人回來了：讀最新的資料、再核對一次是誰，才把外框放回去。`open()` 是「還在期限內、
+ * 沒有登出」；讀的途中變了就不放。讀不到會丟出去，內容照樣留著，可以再試。
+ */
+async function putWorkbenchBack(open, uncover) {
+  const next = serverAuthority.applyCalendarPilotWorkbenchAuthority(
+    await whenFree(client.request('/state', { fresh: () => true }))
+  );
+  if (!open()) return;
+  const { account, authenticated } = next.session;
+  if (!authenticated || account.id !== held.id || account.role !== held.role)
+    throw Object.assign(new Error('session changed'), {
+      code: 'SESSION_CHANGED'
+    });
+  // 從這裡到畫好是同一口氣，中間不等任何東西。
+  const { hash, top, focus, said } = held;
+  held = undefined;
+  setSessionHeld(false);
+  setState(next);
+  sync?.discard();
+  window.history.replaceState(
+    window.history.state,
+    '',
+    hash || window.location.pathname + window.location.search
+  );
+  uncover();
+  elements['intake-print'].after(appShell);
+  // 保留期間手機轉過向：選單換到現在這個寬度的位置。
+  placeMoreItems();
+  // 聯絡清單下面重畫時就重讀，不用過期前的那一份。
+  window.dispatchEvent(new Event('contacts:changed'));
+  render();
+  sync?.markFresh();
+  if (hash === '#business-section') void activateBusinessView();
+  if (said) message(...said);
+  else message('已重新登入，可以接著填。', 'success');
+  // 頂端多了上面那句話：照眼前那一頁的位置捲，剛才看著的東西才在原位。
+  window.scrollTo({
+    top: top === undefined ? 0 : window.scrollY + panelTop() - top,
+    behavior: 'instant'
+  });
+  const target = focus?.isConnected === true ? focus : elements['main-content'];
+  /** @type {HTMLElement} */ (target).focus({ preventScroll: true });
+}
 
 function logoutRecoveryView() {
   if (logoutRecovery) return logoutRecovery;
@@ -629,7 +761,7 @@ function runCalendarPilotLogout(control) {
           logoutPending = false;
           if (state !== undefined) render();
         },
-        importClient: () => import('./calendar-pilot-client.js')
+        importClient: importSignInClient
       });
     },
     onSuccess: () => {
@@ -729,6 +861,7 @@ const settleStatus = () => {
   if (statusSeen) elements.status.dataset.settled = '';
 };
 function message(text, tone = 'info', anchorId, retry) {
+  if (held) held.said = [text, tone, anchorId, retry];
   statusHash = window.location.hash;
   setText(elements.status, text);
   elements.status.dataset.state = tone;
@@ -937,6 +1070,8 @@ async function post(
   // 收到回應之後：先等手放開，再把「換資料＋重畫」連著做（onCommitted），中間不等任何東西。
   // 寫入開始到畫好，背景讀到的先不換上：它可能已經含這一次。
   const onCommitted = (next) => {
+    // 登入過期、等人回來的這段時間才存好：接回時會重讀，這裡不換資料、不清填到一半的。
+    if (held) return;
     setState(next);
     const account = state?.session?.account;
     const sessionChanged =
@@ -1743,6 +1878,7 @@ const PANEL_DRAW = {
 // 建立預約頁的「先不要」要回到原本那一頁。
 let previousPanel;
 function drawPanel(id) {
+  if (held) return;
   const entered = activePanel !== id;
   if (entered) {
     previousPanel = activePanel;
@@ -1792,6 +1928,7 @@ function renderNavCounts() {
 }
 
 function render() {
+  if (held) return;
   if (serverAuthority !== undefined && state !== undefined)
     setState(serverAuthority.applyCalendarPilotWorkbenchAuthority(state));
   renderGate();
@@ -1837,6 +1974,7 @@ window.setInterval(async () => {
   const tools = await import('./modules/workbench-sync.js').catch(() => {});
   if (state === undefined) return;
   const redraw = () => {
+    if (held) return;
     syncBell();
     tickToday();
     // 開著的卡片：到了預約時間，「爽約」自己出現。
@@ -1872,11 +2010,12 @@ async function startOnline() {
     elements,
     read: () => client.request('/state', { fresh: takeFresh }),
     apply: (next) => {
+      if (held) return;
       setState(next);
       enforceRoleDomBoundary();
       render();
     },
-    enabled: () => state?.session?.authenticated === true,
+    enabled: () => !held && state?.session?.authenticated === true,
     onStatus: () => {
       if (followupReady && activePanel === 'follow-up-section')
         followupPage.drawSummary(followUpContext);
@@ -2827,6 +2966,7 @@ onRows('click', async (event) => {
       else message('列印版面目前無法載入，請稍後再試。', 'error');
       return;
     }
+    if (held) return;
     sheet.innerHTML = assertRenderable(intake.renderIntakeSheet(state, id));
     sheet.hidden = false;
     sheet.removeAttribute('aria-hidden');
@@ -2838,6 +2978,7 @@ onRows('click', async (event) => {
         )
       )
     );
+    if (held) return;
     window.print();
     sheet.hidden = true;
     sheet.setAttribute('aria-hidden', 'true');

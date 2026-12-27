@@ -492,6 +492,91 @@ const endSessionAndReload = async () => {
 const googleProvider = () =>
   new GoogleAuthProvider().setCustomParameters({ prompt: 'select_account' });
 
+/** 開 Google 視窗重新登入。前面不能等任何東西，不然視窗會被瀏覽器擋掉。 */
+async function popupIdToken(user) {
+  const result = await reauthenticateWithPopup(user, googleProvider());
+  return result.user.getIdToken(true);
+}
+
+async function secondFactorIdToken(error, assertSameAccount) {
+  const resolver = getMultiFactorResolver(auth, error);
+  const hint = resolver.hints.find(
+    (item) => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
+  );
+  if (!hint) throw new Error('這個帳號還沒有設定手機驗證器', { cause: error });
+  // 輸錯時沿用同一個 resolver 在框內重試，最多三次。
+  return promptReauthTotp({
+    async verify(code) {
+      const result = await resolver.resolveSignIn(
+        TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code)
+      );
+      // 取消之後登入仍可能完成，所以在這裡當場比對帳號。
+      assertSameAccount(result.user.uid);
+      return result.user.getIdToken(true);
+    }
+  });
+}
+
+/**
+ * 工作臺登入過期、內容還留著時（modules/session-hold.js）：先換一次新的憑證，被停用或在別處
+ * 登出的會在這裡失敗；通過後一直看著，登出或換成別的帳號就叫 onGone。回傳停止看的函式。
+ */
+export async function watchCalendarPilotSignOut(actorId, onGone) {
+  await auth?.authStateReady?.();
+  const kept = auth?.currentUser;
+  if (kept?.uid !== actorId) return onGone();
+  await kept.getIdToken(true);
+  return onAuthStateChanged(auth, (now) => {
+    if (now?.uid !== actorId) onGone();
+  });
+}
+
+const NEVER_REUSED = { get: () => undefined, save() {}, clear() {} };
+/**
+ * 同一個人在同一頁重新登入，並由伺服器確認是同一個帳號、同一個角色。不是的話只丟錯
+ * （auth/user-mismatch 或 SESSION_CHANGED），由呼叫端清掉；選錯帳號時不會送出登入。
+ * `open()`：還在期限內。
+ */
+export async function resumeCalendarPilotSignIn({
+  actorId,
+  role,
+  open = () => true
+}) {
+  const changed = (code) =>
+    Object.assign(new Error('not the same sign-in'), { code });
+  const user = auth?.currentUser;
+  if (user?.uid !== actorId) throw changed('auth/user-mismatch');
+  // 8 分鐘內驗證過的也不沿用：一定重新登入一次。
+  reauthReuse.clear();
+  let wrongAccount = false;
+  const idToken = await obtainFreshIdToken({
+    actorId,
+    user,
+    reuse: NEVER_REUSED,
+    onWrongAccount() {
+      wrongAccount = true;
+    },
+    popup: () => popupIdToken(user),
+    mfa: secondFactorIdToken
+  }).catch((error) => {
+    throw wrongAccount ? changed('auth/user-mismatch') : error;
+  });
+  if (!open()) throw changed('SESSION_CHANGED');
+  csrfToken = undefined;
+  const session = await read('/calendar-session', {
+    method: 'POST',
+    body: JSON.stringify({ idToken })
+  });
+  if (session.role !== role) throw changed('SESSION_CHANGED');
+  sessionStorage.setItem('calPilotRole', session.role);
+  sessionStorage.setItem('calPilotCsrf', session.csrfToken);
+  csrfToken = session.csrfToken;
+  if (!(await verifyCalendarPilotClientSession(actorId))) {
+    csrfToken = undefined;
+    throw changed('SESSION_CHANGED');
+  }
+}
+
 async function freshIdToken() {
   const user = auth?.currentUser;
   if (!user) throw new Error('請先登入');
@@ -508,29 +593,8 @@ async function freshIdToken() {
         endSession().catch(() => location.reload());
       });
     },
-    async popup() {
-      const result = await reauthenticateWithPopup(user, googleProvider());
-      return result.user.getIdToken(true);
-    },
-    async mfa(error, assertSameAccount) {
-      const resolver = getMultiFactorResolver(auth, error);
-      const hint = resolver.hints.find(
-        (item) => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
-      );
-      if (!hint)
-        throw new Error('這個帳號還沒有設定手機驗證器', { cause: error });
-      // 輸錯時沿用同一個 resolver 在框內重試，最多三次。
-      return promptReauthTotp({
-        async verify(code) {
-          const result = await resolver.resolveSignIn(
-            TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code)
-          );
-          // 取消之後登入仍可能完成，所以在這裡當場比對帳號。
-          assertSameAccount(result.user.uid);
-          return result.user.getIdToken(true);
-        }
-      });
-    }
+    popup: () => popupIdToken(user),
+    mfa: secondFactorIdToken
   });
 }
 

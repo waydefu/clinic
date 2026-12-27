@@ -315,6 +315,28 @@ describe('bootCalendarPilot load and sign-in failures', () => {
     }
   );
 
+  it('填到一半的內容剛被清掉：停在登入畫面，不自己換登入；旗標只用一次', async () => {
+    const run = bootHarness({
+      search: '',
+      values: {
+        calPilotAsk: '1',
+        calPilotCsrf: 'synthetic_csrf',
+        calPilotRole: 'manager'
+      }
+    });
+    await run.boot();
+    expect(run.ops.showLogin).toHaveBeenCalledExactlyOnceWith(
+      '登入已經過期，請再登入一次。'
+    );
+    expect(run.ops.completeGoogleSignIn).not.toHaveBeenCalled();
+    expect(run.ops.handoffToStaffWorkbench).not.toHaveBeenCalled();
+    expect(run.storage.getItem('calPilotAsk')).toBeNull();
+    expect(run.storage.getItem('calPilotCsrf')).toBeNull();
+
+    await run.boot();
+    expect(run.ops.completeGoogleSignIn).toHaveBeenCalledOnce();
+  });
+
   it('never shows a raw Firebase message on the login card', async () => {
     const run = bootHarness({
       values: {},
