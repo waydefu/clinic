@@ -437,6 +437,33 @@ describe('deleting the Google event of an adopted booking', () => {
     }
   );
 
+  it('names the booking, not the days, when the event was made all-day first', async () => {
+    await adopt();
+    put(EVENT_ID, {
+      start: { date: '2026-09-02' },
+      end: { date: '2026-09-03' }
+    });
+    await run();
+    expect(await openCards()).toMatchObject([
+      { allDay: { startDate: '2026-09-02' }, startsAt: null }
+    ]);
+    remove(EVENT_ID);
+    await run();
+    const open = await openCards();
+    expect(open).toMatchObject([deletionCard]);
+    expect(open[0]).not.toHaveProperty('allDay');
+
+    await decide('cancel_appointment', 'reject');
+    await run();
+    expect(google.get(EVENT_ID)).toMatchObject({
+      status: 'confirmed',
+      start: { dateTime: NOON },
+      end: { dateTime: HALF_PAST_NOON }
+    });
+    expect(google.get(EVENT_ID)?.['start']).not.toHaveProperty('date');
+    expect(await openCards()).toEqual([]);
+  });
+
   it('cancels the booking when staff agree, and does not ask again', async () => {
     const appointmentId = await adopt();
     remove(EVENT_ID);
