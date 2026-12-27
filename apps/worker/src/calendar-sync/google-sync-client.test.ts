@@ -103,6 +103,53 @@ describe('GoogleCalendarEventReader', () => {
     });
   });
 
+  describe('the version of a deletion that was listed without one', () => {
+    const read = (reply: Response) => {
+      const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(reply));
+      const version = new GoogleCalendarEventReader(
+        'synthetic',
+        () => Promise.resolve('synthetic-token'),
+        fetchImpl
+      ).getDeletedEventVersion('event/a');
+      return { fetchImpl, version };
+    };
+
+    it('is what Google says when the event is read', async () => {
+      const { fetchImpl, version } = read(
+        response({ id: 'event/a', etag: '"v3"', status: 'cancelled' })
+      );
+      await expect(version).resolves.toBe('"v3"');
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchImpl.mock.calls[0]!;
+      expect(url).toBe(
+        'https://www.googleapis.com/calendar/v3/calendars/synthetic/events/event%2Fa'
+      );
+      expect(init?.method).toBe('GET');
+    });
+
+    it.each([
+      ['an event that is back', { etag: '"v4"', status: 'confirmed' }],
+      ['an event without a version', { status: 'cancelled' }],
+      ['an event with a blank version', { etag: ' ', status: 'cancelled' }]
+    ])('is unknown for %s', async (_, event) => {
+      await expect(
+        read(response({ id: 'event/a', ...event })).version
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([404, 410])('is unknown after a %i', async (status) => {
+      await expect(
+        read(new Response(null, { status })).version
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([403, 429, 500])('is not made up after a %i', async (status) => {
+      await expect(
+        read(new Response(null, { status })).version
+      ).rejects.toMatchObject({ status });
+    });
+  });
+
   it('rejects a returned original with a different ID', async () => {
     const fetchImpl = vi.fn(() =>
       Promise.resolve(
