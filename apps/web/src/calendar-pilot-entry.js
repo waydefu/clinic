@@ -2106,6 +2106,12 @@ void bootCalendarPilot({
         { capture: true, passive: true }
       );
     document.body.append(root);
+    // 都處理完了的畫面：不等它，沒下載到只是少了裝飾；手按著按鈕時載到，放開才生效。
+    const banner = document.createElement('link');
+    banner.rel = 'stylesheet';
+    banner.href = './clear-banner.css';
+    styleWhenFree(banner);
+    document.head.append(banner);
   },
   setCsrfToken(value) {
     csrfToken = value;

@@ -44,14 +44,6 @@ if (
     document.head.append(stylesheet);
     try {
       await stylesheetLoaded;
-      // 都確認完了的畫面：不等它，沒下載到只是少了裝飾。
-      const banner = document.createElement('link');
-      banner.rel = 'stylesheet';
-      banner.href = './clear-banner.css';
-      // 載到時正按著按鈕，放開才生效。
-      const { styleWhenFree } = await import('./modules/press.js');
-      styleWhenFree(banner);
-      document.head.append(banner);
       await import('./calendar-pilot-client.js');
     } catch (error) {
       showBootFailure();

@@ -122,6 +122,7 @@ async function loadEntry(options: {
   vi.stubGlobal('fetch', fetch);
   vi.stubGlobal('document', {
     addEventListener() {},
+    head: { append() {} },
     documentElement: { classList: { add: vi.fn(), remove: vi.fn() } },
     createElement: () => element,
     body: { append: vi.fn() }

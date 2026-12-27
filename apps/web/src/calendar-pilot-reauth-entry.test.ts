@@ -196,6 +196,7 @@ describe('workbench reauthentication keeps the server-verified account', () => {
     });
     vi.stubGlobal('document', {
       addEventListener() {},
+      head: { append() {} },
       documentElement: { classList },
       title: '',
       createElement: () => root,
@@ -371,6 +372,7 @@ describe('workbench sign-in start-up messages', () => {
     const body = new Fake();
     vi.stubGlobal('document', {
       addEventListener() {},
+      head: { append() {} },
       documentElement: {
         classList: {
           add: (name: string) => classes.add(name),
