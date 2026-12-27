@@ -6,15 +6,32 @@ function fakePage() {
   const page = new EventEmitter();
   page.left = [];
   page.load = () => {};
+  page.at = 'about:blank';
+  page.url = () => page.at;
+  // 現在掛著的攔截，以及每次換頁當下掛著幾個。
+  page.routes = [];
+  page.routesWhenLeaving = [];
+  page.route = async (url, handler) => {
+    page.routes.push({ url, handler });
+  };
+  page.unroute = async (url, handler) => {
+    page.routes = page.routes.filter(
+      (route) => route.url !== url || route.handler !== handler
+    );
+  };
   page.goto = async (url) => {
+    page.routesWhenLeaving.push(page.routes.length);
     page.left.push({ url, at: Date.now() });
     page.load();
+    page.at = url;
   };
   page.reload = async () => {
+    page.routesWhenLeaving.push(page.routes.length);
     page.left.push({ url: 'reload', at: Date.now() });
   };
   for (const name of ['goBack', 'goForward'])
     page[name] = async () => {
+      page.routesWhenLeaving.push(page.routes.length);
       page.left.push({ url: name, at: Date.now() });
     };
   page.evaluate = async () => {};
@@ -109,5 +126,84 @@ describe('WebKit 測試離開一頁之前', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await leaving;
     expect(page.left).toEqual([{ url: '/staff', at: 3_100 }]);
+  });
+});
+
+describe('WebKit 新分頁第一次開頁', () => {
+  it('開頁當下掛著一個攔截，但不經手任何請求，開完就拿掉', async () => {
+    const page = fakePage();
+    let hung = [];
+    page.load = () => (hung = page.routes.map(({ url }) => url));
+    await page.goto('/staff');
+    expect(page.routesWhenLeaving).toEqual([1]);
+    expect(hung).toEqual(['about:nothing']);
+    expect(page.routes).toEqual([]);
+  });
+
+  it('換到新的一頁就拿掉，不等它載完', async () => {
+    const page = fakePage();
+    let loading;
+    page.load = () => {
+      page.emit('framenavigated', {});
+      loading = page.routes.length;
+    };
+    await page.goto('/staff');
+    expect(loading).toBe(0);
+    expect(page.listenerCount('framenavigated')).toBe(0);
+  });
+
+  it('測試自己先註冊的攔截留著', async () => {
+    const page = fakePage();
+    const own = { url: '**/v1/**', handler: () => {} };
+    await page.route(own.url, own.handler);
+    await page.goto('/staff');
+    expect(page.routesWhenLeaving).toEqual([2]);
+    expect(page.routes).toEqual([own]);
+  });
+
+  it('開頁失敗也會拿掉，錯誤照原樣丟出；還停在空白頁就再掛一次', async () => {
+    const page = fakePage();
+    page.load = () => {
+      throw new Error('page.goto: Timeout 30000ms exceeded.');
+    };
+    await expect(page.goto('/staff')).rejects.toThrow('page.goto: Timeout');
+    expect(page.routes).toEqual([]);
+    expect(page.listenerCount('framenavigated')).toBe(0);
+    page.load = () => {};
+    await page.goto('/staff');
+    expect(page.routesWhenLeaving).toEqual([1, 1]);
+    expect(page.routes).toEqual([]);
+  });
+
+  it('分頁已經關掉、攔截拿不掉時，丟出的仍是開頁的錯誤', async () => {
+    const page = fakePage();
+    page.load = () => {
+      page.unroute = async () => {
+        throw new Error('page.unroute: Target page has been closed');
+      };
+      throw new Error('page.goto: Test timeout of 30000ms exceeded.');
+    };
+    await expect(page.goto('/staff')).rejects.toThrow('page.goto: Test');
+    expect(page.routesWhenLeaving).toEqual([1]);
+  });
+
+  it('之後換頁、重新整理、上一頁、下一頁都不掛', async () => {
+    const page = fakePage();
+    await page.goto('/staff');
+    await page.goto('/booking');
+    await page.reload();
+    await page.goBack();
+    await page.goForward();
+    expect(page.routesWhenLeaving).toEqual([1, 0, 0, 0, 0]);
+  });
+
+  it('只看分頁現在是不是空白頁：已經有內容的彈出分頁不掛', async () => {
+    const blank = fakePage();
+    const popup = fakePage();
+    popup.at = 'http://127.0.0.1:3210/privacy';
+    await blank.goto('/staff');
+    await popup.goto('/staff');
+    expect(blank.routesWhenLeaving).toEqual([1]);
+    expect(popup.routesWhenLeaving).toEqual([0]);
   });
 });
