@@ -53,7 +53,7 @@ const coveredBy = (target, cover) =>
 let glide;
 export const gliding = () => glide !== undefined;
 
-const HELD = 15; // 連續幾個畫面都沒有移動，就算停了
+const HELD = 30; // 連續幾個畫面都沒有移動，就算停了
 const LONGEST = 300; // 再久也只等這麼多個畫面
 const SCROLL_KEY = /^(Tab|PageUp|PageDown|Home|End|Arrow.*| )$/;
 
@@ -126,8 +126,9 @@ function watch(mine) {
   const short = here && !away && (turned || Math.abs(at - top) >= 1);
   if (short && mine.still < HELD && mine.frames < LONGEST)
     return void window.requestAnimationFrame(() => watch(mine));
-  // 沒有人來搶卻停在半路（瀏覽器自己放掉了）：直接到位。
-  if (short) window.scrollTo({ top: mine.top, behavior: 'instant' });
+  // 沒有人來搶卻停在半路（瀏覽器自己放掉了）：直接到位。手指按停的不算，畫面不在手指下移動。
+  if (short && !mine.touched)
+    window.scrollTo({ top: mine.top, behavior: 'instant' });
   endGlide(true);
 }
 
@@ -155,9 +156,11 @@ export function glideTo(target, cover, aim, behavior = scrollBehavior()) {
     root: target.closest('[data-workspace-panel]') ?? document,
     mark: name && `[${name}="${CSS.escape(target.getAttribute(name))}"]`,
     frames: 0,
+    touched: false,
     after: []
   });
   const byHand = (event) => {
+    if (event.type === 'touchstart') return void (mine.touched = true);
     if (event.type === 'keydown') {
       if (!SCROLL_KEY.test(event.key)) return;
       // 在欄位裡按方向鍵、空白鍵是在改內容，不是捲動。
@@ -175,7 +178,13 @@ export function glideTo(target, cover, aim, behavior = scrollBehavior()) {
       return;
     endGlide();
   };
-  for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown'])
+  for (const type of [
+    'wheel',
+    'touchstart',
+    'touchmove',
+    'keydown',
+    'pointerdown'
+  ])
     window.addEventListener(type, byHand, {
       capture: true,
       passive: true,

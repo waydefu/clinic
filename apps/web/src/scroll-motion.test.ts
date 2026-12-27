@@ -419,7 +419,7 @@ describe('程式自己開始的平滑捲動，停下來之前別的程式不能�
     scrollToElement(target);
     frame(before);
     window.scrollTo({ top: 0, behavior: 'instant' });
-    frame(20);
+    frame(40);
     expect(gliding()).toBe(false);
     expect(place.y).toBe(0);
   });
@@ -443,7 +443,21 @@ describe('程式自己開始的平滑捲動，停下來之前別的程式不能�
     place.stuck = true;
     const from = place.frames;
     expect(landed()).toBe(0);
-    expect(place.frames - from).toBeLessThan(30);
+    expect(place.frames - from).toBeLessThan(40);
+  });
+
+  it('手指按著讓它停下來：就停在那裡，不在手指下移動', () => {
+    const { place, target, frame, fire } = road();
+    scrollToElement(target);
+    frame(2);
+    fire('touchstart');
+    // 只是點一下、瀏覽器沒有停：照樣算在捲。
+    expect(gliding()).toBe(true);
+    place.stuck = true;
+    const at = place.y;
+    frame(60);
+    expect(gliding()).toBe(false);
+    expect(place.y).toBe(at);
   });
 
   it('目標一直在動也不會沒完沒了', () => {

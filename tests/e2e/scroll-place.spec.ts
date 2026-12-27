@@ -185,11 +185,14 @@ for (const [width, height] of VIEWS)
   });
 
 // 改期填到一半，上面的標題列因為「更新不了」「有新資料」長高又變矮：月曆不能動，下一次按就有效。
-for (const own of [true, false])
-  test(`標題列長高又變矮，28 種版面，${own ? '瀏覽器自己會補捲動' : '瀏覽器不會補捲動'}：日期不動，第一次按就有效`, async ({
+// 28 種版面（四種高度、下面多七種空白）分成四條，慢的機器上每一條也都做得完。
+const layouts = [600, 660, 720, 800].flatMap((height) =>
+  [true, false].map((own) => ({ height, own }))
+);
+for (const { height, own } of layouts)
+  test(`標題列長高又變矮，${height} 高的 7 種版面，${own ? '瀏覽器自己會補捲動' : '瀏覽器不會補捲動'}：日期不動，第一次按就有效`, async ({
     page
   }) => {
-    test.setTimeout(90_000);
     await serve(page, {
       rows: [
         visit('appointment_move', {
@@ -201,7 +204,7 @@ for (const own of [true, false])
       ],
       moreFollowUpSlots: [96]
     });
-    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setViewportSize({ width: 1280, height });
     await login(page, 'front', { path: '/staff?internalTestBooking=1' });
     if (!own)
       await page.evaluate(() => {
@@ -236,45 +239,41 @@ for (const own of [true, false])
     const text = page.locator('#sync-text');
     const pressed: string[] = [];
     const heights = new Set<number>();
-    for (const height of [600, 660, 720, 800])
-      for (const below of [0, 24, 48, 72, 96, 140, 220]) {
-        await page.setViewportSize({ width: 1280, height });
-        const turn = pressed.length;
-        const day = days.nth(turn % 2);
-        await page.evaluate((space) => {
-          document.body.style.paddingBottom = `${space}px`;
-        }, below);
-        await day.evaluate((node) =>
-          node.scrollIntoView({ block: 'center', behavior: 'instant' })
-        );
-        await waitForScrollIdle(page);
-        const top = () =>
-          day.evaluate((node) => node.getBoundingClientRect().top);
-        const before = await top();
-        broken = turn % 2 === 0;
-        await page
-          .locator('#sync-refresh')
-          .evaluate((button: HTMLElement) => button.click());
-        await expect(text).toContainText(
-          broken ? '可能不是最新的' : '有新資料'
-        );
-        const where = `${height} 高、下面多 ${below}px`;
-        // 換好的那一刻、停好之後、按下去的時候，都在同一個地方。
-        expect(Math.abs((await top()) - before), where).toBeLessThan(1.5);
-        const box = (await day.boundingBox())!;
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-        await page.mouse.down();
-        expect(Math.abs((await top()) - before), where).toBeLessThan(1.5);
-        await page.mouse.up();
-        pressed.push((await day.getAttribute('data-slot-day'))!);
-        expect(
-          await page.evaluate(
-            () => (window as unknown as { hits: string[] }).hits
-          ),
-          where
-        ).toEqual(pressed);
-        heights.add(Math.round((await heading.boundingBox())!.height));
-      }
+    for (const below of [0, 24, 48, 72, 96, 140, 220]) {
+      const turn = pressed.length;
+      const day = days.nth(turn % 2);
+      await page.evaluate((space) => {
+        document.body.style.paddingBottom = `${space}px`;
+      }, below);
+      await day.evaluate((node) =>
+        node.scrollIntoView({ block: 'center', behavior: 'instant' })
+      );
+      await waitForScrollIdle(page);
+      const top = () =>
+        day.evaluate((node) => node.getBoundingClientRect().top);
+      const before = await top();
+      broken = turn % 2 === 0;
+      await page
+        .locator('#sync-refresh')
+        .evaluate((button: HTMLElement) => button.click());
+      await expect(text).toContainText(broken ? '可能不是最新的' : '有新資料');
+      const where = `${height} 高、下面多 ${below}px`;
+      // 換好的那一刻、停好之後、按下去的時候，都在同一個地方。
+      expect(Math.abs((await top()) - before), where).toBeLessThan(1.5);
+      const box = (await day.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      expect(Math.abs((await top()) - before), where).toBeLessThan(1.5);
+      await page.mouse.up();
+      pressed.push((await day.getAttribute('data-slot-day'))!);
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { hits: string[] }).hits
+        ),
+        where
+      ).toEqual(pressed);
+      heights.add(Math.round((await heading.boundingBox())!.height));
+    }
     // 標題列真的有變高變矮。
     expect(heights.size).toBeGreaterThan(1);
   });
