@@ -67,7 +67,9 @@ export const SessionStepUpSchema = SessionIdentitySchema.extend({
     .nullish(),
   factorVersion: Version.nullish(),
   stepUpCounter: z.number().int().min(0).nullish(),
-  stepUpFailures: z.number().int().min(0).nullish()
+  stepUpFailures: z.number().int().min(0).nullish(),
+  /** When the last miss counted in `stepUpFailures` happened. */
+  stepUpLastFailureAtMs: z.number().int().min(0).nullish()
 });
 export type SessionStepUp = z.infer<typeof SessionStepUpSchema>;
 

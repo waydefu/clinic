@@ -270,7 +270,7 @@ describe('WP-B4 alert definitions', () => {
   it('targets the resource types real events land on, never global alone', () => {
     const cloudRun = 'AND resource.type=\\"cloud_run_revision\\""';
     const auditTypes =
-      'AND resource.type=one_of(\\"project\\", \\"audited_resource\\", \\"cloud_run_revision\\", \\"pubsub_topic\\", \\"service_account\\")"';
+      'AND resource.type=one_of(\\"project\\", \\"audited_resource\\", \\"cloud_run_revision\\", \\"pubsub_topic\\", \\"service_account\\", \\"gcs_bucket\\")"';
     const alerting = readFileSync(
       join(root, 'infra/terraform/wp-b4-alerting/main.tf'),
       'utf8'

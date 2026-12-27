@@ -467,7 +467,7 @@
 - **驗證後的有效時間**：新模式從輸入驗證碼起固定 10 分鐘，不延長。登出、撤銷、重設或按「立即結束」就失效；畫面會顯示已驗證到幾點幾分。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **誰要綁驗證器**：主管要綁，櫃台不用。維護者也要綁（待確認）。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **怎麼綁定**：綁定功能平時關閉。由負責人當面開放一次，本人在自己的裝置上完成；已有使用中的驗證器時，不能直接覆蓋。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
-- **輸入錯誤**：以帳號計算，連錯 5 次鎖 15 分鐘，之後逐次加倍，最長 4 小時。同一組驗證碼不能用兩次。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
+- **輸入錯誤**：以帳號計算，連錯 5 次鎖 15 分鐘，之後逐次加倍，最長 4 小時。同一次登入累計錯 5 次，就要重新登入。兩種次數都在距上次錯誤滿 24 小時後重新算。同一組驗證碼不能用兩次。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)；[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
 - **主管的驗證器遺失**：由負責人當面重設並留下稽核紀錄，不提供線上重設。有第二位主管後，改由第二位主管當面重綁。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **維護者的驗證器遺失**：由執行重設程式的人自行重設，紀錄如實寫明是自行重設（待確認）。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **重設程式**：直接寫入資料庫，是「只有後端 API 能寫入」的例外，只限負責人執行。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
@@ -912,7 +912,7 @@ a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診�
 667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
-bd1c2b91d5a5 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
+62371eb9c57a owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24

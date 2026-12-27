@@ -130,7 +130,28 @@ run "named_sha_enables_c1_allowlist_only" {
 
   assert {
     condition     = google_pubsub_topic_iam_member.monitoring_publisher.role == "roles/pubsub.publisher"
-    error_message = "C1 must grant the Monitoring service agent Pub/Sub publisher before the notification channel."
+    error_message = "C1 must grant the Monitoring service agent Pub/Sub publisher."
+  }
+
+  assert {
+    condition = endswith(
+      google_pubsub_topic_iam_member.monitoring_publisher.member,
+      "@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
+    )
+    error_message = "C1 Monitoring publisher must be the notification service agent, not gcp-sa-monitoring."
+  }
+
+  assert {
+    condition = (
+      google_logging_metric.iam_setiampolicy.filter ==
+      "protoPayload.methodName:\"SetIamPolicy\" OR protoPayload.methodName:\"setIamPermissions\""
+    )
+    error_message = "C1 IAM metric must match every service's policy-change method name."
+  }
+
+  assert {
+    condition     = google_monitoring_alert_policy.iam_setiampolicy.conditions[0].condition_threshold[0].duration == "0s"
+    error_message = "C1 IAM alert must open on a single policy change."
   }
 
   assert {

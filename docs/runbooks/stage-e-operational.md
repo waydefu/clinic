@@ -527,11 +527,12 @@ Canon）。
 
 ## IAM mutation alert
 
-**Symptom.** `SetIamPolicy`。
+**Symptom.** `SetIamPolicy`（含服務帳號、Cloud Run、Pub/Sub、儲存空間等各服務自己的寫法）。
 
 **Detection.** 既有 C1 `c1-iam-setiampolicy`（budget Pub/Sub）以及 WP-B4
 application channel（2026-09-26 已套用到隔離 C1，目前狀態沒有重新讀回；當時 30 天內沒有抓到任何
-`SetIamPolicy` 紀錄，這條可能不會響，所以窗口後仍要人工核對 IAM）。
+`SetIamPolicy` 紀錄）。2026-12-27 起程式改成一次變更就通知，還沒套用、沒有實測；
+窗口後照舊人工核對 IAM。
 
 **Immediate containment.** 不要在當下再改 IAM「修回來」除非指揮同意。先
 inspect。

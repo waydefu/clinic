@@ -177,9 +177,8 @@ describe('C1 isolated foundation Terraform source', () => {
     expect(main).not.toMatch(
       /service-\$\{data\.google_project\.c1\.number\}@gcp-sa-billingbudgets/
     );
-    expect(main).toContain(
-      'google_pubsub_topic_iam_member.monitoring_publisher'
-    );
+    expect(main).toContain('@gcp-sa-monitoring-notification.iam.');
+    expect(main).not.toContain('@gcp-sa-monitoring.iam.');
     expect(main).toContain('google_monitoring_alert_policy');
     expect(main).toContain('c1-iam-setiampolicy');
     expect(main).toContain(
