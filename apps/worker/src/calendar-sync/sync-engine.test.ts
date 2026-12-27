@@ -97,7 +97,7 @@ class MemoryRepository implements CalendarSyncRepository {
   }
   public readonly adoptedBusy = new Map<
     string,
-    import('@beauessence/domain').ParsedCalendarEntry
+    import('@beauessence/domain').ParsedCalendarEntry | 'absent'
   >();
   public loadAdoptedBusy(linkId: string) {
     return Promise.resolve(this.adoptedBusy.get(linkId));
@@ -487,6 +487,54 @@ describe('CalendarSyncEngine', () => {
         previousParsed: closed
       });
     });
+
+    it.each([
+      ['is a new event once the time was released', 'absent' as const, {}],
+      [
+        'keeps its link while what the clinic holds cannot be read',
+        undefined,
+        { linkId: 'block_1' }
+      ]
+    ])(
+      '%s: restored in Google and renamed twice',
+      async (_name, kept, link) => {
+        const repository = new MemoryRepository();
+        const run = async (next: ExternalCalendarEvent) => {
+          await new CalendarSyncEngine(
+            new FakeReader([{ events: [next], nextSyncToken: next.etag }]),
+            repository
+          ).run(NOW);
+          return repository.commits.at(-1)!.mutations[0]!;
+        };
+        await run(at('etag-1', 14));
+        const stored = repository.mirrors.get('event-busy')!;
+        // Adopted as block_1, deleted in Google, and the deletion was accepted.
+        repository.mirrors.set('event-busy', {
+          ...stored,
+          externalStatus: 'cancelled',
+          linkId: 'block_1'
+        });
+        if (kept !== undefined) repository.adoptedBusy.set('block_1', kept);
+
+        const first = await run(at('etag-2', 14, '老師開會'));
+        const second = await run(at('etag-3', 14, '老師出國'));
+
+        expect(first.mirrorGuard).toEqual({ linkId: 'block_1' });
+        expect(first.releasedLinkId).toBe(
+          kept === 'absent' ? 'block_1' : undefined
+        );
+        for (const [mutation, kind] of [
+          [first, 'invalid_format'],
+          [second, 'unmatched']
+        ] as const) {
+          const { mirror, candidate } = mutation;
+          expect(candidate?.kind).toBe(kind);
+          // The review compares the two, so they are dropped or kept together.
+          expect(mirror.linkId).toBe(link.linkId);
+          expect(candidate?.localRecordId).toBe(link.linkId);
+        }
+      }
+    );
 
     it('stays correctable when it was renamed and then moved', async () => {
       const mutation = await lastCandidate(

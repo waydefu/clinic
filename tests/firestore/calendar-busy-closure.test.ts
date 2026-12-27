@@ -531,7 +531,7 @@ describe('adopting a Google busy event closes that time for customers', () => {
       (
         await db
           .collection('calendar_pilot_candidates')
-          .where('status', '==', 'pending')
+          .where('status', 'in', ['pending', 'unmatched'])
           .get()
       ).docs.map((document) => document.data());
     const acceptOnly = async () => {
@@ -570,6 +570,94 @@ describe('adopting a Google busy event closes that time for customers', () => {
       await acceptOnly();
       expect(await closuresOf()).toEqual([]);
       await expect(bookings.reserve(bookingRequest())).resolves.toBeDefined();
+    });
+
+    describe('an event restored in Google after its busy time was released', () => {
+      const renamed = (etag: string, summary: string) => ({
+        ...meeting,
+        etag,
+        summary
+      });
+      const mirror = async () =>
+        (await db.collection('calendar_pilot_mirrors').get()).docs[0]!;
+
+      it('is a new event again, however often it is renamed', async () => {
+        await acceptOnly();
+        await sync({ id: meeting.id, etag: '"etag-2"', status: 'cancelled' });
+        await acceptOnly();
+        expect(await closuresOf()).toEqual([]);
+
+        await sync(renamed('"etag-3"', '老師開會'));
+        await sync(renamed('"etag-4"', '老師出國'));
+
+        // A linked unmatched card says a clinic booking cannot be read.
+        const cards = await open();
+        expect(cards).toMatchObject([
+          { kind: 'unmatched', appointmentId: null, startsAt: NOON }
+        ]);
+        expect(cards[0]).not.toHaveProperty('localRecordId');
+        expect((await mirror()).data()).not.toHaveProperty('linkId');
+      });
+
+      it('closes the time again when it is adopted again', async () => {
+        await acceptOnly();
+        await sync({ id: meeting.id, etag: '"etag-2"', status: 'cancelled' });
+        await acceptOnly();
+        await sync(renamed('"etag-3"', meeting.summary));
+        const blockId = (await acceptOnly()).projection?.projectionId;
+
+        expect(await closuresOf()).toMatchObject([
+          { startLocalTime: '12:00', calendarBlockId: blockId }
+        ]);
+        expect((await mirror()).data()['linkId']).toBe(blockId);
+        // Deleting it once more still opens the time.
+        await sync({ id: meeting.id, etag: '"etag-4"', status: 'cancelled' });
+        await acceptOnly();
+        expect(await closuresOf()).toEqual([]);
+      });
+
+      it('keeps the link when an older card closes the time under it during a sync', async () => {
+        const blockId = (await acceptOnly()).projection?.projectionId ?? '';
+        await sync({ id: meeting.id, etag: '"etag-2"', status: 'cancelled' });
+        await acceptOnly();
+        await sync(renamed('"etag-3"', meeting.summary));
+        // A card written before released links were dropped still carries one.
+        const [card] = await open();
+        await (await mirror()).ref.update({ linkId: blockId });
+        await db
+          .collection('calendar_pilot_candidates')
+          .doc(String(card?.['candidateId']))
+          .update({ localRecordId: blockId, appointmentId: blockId });
+
+        const target = repository();
+        const commit = target.commitSync.bind(target);
+        target.commitSync = async (input) => {
+          await acceptOnly();
+          await commit(input);
+        };
+        const next = renamed('"etag-4"', '老師開會');
+        await expect(sync(next, target)).rejects.toThrow(
+          'Calendar mirror changed before sync commit.'
+        );
+        await sync(next);
+        expect((await mirror()).data()['linkId']).toBe(blockId);
+        expect(await closuresOf()).toMatchObject([
+          { calendarBlockId: blockId }
+        ]);
+      });
+    });
+
+    it('keeps the link of an adopted time that is there but cannot be read', async () => {
+      const blockId = (await acceptOnly()).projection?.projectionId ?? '';
+      await db
+        .collection('calendar_pilot_projections')
+        .doc(blockId)
+        .update({ startsAt: 7 });
+      await sync({ ...meeting, etag: '"etag-2"', summary: '老師開會' });
+      await sync({ ...meeting, etag: '"etag-3"', summary: '老師出國' });
+      expect(await open()).toMatchObject([
+        { kind: 'unmatched', appointmentId: blockId, localRecordId: blockId }
+      ]);
     });
 
     it('does not lose the link of an event adopted while it is being synced', async () => {

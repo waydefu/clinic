@@ -180,6 +180,13 @@ export interface CalendarMirrorMutation {
    * the next run reads it again. Transient, never persisted.
    */
   readonly mirrorGuard?: { readonly linkId?: string };
+  /**
+   * The stored link this mutation drops because nothing is kept under it any
+   * more. The commit fails when a review closed a time under it since that
+   * read: the closed time would have no event left to release it with.
+   * Transient, never persisted.
+   */
+  readonly releasedLinkId?: string;
   readonly candidate?: CalendarCandidateDraft;
   /** Transient contact data for a server-side lookup; never persisted. */
   readonly suggestionContact?: CalendarContactSuggestion;
@@ -256,8 +263,14 @@ export interface CalendarSyncRepository {
     /** The linked record could not be read, so it never counts as a match. */
     readonly unreadable?: true;
   }>;
-  /** The busy time the clinic adopted under this link, as adopted. */
-  loadAdoptedBusy(linkId: string): Promise<ParsedCalendarEntry | undefined>;
+  /**
+   * The busy time the clinic adopted under this link, as adopted. `absent` when
+   * nothing is kept there any more (released); nothing when what is kept there
+   * is no busy time or cannot be read.
+   */
+  loadAdoptedBusy(
+    linkId: string
+  ): Promise<ParsedCalendarEntry | 'absent' | undefined>;
   loadAuthoritativeAppointment(
     appointmentId: string
   ): Promise<
@@ -564,13 +577,14 @@ export class CalendarSyncEngine {
           // The busy time the clinic adopted from this event and keeps closed.
           // The mirror only knows the last Google state, which nobody may have
           // reviewed.
-          const closedInClinic =
+          const adopted =
             identity.appointmentId === undefined &&
             isCalendarLinkId(existing?.linkId)
               ? await fromRepository(
                   this.repository.loadAdoptedBusy(existing.linkId)
                 )
               : undefined;
+          const closedInClinic = adopted === 'absent' ? undefined : adopted;
           // What a deletion takes back is what the clinic adopted. The event's
           // last title may no longer say so (renamed first, then deleted), and
           // an adopted busy time keeps customers out until it is released.
@@ -784,6 +798,18 @@ export class CalendarSyncEngine {
                       : { readVersion: projection.readVersion })
                   }
                 };
+          // Neither a busy time nor a booking is kept under the stored link:
+          // staff released it. An event restored in Google afterwards is a new
+          // one, and a card that kept the link would name a clinic booking that
+          // cannot be read.
+          const releasedLinkId =
+            adopted === 'absent' &&
+            identity.linkId === undefined &&
+            projection?.readVersion === undefined &&
+            projection?.unreadable !== true
+              ? managedLink
+              : undefined;
+          const linkId = releasedLinkId === undefined ? managedLink : undefined;
           const mirror: CalendarMirrorRecord = {
             mirrorId,
             sourceId: configuration.activeSourceId,
@@ -792,7 +818,7 @@ export class CalendarSyncEngine {
             externalStatus: event.status,
             sourceVersion: configuration.sourceVersion,
             parsed,
-            ...(managedLink === undefined ? {} : { linkId: managedLink }),
+            ...(linkId === undefined ? {} : { linkId }),
             localDirty:
               managedProjectionMatch || selfProjectedEcho
                 ? false
@@ -802,15 +828,17 @@ export class CalendarSyncEngine {
           // Guard only the document this run read. A mirror kept under another
           // id (an earlier pseudonym key), or one whose id is unreadable, would
           // never match and would stop every later sync.
-          const mirrorGuard =
-            existing === undefined || existing.mirrorId === mirrorId
+          const mirrorGuards = {
+            ...(existing === undefined || existing.mirrorId === mirrorId
               ? {
                   mirrorGuard:
                     existing?.linkId === undefined
                       ? {}
                       : { linkId: existing.linkId }
                 }
-              : {};
+              : {}),
+            ...(releasedLinkId === undefined ? {} : { releasedLinkId })
+          };
           const supersedes =
             existing === undefined || existing.etag === '' || unchanged
               ? {}
@@ -828,7 +856,7 @@ export class CalendarSyncEngine {
           ) {
             mutations.push({
               mirror,
-              ...mirrorGuard,
+              ...mirrorGuards,
               ...appointmentGuard,
               ...managedProjectionGuard,
               ...supersedes
@@ -872,9 +900,9 @@ export class CalendarSyncEngine {
             ...(existing?.parsed === undefined
               ? {}
               : { previousParsed: closedInClinic ?? existing.parsed }),
-            ...(managedLink === undefined || unknownDeletion
+            ...(linkId === undefined || unknownDeletion
               ? {}
-              : { localRecordId: managedLink }),
+              : { localRecordId: linkId }),
             ...(liveAppointment === undefined
               ? {}
               : {
@@ -892,7 +920,7 @@ export class CalendarSyncEngine {
               : undefined;
           mutations.push({
             mirror,
-            ...mirrorGuard,
+            ...mirrorGuards,
             ...appointmentGuard,
             ...managedProjectionGuard,
             ...supersedes,

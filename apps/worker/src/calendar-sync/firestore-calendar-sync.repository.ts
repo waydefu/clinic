@@ -366,8 +366,9 @@ export class FirestoreCalendarSyncRepository
 
   public async loadAdoptedBusy(
     linkId: string
-  ): Promise<ParsedCalendarEntry | undefined> {
+  ): Promise<ParsedCalendarEntry | 'absent' | undefined> {
     const projection = await this.db.collection(PROJECTIONS).doc(linkId).get();
+    if (!projection.exists) return 'absent';
     const data: Record<string, unknown> = projection.data() ?? {};
     if (data['kind'] !== 'busy') return undefined;
     const stored = CalendarPilotParsedEntrySchema.safeParse({
@@ -591,6 +592,18 @@ export class FirestoreCalendarSyncRepository
               stored.get(mirror.mirrorId) !== mirrorGuard?.linkId
           )
         )
+          throw new Error('Calendar mirror changed before sync commit.');
+      }
+      const releasedLinks = new Set(
+        commit.mutations.flatMap((mutation) => mutation.releasedLinkId ?? [])
+      );
+      if (releasedLinks.size > 0) {
+        const adopted = await transaction.getAll(
+          ...[...releasedLinks].map((id) =>
+            this.db.collection(PROJECTIONS).doc(id)
+          )
+        );
+        if (adopted.some((document) => document.exists))
           throw new Error('Calendar mirror changed before sync commit.');
       }
       const candidateDocuments = await Promise.all(
