@@ -102,8 +102,8 @@ for (const width of [320, 390, 1280])
     }
 
     // 橫條真正畫出來的顏色，和三個時段的淡彩比：最接近哪一種。
-    const wed = week.getByRole('img', { name: '週三 12:00–20:00' });
-    const sat = week.getByRole('img', { name: '週六 10:00–18:00' });
+    const wed = week.getByRole('button', { name: '改週三 12:00–20:00' });
+    const sat = week.getByRole('button', { name: '改週六 10:00–18:00' });
     await wed.scrollIntoViewIfNeeded();
     const paints = async (bar: Locator, from: number, to: number) => {
       const area = (await bar.boundingBox())!;
@@ -218,6 +218,24 @@ for (const [label, width, height, zoom] of [
       expect(bad).toEqual([]);
     });
 
+test('文字放大 200% 時，不開放時段的「加入」不拆成兩行', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.goto('/staff#schedule-section');
+  await settingsReady(page);
+  await doubleText(page);
+  const lines = await page
+    .locator('#blocked-times-form button[type="submit"]')
+    .evaluateAll((all) =>
+      all.map((button) => {
+        const text = document.createRange();
+        text.selectNodeContents(button);
+        return new Set([...text.getClientRects()].map((box) => box.top)).size;
+      })
+    );
+  expect(lines).toEqual([1, 1]);
+});
+
 // 逐項確認：舊版有的操作，新版面都還在而且送得出去。
 test.describe('設定頁既有操作都還在', () => {
   test('新增每週時段、放棄草稿', async ({ page }) => {
@@ -228,18 +246,18 @@ test.describe('設定頁既有操作都還在', () => {
     await expect(page.locator('#weekly-form input:checked')).toHaveCount(0);
     const status = page.locator('#weekly-form-status');
     const submit = page.locator('#weekly-form button[type="submit"]');
-    // 和已經有的時段重疊：說是星期幾，不只說「不可重疊」。
+    // 和已經有的時段重疊：說是週幾，不只說「不可重疊」。
     await page.locator('label:has(#weekday-3)').click();
     await submit.click();
     await expect(status).toContainText(
-      '還沒加入：星期三已經有和 12:00–20:00 重疊的時段。'
+      '還沒加入：週三已經有和 12:00–20:00 重疊的時段。'
     );
     await page.locator('label:has(#weekday-3)').click();
     await page.locator('label:has(#weekday-1)').click();
     await page.locator('#weekly-start').fill('09:00');
     await page.locator('#weekly-end').fill('11:00');
     await submit.click();
-    await expect(status).toContainText('星期一 09:00–11:00 加好了，還沒發布。');
+    await expect(status).toContainText('週一 09:00–11:00 加好了，還沒發布。');
     await expect(page.locator('#weekly-form input:checked')).toHaveCount(0);
     await expect(page.locator('#schedule-dock')).toBeVisible();
     await page.locator('#discard-schedule').click();
@@ -248,6 +266,205 @@ test.describe('設定頁既有操作都還在', () => {
       .getByRole('button', { name: '捨棄草稿' })
       .click();
     await expect(page.locator('#schedule-dock')).toBeHidden();
+  });
+
+  for (const width of [320, 1280])
+    test(`按已經有的時段就能改時間，不用刪掉再加（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await login(page);
+      await page.goto('/staff#schedule-section');
+      await settingsReady(page);
+      const bar = (hours: string) =>
+        page.getByRole('button', { name: `改週三 ${hours}`, exact: true });
+      const start = page.locator('#weekly-start');
+      const status = page.locator('#weekly-form-status');
+      const save = page.getByRole('button', { name: '改成這個時間' });
+      expect((await bar('12:00–20:00').boundingBox())!.height).toBeGreaterThan(
+        43.9
+      );
+      // 先不改：什麼都沒動，表單變回「加入」。
+      await bar('12:00–20:00').click();
+      await expect(start).toBeFocused();
+      await expect(start).toHaveValue('12:00');
+      await expect(page.locator('#weekly-end')).toHaveValue('20:00');
+      await expect(page.locator('#weekday-3')).toBeHidden();
+      if (width === 1280)
+        // 「改週三 …」和時間欄同一列，字要對齊。
+        expect(
+          await page.evaluate(() => {
+            const middle = (box: DOMRect) => box.top + box.height / 2;
+            const text = document.createRange();
+            text.selectNodeContents(
+              document.querySelector('#weekly-edit-what')!
+            );
+            return Math.abs(
+              middle(text.getBoundingClientRect()) -
+                middle(
+                  document
+                    .querySelector('#weekly-start')!
+                    .getBoundingClientRect()
+                )
+            );
+          })
+        ).toBeLessThan(2);
+      // 「先不改」在前、「改成這個時間」在後；文字兩倍也不超出畫面。
+      await doubleText(page);
+      const [leave, run] = [
+        (await page.getByRole('button', { name: '先不改' }).boundingBox())!,
+        (await save.boundingBox())!
+      ];
+      expect(run.x + run.width).toBeLessThanOrEqual(width);
+      expect(
+        run.x >= leave.x + leave.width || run.y >= leave.y + leave.height
+      ).toBe(true);
+      await doubleText(page, 100);
+      await page.getByRole('button', { name: '先不改' }).click();
+      await expect(bar('12:00–20:00')).toBeFocused();
+      await expect(page.locator('#weekday-3')).toBeVisible();
+      await expect(page.locator('#schedule-dock')).toBeHidden();
+      // 結束比開始早：說清楚，不送。
+      await bar('12:00–20:00').click();
+      await page.locator('#weekly-end').fill('11:00');
+      await save.click();
+      await expect(status).toContainText('還沒改：結束時間要晚於開始時間。');
+      await page.locator('#weekly-end').fill('19:00');
+      await save.click();
+      await expect(status).toContainText('週三改成 12:00–19:00 了，還沒發布。');
+      await expect(status).toBeVisible();
+      await expect(bar('12:00–19:00')).toBeFocused();
+      await expect(bar('12:00–20:00')).toHaveCount(0);
+      await expect(page.locator('#schedule-dock')).toBeVisible();
+      await expect(
+        page.locator('#weekly-form button[type="submit"]')
+      ).toHaveText('加入');
+    });
+
+  test('改時段改到一半按「先不改」：紅字一起收掉；那一天沒有時段了，焦點回到標題', async ({
+    page
+  }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    const status = page.locator('#weekly-form-status');
+    const leave = page.getByRole('button', { name: '先不改' });
+    const bar = page.getByRole('button', {
+      name: '改週三 12:00–20:00',
+      exact: true
+    });
+    await bar.click();
+    await page.locator('#weekly-end').fill('11:00');
+    await page.getByRole('button', { name: '改成這個時間' }).click();
+    await expect(status).toContainText('還沒改：結束時間要晚於開始時間。');
+    await leave.click();
+    await expect(page.locator('#weekly-form button[type="submit"]')).toHaveText(
+      '加入'
+    );
+    await expect(status).toBeHidden();
+    await expect(page.locator('#status')).toBeEmpty();
+    await expect(bar).toBeFocused();
+
+    // 正在改的那一段被刪掉，那天沒有別段。
+    await bar.click();
+    await page
+      .getByRole('button', { name: '刪除週三 12:00–20:00', exact: true })
+      .click();
+    await page
+      .locator('.confirm-dialog')
+      .getByRole('button', { name: /刪除/ })
+      .click();
+    await expect(bar).toHaveCount(0);
+    await leave.focus();
+    await page.keyboard.press('Enter');
+    const title = page.getByRole('heading', { name: '每週固定時段' });
+    await expect(title).toBeFocused();
+    // 標題不是可以按的東西，用鍵盤也不畫框。
+    expect(
+      await title.evaluate((node) => {
+        const { boxShadow, outlineStyle } = getComputedStyle(node);
+        return [node.matches(':focus-visible'), outlineStyle, boxShadow];
+      })
+    ).toEqual([true, 'none', 'none']);
+  });
+
+  test('改時段出現紅字，不按「先不改」直接改另一段：上下兩句都收掉；別的訊息留著', async ({
+    page
+  }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    const said = page.locator('#weekly-form-status');
+    const top = page.locator('#status');
+    const change = async (name: string) => {
+      await page.getByRole('button', { name, exact: true }).click();
+      await expect(
+        page.getByRole('button', { name: '改成這個時間' })
+      ).toBeVisible();
+    };
+    const wrong = async () => {
+      await page.locator('#weekly-end').fill('11:00');
+      await page.getByRole('button', { name: '改成這個時間' }).click();
+      await expect(said).toContainText('還沒改：結束時間要晚於開始時間。');
+    };
+    await change('改週三 12:00–20:00');
+    await wrong();
+    await expect(top).toContainText('還沒改：結束時間要晚於開始時間。');
+    await change('改週四 12:00–20:00');
+    await expect(said).toBeHidden();
+    await expect(top).toBeEmpty();
+
+    // 最上面已經換成別件事的訊息：只收掉表單旁邊那一句。
+    await wrong();
+    await top.evaluate((node) => {
+      node.textContent = '目前沒有網路。';
+    });
+    await change('改週三 12:00–20:00');
+    await expect(said).toBeHidden();
+    await expect(top).toHaveText('目前沒有網路。');
+  });
+
+  test('按「先不改」只收掉改時段的那一句，頁面最上面別的訊息留著', async ({
+    page
+  }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    const said = page.locator('#weekly-form-status');
+    await page
+      .getByRole('button', { name: '改週三 12:00–20:00', exact: true })
+      .click();
+    await page.locator('#weekly-end').fill('11:00');
+    await page.getByRole('button', { name: '改成這個時間' }).click();
+    await expect(said).toBeVisible();
+    // 紅字還在的時候，最上面換成別件事的訊息。
+    await page.locator('#status').evaluate((node) => {
+      node.textContent = '目前沒有網路。';
+    });
+    await page.getByRole('button', { name: '先不改' }).click();
+    await expect(said).toBeHidden();
+    await expect(page.locator('#status')).toHaveText('目前沒有網路。');
+  });
+
+  test('時間沒改就按「改成這個時間」：收起表單，不說改好了，也沒有東西要發布', async ({
+    page
+  }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    const bar = page.getByRole('button', {
+      name: '改週三 12:00–20:00',
+      exact: true
+    });
+    await bar.click();
+    await page.getByRole('button', { name: '改成這個時間' }).click();
+    await expect(bar).toBeFocused();
+    await expect(page.locator('#weekly-form button[type="submit"]')).toHaveText(
+      '加入'
+    );
+    await expect(page.locator('#weekly-form-status')).toBeHidden();
+    await expect(page.locator('#schedule-dock')).toBeHidden();
+    await expect(page.locator('#status')).toBeEmpty();
   });
 
   // #864 web-booking-modules-11、web-other-modules-11
@@ -281,6 +498,36 @@ test.describe('設定頁既有操作都還在', () => {
       '12月30日（一） 13:00–14:00 不開放（會議）'
     );
   });
+
+  for (const [width, doubled] of [
+    [320, false],
+    [390, true],
+    [1280, false]
+  ] as const)
+    test(`確認框：放棄在左（上下排時在上）、執行在右（在下），Tab 順序一樣（${width}px${doubled ? '，文字兩倍' : ''}）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await login(page);
+      await page.goto('/staff#schedule-section');
+      await settingsReady(page);
+      if (doubled) await doubleText(page);
+      await page.locator('[data-remove-weekly="3:0"]').click();
+      const buttons = page.locator('.confirm-dialog-actions button');
+      await expect(buttons).toHaveCount(2);
+      await expect(buttons.last()).toHaveText('刪除');
+      const [leave, run] = [
+        (await buttons.first().boundingBox())!,
+        (await buttons.last().boundingBox())!
+      ];
+      expect(
+        run.x >= leave.x + leave.width || run.y >= leave.y + leave.height
+      ).toBe(true);
+      // 一打開停在放棄鍵，下一站才是執行鍵。
+      await expect(buttons.first()).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(buttons.last()).toBeFocused();
+    });
 
   // #864 r1-web-8
   test('確認刪除時那一段已經被換掉：不會刪到別段，也說出來', async ({

@@ -27,6 +27,8 @@ import {
   dayLabel,
   emptyState as renderEmptyState,
   escapeHtml,
+  phraseBreaks,
+  phraseHtml,
   formatTime
 } from './ui-format.js';
 import {
@@ -180,6 +182,16 @@ export const periodOf = (iso) => {
   return PERIODS.find(([end]) => minutes < end);
 };
 
+/** 時間牌底色的意思，寫在清單下面；今天頁與本週頁共用。只列畫面上有的時段。 */
+export const toneKey = (tints) => {
+  const items = PERIODS.filter(([, tint]) => tints.has(tint)).map(
+    ([, tint, label]) => `<li><span class="is-${tint}"></span>${label}</li>`
+  );
+  return items.length === 0
+    ? ''
+    : `<ul class="tone-key"><li>時間的底色</li>${items.join('')}</ul>`;
+};
+
 function noteChips(state, entry) {
   const { appointment, decision, mode } = entry;
   const notes = tagLabels(appointment.noteTags, BOOKING_NOTE_TAGS);
@@ -264,7 +276,7 @@ function appointmentRow(state, entry, options) {
   const phoneHtml = `<span class="appt-phone">${
     phone === ''
       ? ''
-      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">電話末三碼 ${escapeHtml(lastDigits(phone))}</span>`
+      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">電話末三碼 <span class="nowrap">${escapeHtml(lastDigits(phone))}</span></span>`
   }</span>`;
   const consultant = options.cell?.(appointment) ?? '';
   const consultantHtml =
@@ -378,7 +390,7 @@ function endedTodo(ended) {
       count(({ appointment, decision }) =>
         needsInstruction(appointment, decision)
       ),
-      '還沒登錄回診'
+      '<wbr>還沒登錄<wbr>回診'
     ],
     [
       count(({ appointment }) => appointment.identityReviewRequired === true),
@@ -436,7 +448,7 @@ export function renderToday(
   const fold =
     ended.length === 0
       ? ''
-      : `<li class="appt-ended"><details data-ended${open ? ' open' : ''}><summary><span>已結束 ${ended.length} 位${endedTodo(ended)}</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary><ul class="appt-list">${ended.map(html).join('')}</ul></details></li>`;
+      : `<li class="appt-ended"><details data-ended${open ? ' open' : ''}><summary><span>已結束 ${ended.length}\u00a0位${endedTodo(ended)}</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary><ul class="appt-list">${ended.map(html).join('')}</ul></details></li>`;
   const activeHtml = active.map(html);
   if (day === taipeiTodayDate()) {
     const index = nowLineIndex(
@@ -445,6 +457,12 @@ export function renderToday(
     );
     activeHtml.splice(index, 0, nowLineHtml(now));
   }
+  // 有底色的時間牌只有「已約」；未到是紅的、已到診是白的，旁邊都寫著字。
+  const tints = new Set(
+    active
+      .filter(({ key }) => key === 'confirmed')
+      .map(({ entry }) => periodOf(entry.appointment.startsAt)[1])
+  );
   const heads = [
     '時間',
     '客人',
@@ -456,7 +474,7 @@ export function renderToday(
   ]
     .map((name) => `<span>${name}</span>`)
     .join('');
-  return `<div class="appt-head${cell === undefined ? '' : ' has-consultant'}" aria-hidden="true">${heads}</div><ul class="appt-list${cell === undefined ? '' : ' has-consultant'}">${fold}${activeHtml.join('')}</ul>`;
+  return `<div class="appt-head${cell === undefined ? '' : ' has-consultant'}" aria-hidden="true">${heads}</div><ul class="appt-list${cell === undefined ? '' : ' has-consultant'}">${fold}${activeHtml.join('')}</ul>${toneKey(tints)}`;
 }
 
 const nowLineHtml = (now) =>
@@ -527,13 +545,15 @@ export function renderTodaySummary(
   if (state.online === true && day <= loadedSince(now))
     return counts.total === 0
       ? ''
-      : `列出 <span id="confirmed-count">${counts.total}</span> 筆（一週前的只列還沒處理完的）${sentence(backlogGap(state))}`;
+      : `列出 <span id="confirmed-count">${counts.total}</span> 筆（一週前的只列還沒處理完的）${phraseHtml(sentence(backlogGap(state)))}`;
   if (nothingToday(state, day)) return updated;
   const open =
     day === taipeiTodayDate() && counts.available > 0
       ? `，可約\u00a0<span id="available-count">${counts.available}</span>`
       : '';
-  return `<span id="confirmed-count">${counts.total}</span> 位，看完\u00a0<span id="completed-count">${counts.done}</span>，在等\u00a0${counts.waiting}${noShowText(counts.noShow)}${open}${updated}`;
+  return phraseBreaks(
+    `<span id="confirmed-count">${counts.total}</span>\u00a0位，看完\u00a0<span id="completed-count">${counts.done}</span>，在等\u00a0${counts.waiting}${noShowText(counts.noShow)}${open}${updated}`
+  );
 }
 
 // 今天頁的提醒膠囊（#task-list）。每一項都有去處；數量是 0 的不顯示（紅只給過時）。
@@ -569,8 +589,10 @@ const OPERATIONAL_TASKS = [
   },
   {
     key: 'pendingFollowUps',
-    title: '回診要安排',
-    short: '回診',
+    title: '回診待辦',
+    // 「回診」兩個字在 320px 的手機上收起來，才和人數同一行。
+    lead: '回診',
+    short: '待辦',
     href: '#follow-up-section',
     mark: 'refresh',
     tone: 'mist'
@@ -610,7 +632,7 @@ export function renderTasks(state) {
     )
     .map(
       (task) =>
-        `<a class="task-card task-pill is-${task.tone}" data-task-key="${task.key}" href="${task.href}" aria-label="${escapeHtml(`${task.title} ${task.count}`)}"><span class="status-icon" aria-hidden="true">${icon(task.mark)}</span>${escapeHtml(task.short)}<b>${task.count}</b></a>`
+        `<a class="task-card task-pill is-${task.tone}" data-task-key="${task.key}" href="${task.href}" aria-label="${escapeHtml(`${task.title} ${task.count}`)}"><span class="status-icon" aria-hidden="true">${icon(task.mark)}</span><span class="task-word">${task.lead ? `<span>${task.lead}</span>` : ''}${escapeHtml(task.short)}</span><b>${task.count}</b></a>`
     )
     .join('');
 }
@@ -642,7 +664,7 @@ const awayText = (start, now) => {
 export const clearHtml = (title, ...notes) =>
   `<div data-clear><strong>${title}</strong><span>${notes
     .filter(Boolean)
-    .map((note) => `<span>${escapeHtml(note)}</span>`)
+    .map((note) => `<span>${phraseBreaks(escapeHtml(note))}</span>`)
     .join('')}</span></div>`;
 
 export function renderNextUp(state, now = Date.now()) {
@@ -655,7 +677,7 @@ export function renderNextUp(state, now = Date.now()) {
     return clearHtml(
       `今天<wbr>沒有${hasClinic(state, today) ? '預約' : '門診'}`,
       dayLabel(new Date(now).toISOString()),
-      available > 0 ? `還可約 ${available} 個時段` : ''
+      available > 0 ? `可約 ${available} 個時段` : ''
     );
   }
   const record = patient(state, next.patientId);
@@ -1107,7 +1129,7 @@ export function renderFollowUps(state, editingIds = new Set()) {
         state,
         appointment.patientId
       )?.medicalRecordNumber;
-      return `${context}<div class="follow-up-row follow-up-row-primary"><label class="follow-up-field follow-up-medical">病歷號碼<input name="medicalRecordNumber" type="text" maxlength="20" autocomplete="off" value="${escapeHtml(chartNumber ?? '')}"><span class="field-hint">照病歷上的號碼填，之後可以用它找預約。</span></label>${statusField}</div>${slotField}<div class="follow-up-row follow-up-row-secondary">${managerField}<div class="follow-up-field follow-up-certificate"><label>診斷書份數<input name="certificateCopies" type="number" min="0" max="10" value="${escapeHtml(String(decision?.certificateCopies ?? 0))}"></label></div><fieldset class="tag-picker follow-up-tags"><legend>回診項目（可複選）</legend>${tags}</fieldset></div><div class="follow-up-row follow-up-row-notes"><label class="follow-up-field follow-up-note">自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(decision?.noteText ?? '')}"></label><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div></div>`;
+      return `${context}<div class="follow-up-row follow-up-row-primary"><label class="follow-up-field follow-up-medical">病歷號碼<input name="medicalRecordNumber" type="text" maxlength="20" autocomplete="off" value="${escapeHtml(chartNumber ?? '')}"><span class="field-hint">照病歷上的號碼填，之後可以用它找預約。</span></label>${statusField}</div>${slotField}<div class="follow-up-row follow-up-row-secondary">${managerField}<div class="follow-up-field follow-up-certificate"><label>診斷書份數<input name="certificateCopies" type="number" min="0" max="10" value="${escapeHtml(String(decision?.certificateCopies ?? 0))}"></label></div><fieldset class="tag-picker follow-up-tags"><legend>回診項目<span class="phrase">（可複選）</span></legend>${tags}</fieldset></div><div class="follow-up-row follow-up-row-notes"><label class="follow-up-field follow-up-note">自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(decision?.noteText ?? '')}"></label><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div></div>`;
     })
     .join('');
 }

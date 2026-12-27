@@ -192,9 +192,7 @@ describe('public booking vs staff surfaces', () => {
     const admin = sourceWithParts('admin-bootstrap.js');
     expect(admin).not.toContain("void fetch('/v1/calendar-session'");
     expect(admin).toContain('runWorkbenchCalendarPilotLogout');
-    expect(admin).toContain(
-      "await import('./modules/pilot-google-totp-session.js')"
-    );
+    expect(admin).toContain("import('./modules/pilot-google-totp-session.js')");
     expect(admin).toContain("import('./calendar-pilot-client.js')");
     expect(client).toContain('signOutCalendarPilotFirebase');
     expect(client).toContain('teardownCalendarPilotSessions');

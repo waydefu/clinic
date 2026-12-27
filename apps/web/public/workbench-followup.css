@@ -17,7 +17,9 @@
 }
 
 :is(.followup-block .subsection-title, .contact-aside) {
+  overflow-wrap: anywhere;
   scroll-margin-top: var(--space-2xs);
+  word-break: keep-all;
 }
 
 /* 每一段幾件：按了捲到那一段。沒處理的用紅字，不上底色。 */
@@ -343,7 +345,7 @@
   border-radius: 0;
   display: grid;
   gap: var(--space-sm);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   max-width: 52rem;
   padding: 0;
 }
@@ -415,6 +417,11 @@
 .contact-line {
   color: var(--ink-muted);
   margin: 0;
+}
+/* 「要聯絡的客人」加逗號是 9 個字寬。整行只放得下 8 個字時（320px、文字 200%），逗號借用
+   頁邊的留白，名稱不用拆開。 */
+[data-also-listed] {
+  margin-inline-end: min(0px, 100% - 9em);
 }
 
 /* 「之後再打 N」：有框的按鈕，右邊一個開合箭頭，左緣對齊清單。 */
@@ -489,9 +496,18 @@
     flex: 1 0 100%;
     order: 1;
   }
+
+  /* 打開表單時，哪一天看完還是寫在名字下面。 */
+  .contact-row[data-followup-row] > .followup-form {
+    order: 2;
+  }
 }
 
 @container contacts (max-width: 21rem) {
+  /* 只放大文字的 iPhone：「請選擇醫師指示」才放得進選單。 */
+  .followup-form {
+    padding-inline: var(--space-3xs);
+  }
   .contact-acts:has(> [data-contact-outcome='reached']) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -501,6 +517,13 @@
   /* 三個字的名字、電話和「登錄回診」才排得進同一行。 */
   .followup-tel {
     padding-inline: var(--space-2xs);
+  }
+}
+
+/* 320px 的手機字放大到兩倍：電話不放圖示，號碼才排得進卡片。 */
+@container contacts (max-width: 10rem) {
+  .followup-tel > .icon {
+    display: none;
   }
 }
 

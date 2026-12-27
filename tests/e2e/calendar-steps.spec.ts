@@ -5,7 +5,7 @@ import { expect, test } from './support/test';
 import { inkOf, setTheme } from './support/ink.js';
 import { textLines } from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
-import { doubleText } from './support/text-size.js';
+import { doubleText, settle } from './support/text-size.js';
 import { suppressDailyNotice } from './support/workbench.js';
 
 // CALENDAR-UNKNOWN-STEPS-2026-12-26：日曆審核「這個事件要看一下」的步驟單。
@@ -257,10 +257,11 @@ test.describe('這個事件要看一下：卡片', () => {
   // 圖示以前借工作臺選單裡的：櫃台看不到「營業時間」，那一格拿掉後，重畫的卡片就變成禁止符號。
   test('三列各有自己的圖示，清單重讀後也一樣', async ({ page }) => {
     await open(page);
-    const icons = () =>
-      card(page)
-        .locator('[data-ask] > svg:first-child')
-        .evaluateAll((all) => all.map((one) => one.innerHTML));
+    const icons = async () => {
+      const all = card(page).locator('[data-ask] > svg:first-child');
+      await expect(all).toHaveCount(3);
+      return all.evaluateAll((nodes) => nodes.map((one) => one.innerHTML));
+    };
     const before = await icons();
     expect(new Set(before).size).toBe(3);
     await page.evaluate(() => {
@@ -1106,6 +1107,7 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       await expect(now(page)).toContainText(STEP_3);
       expect(await buttons(now(page))).toEqual(same);
       await guest(page).getByRole('button', { name: '關閉' }).click();
+      await expect(reminder(page)).toBeVisible();
       expect(await buttons(reminder(page))).toEqual(same);
       await reminder(page).getByRole('button', { name: '刪好了' }).click();
       expect(state.decisions).toHaveLength(1);
@@ -1621,14 +1623,16 @@ for (const theme of ['light', 'warm', 'dark'])
         (name) => document.documentElement.setAttribute('data-theme', name),
         theme
       );
-      for (const part of words)
-        await expect
-          .poll(
-            () =>
-              paintedContrast(page, page.locator(`${scope} ${part}`).first()),
-            { message: `${theme} ${scope} ${part}` }
-          )
-          .toBeGreaterThanOrEqual(4.5);
+      for (const part of words) {
+        const seen = page.locator(`${scope} ${part}`).first();
+        await expect(seen).toBeVisible();
+        // 等畫面停好只量一次：每量一次要截一張圖，慢的機器上一次就會超過 poll 的五秒。
+        await settle(page);
+        expect(
+          await paintedContrast(page, seen),
+          `${theme} ${scope} ${part}`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
       const { violations } = await new AxeBuilder({ page })
         .include(scope)
         .withTags(['wcag2a', 'wcag2aa'])

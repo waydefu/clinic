@@ -43,7 +43,7 @@ export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {
   return lead === undefined ? copy.note : `${lead}\n\n${copy.note}`;
 }
 
-// 「12月7日 星期一」：today 是台北日期字串 YYYY-MM-DD。日期與星期分開格式化再以空格
+// 「12月7日 週一」：today 是台北日期字串 YYYY-MM-DD。日期與星期分開格式化再以空格
 // 接起來：各版本 ICU 對兩者之間的空白不一致。放在這個延遲載入的模組而不是
 // taipei-time.js：後者在預約頁的傳輸預算裡，只有工作臺用得到這個格式。
 export function dailyNoticeDateLabel(today) {
@@ -53,7 +53,7 @@ export function dailyNoticeDateLabel(today) {
       timeZone: TIME_ZONE,
       ...options
     }).format(date);
-  return `${part({ month: 'long', day: 'numeric' })} ${part({ weekday: 'long' })}`;
+  return `${part({ month: 'long', day: 'numeric' })} ${part({ weekday: 'short' })}`;
 }
 
 // 以「帳號代號＋台北日期」為單位記一次；代號是不透明的，不含個人資料。

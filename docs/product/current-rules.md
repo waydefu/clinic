@@ -239,7 +239,11 @@
 
 - **已結束的收成一行**：今天頁把已經結束的預約收成一行「已結束 N 位」，按了才展開；沒有進行中的預約時直接展開。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
 - **人數怎麼算**：今天頁與本週頁同一個算法：爽約與取消不算進位數，爽約另外標「爽約 N」。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
-- **沒有事情要處理與更新不了**：今天沒有預約（或沒有門診）、回診都追完了，和日曆審核都處理完（標題寫「日曆的變更都處理完了」，中間寫「有新的變更會列在這裡」）同一個樣子：中間是診所的樹，下面一句大字、一行小字，淡彩襯底，沒有外框，不能按；約好了仍用橫幅寫。讀不到新資料時用紅框寫「現在更新不了」和這是幾點的資料，並留「重新整理資料」。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
+- **沒有事情要處理與更新不了**：今天沒有預約（或沒有門診）、要追的回診都處理完了，和日曆審核都處理完（標題寫「日曆的變更都處理完了」，中間寫「有新的變更會列在這裡」）同一個樣子：中間是診所的樹，下面一句大字、一行小字，淡彩襯底，沒有外框，不能按；約好了仍用橫幅寫。讀不到新資料時用紅框寫「現在更新不了」和這是幾點的資料，並留「重新整理資料」。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)、[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
+- **工作臺的寫法**：日期後面寫「（四）」，單獨說那一天寫「週四」；「工作臺」用臺，其他一般字用台；不寫「掛號別」，欄名寫「看診」，找預約的篩選寫「初診或回診」，內容寫「初診」「回診」；還能約多少一律寫「可約」。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
+- **今天頁的「回診待辦」**：膠囊寫「回診待辦」，不是今天有幾位回診客人；320px 的手機只寫「待辦」。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
+- **本週頁看哪些時間可約**：手機上按那一天的「可約…」展開，列出可約與固定不開放的時間。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
+- **確認框的按鈕**：放棄在左、執行在右；上下排時放棄在上、執行在下，鍵盤順序一樣。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **顯示全名與完整手機**：預約相關清單顯示客人全名與完整手機，不遮；初診列印頁與建立預約表單也顯示完整手機。通知列的手機照舊遮住。目前只適用測試環境的假資料。（[STAFF-LIST-PATIENT-DISPLAY-2026-11-23](phase-1-decision-register.md#staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機)、[PATIENT-LOOKUP-RESULT-DISPLAY-2026-12-09](phase-1-decision-register.md#patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示)）
 - **不顯示預約末碼**：櫃台與主管都看不到預約末碼，只留給開發維運查問題。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **每頁筆數**：預約清單每頁最多 50 筆，往下再載；還沒載完時顯示「至少 N 筆」。（[2026-11-04：INGRESS K6 與 LIST 清單契約](phase-1-decision-register.md#2026-11-04ingress-k6-與-list-清單契約)）
@@ -284,6 +288,7 @@
 - **誰會進清單**：診所改期、診所取消（含一次取消多筆）、在日曆審核採用 Google 時間的客人；還有需要回診但沒約的、過了時間還沒處理的，一直列到處理完為止。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
 - **誰要改的**：改期與取消時要選「客人要改的」或「診所要改的」，客人打電話來改的不進清單（待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
 - **每列寫什麼**：客人、電話、為什麼要聯絡、上次結果、下次哪天打、誰在追。結果只有聯絡到、沒接、之後再打、不要再聯絡四種。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
+- **說好哪天再打**：今天的標「約好今天打」，過了還沒打的標「約好的日子過了」，之後的收在「之後再打」；日期寫「下次打電話」。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **何時結束**：聯絡到就結束，沒接與之後再打會留著；同一筆預約只留最新一件；新舊時間都過了還沒聯絡到，自動以「沒聯絡到」結束。客人自己改期或取消、打電話來改、已到診，也一併結束（以上待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
 - **「不要再聯絡」**：只結束那一件，之後診所再改期仍會列出（待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
 - **誰在追**：預設是那筆預約的諮詢師，可以改；停用一位諮詢師時，列出他手上的客人一次轉交（待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
@@ -316,6 +321,7 @@
 
 - **誰可以設定**：主管與維護者，不開放時段也一樣。櫃台在日曆審核採用「忙碌」時，也會關閉那段時間（待確認）。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
 - **不開放時段撞到客人**：那段時間已有還沒結束的預約時不能設定，畫面列出那些預約的時間；先改期或取消才能設。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
+- **改每週固定時段**：按已經有的時段就能改時間；照樣先進草稿，發布後客人才看得到。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **發布前的檢查**：檢查台北今天起所有還沒結束的預約（含已到診還沒完成的），不論多遠；撞到就不能發布，並列出時間。休診也一樣，要先改期或取消。（[BOOKING-HORIZON-2026-12-17](phase-1-decision-register.md#booking-horizon-2026-12-17客人自己約最遠-3-個月櫃台不限)、[2026-11-04：D-42 排班發布預約日期界線](phase-1-decision-register.md#2026-11-04d-42-排班發布預約日期界線)、[C1-WINDOW-FOLLOWUP-2026-12-01](phase-1-decision-register.md#c1-window-followup-2026-12-01-匯出櫃台備註國定假日休診合成終止案)）
 
 ### 暫停預約頁
@@ -326,6 +332,7 @@
 ### 用量、匯出與封存頁
 
 - **用量與月報**：放在工作臺裡，主管與維護者可以看；確認正式上線與尾款只有主管可以按。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
+- **少用的分頁分開放**：「封存與刪除」「合作終止」和每天會用的分頁分開，前面寫「少用」；尾款還不能確認時寫出差什麼；封存與刪除的說明寫出 Google 日曆上的預約和回診提醒會一起移除。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **匯出預約**：主管與維護者可以匯出，要再驗證一次身分。只提供 CSV 檔；24 小時內可下載，最多 3 次，檔案 7 天後清除。員工驗證切換到新模式後，下載時也要輸入驗證碼（待確認）。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **下載次數怎麼算**：系統真的開始送檔才算一次。下載中斷後短時間內重試同一筆不另扣；短時間是多久（待定）。（[2026-10-10～11 Sol 開工前問答的其餘業主決定](phase-1-decision-register.md#2026-10-1011-sol-開工前問答的其餘業主決定2026-10-14-補登)）
 - **找回之前的匯出檔**：重新整理頁面後，仍要找得到之前的匯出檔，可以開啟、下載或撤銷。（[PERF-BUSINESS-TAB-2026-12-23](phase-1-decision-register.md#perf-business-tab-2026-12-23商務桶放寬到-15-kib)）
@@ -665,7 +672,7 @@
 ### 網頁下載量上限
 
 - **預約頁**（`/patient.html`，壓縮後）：總量 84.5 KiB；其中文件 7.5、程式 53、樣式 13.5、圖片 12 KiB。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)、[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-budget-2026-12-03e3-預約頁收尾後重評-patienthtml-stylesheettotal-與-indexhtml-scripttotal)、[2026-10-20 追記：診所資訊卡改放標題帶，只在第一步，卡…](phase-1-decision-register.md#2026-10-20-追記診所資訊卡改放標題帶只在第一步卡片內沒有文字連結)、[實作結果](phase-1-decision-register.md#實作結果2026-10-19gzip-實測)）
-- **工作臺**（`/index.html`，壓縮後）：總量 102.4 KiB；其中文件 10、程式 72、樣式 18.5 KiB。登入後才載入的 517 B，12/3 的條目都算進程式與總量；12/14 把程式上限定為 72 KiB 時的實測沒有加上它，加上去會超過，所以要不要照算（待確認）。（[PERF-W12-FIXES-BUDGET-2026-12-14](phase-1-decision-register.md#perf-w12-fixes-budget-2026-12-14w12-修復合併後-indexhtml-的-script-預算)、[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-W2-MERGE-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-w2-merge-budget-2026-12-03e3-合併-w2-之後重評-indexhtml-scripttotal)、[PERF-E2B-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e2b-budget-2026-12-03e2b-後重評-indexhtml-scripttotal-與-patienthtml-stylesheet)）
+- **工作臺**（`/index.html`，壓縮後）：總量 102.4 KiB；其中文件 10、程式 76、樣式 18.5 KiB。登入後才載入的 517 B，12/3 的條目都算進程式與總量；12/14 把程式上限定為 72 KiB 時的實測沒有加上它，所以要不要照算（待確認）；現在的 76 KiB 加上它也沒超過。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)、[PERF-W12-FIXES-BUDGET-2026-12-14](phase-1-decision-register.md#perf-w12-fixes-budget-2026-12-14w12-修復合併後-indexhtml-的-script-預算)、[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-W2-MERGE-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-w2-merge-budget-2026-12-03e3-合併-w2-之後重評-indexhtml-scripttotal)、[PERF-E2B-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e2b-budget-2026-12-03e2b-後重評-indexhtml-scripttotal-與-patienthtml-stylesheet)）
 - **隱私頁**（`/privacy.html`，壓縮後）：總量 8.25 KiB，其中文件 4.25 KiB。（[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
 - **日曆連線部分**（工作臺開機就載入）：71,680 B。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
 - **商務分頁**（含「用量與匯出」）：16,384 B。（[PERF-BUSINESS-TAB-2026-12-27](phase-1-decision-register.md#perf-business-tab-2026-12-27商務桶放寬到-16-kib)、[PERF-BUSINESS-TAB-2026-12-23](phase-1-decision-register.md#perf-business-tab-2026-12-23商務桶放寬到-15-kib)）
@@ -895,7 +902,7 @@ d2c7617bbde7 owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13
 0874f75efcf1 patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短
 8a96bc6b0592 patient-identity-fields-in-the-preview---2026-07-21--historical-superseded
 23e4617a289d patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示
-be8af3396406 perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄
+b6f122d5568c perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄
 0e79184c600d perf-business-tab-2026-12-23商務桶放寬到-15-kib
 db891907afcf perf-business-tab-2026-12-27商務桶放寬到-16-kib
 70026a43d0ad perf-calendar-notices-2026-12-18日曆審核頁的通知區另立一桶
@@ -940,6 +947,7 @@ d28a157cc064 schedule-earliest-2026-12-08計畫上的日期是最晚期限可以
 fd9c1d70cfa9 shadow-trial-2026-12-08副本試營運真實資料診所內部日曆單向唯讀複製與-ai-去識別讀取界線
 983b0f9a1121 shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清
 e9beca959298 signout-clear-on-failure-2026-12-21伺服器結束登入失敗時照樣清掉這台的登入
+260ddea5a226 small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完
 9e392b86b888 sol-calendar-leased-05d-12選-a僅-gate-1
 edf466f42c82 sol-privacy9-findings僅工程準備
 ae96ecb4c053 staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機

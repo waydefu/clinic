@@ -86,8 +86,11 @@ html.synthetic-workbench-ready .cp-boot-status {
   --tint-quiet-2: #e3e8e3;
   /* 只給大數字（件數、時間）的系統襯線字，不載入網路字型。 */
   --font-figure: var(--font-serif-tc);
-  /* 手機底部導覽的高度（不含 safe-area）；內容尾端與捲動定位都要讓出它。 */
+  /* 手機底部導覽一格的最小高度。 */
   --tabs-height: 3.75rem;
+  /* 內容尾端、黏在底部的條、捲動定位要讓出的高度。文字放大後選單會變兩行，
+     admin-bootstrap.js 量到實際高度就改寫它；這裡是還沒量之前的值。 */
+  --tabs-space: calc(var(--tabs-height) + env(safe-area-inset-bottom, 0px));
   --nav-width: 13.5rem;
   /* 樣稿的紙白：淡彩只留給側欄、卡片與按鈕。護眼與深色維持各自的底色。 */
   --canvas: #fff;
@@ -352,17 +355,18 @@ a.button {
   text-decoration: none;
   width: 100%;
 }
+/* 側欄收窄時選單自己一行，字才放得下。 */
 .topbar-actions .session-picker {
   align-items: center;
-  display: grid;
+  display: flex;
+  flex-flow: row wrap;
   font-size: var(--text-body);
   gap: var(--space-2xs);
   grid-column: 1 / -1;
-  grid-template-columns: auto minmax(0, 1fr);
 }
 .topbar-actions .session-picker select {
+  flex: 1 1 5rem;
   min-width: 0;
-  width: 100%;
 }
 .dashboard {
   margin-inline: auto;
@@ -648,7 +652,7 @@ a.button {
     text-align: center;
   }
   .topbar-actions {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .topbar-actions .button {
     padding-inline: 0;
@@ -786,18 +790,14 @@ a.button {
     display: none;
   }
   .calendar-pilot-root .cp-shell {
-    padding-bottom: calc(
-      var(--tabs-height) + var(--space-xl) + env(safe-area-inset-bottom)
-    );
+    padding-bottom: calc(var(--tabs-space) + var(--space-xl));
   }
   .dashboard {
     padding: var(--space-xs) var(--space-sm)
-      calc(var(--tabs-height) + var(--space-xl) + env(safe-area-inset-bottom));
+      calc(var(--tabs-space) + var(--space-xl));
   }
   html {
-    scroll-padding-bottom: calc(
-      var(--tabs-height) + var(--space-sm) + env(safe-area-inset-bottom)
-    );
+    scroll-padding-bottom: calc(var(--tabs-space) + var(--space-sm));
   }
   .section-heading h2 {
     font-size: var(--text-xl);
@@ -960,6 +960,7 @@ a.button {
 @media (max-width: 48rem) {
   .operations-announcement {
     margin-block: 0 var(--space-xs);
+    padding-block: var(--space-2xs);
   }
 }
 .operations-announcement[hidden] {
@@ -1452,10 +1453,18 @@ a.button {
 .nowrap {
   white-space: nowrap;
 }
+/* 引號裡的按鈕名、短詞切成的一塊：整塊換到下一行，放大到比整行還寬才在裡面斷。 */
+.phrase {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 /* styles.css 讓下拉可以比選項文字窄（min-width: 0）；WebKit 不會自己裁掉放不下的
    選項文字，它會撐出頁面的水平捲動（320 寬、文字 200% 時多出 34px，E2b 第四輪 #1）。 */
 select {
   overflow: hidden;
+  /* 字放大到一行放不下就換行，不切掉（iPhone 不換行，欄位要夠寬）。 */
+  white-space: normal;
 }
 /* 表單：欄位名和框內都是一般字重的 16px（再小 iPhone 會放大畫面）；按鈕與欄位
    一樣高（44px），同一列才對得齊。箭頭自己畫，原生的會貼在框邊。 */
@@ -2117,4 +2126,23 @@ select {
       -webkit-text-fill-color: currentcolor !important;
     }
   }
+}
+
+/* 標題、日期、欄位名這類短詞整組換行，不從中間斷；一組比整行還寬時才在裡面斷。 */
+.workspace-section
+  :is(
+    h2,
+    h3,
+    h4,
+    legend,
+    label,
+    summary,
+    .appt-phone,
+    .contact-meta,
+    .contact-why,
+    .wk-meta,
+    .wk-sub
+  ) {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
 }

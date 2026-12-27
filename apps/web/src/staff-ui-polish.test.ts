@@ -62,7 +62,7 @@ describe('staff next-up card without a patient record', () => {
 });
 
 describe('W12 plain-language copy', () => {
-  it('draws the week as seven bars that read out day and time, with a delete beside each', () => {
+  it('draws the week as seven bars that read out day and time and can be edited, with a delete beside each', () => {
     const html = renderWeekly({
       weeklyAvailability: [
         {
@@ -72,7 +72,7 @@ describe('W12 plain-language copy', () => {
       ]
     });
     expect(html.match(/class="st-day"/g)).toHaveLength(7);
-    expect(html).toContain('aria-label="週三 12:00–20:00"');
+    expect(html).toContain('aria-label="改週三 12:00–20:00"');
     expect(html).toContain('aria-label="週日 休診"');
     expect(html).toContain('data-remove-weekly="3:0"');
     expect(html).not.toContain('TIME ZONE');

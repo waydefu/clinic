@@ -28,8 +28,9 @@
 .today-head .heading-date {
   overflow-wrap: anywhere;
 }
-/* 日期只在「到」的後面換行，不拆開月日。 */
+/* 日期只在「到」的後面換行，不拆開月日。兩段各是一塊：標題是整組換行，中間沒有可以換行的地方。 */
 .today-head .heading-date > span {
+  display: inline-block;
   white-space: nowrap;
 }
 .today-head h2 {
@@ -52,6 +53,8 @@
 }
 .today-sub > p {
   margin: 0;
+  /* 減少動態時會變成 0.01ms 的過渡：人數剛讀完那一格先畫成三行再變一行，下面跟著跳。 */
+  transition-property: none;
 }
 #today-summary {
   font-size: var(--text-body);
@@ -77,6 +80,9 @@
   min-height: var(--control-height-md);
   padding: 0 var(--space-sm);
   text-decoration: none;
+}
+.task-pill :is(.task-word, .task-word > span) {
+  color: inherit;
 }
 .task-pill b {
   font-family: var(--font-figure);
@@ -245,7 +251,7 @@
     6.5rem;
 }
 #today-list:has(.has-consultant) {
-  --appt-cols: 5.5rem minmax(6rem, 1fr) 6.75rem minmax(0, 2fr) 6.25rem 7.5rem
+  --appt-cols: 5.5rem minmax(6rem, 1fr) 6.75rem minmax(0, 2fr) 6.25rem 8.5rem
     3.5rem 6.5rem;
 }
 #appointments {
@@ -254,7 +260,7 @@
 }
 #appointments:has(.has-consultant) {
   --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 5.5rem
-    7.5rem 4.5rem;
+    8.5rem 4.5rem;
 }
 .appt-head,
 .appt-line {
@@ -317,6 +323,36 @@
 .appt-row.is-find {
   border-bottom: 1px solid var(--line);
   padding: var(--space-2xs) 0;
+}
+/* 時間牌底色的意思：接在清單下面，不佔第一屏。 */
+.tone-key {
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4xs) var(--space-sm);
+  list-style: none;
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+}
+.tone-key > li {
+  align-items: center;
+  display: flex;
+  gap: var(--space-3xs);
+}
+.tone-key span {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  height: 1.25rem;
+  width: 2rem;
+}
+.tone-key .is-honey {
+  background: linear-gradient(112deg, var(--tint-honey-1), var(--tint-honey-2));
+}
+.tone-key .is-leaf {
+  background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
+}
+.tone-key .is-mist {
+  background: linear-gradient(112deg, var(--tint-mist-1), var(--tint-mist-2));
 }
 /* 已結束的收成一行，按了才展開。 */
 .appt-ended {
@@ -528,6 +564,10 @@
   text-overflow: ellipsis;
 }
 /* 底色與框只給能按的下拉；不能再指派的「還沒指派」是灰字（consultant-ui.css）。 */
+/* 箭頭畫在選單右邊：左邊少留一點，六個字的名字才看得完整。 */
+.appt-consultant .consultant-select {
+  padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
+}
 .appt-consultant .consultant-select[data-current=''] {
   background-color: var(--tint-honey-1);
   border-color: var(--field-border);
@@ -764,15 +804,14 @@
   border: 1px solid var(--danger);
   color: var(--danger);
 }
-/* 爽約、取消預約：畫一條線和一般動作分開；不能按的原因寫在爽約左邊（手機在上面）。 */
+/* 爽約、取消預約：靠右和一般動作分開，不畫直線（換到下一列時會只剩一條線）；不能按的
+   原因寫在爽約左邊（手機在上面）。 */
 .appt-risk {
-  border-inline-start: 1px solid var(--line-strong);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs);
   justify-content: flex-end;
   margin-inline-start: auto;
-  padding-inline-start: var(--space-xs);
 }
 .appt-risk > span {
   align-items: center;
@@ -940,6 +979,8 @@
 }
 .find-tools .find-search {
   flex: 1 1 16rem;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
 }
 /* 找不到的時候，清單的位置下面直接有「建立預約」。 */
 .find-create {
@@ -1266,7 +1307,6 @@
   .appt-risk {
     align-items: flex-start;
     border-block-start: 1px solid var(--line-strong);
-    border-inline-start: 0;
     flex: 1 0 100%;
     margin: var(--space-3xs) 0 0;
     padding: var(--space-xs) 0 0;
@@ -1299,14 +1339,10 @@
     flex: 1 1 0;
   }
   .appt-row {
-    scroll-margin-bottom: calc(
-      var(--tabs-height) + var(--space-sm) + env(safe-area-inset-bottom)
-    );
+    scroll-margin-bottom: calc(var(--tabs-space) + var(--space-sm));
   }
   .batch-bar {
-    bottom: calc(
-      var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom)
-    );
+    bottom: calc(var(--tabs-space) + var(--space-2xs));
     /* 字放大時不蓋滿整個畫面，也捲得到每一行；上面留得下換頁的按鈕。 */
     max-block-size: 60vh;
     overflow-y: auto;
@@ -1326,22 +1362,42 @@
     position: static;
   }
 }
-/* 比 375px 窄的手機：狀態排到姓名下面，諮詢師寫在下拉上面，按鈕留在同一側。 */
+/* 比 375px 窄的手機：狀態排到姓名下面，諮詢師自己一行：擠在右邊那一欄，名字會被裁掉。 */
 @container (max-width: 21rem) {
   .appt-row.appt-row.appt-row.appt-row:not(.is-find):not(.is-ended) .appt-line,
   .appt-row.appt-row.appt-row.appt-row.is-open:not(.is-find) .appt-line {
     column-gap: var(--space-2xs);
     grid-template-areas:
       'time name act'
-      'time stat cons'
-      'time what cons'
-      'time phone cons'
+      'time stat act'
+      'time what what'
+      'time phone phone'
+      'time cons cons'
       'time tags tags';
     grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 7rem);
+    grid-template-rows: none;
+  }
+  .appt-row.appt-row:not(.is-find) .appt-consultant:has(.consultant-select) {
+    justify-content: flex-start;
+    justify-self: start;
+    max-width: 100%;
+  }
+  .appt-row.appt-row:not(.is-find) .consultant-select {
+    width: 9rem;
   }
 }
 /* 320px 的手機：欄距與時間欄縮小，三欄還放得下。 */
 @container (max-width: 20rem) {
+  /* 已結束、還沒登錄回診的那一列：按鈕換到下一行，三個字的名字不拆開。 */
+  .appt-row.appt-row.appt-row.is-ended:not(.is-open):not(.is-find):has(
+      .appt-act
+    )
+    .appt-line {
+    grid-template-areas:
+      'time name stat'
+      'time act act';
+    grid-template-columns: 4rem minmax(0, 1fr) auto;
+  }
   /* 五個字的名字也排得進一行。 */
   .appt-row.appt-row.appt-row.appt-row:not(.is-find) .appt-name {
     font-size: var(--text-body);
@@ -1382,11 +1438,11 @@
     .appt-line {
     grid-template-areas:
       'sel name'
-      'sel when'
-      'sel phone'
-      'sel what'
-      'sel stat'
-      'sel open';
+      'when when'
+      'phone phone'
+      'what what'
+      'stat stat'
+      'open open';
     grid-template-columns: var(--control-height-md) minmax(0, 1fr);
   }
   /* 打開時多了諮詢師下拉：給它自己的一列，不擠到姓名與日期。 */
@@ -1394,12 +1450,12 @@
     .appt-line {
     grid-template-areas:
       'sel name'
-      'sel when'
-      'sel phone'
-      'sel what'
-      'sel stat'
-      'sel cons'
-      'sel open';
+      'when when'
+      'phone phone'
+      'what what'
+      'stat stat'
+      'cons cons'
+      'open open';
   }
   .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.is-find.is-open
     .appt-consultant {
@@ -1414,6 +1470,9 @@
   .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row .appt-when {
     white-space: normal;
   }
+  .appt-list .appt-time {
+    padding-inline: var(--space-2xs);
+  }
   .appt-now span {
     width: auto;
   }
@@ -1427,8 +1486,8 @@
 /* ============ 樣稿對齊（負責人選定的樣稿；晚於上面的規則，同權重時以這裡為準） ============ */
 
 /* 進頁時程式把焦點移到標題：標題不是可操作的東西，不畫焦點框。 */
-[data-workspace-panel] h2[tabindex='-1']:focus,
-[data-workspace-panel] h2[tabindex='-1']:focus-visible {
+[data-workspace-panel] :is(h2, h3)[tabindex='-1']:focus,
+[data-workspace-panel] :is(h2, h3)[tabindex='-1']:focus-visible {
   box-shadow: none;
   outline: 0;
 }
@@ -1562,7 +1621,6 @@
 .appt-open,
 .appt-row.is-open .appt-open {
   background: var(--tint-quiet-1);
-  border: 0;
   padding: 0 var(--space-sm);
 }
 .appt-row.is-open .appt-open {
@@ -1647,6 +1705,8 @@
       'time phone cons cons'
       'time tags tags tags';
     grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+    /* 右邊的諮詢師比較高：多出來的高度放在電話下面，電話緊接著初診。 */
+    grid-template-rows: auto auto 1fr;
   }
   .appt-row:not(.is-find):is(:not(.is-ended), .is-open) {
     padding-block: var(--space-3xs);
@@ -1667,13 +1727,15 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    /* 和上面的「到診」拉開，手指才不會按錯。 */
-    padding-block-start: calc(var(--space-2xs) - var(--space-4xs));
+    line-height: var(--leading-tight);
   }
-  /* 箭頭靠到右邊，「還沒指派」不貼著它。 */
+  /* 六個字的名字加箭頭放得下；標題寫在上面，不擠到電話。指派了誰都一樣寬，每一列才對得齊。 */
   .appt-row:not(.is-find) .consultant-select {
     padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
-    width: 6.5rem;
+    width: 8rem;
+  }
+  .appt-row:not(.is-find) .appt-consultant:has(.consultant-select) {
+    max-width: 8rem;
   }
   /* 人數在左、未到與回診在右，同一行；人數寫不下就在自己那一邊折行。日期與動作一組、
      狀況一組：組內貼緊，組和組之間拉開。 */
@@ -1819,7 +1881,7 @@
   .find-tools .find-search {
     flex: 1 1 100%;
   }
-  /* 狀態、掛號別、排序與方向一列；狀態的選項最長，讓它寬一點。放大文字時自己換行，
+  /* 狀態、初診或回診、排序與方向一列；狀態的選項最長，讓它寬一點。放大文字時自己換行，
      選項的字才看得完整。 */
   .find-tools {
     column-gap: calc(var(--space-2xs) - var(--space-4xs));
@@ -1829,6 +1891,11 @@
   }
   .find-tools label:has(#appointment-status-filter) {
     flex-basis: 6rem;
+  }
+  /* 欄名五個字，字放大也不折行；右邊多留一點，才不會和「排序」連成一句。 */
+  .find-tools label:has(#appointment-kind-filter) {
+    min-width: 5.4em;
+    white-space: nowrap;
   }
   /* 「客人自己改期」「客人自己取消」比較長：選了才讓出一整行的一半。 */
   .find-tools label:has(option:is([value='moved'], [value='self']):checked) {
@@ -1864,6 +1931,9 @@
     gap: var(--space-3xs);
     padding: 0 var(--space-2xs);
   }
+  .task-word > span {
+    display: none;
+  }
 }
 @media (min-width: 48.0625rem) {
   .appt-what-line {
@@ -1888,6 +1958,11 @@
       grid-template-columns:
         2.75rem 10.75rem minmax(6.75rem, 1fr) minmax(0, 1.2fr)
         7.5rem 4.5rem;
+    }
+    /* 諮詢師排在狀態下面，欄名也跟過去。 */
+    .appt-head.has-consultant > :nth-child(5)::after,
+    .appt-head.is-find > :nth-child(6):not(:nth-last-child(2))::after {
+      content: '、諮詢師';
     }
     .appt-head:not(.is-find) > :nth-child(3),
     .appt-head.has-consultant > :nth-child(6),
@@ -1952,6 +2027,13 @@
     #today-list .appt-head,
     #appointments .appt-head {
       display: none;
+    }
+    /* 欄名列收起來了：諮詢師的標題寫在選單上面。 */
+    .appt-line .consultant-label {
+      display: block;
+    }
+    .appt-line .consultant-select {
+      min-width: 8rem;
     }
     #today-list .appt-line,
     #appointments .appt-line {

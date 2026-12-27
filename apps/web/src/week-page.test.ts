@@ -90,7 +90,7 @@ describe('本週頁畫什麼', () => {
       { date: '2030-01-03', kind: 'closed', intervals: [] }
     ];
     const model = weekModel(state, WEEK, '2030-01-02', at('11:00'));
-    expect(model.closedText).toBe('星期一、二、日休診。1月3日休診。');
+    expect(model.closedText).toBe('週一、二、日休診。1月3日休診。');
     expect(model.shownDays.map((day: any) => day.date)).toEqual([
       '2030-01-02',
       '2030-01-04',
@@ -115,7 +115,7 @@ describe('本週頁畫什麼', () => {
       date: '2030-01-02',
       open: false
     });
-    expect(model.closedText).toBe('星期一、二、日休診。');
+    expect(model.closedText).toBe('週一、二、日休診。');
     for (const html of [grid(state), list(state)]) {
       expect(html).toContain('客人0');
       expect(html).toContain('客人1');
@@ -292,7 +292,7 @@ describe('本週頁畫什麼', () => {
   });
 
   it('整週沒有預約也沒有空格：兩種版面都說目前不能約，不寫成像約滿的「0 格」', () => {
-    const none = '這一週還沒開放，沒有可以約的時段。';
+    const none = '這一週還沒開放，沒有可約的時段。';
     const state: any = initialState();
     state.slots = [];
     for (const compact of [true, false])
@@ -352,13 +352,18 @@ describe('本週頁畫什麼', () => {
     const options = { today: '2030-01-02', now: at('11:00'), compact: true };
     // 沒有預約的那天縮成一行。
     expect(renderWeek(state, WEEK, options)).toContain(
-      '沒有預約，可約初診 1、回診 1'
+      '<span class="phrase">沒有預約，</span><span class="phrase">可約初診&nbsp;1、</span><span class="phrase">回診&nbsp;1</span>'
     );
     const busy = stateWith(['appointment_a', '13:30', 'initial']);
     busy.slots = state.slots;
     expect(renderWeek(busy, WEEK, options)).toContain(
-      '還能約：初診 1 格、回診 1 格'
+      '<span class="phrase">可約初診&nbsp;1、</span><span class="phrase">回診&nbsp;1</span>'
     );
+    // 手機沒有時間表：展開寫哪些時間可約、哪些不開放；過了的、約走的不列。
+    const list = renderWeek(busy, WEEK, options).replace(/<[^>]+>/g, '');
+    expect(list).toContain('可約初診：14:00可約回診：14:15');
+    expect(list).toContain('初診不開放：13:00');
+    expect(list).toContain('回診不開放：13:15');
     const failed = renderWeek(state, WEEK, {
       ...options,
       notes: { slots: 'failed' }
@@ -406,7 +411,7 @@ describe('本週頁畫什麼', () => {
 
     const html = grid(state, at('14:30'));
     expect(html).toContain('<small class="wk-extra">今天</small>');
-    expect(html).toContain('1月2日 星期三，今天');
+    expect(html).toContain('1月2日（三），今天');
     expect(html.match(/class="wk-past" aria-hidden/g)).toHaveLength(1);
     expect(html).toContain('已經過了</li>');
     expect(grid(state, at('06:00'))).not.toContain('wk-past');
@@ -448,7 +453,10 @@ describe('本週頁畫什麼', () => {
       style: { setProperty: (key: string, value: string) => (set[key] = value) }
     });
     const root: any = {
-      querySelectorAll: () => [element({ at: '60', len: '30', lanes: '2' })]
+      querySelectorAll: (selector: string) =>
+        selector.includes('data-at')
+          ? [element({ at: '60', len: '30', lanes: '2' })]
+          : []
     };
     hydrateWeek(root);
     expect(set).toEqual({

@@ -23,10 +23,16 @@ import {
   telHref
 } from './contact-view-model.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
+import { afterPress, pressing, styleWhenFree, whenFree } from './press.js';
 import { assertRenderable } from './trusted-html.js';
 import { icon } from './icons.js';
 import { scrollToElement } from './scroll-motion.js';
-import { escapeHtml, formatTime } from './ui-format.js';
+import {
+  escapeHtml,
+  formatTime,
+  phraseBreaks,
+  phraseHtml
+} from './ui-format.js';
 import { keepFocus } from './workbench-sync.js';
 
 // 回診頁：要聯絡的客人（線上）、還沒登錄醫師指示、醫師要他回診還沒約。
@@ -64,6 +70,7 @@ function requestStyles(documentRef) {
   const stylesheet = documentRef.createElement('link');
   stylesheet.rel = 'stylesheet';
   stylesheet.href = '../workbench-followup.css';
+  styleWhenFree(stylesheet);
   return new Promise((resolve, reject) => {
     stylesheet.addEventListener(
       'load',
@@ -104,9 +111,9 @@ const mores = new Set(); // 打開著的「更多」（手機）：列
 // 手機把少用的收進「更多」；電腦四顆都在外面。分界同 workbench-followup.css。
 const phone = globalThis.matchMedia?.('(max-width: 48rem)');
 let pendingDraw = false;
-// 按下到放開之間、正在送出時不重畫：按鈕被換掉，點了就沒有反應。
-let pressing = false;
+// 正在送出時、按下到放開之間不重畫：按鈕被換掉，點了就沒有反應。
 const writing = new Set(); // 正在送出的列
+let release = () => {}; // 放開之後補畫
 
 const patientOf = (state, id) => state.patients?.find((item) => item.id === id);
 // 電話圖示：icons.js 沒有電話，線稿畫法同那裡（24 格、stroke 走 currentColor）。
@@ -117,11 +124,13 @@ const telLink = (phone) =>
     ? `<a class="followup-tel" href="${escapeHtml(telHref(phone))}">${PHONE_ICON}${escapeHtml(phone)}</a>`
     : '';
 
+const breakHtml = (text) => phraseBreaks(escapeHtml(text));
+
 // 一句話的分段：日期時間加粗，其餘一般字重。
 const partsHtml = (parts) =>
   parts
     .map((part) =>
-      part.strong ? `<b>${escapeHtml(part.text)}</b>` : escapeHtml(part.text)
+      part.strong ? `<b>${breakHtml(part.text)}</b>` : breakHtml(part.text)
     )
     .join('');
 
@@ -139,7 +148,7 @@ function ownerParts(row, state) {
   );
   const name = current?.displayName ?? known?.displayName;
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
-  const text = `<p class="contact-owner">誰在追：${current === undefined ? shown : `<b>${escapeHtml(shown)}</b>`}</p>`;
+  const text = `<p class="contact-owner"><span>誰在追：${current === undefined ? `<span class="phrase">${shown}</span>` : `<b class="phrase">${escapeHtml(shown)}</b>`}</span></p>`;
   // 未到與過了時間還沒處理的：先處理那筆預約，這裡改不了誰在追。
   if (roster === undefined || row.reason === 'overdue')
     return { text, field: '' };
@@ -155,7 +164,7 @@ function ownerParts(row, state) {
 
 function formHtml({ kind, value }, today) {
   const later = kind === 'call_later';
-  return `<div class="contact-form" data-contact-form="${kind}"><div class="contact-when"><label>${later ? '哪一天再打' : '下次哪天打（可以不選）'}<input type="date" name="nextCallOn" min="${today}" value="${escapeHtml(value)}"${later ? ' required' : ''}></label><p class="field-error" data-contact-error role="alert" hidden></p></div><button class="button button-tertiary" type="button" data-contact-cancel>先不要</button><button class="button button-primary" type="button" data-contact-send>${later ? '記下，之後再打' : '記下沒接'}</button></div>`;
+  return `<div class="contact-form" data-contact-form="${kind}"><div class="contact-when"><label>${later ? '哪一天再打' : '<span>下次哪天打<span class="phrase">（可以不選）</span></span>'}<input type="date" name="nextCallOn" min="${today}" value="${escapeHtml(value)}"${later ? ' required' : ''}></label><p class="field-error" data-contact-error role="alert" hidden></p></div><button class="button button-tertiary" type="button" data-contact-cancel>先不要</button><button class="button button-primary" type="button" data-contact-send>${later ? '記下，之後再打' : '記下沒接'}</button></div>`;
 }
 
 // 為什麼要聯絡，用今天、找預約同一套狀態圖示；沒列到的是未到與過了時間還沒處理。
@@ -203,7 +212,7 @@ export function contactRowHtml(row, state, today) {
     : folded
       ? foldedHtml(keyOf(row), name, often + book, owner.field + rare)
       : rare + often + book;
-  return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(name)}</b>${call ? '<span class="contact-today">今天要打</span>' : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>上次：${escapeHtml(lastResultText(row))}</span>${row.nextCallOn ? `<span>下次：${escapeHtml(dayText(row.nextCallOn))}</span>` : ''}${folded ? owner.text : owner.field || owner.text}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
+  return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(name)}</b>${call ? `<span class="contact-today">${row.nextCallOn === today ? '約好今天打' : '約好的日子過了'}</span>` : ''}${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>${breakHtml(`上次：${lastResultText(row)}`)}</span>${row.nextCallOn ? `<span>${breakHtml(`下次打電話：${dayText(row.nextCallOn)}`)}</span>` : ''}${folded ? owner.text : owner.field || owner.text}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(open, today)}</li>`;
 }
 
 const line = (text, retry) =>
@@ -212,15 +221,15 @@ const line = (text, retry) =>
 const listHtml = (rows, state, today) =>
   `<ul class="contact-list">${rows.map((row) => contactRowHtml(row, state, today)).join('')}</ul>`;
 
-/** 之後才要打的：今天不用處理，放在整頁最後，在「還沒登錄」「還沒約」之後。 */
+/** 之後再打的：今天不用處理，放在整頁最後，在「還沒登錄」「還沒約」之後。 */
 export function laterHtml({ rows = [] }, state, today) {
   const { later } = splitContacts(rows, today);
   return later.length === 0
     ? ''
-    : `<h3 class="subsection-title">之後才要打的</h3><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-secondary">之後再打 ${later.length}<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${listHtml(later, state, today)}</details>`;
+    : `<h3 class="subsection-title">之後再打</h3><details class="contact-later" data-contact-later${laterOpen ? ' open' : ''}><summary class="button button-secondary">看這 ${later.length} 位<span class="contact-later-arrow" aria-hidden="true">${icon('chevronDown')}</span></summary>${listHtml(later, state, today)}</details>`;
 }
 
-/** 「要聯絡的客人」那一段的內容（不含外框）；之後才要打的在 laterHtml。 */
+/** 「要聯絡的客人」那一段的內容（不含外框）；之後再打的在 laterHtml。 */
 export function contactsHtml({ rows, truncated }, state, today, status) {
   if (rows === undefined)
     return status === 'error'
@@ -245,7 +254,7 @@ export function contactsHtml({ rows, truncated }, state, today, status) {
         ? line('今天的電話都打完了。')
         : '',
     overdue.length > 0
-      ? `<p id="contact-overdue" class="contact-aside" tabindex="-1">過了時間還沒處理的</p>${list(overdue)}`
+      ? `<p id="contact-overdue" class="contact-aside" tabindex="-1">過了時間<wbr>還沒處理的</p>${list(overdue)}`
       : '',
     truncated ? line(`只列出前面的 ${rows.length} 位，處理完再看後面的。`) : ''
   ].join('');
@@ -276,8 +285,9 @@ function drawContacts(ctx) {
   ];
   const html = parts.join('');
   if (host.dataset.html !== html) {
-    if (editing(host) || editing(last) || pressing || writing.size > 0) {
+    if (editing(host) || editing(last) || pressing() || writing.size > 0) {
       pendingDraw = true;
+      if (pressing()) afterPress(release);
       return;
     }
     pendingDraw = false;
@@ -333,8 +343,11 @@ export function refreshContacts(ctx, { force = false } = {}) {
     }
     readAt = Date.now();
     drawContacts(ctx);
-    ctx.renderNav();
-    drawSummary(ctx);
+    // 上面那幾顆件數也是按鈕：按著就等放開再換。
+    afterPress(() => {
+      ctx.renderNav();
+      drawSummary(ctx);
+    });
   })().finally(() => {
     reading = undefined;
   });
@@ -364,7 +377,7 @@ function decisionForm(state, appointment, editingIds, today) {
     decision?.status === 'required' ? (decision.dueDate ?? '') : '';
   const passed = wanted !== '' && wanted < today;
   const wait = wanted === '' ? '' : 'custom';
-  const extra = `<div class="follow-up-field followup-when" data-follow-up-when${decision?.status === 'required' ? '' : ' hidden'}><label>大概多久以後回來<select name="wait">${WAIT_CHOICES.map(([value, label]) => option(value, label, value === wait)).join('')}</select></label><label class="followup-date" data-follow-up-custom${wanted === '' ? ' hidden' : ''}>日期<input type="date" name="customDate"${passed ? '' : ` min="${today}"`} value="${escapeHtml(wanted)}">${passed ? `<span class="field-hint">醫師原本希望 ${escapeHtml(dayText(wanted))}，已經過了。請改日期，或改選「不填」。</span>` : ''}</label><p class="field-error" data-wait-error role="alert" hidden></p></div>`;
+  const extra = `<div class="follow-up-field followup-when" data-follow-up-when${decision?.status === 'required' ? '' : ' hidden'}><label><span>大概多久<span class="nowrap">以後回來</span></span><select name="wait">${WAIT_CHOICES.map(([value, label]) => option(value, label, value === wait)).join('')}</select></label><label class="followup-date" data-follow-up-custom${wanted === '' ? ' hidden' : ''}>日期<input type="date" name="customDate"${passed ? '' : ` min="${today}"`} value="${escapeHtml(wanted)}">${passed ? `<span class="field-hint">醫師原本希望 ${escapeHtml(dayText(wanted))}，已經過了。請改日期，或改選「不填」。</span>` : ''}</label><p class="field-error" data-wait-error role="alert" hidden></p></div>`;
   const notice = `<label class="follow-up-field followup-notice" data-follow-up-notice hidden>告知方式<select name="noticeChannel"><option value="">請選擇</option>${NOTICE_CHANNELS.map(
     ({ id, label }) => option(id, label, id === remembered)
   ).join(
@@ -391,7 +404,9 @@ function olderText(state, what) {
     more: `太久以前的看診只找了一部分，可能還有沒${what}的。`,
     unread: `一週前還沒${what}的這次沒有讀到，請按「重新整理資料」。`
   }[state.appointmentsBacklog?.undecided];
-  return text === undefined ? '' : `<p class="contact-line">${text}</p>`;
+  return text === undefined
+    ? ''
+    : `<p class="contact-line">${phraseHtml(text)}</p>`;
 }
 
 function unregisteredHtml(state, editingIds, today) {
@@ -413,7 +428,7 @@ function unregisteredHtml(state, editingIds, today) {
     .map((appointment) => {
       const open = editingIds.has(appointment.id);
       const when = `${dayText(taipeiDate(appointment.startsAt))}${formatTime(appointment.startsAt)} 看完`;
-      return `<li class="contact-row" data-followup-row="${escapeHtml(appointment.id)}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('completed')}${escapeHtml(when)}${appointment.itemLabel ? `，${escapeHtml(appointment.itemLabel)}` : ''}</p>${canManage(state) ? `<div class="contact-acts">${open ? '' : `<button class="button button-secondary" type="button" data-followup-toggle="${escapeHtml(appointment.id)}" aria-expanded="false">登錄回診</button>`}</div>` : ''}${open ? `<div class="followup-form">${decisionForm(state, appointment, editingIds, today)}</div>` : ''}</li>`;
+      return `<li class="contact-row" data-followup-row="${escapeHtml(appointment.id)}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('completed')}${breakHtml(`${when}${appointment.itemLabel ? `，${appointment.itemLabel}` : ''}`)}</p>${canManage(state) ? `<div class="contact-acts">${open ? '' : `<button class="button button-secondary" type="button" data-followup-toggle="${escapeHtml(appointment.id)}" aria-expanded="false">登錄回診</button>`}</div>` : ''}${open ? `<div class="followup-form">${decisionForm(state, appointment, editingIds, today)}</div>` : ''}</li>`;
     })
     .join('')}</ul>${older}`;
 }
@@ -430,13 +445,13 @@ function unbookedHtml(state) {
     .map(({ appointment, decision }) => {
       const id = escapeHtml(appointment.id);
       const item = appointment.itemLabel
-        ? `${escapeHtml(appointment.itemLabel)}，`
+        ? `<span class="phrase">${escapeHtml(appointment.itemLabel)}，</span>`
         : '';
       // 項目寫在前面：「（三）」後面接逗號，中間會空一格。
       const why =
         decision.dueDate === undefined
           ? `${item}醫師沒有指定日期`
-          : `${item}醫師希望 <b>${escapeHtml(dayText(decision.dueDate))}</b>`;
+          : `${item}醫師希望 <b>${breakHtml(dayText(decision.dueDate))}</b>`;
       return `<li class="contact-row" data-followup-pending-row="${id}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('followup')}${why}</p>${manage ? `<div class="contact-acts"><button class="button contact-quiet" type="button" data-follow-up-cancel="${id}">不用回診</button><button class="button button-secondary" type="button" data-follow-up-edit="${id}">調整</button><button class="button button-secondary" type="button" data-follow-up-book="${id}">約回診</button></div>` : ''}</li>`;
     })
     .join('')}</ul>${older}`;
@@ -473,7 +488,7 @@ export function summaryHtml(
       )
       .join('');
   }
-  // 名單和預約都是最新、完整的，三段都沒有了，也沒有過了時間還沒處理的，才說「都追完了」。
+  // 名單和預約都是最新、完整的，三段都沒有了，也沒有過了時間還沒處理的，才說「都處理完了」。
   if (
     !ready ||
     stale ||
@@ -488,7 +503,7 @@ export function summaryHtml(
     return '';
   const next = nextCallDay(list.rows, today);
   return clearHtml(
-    '回診<wbr>都追完了',
+    '要追的回診<wbr>都處理完了',
     `要打電話的 0 位${next === undefined ? '' : '，'}`,
     next === undefined ? '' : `下一位要追的：${dayText(next)}`
   );
@@ -524,8 +539,12 @@ function drawAlso({ state, elements }) {
       : calling === 0
         ? '，在「之後再打」裡'
         : `：${calling} 位在「要聯絡的客人」，${waiting} 位在「之後再打」`;
-  box.textContent =
-    alsoListed === 0 ? '' : `還有 ${alsoListed} 位也沒約回診${where}。`;
+  // 「沒約回診」和名單的名字都不從中間斷開。
+  box.innerHTML = assertRenderable(
+    alsoListed === 0
+      ? ''
+      : `${phraseHtml(`還有 ${alsoListed} 位也`)}<span class="nowrap">沒約回診</span>${phraseHtml(`${where}。`)}`
+  );
   const none = box.parentElement.querySelector('[data-none]');
   if (none !== null) none.hidden = alsoListed > 0;
 }
@@ -546,7 +565,7 @@ export function drawSummary(ctx) {
     box.dataset.ready = 'true';
     summary = html;
   }
-  // 上面已經說都追完了：下面每一段不再各說一次「沒有」。
+  // 上面已經說都處理完了：下面每一段不再各說一次「沒有」。
   const done = html.includes('data-clear');
   elements['follow-up-workflow'].hidden = done;
   elements['follow-up-pending'].hidden = done;
@@ -615,9 +634,9 @@ export function bindFollowUpPage(ctx) {
   const settling = new Set();
   const owners = new Set(); // 等放開才換「誰在追」的列
   const settle = (key) => {
-    if (pressing) {
+    if (pressing()) {
       settling.add(key);
-      return;
+      return afterPress(release);
     }
     settling.delete(key);
     writing.delete(key);
@@ -686,8 +705,14 @@ export function bindFollowUpPage(ctx) {
   );
   // 手機轉橫、視窗拉寬：換成那個寬度的排法。
   phone?.addEventListener('change', () => {
+    const at = document.activeElement?.closest('[data-contact-row]');
+    const key = at?.getAttribute('data-contact-row');
     mores.clear();
     redraw();
+    // 原本那顆在這個寬度不在外面了：焦點留在同一位客人，不掉到頁首。
+    const row = key && rowNode(key);
+    if (row && !row.contains(document.activeElement))
+      row.querySelector('.contact-acts button').focus({ preventScroll: true });
   });
   const rowOf = (target) => {
     const key = target.closest('[data-contact-row]')?.dataset.contactRow;
@@ -751,18 +776,7 @@ export function bindFollowUpPage(ctx) {
     const form = event.target.name === 'nextCallOn' && forms.get(key);
     if (form) form.value = event.target.value;
   });
-  let releasing;
-  document.addEventListener(
-    'pointerdown',
-    () => {
-      window.clearTimeout(releasing);
-      pressing = true;
-    },
-    true
-  );
-  const release = () => {
-    window.clearTimeout(releasing);
-    pressing = false;
+  release = () => {
     for (const key of [...settling]) settle(key);
     for (const key of [...owners]) {
       owners.delete(key);
@@ -770,20 +784,6 @@ export function bindFollowUpPage(ctx) {
     }
     if (pendingDraw) redraw();
   };
-  // 放開的事件被系統吃掉（右鍵選單、切到別的程式）時，離開視窗就算放開。
-  window.addEventListener('blur', release);
-  const releaseIn = (ms) => {
-    window.clearTimeout(releasing);
-    releasing = window.setTimeout(release, ms);
-  };
-  // 手指放開後，click 要再晚一點才到：等到它，按鈕才不會先被移走；沒有 click 就不等了。
-  document.addEventListener(
-    'pointerup',
-    ({ pointerType }) => releaseIn(pointerType === 'mouse' ? 0 : 350),
-    true
-  );
-  document.addEventListener('pointercancel', () => releaseIn(0), true);
-  document.addEventListener('click', () => pressing && releaseIn(0), true);
 
   section.addEventListener('click', async (event) => {
     const target = event.target;
@@ -813,7 +813,7 @@ export function bindFollowUpPage(ctx) {
     if (row && writing.has(keyOf(row))) return;
     if (outcomeButton?.dataset.contactOutcome === 'book' && row) {
       try {
-        (await import('./booking-page.js')).bookContact(row);
+        (await whenFree(import('./booking-page.js'))).bookContact(row);
       } catch {
         return ctx.message(
           '建立預約沒有載入，請重新載入頁面後再試一次。',
@@ -909,7 +909,10 @@ export function bindFollowUpPage(ctx) {
   // 正在填別列時整張不重畫：這一列的選單直接換成最新的人，之後再改才比得出來。
   const showOwner = (key) => {
     // 手指正按著：等放開再換，按鈕不會在手指底下移走。
-    if (pressing) return void owners.add(key);
+    if (pressing()) {
+      owners.add(key);
+      return afterPress(release);
+    }
     const select = rowNode(key)?.querySelector('[data-contact-owner]');
     const row = contacts?.rows.find((item) => keyOf(item) === key);
     if (!select || !row) return;

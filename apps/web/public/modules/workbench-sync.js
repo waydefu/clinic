@@ -1,6 +1,7 @@
 // 線上模式的工作臺資料同步：重讀伺服器資料，但不能在櫃台正在輸入時重畫清單
 // （重畫會收掉展開中的改期、備註表單，並洗掉尚未送出的輸入）。
 
+import { afterPress, pressing } from './press.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { dayLabel, formatTime } from './ui-format.js';
 
@@ -47,8 +48,10 @@ export function createWorkbenchSync({
   let lastAt = 0;
   let shownAt = 0;
   let generation = 0;
+  // 正在寫入的有幾筆：讀到的可能已經含自己剛存的，先換上會被說成「別人改的」。
+  let writing = 0;
   const flush = () => {
-    if (pending === undefined || isEditing()) return;
+    if (pending === undefined || writing > 0 || isEditing()) return;
     const next = pending;
     pending = undefined;
     apply(next);
@@ -75,7 +78,8 @@ export function createWorkbenchSync({
         pending = next;
         pendingAt = lastAt = now();
         flush();
-        if (pending !== undefined) report(true);
+        // 等自己的寫入畫好就會換上，不用說「有新資料」。
+        if (pending !== undefined && writing === 0) report(true);
       } catch {
         report(false);
       }
@@ -88,6 +92,15 @@ export function createWorkbenchSync({
   return {
     refresh,
     flush,
+    // 寫入開始到畫好：這期間讀到的先不換上。回傳的函式＝結束了，只能叫一次。
+    hold: () => {
+      writing += 1;
+      return () => {
+        writing -= 1;
+        flush();
+        if (pending !== undefined && writing === 0) report(true);
+      };
+    },
     // 409：別台已改過資料，立刻重讀。
     afterFailure: (error) =>
       error?.code === 'CONFLICT' ? refresh() : undefined,
@@ -178,8 +191,7 @@ export function startWorkbenchSync({
   enabled,
   onStatus = () => {}
 }) {
-  // 按下到放開之間不重畫：按鈕被換掉，瀏覽器就不會送出 click（點了沒反應）。
-  let pressing = false;
+  let held; // 按著的時候讀完的結果，放開才寫
   const keepScroll = createScrollKeeper();
   const showStatus = (status) => {
     elements['sync-line'].hidden = false;
@@ -200,16 +212,25 @@ export function startWorkbenchSync({
         : [text.slice(0, cut), word, text.slice(cut + part.length)])
     );
   };
+  const report = (status) => {
+    // 標題列多一行，整頁會往下移，手指底下的按鈕就跑掉了：放開再寫。
+    held = pressing() ? status : undefined;
+    if (pressing()) return afterPress(settle);
+    keepScroll(elements['sync-line'].parentElement, () => showStatus(status));
+    onStatus();
+  };
   const sync = createWorkbenchSync({
     read,
     apply: (next) => keepFocus(() => apply(next)),
     enabled,
-    isEditing: () => pressing || hasUnsentEdits(document),
-    onStatus: (status) => {
-      keepScroll(elements['sync-line'].parentElement, () => showStatus(status));
-      onStatus();
-    }
+    isEditing: () => pressing() || hasUnsentEdits(document),
+    onStatus: report
   });
+  // 放開了：還在填的不重畫（flush 自己會看），狀態列一定寫出來。
+  const settle = () => {
+    sync.flush();
+    if (held !== undefined) report(held);
+  };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') sync.refreshIfStale(30_000);
   });
@@ -224,25 +245,15 @@ export function startWorkbenchSync({
     () => window.setTimeout(sync.flush, 0),
     true
   );
-  document.addEventListener('pointerdown', () => (pressing = true), true);
-  for (const type of ['pointerup', 'pointercancel'])
-    document.addEventListener(
-      type,
-      () =>
-        window.setTimeout(() => {
-          pressing = false;
-          sync.flush();
-        }, 0),
-      true
-    );
-  // 放開的事件被系統吃掉（右鍵選單、切到別的程式）時，離開視窗就算放開。
-  window.addEventListener('blur', () => (pressing = false));
   // 只有自己按的更新才報讀結果；每兩分鐘的背景更新不出聲。
   elements['sync-refresh'].addEventListener('click', async () => {
     elements['sync-said'].textContent = '';
     await sync.refresh();
-    elements['sync-said'].textContent =
-      `${elements['sync-title'].hidden ? '' : '現在更新不了。'}${elements['sync-text'].textContent}`;
+    // 結果回來時正按著別處：畫面放開才換，換好了再唸，不會唸到舊的。
+    afterPress(() => {
+      elements['sync-said'].textContent =
+        `${elements['sync-title'].hidden ? '' : '現在更新不了。'}${elements['sync-text'].textContent}`;
+    });
   });
   sync.markFresh();
   return sync;

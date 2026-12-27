@@ -106,7 +106,7 @@ export function initialState() {
       // 權限委派（2026-07-27 負責人：刪除可授權給櫃台，管理者自訂多組授權碼、
       // 可個別開關）。**預設是關的、且一組授權碼都沒有**——委派要是一件管理者
       // 明確做過的事，不是開箱就生效的預設值；出貨時附一組預設密碼，等於沒有
-      // 授權這件事。規則在 packages/domain 的 delegated-authorization。
+      // 授權這件事。規則在 packages/domain 的 synthetic-delegated-authorization。
       delegations: [
         {
           permission: 'delete_appointment',

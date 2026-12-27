@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../../apps/api/src/platform/authorization/rbac.js';
 import { ROLES } from '../../packages/domain/src/roles.js';
+import { pressOn, watchClicks } from './support/press.js';
+import { settle } from './support/text-size.js';
 import { login, suppressDailyNotice, switchRole } from './support/workbench.js';
 
 const FIREBASE_CONFIG = {
@@ -214,7 +216,7 @@ function json(route: Route, body: unknown, status = 200) {
   });
 }
 
-test.describe('商務與驗收工作區', () => {
+test.describe('用量與匯出工作區', () => {
   test('hides an already-rendered account list when session revalidation fails', async ({
     page
   }) => {
@@ -449,18 +451,54 @@ test.describe('商務與驗收工作區', () => {
     await launch.fill('');
     await expect(preview).not.toContainText('尾款最早');
 
-    // 兩欄的輸入框同一條線，手機和電腦都是；電腦上按鈕也在同一條線。
+    // 電腦：兩個輸入框和按鈕在同一條線。手機：「單據編號」自己占一行，範例字完整看得到。
     const size = page.viewportSize()!;
-    for (const width of [375, 1280]) {
+    for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       // 改寬度後整頁還會移動，所以同一瞬間一起量。
-      const [date, evidence, button] = await preview.evaluate((form) =>
-        ['input[type="date"]', '[name="evidenceRef"]', 'button'].map((name) =>
-          Math.round(form.querySelector(name)!.getBoundingClientRect().top)
-        )
-      );
-      expect(evidence, `${width}px 單據編號`).toBe(date);
-      if (width === 1280) expect(button, '1280px 按鈕').toBe(date);
+      const at = await preview.evaluate((form) => {
+        const [date, evidence, button] = [
+          'input[type="date"]',
+          '[name="evidenceRef"]',
+          'button'
+        ].map((name) => form.querySelector(name)!.getBoundingClientRect());
+        const hints = [
+          ...form.querySelectorAll('label > .section-description')
+        ].map((hint) => hint.getBoundingClientRect().top);
+        const box = form.querySelector<HTMLInputElement>(
+          '[name="evidenceRef"]'
+        )!;
+        const style = getComputedStyle(box);
+        const pen = document.createElement('canvas').getContext('2d')!;
+        pen.font = style.font;
+        return {
+          date: Math.round(date!.top),
+          dateBottom: date!.bottom,
+          bottoms: Math.abs(date!.bottom - evidence!.bottom),
+          hints: Math.max(...hints) - Math.min(...hints),
+          evidence: Math.round(evidence!.top),
+          button: Math.round(button!.top),
+          wide: evidence!.width / form.getBoundingClientRect().width,
+          spare:
+            box.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight) -
+            pen.measureText(box.placeholder).width
+        };
+      });
+      expect(at.spare, `${width}px 範例字`).toBeGreaterThanOrEqual(0);
+      if (width === 1280) {
+        expect(at.evidence, '1280px 單據編號').toBe(at.date);
+        expect(at.button, '1280px 按鈕').toBe(at.date);
+        // 兩格一樣高，下面的說明才會在同一條線上。
+        expect(at.bottoms, '1280px 兩格的下緣').toBeLessThan(0.5);
+        expect(at.hints, '1280px 兩行說明').toBeLessThan(0.5);
+      } else {
+        expect(at.evidence, `${width}px 單據編號`).toBeGreaterThan(
+          at.dateBottom
+        );
+        expect(at.wide, `${width}px 單據編號的寬度`).toBeGreaterThan(0.95);
+      }
     }
     await page.setViewportSize(size);
 
@@ -578,6 +616,10 @@ test.describe('商務與驗收工作區', () => {
     };
     await open();
     await expect(panel).toContainText('已確認 · 2026年9月10日');
+    // 尾款還不能確認：寫差什麼。
+    await expect(panel).toContainText(
+      '還不能確認，要等正式營運滿一個月（2026年10月10日）。'
+    );
     // 平常收著，不擋住里程碑；要更正才打開。
     const submit = page.getByRole('button', { name: '重新登入並更正' });
     await expect(submit).toBeHidden();
@@ -782,6 +824,14 @@ test.describe('商務與驗收工作區', () => {
     await page.getByRole('button', { name: '查看這一案' }).click();
     await expect(section).toContainText('單據 ACC-2026-10-02');
 
+    // 每天會用的和刪除、終止分開放：另外一組，前面寫「少用」。
+    const rare = section.getByRole('group', { name: '少用' });
+    await expect(rare).toContainText('少用');
+    await expect(rare.getByRole('button')).toHaveText([
+      '封存與刪除',
+      '合作終止'
+    ]);
+
     for (const [key, titles] of [
       ['use', ['每個月用了多少']],
       ['ms', ['現在走到哪一步', '確認正式上線日', '確認尾款']],
@@ -794,10 +844,24 @@ test.describe('商務與驗收工作區', () => {
       await expect(panel.locator('h3').filter({ visible: true })).toHaveText([
         ...titles
       ]);
+      // 標題一層一層往下，不跳級。
+      const levels = await page.evaluate(() =>
+        [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')]
+          .filter((node) => node.getClientRects().length > 0)
+          .map((node) => Number(node.tagName[1]))
+      );
+      expect(levels[0]).toBe(1);
+      expect(
+        levels.filter((level, index) => level > (levels[index - 1] ?? 0) + 1)
+      ).toEqual([]);
       // 不寫「證據」「台北」，也不寫只有寫程式的人才懂的字。
       await expect(panel).not.toContainText(
         /證據|台北|里程碑|匯出工作|候選|資料層/
       );
+      if (key === 'arc')
+        await expect(panel).toContainText(
+          '封存或永久刪除後，Google 日曆上這位客人的預約和回診提醒會一起移除；復原後，只把還沒到時間的加回日曆。'
+        );
       for (const width of [320, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         // 剛換寬度的那一格字級還是舊的：等換好再量，標準不變。
@@ -865,7 +929,7 @@ test.describe('商務與驗收工作區', () => {
       })
       .toBe(2);
     await expect(page.locator('#business-section')).toContainText(
-      '商務與驗收需連線診所測試伺服器才能使用。'
+      '用量與匯出需連線診所測試伺服器才能使用。'
     );
     await expect(page.locator('#business-content')).toBeHidden();
     expect(businessRequests).toEqual([]);
@@ -1055,54 +1119,127 @@ test.describe('商務與驗收工作區', () => {
     expect(writes[1]?.headers['x-csrf-token']).toBe('csrf_synthetic_test');
   });
 
-  test('a new export shows up in the recent-export choices at once', async ({
+  // 這一頁先畫好、樣式後到；樣式檔一載到就會自己生效，也要等放開。
+  test('the tabs stay under the pointer when the page styles arrive', async ({
     page
   }) => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
     await enableServerSession(page);
-    const exportId = `exp_${'c'.repeat(40)}`;
-    let created = false;
-    await page.route('**/v1/business-delivery/**', async (route) => {
-      const request = route.request();
-      const path = new URL(request.url()).pathname;
+    await page.route('**/v1/business-delivery/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
       if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
       if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
-      if (path.endsWith('/pending-deletion'))
-        return json(route, { patients: [] });
-      if (path === '/v1/business-delivery/exports') {
-        if (request.method() === 'POST') {
-          created = true;
-          return json(route, {
-            exportId,
-            status: 'ready',
-            format: 'csv',
-            from: '2026-09-01',
-            to: '2026-09-30',
-            rowCount: 2,
-            byteLength: 100,
-            sha256: 'a'.repeat(64),
-            createdAt: '2026-10-01T00:00:00.000Z',
-            downloadExpiresAt: '2026-10-02T00:00:00.000Z',
-            downloadsRemaining: 3,
-            purgeAt: '2026-10-03T00:00:00.000Z'
-          });
-        }
-        return json(route, {
-          exports: created
-            ? [{ exportId, label: '2026-09-01 至 2026-09-30' }]
-            : []
-        });
-      }
-      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+      return json(route, { exports: [], patients: [] });
+    });
+    await page.route('**/workbench-settings*.css', async (route) => {
+      await gate;
+      return route.continue();
     });
     await page.goto('/staff#business-section');
-    await page.getByRole('button', { name: '匯出預約', exact: true }).click();
-    const choices = page.locator('select[name="recentExport"] option');
-    await expect(choices).toHaveCount(1);
-    await page.getByLabel('起始日期').fill('2026-09-01');
-    await page.getByLabel('結束日期').fill('2026-09-30');
-    await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
-    await expect(choices).toHaveCount(2);
+    const tab = page.getByRole('button', { name: '匯出預約', exact: true });
+    await expect(tab).toBeVisible();
+    const press = await pressOn(page, tab, '滑鼠');
+    const clicks = await watchClicks(page, tab);
+    const before = await tab.boundingBox();
+    await press.down();
+    const done = page.waitForEvent('requestfinished', (request) =>
+      request.url().includes('/workbench-settings')
+    );
+    release();
+    await done;
+    await settle(page);
+    expect(await tab.boundingBox()).toEqual(before);
+    await press.up();
+    expect(await clicks()).toEqual([true]);
+    await expect(tab).toHaveAttribute('aria-pressed', 'true');
+    await expect
+      .poll(async () => (await tab.boundingBox())!.height)
+      .toBeGreaterThanOrEqual(44);
   });
+
+  // 存檔的回應、之後重讀的清單回來時手正按著別的按鈕：都等放開才換上（modules/press.js）。
+  for (const phase of [
+    '',
+    '，存檔的回應回來時正按著按鈕',
+    '，之後的重讀回來時正按著按鈕'
+  ])
+    test(`a new export shows up in the recent-export choices at once${phase}`, async ({
+      page
+    }) => {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let reached = false;
+      const wait = async (when: string) => {
+        if (phase === '' || !phase.includes(when)) return;
+        reached = true;
+        await gate;
+      };
+      await enableServerSession(page);
+      const exportId = `exp_${'c'.repeat(40)}`;
+      let created = false;
+      await page.route('**/v1/business-delivery/**', async (route) => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+        if (path.endsWith('/milestones'))
+          return json(route, INITIAL_MILESTONES);
+        if (path.endsWith('/pending-deletion'))
+          return json(route, { patients: [] });
+        if (path === '/v1/business-delivery/exports') {
+          if (request.method() === 'POST') {
+            await wait('存檔');
+            created = true;
+            return json(route, {
+              exportId,
+              status: 'ready',
+              format: 'csv',
+              from: '2026-09-01',
+              to: '2026-09-30',
+              rowCount: 2,
+              byteLength: 100,
+              sha256: 'a'.repeat(64),
+              createdAt: '2026-10-01T00:00:00.000Z',
+              downloadExpiresAt: '2026-10-02T00:00:00.000Z',
+              downloadsRemaining: 3,
+              purgeAt: '2026-10-03T00:00:00.000Z'
+            });
+          }
+          if (created) await wait('重讀');
+          return json(route, {
+            exports: created
+              ? [{ exportId, label: '2026-09-01 至 2026-09-30' }]
+              : []
+          });
+        }
+        return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+      });
+      await page.goto('/staff#business-section');
+      await page.getByRole('button', { name: '匯出預約', exact: true }).click();
+      const choices = page.locator('select[name="recentExport"] option');
+      await expect(choices).toHaveCount(1);
+      await page.getByLabel('起始日期').fill('2026-09-01');
+      await page.getByLabel('結束日期').fill('2026-09-30');
+      await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
+      if (phase !== '') {
+        await expect.poll(() => reached).toBe(true);
+        await settle(page);
+        const tab = page.getByRole('button', { name: '匯出預約', exact: true });
+        const press = await pressOn(page, tab, '滑鼠');
+        const clicks = await watchClicks(page, tab);
+        const before = await tab.boundingBox();
+        await press.down();
+        const back = page.waitForResponse('**/v1/business-delivery/exports');
+        release();
+        await back;
+        await settle(page);
+        expect(await tab.boundingBox()).toEqual(before);
+        await expect(choices).toHaveCount(1);
+        await press.up();
+        expect(await clicks()).toEqual([true]);
+      }
+      await expect(choices).toHaveCount(2);
+    });
 
   test('an export made before a reload can be opened again', async ({
     page

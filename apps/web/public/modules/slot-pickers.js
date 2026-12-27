@@ -2,6 +2,7 @@ import { bookableSlots } from './admin-view.js';
 import { PERMISSIONS } from './constants.js';
 import { noticeMemory } from './contact-view-model.js';
 import { decisionExtras } from './followup-page.js';
+import { whenFree } from './press.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import {
@@ -24,7 +25,7 @@ const turns = new WeakMap();
 async function stylesReady(host) {
   const turn = {};
   turns.set(host, turn);
-  await loadSlotCalendarStyles();
+  await whenFree(loadSlotCalendarStyles());
   return turns.get(host) === turn;
 }
 
@@ -86,10 +87,16 @@ export async function bookingPicker(ctx, { kind, selectedSlotId, from }) {
 
 /** 改期：打開那一張的表單時才畫，選到的時段放進隱藏欄位交給原本的送出流程。 */
 export async function reschedulePicker(ctx, form, appointmentId) {
+  const before = document.activeElement;
   if (!(await stylesReady(form.querySelector('[data-slot-host]')))) return;
   mountReschedule(ctx, form, appointmentId);
-  // 載得慢時，人可能已經在選是誰要改的：不搶走焦點。
-  if (!form.contains(document.activeElement))
+  // 載得慢時，人可能已經在選是誰要改的、或去寫備註：焦點移過了就不搶走。
+  const now = document.activeElement;
+  if (
+    !form.contains(now) &&
+    (now === before || now === document.body) &&
+    !now.matches('input, select, textarea')
+  )
     form.querySelector('[data-slot-host] [tabindex="0"]')?.focus();
 }
 
@@ -167,7 +174,7 @@ export async function followUpPicker(ctx, form) {
   if (!(await stylesReady(group))) return;
   group.className = 'follow-up-field follow-up-slot';
   group.innerHTML = assertRenderable(
-    '<p class="field-label">直接約回診時段（可以不選）</p><div class="slot-host" data-slot-host role="group" aria-label="回診時段"></div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>'
+    '<p class="field-label"><span>直接約<span class="nowrap">回診時段</span><span class="nowrap">（可以不選）</span></span></p><div class="slot-host" data-slot-host role="group" aria-label="回診時段"></div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>'
   );
   group.hidden = false;
   bindForm(ctx, form, group);

@@ -145,13 +145,14 @@ export async function paintedWords(
       height
     );
   }
-  // 空白頁沒有這個網站的 CSP，可以直接讀 data: 圖片。
-  const reader = await page.context().newPage();
-  const measured = await reader.evaluate(
+  // 在原頁解圖：不另開空白分頁，CI 的 WebKit 開一個分頁有時要四秒多。直接從位元組讀，
+  // 不經過網址，不受這個網站的 CSP 限制。
+  return page.evaluate(
     async ([source, wide, inks]) => {
-      const image = new Image();
-      image.src = source;
-      await image.decode();
+      const bytes = Uint8Array.from(atob(source), (one) => one.charCodeAt(0));
+      const image = await createImageBitmap(
+        new Blob([bytes], { type: 'image/png' })
+      );
       const canvas = document.createElement('canvas');
       canvas.width = image.width;
       canvas.height = image.height;
@@ -201,8 +202,6 @@ export async function paintedWords(
         return { words, gradient, large, ratio };
       });
     },
-    [`data:image/png;base64,${shot.toString('base64')}`, width, inks] as const
+    [shot.toString('base64'), width, inks] as const
   );
-  await reader.close();
-  return measured;
 }

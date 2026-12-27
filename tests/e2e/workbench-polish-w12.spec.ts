@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { serve, visit } from './support/followup.js';
 import { paintedWords } from './support/painted-contrast.js';
+import { settle } from './support/text-size.js';
 
 import {
   STORAGE_KEY,
@@ -416,13 +417,14 @@ for (const theme of ['light', 'warm', 'dark'])
     await page.setViewportSize({ width: 1280, height: 2400 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openOnline(page, 'overview', theme);
-    const low = (scope: Locator) =>
-      // 換色有過場：等顏色停下來。
-      expect
-        .poll(async () =>
-          (await paintedWords(page, scope)).filter(({ ratio }) => ratio < 4.5)
-        )
-        .toEqual([]);
+    const low = async (scope: Locator) => {
+      await expect(scope).toBeVisible();
+      // 換色有過場：等畫面停好只量一次。每量一次要截一張圖，慢的機器上會超過 poll 的五秒。
+      await settle(page);
+      expect(
+        (await paintedWords(page, scope)).filter(({ ratio }) => ratio < 4.5)
+      ).toEqual([]);
+    };
     await low(page.locator('#overview'));
     // 「還沒指派」下拉要看得出是欄位：用和其他欄位一樣的框線色（theme.spec 量過 3:1）。
     const edge = await page
