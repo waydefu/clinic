@@ -130,19 +130,26 @@ describe('WebKit 測試離開一頁之前', () => {
 });
 
 describe('WebKit 新分頁第一次開頁', () => {
-  it('開頁當下掛著一個直接放行的攔截，開完就拿掉', async () => {
+  it('開頁當下掛著一個攔截，但不經手任何請求，開完就拿掉', async () => {
     const page = fakePage();
-    let fellBack = 0;
-    page.load = () => {
-      for (const { url, handler } of page.routes) {
-        expect(url).toBe('**/*');
-        handler({ fallback: () => (fellBack += 1) });
-      }
-    };
+    let hung = [];
+    page.load = () => (hung = page.routes.map(({ url }) => url));
     await page.goto('/staff');
     expect(page.routesWhenLeaving).toEqual([1]);
-    expect(fellBack).toBe(1);
+    expect(hung).toEqual(['about:nothing']);
     expect(page.routes).toEqual([]);
+  });
+
+  it('換到新的一頁就拿掉，不等它載完', async () => {
+    const page = fakePage();
+    let loading;
+    page.load = () => {
+      page.emit('framenavigated', {});
+      loading = page.routes.length;
+    };
+    await page.goto('/staff');
+    expect(loading).toBe(0);
+    expect(page.listenerCount('framenavigated')).toBe(0);
   });
 
   it('測試自己先註冊的攔截留著', async () => {
@@ -161,6 +168,7 @@ describe('WebKit 新分頁第一次開頁', () => {
     };
     await expect(page.goto('/staff')).rejects.toThrow('page.goto: Timeout');
     expect(page.routes).toEqual([]);
+    expect(page.listenerCount('framenavigated')).toBe(0);
     page.load = () => {};
     await page.goto('/staff');
     expect(page.routesWhenLeaving).toEqual([1, 1]);

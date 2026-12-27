@@ -12,8 +12,8 @@ import {
 //
 // 新分頁第一次開我們的頁面（帶 Cross-Origin-Opener-Policy 標頭）時，WebKit 會換一個
 // 網頁程序；偶爾因此把正在開的那一頁取消，分頁停在空白直到逾時。第一次開頁時掛著
-// 攔截就不會發生，所以只在那一次掛一個什麼都不做的攔截。上游修好、Playwright 也升級
-// 後可以拿掉：https://github.com/microsoft/playwright/issues/42957
+// 攔截就不會發生，所以只在那一次掛一個。上游修好、Playwright 也升級後可以拿掉：
+// https://github.com/microsoft/playwright/issues/42957
 // https://bugs.webkit.org/show_bug.cgi?id=325840
 export { expect } from '@playwright/test';
 
@@ -24,7 +24,8 @@ const HELD_REQUEST_LIMIT = 3_000;
 // 隔了 0.23 秒。連續這麼久沒有請求開始或結束，才算真的載完。
 const QUIET_BEFORE_LEAVING = 500;
 
-// 交給測試自己註冊的攔截；沒有的話就照常送出。
+// 要的只是「有攔截掛著」。這個網址不會有人開，請求就不用一個一個繞進測試程式再放行。
+const NEVER_REQUESTED = 'about:nothing';
 const passThrough = (route: Route) => route.fallback();
 
 async function withFirstLoadIntercepted<T>(
@@ -32,13 +33,17 @@ async function withFirstLoadIntercepted<T>(
   load: () => Promise<T>
 ): Promise<T> {
   if (page.url() !== 'about:blank') return load();
-  await page.route('**/*', passThrough);
+  await page.route(NEVER_REQUESTED, passThrough);
+  // 掛著攔截時整個分頁不用 HTTP 快取，換到新的一頁就拿掉，不等它載完。分頁已經關掉
+  // 時拿不掉也沒關係，不能蓋掉開頁本身的錯誤。
+  const remove = () =>
+    page.unroute(NEVER_REQUESTED, passThrough).catch(() => {});
+  page.once('framenavigated', remove);
   try {
     return await load();
   } finally {
-    // 掛著攔截時整個分頁不用 HTTP 快取，開完就拿掉。分頁已經關掉時拿不掉也沒關係，
-    // 不能蓋掉開頁本身的錯誤。
-    await page.unroute('**/*', passThrough).catch(() => {});
+    page.off('framenavigated', remove);
+    await remove();
   }
 }
 
