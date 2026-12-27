@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { isDirectRun } from './direct-run.mjs';
+import { ISOLATED_C1_REGION } from './internal-test-c1-identity.mjs';
 
 // Reads `terraform show -json <plan>` for the C1 internal-test run module and
 // says whether the plan has the shape an approved window expects. A window
@@ -9,11 +10,14 @@ import { isDirectRun } from './direct-run.mjs';
 // approval names. Anything else — a delete or replace, an IAM change, a new
 // resource nobody approved, a scheduler left unpaused, a staff step-up
 // variable, a service reporting a source SHA other than the frozen one, a new
-// source SHA on an unchanged image — is a stop. It prints addresses and reasons only, never attribute values: the
-// plan JSON stays in the private folder.
+// source SHA on an unchanged image — is a stop. It prints addresses and reasons
+// only, never attribute values: the plan JSON stays in the private folder.
+//
+// Two IAM grants and the step-up state can be approved by name, and only in the
+// exact shape written here (docs/runbooks/staff-step-up.md).
 
 export const PLAN_CHECK_USAGE =
-  'Usage: node scripts/c1-window-plan-check.mjs <plan.json> [--allow-create <address>]... [--expect-sha <40-hex>] [--allow-unpaused <address>]...';
+  'Usage: node scripts/c1-window-plan-check.mjs <plan.json> [--allow-create <address>]... [--expect-sha <40-hex>] [--allow-unpaused <address>]... [--expect-step-up <firebase|server>:<open|closed>] [--allow-kms-iam-create <address>]... [--allow-backup-viewer-iam-create <address>]...';
 
 export const UPDATABLE_TYPES = Object.freeze([
   'google_cloud_run_v2_service',
@@ -21,6 +25,9 @@ export const UPDATABLE_TYPES = Object.freeze([
 ]);
 export const FORBIDDEN_ENV_PREFIXES = Object.freeze(['STAFF_STEP_UP_']);
 export const SOURCE_SHA_ENV = 'INTERNAL_TEST_SOURCE_SHA';
+/** Fixed for good: Cloud KMS never deletes a key ring, and a key keeps its name. */
+export const STEP_UP_KEY_RING = 'c1-staff-step-up';
+export const STEP_UP_KEY = 'authenticator-secrets';
 
 // Calendar sync can be switched off, so its service is not required.
 const REQUIRED_SERVICES = Object.freeze([
@@ -31,6 +38,61 @@ const REQUIRED_SERVICES = Object.freeze([
 const EXPOSURE_FIELDS = Object.freeze(['ingress', 'invoker_iam_disabled']);
 
 const IAM_TYPE = /(^|_)iam(_|$)/;
+const API_SERVICE = 'google_cloud_run_v2_service.api';
+const isApiService = (address) =>
+  [API_SERVICE, `${API_SERVICE}[0]`].includes(address);
+
+const stepUpKeyOf = (project) =>
+  `projects/${project}/locations/${ISOLATED_C1_REGION}/keyRings/${STEP_UP_KEY_RING}/cryptoKeys/${STEP_UP_KEY}`;
+
+/** The three step-up values the approved state puts on the API service. */
+const stepUpEnvOf = ({ mode, enrollment }, project) => ({
+  STAFF_STEP_UP_MODE: mode,
+  STAFF_STEP_UP_ENROLLMENT: enrollment === 'open' ? 'true' : 'false',
+  STAFF_STEP_UP_KMS_KEY: stepUpKeyOf(project)
+});
+
+function stepUpFindings(address, service, approved) {
+  const { names, values } = envOf(service);
+  return Object.entries(approved)
+    .filter(
+      ([name, value]) =>
+        values[name] !== value || names.filter((n) => n === name).length !== 1
+    )
+    .map(([name]) => `${address}: ${name} is not the approved value`);
+}
+
+/**
+ * The only IAM changes a window may approve: a new grant of one role to one
+ * account, at an address the approval names. A value unknown at plan time does
+ * not match, so it stays a stop.
+ */
+function isApprovedGrant(rc, project, { allowKmsIam, allowBackupViewerIam }) {
+  if (typeof project !== 'string') return false;
+  const { actions, after } = rc.change;
+  const isNewGrant = (type, role, account) =>
+    rc.type === type &&
+    actions.join() === 'create' &&
+    after?.role === role &&
+    after.member ===
+      `serviceAccount:${account}@${project}.iam.gserviceaccount.com`;
+  return (
+    (allowKmsIam.includes(rc.address) &&
+      isNewGrant(
+        'google_kms_crypto_key_iam_member',
+        'roles/cloudkms.cryptoKeyEncrypterDecrypter',
+        'internal-test-api'
+      ) &&
+      after.crypto_key_id === stepUpKeyOf(project)) ||
+    (allowBackupViewerIam.includes(rc.address) &&
+      isNewGrant(
+        'google_project_iam_member',
+        'roles/datastore.backupsViewer',
+        'internal-test-outbox'
+      ) &&
+      after.project === project)
+  );
+}
 
 function imagesOf(service) {
   return (service?.template ?? [])
@@ -68,7 +130,14 @@ function envUnknown(afterUnknown) {
 
 export function evaluateC1WindowPlan(
   plan,
-  { allowCreate = [], allowUnpaused = [], expectSha = null } = {}
+  {
+    allowCreate = [],
+    allowUnpaused = [],
+    allowKmsIam = [],
+    allowBackupViewerIam = [],
+    expectSha = null,
+    expectStepUp = null
+  } = {}
 ) {
   const findings = [];
   const counts = { add: 0, change: 0, destroy: 0 };
@@ -99,6 +168,26 @@ export function evaluateC1WindowPlan(
           `${required}: not in the plan, so its source SHA cannot be checked`
         );
     }
+  }
+
+  const apiService = resourceChanges.find((rc) => isApiService(rc?.address));
+  // Every name below is checked against the project the API service runs in.
+  const project = apiService?.change?.after?.project;
+  const approvedStepUp =
+    expectStepUp === null ? {} : stepUpEnvOf(expectStepUp, project);
+  if (expectStepUp !== null) {
+    if (typeof project !== 'string')
+      findings.push(
+        `${API_SERVICE}: not in the plan with its project, so the step-up state cannot be checked`
+      );
+    else
+      findings.push(
+        ...stepUpFindings(
+          apiService.address,
+          apiService.change.after,
+          approvedStepUp
+        )
+      );
   }
 
   for (const rc of resourceChanges) {
@@ -141,7 +230,8 @@ export function evaluateC1WindowPlan(
       continue;
     }
     if (IAM_TYPE.test(type)) {
-      findings.push(`${address}: IAM change`);
+      if (!isApprovedGrant(rc, project, { allowKmsIam, allowBackupViewerIam }))
+        findings.push(`${address}: IAM change`);
       continue;
     }
     if (creates && !allowCreate.includes(address)) {
@@ -161,11 +251,26 @@ export function evaluateC1WindowPlan(
         );
       }
       const { names, values } = envOf(after);
+      const isStepUp = (name) =>
+        FORBIDDEN_ENV_PREFIXES.some((prefix) => name.startsWith(prefix));
+      // On the API service the approved names were compared above.
+      const approved = isApiService(address) ? Object.keys(approvedStepUp) : [];
       for (const name of names) {
-        if (FORBIDDEN_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))) {
+        if (isStepUp(name) && !approved.includes(name)) {
           findings.push(
             `${address}: sets ${name}; step-up stays off this window`
           );
+        }
+      }
+      // Losing a value is a change too: without a mode the API goes back to the
+      // Firebase check.
+      for (const name of envOf(rc?.change?.before).names) {
+        if (
+          isStepUp(name) &&
+          !names.includes(name) &&
+          !approved.includes(name)
+        ) {
+          findings.push(`${address}: drops ${name}`);
         }
       }
       if (expectSha !== null && values[SOURCE_SHA_ENV] !== expectSha) {
@@ -204,7 +309,14 @@ export function evaluateC1WindowPlan(
 }
 
 export function parsePlanCheckArgs(argv) {
-  const options = { allowCreate: [], allowUnpaused: [], expectSha: null };
+  const options = {
+    allowCreate: [],
+    allowUnpaused: [],
+    allowKmsIam: [],
+    allowBackupViewerIam: [],
+    expectSha: null,
+    expectStepUp: null
+  };
   let planPath = null;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -214,6 +326,18 @@ export function parsePlanCheckArgs(argv) {
       index += 1;
     } else if (arg === '--allow-unpaused' && next) {
       options.allowUnpaused.push(next);
+      index += 1;
+    } else if (arg === '--allow-kms-iam-create' && next) {
+      options.allowKmsIam.push(next);
+      index += 1;
+    } else if (arg === '--allow-backup-viewer-iam-create' && next) {
+      options.allowBackupViewerIam.push(next);
+      index += 1;
+    } else if (arg === '--expect-step-up' && next) {
+      const [, mode, enrollment] =
+        /^(firebase|server):(open|closed)$/.exec(next) ?? [];
+      if (mode === undefined) return null;
+      options.expectStepUp = { mode, enrollment };
       index += 1;
     } else if (arg === '--expect-sha' && next) {
       if (!/^[a-f0-9]{40}$/.test(next)) return null;

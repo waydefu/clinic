@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   evaluateC1WindowPlan,
   parsePlanCheckArgs,
-  runC1WindowPlanCheckCli
+  runC1WindowPlanCheckCli,
+  STEP_UP_KEY,
+  STEP_UP_KEY_RING
 } from './c1-window-plan-check.mjs';
 
 const FROZEN = 'a'.repeat(40);
@@ -284,6 +286,270 @@ describe('evaluateC1WindowPlan', () => {
   });
 });
 
+const PROJECT = 'project-alpha-demo';
+const KEY = `projects/${PROJECT}/locations/asia-east1/keyRings/${STEP_UP_KEY_RING}/cryptoKeys/${STEP_UP_KEY}`;
+const account = (name, project = PROJECT) =>
+  `serviceAccount:${name}@${project}.iam.gserviceaccount.com`;
+
+/** A window plan whose API service carries the given step-up values. */
+function stepUpPlan(values) {
+  const plan = windowPlan();
+  const api = plan.resource_changes[0].change;
+  for (const service of [api.before, api.after]) service.project = PROJECT;
+  for (const [name, value] of Object.entries(values))
+    api.after.template[0].containers[0].env.push({ name, value });
+  return plan;
+}
+
+const OPEN_FIREBASE = {
+  STAFF_STEP_UP_MODE: 'firebase',
+  STAFF_STEP_UP_ENROLLMENT: 'true',
+  STAFF_STEP_UP_KMS_KEY: KEY
+};
+
+describe('the approved step-up state', () => {
+  const API = 'google_cloud_run_v2_service.api[0]';
+  const expectStepUp = { mode: 'firebase', enrollment: 'open' };
+
+  it.each([
+    ['firebase', 'open', 'true'],
+    ['firebase', 'closed', 'false'],
+    ['server', 'open', 'true'],
+    ['server', 'closed', 'false']
+  ])('passes %s:%s, and only when it is asked for', (mode, enrollment, on) => {
+    const plan = stepUpPlan({
+      ...OPEN_FIREBASE,
+      STAFF_STEP_UP_MODE: mode,
+      STAFF_STEP_UP_ENROLLMENT: on
+    });
+    expect(
+      evaluateC1WindowPlan(plan, { expectStepUp: { mode, enrollment } })
+        .findings
+    ).toEqual([]);
+    expect(evaluateC1WindowPlan(plan).findings).toHaveLength(3);
+  });
+
+  it.each([
+    ['another mode', { STAFF_STEP_UP_MODE: 'server' }, 'STAFF_STEP_UP_MODE'],
+    [
+      'another enrollment',
+      { STAFF_STEP_UP_ENROLLMENT: 'false' },
+      'STAFF_STEP_UP_ENROLLMENT'
+    ],
+    [
+      'a key in another project',
+      { STAFF_STEP_UP_KMS_KEY: KEY.replace(PROJECT, 'project-beta-demo') },
+      'STAFF_STEP_UP_KMS_KEY'
+    ],
+    [
+      'another key',
+      { STAFF_STEP_UP_KMS_KEY: `${KEY}_two` },
+      'STAFF_STEP_UP_KMS_KEY'
+    ],
+    // What a secret reference, or a value unknown at plan time, looks like.
+    [
+      'a value it cannot read',
+      { STAFF_STEP_UP_KMS_KEY: undefined },
+      'STAFF_STEP_UP_KMS_KEY'
+    ]
+  ])('stops on %s, without printing it', (_name, change, name) => {
+    const { findings } = evaluateC1WindowPlan(
+      stepUpPlan({ ...OPEN_FIREBASE, ...change }),
+      { expectStepUp }
+    );
+    expect(findings).toEqual([`${API}: ${name} is not the approved value`]);
+  });
+
+  it('stops when a value is missing, given twice, or new', () => {
+    expect(
+      evaluateC1WindowPlan(stepUpPlan({}), { expectStepUp }).findings
+    ).toHaveLength(3);
+    const plan = stepUpPlan({ ...OPEN_FIREBASE, STAFF_STEP_UP_OTHER: 'x' });
+    plan.resource_changes[0].change.after.template[0].containers[0].env.unshift(
+      { name: 'STAFF_STEP_UP_MODE', value: 'server' }
+    );
+    expect(evaluateC1WindowPlan(plan, { expectStepUp }).findings).toEqual([
+      `${API}: STAFF_STEP_UP_MODE is not the approved value`,
+      `${API}: sets STAFF_STEP_UP_OTHER; step-up stays off this window`
+    ]);
+  });
+
+  it('reads the values of an API service the plan leaves alone', () => {
+    const plan = stepUpPlan(OPEN_FIREBASE);
+    plan.resource_changes[0].change.actions = ['no-op'];
+    expect(evaluateC1WindowPlan(plan, { expectStepUp }).ok).toBe(true);
+    expect(
+      evaluateC1WindowPlan(plan, {
+        expectStepUp: { mode: 'server', enrollment: 'open' }
+      }).findings
+    ).toEqual([`${API}: STAFF_STEP_UP_MODE is not the approved value`]);
+  });
+
+  it('never lets another service have them', () => {
+    const plan = stepUpPlan(OPEN_FIREBASE);
+    plan.resource_changes[1].change.after.template[0].containers[0].env.push({
+      name: 'STAFF_STEP_UP_MODE',
+      value: 'firebase'
+    });
+    expect(evaluateC1WindowPlan(plan, { expectStepUp }).findings).toEqual([
+      'google_cloud_run_v2_service.worker[0]: sets STAFF_STEP_UP_MODE; step-up stays off this window'
+    ]);
+  });
+
+  it('stops when the API service or its project is not in the plan', () => {
+    const plan = stepUpPlan(OPEN_FIREBASE);
+    delete plan.resource_changes[0].change.after.project;
+    for (const resource_changes of [plan.resource_changes, []])
+      expect(
+        evaluateC1WindowPlan({ resource_changes }, { expectStepUp }).findings
+      ).toContain(
+        'google_cloud_run_v2_service.api: not in the plan with its project, so the step-up state cannot be checked'
+      );
+  });
+
+  // A later window whose private variables lost them would go back to the
+  // Firebase check without a word.
+  it('stops when a window that says nothing about step-up drops it', () => {
+    const plan = stepUpPlan(OPEN_FIREBASE);
+    const { change } = plan.resource_changes[0];
+    [change.before.template, change.after.template] = [
+      change.after.template,
+      change.before.template
+    ];
+    expect(evaluateC1WindowPlan(plan).findings).toEqual([
+      `${API}: drops STAFF_STEP_UP_MODE`,
+      `${API}: drops STAFF_STEP_UP_ENROLLMENT`,
+      `${API}: drops STAFF_STEP_UP_KMS_KEY`
+    ]);
+  });
+});
+
+describe('the approved IAM grants', () => {
+  const kms = {
+    address: 'google_kms_crypto_key_iam_member.step_up_api["enabled"]',
+    type: 'google_kms_crypto_key_iam_member',
+    option: 'allowKmsIam',
+    after: {
+      crypto_key_id: KEY,
+      role: 'roles/cloudkms.cryptoKeyEncrypterDecrypter',
+      member: account('internal-test-api')
+    }
+  };
+  const viewer = {
+    address: 'google_project_iam_member.worker_backups_viewer[0]',
+    type: 'google_project_iam_member',
+    option: 'allowBackupViewerIam',
+    after: {
+      project: PROJECT,
+      role: 'roles/datastore.backupsViewer',
+      member: account('internal-test-outbox')
+    }
+  };
+
+  function check(grant, options, { after = {}, ...change } = {}) {
+    const plan = stepUpPlan({});
+    plan.resource_changes.push({
+      address: grant.address,
+      type: change.type ?? grant.type,
+      change: {
+        actions: change.actions ?? ['create'],
+        before: null,
+        after: { ...grant.after, ...after }
+      }
+    });
+    return evaluateC1WindowPlan(plan, options).findings;
+  }
+
+  it.each([kms, viewer])('passes $type only at the named address', (grant) => {
+    expect(check(grant, { [grant.option]: [grant.address] })).toEqual([]);
+    const stop = [`${grant.address}: IAM change`];
+    expect(check(grant, {})).toEqual(stop);
+    expect(check(grant, { [grant.option]: ['another.address'] })).toEqual(stop);
+    // Neither the general approval nor the other grant's opens it.
+    expect(check(grant, { allowCreate: [grant.address] })).toEqual(stop);
+    const other = grant === kms ? viewer.option : kms.option;
+    expect(check(grant, { [other]: [grant.address] })).toEqual(stop);
+  });
+
+  it.each([
+    [
+      'the key for the worker',
+      kms,
+      { after: { member: account('internal-test-outbox') } }
+    ],
+    [
+      'the key for an account of another project',
+      kms,
+      { after: { member: account('internal-test-api', 'project-beta-demo') } }
+    ],
+    [
+      'the key for everybody',
+      kms,
+      { after: { member: 'allAuthenticatedUsers' } }
+    ],
+    [
+      'the owner role on the key',
+      kms,
+      { after: { role: 'roles/cloudkms.admin' } }
+    ],
+    [
+      'a key in another project',
+      kms,
+      {
+        after: { crypto_key_id: KEY.replace(PROJECT, 'project-beta-demo') }
+      }
+    ],
+    [
+      'a key unknown at plan time',
+      kms,
+      { after: { crypto_key_id: undefined } }
+    ],
+    [
+      'the key role on the whole project',
+      kms,
+      { type: 'google_project_iam_member', after: { project: PROJECT } }
+    ],
+    [
+      'the key role on the whole key ring',
+      kms,
+      { type: 'google_kms_key_ring_iam_member' }
+    ],
+    ['a changed key grant', kms, { actions: ['update'] }],
+    [
+      'the backup list for the API',
+      viewer,
+      { after: { member: account('internal-test-api') } }
+    ],
+    [
+      'the database owner role',
+      viewer,
+      { after: { role: 'roles/datastore.owner' } }
+    ],
+    [
+      'the import and export role',
+      viewer,
+      { after: { role: 'roles/datastore.importExportAdmin' } }
+    ],
+    [
+      'the backup list of another project',
+      viewer,
+      { after: { project: 'project-beta-demo' } }
+    ],
+    ['a changed backup grant', viewer, { actions: ['update'] }]
+  ])('stops on %s even when the address is named', (_name, grant, change) => {
+    expect(check(grant, { [grant.option]: [grant.address] }, change)).toEqual([
+      `${grant.address}: IAM change`
+    ]);
+  });
+
+  it.each([kms, viewer])('stops on removing or replacing $type', (grant) => {
+    for (const actions of [['delete'], ['delete', 'create']])
+      expect(
+        check(grant, { [grant.option]: [grant.address] }, { actions })
+      ).toHaveLength(1);
+  });
+});
+
 describe('runC1WindowPlanCheckCli', () => {
   function run(argv, plan) {
     let out = '';
@@ -333,6 +599,36 @@ describe('runC1WindowPlanCheckCli', () => {
     expect(err).toMatch(/Cannot read plan JSON \(SyntaxError\)/);
   });
 
+  it('takes the step-up state and the two grants from the command line', () => {
+    const plan = stepUpPlan(OPEN_FIREBASE);
+    expect(
+      run(['plan.json', '--expect-step-up', 'firebase:open'], plan).code
+    ).toBe(0);
+    const { code, err } = run(
+      ['plan.json', '--expect-step-up', 'server:open'],
+      plan
+    );
+    expect(code).toBe(1);
+    expect(err).not.toContain(KEY);
+    for (const state of ['server', 'server:maybe', 'Firebase:open', 'x:open'])
+      expect(run(['plan.json', '--expect-step-up', state], plan).code).toBe(2);
+    expect(
+      parsePlanCheckArgs([
+        'p.json',
+        '--allow-kms-iam-create',
+        'a',
+        '--allow-backup-viewer-iam-create',
+        'b',
+        '--expect-step-up',
+        'server:closed'
+      ]).options
+    ).toMatchObject({
+      allowKmsIam: ['a'],
+      allowBackupViewerIam: ['b'],
+      expectStepUp: { mode: 'server', enrollment: 'closed' }
+    });
+  });
+
   it('parses repeated --allow-create and --allow-unpaused', () => {
     expect(
       parsePlanCheckArgs([
@@ -349,7 +645,10 @@ describe('runC1WindowPlanCheckCli', () => {
       options: {
         allowCreate: ['a', 'b'],
         allowUnpaused: ['c'],
-        expectSha: null
+        allowKmsIam: [],
+        allowBackupViewerIam: [],
+        expectSha: null,
+        expectStepUp: null
       }
     });
   });
