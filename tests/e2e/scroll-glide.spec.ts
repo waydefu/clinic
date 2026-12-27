@@ -444,6 +444,31 @@ for (const [width, height] of [
         await expectLanded(page, target, { smooth: step.smooth ?? true });
       });
 
+test('手機上訊息由「處理中」換成「好了」、途中才開始黏在頂端：目標沒有被蓋住', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  const step = STEPS['找預約打開畫面最下面那一筆']!;
+  await serve(page, { rows: step.rows ?? [], contacts: [] });
+  await open(page);
+  const { act, target } = await step.prepare(page);
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('.signin-motion')).toHaveCount(0);
+  // 「處理中」在頁面最上面，不黏；字和高度從頭到尾都一樣，只換狀態。
+  await page.evaluate(() => {
+    const status = document.querySelector<HTMLElement>('#status')!;
+    status.dataset['state'] = 'info';
+    status.textContent = '合成客人：正在更新。';
+    const shared = window as unknown as { glide?: Partial<Glide> };
+    shared.glide = { onMove: () => (status.dataset['state'] = 'success') };
+  });
+  await stopped(page);
+  await track(page);
+  await act();
+  await expectLanded(page, target);
+  await expect(page.locator('#status')).toHaveCSS('position', 'sticky');
+});
+
 test('途中人自己捲開了：不再跟著捲，之後的內容變動也不把他拉回去', async ({
   page
 }) => {

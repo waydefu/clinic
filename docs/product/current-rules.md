@@ -457,7 +457,7 @@
 - **Google 帳號兩步驟驗證**：請診所替每個員工的 Google 帳號開啟，系統不強制。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **支援信箱**：Google 登入畫面的支援信箱用 beauessence@gmail.com（暫行）。（[2026-10-10～11 Sol 開工前問答的其餘業主決定](phase-1-decision-register.md#2026-10-1011-sol-開工前問答的其餘業主決定2026-10-14-補登)）
 - **重新登入視窗的設定**：全站的瀏覽器隔離設定維持 `same-origin-allow-popups`，讓重新登入視窗能回傳結果；不得再放寬，也不得移除。（[2026-10-03 重新登入彈窗的瀏覽器隔離設定](phase-1-decision-register.md#2026-10-03-重新登入彈窗的瀏覽器隔離設定)）
-- **登入過期後接著填**：10 分鐘內由同一個人重新登入，可以接著填到一半的內容；自己關掉登入視窗可以再按一次。第一版不含「用量與匯出」和「日曆審核」。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
+- **登入過期後接著填**：10 分鐘內由同一個帳號、同一個角色在同一頁重新登入，可以接著填到一半的內容；自己關掉登入視窗可以再按一次。換了人、停用、登出或逾時，內容一律清掉；清掉之後要有人按登入才會登入，重新整理也一樣。保留的內容不寫進瀏覽器儲存，接回來也不自動送出。第一版不含「用量與匯出」和「日曆審核」。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
 
 ### 敏感操作與驗證碼
 
@@ -912,7 +912,7 @@ a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診�
 667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
-8a106ae4bc33 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
+9b50915acdd2 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
