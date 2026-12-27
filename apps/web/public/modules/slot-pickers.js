@@ -1,5 +1,4 @@
 import { bookableSlots } from './admin-view.js';
-import { PERMISSIONS } from './constants.js';
 import { noticeMemory } from './contact-view-model.js';
 import { decisionExtras } from './followup-page.js';
 import { whenFree } from './press.js';
@@ -10,6 +9,7 @@ import {
   mountSlotCalendar,
   slotWhen
 } from './slot-calendar.js';
+import { phraseHtml } from './ui-format.js';
 
 /**
  * 工作臺三處「選時段」的接線：建立預約、改期、約回診。
@@ -80,7 +80,7 @@ export async function bookingPicker(ctx, { kind, selectedSlotId, from }) {
     onSelect: (slotId) => ctx.selectSlot(slotId)
   };
   // 失敗說明會蓋掉月曆；月曆不在畫面上就重新掛，不能更新已經脫離頁面的那一份。
-  if (host.querySelector('.sc') === null)
+  if (host.querySelector('.sc:not(.is-hold)') === null)
     booking = mountSlotCalendar(host, options);
   else booking.update(options);
 }
@@ -97,7 +97,10 @@ export async function reschedulePicker(ctx, form, appointmentId) {
     (now === before || now === document.body) &&
     !now.matches('input, select, textarea')
   )
-    form.querySelector('[data-slot-host] [tabindex="0"]')?.focus();
+    // 按「改期」時就捲到定位了：月曆接手焦點，頁面不跟著捲。
+    form
+      .querySelector('[data-slot-host] [tabindex="0"]')
+      ?.focus({ preventScroll: true });
 }
 
 /** 選好的時段剛被約走：放掉它、重讀那個月，只把月曆換上最新的，其他填好的留著。 */
@@ -117,20 +120,15 @@ function mountReschedule(ctx, form, appointmentId) {
     const slot = ctx.state.slots.find(
       ({ id }) => id === form.elements.slotId.value
     );
-    form
-      .querySelector('[data-reschedule-hint]')
-      .replaceChildren(
-        ...[
-          slot !== undefined
-            ? slotWhen(slot.startsAt)
-            : `還沒選${host.querySelector('[data-slot-day][aria-pressed="true"]') === null ? '日期' : '時間'}`,
-          form.querySelector('input:checked') === null
-            ? '，還沒選是誰要改的'
-            : ''
-        ].map((text) =>
-          Object.assign(document.createElement('span'), { textContent: text })
-        )
-      );
+    const asked = form.querySelector('input:checked') !== null;
+    // 「，」跟著前一句，換行時才不會自己掉到行首。
+    form.querySelector('[data-reschedule-hint]').innerHTML = assertRenderable(
+      `<span>${phraseHtml(
+        slot !== undefined
+          ? slotWhen(slot.startsAt)
+          : `還沒選${host.querySelector('[data-slot-day][aria-pressed="true"]') === null ? '日期' : '時間'}`
+      )}${asked ? '' : '<span>，</span>'}</span>${asked ? '' : '<span>還沒選是誰要改的</span>'}`
+    );
   };
   mountSlotCalendar(host, {
     ...slotSource(ctx, appointment.bookingKind),
@@ -150,34 +148,11 @@ function mountReschedule(ctx, form, appointmentId) {
 const picks = new Map();
 const recorded = new Map(); // 已經記下的回診決定：預約編號 → 送出的內容
 
-/**
- * 直接約回診時段只在還沒約過、有可帶的看診項目、且角色同時能登錄回診與建立
- * 預約時提供。
- */
-export function followUpAllowed(state, appointmentId) {
-  const permissions = state.session?.permissions ?? [];
-  return (
-    state.appointments.find((item) => item.id === appointmentId)?.itemIds
-      ?.length > 0 &&
-    state.followUps.find((item) => item.appointmentId === appointmentId)
-      ?.scheduledAppointmentId === undefined &&
-    permissions.includes(PERMISSIONS.MANAGE_FOLLOW_UP) &&
-    permissions.includes(PERMISSIONS.CREATE_BOOKING)
-  );
-}
-
-/** 選了「需要回診」才掛月曆；不能用的（沒權限、已約過）就把空位拿掉。 */
+/** 選了「需要回診」才掛月曆：直接換掉 slot-hold.js 的 holdFollowUpSlot 先佔好的位子，不先清空。 */
 export async function followUpPicker(ctx, form) {
-  const id = form.dataset.followUpForm;
   const group = form.querySelector('[data-follow-up-slot]');
-  if (!followUpAllowed(ctx.state, id)) return group.remove();
   if (!(await stylesReady(group))) return;
-  group.className = 'follow-up-field follow-up-slot';
-  group.innerHTML = assertRenderable(
-    '<p class="field-label"><span>直接約<span class="nowrap">回診時段</span><span class="nowrap">（可以不選）</span></span></p><div class="slot-host" data-slot-host role="group" aria-label="回診時段"></div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>'
-  );
-  group.hidden = false;
-  bindForm(ctx, form, group);
+  bindForm(ctx, form);
   mountFollowUp(ctx, form, group);
 }
 
@@ -318,12 +293,8 @@ async function saveAndBook(ctx, form, slotId, extras) {
 }
 
 // 選了時段才接手送出；沒選就放給原本的回診決定處理。第一步成功後表單要留著，
-// 所以把這一張記進 editingFollowUps。改選別項時月曆收起來（月曆本身留著）。
-function bindForm(ctx, form, group) {
-  form.addEventListener('change', (event) => {
-    if (event.target.name === 'status')
-      group.hidden = event.target.value !== 'required';
-  });
+// 所以把這一張記進 editingFollowUps。
+function bindForm(ctx, form) {
   form.addEventListener('submit', (event) => {
     const slotId =
       form.elements.status.value === 'required'

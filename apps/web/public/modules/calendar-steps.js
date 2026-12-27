@@ -5,6 +5,7 @@
 // 一格。先刪的話，診所這邊還沒有這位客人，日曆上也沒了。所以前一步沒做完，畫面上不
 // 出現後一步的按鈕。
 import { TAIPEI_TIME_ZONE } from '../vendor/domain/schedule.js';
+import { scrollToElement, showNow } from './scroll-motion.js';
 
 /**
  * 走到第幾步，只記在這個分頁：{ 候選編號: 步 }。編號不透明；姓名、電話、標題與時間都不
@@ -130,7 +131,7 @@ export async function createSteps(k) {
         ? sheet.box.querySelector('[data-now]')
         : k.candidateCard(id);
     if (!at) k.announce(text, 'error');
-    else k.showInlineError(at, text).scrollIntoView({ block: 'nearest' });
+    else showNow(k.showInlineError(at, text));
   }
 
   // ---- 步驟單 ----
@@ -843,8 +844,8 @@ export async function createSteps(k) {
       field.setAttribute('aria-describedby', note.id);
       field.focus({ preventScroll: true });
       // 從問題看到紅字；放不下時以紅字為準。
-      box.scrollIntoView();
-      note.scrollIntoView({ block: 'nearest' });
+      scrollToElement(box, 'start', undefined, 'instant');
+      showNow(note);
       return;
     }
     deciding(candidate, SET_BUSY);

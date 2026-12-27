@@ -62,6 +62,9 @@ export const E2E_GROUPS = {
   // mobile 組，也不吃掉其他組 20 分鐘的 job 上限。
   phone: [
     'phone-matrix.spec.ts',
+    'workbench-look-tail.spec.ts',
+    'scroll-place.spec.ts',
+    'scroll-glide.spec.ts',
     'workbench-phrases.spec.ts',
     'workbench-press.spec.ts',
     'workbench-own-write.spec.ts'
@@ -101,7 +104,7 @@ export const E2E_SPLITS = {
   'auth-rbac': { chromium: 1, webkit: 3 },
   appointments: { chromium: 2, webkit: 4 },
   'patient-portal': { chromium: 2, webkit: 5 },
-  phone: { chromium: 1, webkit: 2 }
+  phone: { chromium: 1, webkit: 3 }
 };
 
 // `rules` job（Firestore Emulator）的片數，用 Vitest 內建的 `--shard` 依檔案分。

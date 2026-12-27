@@ -21,6 +21,7 @@ import {
 import { managedCardHtml } from '../public/modules/patient-booking-cards.js';
 import { permissionsFor } from '../public/modules/permissions.js';
 import { initialState } from '../public/modules/state-schema.js';
+import { phrase } from '../public/modules/ui-format.js';
 
 type Row = Record<string, unknown>;
 
@@ -237,7 +238,7 @@ describe('roster maintenance and the booking form', () => {
     expect(bookingFieldHtml([])).toBe('');
     expect(bookingFieldHtml([ROSTER[2]])).toBe('');
     const html = bookingFieldHtml(ROSTER);
-    expect(html).toContain('諮詢師<span class="phrase">（可以不選）</span>');
+    expect(html).toContain(`諮詢師${phrase('（可以不選）')}`);
     expect(html).not.toContain('合成諮詢師丙');
   });
 

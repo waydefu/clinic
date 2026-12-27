@@ -313,10 +313,11 @@ async function bundleCalendarPilot(files, repoRoot) {
           // steps：「這個事件要看一下」的步驟單，按了才載入。
           // signin-motion：登入頁的標誌與動畫，看得到登入頁才載入，工作臺也用同一份。
           // press：手有沒有按著，整頁只看同一份；工作臺本來就會載。
+          // scroll-motion：同理，正在跑的平滑捲動整頁只有一份，兩邊才都認得出來。
           plugin.onResolve(
             {
               filter:
-                /\/(?:calendar-(?:notices|steps|pilot-(?:authority|tools))|press|signin-motion)\.js$/
+                /\/(?:calendar-(?:notices|steps|pilot-(?:authority|tools))|press|scroll-motion|signin-motion)\.js$/
             },
             (args) => ({
               path: `./modules/${args.path.split('/').pop()}`,
