@@ -488,16 +488,15 @@ describe('CalendarSyncEngine', () => {
       });
     });
 
-    it.each([
-      ['is a new event once the time was released', 'absent' as const, {}],
-      [
-        'keeps its link while what the clinic holds cannot be read',
-        undefined,
-        { linkId: 'block_1' }
-      ]
-    ])(
-      '%s: restored in Google and renamed twice',
-      async (_name, kept, link) => {
+    describe('restored in Google after the time was closed under a link', () => {
+      const LINK = 'block_1';
+      /** The event as a correction wrote it back, with the link it was given. */
+      const marked = (event: ExternalCalendarEvent) => ({
+        ...event,
+        extendedProperties: { private: { beauessenceLinkId: LINK } }
+      });
+      /** Closed as block_1, deleted in Google, and the deletion was accepted. */
+      async function released(change: Partial<CalendarStoredMirror> = {}) {
         const repository = new MemoryRepository();
         const run = async (next: ExternalCalendarEvent) => {
           await new CalendarSyncEngine(
@@ -507,34 +506,116 @@ describe('CalendarSyncEngine', () => {
           return repository.commits.at(-1)!.mutations[0]!;
         };
         await run(at('etag-1', 14));
-        const stored = repository.mirrors.get('event-busy')!;
-        // Adopted as block_1, deleted in Google, and the deletion was accepted.
         repository.mirrors.set('event-busy', {
-          ...stored,
+          ...repository.mirrors.get('event-busy')!,
           externalStatus: 'cancelled',
-          linkId: 'block_1'
+          linkId: LINK,
+          ...change
         });
-        if (kept !== undefined) repository.adoptedBusy.set('block_1', kept);
-
-        const first = await run(at('etag-2', 14, '老師開會'));
-        const second = await run(at('etag-3', 14, '老師出國'));
-
-        expect(first.mirrorGuard).toEqual({ linkId: 'block_1' });
-        expect(first.releasedLinkId).toBe(
-          kept === 'absent' ? 'block_1' : undefined
-        );
-        for (const [mutation, kind] of [
-          [first, 'invalid_format'],
-          [second, 'unmatched']
-        ] as const) {
-          const { mirror, candidate } = mutation;
-          expect(candidate?.kind).toBe(kind);
-          // The review compares the two, so they are dropped or kept together.
-          expect(mirror.linkId).toBe(link.linkId);
-          expect(candidate?.localRecordId).toBe(link.linkId);
-        }
+        repository.adoptedBusy.set(LINK, 'absent');
+        return { repository, run };
       }
-    );
+
+      it.each([
+        ['adopted', (event: ExternalCalendarEvent) => event],
+        ['corrected', marked]
+      ])(
+        'is a new event however often it is renamed, once %s and released',
+        async (_name, as) => {
+          const { run } = await released();
+          const first = await run(as(at('etag-2', 14, '老師開會')));
+          const second = await run(as(at('etag-3', 14, '老師出國')));
+
+          for (const [mutation, kind] of [
+            [first, 'invalid_format'],
+            [second, 'unmatched']
+          ] as const) {
+            const { mirror, candidate } = mutation;
+            expect(candidate?.kind).toBe(kind);
+            // The review compares the two, so they are dropped together.
+            expect(mirror).not.toHaveProperty('linkId');
+            expect(candidate).not.toHaveProperty('localRecordId');
+          }
+          expect(first.mirrorGuard).toEqual({ linkId: LINK });
+          expect(first.releasedLinkIds).toEqual([LINK]);
+          expect(second.mirrorGuard).toEqual({});
+        }
+      );
+
+      it.each([
+        [
+          'the busy time is there but cannot be read',
+          (repository: MemoryRepository) => {
+            repository.adoptedBusy.delete(LINK);
+          }
+        ],
+        [
+          'the link names a booking, cancelled or not',
+          (repository: MemoryRepository) => {
+            repository.projectionVersions.set(LINK, {
+              seconds: 1,
+              nanoseconds: 2
+            });
+          }
+        ]
+      ])('keeps its link while %s', async (_name, keep) => {
+        for (const as of [(event: ExternalCalendarEvent) => event, marked]) {
+          const { repository, run } = await released();
+          keep(repository);
+          for (const event of [
+            at('etag-2', 14, '老師開會'),
+            at('etag-3', 14, '老師出國')
+          ]) {
+            const { mirror, candidate, releasedLinkIds } = await run(as(event));
+            expect(mirror.linkId).toBe(LINK);
+            expect(candidate?.localRecordId).toBe(LINK);
+            expect(releasedLinkIds).toBeUndefined();
+          }
+        }
+      });
+
+      it('goes by the link it was given since, not by the marker still on it', async () => {
+        const { repository, run } = await released();
+        await run(marked(at('etag-2', 14)));
+        // Adopted again. Google is not told, so the event keeps the old marker.
+        const stored = repository.mirrors.get('event-busy')!;
+        repository.mirrors.set('event-busy', { ...stored, linkId: 'block_2' });
+        repository.adoptedBusy.set('block_2', stored.parsed);
+
+        const renamed = await run(marked(at('etag-3', 14, '老師開會')));
+        expect(renamed.mirror.linkId).toBe('block_2');
+        const deleted = await run({
+          ...marked(at('etag-4', 14, '老師開會')),
+          status: 'cancelled'
+        });
+        // Without the link the deletion could not open the time again.
+        expect(deleted.candidate).toMatchObject({
+          kind: 'release_block',
+          localRecordId: 'block_2'
+        });
+      });
+
+      it.each([
+        ['adopted', (event: ExternalCalendarEvent) => event],
+        ['corrected', marked]
+      ])(
+        'keeps the link of the card it already has when nothing changed, once %s',
+        async (_name, as) => {
+          // A card written before released links were dropped still carries one.
+          const { run } = await released({
+            etag: 'etag-2',
+            externalStatus: 'confirmed',
+            unreadable: true
+          });
+          const { mirror, candidate, releasedLinkIds } = await run(
+            as(at('etag-2', 14, '老師開會'))
+          );
+          expect(candidate).toBeUndefined();
+          expect(mirror.linkId).toBe(LINK);
+          expect(releasedLinkIds).toBeUndefined();
+        }
+      );
+    });
 
     it('stays correctable when it was renamed and then moved', async () => {
       const mutation = await lastCandidate(

@@ -599,6 +599,106 @@ describe('adopting a Google busy event closes that time for customers', () => {
         expect((await mirror()).data()).not.toHaveProperty('linkId');
       });
 
+      describe('closed with the correction form, which marks the event', () => {
+        const linkId = async () => (await mirror()).data()['linkId'] as string;
+        /** What the write-back job leaves in Google: our title and the link. */
+        const marked = (etag: string, summary: string, link: string) => ({
+          ...renamed(etag, summary),
+          extendedProperties: { private: { beauessenceLinkId: link } }
+        });
+        const correct = async () => {
+          const [card] = await open();
+          return calendar.correctCandidate({
+            candidateId: String(card?.['candidateId']),
+            expectedVersion: Number(card?.['expectedVersion']),
+            kind: 'busy',
+            busyReason: 'meeting',
+            timeRange: { kind: 'timed', startsAt: NOON, endsAt: ONE_PM },
+            idempotencyKey: `correct_${String(card?.['candidateId'])}`,
+            actorId: 'manager_001',
+            actorRole: 'manager',
+            occurredAt: NOW
+          });
+        };
+        /** Corrected, written back, deleted in Google, deletion accepted. */
+        async function released(): Promise<string> {
+          await sync(renamed('"etag-2"', '老師開會'));
+          await correct();
+          const link = await linkId();
+          await sync(marked('"etag-3"', meeting.summary, link));
+          await sync({ id: meeting.id, etag: '"etag-4"', status: 'cancelled' });
+          await acceptOnly();
+          expect(await closuresOf()).toEqual([]);
+          return link;
+        }
+
+        it('is a new event again, however often it is renamed', async () => {
+          const link = await released();
+          await sync(marked('"etag-5"', '老師開會', link));
+          await sync(marked('"etag-6"', '老師出國', link));
+
+          const cards = await open();
+          expect(cards).toMatchObject([
+            { kind: 'unmatched', appointmentId: null, startsAt: NOON }
+          ]);
+          expect(cards[0]).not.toHaveProperty('localRecordId');
+          expect(await linkId()).toBeUndefined();
+        });
+
+        it('can be adopted and released again under its old marker', async () => {
+          const link = await released();
+          await sync(marked('"etag-5"', meeting.summary, link));
+          const again = (await acceptOnly()).projection?.projectionId;
+          expect(again).not.toBe(link);
+          await sync(marked('"etag-6"', '老師開會', link));
+          expect(await linkId()).toBe(again);
+
+          await sync({
+            ...marked('"etag-7"', '老師開會', link),
+            status: 'cancelled'
+          });
+          await acceptOnly();
+          expect(await closuresOf()).toEqual([]);
+        });
+
+        it('keeps the link while the write-back is on its way and once it arrived', async () => {
+          await sync(renamed('"etag-2"', '老師開會'));
+          await correct();
+          const link = await linkId();
+          // Google still has the old title and no marker.
+          await sync(renamed('"etag-3"', '老師開會中'));
+          expect(await linkId()).toBe(link);
+          await sync(marked('"etag-4"', meeting.summary, link));
+          expect(await linkId()).toBe(link);
+          expect(await closuresOf()).toMatchObject([{ calendarBlockId: link }]);
+        });
+
+        it('does not lose a time that is closed under the marker during a sync', async () => {
+          const link = await released();
+          await sync(marked('"etag-5"', '老師開會', link));
+          // A card written before released links were dropped still carries one.
+          const [card] = await open();
+          await db
+            .collection('calendar_pilot_candidates')
+            .doc(String(card?.['candidateId']))
+            .update({ localRecordId: link, appointmentId: link });
+
+          const target = repository();
+          const commit = target.commitSync.bind(target);
+          target.commitSync = async (input) => {
+            await correct();
+            await commit(input);
+          };
+          const next = marked('"etag-6"', '老師出國', link);
+          await expect(sync(next, target)).rejects.toThrow(
+            'Calendar mirror changed before sync commit.'
+          );
+          await sync(next);
+          expect(await linkId()).toBe(link);
+          expect(await closuresOf()).toMatchObject([{ calendarBlockId: link }]);
+        });
+      });
+
       it('closes the time again when it is adopted again', async () => {
         await acceptOnly();
         await sync({ id: meeting.id, etag: '"etag-2"', status: 'cancelled' });

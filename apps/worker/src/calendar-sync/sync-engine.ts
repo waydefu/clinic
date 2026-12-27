@@ -181,12 +181,12 @@ export interface CalendarMirrorMutation {
    */
   readonly mirrorGuard?: { readonly linkId?: string };
   /**
-   * The stored link this mutation drops because nothing is kept under it any
-   * more. The commit fails when a review closed a time under it since that
+   * The links this mutation leaves out because nothing is kept under them any
+   * more. The commit fails when a review closed a time under one since that
    * read: the closed time would have no event left to release it with.
    * Transient, never persisted.
    */
-  readonly releasedLinkId?: string;
+  readonly releasedLinkIds?: readonly string[];
   readonly candidate?: CalendarCandidateDraft;
   /** Transient contact data for a server-side lookup; never persisted. */
   readonly suggestionContact?: CalendarContactSuggestion;
@@ -737,8 +737,46 @@ export class CalendarSyncEngine {
               existing.linkId === identity.appointmentId)
               ? existing.linkId
               : undefined;
-          let managedLink =
-            identity.linkId ?? storedLink ?? clinicAppointmentId;
+          // Neither a busy time nor a booking is kept under the link: staff
+          // released it. An event restored in Google afterwards is a new one,
+          // and a card that kept the link would name a clinic booking that
+          // cannot be read. An event that did not change gets no new card, so
+          // its mirror keeps the link the card has.
+          const isReleased = async (link: string): Promise<boolean> => {
+            const isStored = link === existing?.linkId;
+            if (identity.logicalKind !== undefined || (isStored && unchanged))
+              return false;
+            const busy = isStored
+              ? adopted
+              : await fromRepository(this.repository.loadAdoptedBusy(link));
+            if (busy !== 'absent') return false;
+            const booking = await fromRepository(
+              this.repository.matchesManagedProjection(link, parsed)
+            );
+            return (
+              booking.readVersion === undefined &&
+              booking.unreadable !== true &&
+              (await fromRepository(
+                this.repository.loadAuthoritativeAppointment(link)
+              )) === undefined
+            );
+          };
+          // The marker a correction wrote on the event outlives the release.
+          // The link the event was given since then counts instead.
+          const releasedLinkIds: string[] = [];
+          let managedLink: string | undefined;
+          for (const link of new Set([
+            identity.linkId,
+            storedLink,
+            clinicAppointmentId
+          ])) {
+            if (link === undefined) continue;
+            if (!(await isReleased(link))) {
+              managedLink = link;
+              break;
+            }
+            releasedLinkIds.push(link);
+          }
           // A link without a decodable event id belongs to the legacy records
           // only. If it names a clinic appointment, the event stays unmatched
           // and carries no appointment id.
@@ -798,18 +836,6 @@ export class CalendarSyncEngine {
                       : { readVersion: projection.readVersion })
                   }
                 };
-          // Neither a busy time nor a booking is kept under the stored link:
-          // staff released it. An event restored in Google afterwards is a new
-          // one, and a card that kept the link would name a clinic booking that
-          // cannot be read.
-          const releasedLinkId =
-            adopted === 'absent' &&
-            identity.linkId === undefined &&
-            projection?.readVersion === undefined &&
-            projection?.unreadable !== true
-              ? managedLink
-              : undefined;
-          const linkId = releasedLinkId === undefined ? managedLink : undefined;
           const mirror: CalendarMirrorRecord = {
             mirrorId,
             sourceId: configuration.activeSourceId,
@@ -818,7 +844,7 @@ export class CalendarSyncEngine {
             externalStatus: event.status,
             sourceVersion: configuration.sourceVersion,
             parsed,
-            ...(linkId === undefined ? {} : { linkId }),
+            ...(managedLink === undefined ? {} : { linkId: managedLink }),
             localDirty:
               managedProjectionMatch || selfProjectedEcho
                 ? false
@@ -837,7 +863,7 @@ export class CalendarSyncEngine {
                       : { linkId: existing.linkId }
                 }
               : {}),
-            ...(releasedLinkId === undefined ? {} : { releasedLinkId })
+            ...(releasedLinkIds.length === 0 ? {} : { releasedLinkIds })
           };
           const supersedes =
             existing === undefined || existing.etag === '' || unchanged
@@ -900,9 +926,9 @@ export class CalendarSyncEngine {
             ...(existing?.parsed === undefined
               ? {}
               : { previousParsed: closedInClinic ?? existing.parsed }),
-            ...(linkId === undefined || unknownDeletion
+            ...(managedLink === undefined || unknownDeletion
               ? {}
-              : { localRecordId: linkId }),
+              : { localRecordId: managedLink }),
             ...(liveAppointment === undefined
               ? {}
               : {

@@ -595,15 +595,16 @@ export class FirestoreCalendarSyncRepository
           throw new Error('Calendar mirror changed before sync commit.');
       }
       const releasedLinks = new Set(
-        commit.mutations.flatMap((mutation) => mutation.releasedLinkId ?? [])
+        commit.mutations.flatMap((mutation) => mutation.releasedLinkIds ?? [])
       );
       if (releasedLinks.size > 0) {
-        const adopted = await transaction.getAll(
-          ...[...releasedLinks].map((id) =>
-            this.db.collection(PROJECTIONS).doc(id)
-          )
+        const kept = await transaction.getAll(
+          ...[...releasedLinks].flatMap((id) => [
+            this.db.collection(PROJECTIONS).doc(id),
+            this.db.collection(APPOINTMENTS).doc(id)
+          ])
         );
-        if (adopted.some((document) => document.exists))
+        if (kept.some((document) => document.exists))
           throw new Error('Calendar mirror changed before sync commit.');
       }
       const candidateDocuments = await Promise.all(
