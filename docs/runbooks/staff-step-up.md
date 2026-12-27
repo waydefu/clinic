@@ -12,9 +12,11 @@
 | `STAFF_STEP_UP_ENROLLMENT` | 綁定關閉 | 只有 `true` 才開放綁定；關著時綁定端點回 404。第一步部署時必須沒設。 |
 | `STAFF_STEP_UP_KMS_KEY` | 沒有金鑰 | Cloud KMS 的 `cryptoKeys` 完整資源名稱（不含版本）。沒設時 API 照常啟動，只有綁定與驗證端點回 503。 |
 
-這三個變數與金鑰、權限**不要在雲端手動加**：Terraform 沒有宣告，下一次 apply 會移掉手動值，
-開窗檢查（`scripts/c1-window-plan-check.mjs`）也會擋下 `STAFF_STEP_UP_*`。要啟用時先改 Terraform
-與開窗檢查，再部署。
+這三個變數與金鑰、權限**不要在雲端手動加**，下一次 apply 會移掉手動值。一律改
+`infra/terraform/c1-internal-test-run/` 的私有設定檔：`staff_step_up_key_enabled`、`staff_step_up_mode`、
+`staff_step_up_enrollment_open`。三個都用預設值時，不建立金鑰，也不輸出任何 `STAFF_STEP_UP_*`。
+開窗檢查（`scripts/c1-window-plan-check.mjs`）沒帶 `--expect-step-up` 時照舊擋下這三個變數的任何變更，
+見「[開窗步驟](#開窗步驟)」。
 
 ## 第一步部署後會是什麼狀態
 
@@ -58,6 +60,102 @@
   送出前照舊用 Google 重新登入。設定金鑰只顯示在畫面上，完成或重來就清掉。
 - 刪除預約只給主管與維護者；「櫃台出示授權碼刪預約」已由 `OWNER-ANSWERS-2026-12-17` 取代，
   那組委派刪除的伺服器端程式已於 2026-12-27 移除。
+
+## 開窗步驟
+
+這一節是切換當天的順序。「[切到新模式前必做](#切到新模式前必做)」的每一項都完成後才能開始。
+指令由負責人自己執行；一步的檢查沒過，就停在那一步，照那一步的退回方法處理。**還沒有演練過。**
+
+開窗檢查每次都要帶 `--expect-step-up <模式>:<open|closed>`，寫出這次要的狀態。計畫裡的三個值和它
+不完全一樣，或漏了任何一個，檢查就會擋下。切換之後的每一次開窗也一樣要帶。
+
+**第 0 步：準備**
+
+- 做：確認需要的程式都已合併，凍結的那個 commit CI 全綠。記下目前的 Hosting 版本與 API 版本。
+- 退回：不需要，還沒有變更。
+
+**第 1 步：建金鑰，用舊模式開放綁定**
+
+- 做：私有設定檔寫 `staff_step_up_key_enabled = true`、`staff_step_up_mode = "firebase"`、
+  `staff_step_up_enrollment_open = true`，API 用新映像。開窗檢查加上：
+
+  ```bash
+  node scripts/c1-window-plan-check.mjs <計畫.json> \
+    --expect-sha <凍結的 40 碼 commit> \
+    --expect-step-up firebase:open \
+    --allow-create 'google_project_service.stage_f["cloudkms.googleapis.com"]' \
+    --allow-create 'google_kms_key_ring.step_up["enabled"]' \
+    --allow-create 'google_kms_crypto_key.step_up["enabled"]' \
+    --allow-kms-iam-create 'google_kms_crypto_key_iam_member.step_up_api["enabled"]'
+  ```
+
+- 檢查：套用後讀回 API 服務的三個變數，模式是 `firebase`、綁定是 `true`、金鑰是這個專案的那一把。
+- 退回：`staff_step_up_enrollment_open` 改回 `false` 再套用（`--expect-step-up firebase:closed`）。
+  金鑰留著：Cloud KMS 的金鑰圈與金鑰不能刪除，設定檔也擋下刪除。
+
+**第 2 步：部署 Hosting**
+
+- 做：重新部署 Hosting。Hosting 固定指向部署當下的 API 版本，所以每次換 API 都要再部署一次。
+- 檢查：登入、讀名單、做一次要重新登入的操作，都和以前一樣。記下這個 Hosting 版本，後面退回要用。
+- 退回：Hosting 還原到第 0 步記下的版本。
+
+**第 3 步：綁定**
+
+- 做：負責人照「[綁定](#綁定)」開許可，本人在自己的裝置綁定。
+- 檢查：至少一個人綁定成功才往下。沒有就停在這裡，舊模式照常用。
+- 退回：綁錯人或綁錯裝置，照「[重設](#重設)」處理。
+
+**第 4 步：切到新模式**
+
+- 做：`staff_step_up_mode` 改成 `"server"`，套用（`--expect-step-up server:open`），再部署 Hosting。
+- 檢查，五項都要過：
+  1. 故意輸錯一次驗證碼，會被拒絕。
+  2. 輸入正確的驗證碼，會通過。
+  3. 刪除一筆合成預約，成功。
+  4. 按「現在結束」後再做一次敏感操作，會重新要驗證碼。
+  5. 稽核裡有上面這幾次的紀錄。
+- 退回：先把 Hosting 還原到第 2 步的版本，再把模式改回 `"firebase"` 套用、重新部署 Hosting。金鑰留著，
+  已綁定的驗證器也留著。
+
+**第 5 步：清掉 Firebase 的舊第二因子**
+
+- 前提：第 4 步五項都過了。沒過就不做這一步。
+- 做：先乾跑看人數，和預期的員工人數相符才加 `--apply`。
+
+  ```bash
+  node scripts/staff-step-up-admin.mjs retire-login-factor
+  ```
+
+- 檢查：再乾跑一次，人數是 0。登出再登入，只選 Google 帳號就進得去。通知員工登入方式改了。
+- 退回：和第 4 步相同。但舊驗證器已經清掉，每個人下次登入都要重新設定一次舊驗證器。
+
+**第 6 步：關閉綁定**
+
+- 做：要綁的人都綁完後，下一次部署把 `staff_step_up_enrollment_open` 改成 `false`
+  （`--expect-step-up server:closed`），再部署 Hosting。
+- 檢查：綁定端點回 404，已綁定的人照常使用。
+- 退回：改回 `true` 再套用。之後有人要綁或重綁，也是這樣暫時打開。
+
+## 管理腳本
+
+`scripts/staff-step-up-admin.mjs` 只由負責人執行。四個指令預設都是乾跑，只說會做什麼，加 `--apply` 才寫入。
+輸出不含許可碼、驗證碼、密鑰、email。
+
+| 指令 | 做什麼 |
+| --- | --- |
+| `permit` | 開一次性的綁定許可，見「[綁定](#綁定)」 |
+| `reset` | 重設一個人的驗證器，見「[重設](#重設)」 |
+| `end-sessions` | 結束一個員工帳號的全部登入並寫稽核，停用帳號時一起做。要 `--actor` 與 `--operator` |
+| `retire-login-factor` | 清掉這個專案裡所有帳號的 Firebase 舊第二因子，只印人數；只在「[開窗步驟](#開窗步驟)」第 5 步用 |
+
+- **能操作哪個專案：** `GOOGLE_CLOUD_PROJECT` 要和登記的測試專案（`scripts/internal-test-c1-identity.mjs`
+  的 `ISOLATED_C1_PROJECT_ID`）完全相同，名稱相似的不行。
+- **其他專案（例如正式專案）：** 另外要帶 `--production-project <專案編號>`，和 `GOOGLE_CLOUD_PROJECT`
+  完全相同才會繼續，乾跑也一樣。加 `--apply` 時要在終端機再打一次編號；不是有人在操作的終端機就拒絕。
+- 設了 `FIRESTORE_EMULATOR_HOST` 或 `FIREBASE_AUTH_EMULATOR_HOST` 就拒絕執行，避免把模擬器的結果當成真的。
+- `retire-login-factor` 中途失敗會繼續清其他帳號，最後說還剩幾個；再跑一次即可。它不寫進系統的稽核，
+  結果要記在開窗紀錄。依據：
+  [Firebase：移除全部第二因子](https://firebase.google.com/docs/auth/admin/manage-mfa-users)（2026-12-27 查）。
 
 ## 綁定
 
