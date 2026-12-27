@@ -52,6 +52,10 @@ export const CALENDAR_PILOT_CLIENT_AUTH_KEYS = Object.freeze([
 
 export const CALENDAR_PILOT_LOGOUT_GUARD_KEY = 'calPilotOut';
 
+// 填到一半的內容因為逾時、停用或別處登出而清掉（session-hold.js）：開機停在登入畫面，等人
+// 按登入。只寫 '1'，按了登入鈕才移除。
+export const CALENDAR_PILOT_ASK_SIGN_IN_KEY = 'calPilotAsk';
+
 let calendarPilotLogoutInFlight;
 import {
   calendarPilotAuthenticationGeneration,

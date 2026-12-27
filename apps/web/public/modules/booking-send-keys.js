@@ -144,6 +144,15 @@ export function stickyKey({ method, url, body }, returnSession) {
   return { keys, fp, held };
 }
 
+/**
+ * 登入過期後同一個人接著填（session-hold.js）：過期當時（since）還有效的 key，從現在起
+ * 重新算 5 分鐘，再按一次才是同一筆。更早的不動。
+ */
+export function renewHeldKeys(since) {
+  for (const held of heldKeys.values())
+    if (since - held.at < RETRY_WINDOW_MS) held.at = Date.now();
+}
+
 export function releaseStickyKey(request) {
   // A definitive response releases only its own entry, not a newer key that
   // replaced the old one after five minutes (nor another identity's map).

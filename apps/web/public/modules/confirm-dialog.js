@@ -29,7 +29,15 @@ function settleOnce(value) {
 }
 
 function ensureDialog() {
-  if (dialog !== undefined) return;
+  if (dialog !== undefined) {
+    // 登入過期時整個拿掉了（admin-bootstrap.js）：放回來，上一次填的不留。
+    if (!dialog.isConnected) {
+      secretInput.value = reasonInput.value = '';
+      reasonSelect.replaceChildren();
+      document.body.append(dialog);
+    }
+    return;
+  }
   dialog = document.createElement('dialog');
   dialog.className = 'confirm-dialog';
   dialog.setAttribute('aria-labelledby', 'confirm-dialog-title');
@@ -168,6 +176,10 @@ function open(
     items = []
   }
 ) {
+  // 登入過期、等人重新登入：不能在說明卡上面打開，當作按了取消。看頁面上的記號，不引用
+  // calendar-pilot-authority.js：客人頁也用這個檔，不必為它多下載一個。
+  if (document.documentElement.hasAttribute('data-session-held'))
+    return Promise.resolve(false);
   showReasonError(false);
   titleNode.textContent = title;
   cancelButton.textContent = cancelLabel;

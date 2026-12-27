@@ -14,6 +14,7 @@ import {
   BOOKING_NOTE_TAGS,
   PERMISSIONS
 } from './constants.js';
+import { isSessionHeld } from './calendar-pilot-authority.js';
 import { activateFormPlaceholders } from './form-placeholders.js';
 import { icon } from './icons.js';
 import { telHref } from './contact-view-model.js';
@@ -492,7 +493,9 @@ function discard() {
   current = undefined;
 }
 function live() {
-  if (current !== undefined && !current.row.isConnected) park();
+  // 登入過期、整個工作臺先收在記憶體裡（session-hold.js）不是換頁：卡片照樣開著。
+  if (current !== undefined && !current.row.isConnected && !isSessionHeld())
+    park();
   return current;
 }
 export const openCardId = () => live()?.id;

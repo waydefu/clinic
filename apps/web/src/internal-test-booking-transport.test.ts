@@ -34,7 +34,8 @@ import {
   createInternalTestBookingTransport,
   mergeServerFollowUps,
   mapInternalTestBookingRequest,
-  refreshPublishedOccupancy
+  refreshPublishedOccupancy,
+  renewHeldKeys
 } from '../public/modules/internal-test-booking-transport.js';
 
 const UPCOMING = '/v1/bookings?range=upcoming';
@@ -4556,6 +4557,68 @@ describe('idempotency key reuse after an unknown outcome', () => {
     const [first, second, third] = keys();
     expect(second).toBe(first);
     expect(third).toBe(first);
+  });
+
+  describe('登入過期後同一個人接著填', () => {
+    const MINUTE = 60_000;
+    const expired = () => Promise.resolve(response(401));
+    const at = (minutes: number) =>
+      vi.spyOn(Date, 'now').mockReturnValue(minutes * MINUTE);
+
+    it('遇到 401 不換 key，說清楚沒有送出、請再按一次', async () => {
+      at(0);
+      const { transport, keys } = setup([expired, ok, ok], '/staff');
+      await expect(transport('/bookings', create())).rejects.toMatchObject({
+        message: '登入過期，剛才那一筆沒有送出，請再按一次。',
+        retryable: false
+      });
+      await transport('/bookings', create());
+      await transport('/bookings', create());
+      const [first, second, third] = keys();
+      expect(second).toBe(first);
+      expect(third).not.toBe(first);
+    });
+
+    it.each([1, 9])(
+      '結果不明之後重試遇到 401：%s 分鐘後接回還是同一把 key，也還說不確定',
+      async (minutes) => {
+        at(0);
+        const { transport, keys } = setup([timeout, expired, ok], '/staff');
+        await expect(transport('/bookings', create())).rejects.toBeDefined();
+        await expect(transport('/bookings', create())).rejects.toMatchObject({
+          message: '登入過期了。',
+          retryable: true
+        });
+        at(minutes);
+        renewHeldKeys(0);
+        await transport('/bookings', create());
+        const [first, second, third] = keys();
+        expect(second).toBe(first);
+        expect(third).toBe(first);
+      }
+    );
+
+    it('過期之前就已經失效的 key 不會被救回來', async () => {
+      at(0);
+      const { transport, keys } = setup([timeout, ok], '/staff');
+      await expect(transport('/bookings', create())).rejects.toBeDefined();
+      at(6);
+      renewHeldKeys(6 * MINUTE);
+      await transport('/bookings', create());
+      const [first, second] = keys();
+      expect(second).not.toBe(first);
+    });
+
+    it('客人頁的 401 照舊：換新 key，不說登入過期', async () => {
+      const { transport, keys } = setup([expired, ok]);
+      const refused = await transport('/bookings', create()).catch(
+        (error: unknown) => error
+      );
+      expect(String(refused)).not.toContain('登入過期');
+      await transport('/bookings', create());
+      const [first, second] = keys();
+      expect(second).not.toBe(first);
+    });
   });
 
   describe('repeating an action on the same booking', () => {

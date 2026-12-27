@@ -1843,10 +1843,29 @@ test.describe('C1 線上登出', () => {
     page.getByRole('button', { name: '用 Google 帳號登入' });
 
   // F-W12-41：同一帳號在別處登出後，這台的下一個請求回 401；先前登入頁與主畫面
-  // 都被藏起來，整頁空白。
-  test('登入後請求收到 401 時顯示「請重新登入」卡片，主畫面藏起來', async ({
+  // 都被藏起來，整頁空白。同一個人接著填的流程在 session-resume.spec.ts；這裡 Google 連不上，
+  // 說明卡留著。
+  test('登入後請求收到 401 時顯示「請重新登入」卡片，主畫面拿掉', async ({
     page
   }) => {
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('e2eGoogle') !== null) return;
+      sessionStorage.setItem('e2eGoogle', '1');
+      localStorage.setItem(
+        'firebase:authUser:test-api-key:calendar-pilot',
+        JSON.stringify({
+          uid: 'opaque_c1_manager',
+          emailVerified: true,
+          isAnonymous: false,
+          providerData: [],
+          stsTokenManager: {
+            refreshToken: 'synthetic-refresh',
+            accessToken: 'synthetic',
+            expirationTime: Date.now() + 3_600_000
+          }
+        })
+      );
+    });
     const server = await openC1Workbench(page);
     server.sessionEnded = true;
     // 開著的確認框掛在 body；卡片出現時要一起收掉，不能蓋住它。
@@ -1858,12 +1877,15 @@ test.describe('C1 線上登出', () => {
     await page.locator('#sync-refresh').dispatchEvent('click');
     const card = page.getByRole('main', { name: '請重新登入' });
     await expect(card).toBeVisible();
-    await expect(card).toContainText('帳號在別處登出了。');
+    await expect(card).toContainText(
+      '10 分鐘內用同一個帳號重新登入，可以接著填剛才的內容。'
+    );
+    await expect(card).toContainText('現在連不上，請確認網路後再按一次。');
     await expect(
       card.getByRole('heading', { name: '請重新登入' })
     ).toBeFocused();
     await expect(page.locator('.app-shell')).toHaveCount(0);
-    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(page.locator('dialog')).toHaveCount(0);
     await expect(page.locator('#login-form')).toBeHidden();
     // 選錯 Google 帳號時說明卡出現後才自動登出；登出途中的閘門重畫不能再插一張
     // 「登出未完成」。
@@ -1880,11 +1902,23 @@ test.describe('C1 線上登出', () => {
     });
     await expect(recoveryPanel(page)).toBeHidden();
     await expect(card).toBeVisible();
-    const login = card.getByRole('button', { name: '重新登入' });
-    await expect(login).toBeEnabled();
-    await login.click();
+    await expect(
+      card.getByRole('button', { name: '重新登入，接著填' })
+    ).toBeDisabled();
+    await card.getByRole('button', { name: '不接著填' }).click();
     await expect(googleLogin(page)).toBeVisible();
     await expect(card).toBeHidden();
+  });
+
+  // 這台電腦已經沒有 Google 登入：認不出是不是同一個人，直接回到登入畫面。
+  test('登入後請求收到 401、這台也沒有 Google 登入：清掉，回到登入畫面', async ({
+    page
+  }) => {
+    const server = await openC1Workbench(page);
+    server.sessionEnded = true;
+    await page.locator('#sync-refresh').dispatchEvent('click');
+    await expect(googleLogin(page)).toBeVisible();
+    await expect(page.locator('.app-shell')).toBeHidden();
   });
 
   // 登入有效、但第一次讀資料失敗，或有開機檔下載不到：先前整頁空白，沒有原因也沒有

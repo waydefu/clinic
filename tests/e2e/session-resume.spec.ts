@@ -1,0 +1,391 @@
+import type { Page } from '@playwright/test';
+
+import { serve, visit } from './support/followup';
+import {
+  blockGoogleWindow,
+  closeGoogleWindow,
+  finishGoogle,
+  googleWindows,
+  serveSignIn,
+  signOutElsewhere
+} from './support/google-sign-in';
+import { expect, test } from './support/test';
+import { doubleText } from './support/text-size';
+import {
+  chooseCalendarSlot,
+  chooseWho,
+  openCard,
+  openRescheduleFromCard,
+  showAllAppointments,
+  waitForScrollIdle
+} from './support/workbench';
+
+// 登入過期後，同一個人 10 分鐘內在同一頁重新登入，可以接著填；其他情況一律清掉。
+// 登入元件是真的，Google 與伺服器都是合成的；真的 Google 視窗要實機驗收。
+
+const NAME = '合成客人接續';
+const PHONE = '0912345678';
+const at = (time: string, day = 16) =>
+  new Date(`2030-10-${day}T${time}:00+08:00`).toISOString();
+
+async function start(page: Page, seed: Parameters<typeof serve>[1] = {}) {
+  await page.clock.install({ time: new Date('2030-10-16T09:00:00+08:00') });
+  const served = await serve(page, {
+    rows: [
+      visit('appointment_one', {
+        status: 'confirmed',
+        startsAt: at('16:00'),
+        endsAt: at('16:30'),
+        patient: { name: '合成客人卡片', phone: '0912000333' }
+      })
+    ],
+    ...seed
+  });
+  await page.route('**/v1/slots*', (route) =>
+    route.fulfill({
+      json: {
+        slots: ['initial', 'follow_up'].flatMap((kind) =>
+          ['10:00', '10:30'].map((time) => ({
+            slotId: `slot_${kind}_${time.replace(':', '')}`,
+            kind,
+            startsAt: at(time, 18),
+            available: true
+          }))
+        )
+      }
+    })
+  );
+  const signIn = await serveSignIn(page);
+  await page.goto('/staff?internalTestBooking=1#overview');
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(page.locator('#sync-line')).toBeVisible();
+  return { served, signIn };
+}
+
+const card = (page: Page) => page.getByRole('main', { name: '請重新登入' });
+const signInButton = (page: Page) =>
+  card(page).getByRole('button', { name: '重新登入，接著填' });
+const loginPage = (page: Page) =>
+  page.getByRole('button', { name: '用 Google 帳號登入' });
+
+/** 用到一半過期：下一次讀資料收到 401。 */
+async function expire(page: Page, signIn: { expired: boolean }) {
+  signIn.expired = true;
+  // 背景同步可能搶先一步發現。
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>('#sync-refresh')?.click()
+  );
+  await expect(card(page)).toBeVisible();
+}
+async function signBackIn(page: Page) {
+  await expect(signInButton(page)).toBeEnabled();
+  await signInButton(page).click();
+  await expect(card(page)).toContainText('正在確認登入…');
+  await finishGoogle(page);
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+}
+/** 清掉了：停在登入畫面，沒有自己換登入，也找不到先前的內容。 */
+async function expectCleared(page: Page, sessions: string[]) {
+  await expect(loginPage(page)).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeHidden();
+  expect(sessions).toEqual([]);
+  expect(await page.content()).not.toMatch(/合成客人|0912/);
+}
+
+async function fillBooking(page: Page) {
+  await page.locator('[data-booking-shortcut]:visible').first().click();
+  await expect(page.locator('#booking-name')).toBeVisible();
+  await page.locator('#booking-name').fill(NAME);
+  await page.locator('#booking-phone').fill(PHONE);
+}
+
+test('建立預約填到一半過期：畫面上找不到姓名電話；同一個人登入後還在，沒有自動送出', async ({
+  page
+}) => {
+  const { served, signIn } = await start(page);
+  await fillBooking(page);
+  await expire(page, signIn);
+
+  await expect(
+    card(page).getByRole('heading', { name: '請重新登入' })
+  ).toBeFocused();
+  await expect(card(page)).toContainText(
+    '登入過期了。10 分鐘內用同一個帳號重新登入，可以接著填剛才的內容。'
+  );
+  expect(await page.content()).not.toMatch(/合成客人|0912/);
+  expect(await page.locator('html').ariaSnapshot()).not.toMatch(
+    /合成客人|0912/
+  );
+  await expect(page.locator('.app-shell')).toHaveCount(0);
+
+  await signBackIn(page);
+  expect(await googleWindows(page)).toEqual([{ active: true, closed: true }]);
+  await expect(page).toHaveURL(/#booking-section$/);
+  await expect(page.locator('#booking-name')).toHaveValue(NAME);
+  await expect(page.locator('#booking-phone')).toHaveValue(PHONE);
+  await expect(page.locator('#status')).toContainText(
+    '已重新登入，可以接著填。'
+  );
+  expect(signIn.sessions).toHaveLength(1);
+  expect(served.posted).toEqual([]);
+  // 接回來之後是能用的：重讀得到資料。
+  await page.locator('#sync-refresh').click();
+  await expect(page.locator('#sync-title')).toBeHidden();
+});
+
+test('卡片的改期與備註填到一半：保留超過 1 分鐘、按過 Esc，接回來都還在', async ({
+  page
+}) => {
+  const { served, signIn } = await start(page);
+  await page.goto('/staff?internalTestBooking=1#appointments-section');
+  await showAllAppointments(page);
+  const one = page.locator('[data-appointment-card="appointment_one"]');
+  await openCard(one);
+  const note = one.locator('.appt-note-input');
+  await note.fill('合成備註寫到一半');
+  const form = await openRescheduleFromCard(page, one);
+  await chooseWho(form);
+  await waitForScrollIdle(page);
+  // 在畫面中間：太上面會被頂端那句話蓋住，焦點回來時本來就會讓開。
+  await note.evaluate((field) =>
+    field.scrollIntoView({ block: 'center', behavior: 'instant' })
+  );
+  const place = await note.boundingBox();
+  await expire(page, signIn);
+  await page.clock.runFor(65_000);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('/');
+  await expect(card(page)).toBeVisible();
+  expect(await page.content()).not.toMatch(/合成客人|0912|合成備註/);
+
+  await signBackIn(page);
+  await expect(page).toHaveURL(/#appointments-section$/);
+  await expect(one).toHaveClass(/is-open/);
+  await expect(note).toHaveValue('合成備註寫到一半');
+  await expect(form).toBeVisible();
+  expect(await note.boundingBox()).toEqual(place);
+  await expect(form.locator('input[type="radio"]:checked')).not.toHaveCount(0);
+  await expect(one).not.toContainText('剛被別人改過');
+  // 接回來的表單真的送得出去；備註沒存就不給改期，這道檢查也還在。
+  await note.fill('');
+  await chooseCalendarSlot(form);
+  await form.locator('button[type="submit"]').click();
+  await expect(page.locator('#status')).toContainText('預約已改期');
+  expect(served.posted.map(({ path }) => path)).toEqual([
+    '/v1/bookings/appointment_one/reschedule'
+  ]);
+});
+
+test('送出時才發現過期：沒有寫入，接回後說沒有送出，再按一次就好', async ({
+  page
+}) => {
+  const { served, signIn } = await start(page);
+  await page.goto('/staff?internalTestBooking=1#appointments-section');
+  await showAllAppointments(page);
+  const one = page.locator('[data-appointment-card="appointment_one"]');
+  await openCard(one);
+  await one.locator('.appt-note-input').fill('合成備註要送出');
+  signIn.expired = true;
+  const save = one.getByRole('button', { name: /儲存/ });
+  await save.click();
+  await expect(card(page)).toBeVisible();
+  expect(served.posted).toEqual([]);
+  await signBackIn(page);
+  await expect(
+    page.getByText('登入過期，剛才那一筆沒有送出，請再按一次。').first()
+  ).toBeVisible();
+  expect(served.posted).toEqual([]);
+  await save.click();
+  await expect.poll(() => served.posted.length).toBe(1);
+  expect(served.posted[0]!.body.noteText).toBe('合成備註要送出');
+});
+
+test('確認框開著時過期：一起收掉，接回來可以再打開', async ({ page }) => {
+  const { signIn } = await start(page);
+  await page.goto('/staff?internalTestBooking=1#appointments-section');
+  await showAllAppointments(page);
+  const one = page.locator('[data-appointment-card="appointment_one"]');
+  await openCard(one);
+  await one.locator('.appt-note-input').fill('合成備註沒有存');
+  const dialog = page.locator('dialog[open]');
+  await one.locator('[data-appointment-open]').first().click();
+  await expect(dialog).toBeVisible();
+  await expire(page, signIn);
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await signBackIn(page);
+  await expect(dialog).toHaveCount(0);
+  await expect(one.locator('.appt-note-input')).toHaveValue('合成備註沒有存');
+  await one.locator('[data-appointment-open]').first().click();
+  await expect(dialog).toBeVisible();
+});
+
+test('結果不明之後才過期：接回來重試，用的是第一次那一把鍵', async ({
+  page
+}) => {
+  const { served, signIn } = await start(page, {
+    bookingFails: [{ status: 503, error: { code: 'SERVICE_UNAVAILABLE' } }]
+  });
+  await page.goto('/staff?internalTestBooking=1#appointments-section');
+  await showAllAppointments(page);
+  const one = page.locator('[data-appointment-card="appointment_one"]');
+  const form = await openRescheduleFromCard(page, one);
+  await chooseWho(form);
+  await chooseCalendarSlot(form);
+  const submit = form.locator('button[type="submit"]');
+  await submit.click();
+  await expect.poll(() => served.posted.length).toBe(1);
+  await expect(submit).toBeEnabled();
+  await expire(page, signIn);
+  // 比鍵原本的 5 分鐘還久。
+  await page.clock.runFor(6 * 60_000);
+  await signBackIn(page);
+  await submit.click();
+  await expect.poll(() => served.posted.length).toBe(2);
+  const [first, second] = served.posted;
+  expect(second!.body.idempotencyKey).toBe(first!.body.idempotencyKey);
+});
+
+test('清掉之後要有人按登入才會登入，重新整理也一樣；按了登入照常進工作臺', async ({
+  page
+}) => {
+  const { signIn } = await start(page);
+  await fillBooking(page);
+  await expire(page, signIn);
+  await expect(signInButton(page)).toBeEnabled();
+  await page.clock.runFor(10 * 60_000 + 1_000);
+  await expectCleared(page, signIn.sessions);
+  for (let times = 0; times < 2; times += 1) {
+    await page.reload();
+    await expectCleared(page, signIn.sessions);
+  }
+  await loginPage(page).click();
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(page.locator('#sync-line')).toBeVisible();
+  expect(signIn.sessions).toHaveLength(1);
+  await expect(page.locator('#booking-name')).not.toHaveValue(NAME);
+});
+
+test.describe('一律清掉，回到登入畫面', () => {
+  test('滿 10 分鐘', async ({ page }) => {
+    const { signIn } = await start(page);
+    await fillBooking(page);
+    await expire(page, signIn);
+    await expect(signInButton(page)).toBeEnabled();
+    await page.clock.runFor(9 * 60_000);
+    await expect(card(page)).toBeVisible();
+    await page.clock.runFor(61_000);
+    await expectCleared(page, signIn.sessions);
+  });
+
+  test('Google 視窗被瀏覽器擋住', async ({ page }) => {
+    const { signIn } = await start(page);
+    await fillBooking(page);
+    await expire(page, signIn);
+    await blockGoogleWindow(page);
+    await expect(signInButton(page)).toBeEnabled();
+    await signInButton(page).click();
+    await expectCleared(page, signIn.sessions);
+  });
+
+  test('在 Google 視窗選了別的帳號：不會送出登入', async ({ page }) => {
+    const { signIn } = await start(page);
+    await fillBooking(page);
+    await expire(page, signIn);
+    signIn.picked = 'opaque_someone_else';
+    await expect(signInButton(page)).toBeEnabled();
+    await signInButton(page).click();
+    await finishGoogle(page);
+    await expectCleared(page, signIn.sessions);
+  });
+
+  test('別的分頁登出', async ({ page }) => {
+    const { signIn } = await start(page);
+    await fillBooking(page);
+    await expire(page, signIn);
+    await expect(signInButton(page)).toBeEnabled();
+    await signOutElsewhere(page);
+    await page.clock.runFor(2_000);
+    await expectCleared(page, signIn.sessions);
+  });
+
+  // Firebase：停用的帳號、在別處登出（憑證被撤銷）的帳號，換新憑證時的回答。看的是代碼，
+  // 不看狀態碼，也不會當成斷線留在卡片上。
+  for (const [code, status] of [
+    ['USER_DISABLED', 400],
+    ['TOKEN_EXPIRED', 400],
+    ['TOKEN_EXPIRED', 401]
+  ] as const)
+    test(`換新憑證時伺服器回 ${status} ${code}`, async ({ page }) => {
+      const { signIn } = await start(page);
+      await fillBooking(page);
+      signIn.refreshFails = code;
+      signIn.refreshStatus = status;
+      signIn.expired = true;
+      await page.evaluate(() =>
+        document.querySelector<HTMLElement>('#sync-refresh')?.click()
+      );
+      await expectCleared(page, signIn.sessions);
+    });
+});
+
+test('連不上、關掉視窗都留在說明卡，期限內可以再試', async ({ page }) => {
+  const { signIn } = await start(page);
+  await fillBooking(page);
+  signIn.refreshFails = 'offline';
+  await expire(page, signIn);
+  await expect(card(page)).toContainText('現在連不上');
+  await expect(signInButton(page)).toBeDisabled();
+  delete signIn.refreshFails;
+  await card(page).getByRole('button', { name: '再試一次' }).click();
+  await expect(signInButton(page)).toBeEnabled();
+
+  await signInButton(page).click();
+  await expect(card(page)).toContainText('正在確認登入…');
+  await closeGoogleWindow(page);
+  // 登入元件在視窗關掉約 8 秒後才回報。
+  await page.clock.runFor(12_000);
+  await expect(card(page)).toContainText('還沒有登入');
+  await signBackIn(page);
+  await expect(page.locator('#booking-name')).toHaveValue(NAME);
+});
+
+test('按「不接著填」：先前的內容清掉', async ({ page }) => {
+  const { signIn } = await start(page);
+  await fillBooking(page);
+  await expire(page, signIn);
+  await card(page).getByRole('button', { name: '不接著填' }).click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(page.locator('#booking-name')).not.toHaveValue(NAME);
+});
+
+for (const width of [320, 375, 1280])
+  test(`說明卡 ${width} 寬不用左右捲，放大文字也一樣；按鈕夠大`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 700 });
+    const { signIn } = await start(page);
+    await expire(page, signIn);
+    await expect(
+      card(page).getByRole('heading', { name: '請重新登入' })
+    ).toBeFocused();
+    await expect(signInButton(page)).toBeEnabled();
+    const fits = () =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <=
+          document.documentElement.clientWidth
+      );
+    expect(await fits()).toBe(true);
+    for (const button of await card(page).getByRole('button').all())
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // 「正在確認登入…」出現時，下面那顆「不接著填」不移動。
+    const leave = card(page).getByRole('button', { name: '不接著填' });
+    const place = await leave.boundingBox();
+    await signInButton(page).click();
+    await expect(card(page)).toContainText('正在確認登入…');
+    expect(await leave.boundingBox()).toEqual(place);
+    await doubleText(page);
+    expect(await fits()).toBe(true);
+  });
