@@ -9,6 +9,7 @@ import {
   makeLatestBookingSelfCancellable,
   openPatientRescheduleControls,
   pickRescheduleSlot,
+  rescheduleDone,
   submitBooking
 } from './support/patient';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
@@ -1693,6 +1694,7 @@ test.describe('患者線上預約', () => {
     });
     await pickRescheduleSlot(page);
     await page.getByRole('button', { name: '確認改期' }).click();
+    await rescheduleDone(page);
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已改期'
     );

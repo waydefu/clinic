@@ -952,7 +952,10 @@ a.button {
   font-size: var(--text-body);
   gap: var(--space-3xs) var(--space-xs);
   margin-block: var(--space-sm);
-  padding: var(--space-xs) var(--space-sm);
+  overflow-wrap: anywhere;
+  /* 文字放大時左右不跟著變寬：「測試伺服器。」在 320 寬、200% 才放得進一行。 */
+  padding: var(--space-xs) min(var(--space-sm), 5vw);
+  word-break: keep-all;
 }
 @media (max-width: 48rem) {
   .operations-announcement {

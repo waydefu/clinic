@@ -12,6 +12,7 @@ import { CLEAR_LOOK, clearLook } from './support/clear-screen';
 import { ownFace } from './support/ink';
 import { paintedContrast } from './support/painted-contrast';
 import { expect, test } from './support/test';
+import { linesOf as phraseLines } from './support/line-breaks';
 import { cutOptions, doubleText } from './support/text-size';
 import {
   chooseCalendarSlot,
@@ -1892,6 +1893,39 @@ test.describe('手機第一屏與找預約', () => {
     ],
     contacts: [contact('appointment_a'), contact('appointment_b')]
   });
+
+  for (const [width, percent] of [
+    [320, 100],
+    [320, 200],
+    [390, 100],
+    [390, 200]
+  ] as const)
+    test(`公告的測試提示整組換行（${width}px，文字 ${percent}%）`, async ({
+      page
+    }) => {
+      await openStaff(page, BUSY(), { width });
+      const notice = page.locator('#operations-announcement');
+      await expect(notice).toContainText(
+        '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
+      );
+      if (percent !== 100) await doubleText(page);
+      for (const words of [
+        '測試中',
+        '測試版本，',
+        '輸入的資料',
+        '會送到',
+        '診所的',
+        '測試伺服器。'
+      ])
+        expect(await phraseLines(page, '#operations-announcement', words)).toBe(
+          1
+        );
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+    });
 
   test('今天頁 375×812：第一屏看得到兩位完整的客人，每一位的資訊都在', async ({
     page

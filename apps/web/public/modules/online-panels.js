@@ -29,7 +29,9 @@ export function applyOnlineStateLimits(state) {
       // 字句與患者頁 API 模式的公告相同。
       announcement: {
         ...defaults.announcement,
-        body: '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
+        title: '線上預約\u200b測試中',
+        // \u200b 看不見、報讀器不唸：只標出可以換行的地方。
+        body: '目前為\u200b測試版本，\u200b輸入的資料\u200b會送到\u200b診所的\u200b測試伺服器。'
       },
       maintenance: defaults.maintenance
     },
