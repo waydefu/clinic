@@ -1,4 +1,5 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { steps } from './support/repro-watch';
 import { join } from 'node:path';
 
 import type { Locator, Page } from '@playwright/test';
@@ -157,7 +158,8 @@ async function walkDesktop(page: Page, surface: Surface) {
       if (stepBegan !== undefined)
         logStep('steps', `${stepBegan[0]}\t${now - stepBegan[1]}\n`);
       stepBegan = [state.id, now];
-      logStep('open-steps', `${process.pid} ${state.id}\n`);
+      steps.push([state.id, now]);
+      console.log(`STEP ${process.pid} ${state.id}`);
       await state.enter(page);
       await expect(state.anchor(page)).toBeVisible();
       const { overflow, clipped } = await measure(

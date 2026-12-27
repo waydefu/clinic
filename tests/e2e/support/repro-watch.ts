@@ -24,9 +24,13 @@ const PROCESSES = `
 ps -eo pid,ppid,stat,pcpu,time,wchan:22,comm --sort=-pcpu | head -9
 ps -eo pid,wchan:22,comm | awk '$2=="anon_pipe_write" && $3=="WPEWebProcess"{print "DUMPING " $1}'`;
 
+/** The steps the running test has begun, so that a stop says where it was. */
+export const steps: [string, number][] = [];
+
 /** Asks the page for a sign of life until told to stop; says so when none comes. */
 export function watch(page: Page, name: string, onHang: () => void) {
   const began = Date.now();
+  steps.length = 0;
   let over = false;
   let stop = () => {};
   const stopped = new Promise<void>((resolve) => (stop = resolve));
@@ -44,7 +48,7 @@ export function watch(page: Page, name: string, onHang: () => void) {
       ]);
       if (answer !== undefined || over) continue;
       console.log(
-        `=== HANG ${process.env['REPRO_NAME']} ${name} at +${Date.now() - began}ms url=${page.url()} last request ${last} ${new Date().toISOString()}\n${shell(PROCESSES)}\n=== END`
+        `=== HANG ${process.env['REPRO_NAME']} ${name} at +${Date.now() - began}ms url=${page.url()} last request ${last} in step ${steps.at(-1)?.[0]} ${new Date().toISOString()}\n${shell(PROCESSES)}\n=== END`
       );
       onHang();
       return true;
@@ -56,6 +60,10 @@ export function watch(page: Page, name: string, onHang: () => void) {
     stop();
     // A hang takes a while to write down; an answer comes at once.
     const stuck = await Promise.race([hung, sleep(100_000).then(() => true)]);
+    if (outcome !== 'passed' && outcome !== 'interrupted')
+      console.log(
+        `=== NOT PASSED ${process.env['REPRO_NAME']} ${outcome} after ${Date.now() - began}ms, steps ${steps.map(([step, at]) => `${step}@${at - began}`).join(' ')}`
+      );
     mkdirSync(OUT, { recursive: true });
     appendFileSync(
       `${OUT}/watched.tsv`,
