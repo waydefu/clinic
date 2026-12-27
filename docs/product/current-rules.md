@@ -243,7 +243,7 @@
 
 - **已結束的收成一行**：今天頁把已經結束的預約收成一行「已結束 N 位」，按了才展開；沒有進行中的預約時直接展開。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
 - **人數怎麼算**：今天頁與本週頁同一個算法：爽約與取消不算進位數，爽約另外標「爽約 N」。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
-- **沒有事情要處理與更新不了**：今天沒有預約（或沒有門診）、要追的回診都處理完了，和日曆審核都處理完（標題寫「日曆的變更都處理完了」，中間寫「有新的變更會列在這裡」）同一個樣子：中間是診所的樹，下面一句大字、一行小字，淡彩襯底，沒有外框，不能按；約好了仍用橫幅寫。讀不到新資料時用紅框寫「現在更新不了」和這是幾點的資料，並留「重新整理資料」。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)、[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
+- **沒有事情要處理與更新不了**：今天沒有預約（或沒有門診）、要追的回診都處理完了，和日曆審核都處理完（大字寫「日曆的變更都處理完了」，小字寫「有新的變更會列在這裡」）同一個樣子：中間是診所的樹，下面一句大字、一行小字，淡彩襯底，沒有外框，不能按；約好了仍用橫幅寫。讀不到新資料時用紅框寫「現在更新不了」和這是幾點的資料，並留「重新整理資料」。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)、[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)、[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **工作臺的寫法**：日期後面寫「（四）」，單獨說那一天寫「週四」；「工作臺」用臺，其他一般字用台；不寫「掛號別」，欄名寫「看診」，找預約的篩選寫「初診或回診」，內容寫「初診」「回診」；還能約多少一律寫「可約」。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **今天頁的「回診待辦」**：膠囊寫「回診待辦」，不是今天有幾位回診客人；320px 的手機只寫「待辦」。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **本週頁看哪些時間可約**：手機上按那一天的「可約…」展開，列出可約與固定不開放的時間。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
@@ -398,8 +398,11 @@
 - **看不懂的日曆事件**：不顯示原標題，因為可能有個人資料；改放按鈕，開到 Google 日曆那一天。（[UI-RESCORE-FIXES-2026-12-25](phase-1-decision-register.md#ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核)）
 - **看不懂的事件怎麼處理**：先選是客人預約、忙碌還是都不是。客人預約照三步走：到工作臺建立預約、按「不採用這筆事件」、最後才刪 Google 日曆那一格；前一步沒完成就不出現後一步的按鈕。預約送出後還沒有結果就回來，畫面寫正在建立或不確定，不推薦再建一次；不確定的，之後再送被拒絕也維持不確定。還沒刪的會留一句提醒，按「刪好了」才收。（[CALENDAR-UNKNOWN-STEPS-2026-12-26](phase-1-decision-register.md#calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單)）
 - **帶入的時間**：事件自己的那個時間剛被約走，才不再帶入；櫃台改選的時間被約走不算。讀不到哪些時段已經約了時，只請人自己選時間，不說「別的」。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
-- **設成忙碌還不知道結果**：重新整理後那一筆還在清單上，先不當作沒有設成；過了一分鐘重讀還在，才照沒有設成處理。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
+- **設成忙碌還不知道結果**：重讀後那一筆還在清單上，先不當作沒有設成；在同一頁重讀、過了一分鐘還在，才照沒有設成處理。再送一次或整頁重新載入，一分鐘都重新算，結果維持「不確定」。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
 - **Google 上沒有寫幾點的預約**：被改成整天或讀不到時間的，只能保留診所的時間；要改時間請到工作臺改期。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
+- **會寫入的都先問一次**：新增忙碌時段、採用 Google 的忙碌時間也一樣，先跳確認框，寫出會變成什麼、按錯了去哪裡改。看不懂的事件在步驟單裡已經寫明，不另外問。（[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)）
+- **操作太快被擋下**：寫「沒有完成，資料沒有變」，請人等一分鐘再按；伺服器錯誤或斷線才寫「不確定」。（[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)）
+- **診所自己的預約讀不到**：不給「新增這筆預約」，請人通知維護者，再按「標記已處理」。（[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)）
 - **改時間的確認框**：原本的時間用灰色細字，新的時間用粗黑字寫在下一行，前面加箭頭。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
 - **日曆上的忙碌**：不會自己生效，員工按「採用」後才會關閉那段時間。那段時間已有客人就不採用，項目留在待審清單；不採用則照舊開放。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
 - **櫃台採用忙碌**：櫃台也可以採用，等於能經由日曆關閉時段（待確認）。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
@@ -862,9 +865,10 @@ f2d667886604 c0-eng-accept-2026-09-11-engineering-c0-acceptance
 a2f308dfd15c cal-sync-dir-2026-09-11-calendar-sync-product-slo
 effb573a4489 calendar-expiry-2026-12-23c1-日曆同步的使用期限延到-2027-03-31
 fca9862f9098 calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊
+df6d7677c400 calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵
 97c935434484 calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單
 da04f9e148f2 calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒
-69357488fdbb calendar-tail-2026-12-27-日曆審核剩下的幾項
+ba3bc9d58c3d calendar-tail-2026-12-27-日曆審核剩下的幾項
 4cd1a477094c calendar-unknown-steps-2026-12-26-日曆審核看不懂的事件改成步驟單
 9c58ba80019d complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面
 e994dd7718b6 consultant-after-arrival-2026-12-26-到診後看診完成前都可以補選諮詢師

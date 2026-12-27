@@ -24,18 +24,19 @@ const REASONS = {
 const UNSURE = '不確定預約有沒有建好，請先到工作臺的「找預約」看一下。';
 const GONE = '這筆剛被別人處理過，已經不在清單上。';
 
-/** 樣式和程式一起、第一次用到才載入（作法同 booking-page.js）。 */
-const loadStyles = (resolve, reject) => {
+/** 樣式和程式一起、第一次用到才載入；手按著按鈕時，載到也等放開才生效。 */
+const loadStyles = (styleWhenFree) => (resolve, reject) => {
   const link = document.createElement('link');
   link.rel = 'stylesheet';
   link.href = '../calendar-steps.css';
+  styleWhenFree(link);
   link.onload = resolve;
   link.onerror = reject;
   document.head.append(link);
 };
 
 export async function createSteps(k) {
-  await new Promise(loadStyles);
+  await new Promise(loadStyles(k.styleWhenFree));
   const { assertRenderable, textNode, newButton } = k;
   let candidates = [];
   /** @type {any} */
@@ -347,7 +348,7 @@ export async function createSteps(k) {
     created,
     { unknown, reason } = /** @type {any} */ ({})
   ) {
-    await returning?.catch(() => {});
+    await k.whenFree(returning?.catch(() => {}));
     sending.delete(id);
     const open = sheet?.kind === 'book' && sheet.candidate.candidateId === id;
     // 已經不在清單上的，只剩日曆上那一格要刪。
@@ -508,7 +509,9 @@ export async function createSteps(k) {
         // 回答可能收不到：先記下來，重新整理後才知道日曆上還有一格要刪。
         // 重讀過還在的，人已經決定拿掉它：以這一次為準。
         const id = candidate.candidateId;
-        if (kind === 'book') waiting.has(id) ? mark(id, 2) : booked(id);
+        // 「都不是」用收起來的寫法，重新整理時不會自己跳出「客人預約」。
+        if (waiting.has(id)) mark(id, kind === 'book' ? 2 : -2);
+        else if (kind === 'book') booked(id);
       },
       onDecided,
       onFailed(candidate, error, node) {
@@ -724,6 +727,7 @@ export async function createSteps(k) {
     const done = stepOf(id) % 4 === 2;
     const unlock = k.lockButton(send);
     if (unlock === undefined) return;
+    let before;
     hold(candidate);
     const note = form.querySelector('#cp-busy-error');
     note.hidden = true;
@@ -735,6 +739,8 @@ export async function createSteps(k) {
     try {
       const correction = busyRequest(form);
       // 回答可能收不到：那一格也許已經是忙碌，重讀後不能叫人去刪它。
+      // 每次真的送出，那一分鐘都重新算；之前就不確定的先記住。
+      before = waiting.delete(id);
       if (done) mark(id, -6);
       await k.request(`/calendar/candidates/${id}/correct`, {
         method: 'POST',
@@ -752,7 +758,7 @@ export async function createSteps(k) {
         // 欄位沒填好：寫在那一格下面。時間欄還收著就先打開。
         const box = field.closest('fieldset');
         box.hidden = false;
-        note.textContent = error.message;
+        note.replaceChildren(...k.phrases(error.message));
         note.className = 'cp-error';
         note.hidden = false;
         (field.closest('.cp-form > *') ?? box.lastElementChild).after(note);
@@ -766,7 +772,7 @@ export async function createSteps(k) {
       }
       // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。記在這
       // 張卡片的資料上：關掉再打開還記得，重讀後就是新的一份。
-      candidate.unsure ||= waiting.has(id) || !(status < 500 && status !== 429);
+      candidate.unsure ||= before || !k.isRefusal(error);
       if (done) mark(id, candidate.unsure ? -6 : -2);
       if (status === 409 && !candidate.unsure)
         return refused(candidate, error, '設成忙碌時段', send);

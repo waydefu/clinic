@@ -109,3 +109,69 @@ export const textLines = (words: Locator): Promise<string[]> =>
       return [...found.values()];
     })
   );
+
+/** 每一段文字裡被拆成兩行的詞；沒有就是空的。同一個詞出現幾次就數幾次。 */
+export async function splitWords(
+  blocks: Locator,
+  words: readonly string[]
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const block of await blocks.all()) {
+    if (!(await block.isVisible())) continue;
+    const lines = await textLines(block);
+    const whole = lines.join('');
+    for (const word of words) {
+      const kept = lines.reduce(
+        (sum, line) => sum + line.split(word).length - 1,
+        0
+      );
+      if (kept < whole.split(word).length - 1)
+        found.push(`${word}：${lines.join('／')}`);
+    }
+  }
+  return found;
+}
+
+/**
+ * 日期、時間、「30 分鐘」這種數字和單位、括號與引號裡的字，有哪些沒有包成整塊。WebKit 會把
+ * 它們從中間拆開（「9月4日（／三）」），Chromium 不會，所以量包法，不等它真的斷行。
+ */
+export const loosePieces = (scope: Locator): Promise<string[]> =>
+  scope.evaluateAll((roots) => {
+    const PIECE =
+      /\d+月\d+日|（[^（）]{1,8}）|\d{1,2}:\d{2}|\d+ (?:分鐘|小時|[筆天分])|「[^「」]{1,16}」/g;
+    const loose = new Set<string>();
+    for (const root of roots) {
+      const places: [Text, number][] = [];
+      let text = '';
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const node = walk.currentNode as Text;
+        const parent = node.parentElement!;
+        // 下拉選單的選項不會換行，只給報讀器的字看不到。
+        if (parent.closest('option, .cp-sr') || !parent.checkVisibility())
+          text += '\n';
+        else {
+          places.push([node, text.length]);
+          text += node.data;
+        }
+      }
+      const nodeAt = (index: number) =>
+        places.filter(([, start]) => start <= index).at(-1)![0];
+      for (const { 0: piece, index } of text.matchAll(PIECE)) {
+        const last = nodeAt(index + piece.length - 1);
+        let around = nodeAt(index).parentElement!;
+        while (!around.contains(last)) around = around.parentElement!;
+        const { display, whiteSpace } = getComputedStyle(around);
+        // 整塊裡最多是一整個日期加時間（「9月4日（三）09:00–09:30。」）。
+        const whole =
+          display === 'inline-block' &&
+          !/[\u4e00-\u9fff]{2}/.test(
+            around.textContent.replaceAll(/「[^」]*」|（[^）]*）/g, '')
+          );
+        if (!whole && whiteSpace !== 'nowrap')
+          loose.add(`${piece}：${around.textContent}`);
+      }
+    }
+    return [...loose];
+  });
