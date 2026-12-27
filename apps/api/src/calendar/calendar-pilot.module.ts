@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
 
 import {
   assertInternalTestBookingWritable,
@@ -33,9 +32,10 @@ import {
 import { ApiSafetyModule } from '../firestore/api-safety.module.js';
 import {
   defaultFirebaseApp,
+  openFirestore,
   vitestWithoutFirestoreEmulator
 } from '../platform/runtime/firebase-admin-app.js';
-export { defaultFirebaseApp, vitestWithoutFirestoreEmulator };
+export { defaultFirebaseApp, openFirestore, vitestWithoutFirestoreEmulator };
 
 const assertBookingWritable = (nowUtc: string): void =>
   assertInternalTestBookingWritable(
@@ -51,7 +51,7 @@ const assertBookingWritable = (nowUtc: string): void =>
       provide: CALENDAR_PILOT_REPOSITORY,
       useFactory: () =>
         new FirestoreCalendarPilotRepository(
-          getFirestore(defaultFirebaseApp()),
+          openFirestore(),
           undefined,
           assertBookingWritable
         )
@@ -63,7 +63,7 @@ const assertBookingWritable = (nowUtc: string): void =>
         const app = defaultFirebaseApp();
         return new CalendarPilotSessionService(
           getAuth(app),
-          getFirestore(app),
+          openFirestore(),
           process.env,
           createCalendarPilotSessionGateTelemetry(logger),
           // Usage ingress is independent of the report routes gate. A valid
@@ -86,7 +86,7 @@ const assertBookingWritable = (nowUtc: string): void =>
         if (vitestWithoutFirestoreEmulator()) {
           return new CalendarPilotApplicationService(repository, clock);
         }
-        const db = getFirestore(defaultFirebaseApp());
+        const db = openFirestore();
         const clinicReview = new ClinicCalendarReviewApplicationService(
           new FirestoreClinicCalendarCandidateStore(
             db,

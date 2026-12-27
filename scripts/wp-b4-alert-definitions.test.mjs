@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 import { WP_B4_IMMEDIATE_ALERTS } from '@beauessence/domain';
 
+import { BACKUP_MAX_AGE_HOURS as WORKER_BACKUP_MAX_AGE_HOURS } from '../apps/worker/src/backup-watch.ts';
+import { BACKUP_MAX_AGE_HOURS } from './internal-test-backup-inspect.mjs';
+import { matchesLoggingFilter } from './logging-filter.mjs';
 import { inspectWpB4AlertDefinitions } from './wp-b4-alert-definitions.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -41,7 +44,7 @@ describe('WP-B4 alert definitions', () => {
     expect(terraform.match(/auto_close\s+= "1800s"/g)).toHaveLength(3);
     expect(
       terraform.match(/notification_prompts = \["OPENED", "CLOSED"\]/g)
-    ).toHaveLength(3);
+    ).toHaveLength(4);
     expect(terraform).toContain('c1-iam-setiampolicy');
     expect(terraform).toContain(
       'resource "google_monitoring_alert_policy" "iam_setiampolicy_application"'
@@ -84,48 +87,6 @@ describe('WP-B4 alert definitions', () => {
         )
       ].map(([, name, filter]) => [name, JSON.parse(filter)])
     );
-    // shortcut: supports only these fixture filter forms, OR-of-AND with
-    // parentheses around one whole alternative; an unparenthesised AND/OR mix
-    // throws instead of guessing precedence. Upgrade with a real parser for new syntax.
-    const matches = (filter, event) => {
-      const outer = filter.replace(/\([^()]*\)/g, '()');
-      if (outer.includes(' AND ') && outer.includes(' OR ')) {
-        throw new Error(`Unsupported filter mix of AND and OR: ${filter}`);
-      }
-      return filter
-        .split(' OR ')
-        .map((alternative) => {
-          if (alternative.startsWith('(') || alternative.endsWith(')')) {
-            if (!alternative.startsWith('(') || !alternative.endsWith(')')) {
-              throw new Error(`Unsupported filter group: ${alternative}`);
-            }
-            alternative = alternative.slice(1, -1);
-          }
-          return alternative
-            .split(' AND ')
-            .map((term) => {
-              const match =
-                /^(jsonPayload|protoPayload)((?:\.[A-Za-z]+)+)(=~|!=|=)(?:"([A-Za-z0-9._]+)"|(\d+))$/.exec(
-                  term
-                );
-              if (!match) throw new Error(`Unsupported filter term: ${term}`);
-              const [, object, path, operator, text, number] = match;
-              if (operator === '=~' && text === undefined) {
-                throw new Error(`Unsupported filter term: ${term}`);
-              }
-              const value = number === undefined ? text : Number(number);
-              const actual = path
-                .slice(1)
-                .split('.')
-                .reduce((current, field) => current?.[field], event[object]);
-              if (typeof actual !== typeof value) return false;
-              if (operator === '=~') return new RegExp(text).test(actual);
-              return operator === '=' ? actual === value : actual !== value;
-            })
-            .every(Boolean);
-        })
-        .some(Boolean);
-    };
     const cases = [
       {
         id: 'api_outage_or_5xx_burst',
@@ -133,7 +94,6 @@ describe('WP-B4 alert definitions', () => {
         events: [
           [{ jsonPayload: { errorCode: 'INTERNAL_ERROR' } }, true],
           [{ jsonPayload: { errorCode: 'SERVICE_UNAVAILABLE' } }, false],
-          [{ jsonPayload: { errorCode: 'INTERNAL' } }, true],
           [{ jsonPayload: { errorCode: 'AUTHENTICATION_REQUIRED' } }, false],
           [{ jsonPayload: {} }, false]
         ]
@@ -142,40 +102,21 @@ describe('WP-B4 alert definitions', () => {
         id: 'durable_booking_write_failure',
         metric: 'booking_write_failure',
         events: [
-          [
-            {
-              jsonPayload: {
-                operation: 'POST_v1_bookings',
-                result: 'error',
-                errorCode: 'INTERNAL_ERROR'
-              }
-            },
-            true
-          ],
-          [
-            {
-              jsonPayload: {
-                operation: 'POST_v1_bookings',
-                result: 'error',
-                errorCode: 'SERVICE_UNAVAILABLE'
-              }
-            },
-            false
-          ],
-          [
-            {
-              jsonPayload: {
-                operation: 'POST_v1_bookings',
-                result: 'ok',
-                errorCode: 'INTERNAL_ERROR'
-              }
-            },
-            false
-          ],
-          [
-            { jsonPayload: { operation: 'POST_v1_bookings', result: 'ok' } },
-            false
-          ],
+          ...[
+            'POST_v1_bookings',
+            'POST_v1_bookings__appointmentId_reschedule',
+            'POST_v1_bookings__appointmentId_cancel'
+          ].flatMap((operation) =>
+            [
+              ['INTERNAL_ERROR', true],
+              ['CONFLICT', false],
+              ['SERVICE_UNAVAILABLE', false],
+              ['VALIDATION_FAILED', false]
+            ].map(([errorCode, expected]) => [
+              { jsonPayload: { operation, result: 'error', errorCode } },
+              expected
+            ])
+          ),
           [
             {
               jsonPayload: {
@@ -221,44 +162,7 @@ describe('WP-B4 alert definitions', () => {
         metric: 'backup_failure',
         events: [
           [{ jsonPayload: { errorCode: 'BACKUP_FAILED' } }, true],
-          [
-            {
-              protoPayload: {
-                methodName:
-                  'google.firestore.admin.v1.FirestoreAdmin.CreateBackup',
-                status: { code: 0 }
-              }
-            },
-            false
-          ],
-          [
-            {
-              protoPayload: {
-                methodName:
-                  'google.firestore.admin.v1.FirestoreAdmin.CreateBackup',
-                status: { code: 7 }
-              }
-            },
-            true
-          ],
-          [
-            {
-              protoPayload: {
-                methodName:
-                  'google.firestore.admin.v1.FirestoreAdmin.CreateBackup'
-              }
-            },
-            false
-          ],
-          [
-            {
-              protoPayload: {
-                methodName: 'other.method',
-                status: { code: 7 }
-              }
-            },
-            false
-          ],
+          [{ jsonPayload: { errorCode: 'BACKUP_CHECK_FAILED' } }, true],
           [{ jsonPayload: { errorCode: 'INTERNAL_ERROR' } }, false],
           [{ jsonPayload: {} }, false]
         ]
@@ -289,25 +193,6 @@ describe('WP-B4 alert definitions', () => {
         ]
       }
     ];
-    expect(() =>
-      matches(
-        'jsonPayload.errorCode="INTERNAL" OR protoPayload.status.code>0',
-        {
-          jsonPayload: { errorCode: 'INTERNAL' }
-        }
-      )
-    ).toThrow(/Unsupported filter term/);
-    expect(() =>
-      matches('jsonPayload.errorCode="OTHER" AND unsupported', {
-        jsonPayload: { errorCode: 'INTERNAL' }
-      })
-    ).toThrow(/Unsupported filter term/);
-    expect(() => matches('a="1" AND b="2" OR c="3"', {})).toThrow(
-      /Unsupported filter mix/
-    );
-    expect(() => matches('(jsonPayload.errorCode="INTERNAL"', {})).toThrow(
-      /Unsupported filter group/
-    );
     for (const { id, metric, events } of cases) {
       const jsonFilter = policies.immediate.find(
         (item) => item.id === id
@@ -316,12 +201,53 @@ describe('WP-B4 alert definitions', () => {
       expect(typeof jsonFilter).toBe('string');
       expect(typeof terraformFilter).toBe('string');
       for (const [event, expected] of events) {
-        expect(matches(jsonFilter, event), `${id} JSON`).toBe(expected);
-        expect(matches(terraformFilter, event), `${id} Terraform`).toBe(
+        expect(matchesLoggingFilter(jsonFilter, event), `${id} JSON`).toBe(
           expected
         );
+        expect(
+          matchesLoggingFilter(terraformFilter, event),
+          `${id} Terraform`
+        ).toBe(expected);
       }
     }
+  });
+
+  it.each([
+    'jsonPayload.errorCode="INTERNAL" OR protoPayload.status.code>0',
+    'jsonPayload.errorCode="OTHER" AND unsupported',
+    'jsonPayload.errorCode=~"INTERNAL"',
+    'NOT jsonPayload.errorCode="INTERNAL"',
+    'a="1" AND b="2" OR c="3"',
+    '(jsonPayload.errorCode="INTERNAL"',
+    'jsonPayload.errorCode="INTERNAL")',
+    'jsonPayload.errorCode=INTERNAL',
+    ''
+  ])('refuses to guess what the filter %j means', (filter) => {
+    expect(() => matchesLoggingFilter(filter, {})).toThrow(/logging filter/i);
+  });
+
+  it('evaluates groups, numbers and missing fields like Cloud Logging', () => {
+    const entry = { jsonPayload: { code: 'A', age: 60, quoted: 'a "b"' } };
+    for (const [filter, expected] of [
+      [
+        'jsonPayload.code="A" AND (jsonPayload.age=1 OR jsonPayload.age=60)',
+        true
+      ],
+      [
+        'jsonPayload.code="B" AND (jsonPayload.age=1 OR jsonPayload.age=60)',
+        false
+      ],
+      [
+        '(jsonPayload.code="A" AND jsonPayload.age=1) OR jsonPayload.age>=60',
+        true
+      ],
+      ['jsonPayload.age>=61', false],
+      ['jsonPayload.age="60"', false],
+      ['jsonPayload.code!="B"', true],
+      ['jsonPayload.missing!="B"', false],
+      ['jsonPayload.quoted="a \\"b\\""', true]
+    ])
+      expect(matchesLoggingFilter(filter, entry), filter).toBe(expected);
   });
 
   it('targets the resource types real events land on, never global alone', () => {
@@ -339,7 +265,7 @@ describe('WP-B4 alert definitions', () => {
     for (const terraform of [alerting, foundation]) {
       expect(terraform).not.toContain('resource.type=\\"global\\"');
     }
-    expect(alerting.split(cloudRun)).toHaveLength(3);
+    expect(alerting.split(cloudRun)).toHaveLength(4);
     expect(alerting.split(auditTypes)).toHaveLength(2);
     expect(foundation.split(auditTypes)).toHaveLength(2);
   });
@@ -354,5 +280,28 @@ describe('WP-B4 alert definitions', () => {
     });
     expect(result.ok).toBe(false);
     expect(result.issues.join('\n')).toContain('durable_booking_write_failure');
+  });
+
+  it.each([
+    [
+      'a silence policy that ignores missing data',
+      '"EVALUATION_MISSING_DATA_ACTIVE"',
+      '"EVALUATION_MISSING_DATA_INACTIVE"'
+    ],
+    [
+      'a heartbeat filter that drifted',
+      'outbox_drain_answered',
+      'outbox_drain_attempted'
+    ]
+  ])('rejects %s', (_label, from, to) => {
+    const result = inspectWpB4AlertDefinitions((filePath, encoding) => {
+      const content = readFileSync(filePath, encoding);
+      return filePath.endsWith('main.tf') ? content.replace(from, to) : content;
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it('gives a missed backup the same 48 hours as the manual check', () => {
+    expect(WORKER_BACKUP_MAX_AGE_HOURS).toBe(BACKUP_MAX_AGE_HOURS);
   });
 });

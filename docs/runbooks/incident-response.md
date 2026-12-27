@@ -183,8 +183,11 @@ SEV1／SEV2 一律要做，**在 5 個工作日內**。
   [收件補記](../reviews/2026-09-26-p1-09-handoff.md)）；目前狀態沒有重新讀回，正式環境沒有套用。
   下面這些不會通知，要人工看：
   - 日曆端的 `worker_lease_stuck`、`sync_stale` 等 `/health` 告警：靠窗口讀回。
-  - 備份失敗：用 `pnpm inspect:internal-test-backup` 看。
-  - 預約交易失敗：看 HTTP 5xx。
+  - 日曆改動讀回系統的排程（`internal-test-calendar-sync`，每 5 分鐘一次，預設暫停）整個停掉。
+  - 備份失敗、預約交易失敗、同步程式整個停掉：程式與告警條件已於 2026-12-27 補上，但要等新版部署並套用
+    告警模組才會通知。在那之前備份用 `pnpm inspect:internal-test-backup` 看，交易失敗看 HTTP 5xx。
+  - 幾次失敗擠在很短的時間內：會不會通知還沒實測，步驟見
+    [Stage E 營運 runbook](stage-e-operational.md#開窗實測短時間連續失敗會不會發告警)。
 - 沒有告警的部分，偵測幾乎完全依賴診所回報與例行檢查，
   這意味著實際的偵測延遲遠大於本文件的反應時間。這個落差必須在核准會議上被
   說清楚，不能假裝流程已經完整。

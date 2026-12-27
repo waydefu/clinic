@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { buildSync } from 'esbuild';
 
+import { pressOn, watchClicks } from './support/press.js';
+import { settle } from './support/text-size.js';
+
 // F-W12-33：重新登入驗證碼框。只用合成資料；框掛在工作臺頁面上，所以用真的
 // styles.css 與 calendar-pilot.css，並把 reauth-totp-dialog.js 打包後注入。
 const bundle = buildSync({
@@ -32,8 +35,10 @@ async function openDialog(page: Page, width: number) {
     };
     w.__attempts = [];
     w.__result = w.ReauthDialog.promptReauthTotp({
-      verify: (code) => {
+      verify: async (code) => {
         w.__attempts.push(code);
+        // 要扣住答案的測試自己放一個進來。
+        await (window as unknown as { __answer?: Promise<void> }).__answer;
         if (code !== '123456')
           return Promise.reject(
             Object.assign(new Error('raw'), {
@@ -118,6 +123,41 @@ test('a wrong code retries in the dialog and a right one resolves', async ({
   ).toBe('synthetic-token');
   await expect(page).not.toHaveTitle('請輸入驗證碼｜預約營運工作臺');
 });
+
+// 答錯的那句話會把下面的按鈕往下推：手按著「取消」時，放開才寫。
+for (const [width, hand] of [
+  [1280, '滑鼠'],
+  [390, '手指，click 晚 25ms 到']
+] as const)
+  test(`a late wrong-code answer does not move a held button (${width}px)`, async ({
+    page
+  }) => {
+    const dialog = await openDialog(page, width);
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __answer: Promise<void>;
+        __letGo: () => void;
+      };
+      w.__answer = new Promise((resolve) => (w.__letGo = resolve));
+    });
+    const input = dialog.getByRole('textbox');
+    await input.fill('000000');
+    await input.press('Enter');
+    const cancel = dialog.getByRole('button', { name: '取消' });
+    const press = await pressOn(page, cancel, hand);
+    const clicks = await watchClicks(page, cancel);
+    const before = await cancel.boundingBox();
+    await press.down();
+    await page.evaluate(() =>
+      (window as unknown as { __letGo: () => void }).__letGo()
+    );
+    await settle(page);
+    await settle(page);
+    expect(await cancel.boundingBox()).toEqual(before);
+    await press.up();
+    await expect.poll(clicks).toEqual([true]);
+    await expect(dialog).toHaveCount(0);
+  });
 
 test('three wrong codes close the dialog with the user message', async ({
   page

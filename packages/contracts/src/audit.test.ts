@@ -55,7 +55,8 @@ describe('AuditEventV2Schema', () => {
       'identity_review_old_record_deleted',
       'contact_outcome_recorded',
       'contact_owner_changed',
-      'announcement_saved'
+      'announcement_saved',
+      'calendar_takeover_notice_acknowledged'
     ]);
   });
 
@@ -86,6 +87,24 @@ describe('AuditEventV2Schema', () => {
       { ...event, resourceType: 'consultant' },
       { ...event, after: { ...event.after, phone: '0900000000' } },
       { ...event, after: { ...event.after, lastOutcome: 'maybe' } }
+    ])
+      expect(AuditEventV2Schema.safeParse(broken).success).toBe(false);
+  });
+
+  it('records an acknowledged takeover notice as a reason code, with no state', () => {
+    const event = {
+      ...EVENT,
+      action: 'calendar_takeover_notice_acknowledged',
+      after: null,
+      reasonCode: 'event_gone'
+    } as const;
+    expect(AuditEventV2Schema.parse(event)).toEqual(event);
+    for (const broken of [
+      { ...event, reasonCode: null },
+      { ...event, reasonCode: 'synthetic_reason' },
+      { ...event, resourceType: 'schedule' },
+      { ...event, before: EVENT.after },
+      { ...event, after: EVENT.after }
     ])
       expect(AuditEventV2Schema.safeParse(broken).success).toBe(false);
   });

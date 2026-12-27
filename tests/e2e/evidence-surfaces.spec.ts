@@ -1,5 +1,6 @@
 import { expect, test, type Request } from '@playwright/test';
 
+import { styled } from './support/patient.js';
 import {
   BOOKING,
   CALENDAR_REVIEW,
@@ -111,6 +112,7 @@ test.describe('登記簿規則', () => {
   test('LAY-B3 768 寬：預約頁文字欄不超過 40em', async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await page.goto('/booking');
+    await styled(page, 'patient-brand');
     await page.evaluate(() =>
       document
         .querySelectorAll<HTMLElement>('[data-booking-step]')

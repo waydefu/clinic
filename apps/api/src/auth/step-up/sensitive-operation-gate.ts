@@ -1,8 +1,11 @@
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import type { Firestore } from 'firebase-admin/firestore';
 
 import { FreshReauthenticationVerifier } from '../../business-delivery/reauthentication.js';
-import { defaultFirebaseApp } from '../../platform/runtime/firebase-admin-app.js';
+import {
+  defaultFirebaseApp,
+  openFirestore
+} from '../../platform/runtime/firebase-admin-app.js';
 import { readStepUpMode, type StepUpMode } from './step-up-config.js';
 import {
   readServerStepUp,
@@ -158,6 +161,6 @@ export function createSensitiveOperationGate(
   return new SensitiveOperationGate(
     readStepUpMode(environment),
     new FreshReauthenticationVerifier(getAuth(app)),
-    getFirestore(app)
+    openFirestore()
   );
 }

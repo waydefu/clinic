@@ -16,6 +16,12 @@ export default defineConfig({
           import.meta.url
         )
       ),
+      '@beauessence/domain/firestore-database.node': fileURLToPath(
+        new URL(
+          './packages/domain/src/firestore-database.node.ts',
+          import.meta.url
+        )
+      ),
       '@beauessence/domain/maintenance-control.node': fileURLToPath(
         new URL(
           './packages/domain/src/maintenance-control.node.ts',

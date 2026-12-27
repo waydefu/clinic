@@ -2,16 +2,15 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
-
 import {
   CalendarPilotWorkerHealthResponseSchema,
   CalendarPilotWorkerLiveResponseSchema,
   CalendarPilotWorkerSyncResponseSchema
 } from '@beauessence/contracts';
+import { INVALID_FIRESTORE_DATABASE_ID } from '@beauessence/domain/firestore-database.node';
 import { createFirestoreMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 
+import { openFirestore } from '../firestore-database.js';
 import {
   inspectCalendarPilotHealth,
   type CalendarPilotHttpRuntime
@@ -28,6 +27,7 @@ const KNOWN_ERROR_CODES = new Map<string, string>([
   ['Unreadable CAL-PILOT record.', 'unreadable_record'],
   ['Maintenance control is unavailable.', 'maintenance_unavailable'],
   ['CAL-PILOT configuration is missing.', 'configuration_missing'],
+  [INVALID_FIRESTORE_DATABASE_ID, 'firestore_database_id_invalid'],
   ['CAL-PILOT source is missing.', 'source_missing'],
   ['CAL-PILOT source generation changed.', 'source_generation_changed'],
   ['CAL-PILOT worker lease is no longer valid.', 'lease_lost'],
@@ -384,8 +384,7 @@ export function startCalendarPilotWorker(): void {
     installCalendarPilotProcessHandlers();
   }
   try {
-    if (getApps().length === 0) initializeApp();
-    const db = getFirestore();
+    const db = openFirestore(SERVICE_NAME);
     const runtime = new CalendarPilotRuntime(
       db,
       process.env,

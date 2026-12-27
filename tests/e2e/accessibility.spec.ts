@@ -27,7 +27,8 @@ import {
 } from './support/workbench.js';
 import {
   expandReschedule,
-  openPatientRescheduleControls
+  openPatientRescheduleControls,
+  styled
 } from './support/patient.js';
 
 export const PUBLIC_PAGE_SCAN_ROUTES = [
@@ -157,6 +158,7 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
       await page.reload();
       await expect(page.locator('#login-account')).toBeVisible();
     } else if (route === BOOKING_ROUTE) {
+      await styled(page, 'patient-brand');
       await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
     } else if (route === PRIVACY_ROUTE) {
       await expect(

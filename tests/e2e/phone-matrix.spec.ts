@@ -14,7 +14,8 @@ import {
   expandReschedule,
   fillBirthDate,
   lookupBooking,
-  makeLatestBookingSelfCancellable
+  makeLatestBookingSelfCancellable,
+  styled
 } from './support/patient';
 import {
   openCorrection,
@@ -194,6 +195,7 @@ const freshBooking = async (page: Page) => {
   await page.goto('/booking');
   await page.evaluate(() => window.localStorage.clear());
   await page.reload();
+  await styled(page, 'patient-brand');
 };
 
 const booking: Surface = {
@@ -928,6 +930,10 @@ function calendarSurface(review: Review): Surface {
           await reviewCard(page, '忙碌：會議')
             .getByRole('button', { name: '新增忙碌時段', exact: true })
             .click();
+          await page
+            .getByRole('dialog')
+            .getByRole('button', { name: '新增忙碌時段', exact: true })
+            .click();
           await expect(reviewCard(page, '忙碌：會議')).toHaveCount(0);
         },
         anchor: (page) =>
@@ -938,6 +944,10 @@ function calendarSurface(review: Review): Surface {
         enter: async (page) => {
           review.decisionFails = true;
           await reviewCard(page, '忙碌：休假')
+            .getByRole('button', { name: '新增忙碌時段', exact: true })
+            .click();
+          await page
+            .getByRole('dialog')
             .getByRole('button', { name: '新增忙碌時段', exact: true })
             .click();
         },

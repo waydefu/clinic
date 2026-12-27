@@ -1,4 +1,5 @@
 import { assertRenderable } from '../public/modules/trusted-html.js';
+import { whenFree } from '../public/modules/press.js';
 import { normalizeTotpCode } from './calendar-pilot-boot.js';
 import { totpHelp } from './totp-help.js';
 
@@ -106,7 +107,7 @@ export function promptReauthTotp({ verify }) {
       attempt += 1;
       confirm.disabled = true;
       try {
-        finish(resolve, await verify(code));
+        finish(resolve, await whenFree(verify(code)));
       } catch (failure) {
         const step = reauthTotpFailure(failure, attempt);
         if (!step.retry) {

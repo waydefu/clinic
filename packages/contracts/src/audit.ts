@@ -5,6 +5,7 @@ import {
   ArrivalCorrectionReasonSchema,
   NoShowCorrectionReasonSchema
 } from './appointments.js';
+import { CalendarTakeoverManualReasonSchema } from './calendar-takeover.js';
 import {
   OpaqueIdentifierSchema,
   PolicyVersionSchema,
@@ -61,7 +62,10 @@ export const AuditActionSchema = z.enum([
   'contact_outcome_recorded',
   'contact_owner_changed',
   // The customer-page announcement was saved. Status, revision and length only.
-  'announcement_saved'
+  'announcement_saved',
+  // OWNER-ANSWERS-2026-12-27: staff cleared the "Calendar could not be taken
+  // over" notice of a booking. reasonCode is why; no state, name or title.
+  'calendar_takeover_notice_acknowledged'
 ]);
 
 export const AuditResourceTypeSchema = z.enum([
@@ -430,6 +434,18 @@ export const AuditEventV2Schema = z
         for (const field of ['before', 'after'] as const)
           if (!AuditContactStateSchema.safeParse(event[field]).success)
             issue(`${event.action} requires contact ${field} state.`, [field]);
+        break;
+      case 'calendar_takeover_notice_acknowledged':
+        requireResourceType('appointment');
+        if (event.before !== null || event.after !== null)
+          issue(`${event.action} carries no state.`, ['after']);
+        if (
+          !CalendarTakeoverManualReasonSchema.safeParse(event.reasonCode)
+            .success
+        )
+          issue(`${event.action} requires one of its closed reason codes.`, [
+            'reasonCode'
+          ]);
         break;
       case 'announcement_saved':
         requireResourceType('announcement');
