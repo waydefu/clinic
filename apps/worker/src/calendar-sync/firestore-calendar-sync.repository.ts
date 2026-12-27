@@ -18,7 +18,9 @@ import {
 } from '@beauessence/contracts';
 import {
   CALENDAR_INBOUND_AUDIT_ACTIONS,
+  formatSyntheticAppointmentTitle,
   isUtcIsoTimestamp,
+  parseCalendarEntry,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
 import { takeoverClaimId } from '@beauessence/domain/calendar-takeover.node';
@@ -324,7 +326,8 @@ export class FirestoreCalendarSyncRepository
 
   public async matchesManagedProjection(
     linkId: string,
-    parsed: ParsedCalendarEntry
+    parsed: ParsedCalendarEntry,
+    deleted = false
   ) {
     const appointment = await this.db
       .collection(APPOINTMENTS)
@@ -352,21 +355,34 @@ export class FirestoreCalendarSyncRepository
       };
     }
     const data = stored.data;
-    const matches = !parsed.ok
-      ? data['status'] === 'cancelled'
-      : parsed.kind === 'appointment' &&
-        data['status'] === 'confirmed' &&
-        data['patientCode'] === parsed.patientCode &&
-        data['bookingKind'] === parsed.bookingKind &&
-        data['serviceId'] === parsed.serviceId &&
-        data['startsAt'] === parsed.startsAt &&
-        data['endsAt'] === parsed.endsAt;
-    return { matches, ...(readVersion === undefined ? {} : { readVersion }) };
+    const shows = (entry: ParsedCalendarEntry): boolean =>
+      entry.ok &&
+      entry.kind === 'appointment' &&
+      data['patientCode'] === entry.patientCode &&
+      data['bookingKind'] === entry.bookingKind &&
+      data['serviceId'] === entry.serviceId &&
+      data['startsAt'] === entry.startsAt &&
+      data['endsAt'] === entry.endsAt;
+    const version = readVersion === undefined ? {} : { readVersion };
+    if (data['status'] === 'cancelled')
+      return { matches: deleted || !parsed.ok, ...version };
+    return {
+      matches: !deleted && shows(parsed),
+      ...version,
+      booking: parseCalendarEntry(
+        {
+          summary: formatSyntheticAppointmentTitle(data),
+          start: { dateTime: data.startsAt },
+          end: { dateTime: data.endsAt }
+        },
+        new Set([data.patientCode])
+      )
+    };
   }
 
   public async loadAdoptedBusy(
     linkId: string
-  ): Promise<ParsedCalendarEntry | 'absent' | undefined> {
+  ): Promise<ParsedCalendarEntry | 'absent' | 'unreadable' | undefined> {
     const projection = await this.db.collection(PROJECTIONS).doc(linkId).get();
     if (!projection.exists) return 'absent';
     const data: Record<string, unknown> = projection.data() ?? {};
@@ -381,7 +397,7 @@ export class FirestoreCalendarSyncRepository
     });
     if (stored.success) return stored.data;
     warnUnreadableRecord('calendar_sync_projection_unreadable');
-    return undefined;
+    return 'unreadable';
   }
 
   /** No busy time and no booking, readable or not, is kept under the link. */
@@ -408,6 +424,27 @@ export class FirestoreCalendarSyncRepository
     return jobs.docs.some(
       (job) => job.data()['type'] === 'calendar_projection_requested'
     );
+  }
+
+  public async hasOtherEvent(
+    sourceId: string,
+    linkId: string,
+    mirrorId: string
+  ): Promise<boolean> {
+    // The mirrors the reconciliation takes for the booking's events. One field
+    // is enough to find them: a booking has a handful.
+    const mirrors = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .where('linkId', '==', linkId)
+      .get();
+    return mirrors.docs.some(
+      (mirror) =>
+        mirror.id !== mirrorId && mirror.data()['sourceId'] === sourceId
+    );
+  }
+
+  public async hasCandidate(candidateId: string): Promise<boolean> {
+    return (await this.db.collection(CANDIDATES).doc(candidateId).get()).exists;
   }
 
   public async loadAuthoritativeAppointment(
@@ -646,6 +683,46 @@ export class FirestoreCalendarSyncRepository
           })
       );
 
+      // A new card asks staff about a booking's event again, so what they
+      // refused about an earlier state of it may not reach Google any more. Only
+      // the jobs of those refusals: what the clinic changes itself still goes
+      // out. One field finds them, a booking has a handful.
+      const askedAgainAt = new Map(
+        commit.mutations.flatMap((mutation) =>
+          mutation.candidate === undefined ||
+          mutation.candidate.kind === 'unmatched' ||
+          mutation.appointmentGuard === undefined ||
+          existingCandidates.has(mutation.candidate.candidateId)
+            ? []
+            : [
+                [
+                  mutation.appointmentGuard.appointmentId,
+                  mutation.candidate.createdAt
+                ] as const
+              ]
+        )
+      );
+      const outdatedRefusals = (
+        await Promise.all(
+          [...askedAgainAt].map(async ([appointmentId, settledAt]) => {
+            const jobs = await transaction.get(
+              this.db
+                .collection(CLINIC_COLLECTIONS.outboxJobs)
+                .where('appointmentId', '==', appointmentId)
+            );
+            return jobs.docs
+              .filter(
+                (job) =>
+                  job.id.startsWith('outbox_calendar_review_') &&
+                  ['pending', 'in_progress'].includes(
+                    String(job.data()['status'])
+                  )
+              )
+              .map((job) => ({ job: job.ref, settledAt }));
+          })
+        )
+      ).flat();
+
       const supersededAt = new Map(
         commit.mutations.flatMap((mutation) =>
           mutation.supersedesCandidateId === undefined
@@ -742,6 +819,16 @@ export class FirestoreCalendarSyncRepository
           ),
           this.workerLease
         );
+      // Without its lease a worker that has the job cannot settle it either.
+      for (const { job, settledAt } of outdatedRefusals)
+        transaction.update(job, {
+          status: 'completed',
+          needsOperator: false,
+          leaseOwner: FieldValue.delete(),
+          leaseExpiresAt: null,
+          lastError: 'Not sent: staff have a newer Google change to decide.',
+          settledAt
+        });
       // Every open status is fenced to the mirror's ETag at review, so each
       // one is closed; a decided candidate keeps its decision.
       for (const document of supersededDocuments) {

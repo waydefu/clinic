@@ -3,6 +3,7 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  hasOpenCandidate,
   markCalendarPilotReconciliationNeeded,
   settleReconciledCalendarPilotJob,
   verifyReconciliationDocuments
@@ -29,6 +30,8 @@ const mirror = () =>
   db.collection('calendar_pilot_mirrors').doc('synthetic_reconcile_mirror');
 const job = () =>
   db.collection('calendar_pilot_outbox').doc('synthetic_reconcile_job');
+const card = () =>
+  db.collection('calendar_pilot_candidates').doc('synthetic_reconcile_card');
 const otherJob = () =>
   db.collection('calendar_pilot_outbox').doc('synthetic_reconcile_other_job');
 
@@ -43,6 +46,7 @@ beforeAll(() => {
 beforeEach(async () => {
   await otherJob().delete();
   await mirror().delete();
+  await card().delete();
   await configuration().set({
     activeSourceId: 'source_a',
     version: 1,
@@ -67,6 +71,7 @@ afterAll(async () => {
   await mirror().delete();
   await job().delete();
   await otherJob().delete();
+  await card().delete();
   await configuration().delete();
   await deleteApp(app);
 });
@@ -169,6 +174,80 @@ describe('CAL-PILOT reconciled job settlement', () => {
       status: 'failed',
       lastErrorCode: 'needs_reconcile'
     });
+  });
+});
+
+describe('CAL-PILOT reconciliation and open cards', () => {
+  const openCard = {
+    candidateId: 'synthetic_reconcile_card',
+    kind: 'update_appointment',
+    status: 'pending',
+    displayLabel: 'A17，初診，止鼾',
+    startsAt: '2026-09-02T07:00:00.000Z',
+    endsAt: '2026-09-02T07:30:00.000Z',
+    sourceVersion: 1,
+    expectedVersion: 1,
+    validationErrors: [],
+    createdAt: NOW,
+    before: null,
+    mirrorId: 'synthetic_reconcile_mirror',
+    expectedEtag: '"v2"',
+    sourceId: 'source_a',
+    localRecordId: 'synthetic_reconcile_link',
+    parsed: {
+      ok: true,
+      kind: 'appointment',
+      patientCode: 'A17',
+      bookingKind: 'initial',
+      serviceId: 'service_snoring',
+      displayLabel: 'A17，初診，止鼾',
+      startsAt: '2026-09-02T07:00:00.000Z',
+      endsAt: '2026-09-02T07:30:00.000Z'
+    }
+  };
+  const waits = async () =>
+    hasOpenCandidate(db, [await mirror().get()], lease.generation);
+
+  beforeEach(() =>
+    mirror().set({
+      sourceId: 'source_a',
+      linkId: 'synthetic_reconcile_link',
+      etag: '"v2"'
+    })
+  );
+
+  it('refuses the write when a card opens after the reconciliation read none', async () => {
+    const before = {
+      ...(await expected()),
+      mirrors: [await mirror().get()]
+    };
+    expect(await waits()).toBe(false);
+    expect(await verifyReconciliationDocuments(db, lease, before)).toBe(true);
+    await card().set(openCard);
+    expect(await verifyReconciliationDocuments(db, lease, before)).toBe(false);
+    await card().update({ status: 'rejected' });
+    expect(await verifyReconciliationDocuments(db, lease, before)).toBe(true);
+  });
+
+  it.each(['pending', 'conflict', 'unmatched'])(
+    'waits for a card that is %s',
+    async (status) => {
+      await card().set({ ...openCard, status });
+      expect(await waits()).toBe(true);
+    }
+  );
+
+  it.each([
+    ['was accepted', { status: 'accepted' }],
+    ['was rejected', { status: 'rejected' }],
+    ['was superseded', { status: 'superseded' }],
+    ['is about an earlier revision', { expectedEtag: '"v1"' }],
+    ['is of an earlier calendar source', { sourceVersion: 0 }],
+    ['is about another event', { mirrorId: 'synthetic_other_mirror' }],
+    ['cannot be read, so not decided either', { displayLabel: 7 }]
+  ])('does not wait for a card that %s', async (_, change) => {
+    await card().set({ ...openCard, ...change });
+    expect(await waits()).toBe(false);
   });
 });
 

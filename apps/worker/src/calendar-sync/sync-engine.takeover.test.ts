@@ -67,6 +67,12 @@ class Repository implements CalendarSyncRepository {
   public findMirror(): Promise<CalendarStoredMirror | undefined> {
     return Promise.resolve(undefined);
   }
+  public hasOtherEvent(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  public hasCandidate(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
   public matchesManagedProjection() {
     return Promise.resolve({ matches: false });
   }

@@ -102,7 +102,9 @@ review or cancelled), `TERMINATION_EXPORT_UNREADABLE`,
 `TERMINATION_NOTICE_NOT_DUE`, then the export itself:
 `TERMINATION_EXPORT_NOT_FOUND`, `TERMINATION_EXPORT_MISMATCH`,
 `TERMINATION_EXPORT_ALREADY_SIGNED`, `TERMINATION_EXPORT_REVOKED`,
-`TERMINATION_EXPORT_PURGED`, `TERMINATION_EXPORT_NOT_DOWNLOADED`. For the other
+`TERMINATION_EXPORT_PURGED`, `TERMINATION_EXPORT_NOT_DOWNLOADED`. A valid opaque
+identifier that is not an export ID (`exp_` and 40 lowercase hex digits) is
+`TERMINATION_EXPORT_NOT_FOUND` whatever state the case is in. For the other
 kinds: `TERMINATION_CASE_CLOSED`, `TERMINATION_NOTICE_NOT_DUE`,
 `TERMINATION_RETURN_REQUIRED` (no data return recorded yet),
 `TERMINATION_RECEIPT_EXISTS` (recorded with other evidence; receipts are never

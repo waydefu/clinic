@@ -20,6 +20,21 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
   （`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts` 的 `LEASE_MS`）。
 - **日曆端的修改不直接改預約**：同步輪偵測到日曆上被移動、刪除等變更，只產生「待審候選」
   （`calendar_pilot_candidates`，狀態 `pending`），預約仍以 Firestore 為準。
+- **有卡片在等時，對帳先跳過那一筆**：員工決定之前，對帳不會把日曆改回去，所以兩邊時間不同是正常的，
+  不是同步壞掉，那一輪也不會算收斂。先請員工處理卡片；決定後下一輪恢復對帳。
+- **同一個事件又被刪一次，會再開一張卡片**：上一次是誰寫回去的都一樣，包括員工、送出工作與對帳。
+  Google 的清單沒附上刪除的版本時，同步會多讀那個事件一次來分辨；連讀都沒有版本，就當成新的刪除再問
+  一次，所以可能看到內容一樣的新卡片，舊的那張會自動關掉，照新的處理就好。
+- **員工決定之後又有新卡片，前一次的寫回就不送了**：以新卡片的決定為準。正式預約的那筆工作
+  （`outbox_jobs`，編號 `outbox_calendar_review_` 開頭）會標成 `completed`，`lastError` 寫
+  `Not sent: staff have a newer Google change to decide.`，不用重送。
+  已經進死信的不會自動收掉：重送這種工作之前，先確認那筆預約沒有新卡片在等，有就請員工處理卡片，不要重送。
+- **忙碌時段的紀錄讀不懂，事件又被刪掉**（紀錄檔 `calendar_sync_projection_unreadable`）：審核頁照樣開
+  「忙碌時段被刪了」的卡片，時間寫的是事件最後在 Google 上的時間，同意後時段就重新開放。連事件最後的
+  標題也讀不懂時，只會有一張「日曆上有一筆被刪掉了」：標成已處理不會打開時段，請工程師處理那筆紀錄。
+- **合成預約已經取消，審核頁還留著改期卡**：只有員工手打、後來採用的合成預約會這樣。按「保留診所的時間」
+  會失敗；按「採用 Google 的時間」會讓預約恢復，不要按。到 Google 日曆刪掉那個手打的事件，下一次同步卡片就消失，
+  預約維持取消。把事件移回原來的時間沒有用，會換成一張衝突卡片。
 - **候選審核**：由 `manager`、`front_desk` 或 `system_admin`（維護者）角色審核
   （`packages/domain/src/calendar-inbound-review.ts` 的 `CALENDAR_REVIEW_ROLES`）。API 為
   `GET /calendar/candidates` 及 `POST /calendar/candidates/:id/accept|reject|resolve|correct`

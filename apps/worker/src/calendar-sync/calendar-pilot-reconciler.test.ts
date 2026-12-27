@@ -216,6 +216,57 @@ describe('calendar pilot reconciliation', () => {
     ).toEqual({ kind: 'blocked' });
   });
 
+  it('writes, deletes and restores nothing while staff still have to decide', () => {
+    const waiting = { ...snapshot(), awaitingReview: true as const };
+    const moved = { ...current, startsAt: '2026-11-06T03:00:00Z' };
+    const duplicate = {
+      ...current,
+      id: projectionId,
+      etag: '"d1"',
+      linkMarker: 'link_a',
+      creatorEmail: 'worker@synthetic.invalid'
+    };
+    for (const events of [
+      [moved],
+      [{ ...current, status: 'cancelled' as const }],
+      [{ ...current, title: desired.title }, duplicate]
+    ]) {
+      expect(planCalendarPilotReconciliation({ ...waiting, events })).toEqual({
+        kind: 'blocked'
+      });
+      // Only the open card holds it back.
+      expect(
+        planCalendarPilotReconciliation({ ...snapshot(), events }).kind
+      ).toMatch(/^(patch|delete)$/u);
+    }
+  });
+
+  it('goes on with the other links when one waits for staff', async () => {
+    const apply = vi.fn<CalendarPilotReconciliationPort['apply']>();
+    const recordConflict =
+      vi.fn<CalendarPilotReconciliationPort['recordConflict']>();
+    expect(
+      await runCalendarPilotReconciliation(
+        {
+          scan: () => Promise.resolve(['link_b', 'link_a']),
+          read: (id) =>
+            Promise.resolve(
+              id === 'link_a'
+                ? snapshot()
+                : { ...snapshot(), linkId: id, awaitingReview: true }
+            ),
+          apply,
+          settleIfUnchanged: () => Promise.resolve(true),
+          recordConflict,
+          hasCompletedCleanFullScan: () => true
+        },
+        { maxItems: 2, deadline: 10, now: () => 0 }
+      )
+    ).toEqual({ processed: 2, converged: 0, conflicts: 0, blocked: 1 });
+    expect(apply.mock.calls.map(([linkId]) => linkId)).toEqual(['link_a']);
+    expect(recordConflict).not.toHaveBeenCalled();
+  });
+
   it('treats equivalent provider timestamp representations as a no-op', () => {
     const event = {
       ...current,

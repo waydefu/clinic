@@ -465,6 +465,8 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
         get: (ref: { id: string; path: string }) =>
           Promise.resolve({
             id: ref.id,
+            // The outbox jobs of the appointment: none.
+            docs: [],
             exists: ref.path === 'calendar_pilot_configuration/active',
             data: () =>
               ref.path === 'calendar_pilot_configuration/active'
@@ -482,7 +484,8 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
             id,
             path: `${name}/${id}`,
             get: () => Promise.resolve({ exists: false })
-          })
+          }),
+          where: () => ({ id: name, path: name })
         }),
         runTransaction: (operation: (tx: unknown) => Promise<void>) =>
           operation(transaction)
@@ -754,11 +757,13 @@ describe('CAL-PILOT worker mirror read', () => {
       ).resolves.toBeUndefined();
     });
 
-    it('is skipped with a warning when the record is unreadable', async () => {
+    it('is told apart, with a warning, when the record is unreadable', async () => {
       const warn = vi
         .spyOn(console, 'warn')
         .mockImplementation(() => undefined);
-      await expect(load({ ...adopted, startsAt: 7 })).resolves.toBeUndefined();
+      await expect(load({ ...adopted, startsAt: 7 })).resolves.toBe(
+        'unreadable'
+      );
       expect(String(warn.mock.calls[0]?.[0])).toContain(
         'calendar_sync_projection_unreadable'
       );

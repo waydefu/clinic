@@ -3,9 +3,12 @@ import { createHash } from 'node:crypto';
 import type {
   DocumentSnapshot,
   Firestore,
+  Query,
+  QuerySnapshot,
   Transaction
 } from 'firebase-admin/firestore';
 import {
+  CalendarPilotCandidateRecordSchema,
   CalendarPilotLeaseConfigurationRecordSchema,
   CalendarPilotRuntimeJobRecordSchema,
   OpaqueIdentifierSchema,
@@ -27,6 +30,48 @@ function unchanged(before: DocumentSnapshot, after: DocumentSnapshot): boolean {
     after.updateTime !== undefined &&
     before.updateTime.isEqual(after.updateTime)
   );
+}
+
+const OPEN_CANDIDATE_STATUSES: readonly string[] = [
+  'pending',
+  'conflict',
+  'unmatched'
+];
+
+/**
+ * Whether staff still have to decide about what one of these events says now.
+ * Writing the clinic's version first would answer for them. A card of an
+ * earlier revision or source cannot be decided any more and holds nothing back.
+ */
+export async function hasOpenCandidate(
+  db: Firestore,
+  mirrors: readonly DocumentSnapshot[],
+  generation: number,
+  get: (query: Query) => Promise<QuerySnapshot> = (query) => query.get()
+): Promise<boolean> {
+  const open = await Promise.all(
+    mirrors.map(async (mirror) => {
+      const etag: unknown = mirror.data()?.['etag'];
+      if (typeof etag !== 'string' || etag === '') return false;
+      const cards = await get(
+        db
+          .collection(CALENDAR_PILOT_COLLECTIONS.candidates)
+          .where('expectedEtag', '==', etag)
+      );
+      return cards.docs.some((card: DocumentSnapshot) => {
+        const record = CalendarPilotCandidateRecordSchema.safeParse(
+          card.data()
+        );
+        return (
+          record.success &&
+          record.data.mirrorId === mirror.id &&
+          record.data.sourceVersion === generation &&
+          OPEN_CANDIDATE_STATUSES.includes(record.data.status)
+        );
+      });
+    })
+  );
+  return open.includes(true);
 }
 
 export interface ReconciliationDocuments {
@@ -76,12 +121,19 @@ export async function verifyReconciliationDocuments(
               .where('localRecordId', '==', expected.appointment.id)
               .limit(100)
           );
+    const openCandidate = await hasOpenCandidate(
+      db,
+      currentMirrors.docs,
+      lease.generation,
+      (query) => transaction.get(query)
+    );
     const record = parseCalendarPilotRecord(
       CalendarPilotLeaseConfigurationRecordSchema,
       configuration.data()
     );
     assertCalendarPilotWorkerLease(record, lease);
     return (
+      !openCandidate &&
       record['activeSourceId'] === expected.sourceId &&
       unchanged(expected.appointment, appointment) &&
       currentMirrors.size === expected.mirrors.length &&
