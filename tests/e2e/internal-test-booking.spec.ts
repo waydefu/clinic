@@ -4,6 +4,7 @@ import {
   initialState,
   storageKey
 } from '../../apps/web/public/modules/state-schema.js';
+import { said } from './support/followup';
 import { expect, test } from './support/test';
 import {
   chooseNationality,
@@ -1670,16 +1671,14 @@ test.describe('internal-test booking occupancy overlay', () => {
     await original.click();
     await expect(hint).toHaveText('還沒選時間，還沒選是誰要改的');
     await chooseCalendarSlot(form, 'slot_overlay_alt');
-    await expect(hint).toHaveText(
-      /^\d+月\d+日（.）\d\d:\d\d，還沒選是誰要改的$/
-    );
+    await expect(hint).toHaveText(`${said(altStartsAt)}，還沒選是誰要改的`);
     await submit.click();
     await expect(form.locator('[data-card-error]')).toHaveText(
       '請先選是客人要改，還是診所要改。'
     );
     expect(posted.reschedule.path).toBeUndefined();
     await chooseWho(form, 'clinic');
-    await expect(hint).toHaveText(/^\d+月\d+日（.）\d\d:\d\d$/);
+    await expect(hint).toHaveText(said(altStartsAt));
     await submit.click();
 
     await expect(page.locator('#status')).toContainText('預約已改期');

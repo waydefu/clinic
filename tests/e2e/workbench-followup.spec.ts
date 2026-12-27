@@ -2641,7 +2641,7 @@ test.describe('followup page: register a follow-up and book it', () => {
     await notice.selectOption('phone');
     await form.getByRole('button', { name: '儲存回診指示' }).click();
     await expect(page.locator('#status')).toContainText(
-      /回診已預約：\d+月\d+日（.）\d\d:\d\d。/
+      new RegExp(`回診已預約：${said(hours(72)).slice(0, -5)}\\d\\d:\\d\\d。`)
     );
     const booking = server.posted.find((item) => item.path === '/v1/bookings')!;
     expect(booking.body).toMatchObject({
