@@ -5,6 +5,7 @@ import { isSlotLost, isSlotTaken, userErrorMessage } from './api-client.js';
 import { BOOKING_KIND_LABELS, CLINIC } from './constants.js';
 import { managedCardHtml, returnInviteHtml } from './patient-booking-cards.js';
 import { patientRescheduleTargets } from './patient-booking-management.js';
+import { showNow } from './scroll-motion.js';
 import { assertRenderable } from './trusted-html.js';
 import { groupSlotsByDate, spriteIcon } from './ui-format.js';
 
@@ -124,7 +125,7 @@ export async function createManagedCards(app) {
     app.bindCalendar(view, () => {
       draw();
       // 小螢幕上時段在月曆下面：換一天就把它帶進畫面，不用自己往下捲。
-      host.lastElementChild.scrollIntoView({ block: 'nearest' });
+      showNow(host.lastElementChild);
     });
   }
 

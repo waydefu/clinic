@@ -59,9 +59,13 @@ import {
 import { runPendingAction } from './modules/async-action.js';
 import {
   browserKeepsPlace,
+  glideTo,
+  gliding,
   holdHeight,
-  scrollBehavior,
-  scrollToElement
+  moveBy,
+  moveTo,
+  scrollToElement,
+  showNow
 } from './modules/scroll-motion.js';
 
 const identityKeyStorage = 'beauessence_patient_last_identity';
@@ -409,16 +413,15 @@ function settle(panel, behavior) {
   const want =
     headerBottom +
     1.25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const top = Math.min(
-    ...[document.querySelector('.booking-stepper'), progress, panel]
-      .filter((element) => element.offsetHeight > 0)
-      .map((element) => element.getBoundingClientRect().top)
-  );
-  if (top < want || top > window.innerHeight * 0.72)
-    window.scrollTo({
-      top: window.scrollY + top - want,
-      behavior: behavior ?? scrollBehavior()
-    });
+  const top = () =>
+    Math.min(
+      ...[document.querySelector('.booking-stepper'), progress, panel]
+        .filter((element) => element.offsetHeight > 0)
+        .map((element) => element.getBoundingClientRect().top)
+    );
+  // 上一步還在平滑捲動：也要換成這一步的終點。
+  if (gliding() || top() < want || top() > window.innerHeight * 0.72)
+    glideTo(panel, header, () => window.scrollY + top() - want, behavior);
 }
 
 function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
@@ -860,7 +863,7 @@ function bindCalendar(view, redraw) {
       const offset = event.key === 'ArrowRight' ? 1 : -1;
       const next = tabs[(current + offset + tabs.length) % tabs.length];
       activate(next.getAttribute(attr));
-      document.activeElement.scrollIntoView({ block: 'nearest' });
+      showNow(document.activeElement);
     });
   }
 }
@@ -1752,7 +1755,8 @@ async function loadBookingCards() {
       // 等結果時關掉視窗、已經捲過標題的人，不把他拉回來，眼前的內容留在原地。
       if (inView || document.querySelector('#booking-management-dialog[open]'))
         settle(bookingResultPanel, 'instant');
-      else window.scrollTo({ top: from + end() - before, behavior: 'instant' });
+      else if (gliding()) moveBy(0);
+      else moveTo(from + end() - before);
     },
     shortWhen,
     whenHtml,

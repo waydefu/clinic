@@ -1,6 +1,6 @@
 import { icon } from './icons.js';
 import { styleWhenFree } from './press.js';
-import { holdHeight, keepPlace } from './scroll-motion.js';
+import { holdHeight, keepPlace, showNow } from './scroll-motion.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import {
   WEEKDAYS,
@@ -402,9 +402,7 @@ export function mountSlotCalendar(
       };
       render();
       // 當天的時段常在畫面外或被底部的條蓋住：剛好帶進來，已經看得到就不動。
-      body
-        .querySelector('.sc-times')
-        .scrollIntoView({ block: 'nearest', behavior: 'auto' });
+      showNow(body.querySelector('.sc-times'));
       return;
     }
     const time = hit('[data-select-slot]');

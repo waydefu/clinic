@@ -18,7 +18,7 @@ import { activateFormPlaceholders } from './form-placeholders.js';
 import { icon } from './icons.js';
 import { telHref } from './contact-view-model.js';
 import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
-import { scrollToElement } from './scroll-motion.js';
+import { scrollToElement, showNow } from './scroll-motion.js';
 import { slotHoldHtml } from './slot-hold.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
@@ -636,7 +636,7 @@ export function notesTaken(id, fresh) {
     )
   );
   if (!typed) taken.querySelector('.appt-notes-choice').remove();
-  taken.scrollIntoView({ block: 'nearest' });
+  showNow(taken);
   return typed
     ? `備註還沒存：${changed}。請在卡片上選要留哪一份。`
     : `備註沒有存：${changed}，已經換成他的。`;
@@ -822,7 +822,7 @@ function rescheduleReady(panel) {
           dayPicked ? '[data-select-slot]' : '[data-slot-day][tabindex="0"]'
         ) ?? host.querySelector('button'));
   missed?.focus();
-  if (who && !slot) error.scrollIntoView({ block: 'nearest' });
+  if (who && !slot) showNow(error);
   return who && slot;
 }
 
@@ -1061,7 +1061,7 @@ export async function showCardPanel(kind, opener) {
     );
     current.deps.mountReschedule(form, current.id);
   }
-  form.scrollIntoView({ block: 'nearest' });
+  showNow(form);
   // 第一次改期由月曆接手焦點；先放進表單，就分不出是不是人自己點的。
   if (host === null)
     form.querySelector('input:not([type="hidden"]), select')?.focus({
