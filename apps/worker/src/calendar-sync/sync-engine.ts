@@ -7,6 +7,7 @@ import {
   CALENDAR_SOURCE_PROPERTY,
   CALENDAR_STATUS_PROPERTY,
   clinicProjectionVersion,
+  extractCalendarAllDay,
   extractCalendarContact,
   extractCalendarEventRange,
   isCalendarLinkId,
@@ -18,6 +19,7 @@ import {
   planCalendarInboundDetection,
   privateCalendarProperty,
   resolveCalendarEventIdentity,
+  type CalendarAllDay,
   type CalendarEntryValidationCode,
   type CalendarContactSuggestion,
   type CalendarInboundMutableField,
@@ -152,6 +154,11 @@ export interface CalendarCandidateDraft {
    * reviewers are served it; the booking never trusts it.
    */
   readonly titlePrefill?: HandmadeTitlePrefill;
+  /**
+   * The days of an all-day event the card has no clock time for. A busy time
+   * that reads back keeps its own days in `parsed`.
+   */
+  readonly allDay?: CalendarAllDay;
 }
 
 export interface CalendarMirrorMutation {
@@ -847,6 +854,11 @@ export class CalendarSyncEngine {
           const titlePrefill = bookable
             ? parseHandmadeTitle(event.summary)
             : undefined;
+          // Same cards as the two ranges below, for an event with no time.
+          const allDay =
+            parsed.ok || range !== undefined || kind === 'cancel_appointment'
+              ? undefined
+              : extractCalendarAllDay(event);
           const candidateId = opaqueId(
             configuration.pseudonymKey,
             'candidate',
@@ -867,6 +879,7 @@ export class CalendarSyncEngine {
               kind === 'invalid_format' && !parsed.ok ? parsed.errors : [],
             createdAt: now,
             ...(titlePrefill === undefined ? {} : { titlePrefill }),
+            ...(allDay === undefined ? {} : { allDay }),
             // The clinic side of the card is what was adopted, not the last
             // Google time.
             ...(existing?.parsed === undefined

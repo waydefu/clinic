@@ -130,6 +130,23 @@ export const CalendarTitlePrefillSchema = z
   })
   .strict();
 
+/**
+ * The days of an all-day Google event: calendar dates, never instants.
+ * `endDate` is the first day after the event (Google's own exclusive end) and
+ * is absent when the event lasts one day.
+ * https://developers.google.com/workspace/calendar/api/v3/reference/events
+ */
+export const CalendarAllDaySchema = z
+  .object({
+    startDate: LocalDateSchema,
+    endDate: LocalDateSchema.optional()
+  })
+  .strict()
+  .refine(
+    ({ startDate, endDate }) => endDate === undefined || endDate > startDate,
+    { message: 'The end date must be after the start date.', path: ['endDate'] }
+  );
+
 const APPOINTMENT_NAME_KINDS: ReadonlySet<string> = new Set([
   'update_appointment',
   'cancel_appointment',
@@ -153,6 +170,9 @@ export const CalendarChangeCandidateSchema = z
     suggestedPatientName: z.string().min(1).max(30).optional(),
     suggestionMethod: z.literal('phone_month_day').optional(),
     titlePrefill: CalendarTitlePrefillSchema.optional(),
+    // Only in the candidate list, and only when `startsAt` is null because the
+    // event is an all-day one. Absent on candidates stored before it existed.
+    allDay: CalendarAllDaySchema.optional(),
     // Read-time only: the linked clinic appointment's patient name for staff
     // review cards (STAFF-LIST-PATIENT-DISPLAY-2026-11-23, 2026-12-06 extension
     // bullet: name only, manager/front_desk and, since

@@ -519,8 +519,9 @@ describe('CalendarSyncEngine', () => {
       startsAt: '2026-09-02T06:00:00.000Z',
       endsAt: '2026-09-02T06:30:00.000Z'
     });
+    expect(mutation?.candidate).not.toHaveProperty('allDay');
 
-    // An all-day event has no clock time to show.
+    // An all-day event has no clock time to show, only its day.
     await run({
       ...event,
       etag: 'etag-2',
@@ -530,6 +531,105 @@ describe('CalendarSyncEngine', () => {
     expect(repository.commits.at(-1)?.mutations[0]?.unmatchedRange).toBe(
       undefined
     );
+    expect(repository.commits.at(-1)?.mutations[0]?.candidate).toMatchObject({
+      kind: 'invalid_format',
+      allDay: { startDate: '2026-09-02' }
+    });
+  });
+
+  // `start.date` is inclusive and `end.date` exclusive:
+  // https://developers.google.com/workspace/calendar/api/v3/reference/events
+  describe('the days of an all-day event', () => {
+    const firstMutation = async (event: Partial<ExternalCalendarEvent>) => {
+      const repository = new MemoryRepository();
+      await new CalendarSyncEngine(
+        new FakeReader([
+          {
+            events: [
+              {
+                id: 'manual-all-day',
+                etag: 'etag-all-day',
+                status: 'confirmed',
+                summary: '合成患者甲 看診',
+                ...event
+              }
+            ],
+            nextSyncToken: 'sync-all-day'
+          }
+        ]),
+        repository
+      ).run(NOW);
+      return repository.commits[0]?.mutations[0];
+    };
+
+    it.each([
+      ['one day', '2026-12-28', { startDate: '2026-12-27' }],
+      [
+        'several days',
+        '2026-12-30',
+        { startDate: '2026-12-27', endDate: '2026-12-30' }
+      ]
+    ])(
+      'are on the card of an unmatched event over %s, as dates and without the title',
+      async (_name, end, allDay) => {
+        const mutation = await firstMutation({
+          start: { date: '2026-12-27' },
+          end: { date: end }
+        });
+        expect(mutation?.candidate).toMatchObject({
+          kind: 'unmatched',
+          allDay
+        });
+        // A day never becomes an instant.
+        expect(mutation?.unmatchedRange).toBeUndefined();
+        expect(JSON.stringify(mutation?.candidate)).not.toContain('T16:00');
+        expect(JSON.stringify(mutation?.candidate)).not.toContain('合成患者');
+      }
+    );
+
+    it('are not on the card of a timed event', async () => {
+      const mutation = await firstMutation({
+        start: { dateTime: '2026-09-02T14:00:00+08:00' },
+        end: { dateTime: '2026-09-02T14:30:00+08:00' }
+      });
+      expect(mutation?.candidate?.kind).toBe('unmatched');
+      expect(mutation?.candidate).not.toHaveProperty('allDay');
+      expect(mutation?.unmatchedRange).toEqual({
+        startsAt: '2026-09-02T06:00:00.000Z',
+        endsAt: '2026-09-02T06:30:00.000Z'
+      });
+    });
+
+    it('leave the card without a day when Google gives none that can be read', async () => {
+      for (const event of [
+        { start: { date: '2026-02-30' }, end: { date: '2026-03-02' } },
+        { start: { date: '2026-12-27' }, end: { date: '2026-12-27' } },
+        { start: { date: '2026-12-27' } },
+        {}
+      ]) {
+        const mutation = await firstMutation(event);
+        expect(mutation?.candidate?.kind).toBe('unmatched');
+        expect(mutation?.candidate).not.toHaveProperty('allDay');
+      }
+    });
+
+    it('stay where they are for an all-day busy time that reads back', async () => {
+      const mutation = await firstMutation({
+        summary: '[忙碌] 會議',
+        start: { date: '2026-12-27' },
+        end: { date: '2026-12-28' }
+      });
+      expect(mutation?.candidate).toMatchObject({
+        kind: 'create_block',
+        parsed: {
+          ok: true,
+          allDay: true,
+          startDate: '2026-12-27',
+          endDate: '2026-12-28'
+        }
+      });
+      expect(mutation?.candidate).not.toHaveProperty('allDay');
+    });
   });
 
   it('does not guard a mirror kept under an earlier pseudonym key', async () => {
@@ -1092,7 +1192,8 @@ describe('CalendarSyncEngine', () => {
       expect(mutation?.candidate).toMatchObject({
         kind: 'update_appointment',
         localRecordId: appointmentId,
-        changedFields: ['startsAt', 'endsAt']
+        changedFields: ['startsAt', 'endsAt'],
+        allDay: { startDate: '2030-01-02' }
       });
       expect(mutation?.proposedRange).toBeUndefined();
     });
@@ -1385,6 +1486,8 @@ describe('CalendarSyncEngine', () => {
     const deleted = repository.commits[2]?.mutations[0];
     expect(deleted?.candidate?.kind).toBe('cancel_appointment');
     expect(deleted?.proposedRange).toBeUndefined();
+    expect(moved?.candidate).not.toHaveProperty('allDay');
+    expect(deleted?.candidate).not.toHaveProperty('allDay');
   });
 
   describe('classifying a deleted clinic event against the live appointment', () => {

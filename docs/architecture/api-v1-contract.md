@@ -138,6 +138,15 @@ availability and review candidates (accept, reject, resolve, correct), and read
 codes. The `sources` routes and the `synthetic-appointments` routes are
 `system_admin` only.
 
+`GET /v1/calendar/candidates` names the days of an all-day Google event in the
+optional `allDay: { startDate, endDate? }` (OWNER-ANSWERS-2026-12-27). Both are
+`YYYY-MM-DD` dates, never instants; `endDate` is the first day after the event,
+as [Google defines it](https://developers.google.com/workspace/calendar/api/v3/reference/events),
+and is left out for a one-day event. `startsAt` and `endsAt` stay `null`. The
+field is absent on a card stored before it existed, on a timed event, and on an
+all-day busy time whose title reads back. The accept, reject, resolve and
+correct replies never carry it.
+
 `CalendarWatchController` (`POST /v1/calendar-watch`) exists in source but is not
 in any module's `controllers` list, so it is not routed.
 

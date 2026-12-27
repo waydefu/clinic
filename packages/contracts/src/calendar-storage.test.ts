@@ -351,6 +351,20 @@ it('validates stored candidate and appointment fields before use', () => {
       parsed: { ok: true }
     })
   ).toThrow('Unreadable CAL-PILOT record.');
+  // An all-day event has its days and no clock time.
+  const allDay = {
+    ...candidate,
+    kind: 'unmatched',
+    status: 'unmatched',
+    displayLabel: '未對應事件',
+    startsAt: null,
+    endsAt: null,
+    parsed: { ok: false, errors: ['title_format_invalid'] },
+    allDay: { startDate: '2030-01-02', endDate: '2030-01-05' }
+  };
+  expect(
+    parseCalendarPilotRecord(CalendarPilotCandidateRecordSchema, allDay)
+  ).toEqual(allDay);
   // The read-time patient name is never part of the stored record.
   expect(() =>
     parseCalendarPilotRecord(CalendarPilotCandidateRecordSchema, {

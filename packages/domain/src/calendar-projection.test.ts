@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   calendarEventIdForAppointment,
@@ -10,6 +10,8 @@ import {
   calendarPayloadForbiddenKeys,
   calendarPayloadUsesAllowlistedEventKeys,
   clinicProjectionVersion,
+  extractCalendarAllDay,
+  extractCalendarEventRange,
   formatClinicAppointmentTitle,
   formatClinicCalendarSummary,
   inboundFieldAllowlist,
@@ -468,5 +470,85 @@ describe('calendar link and appointment id validation', () => {
         id: calendarEventIdForAppointment('__name__')
       })
     ).toEqual({ logicalKind: 'appointment' });
+  });
+});
+
+// `start.date` is inclusive and `end.date` exclusive:
+// https://developers.google.com/workspace/calendar/api/v3/reference/events
+describe('the days of an all-day event', () => {
+  const allDay = (start: unknown, end: unknown) =>
+    extractCalendarAllDay({
+      id: 'synthetic_event',
+      start: { date: start },
+      end: { date: end }
+    });
+  const timeZone = process.env['TZ'];
+  afterEach(() => {
+    if (timeZone === undefined) delete process.env['TZ'];
+    else process.env['TZ'] = timeZone;
+  });
+
+  it('keeps only the start of a one-day event', () => {
+    expect(allDay('2026-12-27', '2026-12-28')).toEqual({
+      startDate: '2026-12-27'
+    });
+  });
+
+  it.each([
+    ['two days', '2026-12-27', '2026-12-29'],
+    ['a new year', '2026-12-30', '2027-01-03'],
+    ['a leap day', '2028-02-28', '2028-03-01']
+  ])('keeps the exclusive end of an event over %s', (_name, start, end) => {
+    expect(allDay(start, end)).toEqual({ startDate: start, endDate: end });
+  });
+
+  it.each([
+    ['UTC', 0],
+    ['Asia/Taipei', -480],
+    ['America/Los_Angeles', 480],
+    ['Pacific/Kiritimati', -840]
+  ])('is the same day on a machine in %s', (zone, offset) => {
+    process.env['TZ'] = zone;
+    // Proves the zone took effect; otherwise the case would show nothing.
+    expect(new Date('2026-12-27T00:00:00.000Z').getTimezoneOffset()).toBe(
+      offset
+    );
+    expect(allDay('2026-12-27', '2026-12-28')).toEqual({
+      startDate: '2026-12-27'
+    });
+    // The clocks go back inside this event in Los Angeles.
+    expect(allDay('2026-10-31', '2026-11-02')).toEqual({
+      startDate: '2026-10-31',
+      endDate: '2026-11-02'
+    });
+  });
+
+  it('never gives an all-day event a clock time, nor a timed one a day', () => {
+    expect(
+      extractCalendarEventRange({
+        id: 'synthetic_event',
+        start: { date: '2026-12-27' },
+        end: { date: '2026-12-28' }
+      })
+    ).toBeUndefined();
+    expect(
+      extractCalendarAllDay({
+        id: 'synthetic_event',
+        start: { dateTime: '2026-12-27T14:00:00+08:00' },
+        end: { dateTime: '2026-12-27T14:30:00+08:00' }
+      })
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ['no end', '2026-12-27', undefined],
+    ['no start', undefined, '2026-12-28'],
+    ['an end that is not after the start', '2026-12-27', '2026-12-27'],
+    ['an end before the start', '2026-12-27', '2026-12-26'],
+    ['a day that does not exist', '2026-02-30', '2026-03-02'],
+    ['a timestamp', '2026-12-27T00:00:00Z', '2026-12-28T00:00:00Z'],
+    ['a number', 20261227, 20261228]
+  ])('reads no day from %s', (_name, start, end) => {
+    expect(allDay(start, end)).toBeUndefined();
   });
 });
