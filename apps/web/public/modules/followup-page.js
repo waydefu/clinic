@@ -23,6 +23,7 @@ import {
   telHref
 } from './contact-view-model.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
+import { afterPress, pressing } from './press.js';
 import { assertRenderable } from './trusted-html.js';
 import { icon } from './icons.js';
 import { scrollToElement } from './scroll-motion.js';
@@ -104,9 +105,9 @@ const mores = new Set(); // 打開著的「更多」（手機）：列
 // 手機把少用的收進「更多」；電腦四顆都在外面。分界同 workbench-followup.css。
 const phone = globalThis.matchMedia?.('(max-width: 48rem)');
 let pendingDraw = false;
-// 按下到放開之間、正在送出時不重畫：按鈕被換掉，點了就沒有反應。
-let pressing = false;
+// 正在送出時、按下到放開之間不重畫：按鈕被換掉，點了就沒有反應。
 const writing = new Set(); // 正在送出的列
+let release = () => {}; // 放開之後補畫
 
 const patientOf = (state, id) => state.patients?.find((item) => item.id === id);
 // 電話圖示：icons.js 沒有電話，線稿畫法同那裡（24 格、stroke 走 currentColor）。
@@ -278,8 +279,9 @@ function drawContacts(ctx) {
   ];
   const html = parts.join('');
   if (host.dataset.html !== html) {
-    if (editing(host) || editing(last) || pressing || writing.size > 0) {
+    if (editing(host) || editing(last) || pressing() || writing.size > 0) {
       pendingDraw = true;
+      if (pressing()) afterPress(release);
       return;
     }
     pendingDraw = false;
@@ -335,8 +337,11 @@ export function refreshContacts(ctx, { force = false } = {}) {
     }
     readAt = Date.now();
     drawContacts(ctx);
-    ctx.renderNav();
-    drawSummary(ctx);
+    // 上面那幾顆件數也是按鈕：按著就等放開再換。
+    afterPress(() => {
+      ctx.renderNav();
+      drawSummary(ctx);
+    });
   })().finally(() => {
     reading = undefined;
   });
@@ -617,9 +622,9 @@ export function bindFollowUpPage(ctx) {
   const settling = new Set();
   const owners = new Set(); // 等放開才換「誰在追」的列
   const settle = (key) => {
-    if (pressing) {
+    if (pressing()) {
       settling.add(key);
-      return;
+      return afterPress(release);
     }
     settling.delete(key);
     writing.delete(key);
@@ -759,18 +764,7 @@ export function bindFollowUpPage(ctx) {
     const form = event.target.name === 'nextCallOn' && forms.get(key);
     if (form) form.value = event.target.value;
   });
-  let releasing;
-  document.addEventListener(
-    'pointerdown',
-    () => {
-      window.clearTimeout(releasing);
-      pressing = true;
-    },
-    true
-  );
-  const release = () => {
-    window.clearTimeout(releasing);
-    pressing = false;
+  release = () => {
     for (const key of [...settling]) settle(key);
     for (const key of [...owners]) {
       owners.delete(key);
@@ -778,20 +772,6 @@ export function bindFollowUpPage(ctx) {
     }
     if (pendingDraw) redraw();
   };
-  // 放開的事件被系統吃掉（右鍵選單、切到別的程式）時，離開視窗就算放開。
-  window.addEventListener('blur', release);
-  const releaseIn = (ms) => {
-    window.clearTimeout(releasing);
-    releasing = window.setTimeout(release, ms);
-  };
-  // 手指放開後，click 要再晚一點才到：等到它，按鈕才不會先被移走；沒有 click 就不等了。
-  document.addEventListener(
-    'pointerup',
-    ({ pointerType }) => releaseIn(pointerType === 'mouse' ? 0 : 350),
-    true
-  );
-  document.addEventListener('pointercancel', () => releaseIn(0), true);
-  document.addEventListener('click', () => pressing && releaseIn(0), true);
 
   section.addEventListener('click', async (event) => {
     const target = event.target;
@@ -917,7 +897,10 @@ export function bindFollowUpPage(ctx) {
   // 正在填別列時整張不重畫：這一列的選單直接換成最新的人，之後再改才比得出來。
   const showOwner = (key) => {
     // 手指正按著：等放開再換，按鈕不會在手指底下移走。
-    if (pressing) return void owners.add(key);
+    if (pressing()) {
+      owners.add(key);
+      return afterPress(release);
+    }
     const select = rowNode(key)?.querySelector('[data-contact-owner]');
     const row = contacts?.rows.find((item) => keyOf(item) === key);
     if (!select || !row) return;

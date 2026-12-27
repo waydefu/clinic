@@ -848,7 +848,7 @@ test.describe('回診頁', () => {
     await expect(fixed).toHaveText('誰在追：還沒指派');
     expect(
       await fixed.evaluate((node) =>
-        [node, ...node.querySelectorAll('*')].map((part) => {
+        [node, ...node.querySelectorAll(':not(wbr)')].map((part) => {
           const look = getComputedStyle(part);
           return `${look.fontWeight} ${look.borderTopWidth} ${look.backgroundColor}`;
         })

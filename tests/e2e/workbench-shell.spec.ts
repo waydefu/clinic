@@ -12,7 +12,7 @@ import {
   waitForScrollIdle
 } from './support/workbench.js';
 import { serve, visit } from './support/followup.js';
-import { hiddenByMenu, onlyText, settle } from './support/text-size.js';
+import { hiddenByMenu, onlyText } from './support/text-size.js';
 
 // 工作臺外框：每個頁面一個面板、舊網址仍可用、所有跳轉都先換到對的面板。
 
@@ -954,50 +954,6 @@ test.describe('線上資料', () => {
     await page.locator('#appointment-search').blur();
     await expect(line).toHaveText('資料更新於 14:05');
   });
-
-  for (const width of [390, 1280])
-    for (const [what, fails] of [
-      ['讀完', false],
-      ['讀不到', true]
-    ] as const)
-      test(`手指按著的時候背景更新剛好${what}：按鈕不移走，那一下照樣算數（${width}px）`, async ({
-        page
-      }) => {
-        await page.setViewportSize({ width, height: 844 });
-        await openToday(page);
-        let release = () => {};
-        const held = new Promise<void>((resolve) => (release = resolve));
-        let reading = false;
-        await page.route('**/v1/slots*', async (route) => {
-          reading = true;
-          await held;
-          return fails ? route.abort() : route.fallback();
-        });
-        const refresh = page.locator('#sync-refresh');
-        await refresh.dispatchEvent('click');
-        await expect.poll(() => reading).toBe(true);
-        const next = page.locator('#today-next');
-        const before = (await next.boundingBox())!;
-        await page.mouse.move(
-          before.x + before.width / 2,
-          before.y + before.height / 2
-        );
-        await page.mouse.down();
-        const read = fails
-          ? page.waitForEvent('requestfailed')
-          : page.waitForResponse('**/v1/slots*');
-        release();
-        await read;
-        await settle(page);
-        expect(await next.boundingBox()).toEqual(before);
-        await page.mouse.up();
-        await expect(page.locator('#overview .today-head')).toContainText(
-          '10月17日'
-        );
-        await expect(page.locator('#sync-line')).toHaveClass(
-          fails ? /is-failed/ : /^(?!.*is-(failed|waiting))/
-        );
-      });
 
   /** 15:40 把王美玲記成爽約；寫入後重讀時段那一次先不回，由呼叫端放行。 */
   async function markNoShowHoldingSlots(

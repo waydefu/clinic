@@ -95,6 +95,7 @@ import {
   motionMs,
   scrollToElement
 } from './modules/scroll-motion.js';
+import { afterPress } from './modules/press.js';
 import { escapeHtml, phraseBreaks } from './modules/ui-format.js';
 import { isPatientBirthMonthDay } from './vendor/domain/patient-identity.js';
 
@@ -776,7 +777,18 @@ async function runUiAction({
     '[data-appointment-card], [data-appointment-forms]'
   );
   const id = row?.dataset.appointmentCard ?? row?.dataset.appointmentForms;
-  const outcome = await runPendingAction({ control, pendingLabel, action });
+  const outcome = await runPendingAction({
+    control,
+    pendingLabel,
+    // 結果回來時正按著別的按鈕：放開再換畫面，那一下才不會落空。
+    action: async () => {
+      try {
+        return await action();
+      } finally {
+        await new Promise(afterPress);
+      }
+    }
+  });
   // 按鈕停用或整列重畫後焦點掉到 body（workbench-3、N1、WS-2）：還給原按鈕；它被重畫
   // 掉了就給同一筆那一列，該列被篩掉時給結果訊息。onSuccess 自己移過焦點就不動。
   const restoreFocus = (preferred) => {
@@ -961,6 +973,8 @@ async function post(path, body = {}) {
     }
   } finally {
     if (committed) {
+      // 正按著別的按鈕：放開再重畫（同 runUiAction）。
+      await new Promise(afterPress);
       const sessionChanged =
         previousSession.authenticated !==
           (state?.session?.authenticated === true) ||
@@ -1788,8 +1802,10 @@ window.setInterval(async () => {
     tickWeek();
     applyVisitTiming();
   };
-  if (tools) tools.keepFocus(redraw);
-  else redraw();
+  afterPress(() => {
+    if (tools) tools.keepFocus(redraw);
+    else redraw();
+  });
 }, OVERDUE_POLL_MS);
 
 // 線上模式：其他櫃台或患者自助的預約，這台要看得到（見 workbench-sync.js）。

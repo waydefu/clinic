@@ -369,6 +369,19 @@ export function bindSettingsPages(ctx) {
   const weeklyForm = elements['weekly-form'];
   const editWhat = weeklyForm.querySelector('#weekly-edit-what');
   const editCancel = weeklyForm.querySelector('#weekly-edit-cancel');
+  // 收掉表單下面那一句；頁面最上面是同一句的話一起清掉，別的訊息留著。
+  const dropProblem = () => {
+    const status = elements['weekly-form-status'];
+    if (
+      !status.hidden &&
+      status.dataset.state === 'error' &&
+      elements.status.textContent === status.textContent
+    ) {
+      message('');
+      elements.status.replaceChildren();
+    }
+    status.hidden = true;
+  };
   const setEditing = (next) => {
     editing = next;
     weeklyForm.querySelector('.weekday-picker').hidden = next !== undefined;
@@ -380,22 +393,14 @@ export function bindSettingsPages(ctx) {
     editWhat.textContent = `改${WEEKDAY_LABELS[next.weekday]} ${next.slot.startLocalTime}–${next.slot.endLocalTime}`;
     elements['weekly-start'].value = next.slot.startLocalTime;
     elements['weekly-end'].value = next.slot.endLocalTime;
-    elements['weekly-form-status'].hidden = true;
+    dropProblem();
     elements['weekly-start'].focus();
   };
   // 按完回到那一天的橫條；那一天沒有了就回到「每週固定時段」的標題。
   const leaveEditing = (weekday) => {
-    setEditing(undefined);
     // 「還沒改…」說的是剛才那一段，跟著收掉；「改成…了」留著。
-    const status = elements['weekly-form-status'];
-    if (status.dataset.state === 'error' && !status.hidden) {
-      // 頁面最上面是同一句的話一起清掉；別的訊息留著。
-      if (elements.status.textContent === status.textContent) {
-        message('');
-        elements.status.replaceChildren();
-      }
-      status.hidden = true;
-    }
+    if (elements['weekly-form-status'].dataset.state === 'error') dropProblem();
+    setEditing(undefined);
     const title = document.querySelector('#st-weekly-title');
     title.setAttribute('tabindex', '-1');
     (
