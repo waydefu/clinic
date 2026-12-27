@@ -125,7 +125,7 @@ const notReached = (error) =>
 // 同一份內容得到明確的答覆，那一筆就有結果了。五分鐘內、同一次回診確認底下重送才是
 // 同一個請求（internal-test-booking-transport 的 stickyKey）；超過、重新確認過身分或
 // 內容不同，前一筆仍然不明。
-const sameSend = (key, startedAt) => startedAt - unsureSends.get(key) < 290_000;
+const sameSend = (startedAt, before) => startedAt - before < 290_000;
 let patientContextGeneration = 0;
 const pendingManagedOperations = new Set();
 let gridRefreshGeneration = 0;
@@ -1411,7 +1411,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       keepProgress(startedAt);
       const key = JSON.stringify([context.session, request.body]);
       return client.request('/bookings', request).catch((error) => {
-        const same = sameSend(key, startedAt);
+        const same = sameSend(startedAt, unsureSends.get(key));
         earlierOpen = unsureSends.size > (same ? 1 : 0);
         if (!error.retryable) {
           if (same) unsureSends.delete(key);
@@ -1723,6 +1723,7 @@ async function loadBookingCards() {
     rememberManagedAppointment,
     renderSlots,
     runUiAction,
+    sameSend,
     setCalendarExports,
     setComplete,
     // `draw` 把完成卡片換成改期或取消的結果；步驟條收掉，下面的內容會往上移。

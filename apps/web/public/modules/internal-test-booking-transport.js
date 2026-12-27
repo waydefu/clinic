@@ -871,6 +871,14 @@ export function createInternalTestBookingTransport({
         returnSession: session,
         returnContext: context
       });
+      // 客人自己約、改期、取消回了成功，內容卻斷掉、讀不出來：伺服器可能已經做好，和逾時
+      // 一樣是結果不明，key 也要留著。
+      if (
+        held !== undefined &&
+        payload === undefined &&
+        publicBookingLocation()
+      )
+        throw toError({ status: 503 });
       releaseStickyKey(held);
       if (
         mapped.method === 'GET' &&

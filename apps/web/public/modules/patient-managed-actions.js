@@ -226,9 +226,14 @@ export async function createManagedCards(app) {
   function onPage(id) {
     if (id !== app.completedId || panel.hidden) return;
     if (own.id !== id)
-      own = { ...app.completed, id, sent: 0, heard: 0, unsure: 0 };
+      own = { ...app.completed, id, sent: 0, heard: 0, unsure: new Map() };
     return own;
   }
+  // 結果不明的那幾次：`sent` 是什麼時候送出的，`heard` 是什麼時候知道不明的。
+  const drawUnsure = (page) =>
+    app.settleResult(() =>
+      panel.toggleAttribute('data-unsure', page.unsure.size > 0)
+    );
 
   // `written`：改期或取消成功；否則是查詢讀到的，和完成頁不同才換。
   async function show(id, sent, { startsAt, cancelled }, written = false) {
@@ -236,12 +241,18 @@ export async function createManagedCards(app) {
     if (page === undefined || sent < (written ? page.sent : page.heard)) return;
     const moved = startsAt !== page.startsAt;
     const same = !moved && cancelled === Boolean(page.cancelled);
-    const sure = sent >= page.unsure;
-    if (same && !written && (!page.unsure || !sure)) return;
+    // 讀到同一個時間，要在知道不明之後才查的才算確認；換了內容的，比那一次晚送出就算。
+    const settled = [...page.unsure].filter(
+      ([, lost]) => sent > (same && !written ? lost.heard : lost.sent)
+    );
+    if (same && !written && settled.length === 0) return;
+    for (const [key] of settled) page.unsure.delete(key);
     const turn = ++clock;
     Object.assign(page, { startsAt, cancelled, turn });
     if (written) Object.assign(page, { sent, heard: turn });
-    if (sure) page.unsure = 0;
+    // 查詢真的換了內容：比它早送出的改期、取消晚回來，不能蓋回去。讀到同一個時間不記，
+    // 那一次稍後成功還是要換上去。
+    else if (!same) page.sent = sent;
     // 先把 Google 日曆的網址換成新的時間，再一次換好整張卡片。
     if (!cancelled)
       await app.atMost3s(
@@ -250,7 +261,7 @@ export async function createManagedCards(app) {
     if (onPage(id) !== page || page.turn !== turn) return;
     // 步驟條收掉後卡片往上移：捲到和前兩步一樣的位置，不藏在頁首後面。
     app.settleResult(() => {
-      panel.toggleAttribute('data-unsure', page.unsure > 0);
+      panel.toggleAttribute('data-unsure', page.unsure.size > 0);
       if (same && !written) return;
       const when = app.whenHtml(startsAt);
       if (cancelled) {
@@ -271,6 +282,17 @@ export async function createManagedCards(app) {
   async function send(appointment, action, body) {
     const { id } = appointment;
     const sent = ++clock;
+    const at = Date.now();
+    // 同一次身分確認底下、中間沒有對這一筆做過別的動作，同一份內容才是同一個請求
+    // （booking-send-keys.js 的 forgetHeldKeys）。
+    const key = JSON.stringify([
+      app.capturePatientContext(true),
+      action,
+      id,
+      body
+    ]);
+    for (const [other, lost] of onPage(id)?.unsure ?? [])
+      if (other !== key) lost.at = -Infinity;
     let result;
     try {
       result = await app.client.request(
@@ -282,15 +304,24 @@ export async function createManagedCards(app) {
       );
     } catch (error) {
       const page = onPage(id);
+      if (page === undefined) throw error;
+      const earlier = page.unsure.get(key);
+      const same = app.sameSend(at, earlier?.at);
       // 不知道有沒有改成：時間還不確定，先不讓客人加進自己的日曆（patient-managed.css）。
-      if (
-        page !== undefined &&
-        error.retryable &&
-        !app.notReached(error) &&
-        sent >= page.sent
-      ) {
-        page.unsure = ++clock;
-        app.settleResult(() => panel.toggleAttribute('data-unsure', true));
+      if (error.retryable) {
+        if (!app.notReached(error) && sent >= page.sent) {
+          // 隔太久的重送是另一個請求：更早那一次永遠不明，不能再靠重送的答覆歸零。
+          page.unsure.set(key, {
+            sent,
+            heard: ++clock,
+            at: earlier === undefined || same ? at : -Infinity
+          });
+          drawUnsure(page);
+        }
+      } else if (same && error.code !== 'AUTHENTICATION_REQUIRED') {
+        // 重送的是同一個請求，得到明確的拒絕：那一次就是沒有改成。
+        page.unsure.delete(key);
+        drawUnsure(page);
       }
       throw error;
     }

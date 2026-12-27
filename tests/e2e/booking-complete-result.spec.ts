@@ -21,10 +21,17 @@ const LATER = '2027-01-15T07:00:00.000Z';
 const LATEST = '2027-01-16T08:00:00.000Z';
 const FIRST_TEXT = /1月13日.*15:00/;
 
-type Reply = { startsAt?: string; status?: number; code?: string };
+type Reply = {
+  startsAt?: string;
+  status?: number;
+  code?: string;
+  /** 伺服器回 200，內容卻斷在一半。 */
+  cut?: boolean;
+};
 type Sent = {
   id: string;
   action: string;
+  key: string;
   answer: (reply?: Reply) => Promise<void>;
 };
 
@@ -67,6 +74,8 @@ async function complete(page: Page) {
         sent.push({
           id: id!,
           action: action!,
+          key: (route.request().postDataJSON() as { idempotencyKey: string })
+            .idempotencyKey,
           answer: async (value = {}) => {
             resolve(value);
             await finished;
@@ -74,15 +83,25 @@ async function complete(page: Page) {
         })
       );
       await route.fulfill(
-        reply.status === undefined
+        reply.cut
           ? {
-              json: {
-                appointmentId: id,
-                status: action === 'cancel' ? 'cancelled' : 'confirmed',
-                startsAt: reply.startsAt ?? LATER
-              }
+              contentType: 'application/json',
+              body: `{"appointmentId":"${id}","status":"conf`
             }
-          : { status: reply.status, json: { error: { code: reply.code } } }
+          : reply.status === undefined
+            ? {
+                json: {
+                  appointmentId: id,
+                  // 取消的答覆只有狀態，沒有時間（CancelAppointmentResponse）。
+                  ...(action === 'cancel'
+                    ? { status: 'cancelled' }
+                    : {
+                        status: 'confirmed',
+                        startsAt: reply.startsAt ?? LATER
+                      })
+                }
+              }
+            : { status: reply.status, json: { error: { code: reply.code } } }
       );
       done();
     }
@@ -649,6 +668,279 @@ test.describe('結果不明', () => {
       await expect(heading(page)).toHaveText('預約已建立');
       await expectCalendar(page, FIRST);
     });
+});
+
+const FIRST = '2027-01-13T07:00:00.000Z';
+const LOST = { status: 503, code: 'SERVICE_UNAVAILABLE' };
+const REFUSED = { status: 409, code: 'CONFLICT' };
+const lookupStatus = (page: Page) => page.locator('#booking-lookup-status');
+const retry = (page: Page) =>
+  lookupStatus(page).getByRole('button', { name: '重試' }).click();
+
+// 先送出的那一次（A）晚回來。規則：晚送出、而且真的換過內容的，不被早送出的蓋掉；
+// 查詢只讀到原本的時間時，A 還是算數。
+test.describe('先送出的晚回來：後來發生的事 × 最後的結果', () => {
+  type Look = {
+    title: string;
+    text: RegExp;
+    /** 加入 Google 日曆的時間；沒有就是不給加。 */
+    calendar?: string;
+  };
+  const CREATED: Look = {
+    title: '預約已建立',
+    text: FIRST_TEXT,
+    calendar: FIRST
+  };
+  const TO_LATER: Look = {
+    title: '預約已改期',
+    text: /^2027年1月15日 星期五\s*15:00$/,
+    calendar: LATER
+  };
+  const TO_LATEST: Look = {
+    title: '預約已改期',
+    text: /^2027年1月16日 星期六\s*16:00$/,
+    calendar: LATEST
+  };
+  const CANCELLED: Look = {
+    title: '預約已取消',
+    text: /^2027年1月13日 星期三\s*15:00\s*已取消$/
+  };
+
+  async function expectLook(page: Page, look: Look) {
+    await expect(heading(page)).toHaveText(look.title);
+    await expect(card(page)).toHaveText(look.text);
+    if (look.calendar === undefined) {
+      await expect(google(page)).toBeHidden();
+      await expect(reminder(page)).toBeHidden();
+    } else await expectCalendar(page, look.calendar);
+  }
+  const look = async (
+    page: Page,
+    found: { startsAt: string; status?: string }
+  ) => (await searchAgain(page, { id: MINE, ...found }))();
+
+  for (const [first, act, done] of [
+    ['改期', reschedule, TO_LATER],
+    ['取消', cancel, CANCELLED]
+  ] as const) {
+    /** `after`：事情發生之後的完成頁。`counts`：A 的結果還算不算數。 */
+    const events: {
+      name: string;
+      run: (
+        page: Page,
+        take: (count: number) => Promise<Sent>
+      ) => Promise<void>;
+      after: Look;
+      counts: boolean;
+    }[] = [
+      {
+        name: '沒有別的事',
+        run: () => Promise.resolve(),
+        after: CREATED,
+        counts: true
+      },
+      {
+        name: '查詢讀到同一個時間',
+        run: (page) => look(page, { startsAt: FIRST }),
+        after: CREATED,
+        counts: true
+      },
+      {
+        name: first === '改期' ? '查詢讀到改好的時間' : '查詢讀到已取消',
+        run: (page) =>
+          look(
+            page,
+            first === '改期'
+              ? { startsAt: LATER }
+              : { startsAt: FIRST, status: 'cancelled' }
+          ),
+        after: done,
+        counts: false
+      },
+      {
+        name: '查詢讀到別的時間',
+        run: (page) => look(page, { startsAt: LATEST }),
+        after: TO_LATEST,
+        counts: false
+      },
+      {
+        name: '後來的改期成功',
+        run: async (page, take) => {
+          await look(page, { startsAt: FIRST });
+          await reschedule(page);
+          await (await take(2)).answer({ startsAt: LATEST });
+        },
+        after: TO_LATEST,
+        counts: false
+      },
+      {
+        name: '後來的改期結果不明，再查詢確認',
+        run: async (page, take) => {
+          await look(page, { startsAt: FIRST });
+          await reschedule(page);
+          await (await take(2)).answer(LOST);
+          await expect(google(page)).toBeHidden();
+          await look(page, { startsAt: LATEST });
+        },
+        after: TO_LATEST,
+        counts: false
+      }
+    ];
+    for (const { name, run, after, counts } of events)
+      for (const [result, reply, look] of [
+        ['成功', {}, done],
+        ['503', LOST, { ...CREATED, calendar: undefined }],
+        ['明確拒絕', REFUSED, CREATED],
+        ['200 但內容斷掉', { cut: true }, { ...CREATED, calendar: undefined }]
+      ] as const)
+        test(`${first}還沒回來，${name}，${first}最後${result}`, async ({
+          page
+        }) => {
+          const { take } = await complete(page);
+          await openCard(page);
+          await act(page);
+          const { answer } = await take(1);
+          await run(page, take);
+          await expectLook(page, after);
+          await answer(reply);
+          await settled(page);
+          await expectLook(page, counts ? look : after);
+        });
+
+    test(`${first}結果不明，更早就送出的查詢才讀到新的時間：照新的時間放回來`, async ({
+      page
+    }) => {
+      const { take } = await complete(page);
+      await openCard(page);
+      await act(page);
+      const { answer } = await take(1);
+      const found = await searchAgain(page, { id: MINE, startsAt: LATEST });
+      await answer(LOST);
+      await expect(google(page)).toBeHidden();
+      await found();
+      await expectLook(page, TO_LATEST);
+    });
+  }
+});
+
+test.describe('結果不明之後再送', () => {
+  for (const [name, act] of [
+    ['改期', reschedule],
+    ['取消', cancel]
+  ] as const) {
+    test(`${name}按「重試」得到明確拒絕：那一次沒有改成，日曆按鈕放回來`, async ({
+      page
+    }) => {
+      const { take, sent } = await complete(page);
+      await openCard(page);
+      await act(page);
+      await (await take(1)).answer(LOST);
+      await expect(google(page)).toBeHidden();
+      await retry(page);
+      await (await take(2)).answer(REFUSED);
+      expect(sent[1]!.key).toBe(sent[0]!.key);
+      await expectCalendar(page, FIRST);
+      await expect(heading(page)).toHaveText('預約已建立');
+    });
+
+    test(`${name}回 200 但內容斷掉：和逾時一樣說，「重試」還是同一個請求`, async ({
+      page
+    }) => {
+      const { take, sent } = await complete(page);
+      await openCard(page);
+      await act(page);
+      await (await take(1)).answer({ cut: true });
+      await expect(lookupStatus(page)).toContainText(
+        '服務暫時無法使用，請稍後再試。'
+      );
+      await expect(google(page)).toBeHidden();
+      await retry(page);
+      await (await take(2)).answer();
+      expect(sent[1]!.key).toBe(sent[0]!.key);
+      await expect(heading(page)).toHaveText(`預約已${name}`);
+    });
+  }
+
+  for (const [name, reply] of [
+    ['操作太快（確定沒有送到）', { status: 429, code: 'RATE_LIMITED' }],
+    ['還是不明', LOST],
+    ['身分過期', { status: 401, code: 'AUTHENTICATION_REQUIRED' }]
+  ] as const)
+    test(`按「重試」得到「${name}」：前一次仍然不明，不放回來`, async ({
+      page
+    }) => {
+      const { take } = await complete(page);
+      await openCard(page);
+      await reschedule(page);
+      await (await take(1)).answer(LOST);
+      await expect(google(page)).toBeHidden();
+      await retry(page);
+      await (await take(2)).answer(reply);
+      await settled(page);
+      await expect(google(page)).toBeHidden();
+    });
+
+  test('改選別的時段被拒絕、再選回原來的也被拒絕：都不是同一個請求，不放回來', async ({
+    page
+  }) => {
+    const { take, sent } = await complete(page);
+    await openCard(page);
+    await reschedule(page);
+    await (await take(1)).answer(LOST);
+    await expect(google(page)).toBeHidden();
+    await pickRescheduleSlot(page);
+    await page.getByRole('button', { name: '確認改期' }).click();
+    await (await take(2)).answer(REFUSED);
+    await settled(page);
+    await expect(google(page)).toBeHidden();
+    await reschedule(page);
+    await (await take(3)).answer(REFUSED);
+    await settled(page);
+    expect(new Set(sent.map(({ key }) => key)).size).toBe(3);
+    await expect(google(page)).toBeHidden();
+  });
+
+  test('超過五分鐘才按「重試」：是新的請求，被拒絕也不放回來', async ({
+    page
+  }) => {
+    const { take, sent } = await complete(page);
+    await openCard(page);
+    await reschedule(page);
+    await (await take(1)).answer(LOST);
+    await expect(google(page)).toBeHidden();
+    await page.clock.setFixedTime(new Date(Date.parse(NOW) + 301_000));
+    await retry(page);
+    await (await take(2)).answer(REFUSED);
+    await settled(page);
+    expect(sent[1]!.key).not.toBe(sent[0]!.key);
+    await expect(google(page)).toBeHidden();
+  });
+});
+
+test('建立預約回了成功、內容卻斷掉：說結果還不確定，「重試」是同一個請求', async ({
+  page
+}) => {
+  await openBooking(page, { slots: openSlots('2027-01-13', 30) });
+  await toReturnForm(page);
+  const keys: string[] = [];
+  await page.route('**/v1/bookings', async (route) => {
+    keys.push(
+      (route.request().postDataJSON() as { idempotencyKey: string })
+        .idempotencyKey
+    );
+    if (keys.length > 1) return route.fallback();
+    await route.fulfill({
+      status: 201,
+      contentType: 'application/json',
+      body: '{"appointmentId":"appoint'
+    });
+  });
+  await page.locator('#confirm-patient-booking').click();
+  const status = page.locator('#patient-submit-status');
+  await expect(status).toHaveAttribute('data-state', 'error');
+  await status.getByRole('button', { name: '重試' }).click();
+  await expect(heading(page)).toHaveText('預約已建立');
+  expect(keys[1]).toBe(keys[0]);
 });
 
 for (const [width, percent] of [
