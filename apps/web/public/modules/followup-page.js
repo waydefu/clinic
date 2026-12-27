@@ -591,8 +591,10 @@ export function drawSummary(ctx) {
 /** 畫回診頁；回傳前 DOM 已更新，表單的占位與月曆由呼叫端接手。 */
 export function renderFollowUpPage(ctx) {
   const field = document.activeElement;
+  const form = field?.closest('#follow-up-list [data-follow-up-form]');
   // 正在填一位時，前一位剛存好、表單收起來：正在填的那一格留在原來的位置，焦點也還在。
-  if (field?.closest('#follow-up-list .followup-form') == null)
+  // 這次要收起來的就是那一張時（「先不登錄」、剛存好）不用留。
+  if (!ctx.editingFollowUps.has(form?.getAttribute('data-follow-up-form')))
     return drawFollowUpPage(ctx);
   keepPlace(
     () => field.getBoundingClientRect().top,

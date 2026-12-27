@@ -2691,6 +2691,37 @@ test.describe('followup page: register a follow-up and book it', () => {
     });
   });
 
+  test('往下捲著，按「先不登錄」收起眼前這一張：頁面不往上跳', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await serve(page, {
+      contacts: ['a', 'b', 'c', 'd'].map((id) => contact(`appointment_${id}`)),
+      // 下面還有好幾位：收起來之後頁面還是夠長，不會因為到底了才被拉回去。
+      rows: ['one', 'two', 'three', 'four', 'five', 'six', 'seven'].map((id) =>
+        visit(`appointment_visit_${id}`)
+      )
+    });
+    await open(page);
+    await page
+      .locator('[data-followup-row="appointment_visit_one"]')
+      .getByRole('button', { name: '登錄回診' })
+      .click();
+    const form = decided(page, 'appointment_visit_one');
+    const close = form.getByRole('button', { name: '先不登錄' });
+    await close.scrollIntoViewIfNeeded();
+    // Safari 按下按鈕不會聚焦：先聚焦，三種瀏覽器量到的才是同一件事。
+    await close.focus();
+    await waitForScrollIdle(page);
+    const above = page.locator('#follow-up-workflow-heading');
+    const before = (await above.boundingBox())!.y;
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+    await close.click();
+    await expect(form).toHaveCount(0);
+    await settle(page);
+    expect(Math.abs((await above.boundingBox())!.y - before)).toBeLessThan(1);
+  });
+
   test('登錄被拒時寫出是哪一種原因，填好的內容還在', async ({ page }) => {
     await serve(page, { rows: [visit('appointment_visit_one')] });
     await open(page);
