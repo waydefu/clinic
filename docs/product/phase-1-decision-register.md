@@ -43,7 +43,7 @@
 
 ## UI-RESCORE-WORKBENCH-2026-12-25：重新評分後的修正（工作臺）
 
-決策人：負責人（2026-12-25）。同 `UI-RESCORE-FIXES-2026-12-25` 的六題，負責人答[原話](phase-1-owner-words.md#ui-rescore-workbench-2026-12-25)，其中「已結束的收成一行」與「人數怎麼算」屬於工作臺。同日另問「工作臺的『刪除紀錄』收進『更多』、橫幅與讀取失敗訊息照樣子圖做」，答[原話](phase-1-owner-words.md#ui-rescore-workbench-2026-12-25)；看過樣子圖後，原話：「更新不了那张可以再红一点没关系。其他是哦，全部的文案再注意确认一下，没有问题之后就照做。」未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
+決策人：負責人（2026-12-25）。同 `UI-RESCORE-FIXES-2026-12-25` 的六題，負責人答[原話](phase-1-owner-words.md#ui-rescore-workbench-2026-12-25)，其中「已結束的收成一行」與「人數怎麼算」屬於工作臺。同日另問「工作臺的『刪除紀錄』收進『更多』、橫幅與讀取失敗訊息照樣子圖做」，答[原話](phase-1-owner-words.md#ui-rescore-workbench-2026-12-25)；看過樣子圖後，[原話](phase-1-owner-words.md#ui-rescore-workbench-2026-12-25)。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
 
 - **已結束的收成一行**：今天頁把已經結束的預約收成一行「已結束 N 位」，按了才展開；已經沒有進行中的預約時直接展開。
 - **人數怎麼算**：爽約與取消都不算進位數，爽約另外標「爽約 N」。今天頁與本週頁用同一個算法。決定時的原字是「未到 1」；`NO-SHOW-SPLIT-2026-12-23` 之後，這個狀態（`no_show`）在畫面上叫「爽約」，所以標「爽約 1」。系統看時間顯示的「未到」還是「已約」，照常算進位數。
@@ -212,7 +212,7 @@
 
 ## SCHEDULE-CLOSURE-2026-12-17：某天某段不開放預約
 
-決策人：負責人 2026-12-17（台北時間）。問題是「Google 日曆上的會議、休假，要不要讓客人約不到那段時間」與是否排在正式上線前，負責人答「兩個都排進上線前」（另一個是 `CONTACT-TASKS-2026-12-17`）。標「待確認」的是主代理補的細節。未另提供 approval ID，不另造。
+決策人：負責人 2026-12-17（台北時間）。問題是「Google 日曆上的會議、休假，要不要讓客人約不到那段時間」與是否排在正式上線前，負責人答[原話](phase-1-owner-words.md#schedule-closure-2026-12-17)（另一個是 `CONTACT-TASKS-2026-12-17`）。標「待確認」的是主代理補的細節。未另提供 approval ID，不另造。
 
 - **原因**：現在在日曆審核採用忙碌，只寫進同步用的紀錄，預約流程不讀它，客人照樣約得到那段時間。營業時間的日期例外一天只能一筆，而且休診是整天；固定不開放的時段是每天重複，都不能表示「某天某段」。
 - **規則**
@@ -434,7 +434,7 @@
 
 ## DEMO-RESULT-2026-12-14：演示驗收記 DEFER；12/19 前完成產品，hold PR 審查通過即合併
 
-決策人：負責人 2026-12-14 演示後[原話](phase-1-owner-words.md#demo-result-2026-12-14)、「沒簽，簽不簽不影響……目前優先級最高是，在12/30前將產品完善」，隨後改為[原話](phase-1-owner-words.md#demo-result-2026-12-14)並補[原話](phase-1-owner-words.md#demo-result-2026-12-14)。看過 12/19 交付計畫（先合併積壓 PR）後回覆「合完先回報」。
+決策人：負責人 2026-12-14 演示後[原話](phase-1-owner-words.md#demo-result-2026-12-14)、「沒簽，簽不簽不影響……目前優先級最高是，在12/30前將產品完善」，隨後改為[原話](phase-1-owner-words.md#demo-result-2026-12-14)並補[原話](phase-1-owner-words.md#demo-result-2026-12-14)。看過 12/19 交付計畫（先合併積壓 PR）後回覆[原話](phase-1-owner-words.md#demo-result-2026-12-14)。
 
 - **驗收結果**：12/14 C1 演示中業主口頭同意，表示細節交由我方處理；委託契約未簽，驗收記 **DEFER**（待契約簽署後轉 ACCEPT）。不在 `0781b358` 打 RC 標籤。
 - **期限**：產品完善，含全面稽核、全面優化與 `DEMO-REQUESTS-2026-12-14` 的需求，最晚 2026-12-19（六）完成（2026-12-15 已被取代：改為 2026-12-25，見 `DELIVERY-DATE-2026-12-15`）。依 `PHASE1-AUDIT-GOVERNANCE-2026-12-07`，日期是最晚完成日。
@@ -764,7 +764,7 @@
 
 ## VISIT-TRANSITION-TIMING-2026-12-02：爽約、到診的時間規則與月報維護費
 
-決策：主代理依負責人 2026-12-02 授權（[原話](phase-1-owner-words.md#visit-transition-timing-2026-12-02)、「沒回的話你就繼續推進即可」）訂定細則；負責人可隨時推翻。修補規劃中「爽約、到診不可早於開始」（domain-appointments-4）由負責人核准；「到診只能在預約當天或之後」與月報維護費顯示為空兩條細則為主代理推導。未另提供 approval ID，不另造。**H 的 PR 合併後才生效**，合併前現行行為不變。本條不授權部署或真實資料。
+決策：主代理依負責人 2026-12-02 授權（[原話](phase-1-owner-words.md#visit-transition-timing-2026-12-02)）訂定細則；負責人可隨時推翻。修補規劃中「爽約、到診不可早於開始」（domain-appointments-4）由負責人核准；「到診只能在預約當天或之後」與月報維護費顯示為空兩條細則為主代理推導。未另提供 approval ID，不另造。**H 的 PR 合併後才生效**，合併前現行行為不變。本條不授權部署或真實資料。
 
 - **爽約**：只能在預約開始時間之後標記。
 - **到診**：只能在預約當天（Asia/Taipei）或之後標記。
@@ -1157,7 +1157,7 @@ trusted-html 對導向語法預設拒絕；拒絕 meta refresh、base、form／f
 - 沒改的：症狀選單「已選」的那一顆維持深綠實心，那是目前選了哪一項的狀態提示；鍵盤才會出現的
   「跳至主要內容」維持深綠；社群圖示維持品牌色；預約頁（`/booking`）是另一套樣式，不在此列。
 - 部署紀錄（依[合成資料線上預覽操作手冊](../runbooks/synthetic-online-preview.md)）：負責人
-  2026-11-04 核准「部署」。exact commit `0b9ce4f5`（PR #393 當時的 head，CI 13 項全綠）、
+  2026-11-04 核准[原話](phase-1-owner-words.md#2026-11-04-官網按鈕改淺綠框白底)。exact commit `0b9ce4f5`（PR #393 當時的 head，CI 13 項全綠）、
   project `beauessence-clinic-staging`、channel `synthetic-review`、`--expires 30d`
   （Firebase 回報到期 2026-12-04）、operator Claude、approver 負責人，只發 preview channel。
   本段紀錄是部署後才提交的文件變更，不影響部署內容。
@@ -1166,7 +1166,7 @@ trusted-html 對導向語法預設拒絕；拒絕 meta refresh、base、form／f
 
 負責人（工程師）看過預覽頻道後指示：
 
-> 背景不要單色，圖片庫或原官網不是有背景，再不行就用漸層
+[原話](phase-1-owner-words.md#2026-11-04-官網背景不用單色療程頁內文鋪背景圖首頁-faq-改漸層)
 
 沒有另行提供 approval ID，不另造。
 
@@ -1178,7 +1178,7 @@ trusted-html 對導向語法預設拒絕；拒絕 meta refresh、base、form／f
   `--clinic-sage-100` 的斜向漸層加一處白色光暈。
 - 只用既有 token，不新增顏色；`/clinic.html` 與內頁的 315 KiB 預算不變（約多 16 B）。
 - 部署紀錄（依[合成資料線上預覽操作手冊](../runbooks/synthetic-online-preview.md)）：負責人
-  2026-11-04 核准「好，CI 綠了就發」。exact commit `4afc8908`（PR #393 當時的 head，CI 13 項
+  2026-11-04 核准[原話](phase-1-owner-words.md#2026-11-04-官網背景不用單色療程頁內文鋪背景圖首頁-faq-改漸層)。exact commit `4afc8908`（PR #393 當時的 head，CI 13 項
   全綠）、project `beauessence-clinic-staging`、channel `synthetic-review`、`--expires 30d`
   （Firebase 回報到期 2026-12-04）、operator Claude、approver 負責人，只發 preview channel。
   本段紀錄是部署後才提交的文件變更，不影響部署內容。
@@ -1206,12 +1206,12 @@ trusted-html 對導向語法預設拒絕；拒絕 meta refresh、base、form／f
     `apps/web/performance-budget.json` 裡 `/clinic.html` 與所有 `/clinic-route/*` 的 total
     一起改為 315，其他欄位不變。
 - 部署紀錄（依[合成資料線上預覽操作手冊](../runbooks/synthetic-online-preview.md)）：
-  負責人 2026-11-03 在 CI 全綠後核准「部署30日的」。operator 為 Claude、approver 為負責人；
+  負責人 2026-11-03 在 CI 全綠後核准[原話](phase-1-owner-words.md#2026-11-03-療程頁先評估再選擇提醒卡配色與預覽頻道部署紀錄)。operator 為 Claude、approver 為負責人；
   exact commit `9542238f`（PR #393 當時的 head）、Firebase project `beauessence-clinic-staging`、
   channel `synthetic-review`、`--expires 30d`（到期 2026-12-03）。只發 preview channel，
   沒有發 live。手冊範例寫 7d，30d 是負責人這次指定。本條的配色修改是之後的新 commit，
   重新部署要另行核准。
-- 第二次部署：負責人 2026-11-03 核准「好，CI 綠了就發」，2026-11-04 發出。exact commit `e397e3bb`
+- 第二次部署：負責人 2026-11-03 核准[原話](phase-1-owner-words.md#2026-11-03-療程頁先評估再選擇提醒卡配色與預覽頻道部署紀錄)，2026-11-04 發出。exact commit `e397e3bb`
   （PR #393 當時的 head，CI 13 項全綠），其餘同上：project `beauessence-clinic-staging`、
   channel `synthetic-review`、`--expires 30d`（Firebase 回報到期 2026-12-04）、operator Claude、approver
   負責人，只發 preview channel。本段紀錄是部署後才提交的文件變更，不影響部署內容。
@@ -1352,7 +1352,7 @@ trusted-html 對導向語法預設拒絕；拒絕 meta refresh、base、form／f
 - **完成看診權限已決：** D-006（2026-07-28）明定櫃台與管理員可完成看診，
   未列動作拒絕。`clinic_admin` 與唯一角色來源 `packages/domain/src/roles.ts`
   的管理員對應屬工程核對，不是新的業務問題。#342 已由 Claude 按負責人
-  「能可逆就合」核准合併（2026-10-29，merge `8054d45`）；不以此宣稱整包完成。
+  [原話](phase-1-owner-words.md#2026-10-30-sol既有答案更正滿兩年封存與法條自行查核)核准合併（2026-10-29，merge `8054d45`）；不以此宣稱整包完成。
 - **保存分類已有答案：** D-002 的 2026-07-27／2026-08-16 答案、IP-001
   與 2026-10-10～11 紀錄已給預約資料 2 年、稽核／安全紀錄 3 年、
   `return_sessions` 24 小時。刪除由診所負責人執行，須有理由及系統刪除紀錄。
@@ -1715,7 +1715,7 @@ WATCH 清除必須同時可驗證：舊通道已停止或到期、已超過最�
 業主原話已於 2026-10-21 登記於
 [#268 原始留言](https://github.com/waydefu/clinic/pull/268#issuecomment-6313473719)：
 
-> 允許先開一個只修這 3 個 high 漏洞的最小依賴 PR，可以在記錄此決定的 PR 合併前先做。
+[原話](phase-1-owner-words.md#2026-10-22-sol-保守版方向與-supply-order-補登)
 
 僅限 GHSA-22jm-h49p-29qw、GHSA-46jr-4wx8-v453（`@modelcontextprotocol/sdk`）及
 GHSA-587h-7wmj-h5pm（`vite`）的最小來源修補，不新增豁免、不降 gate、不改無關套件。
@@ -1853,7 +1853,7 @@ GHSA-587h-7wmj-h5pm（`vite`）的最小來源修補，不新增豁免、不降 
 
 Sol 複述界線後，業主另送出以下開工指示；前一則「先不要開工」不被當成永久禁止，也不被倒推成當時已開工：
 
-> 依 main 上 docs/plans/2026-10-18-sol-luna-autorun-prompts.md 第 4 節與執行紀錄（壓縮或重啟後都要重讀），把 manifest executionGraph 的每個 packet 推到第 4 節定義的終態，直到沒有任何可往前推的工作
+[原話](phase-1-owner-words.md#2026-10-19-phase-0-業主回答與來源凍結候選界線)
 
 ### 所選選項及其範圍
 
@@ -1951,7 +1951,7 @@ merge、部署、secret、IAM、資料轉換與其他受保護動作，仍各自
   - 背景：Claude 回報執行電腦（舊筆電，2 核心，專案在外接 USB 硬碟）已登入 gcloud（含 ADC）
     與 Firebase，並建議開跑前登出。
   - 業主原話（業主貼上的表格列）：「「雲端登入｜gcloud 已登入、有 ADC、Firebase 也登入過」部分不用登出，他們應該沒那麼蠢，
-    規則寫好即可」，並要求「順手優化一下hermes」，之後又要求「然後檢查並優化技能與工具調用」。
+    規則寫好即可」，並要求[原話](phase-1-owner-words.md#2026-10-18-交付節奏與-solluna-執行方式)，之後又要求[原話](phase-1-owner-words.md#2026-10-18-交付節奏與-solluna-執行方式)。
   - Claude 的處置（未經業主逐項確認）：
     - Hermes 的 `approvals.mode` 是 `off`，原有的 authority gate 只會要求人工確認，因此不會生效；
     - 另加一個只在診所工作區生效、直接擋下受保護動作的 hook，並調整子代理上限、對話壓縮與
@@ -2213,7 +2213,7 @@ merge、部署、secret、IAM、資料轉換與其他受保護動作，仍各自
 
 ## 2026-11-09 員工登入與七天 session 決定
 
-- 負責人先對「把登入改成只用 Google、高權限動作才要 6 位數嗎？」回答「改，排進 SESSION」。
+- 負責人先對「把登入改成只用 Google、高權限動作才要 6 位數嗎？」回答[原話](phase-1-owner-words.md#2026-11-09-員工登入與七天-session-決定)。
   因 Firebase 內建 MFA 對已綁定者每次登入均要求 TOTP，後續三案中負責人選第 1 案，[原話](phase-1-owner-words.md#2026-11-09-員工登入與七天-session-決定)，取代前述方向。
 - 登入維持 Google＋TOTP；員工 session 改為絕對 7 天、不因閒置登出，取代
   `STAFF-SESSION-12H-2026-10-03` 的 12 小時時效。期限為建立 session 所用 token 的
@@ -4567,7 +4567,7 @@ clinic's own site. The owner selected the repository schedule later on
 
 ## SMALL-LEFTOVERS-2026-12-27 工作臺以前記下的小瑕疵一次清完
 
-決策人：負責人（2026-12-27）。原話：「有瑕疵都要一起修掉，不要留到下次」「之前有记录的小瑕疵也一起处理掉」，由協調會話轉達。未另提供 approval ID，不另造。下面的寫法由施工時選定，屬於這個授權的範圍。本條不授權部署、雲端變更或真實資料。
+決策人：負責人（2026-12-27）。[原話](phase-1-owner-words.md#small-leftovers-2026-12-27)，由協調會話轉達。未另提供 approval ID，不另造。下面的寫法由施工時選定，屬於這個授權的範圍。本條不授權部署、雲端變更或真實資料。
 
 - **星期怎麼寫**：接在日期後面寫「（四）」，例如「12月31日（四）」；單獨說那一天寫「週四」。工作臺不寫「星期四」。
 - **台和臺**：「工作臺」用臺；其他一般用字用台，例如櫃台。診所正式名稱、地址與官方用字照原本的寫法。
@@ -4588,7 +4588,7 @@ clinic's own site. The owner selected the repository schedule later on
 
 ## CALENDAR-TAIL-2026-12-27 日曆審核剩下的幾項
 
-決策人：負責人（2026-12-27），原話「有瑕疵都要一起修掉，不要留到下次」「之前有记录的小瑕疵也一起处理掉」，由協調會話轉達。未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。
+決策人：負責人（2026-12-27），[原話](phase-1-owner-words.md#calendar-tail-2026-12-27)，由協調會話轉達。未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。
 
 - **改時間的確認框**：原本的時間用灰色細字，新的時間用粗黑字寫在下一行，箭頭固定在新時間前面，不會單獨占一行。文字放大到一屏放不下時，下緣有一道影子，表示下面還有按鈕。
 - **「刪好了」和「去 Google 日曆刪」**：步驟單第 3 步和清單上的提醒用同一個順序，「去 Google 日曆刪」是主要的按鈕。
@@ -4652,7 +4652,7 @@ clinic's own site. The owner selected the repository schedule later on
 
 ## CALENDAR-LEFTOVERS-2026-12-27 日曆審核以前記下的小瑕疵
 
-決策人：負責人（2026-12-27），原話「有瑕疵都要一起修掉，不要留到下次」「之前有记录的小瑕疵也一起处理掉」，由協調會話轉達；下面的作法是我方照這句話定的。未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。
+決策人：負責人（2026-12-27），[原話](phase-1-owner-words.md#calendar-leftovers-2026-12-27)，由協調會話轉達；下面的作法是我方照這句話定的。未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。
 
 - **先問一次再送出**：「新增忙碌時段」「採用 Google 的忙碌時間」和其他會寫入的按鈕一樣，先跳確認框。確認框寫出診所這段時間會變成什麼、Google 日曆不變，以及按錯了要去 Google 日曆改哪一格。
 - **操作太快被擋下**：伺服器說操作太快（`RATE_LIMITED`）時，請求還沒開始做，畫面寫「沒有完成，資料沒有變。操作太快了，請等一分鐘再按。」，按鈕可以再按。沒有這個代碼的 429 與伺服器錯誤照舊寫「不確定有沒有完成」。前一次結果不明、這一次才被擋下的，仍寫「不確定」：可能就是前一次做好的。
