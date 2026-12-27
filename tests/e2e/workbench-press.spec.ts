@@ -54,11 +54,12 @@ async function holdRefresh(page: Page, fails: boolean) {
 }
 
 type Press = { down: () => Promise<void>; up: () => Promise<void> };
-type Hand = '滑鼠' | '手指';
+type Hand = '滑鼠' | '手指' | '手指，click 晚 25ms 到';
 
 /**
- * 在這顆按鈕中間按下、放開。手指在 Chromium 用 CDP 送真的觸控；WebKit 沒有 CDP，在頁面裡
- * 照手機的順序模擬：pointerup，隔 25ms，再對那個位置當時的東西送 click。
+ * 在這顆按鈕中間按下、放開。手指在 Chromium 用 CDP 送真的觸控，但電腦上 pointerup 和 click
+ * 幾乎同時到，看不出手機上「放開後隔一下才有 click」的問題；WebKit 也沒有 CDP。所以另外在頁面裡
+ * 照手機的順序模擬（不是真的觸控）：pointerup，隔 25ms，再對那個位置當時的東西送 click。
  */
 async function pressOn(
   page: Page,
@@ -74,7 +75,7 @@ async function pressOn(
     await page.mouse.move(x, y);
     return { down: () => page.mouse.down(), up: () => page.mouse.up() };
   }
-  if (test.info().project.name.startsWith('chromium')) {
+  if (hand === '手指' && test.info().project.name.startsWith('chromium')) {
     const cdp = await page.context().newCDPSession(page);
     const touch = async (type: 'touchStart' | 'touchEnd') => {
       await cdp.send('Input.dispatchTouchEvent', {
@@ -132,6 +133,7 @@ const cardA = (page: Page) =>
 
 const HANDS = [
   ['手指', 390, 844],
+  ['手指，click 晚 25ms 到', 390, 844],
   ['滑鼠', 390, 844],
   ['滑鼠', 1280, 900]
 ] as const;
@@ -140,7 +142,7 @@ for (const [hand, width, height] of HANDS)
   test.describe(`${hand}，${width}px`, () => {
     test.use({
       viewport: { width, height },
-      ...(hand === '手指' ? { hasTouch: true, isMobile: true } : {})
+      ...(hand !== '滑鼠' ? { hasTouch: true, isMobile: true } : {})
     });
 
     const ACTIONS = {
@@ -184,30 +186,34 @@ for (const [hand, width, height] of HANDS)
           );
         });
 
-    test('備註打到一半時更新剛好讀完：按「儲存」照樣存得到', async ({
-      page
-    }) => {
-      const { posted } = await openToday(page);
-      const card = cardA(page);
-      await openCard(card);
-      const save = card
-        .locator('.notes-form')
-        .getByRole('button', { name: '儲存' });
-      await card.locator('.appt-note-input').fill('要輪椅');
-      const press = await pressOn(page, save, hand);
-      const answer = await holdRefresh(page, false);
-      const clicks = await watchClicks(page, save);
-      const before = await save.boundingBox();
-      await press.down();
-      await answer();
-      expect(await save.boundingBox()).toEqual(before);
-      await press.up();
-      await expect(page.locator('#status')).toContainText('備註已更新');
-      expect(await clicks()).toEqual([true]);
-      expect(posted.map(({ path }) => path.split('/').pop())).toEqual([
-        'notes'
-      ]);
-    });
+    for (const [what, fails] of [
+      ['讀完', false],
+      ['讀不到', true]
+    ] as const)
+      test(`備註打到一半時更新剛好${what}：按「儲存」照樣存得到`, async ({
+        page
+      }) => {
+        const { posted } = await openToday(page);
+        const card = cardA(page);
+        await openCard(card);
+        const save = card
+          .locator('.notes-form')
+          .getByRole('button', { name: '儲存' });
+        await card.locator('.appt-note-input').fill('要輪椅');
+        const press = await pressOn(page, save, hand);
+        const answer = await holdRefresh(page, fails);
+        const clicks = await watchClicks(page, save);
+        const before = await save.boundingBox();
+        await press.down();
+        await answer();
+        expect(await save.boundingBox()).toEqual(before);
+        await press.up();
+        await expect(page.locator('#status')).toContainText('備註已更新');
+        expect(await clicks()).toEqual([true]);
+        expect(posted.map(({ path }) => path.split('/').pop())).toEqual([
+          'notes'
+        ]);
+      });
 
     test('存好的結果回來時正按著別的按鈕：那一下照樣算數', async ({ page }) => {
       await openToday(page);
