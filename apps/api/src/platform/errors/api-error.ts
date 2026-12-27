@@ -115,7 +115,9 @@ export class ConflictError extends PlatformError {
   public readonly apiCode = 'CONFLICT' as const;
   public constructor(
     public readonly missingSteps?: readonly BusinessTerminationMissingStep[],
-    public readonly reason?: ApiErrorReason
+    public readonly reason?: ApiErrorReason,
+    /** Replaces the reason's fixed sentence; only text safe for the caller. */
+    public readonly detail?: string
   ) {
     super('The requested state transition conflicts with current state.');
     this.name = 'ConflictError';
@@ -239,6 +241,18 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   // On this case or on another one; the message never says which.
   TERMINATION_EXPORT_ALREADY_SIGNED:
     '這份匯出已經登記簽收過了，不能再登記一次。如果是登記在另一案，這一案請重新匯出一份，下載並交給對方後再登記。',
+  TERMINATION_EXPORT_UNREADABLE:
+    '這份匯出的紀錄讀不懂，不能登記簽收。請找維護者，不要重複送出。',
+  // The repository adds the date and how long an export can be signed for.
+  TERMINATION_NOTICE_NOT_DUE:
+    '通知期還沒滿，現在不能登記。請看畫面上的「通知期限」，期滿後再登記。',
+  TERMINATION_RETURN_REQUIRED:
+    '要先登記「資料返還」，才能登記這一項。請在「確認項目」改選「資料返還」，登記好再回來登記這一項。',
+  TERMINATION_RECEIPT_EXISTS:
+    '這一項已經登記過了，不能再登記，也不能更正。內容要改的話，請找維護者。',
+  // Sent for review or cancelled; the case on screen shows which.
+  TERMINATION_CASE_CLOSED:
+    '這一案已經送交結案審查或取消，不再收登記。請按「重新整理清單」，再打開這一案看目前的狀態。',
   IDENTITY_REVIEW_OLD_RECORD_EXISTS:
     '還有以前封存的資料沒刪除，不能選「舊資料已刪除」。確定是不同的人，請按「不是同一人」；其他情況請找主管處理。',
   IDENTITY_REVIEW_RECORD_LIMIT:
@@ -459,8 +473,7 @@ function reasonOf(
 ): { reason?: ApiErrorReason; detail?: string } {
   let reason: ApiErrorReason | undefined;
   let detail: string | undefined;
-  if (error instanceof ConflictError) reason = error.reason;
-  else if (error instanceof DomainReasonError) {
+  if (error instanceof ConflictError || error instanceof DomainReasonError) {
     reason = error.reason;
     detail = error.detail;
   } else if (error instanceof DomainError)
