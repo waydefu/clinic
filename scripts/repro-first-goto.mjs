@@ -28,9 +28,9 @@ const PATHS = [
 ];
 
 const { finishDownloadsBeforeLeaving: wrap } =
-  arm === 'on'
-    ? await import('../tests/e2e/support/test.ts')
-    : await import('../tests/e2e/support/test-before.ts');
+  await import(
+    `../tests/e2e/support/test${{ on: '', early: '-early', lite: '-lite' }[arm] ?? '-before'}.ts`
+  );
 
 // Keep the protocol messages of every open page, by page proxy.
 const fromTest = createRequire(import.meta.resolve('@playwright/test'));
@@ -154,6 +154,7 @@ async function open() {
   try {
     await page.goto(`${path}?run=${id}`, { timeout: TIMEOUT });
     times.push(Date.now() - began);
+    (byPath[path].ms ??= []).push(Date.now() - began);
     // Taking the route away while the page still downloads must break nothing.
     if (path !== '/privacy' && number % 5 === 0) {
       total.lingered += 1;
@@ -212,6 +213,10 @@ await Promise.all(
 await within(browser.close(), 10_000);
 times.sort((a, b) => a - b);
 const at = (share) => times[Math.floor((times.length - 1) * share)];
+for (const one of Object.values(byPath)) {
+  const ms = (one.ms ?? []).sort((a, b) => a - b);
+  one.ms = [0.25, 0.5, 0.75].map((share) => ms[Math.floor((ms.length - 1) * share)]);
+}
 const result = {
   label,
   ...total,

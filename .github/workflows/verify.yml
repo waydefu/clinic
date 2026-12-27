@@ -4,9 +4,13 @@ name: verify
 # the first goto of a new WebKit page never finishes. It is never merged.
 on:
   workflow_dispatch:
+    inputs:
+      runs:
+        description: JSON list of <arm>-<load>-<machine>
+        required: true
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -19,22 +23,8 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      max-parallel: 10
       matrix:
-        # arm-load-machine. Loads, all with two cells of two browsers per machine:
-        #   q150x4  each cell may use 1.5 CPUs (cgroup quota), four loops a browser
-        #   q100x4  each cell may use 1 CPU
-        #   q150x8  each cell may use 1.5 CPUs, eight loops a browser
-        #   pinx8   each cell pinned to two CPUs, eight loops a browser
-        run:
-          - off-q150x4-2
-          - on-q150x4-1
-          - on-q150x4-2
-          - on-q150x4-3
-          - on-q150x4-4
-          - on-q150x4-5
-          - on-q150x4-6
-          - nocoop-q150x4-1
+        run: ${{ fromJSON(inputs.runs) }}
     env:
       RUN: ${{ matrix.run }}
       SECONDS_PER_BROWSER: '1200'
@@ -85,6 +75,8 @@ jobs:
           IFS=- read -r ARM LOAD MACHINE <<< "$RUN"
           export ARM MACHINE="$LOAD-$MACHINE" LOOPS="${LOAD##*x}"
           export RUN_SECONDS="$SECONDS_PER_BROWSER"
+          # cix1: two browsers with one page at a time, like the two CI workers.
+          if [ "$LOAD" = cix1 ]; then export RUN_SECONDS=420; fi
           if [ "$ARM" = nocoop ]; then export REPRO_NO_COOP=true; fi
           TEST_ONLY_WEB_ENABLED=true WEB_ROOT=dist TEST_ONLY_WEB_PORT=3210 \
             node apps/web/server.mjs &
@@ -105,10 +97,12 @@ jobs:
               done
               printf 'cd %q\n' "$PWD"
               echo "BROWSER=$((cell * 2)) node scripts/repro-first-goto.mjs & one=\$!"
-              echo "BROWSER=$((cell * 2 + 1)) node scripts/repro-first-goto.mjs & two=\$!"
+              if [ "$LOAD" = cix1 ]; then two=true; else two='node scripts/repro-first-goto.mjs'; fi
+              echo "BROWSER=$((cell * 2 + 1)) $two & two=\$!"
               echo 'wait "$one"; wait "$two"'
             } > "$RUNNER_TEMP/cell-$cell.sh"
             case "$LOAD" in
+              cix1) bash "$RUNNER_TEMP/cell-$cell.sh" & ;;
               pin*)
                 taskset -c "$((cell * 2)),$((cell * 2 + 1))" \
                   bash "$RUNNER_TEMP/cell-$cell.sh" & ;;
