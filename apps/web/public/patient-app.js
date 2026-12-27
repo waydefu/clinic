@@ -35,6 +35,7 @@ import {
 import { renderTagOptions } from './modules/tag-picker.js';
 import { openPolicyDialog } from './modules/policy-dialog.js';
 import { isUpcomingSlot } from './modules/schedule-engine.js';
+import { lookupPhone } from './modules/patient-booking-management.js';
 import {
   DEFAULT_ANNOUNCEMENT_BODY,
   storageKey
@@ -1861,6 +1862,9 @@ elements['booking-management-dialog'].addEventListener('close', () => {
 elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   if (bookingSubmissionPending) return;
+  // 886 開頭的本國手機換成 09 開頭，欄位也換：客人看得到實際查的號碼。
+  const phoneField = elements['booking-lookup-phone'];
+  phoneField.value = lookupPhone(phoneField.value);
   const verification = lookupVerification();
   // 送出當下就記住：查詢途中關掉視窗會清空查詢表單，成功時不能再從欄位讀。
   const typedContact = [

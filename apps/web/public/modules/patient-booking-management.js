@@ -25,9 +25,21 @@ function managementError(code, message = PATIENT_LOOKUP_ERROR) {
   return new PatientBookingManagementError(code, message);
 }
 
+const without886 = (digits) =>
+  digits.startsWith('886') ? `0${digits.slice(3)}` : digits;
+
+/**
+ * 查詢回診送出前用：手機自動填入的 +886／886 本國手機換成 09 開頭的 10 碼，
+ * 其他輸入原樣回傳（OWNER-ANSWERS-2026-12-27）。
+ */
+export function lookupPhone(value) {
+  const typed = String(value ?? '');
+  const bare = typed.replace(/[^\p{L}\p{N}]/gu, '');
+  return /^8869\d{8}$/.test(bare) ? without886(bare) : typed;
+}
+
 function normalizedPhone(value) {
-  const digits = String(value ?? '').replace(/\D/g, '');
-  return digits.startsWith('886') ? `0${digits.slice(3)}` : digits;
+  return without886(String(value ?? '').replace(/\D/g, ''));
 }
 
 // 回診查詢只有「電話＋月日」一種方式（BOOKING-MINIMIZATION-2026-09-22）。

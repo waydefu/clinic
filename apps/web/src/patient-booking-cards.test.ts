@@ -4,7 +4,10 @@ import {
   managedCardHtml,
   returnInviteHtml
 } from '../public/modules/patient-booking-cards.js';
-import { patientRescheduleTargets } from '../public/modules/patient-booking-management.js';
+import {
+  lookupPhone,
+  patientRescheduleTargets
+} from '../public/modules/patient-booking-management.js';
 // @ts-expect-error — the repository gate is plain ESM with no type declarations.
 import { sourceWithParts } from '../../../scripts/web-merge.mjs';
 
@@ -23,6 +26,25 @@ const options = {
   busy: false,
   nowMs: NOW
 };
+
+// OWNER-ANSWERS-2026-12-27：手機自動填入的 886 本國手機，查詢前換成 09 開頭。
+describe('return lookup phone', () => {
+  it.each([
+    ['+886912345678', '0912345678'],
+    ['886 912-345-678', '0912345678'],
+    ['(+886) 912.345.678', '0912345678'],
+    ['0912345678', '0912345678'],
+    // 外國號碼、市話、少一碼、多一碼都原樣送出。
+    ['+1 415-555-0100', '+1 415-555-0100'],
+    ['+886 2 2577 1314', '+886 2 2577 1314'],
+    ['886 912-345-67', '886 912-345-67'],
+    ['+886 0912 345 678', '+886 0912 345 678'],
+    ['分機 886912345678', '分機 886912345678'],
+    ['', '']
+  ])('%j → %j', (typed, sent) => {
+    expect(lookupPhone(typed)).toBe(sent);
+  });
+});
 
 describe('return invite card', () => {
   it('names the masked patient and the Taipei due date', () => {
