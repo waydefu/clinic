@@ -129,7 +129,7 @@ export class BusinessTerminationApplicationService {
       request.receiptKind === 'data_return' &&
       !BusinessExportIdSchema.safeParse(request.exportId).success
     ) {
-      throw new ConflictError();
+      throw new ConflictError(undefined, 'TERMINATION_EXPORT_NOT_FOUND');
     }
     const now = this.nowUtc();
     const check = await assertSensitive(
