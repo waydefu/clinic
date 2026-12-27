@@ -72,6 +72,39 @@ const box = (target: Locator) =>
 const color = (target: Locator) =>
   target.evaluate((node) => getComputedStyle(node).color);
 
+for (const [width, percent] of [
+  [320, 100],
+  [320, 200],
+  [390, 200]
+] as const)
+  test(`${width} 寬、文字 ${percent}%：改期、取消、加上注意的表單不比卡片寬`, async ({
+    page
+  }) => {
+    await openStaff(page, { width, role: 'admin' });
+    await showPanel(page, 'appointments-section');
+    if (percent > 100) await doubleText(page, percent);
+    const card = row(page, '陳小安', '#appointments');
+    await openCard(card);
+    for (const button of [
+      '[data-card-reschedule]',
+      '[data-appointment-action="cancel"]',
+      '[data-appointment-action="flag_set"]'
+    ]) {
+      await card.locator(button).first().click();
+      const panel = card.locator('.appt-panel:visible');
+      await expect(panel).toHaveCount(1);
+      await settle(page);
+      const out = await panel.evaluate((node) => {
+        const { right } = node.getBoundingClientRect();
+        return [...node.querySelectorAll('*')]
+          .filter((part) => part.checkVisibility())
+          .filter((part) => part.getBoundingClientRect().right > right + 0.5)
+          .map((part) => `${part.tagName}.${part.className}`);
+      });
+      expect(out).toEqual([]);
+    }
+  });
+
 test.describe('改期的月曆', () => {
   for (const theme of ['light', 'warm', 'dark'])
     test(`${theme}：不能約的日子和「建立預約」一樣淡，不和內文一樣黑`, async ({

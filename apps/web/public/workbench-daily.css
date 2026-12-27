@@ -855,6 +855,7 @@
   border-radius: var(--radius-md);
   display: grid;
   gap: var(--space-xs);
+  grid-template-columns: minmax(0, 1fr);
   padding: var(--space-sm);
   width: 100%;
 }
