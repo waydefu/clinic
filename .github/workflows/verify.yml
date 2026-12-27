@@ -21,21 +21,19 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
+        # arm-load-machine. Loads, all with two cells of two browsers per machine:
+        #   q150x4  each cell may use 1.5 CPUs (cgroup quota), four loops a browser
+        #   q100x4  each cell may use 1 CPU
+        #   q150x8  each cell may use 1.5 CPUs, eight loops a browser
+        #   pinx8   each cell pinned to two CPUs, eight loops a browser
         run:
-          - off-1
-          - off-2
-          - on-1
-          - on-2
-          - on-3
-          - on-4
-          - on-5
-          - on-6
-          - nocoop-1
-          - nocoop-2
+          - off-q150x4-1
+          - off-q100x4-1
+          - off-q150x8-1
+          - off-pinx8-1
     env:
       RUN: ${{ matrix.run }}
-      SECONDS_PER_BROWSER: '1320'
-      LOOPS: '4'
+      SECONDS_PER_BROWSER: '600'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,8 +78,9 @@ jobs:
       - name: Measure
         run: |
           set -euo pipefail
-          nproc
-          export ARM="${RUN%-*}" MACHINE="${RUN##*-}"
+          IFS=- read -r ARM LOAD MACHINE <<< "$RUN"
+          export ARM MACHINE="$LOAD-$MACHINE" LOOPS="${LOAD##*x}"
+          export RUN_SECONDS="$SECONDS_PER_BROWSER"
           if [ "$ARM" = nocoop ]; then export REPRO_NO_COOP=true; fi
           TEST_ONLY_WEB_ENABLED=true WEB_ROOT=dist TEST_ONLY_WEB_PORT=3210 \
             node apps/web/server.mjs &
@@ -91,13 +90,30 @@ jobs:
             sleep 0.2
           done
           curl -fsSI http://127.0.0.1:3210/privacy | grep -i opener || echo 'no opener policy'
-          # Two cells per machine, each two browsers of four loops on two CPUs.
-          if [ "$ARM" = off ]; then export OPENS=1000; fi
+          # A quota stops each process of the cell on its own for part of every
+          # 100 ms, which is what puts messages out of order.
           pids=()
-          for browser in 0 1 2 3; do
-            BROWSER="$browser" RUN_SECONDS="$SECONDS_PER_BROWSER" \
-              taskset -c "$([ "$browser" -lt 2 ] && echo 0,1 || echo 2,3)" \
-              node scripts/repro-first-goto.mjs &
+          for cell in 0 1; do
+            {
+              echo 'set -euo pipefail'
+              for name in PATH HOME ARM MACHINE LOOPS RUN_SECONDS; do
+                printf 'export %s=%q\n' "$name" "${!name}"
+              done
+              printf 'cd %q\n' "$PWD"
+              echo "BROWSER=$((cell * 2)) node scripts/repro-first-goto.mjs & one=\$!"
+              echo "BROWSER=$((cell * 2 + 1)) node scripts/repro-first-goto.mjs & two=\$!"
+              echo 'wait "$one"; wait "$two"'
+            } > "$RUNNER_TEMP/cell-$cell.sh"
+            case "$LOAD" in
+              pin*)
+                taskset -c "$((cell * 2)),$((cell * 2 + 1))" \
+                  bash "$RUNNER_TEMP/cell-$cell.sh" & ;;
+              q*)
+                quota="${LOAD#q}"
+                sudo systemd-run --scope --quiet -p "CPUQuota=${quota%x*}%" \
+                  --uid="$(id -u)" --gid="$(id -g)" \
+                  bash "$RUNNER_TEMP/cell-$cell.sh" & ;;
+            esac
             pids+=("$!")
           done
           for pid in "${pids[@]}"; do wait "$pid"; done
