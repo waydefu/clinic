@@ -1,5 +1,5 @@
 // 工作臺排版與操作的收尾（W-20261227-workbench-look-tail）的截圖：同一份腳本拍改之前、改之後。
-// 390 與 1280 三個主題；320 與文字 200% 只拍淺色。假資料與拍法在 shots.ts。
+// 390 與 1280 三個主題，營業時間與卡片裡的表單加拍 768、820；320 與文字 200% 只拍淺色。假資料與拍法在 shots.ts。
 /* eslint-disable */
 // @ts-nocheck
 import { expect, test } from '../e2e/support/test';
@@ -34,6 +34,28 @@ async function reschedule(page, big, take) {
   await waitForScrollIdle(page);
   await page.waitForTimeout(400);
   await take('改期');
+}
+// 展開的卡片裡另外兩張小表單：選項與欄位名的字色。
+async function forms(page, big, take) {
+  await staff(page, 'admin');
+  await go(page, 'appointments-section');
+  if (big) await doubleText(page);
+  await page.locator('#appointment-search').fill('陳小安');
+  await page.waitForTimeout(600);
+  const card = page
+    .locator('#appointments [data-appointment-card]')
+    .filter({ hasText: '陳小安' })
+    .filter({ hasText: '14:30' });
+  await openCard(card);
+  for (const [name, action] of [
+    ['取消', 'cancel'],
+    ['加上注意', 'flag_set']
+  ]) {
+    await card.locator(`[data-appointment-action="${action}"]`).click();
+    await waitForScrollIdle(page);
+    await page.waitForTimeout(400);
+    await take(name);
+  }
 }
 async function register(page, big, take) {
   await staff(page, 'front');
@@ -98,6 +120,7 @@ for (const [width, height] of [
     });
     test('找預約', ({ page }) => find(page, false, page1(page, ALL)));
     test('改期', ({ page }) => reschedule(page, false, page1(page, ALL)));
+    test('取消與注意', ({ page }) => forms(page, false, page1(page, ALL)));
     test('登錄回診', ({ page }) => register(page, false, page1(page, ALL)));
     test('營業時間', ({ page }) => hours(page, false, page1(page, ALL)));
     test('確認框', ({ page }) => replace(page, page1(page, SHEET)));
@@ -106,6 +129,18 @@ for (const [width, height] of [
       await ready(page);
       await shot(page, '預約頁', ALL);
     });
+  });
+
+// 平板：營業時間與卡片裡的表單。
+for (const [width, height] of [
+  [768, 1024],
+  [820, 1180]
+])
+  test.describe(`${width}`, () => {
+    test.use({ viewport: { width, height } });
+    test('改期', ({ page }) => reschedule(page, false, page1(page, ALL)));
+    test('取消與注意', ({ page }) => forms(page, false, page1(page, ALL)));
+    test('營業時間', ({ page }) => hours(page, false, page1(page, ALL)));
   });
 
 for (const [width, big] of [
@@ -129,6 +164,7 @@ for (const [width, big] of [
     });
     test('找預約', ({ page }) => find(page, big, take(page)));
     test('改期', ({ page }) => reschedule(page, big, take(page)));
+    test('取消與注意', ({ page }) => forms(page, big, take(page)));
     test('登錄回診', ({ page }) => register(page, big, take(page)));
     test('營業時間', ({ page }) => hours(page, big, take(page)));
     test('預約頁', async ({ page }) => {
