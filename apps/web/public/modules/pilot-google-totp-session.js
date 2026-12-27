@@ -3,8 +3,9 @@
 // Enrollment and second-factor sign-in are intentionally different.
 // `factors.enroll()` persists a TOTP factor on the Identity Platform
 // account; it does not prove `firebase.sign_in_second_factor === 'totp'`
-// on the ID token. Server session creation remains the authority and
-// still requires that claim. This module therefore:
+// on the ID token. Server session creation remains the authority and, while
+// `client-config` says `loginSecondFactor: 'firebase'` (or, from an older API,
+// says nothing), still requires that claim. This module therefore:
 //
 // 1. after a successful first-time enroll, signs Firebase Auth out and
 //    asks for an explicit fresh Google login plus TOTP challenge;
@@ -12,6 +13,10 @@
 //    has an enrolled factor (MFA resolve or a restored session);
 // 3. on `AUTHENTICATION_REQUIRED` from that exchange, signs out the
 //    stale first-factor IndexedDB user so the next click can raise MFA.
+//
+// With `loginSecondFactor: 'none'` (STAFF-STEP-UP-2026-12-17) signing in is
+// Google alone: nobody is enrolled, and an account that still carries the old
+// factor is asked for its code because Firebase itself insists on it.
 //
 // Firebase objects are injected so unit tests do not need a real Auth
 // backend, DOM, or ID token.
@@ -31,6 +36,8 @@ export const STALE_FIRST_FACTOR_REAUTH_MESSAGE =
 // 驗證碼已經通過才走到這句；同一個 401 也有別的原因，所以只說「可能」。
 export const SIGN_IN_REFUSED_MESSAGE =
   '還是無法登入，這個 Google 帳號可能沒有工作臺的使用權限。請改用其他帳號登入，或請主管確認。';
+
+export const SESSION_EXPIRED_MESSAGE = '登入已經過期，請再登入一次。';
 
 // 和 src/reauth-totp-dialog.js 的輸錯驗證碼訊息相同。
 const WRONG_TOTP_CODE_MESSAGE =
@@ -377,9 +384,11 @@ export async function runWorkbenchCalendarPilotLogout(ports) {
  *   getIdToken(user, forceRefresh: boolean): Promise<string>
  *   createCalendarSession(idToken): Promise<{ csrfToken: string, role?: string }>
  *   storage: { setItem(name, value): void, removeItem(name): void }
+ *   loginSecondFactor?: 'firebase' | 'none'  // 伺服器 client-config 的值；沒有就是 firebase
  * }
  */
 export async function completeGoogleSignIn(ports) {
+  const googleOnly = ports.loginSecondFactor === 'none';
   let redirectResult;
   let passedSecondFactor = false;
   try {
@@ -419,7 +428,7 @@ export async function completeGoogleSignIn(ports) {
     return { outcome: CALENDAR_PILOT_AUTH_OUTCOME.NOT_AUTHENTICATED };
 
   const factors = ports.multiFactor(user);
-  if (factors.enrolledFactors.length === 0) {
+  if (!googleOnly && factors.enrolledFactors.length === 0) {
     const secret = await ports.totp.generateSecret(await factors.getSession());
     const code = await ports.promptTotp({ enrollmentKey: secret.secretKey });
     try {
@@ -444,11 +453,17 @@ export async function completeGoogleSignIn(ports) {
   } catch (error) {
     if (!isCalendarPilotSessionAuthenticationRequired(error)) throw error;
     await abandonFirebaseClientSession(ports);
+    // 只用 Google 登入時沒有「還差驗證碼」：剛選完帳號就被拒是這個帳號進不來，
+    // 瀏覽器自己留著的舊登入被拒是過期了。
+    const refused =
+      passedSecondFactor || (googleOnly && Boolean(redirectResult?.user));
     return {
       outcome: CALENDAR_PILOT_AUTH_OUTCOME.NEEDS_REAUTHENTICATION,
-      message: passedSecondFactor
+      message: refused
         ? SIGN_IN_REFUSED_MESSAGE
-        : STALE_FIRST_FACTOR_REAUTH_MESSAGE
+        : googleOnly
+          ? SESSION_EXPIRED_MESSAGE
+          : STALE_FIRST_FACTOR_REAUTH_MESSAGE
     };
   }
 

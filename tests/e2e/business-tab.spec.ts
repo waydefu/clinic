@@ -1797,9 +1797,10 @@ test.describe('用量與匯出工作區', () => {
     const protectedWrites = writes.filter(
       (write) =>
         write.path.endsWith('/archive') ||
+        write.path.endsWith('/legal-hold') ||
         write.path.endsWith('/permanent-delete')
     );
-    expect(protectedWrites.length).toBe(4);
+    expect(protectedWrites.length).toBe(6);
     for (const write of protectedWrites) {
       expect(write.headers['x-reauth-id-token']).toBe('synthetic-fresh-token');
       expect(write.headers['x-csrf-token']).toBe('csrf_synthetic_test');

@@ -104,9 +104,12 @@ describe('SensitiveOperationGate in server mode', () => {
       ...(h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`) as object),
       revokedAt: new Date(h.clock.ms).toISOString()
     });
-    await expect(h.gate.assertFresh(input(h))).rejects.toBeInstanceOf(
-      AuthenticationRequiredError
-    );
+    // Still an ended session (401) for the operations that answer 403 to a
+    // refused re-login: there is no re-login in this mode.
+    for (const extra of [{}, { reauthRefusal: 'denied' }])
+      await expect(h.gate.assertFresh(input(h, extra))).rejects.toBeInstanceOf(
+        AuthenticationRequiredError
+      );
   });
 
   it('refuses after the user ends the verification', async () => {
@@ -264,7 +267,7 @@ describe('confirming a passed check inside the transaction', () => {
 });
 
 describe('SensitiveOperationGate in firebase mode', () => {
-  it('asks only the re-login verifier, and only for the seven that always did', async () => {
+  it('asks only the re-login verifier, and not for the download', async () => {
     const reauthentication = vi.fn(() => Promise.resolve());
     const h = makeHarness({ mode: 'firebase', reauthentication });
     const fresh = await h.gate.assertFresh(
@@ -299,6 +302,25 @@ describe('SensitiveOperationGate in firebase mode', () => {
     await expect(h.gate.assertFresh(input(h))).rejects.toBeInstanceOf(
       AuthenticationRequiredError
     );
+  });
+
+  it('answers 403 to a refused re-login only where the operation asked for it', async () => {
+    const failing = (error: Error) =>
+      makeHarness({
+        mode: 'firebase',
+        reauthentication: () => Promise.reject(error)
+      });
+    const denied = failing(new AuthenticationRequiredError());
+    expect(
+      await refusal(
+        denied.gate.assertFresh(input(denied, { reauthRefusal: 'denied' }))
+      )
+    ).toBe('AUTHORIZATION_DENIED');
+    // Anything else that goes wrong is not a refusal and is passed on as it is.
+    const outage = failing(new Error('synthetic outage'));
+    await expect(
+      outage.gate.assertFresh(input(outage, { reauthRefusal: 'denied' }))
+    ).rejects.toThrow('synthetic outage');
   });
 });
 

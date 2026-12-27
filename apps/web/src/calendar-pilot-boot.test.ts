@@ -111,6 +111,7 @@ function bootHarness(options: {
   readonly signIn?: () => Promise<unknown>;
   readonly values?: Record<string, string>;
   readonly search?: string;
+  readonly clientConfig?: Record<string, unknown>;
 }) {
   const values: Record<string, string> = options.values ?? {
     calPilotCsrf: 'synthetic_csrf',
@@ -144,7 +145,7 @@ function bootHarness(options: {
           Promise.resolve(
             url.endsWith('/me')
               ? { actorId: 'synthetic_actor', actorRole: 'manager' }
-              : {}
+              : (options.clientConfig ?? {})
           )
       })
     )
@@ -295,6 +296,22 @@ describe('bootCalendarPilot load and sign-in failures', () => {
       await run.boot();
       expect(run.ops.handoffToStaffWorkbench).toHaveBeenCalledOnce();
       expect(run.storage.getItem('signinMotion')).toBe(expected);
+    }
+  );
+
+  // 舊版 API 沒有這一欄：照樣是 undefined，登入模組當成 firebase。
+  it.each([
+    [{ loginSecondFactor: 'none' }, 'none'],
+    [{ loginSecondFactor: 'firebase' }, 'firebase'],
+    [{}, undefined]
+  ])(
+    'hands the server login mode of %j to the sign-in',
+    async (clientConfig, loginSecondFactor) => {
+      const run = bootHarness({ values: {}, clientConfig });
+      await run.boot();
+      expect(run.ops.completeGoogleSignIn).toHaveBeenCalledWith({
+        loginSecondFactor
+      });
     }
   );
 

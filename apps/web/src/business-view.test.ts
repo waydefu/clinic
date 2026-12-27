@@ -676,6 +676,24 @@ describe('requestBusinessApi reauthentication discard', () => {
     ).rejects.toThrow();
     expect(seen).not.toHaveBeenCalled();
   });
+
+  // 法律保全（和刪除預約）的憑證不收時回 403：沿用中的那一份也要丟，下次才會真的重新登入。
+  it('discards the token a 403 refused', async () => {
+    const target = new EventTarget();
+    const seen = vi.fn();
+    target.addEventListener('beauessence:reauth-discard', seen);
+    await expect(
+      requestBusinessApi('/v1/business-delivery/retention/legal-hold', {
+        method: 'POST',
+        body: {},
+        storage: storage(),
+        fetchImpl: denied('AUTHORIZATION_DENIED'),
+        reauthToken: 'token',
+        target: target as never
+      })
+    ).rejects.toThrow();
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('createBusinessWriteRunner offline message', () => {
@@ -1711,7 +1729,9 @@ describe('開頁時驗證碼模組沒載到', () => {
     terminations = 0,
     slowRefusal = false,
     // 上線日已經確認過：畫面改成「更正上線日」。
-    launched = false
+    launched = false,
+    // 舊模式：伺服器不收這份重新登入，回 403。
+    denied = false
   } = {}) {
     vi.stubGlobal('document', {
       createElement: (tag: string) => new FakeNode(tag),
@@ -1732,7 +1752,11 @@ describe('開頁時驗證碼模組沒載到', () => {
     let verified = false;
     let answer = () => {};
     // allow()：舊模式，伺服器不要求驗證碼。
-    const sent: { path: string; key: string | undefined }[] = [];
+    const sent: {
+      path: string;
+      key: string | undefined;
+      token: string | undefined;
+    }[] = [];
     const fetchImpl = vi.fn((path: string, init: RequestInit) => {
       if (path === '/v1/staff-step-up/verify') {
         verified = true;
@@ -1786,8 +1810,18 @@ describe('開頁時驗證碼模組沒載到', () => {
           path,
           key: init.body
             ? JSON.parse(init.body as string).idempotencyKey
-            : undefined
+            : undefined,
+          token: (init.headers as Record<string, string>)['x-reauth-id-token']
         });
+        if (denied)
+          return Promise.resolve(
+            reply(403, {
+              error: {
+                code: 'AUTHORIZATION_DENIED',
+                message: '您沒有執行這項操作的權限。'
+              }
+            })
+          );
         if (!verified && slowRefusal)
           return new Promise((resolve) => {
             answer = () => resolve(refused());
@@ -1834,12 +1868,15 @@ describe('開頁時驗證碼模組沒載到', () => {
       history: { replaceState() {} }
     });
     // Google 重新登入：立刻回一個合成 token。
-    const reauth = vi.fn((event: any) => {
+    const finishReauth = (event: any, result: object) => {
       const done = Object.assign(new Event('beauessence:reauth-result'), {
-        detail: { requestId: event.detail.requestId, idToken: 'token' }
+        detail: { requestId: event.detail.requestId, ...result }
       });
       queueMicrotask(() => target.dispatchEvent(done));
-    });
+    };
+    const reauth = vi.fn((event: any) =>
+      finishReauth(event, { idToken: 'token' })
+    );
     target.addEventListener('beauessence:reauth-request', reauth);
     const dispose = initializeBusinessView({
       root,
@@ -1873,6 +1910,7 @@ describe('開頁時驗證碼模組沒載到', () => {
       field,
       status,
       reauth,
+      finishReauth,
       text: () => content.textContent,
       release: () => release(),
       answer: () => answer(),
@@ -1930,12 +1968,53 @@ describe('開頁時驗證碼模組沒載到', () => {
     await settle();
     view.button('選這位').click();
     view.field('hold').value = 'true';
-    view.submit('更新法律保全');
+    view.submit('重新登入並更新法律保全');
     await settle();
     expect(view.prompt).toHaveBeenCalledTimes(1);
     expect(view.sent).toHaveLength(2);
     expect(view.sent[1]!.key).toBe(view.sent[0]!.key);
     expect(view.status()).toContain('法律保全已設定');
+  });
+
+  // 驗證碼模組沒載入＝舊模式（或查不到）：設定與解除都要先重新登入（STAFF-STEP-UP-2026-12-17）。
+  it.each(['true', 'false'])(
+    '舊模式更新法律保全（%s）：先重新登入再送出，沒重新登入就不送',
+    async (hold) => {
+      const view = mount();
+      view.allow();
+      await settle();
+      view.field('patientSearch').value = '王小明';
+      view.submit('找患者');
+      await settle();
+      view.button('選這位').click();
+      view.field('hold').value = hold;
+      view.reauth.mockImplementationOnce((event: any) =>
+        view.finishReauth(event, { error: '重新登入已取消' })
+      );
+      view.submit('重新登入並更新法律保全');
+      expect(view.reauth).toHaveBeenCalledTimes(1);
+      await settle();
+      expect(view.sent).toHaveLength(0);
+      expect(view.status()).toContain('重新登入已取消');
+      view.submit('重新登入並更新法律保全');
+      await settle();
+      expect(view.reauth).toHaveBeenCalledTimes(2);
+      expect(view.sent).toHaveLength(1);
+      expect(view.sent[0]!.token).toBe('token');
+      expect(view.prompt).not.toHaveBeenCalled();
+    }
+  );
+
+  it('舊模式更新法律保全被回 403：說明重新登入沒通過，不只說沒有權限', async () => {
+    const view = mount({ denied: true });
+    await settle();
+    view.field('patientSearch').value = '王小明';
+    view.submit('找患者');
+    await settle();
+    view.button('選這位').click();
+    view.submit('重新登入並更新法律保全');
+    await settle();
+    expect(view.status()).toBe('重新登入沒有通過，或沒有權限。請再試一次。');
   });
 
   it('第二次還是載不到：說明原因、按鈕可再按，下次再載', async () => {
@@ -1973,7 +2052,7 @@ describe('開頁時驗證碼模組沒載到', () => {
     await settle();
     view.pick('王小明');
     view.field('hold').value = 'true';
-    view.submit('更新法律保全');
+    view.submit('重新登入並更新法律保全');
     await settle();
     expect(view.sent).toHaveLength(1);
   };
