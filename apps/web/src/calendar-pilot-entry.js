@@ -64,6 +64,7 @@ import {
 import { calendarBlockTakesSlot } from '../public/vendor/domain/calendar-slot-occupancy.js';
 import {
   allClear,
+  allDayParts,
   byDate,
   CLINIC_SOURCE,
   GOOGLE_SOURCE,
@@ -80,6 +81,7 @@ import {
   needsBooking,
   neverClosed,
   displayTime,
+  eventStart,
   taipeiDay,
   googleDayUrl,
   isGone,
@@ -100,6 +102,7 @@ import {
   takeoverBlock,
   phrases,
   textNode,
+  timed,
   timeParts,
   whenSpans
 } from './calendar-pilot-review.js';
@@ -727,7 +730,9 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
   const at = (item) =>
     item?.startsAt
       ? ` ${(candidate.kind.includes('block') ? rangeParts(item.startsAt, item.endsAt) : timeParts(item.startsAt)).join('')}`
-      : '';
+      : item?.allDay
+        ? ` ${allDayParts(item.allDay).join('')}`
+        : '';
   const google = at(candidate);
   // 結果訊息寫出是哪一天幾點：卡片這時已經不在清單上，看不到「這段時間」是哪段。
   // 手機上最多兩行（狀態列預留的高度）：再多會把清單往下推，Safari 不會自己捲回來。
@@ -922,7 +927,7 @@ function addTakeoverNote(item, text) {
 
 function openInGoogle(candidate, label = '在 Google 日曆打開') {
   const link = textNode('a', 'cp-button', label);
-  link.href = googleDayUrl(candidate.startsAt);
+  link.href = googleDayUrl(eventStart(candidate));
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   return link;
@@ -1442,6 +1447,7 @@ const shared = {
   takesSlot: calendarBlockTakesSlot,
   phrases,
   textNode,
+  timed,
   timeParts,
   whenFree,
   whenSpans
