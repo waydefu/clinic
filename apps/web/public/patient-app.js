@@ -35,7 +35,6 @@ import {
 import { renderTagOptions } from './modules/tag-picker.js';
 import { openPolicyDialog } from './modules/policy-dialog.js';
 import { isUpcomingSlot } from './modules/schedule-engine.js';
-import { lookupPhone } from './modules/patient-booking-management.js';
 import {
   DEFAULT_ANNOUNCEMENT_BODY,
   storageKey
@@ -45,6 +44,7 @@ import {
   formatFullDate,
   formatTime,
   groupSlotsByDate,
+  lookupPhone,
   spriteIcon
 } from './modules/ui-format.js';
 import { apiClient } from './modules/api-client.js';

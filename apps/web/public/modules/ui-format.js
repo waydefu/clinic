@@ -154,3 +154,17 @@ export const spriteIcon = (id) =>
 export function emptyState(title, description, mark = spriteIcon('cal')) {
   return `<div class="empty-state"><span class="empty-state-icon" aria-hidden="true">${mark}</span><div><strong>${escapeHtml(title)}</strong><p>${phraseHtml(description)}</p></div></div>`;
 }
+
+/** 886 開頭的本國電話換成 0 開頭；只收純數字。 */
+export const without886 = (digits) =>
+  digits.startsWith('886') ? `0${digits.slice(3)}` : digits;
+
+/**
+ * 查詢回診送出前用：手機自動填入的 +886／886 本國手機換成 09 開頭的 10 碼，
+ * 其他輸入原樣回傳（OWNER-ANSWERS-2026-12-27）。
+ */
+export function lookupPhone(value) {
+  const typed = String(value ?? '');
+  const bare = typed.replace(/[^\p{L}\p{N}]/gu, '');
+  return /^8869\d{8}$/.test(bare) ? without886(bare) : typed;
+}

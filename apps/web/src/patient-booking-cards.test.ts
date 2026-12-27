@@ -4,10 +4,8 @@ import {
   managedCardHtml,
   returnInviteHtml
 } from '../public/modules/patient-booking-cards.js';
-import {
-  lookupPhone,
-  patientRescheduleTargets
-} from '../public/modules/patient-booking-management.js';
+import { patientRescheduleTargets } from '../public/modules/patient-booking-management.js';
+import { lookupPhone } from '../public/modules/ui-format.js';
 // @ts-expect-error — the repository gate is plain ESM with no type declarations.
 import { sourceWithParts } from '../../../scripts/web-merge.mjs';
 

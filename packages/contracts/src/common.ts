@@ -105,7 +105,7 @@ export const PRIVACY_NOTICE_VERSIONS = {
   // 線上預約不收需求標籤，告知不再提（OWNER-ANSWERS-2026-12-27）。
   'privacy-v3': {
     displayVersion: '2026-12-27-draft',
-    sha256: '593eecc1177e8f87da90be63faba89e4fa9f59b0ca9efee9f3b145b026a65758'
+    sha256: '47becba2c51c31ecf84af5895246ad542d665f7fce26c9282c74cd3bcf98e3cc'
   }
 } as const;
 
