@@ -18,7 +18,9 @@ import {
 } from '@beauessence/contracts';
 import {
   CALENDAR_INBOUND_AUDIT_ACTIONS,
+  formatSyntheticAppointmentTitle,
   isUtcIsoTimestamp,
+  parseCalendarEntry,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
 import { takeoverClaimId } from '@beauessence/domain/calendar-takeover.node';
@@ -324,7 +326,8 @@ export class FirestoreCalendarSyncRepository
 
   public async matchesManagedProjection(
     linkId: string,
-    parsed: ParsedCalendarEntry
+    parsed: ParsedCalendarEntry,
+    deleted = false
   ) {
     const appointment = await this.db
       .collection(APPOINTMENTS)
@@ -352,16 +355,32 @@ export class FirestoreCalendarSyncRepository
       };
     }
     const data = stored.data;
-    const matches = !parsed.ok
-      ? data['status'] === 'cancelled'
-      : parsed.kind === 'appointment' &&
-        data['status'] === 'confirmed' &&
-        data['patientCode'] === parsed.patientCode &&
-        data['bookingKind'] === parsed.bookingKind &&
-        data['serviceId'] === parsed.serviceId &&
-        data['startsAt'] === parsed.startsAt &&
-        data['endsAt'] === parsed.endsAt;
-    return { matches, ...(readVersion === undefined ? {} : { readVersion }) };
+    const shows = (entry: ParsedCalendarEntry): boolean =>
+      entry.ok &&
+      entry.kind === 'appointment' &&
+      data['patientCode'] === entry.patientCode &&
+      data['bookingKind'] === entry.bookingKind &&
+      data['serviceId'] === entry.serviceId &&
+      data['startsAt'] === entry.startsAt &&
+      data['endsAt'] === entry.endsAt;
+    const version = readVersion === undefined ? {} : { readVersion };
+    if (data['status'] === 'cancelled')
+      return { matches: deleted || !parsed.ok, ...version };
+    if (!deleted)
+      return { matches: shows(parsed), confirmed: true as const, ...version };
+    return {
+      matches: false,
+      confirmed: true as const,
+      ...version,
+      lostBooking: parseCalendarEntry(
+        {
+          summary: formatSyntheticAppointmentTitle(data),
+          start: { dateTime: data.startsAt },
+          end: { dateTime: data.endsAt }
+        },
+        new Set([data.patientCode])
+      )
+    };
   }
 
   public async loadAdoptedBusy(
@@ -408,6 +427,52 @@ export class FirestoreCalendarSyncRepository
     return jobs.docs.some(
       (job) => job.data()['type'] === 'calendar_projection_requested'
     );
+  }
+
+  public async hasOtherEvent(
+    sourceId: string,
+    linkId: string,
+    mirrorId: string
+  ): Promise<boolean> {
+    // The mirrors the reconciliation takes for the booking's events. One field
+    // is enough to find them: a booking has a handful.
+    const mirrors = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .where('linkId', '==', linkId)
+      .get();
+    return mirrors.docs.some(
+      (mirror) =>
+        mirror.id !== mirrorId && mirror.data()['sourceId'] === sourceId
+    );
+  }
+
+  public async hasCandidate(candidateId: string): Promise<boolean> {
+    return (await this.db.collection(CANDIDATES).doc(candidateId).get()).exists;
+  }
+
+  public async wasWrittenBack(deletion: {
+    readonly candidateId: string;
+    readonly mirrorId: string;
+    readonly etag: string;
+  }): Promise<boolean> {
+    // The job the API queues when staff refuse: one for a clinic booking, the
+    // other for a synthetic one.
+    const [clinicJob, pilotJobs] = await Promise.all([
+      this.db
+        .collection(CLINIC_COLLECTIONS.outboxJobs)
+        .doc(`outbox_calendar_review_${deletion.candidateId}`)
+        .get(),
+      this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
+        .where('expectedEtag', '==', deletion.etag)
+        .get()
+    ]);
+    return [
+      clinicJob.data(),
+      ...pilotJobs.docs
+        .map((job) => job.data())
+        .filter((job) => job['mirrorId'] === deletion.mirrorId)
+    ].some((job) => job?.['status'] === 'completed');
   }
 
   public async loadAuthoritativeAppointment(

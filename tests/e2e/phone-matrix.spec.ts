@@ -1123,24 +1123,28 @@ test('NOT_YET：每一筆都有人結算', () => {
   // 寫錯、漏寫，就沒有一條測試會去結算它。要跨段時，一段登記一筆。
   const parts = [booking, workbench, calendarSurface(newReview())].flatMap(
     (surface) =>
-      partsOf(surface).map(({ states }) => ({
-        surface: surface.id,
-        ids: states.map(({ id }) => id)
-      }))
+      partsOf(surface).map(({ states }) => ({ surface: surface.id, states }))
   );
-  const cells = VIEWPORTS.flatMap(({ name }) => [
-    name,
-    `chromium:${name}`,
-    `webkit:${name}`
-  ]);
-  const settled = ({ surface, states, known }: Debt) =>
-    states.length > 0 &&
-    parts.some(
-      (part) =>
-        part.surface === surface && states.every((id) => part.ids.includes(id))
-    ) &&
-    Object.keys(known).length > 0 &&
-    Object.keys(known).every((cell) => cells.includes(cell));
+  // 登記的視窗格要存在，而且至少走得到一個登記的狀態（有的狀態只在手機寬度才有）。
+  const settled = ({ surface, states, known }: Debt) => {
+    const part = parts.find(
+      (each) =>
+        each.surface === surface &&
+        states.every((id) => each.states.some((state) => state.id === id))
+    );
+    const listed = part?.states.filter(({ id }) => states.includes(id)) ?? [];
+    return (
+      Object.keys(known).length > 0 &&
+      Object.keys(known).every((cell) => {
+        const name = cell.replace(/^(?:chromium|webkit):/, '');
+        const viewport = VIEWPORTS.find((each) => each.name === name);
+        return (
+          viewport !== undefined &&
+          listed.some(({ appliesTo }) => appliesTo?.(viewport) ?? true)
+        );
+      })
+    );
+  };
   // 清單常常是空的：先確認這個檢查真的擋得住寫錯的一筆。
   const [first, second] = partsOf(booking);
   const good: Debt = {
@@ -1153,17 +1157,47 @@ test('NOT_YET：每一筆都有人結算', () => {
     why: '範例'
   };
   expect(settled(good)).toBe(true);
+  expect(settled({ ...good, known: { 'webkit:M320': 4 } })).toBe(true);
   const mistakes: Partial<Debt>[] = [
     { states: [] },
     { states: ['沒有這個狀態'] },
     { states: [first!.states[0]!.id, second!.states[0]!.id] },
     { surface: '沒有這個介面' },
     { known: {} },
-    { known: { M32O: ['p.example'] } }
+    { known: { M32O: ['p.example'] } },
+    // 只有手機才有的選單，登記在 1024 寬。
+    {
+      surface: workbench.id,
+      check: 'overflow',
+      states: ['more-panel'],
+      known: { T1024: 40 }
+    }
   ];
   for (const wrong of mistakes)
     expect(settled({ ...good, ...wrong }), JSON.stringify(wrong)).toBe(false);
   expect(NOT_YET.filter((debt) => !settled(debt))).toEqual([]);
+
+  // 同一格登記兩筆時，只有第一筆會被拿來比，第二筆永遠沒有人結算。
+  const claimed = ({ surface, check, states, known }: Debt) => [
+    ...new Set(
+      Object.keys(known)
+        .flatMap((cell) =>
+          cell.includes(':') ? [cell] : [`chromium:${cell}`, `webkit:${cell}`]
+        )
+        .flatMap((cell) =>
+          states.map((state) => `${surface} ${check} ${state} ${cell}`)
+        )
+    )
+  ];
+  const twice = (debts: Debt[]) =>
+    debts
+      .flatMap(claimed)
+      .filter((cell, index, all) => all.indexOf(cell) !== index);
+  expect(twice([good, { ...good, known: { 'webkit:M320': [] } }])).toEqual([
+    `${good.surface} text ${good.states[0]} webkit:M320`
+  ]);
+  expect(twice([good, { ...good, known: { M390: [] } }])).toEqual([]);
+  expect(twice(NOT_YET)).toEqual([]);
 });
 
 for (const viewport of VIEWPORTS) {

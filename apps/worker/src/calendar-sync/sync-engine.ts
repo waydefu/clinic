@@ -30,6 +30,8 @@ import {
   type HandmadeTitlePrefill
 } from '@beauessence/domain/calendar-takeover.node';
 
+import { deletionEtag } from './deletion-etag.js';
+
 export interface ExternalCalendarEvent {
   readonly id: string;
   readonly etag: string;
@@ -258,9 +260,15 @@ export interface CalendarSyncRepository {
     sourceId: string,
     externalEventId: string
   ): Promise<CalendarStoredMirror | undefined>;
+  /**
+   * Whether the booking kept under the link is what `parsed` says. For a
+   * deleted event what it said last does not count: only a booking the clinic
+   * cancelled matches.
+   */
   matchesManagedProjection(
     linkId: string,
-    parsed: ParsedCalendarEntry
+    parsed: ParsedCalendarEntry,
+    deleted?: boolean
   ): Promise<{
     readonly matches: boolean;
     readonly readVersion?: {
@@ -269,6 +277,10 @@ export interface CalendarSyncRepository {
     };
     /** The linked record could not be read, so it never counts as a match. */
     readonly unreadable?: true;
+    /** The clinic keeps the booking: it is not cancelled. */
+    readonly confirmed?: true;
+    /** For a deleted event: the booking the clinic still keeps. */
+    readonly lostBooking?: ParsedCalendarEntry;
   }>;
   /**
    * The busy time the clinic adopted under this link, as adopted. `absent` when
@@ -298,6 +310,20 @@ export interface CalendarSyncRepository {
    * jobs do not count.
    */
   hasPendingClinicProjection(appointmentId: string): Promise<boolean>;
+  /** Whether another event of the source belongs to the same booking. */
+  hasOtherEvent(
+    sourceId: string,
+    linkId: string,
+    mirrorId: string
+  ): Promise<boolean>;
+  /** Whether staff were ever asked about this state of an event. */
+  hasCandidate(candidateId: string): Promise<boolean>;
+  /** Whether the clinic wrote the event back since staff refused a deletion. */
+  wasWrittenBack(deletion: {
+    readonly candidateId: string;
+    readonly mirrorId: string;
+    readonly etag: string;
+  }): Promise<boolean>;
   commitSync(commit: CalendarSyncCommit): Promise<void>;
   clearSyncToken(
     sourceId: string,
@@ -414,6 +440,22 @@ function isUntouchedProjection(
   );
 }
 
+/** The same busy time, whatever else changed on the event. */
+function saysTheSame(
+  parsed: ParsedCalendarEntry,
+  busy: ParsedCalendarEntry
+): boolean {
+  return (
+    parsed.ok &&
+    busy.ok &&
+    parsed.kind === 'busy' &&
+    busy.kind === 'busy' &&
+    parsed.busyReason === busy.busyReason &&
+    parsed.startsAt === busy.startsAt &&
+    parsed.endsAt === busy.endsAt
+  );
+}
+
 function candidateKind(
   existing: CalendarMirrorRecord | undefined,
   status: ExternalCalendarEvent['status'],
@@ -525,7 +567,7 @@ export class CalendarSyncEngine {
         });
       }
       let mutations: CalendarMirrorMutation[] = [];
-      for (const event of page.events) {
+      for (const listed of page.events) {
         if (mutations.length === MAX_CALENDAR_SYNC_MUTATIONS) {
           await this.repository.commitSync({
             sourceId: configuration.activeSourceId,
@@ -537,14 +579,50 @@ export class CalendarSyncEngine {
         }
         seen += 1;
         try {
-          if (event.id.trim() === '' || event.etag.trim() === '') {
+          if (listed.id.trim() === '' || listed.etag.trim() === '') {
             skipped += 1;
             malformed += 1;
             continue;
           }
           const existing = await fromRepository(
-            this.repository.findMirror(configuration.activeSourceId, event.id)
+            this.repository.findMirror(configuration.activeSourceId, listed.id)
           );
+          const mirrorId = opaqueId(
+            configuration.pseudonymKey,
+            'mirror',
+            `${configuration.activeSourceId}:${listed.id}`
+          );
+          // The card of the state this run may replace.
+          const previousCandidateId =
+            existing === undefined || existing.etag === ''
+              ? undefined
+              : opaqueId(
+                  configuration.pseudonymKey,
+                  'candidate',
+                  `${mirrorId}:${existing.etag}:${existing.externalStatus}`
+                );
+          // Google listed the deletion without a version. It is the one already
+          // stored, unless the event was back in between: a deletion that looks
+          // like an earlier one would never be asked about.
+          let event = listed;
+          if (listed.etag === deletionEtag(listed.id)) {
+            const sameDeletion =
+              existing?.externalStatus === 'cancelled' &&
+              previousCandidateId !== undefined &&
+              !(await fromRepository(
+                this.repository.wasWrittenBack({
+                  candidateId: previousCandidateId,
+                  mirrorId,
+                  etag: existing.etag
+                })
+              ));
+            event = {
+              ...listed,
+              etag: sameDeletion
+                ? existing.etag
+                : deletionEtag(listed.id, existing?.etag)
+            };
+          }
           const unchanged =
             existing?.etag === event.etag &&
             existing.externalStatus === event.status;
@@ -597,7 +675,7 @@ export class CalendarSyncEngine {
           // an adopted busy time keeps customers out until it is released.
           const adoptedBusy =
             event.status === 'cancelled' ? closedInClinic : undefined;
-          const parsed =
+          let parsed =
             event.status === 'cancelled'
               ? (adoptedBusy ?? existing?.parsed ?? invalidCancelledEntry())
               : parseCalendarEntry(event, configuration.knownPatientCodes);
@@ -731,11 +809,6 @@ export class CalendarSyncEngine {
             detection.changeType === 'delete'
           )
             kind = 'cancel_appointment';
-          const mirrorId = opaqueId(
-            configuration.pseudonymKey,
-            'mirror',
-            `${configuration.activeSourceId}:${event.id}`
-          );
           // The event id is the identity proof when it decodes; a stored link
           // that names another appointment is not used.
           const storedLink =
@@ -826,10 +899,64 @@ export class CalendarSyncEngine {
             managedLink === undefined
               ? undefined
               : await fromRepository(
-                  this.repository.matchesManagedProjection(managedLink, parsed)
+                  this.repository.matchesManagedProjection(
+                    managedLink,
+                    parsed,
+                    // An adopted busy time is released, whatever booking had
+                    // its id.
+                    event.status === 'cancelled' && adoptedBusy === undefined
+                  )
                 );
           if (projection?.unreadable === true) malformed += 1;
-          const managedProjectionMatch = projection?.matches === true;
+          const managedProjectionMatch =
+            projection?.matches === true ||
+            (event.status !== 'cancelled' &&
+              closedInClinic !== undefined &&
+              saysTheSame(parsed, closedInClinic));
+          // An event read for the first time, or back in Google after staff
+          // refused its deletion, is a change of what the clinic keeps under
+          // it, not something to add.
+          if (
+            (existing === undefined ||
+              existing.externalStatus === 'cancelled') &&
+            (projection?.confirmed === true || closedInClinic !== undefined)
+          )
+            kind =
+              kind === 'create_appointment'
+                ? 'update_appointment'
+                : kind === 'create_block'
+                  ? 'update_block'
+                  : kind;
+          // The reconciliation removes our event of a booking that has another
+          // one, sometimes before the event was ever read here. That deletion is
+          // nobody's request, whatever version Google lists it in later.
+          const removedDuplicate =
+            projection?.lostBooking !== undefined &&
+            managedLink !== undefined &&
+            (existing === undefined ||
+              (existing.externalStatus === 'cancelled' &&
+                !existing.parsed.ok &&
+                previousCandidateId !== undefined &&
+                !(await fromRepository(
+                  this.repository.hasCandidate(previousCandidateId)
+                )))) &&
+            (await fromRepository(
+              this.repository.hasOtherEvent(
+                configuration.activeSourceId,
+                managedLink,
+                mirrorId
+              )
+            ));
+          // What a deletion takes back is the booking as the clinic keeps it,
+          // whatever the event was renamed or moved to.
+          const lostBooking =
+            removedDuplicate || unchanged || unknownDeletion
+              ? undefined
+              : projection?.lostBooking;
+          if (lostBooking !== undefined) {
+            kind = 'cancel_appointment';
+            if (lostBooking.ok) parsed = lostBooking;
+          }
           // The match read happened outside the commit transaction; carry its
           // version so the commit can revalidate the same document.
           const managedProjectionGuard =
@@ -873,15 +1000,9 @@ export class CalendarSyncEngine {
             ...(releasedLinkIds.length === 0 ? {} : { releasedLinkIds })
           };
           const supersedes =
-            existing === undefined || existing.etag === '' || unchanged
+            previousCandidateId === undefined || unchanged
               ? {}
-              : {
-                  supersedesCandidateId: opaqueId(
-                    configuration.pseudonymKey,
-                    'candidate',
-                    `${mirrorId}:${existing.etag}:${existing.externalStatus}`
-                  )
-                };
+              : { supersedesCandidateId: previousCandidateId };
           if (
             kind === undefined ||
             managedProjectionMatch ||
@@ -942,6 +1063,8 @@ export class CalendarSyncEngine {
             ...(managedLink === undefined || unknownDeletion
               ? {}
               : { localRecordId: managedLink }),
+            // A deletion takes back the booking the card names.
+            ...(lostBooking === undefined ? {} : { previousParsed: parsed }),
             ...(liveAppointment === undefined
               ? {}
               : {

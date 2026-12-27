@@ -20,6 +20,11 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
   （`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts` 的 `LEASE_MS`）。
 - **日曆端的修改不直接改預約**：同步輪偵測到日曆上被移動、刪除等變更，只產生「待審候選」
   （`calendar_pilot_candidates`，狀態 `pending`），預約仍以 Firestore 為準。
+- **有卡片在等時，對帳先跳過那一筆**：員工決定之前，對帳不會把日曆改回去，所以兩邊時間不同是正常的，
+  不是同步壞掉，那一輪也不會算收斂。先請員工處理卡片；決定後下一輪恢復對帳。
+- **合成預約已經取消，審核頁還留著改期卡**：只有員工手打、後來採用的合成預約會這樣。按「保留診所的時間」
+  會失敗；按「採用 Google 的時間」會讓預約恢復，不要按。到 Google 日曆刪掉那個手打的事件，下一次同步卡片就消失，
+  預約維持取消。把事件移回原來的時間沒有用，會換成一張衝突卡片。
 - **候選審核**：由 `manager`、`front_desk` 或 `system_admin`（維護者）角色審核
   （`packages/domain/src/calendar-inbound-review.ts` 的 `CALENDAR_REVIEW_ROLES`）。API 為
   `GET /calendar/candidates` 及 `POST /calendar/candidates/:id/accept|reject|resolve|correct`
