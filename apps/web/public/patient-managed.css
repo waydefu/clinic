@@ -26,8 +26,6 @@
 /* 步驟條收掉後，卡片和頁首之間留前兩步一樣的距離，不貼著頁首。 */
 .booking-complete:is([data-cancelled], :has([data-changed])):not([hidden]) {
   margin-top: var(--space-md);
-  /* 減少動態時會變成 0.01ms 的過渡，換好那一刻還量到 0（同 styles.css 的 .booking-layout）。 */
-  transition-property: none;
 }
 /* 改期或取消的結果還不確定：先不給加進日曆，確認了再放回來。 */
 .booking-complete[data-unsure]
