@@ -2583,21 +2583,36 @@ const cardDeps = {
 // 先收著的卡片（還沒存）：打開那一筆就接回去了。
 const keptCards = new Set();
 
-/** 把那一筆預約的列展開成卡片；那一列不在畫面上（被篩掉、在別頁）就回 false。 */
-async function openCardFor(id) {
-  // 先等卡片的程式載好再找那一列：等的時候清單可能重畫，先找到的那一列就不在畫面上了。
-  const module = await loadCard();
-  if (module === undefined) return false;
+/** 現在畫面上那一筆的列；被篩掉、在別頁就是 undefined。 */
+function cardRow(id) {
   // 在本週頁按的，找本週頁上的那一列（同一筆在別的清單也可能有一列）。
   const lists =
     activePanel === 'week-section'
       ? [elements['week-view'], ...rowLists]
       : rowLists;
-  const row = lists
+  return lists
     .map((list) =>
       list.querySelector(`[data-appointment-card="${CSS.escape(id)}"]`)
     )
     .find((item) => item != null);
+}
+
+/** 把那一筆預約的列展開成卡片；那一列不在畫面上（被篩掉、在別頁）就回 false。 */
+async function openCardFor(id) {
+  // 每次等完才找那一列：等的時候清單可能重畫，先找到的那一列就不在畫面上了。
+  const from = activePanel;
+  const module = await loadCard();
+  // 下載時換到別頁了：不在新的一頁自己打開。
+  if (module === undefined || activePanel !== from) return false;
+  const shown = cardRow(id);
+  if (shown === undefined) return false;
+  // 開著別張、有沒存的內容會先問。
+  if (
+    !shown.classList.contains('is-open') &&
+    !(await module.closeAppointmentCard())
+  )
+    return false;
+  const row = cardRow(id);
   const appointment = state.appointments.find((item) => item.id === id);
   if (row === undefined || appointment === undefined) return false;
   row.closest('details')?.setAttribute('open', '');
