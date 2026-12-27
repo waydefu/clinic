@@ -1297,8 +1297,9 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       inboundListEvents();
       const patches: { ifMatch: string | null; body: unknown }[] = [];
       vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+        // The event is known, so nothing may ask Google for a new one.
         if (init?.method === 'POST')
-          return Promise.resolve(new Response(null, { status: 409 }));
+          return Promise.resolve(new Response(null, { status: 400 }));
         if (init?.method === 'PATCH') {
           patches.push({
             ifMatch: new Headers(init.headers).get('If-Match'),
@@ -1358,7 +1359,8 @@ describe('calendar pilot lease after a failed Calendar request', () => {
         const { summary, patches, job } = await restore(marked(linkId));
         expect(patches).toEqual([]);
         expect(summary).toMatchObject({ failedJobs: 1 });
-        expect(job).toMatchObject({ status: 'failed' });
+        // Nothing was sent, so its outcome is known.
+        expect(job).toMatchObject({ status: 'dead_letter' });
       }
     );
 

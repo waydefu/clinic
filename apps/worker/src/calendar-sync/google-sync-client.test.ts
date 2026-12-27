@@ -810,14 +810,25 @@ describe('GoogleCalendarEventWriter', () => {
       endsAt: '2026-09-02T07:00:00.000Z',
       linkId: 'appointment_new'
     };
-    const setup = (stored: Record<string, unknown>) => {
-      const fetchImpl = vi
-        .fn()
-        .mockResolvedValueOnce(response({}, 409))
-        .mockResolvedValueOnce(
-          response({ id: event.eventId, etag: '"now"', ...stored })
-        )
-        .mockResolvedValueOnce(response({ status: 'confirmed' }));
+    /** `reads`: what each read gets; the event itself once they run out. */
+    const setup = (
+      stored: Record<string, unknown>,
+      reads: readonly number[] = [],
+      inserted = 409
+    ) => {
+      const statuses = [...reads];
+      const fetchImpl = vi.fn((_url: string, init?: RequestInit) => {
+        if (init?.method === 'POST')
+          return Promise.resolve(response({ status: 'confirmed' }, inserted));
+        if (init?.method === 'PATCH')
+          return Promise.resolve(response({ status: 'confirmed' }));
+        return Promise.resolve(
+          response(
+            { id: event.eventId, etag: '"now"', ...stored },
+            statuses.shift() ?? 200
+          )
+        );
+      });
       const writer = new GoogleCalendarEventWriter(
         'calendar@example.invalid',
         () => Promise.resolve('token'),
@@ -849,8 +860,8 @@ describe('GoogleCalendarEventWriter', () => {
           deleted: true,
           ...(linkId === undefined ? {} : { linkId })
         });
-        expect(methods()).toEqual(['POST', 'GET', 'PATCH']);
-        const patch = fetchImpl.mock.calls[2]?.[1] as RequestInit;
+        expect(methods()).toEqual(['GET', 'PATCH']);
+        const patch = fetchImpl.mock.calls[1]?.[1] as RequestInit;
         expect(new Headers(patch.headers).get('If-Match')).toBe('"now"');
         expect(JSON.parse(patch.body as string)).toMatchObject(
           marked('appointment_new')
@@ -863,13 +874,13 @@ describe('GoogleCalendarEventWriter', () => {
       await expect(
         refused.writer.restore(event, () => Promise.resolve(false))
       ).resolves.toBe(false);
-      expect(refused.methods()).toEqual(['POST', 'GET']);
+      expect(refused.methods()).toEqual(['GET']);
 
       const failed = setup(marked('other_live'));
       await expect(
         failed.writer.restore(event, () => Promise.reject(new Error('live')))
       ).rejects.toThrow('live');
-      expect(failed.methods()).toEqual(['POST', 'GET']);
+      expect(failed.methods()).toEqual(['GET']);
     });
 
     it('never asks about an event Google returned under another id', async () => {
@@ -879,7 +890,58 @@ describe('GoogleCalendarEventWriter', () => {
         /identity/iu
       );
       expect(mayWrite).not.toHaveBeenCalled();
-      expect(methods()).toEqual(['POST', 'GET']);
+      expect(methods()).toEqual(['GET']);
+    });
+
+    it.each([404, 410])(
+      'adds the event only when Google no longer knows it: %i',
+      async (status) => {
+        const { writer, methods } = setup({}, [status], 200);
+        const mayWrite = vi.fn(() => Promise.resolve(true));
+        await expect(writer.restore(event, mayWrite)).resolves.toBe(true);
+        expect(mayWrite).not.toHaveBeenCalled();
+        expect(methods()).toEqual(['GET', 'POST']);
+      }
+    );
+
+    it('asks again when somebody added the event after the read', async () => {
+      const { writer, methods } = setup({}, [404]);
+      const mayWrite = vi.fn(() => Promise.resolve(false));
+      await expect(writer.restore(event, mayWrite)).resolves.toBe(false);
+      expect(mayWrite).toHaveBeenCalledOnce();
+      expect(methods()).toEqual(['GET', 'POST', 'GET']);
+    });
+
+    describe('when an earlier attempt already wrote the event', () => {
+      const written = {
+        ...marked('appointment_new'),
+        status: 'confirmed',
+        summary: event.title,
+        start: { dateTime: '2026-09-02T14:00:00+08:00' },
+        end: { dateTime: '2026-09-02T15:00:00+08:00' }
+      };
+
+      it('is done without another write', async () => {
+        const { writer, methods } = setup(written);
+        const mayWrite = vi.fn(() => Promise.resolve(false));
+        await expect(writer.restore(event, mayWrite)).resolves.toBe(true);
+        expect(mayWrite).not.toHaveBeenCalled();
+        expect(methods()).toEqual(['GET']);
+      });
+
+      it.each([
+        ['deleted', { status: 'cancelled' }],
+        ['renamed', { summary: '老師開會' }],
+        ['moved', { start: { dateTime: '2026-09-02T14:30:00+08:00' } }],
+        ['marked for another record', marked('other_live')],
+        ['without a marker', { extendedProperties: undefined }]
+      ])('asks when the event is %s', async (_, change) => {
+        const { writer, methods } = setup({ ...written, ...change });
+        const mayWrite = vi.fn(() => Promise.resolve(false));
+        await expect(writer.restore(event, mayWrite)).resolves.toBe(false);
+        expect(mayWrite).toHaveBeenCalledOnce();
+        expect(methods()).toEqual(['GET']);
+      });
     });
 
     // A plain projection and a removal only ever name events we created.

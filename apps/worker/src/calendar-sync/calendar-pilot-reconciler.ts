@@ -52,7 +52,8 @@ function sameInstant(left: string | undefined, right: string): boolean {
   return Number.isFinite(instant) && instant === Date.parse(right);
 }
 
-function sameEvent(
+/** Google already shows the booking as the clinic has it. */
+export function sameEvent(
   event: ReconcileEvent,
   desired: CalendarWriteEvent
 ): boolean {
