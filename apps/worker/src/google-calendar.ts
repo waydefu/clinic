@@ -863,13 +863,19 @@ export class GoogleCalendarClient
 
   /**
    * One event as Google has it now, read only. A deleted event may come without
-   * a version, and one that Google does not know counts as deleted.
+   * a version, and one that Google does not know counts as deleted. An answer
+   * that says neither is worth another attempt, like any other failure.
    */
   public async readEventState(
     eventId: string,
     options: CalendarProjectionOptions = {}
   ): Promise<ExternalCalendarProjectionEvent & { readonly etag?: string }> {
-    const event = await this.fetchEvent(this.calendarId, eventId, options);
+    const event = await this.fetchEvent(
+      this.calendarId,
+      eventId,
+      options,
+      true
+    );
     if (event === undefined) return { id: eventId, status: 'cancelled' };
     const { id, status, etag, start, end, extendedProperties } = event;
     const version =
@@ -879,7 +885,7 @@ export class GoogleCalendarClient
       typeof status !== 'string' ||
       (version === undefined && status !== 'cancelled')
     )
-      throw new CalendarError('Calendar get returned unreadable body.', false);
+      throw new CalendarError('Calendar get returned unreadable body.', true);
     return {
       id,
       status,
@@ -895,7 +901,8 @@ export class GoogleCalendarClient
   private async fetchEvent(
     calendarId: string,
     eventId: string,
-    options: CalendarProjectionOptions
+    options: CalendarProjectionOptions,
+    retryUnreadable = false
   ): Promise<Readonly<Record<string, unknown>> | undefined> {
     const response = await this.takeoverRequest(
       calendarId,
@@ -910,7 +917,10 @@ export class GoogleCalendarClient
     try {
       parsed = JSON.parse(response.text);
     } catch {
-      throw new CalendarError('Calendar get returned unreadable body.', false);
+      throw new CalendarError(
+        'Calendar get returned unreadable body.',
+        retryUnreadable
+      );
     }
     return (
       typeof parsed === 'object' && parsed !== null ? parsed : {}

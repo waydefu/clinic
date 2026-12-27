@@ -144,16 +144,13 @@ describe('GoogleCalendarEventReader', () => {
     });
 
     // One event we may not read would otherwise stop every other one.
-    it.each([400, 401, 403])(
-      'is unknown after a refusal: %i',
-      async (status) => {
-        await expect(
-          read(new Response(null, { status })).version
-        ).resolves.toBeUndefined();
-      }
-    );
+    it.each([400, 403])('is unknown after a refusal: %i', async (status) => {
+      await expect(
+        read(new Response(null, { status })).version
+      ).resolves.toBeUndefined();
+    });
 
-    it.each([408, 429, 500, 503])(
+    it.each([401, 408, 429, 500, 503])(
       'is not made up after a %i',
       async (status) => {
         await expect(

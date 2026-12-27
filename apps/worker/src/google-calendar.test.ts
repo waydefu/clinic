@@ -674,7 +674,7 @@ describe('GoogleCalendarClient.readEventState', () => {
   ])('takes nothing from an answer with %s', async (_, body) => {
     await expect(read(200, body).state).rejects.toMatchObject({
       name: 'CalendarError',
-      retryable: false
+      retryable: true
     });
   });
 

@@ -20,6 +20,7 @@ import {
   C1_SYNTHETIC_CALENDAR_SOURCE_ID,
   CalendarPilotRuntime
 } from '../../apps/worker/src/calendar-sync/calendar-pilot-runtime.js';
+import { FirestoreCalendarSyncRepository } from '../../apps/worker/src/calendar-sync/firestore-calendar-sync.repository.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -436,7 +437,10 @@ beforeEach(async () => {
     enabled: true
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 afterAll(async () => {
   await wipe();
   await deleteApp(app);
@@ -1215,6 +1219,75 @@ describe('one deleted event that Google does not let us read', () => {
   });
 });
 
+describe('a deletion that Google shows us now and then', () => {
+  const answers = [404, 410, 400, 403] as const;
+  const shown = [
+    ['a booking', 'cancel_appointment', () => adopt()],
+    ['a busy time', 'release_block', () => closeTime()]
+  ] as const;
+
+  it.each(
+    shown.flatMap(([what, kind, keep]) =>
+      answers.map((status) => [what, status, kind, keep] as const)
+    )
+  )('keeps the one card about %s after a %i', async (_, status, kind, keep) => {
+    listsDeletedEtags = false;
+    await keep();
+    remove(EVENT_ID);
+    await run();
+    const [first] = await openCards();
+    expect(first).toMatchObject({ kind });
+
+    // Refused once, and then shown as before, on the next day as well.
+    deletedReads.set(EVENT_ID, () => new Response(null, { status }));
+    await run();
+    expect(await openCards()).toEqual([first]);
+    deletedReads.clear();
+    await run();
+    await run();
+    expect(await openCards()).toEqual([first]);
+
+    // Staff decide it, and are not asked about it again.
+    await decide(kind, 'accept');
+    await run();
+    expect(await openCards()).toEqual([]);
+  });
+
+  it('waits for the next sync after a 401', async () => {
+    listsDeletedEtags = false;
+    await adopt();
+    remove(EVENT_ID);
+    await run();
+    const open = await openCards();
+    expect(open).toHaveLength(1);
+    deletedReads.set(EVENT_ID, () => new Response(null, { status: 401 }));
+    await expect(run()).rejects.toThrow();
+    expect(await openCards()).toEqual(open);
+  });
+
+  it('asks again when an earlier version had closed the only card', async () => {
+    listsDeletedEtags = false;
+    const appointmentId = await adopt();
+    remove(EVENT_ID);
+    await run();
+    const [closed] = (
+      await db
+        .collection('calendar_pilot_candidates')
+        .where('status', '==', 'pending')
+        .get()
+    ).docs;
+    await closed!.ref.update({
+      status: 'superseded',
+      supersededReason: 'newer_event_revision'
+    });
+    await run();
+    const open = await openCards();
+    expect(open).toMatchObject([{ kind: 'cancel_appointment', appointmentId }]);
+    await run();
+    expect(await openCards()).toEqual(open);
+  });
+});
+
 describe('a deletion that is listed again with another version', () => {
   const unreadableTitle = async () => {
     put(EVENT_ID, { summary: '老師開會' });
@@ -1450,6 +1523,55 @@ describe('another event marked with a booking that already has one', () => {
     await refuse(appointmentId);
     const [ours] = [...google.keys()];
     remove(ours!);
+    await run();
+    expect(await openCards()).toMatchObject([
+      { kind: 'cancel_appointment', appointmentId }
+    ]);
+  });
+
+  /** Staff add the event while a sync that read it as refused is running. */
+  const adoptedMeanwhile = (kind: string) => {
+    const syncs = FirestoreCalendarSyncRepository.prototype;
+    const commit = Reflect.get(syncs, 'commitSync');
+    vi.spyOn(syncs, 'commitSync').mockImplementationOnce(async function (
+      this: FirestoreCalendarSyncRepository,
+      changes
+    ) {
+      await decide(kind, 'accept');
+      return commit.call(this, changes);
+    });
+  };
+
+  it('asks to open the time again when it is added while its deletion is read', async () => {
+    await closeTime();
+    const [mirror] = (await db.collection('calendar_pilot_mirrors').get()).docs;
+    put(OTHER_EVENT_ID, {
+      status: 'confirmed',
+      summary: '[忙碌] 會議',
+      ...time(THREE_PM, HALF_PAST_THREE)
+    });
+    mark(String(mirror!.data()['linkId']), OTHER_EVENT_ID);
+    await run();
+    expect(await openCards()).toMatchObject([{ kind: 'create_block' }]);
+
+    remove(OTHER_EVENT_ID);
+    adoptedMeanwhile('create_block');
+    await expect(run()).rejects.toThrow('changed before sync commit');
+    expect(await closures()).toHaveLength(1);
+
+    await run();
+    expect(await openCards()).toMatchObject([{ kind: 'release_block' }]);
+    await decide('release_block', 'accept');
+    expect(await closures()).toEqual([]);
+  });
+
+  it('asks about the booking when it is added while its deletion is read', async () => {
+    const appointmentId = await oneMore();
+    remove(OTHER_EVENT_ID);
+    adoptedMeanwhile('create_appointment');
+    await expect(run()).rejects.toThrow('changed before sync commit');
+    expect(await booking(appointmentId)).toMatchObject({ startsAt: THREE_PM });
+
     await run();
     expect(await openCards()).toMatchObject([
       { kind: 'cancel_appointment', appointmentId }

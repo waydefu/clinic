@@ -45,6 +45,7 @@ requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 const OUTBOUND_AT = '2026-07-21T09:00:00.000Z';
 const SYNC_AT = '2026-08-28T08:00:00.000Z';
 const SYNC_AGAIN_AT = '2026-08-28T08:05:00.000Z';
+const LATER_SYNC_AT = '2026-08-28T08:10:00.000Z';
 const REVIEW_AT = '2029-12-15T09:00:00.000Z';
 const RETRY_AT = '2029-12-15T09:05:00.000Z';
 const RETRY_AGAIN_AT = '2029-12-15T10:05:00.000Z';
@@ -527,7 +528,11 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
     /** The event as Google has it now; every write gives it a new version. */
     let current: ExternalCalendarEvent | undefined;
     /** What Google answers instead of doing what a request asks. */
-    let failing: { readonly method: string; readonly status: number }[];
+    let failing: {
+      readonly method: string;
+      readonly status: number;
+      readonly text?: string;
+    }[];
     /** Whether Google takes a write and then answers that it is unavailable. */
     let writesUnanswered: boolean;
     let writes: number;
@@ -552,7 +557,13 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
         fetchImpl: (_url, { method, body }) => {
           if (method !== 'GET') writes += 1;
           const refused = failing.find((entry) => entry.method === method);
-          if (refused !== undefined) return reply(refused.status);
+          if (refused !== undefined)
+            return refused.text === undefined
+              ? reply(refused.status)
+              : Promise.resolve({
+                  status: refused.status,
+                  text: () => Promise.resolve(refused.text!)
+                });
           if (method === 'GET')
             return current === undefined ? reply(404) : reply(200, current);
           if (method === 'POST' && current !== undefined) return reply(409);
@@ -815,7 +826,7 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
           // A sync leaves a job that was given up as it is.
           await job.update({ status: 'dead_letter', needsOperator: true });
           current = deletion('etag-deleted-2');
-          await runInbound(current, SYNC_AGAIN_AT);
+          await runInbound(current, LATER_SYNC_AT);
           expect(await openCards()).toHaveLength(1);
           const later = decided ? await refuse('refuse_0002') : undefined;
           await later?.update({ nextAttemptAt: RETRY_AGAIN_AT });
@@ -835,6 +846,126 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
           expect(current).toMatchObject({ status: 'confirmed' });
         }
       );
+
+      it.each([
+        ['no JSON', '{'],
+        ['another event', JSON.stringify({ id: 'other', status: 'cancelled' })],
+        ['no version', JSON.stringify({ id: EVENT_ID, status: 'confirmed' })]
+      ])('tries again when Google answers with %s', async (_, text) => {
+        const { job } = await refusedAndWaiting();
+        failing = [{ method: 'GET', status: 200, text }];
+        expect(await deliver(RETRY_AT)).toBe(0);
+        expect((await job.get()).data()).toMatchObject({
+          status: 'pending',
+          attempts: 2
+        });
+
+        failing = [];
+        expect(await deliver(RETRY_AGAIN_AT)).toBe(2);
+        expect(current).toMatchObject({ status: 'confirmed' });
+      });
+
+      // The sync passes these over, so nobody would be asked again.
+      it.each([
+        ['deleted', 'completed'],
+        ['deleted', 'cancelled'],
+        ['deleted', 'no_show'],
+        ['moved', 'cancelled'],
+        ['moved', 'no_show']
+      ])(
+        'writes what staff decided when the event was %s and the booking is %s',
+        async (change, status) => {
+          const projected = await projectOutbound();
+          await runInbound(projected, SYNC_AT);
+          current = movedInGoogle(projected);
+          await runInbound(current, SYNC_AGAIN_AT);
+          const job = await refuse('refuse_0001');
+          await db
+            .collection(COLLECTIONS.appointments)
+            .doc(APPOINTMENT)
+            .update({ status });
+          current =
+            change === 'deleted'
+              ? deletion('etag-deleted-1')
+              : {
+                  ...current,
+                  etag: 'etag-moved-again',
+                  start: { dateTime: '2030-01-02T06:00:00.000Z' },
+                  end: { dateTime: '2030-01-02T06:30:00.000Z' }
+                };
+          const written = {
+            status: 'confirmed',
+            start: { dateTime: '2030-01-02T04:00:00.000Z' }
+          };
+          expect(await deliver()).toBe(2);
+          expect(current).toMatchObject(written);
+          expect((await job.get()).data()).toMatchObject({
+            status: 'completed'
+          });
+          expect((await job.get()).data()).not.toMatchObject(notSent);
+
+          // And that is what the sync leaves alone, asking nothing.
+          await runInbound(current, SYNC_AGAIN_AT);
+          expect(await openCards()).toEqual([]);
+        }
+      );
+
+      it('still asks when a completed booking was moved', async () => {
+        const projected = await projectOutbound();
+        await runInbound(projected, SYNC_AT);
+        await runInbound(movedInGoogle(projected), SYNC_AGAIN_AT);
+        const job = await refuse('refuse_0001');
+        await db
+          .collection(COLLECTIONS.appointments)
+          .doc(APPOINTMENT)
+          .update({ status: 'completed' });
+        current = {
+          ...movedInGoogle(projected),
+          etag: 'etag-moved-again',
+          start: { dateTime: '2030-01-02T06:00:00.000Z' },
+          end: { dateTime: '2030-01-02T06:30:00.000Z' }
+        };
+        expect(await deliver()).toBe(0);
+        expect((await job.get()).data()).toMatchObject(notSent);
+        await runInbound(current, SYNC_AGAIN_AT);
+        expect(await openCards()).toHaveLength(1);
+      });
+
+      it('is not held back by a card of an earlier source generation', async () => {
+        const { job } = await refusedAndWaiting();
+        const [card] = await candidateDocuments();
+        // Nobody can decide it any more, and no sync closes it.
+        await db
+          .collection('calendar_pilot_candidates')
+          .doc('earlier_generation')
+          .set({
+            ...card!.data(),
+            candidateId: 'earlier_generation',
+            status: 'pending',
+            sourceVersion: 0
+          });
+        current = undefined;
+        expect(await deliver(RETRY_AT)).toBe(1);
+        expect((await job.get()).data()).toMatchObject({ status: 'completed' });
+        expect(current).toMatchObject({ status: 'confirmed' });
+      });
+
+      it('writes the second refusal of one deletion that could not be read in between', async () => {
+        const { job } = await refusedAndWaiting();
+        // Without its version it may be another deletion, so staff are asked.
+        await runInbound(deletion(), LATER_SYNC_AT);
+        expect((await job.get()).data()).toMatchObject(notSent);
+        const second = await refuse('refuse_0002');
+        expect(second.id).not.toBe(job.id);
+
+        expect(current).toEqual(deletion('etag-deleted-1'));
+        expect(await deliver(RETRY_AT)).toBe(2);
+        expect((await second.get()).data()).toMatchObject({
+          status: 'completed'
+        });
+        expect((await second.get()).data()).not.toMatchObject(notSent);
+        expect(current).toMatchObject({ status: 'confirmed' });
+      });
 
       it.each([
         [503, 'pending', 2],

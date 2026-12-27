@@ -519,13 +519,18 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
    * The list guarantees only the id of a deleted event, but reading one event
    * returns it deleted as well:
    * https://developers.google.com/workspace/calendar/api/v3/reference/events
-   * A refusal would come back every time, so it counts as no version.
+   * A refusal of this event would come back every time, so it counts as no
+   * version. A 401 is about our credential, and every event would get it.
    */
   public async getDeletedEventVersion(
     eventId: string
   ): Promise<string | undefined> {
     const event = ((await this.getEvent(eventId).catch((error: unknown) => {
-      if (isRefusedCalendarRequest(error)) return undefined;
+      if (
+        isRefusedCalendarRequest(error) &&
+        (error as GoogleCalendarSyncError).status !== 401
+      )
+        return undefined;
       throw error;
     })) ?? {}) as Record<string, unknown>;
     // The version of an event that is back names something else.

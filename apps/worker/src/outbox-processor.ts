@@ -7,11 +7,13 @@ import {
   FREE_PROJECTED_STATUSES,
   fullJitterBackoffMilliseconds,
   followUpActivePointerId,
+  extractCalendarEventRange,
   isDue,
   isSelfProjectedCalendarEcho,
   isUtcIsoTimestamp,
   OUTBOX_MAX_ATTEMPTS,
   parseAppointmentSnapshot,
+  planCalendarInboundDetection,
   parseOutboxSnapshot,
   planOutboxAttempt,
   resolveEffectiveFollowUpState,
@@ -43,6 +45,7 @@ import {
   type CalendarPort,
   type CalendarTakeoverBinding
 } from './calendar-port.js';
+import { hasOpenCandidate } from './calendar-sync/calendar-pilot-reconcile-store.js';
 import { isDeletionEtag } from './calendar-sync/deletion-etag.js';
 import { CalendarTakeoverProjector } from './calendar-takeover.js';
 import {
@@ -395,9 +398,9 @@ export class OutboxProcessor {
 
   /**
    * Whether the event changed in Google after staff made the decision this job
-   * carries out. Writing it would undo a change nobody has decided about, and
-   * the next sync reads that change and asks. What the clinic changes itself
-   * is no such job and always goes out.
+   * carries out, and they are or will be asked about that. Writing it would
+   * answer for them. What the clinic changes itself is no such job and always
+   * goes out.
    */
   private async isOutdatedReview(
     job: ClaimedOutboxJob,
@@ -417,45 +420,40 @@ export class OutboxProcessor {
     ).data();
     const reviewed = storedText(card, 'expectedEtag');
     const mirrorId = storedText(card, 'mirrorId');
+    if (reviewed === '' || mirrorId === '') return false;
     // Before the event, so that it never knows a later version than the event.
-    const mirror =
-      mirrorId === ''
-        ? undefined
-        : (
-            await this.db
-              .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
-              .doc(mirrorId)
-              .get()
-          ).data();
-    const eventId = storedText(mirror, 'externalEventId');
-    if (reviewed === '' || eventId === '') return false;
+    const mirror = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .doc(mirrorId)
+      .get();
+    const eventId = storedText(mirror.data(), 'externalEventId');
+    if (eventId === '') return false;
     const event = await this.calendar.readEventState(eventId, options);
     if (event.etag === reviewed) return false;
-    // Google already shows the booking: an earlier attempt got through, or
-    // somebody put it back. The write changes nothing and settles the job.
-    if (
-      isSelfProjectedCalendarEcho({
+    // The sync asks nothing about an event that already shows the booking (an
+    // earlier attempt got through, or somebody put it back), nor about most
+    // changes to the event of a booking that is over.
+    const range = extractCalendarEventRange(event);
+    const { appointmentId } = job;
+    const detection = planCalendarInboundDetection({
+      selfProjectedEcho: isSelfProjectedCalendarEcho({
         event,
-        appointmentId: job.appointmentId,
+        appointmentId,
         appointmentStatus: live.status,
         startsAt: live.startsAt
-      })
-    )
-      return false;
+      }),
+      appointmentId,
+      logicalKind: 'appointment',
+      eventCancelled: event.status === 'cancelled',
+      liveAppointment: { appointmentId, ...live },
+      ...(range === undefined ? {} : { proposedStartsAt: range.startsAt })
+    });
+    if (detection.action === 'skip_echo') return false;
     // Staff were asked again since: that card, or its own job, decides. A sync
     // settles the jobs that wait then, not one put back in the queue later.
-    const asked = await this.db
-      .collection(CALENDAR_PILOT_COLLECTIONS.candidates)
-      .where('mirrorId', '==', mirrorId)
-      .get();
     if (
-      asked.docs.some((later) => {
-        const { status, expectedEtag } = later.data();
-        return (
-          ['pending', 'conflict', 'unmatched'].includes(String(status)) ||
-          (event.etag !== undefined && expectedEtag === event.etag)
-        );
-      })
+      (await this.hasOpenReview(mirror)) ||
+      (await this.hasLaterDecision(mirrorId, card))
     )
       return true;
     // A deletion without a version, then or now, cannot be told from another.
@@ -467,8 +465,43 @@ export class OutboxProcessor {
       return false;
     // A change that a sync read without asking brings no question later either.
     return (
-      event.etag === undefined || event.etag !== storedText(mirror, 'etag')
+      event.etag === undefined ||
+      event.etag !== storedText(mirror.data(), 'etag')
     );
+  }
+
+  /** Whether a card about the event waits that staff can still decide. */
+  private async hasOpenReview(mirror: DocumentSnapshot): Promise<boolean> {
+    const configuration = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
+      .doc('active')
+      .get();
+    const generation: unknown = configuration.data()?.['version'];
+    return (
+      typeof generation === 'number' &&
+      (await hasOpenCandidate(this.db, [mirror], generation))
+    );
+  }
+
+  /** Whether staff decided a card about the event that was opened after this. */
+  private async hasLaterDecision(
+    mirrorId: string,
+    card: Readonly<Record<string, unknown>> | undefined
+  ): Promise<boolean> {
+    const cards = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.candidates)
+      .where('mirrorId', '==', mirrorId)
+      .get();
+    const openedAt = Date.parse(storedText(card, 'createdAt'));
+    return cards.docs.some((document) => {
+      const later = document.data();
+      return (
+        ['accepted', 'rejected'].includes(storedText(later, 'status')) &&
+        // That one only says that somebody has seen it, and writes nothing.
+        storedText(later, 'kind') !== 'unmatched' &&
+        Date.parse(storedText(later, 'createdAt')) > openedAt
+      );
+    });
   }
 
   /**

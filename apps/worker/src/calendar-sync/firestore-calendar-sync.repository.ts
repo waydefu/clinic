@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  type Firestore,
+  type Query,
+  type QuerySnapshot
+} from 'firebase-admin/firestore';
 import {
   CalendarPilotAppointmentRecordSchema,
   CalendarPilotCandidateSyncRecordSchema,
@@ -41,6 +46,7 @@ import {
 import type {
   AuthoritativeAppointmentProjection,
   CalendarCandidateDraft,
+  CalendarCardState,
   CalendarStoredMirror,
   CalendarSyncCommit,
   CalendarSyncConfiguration,
@@ -77,6 +83,13 @@ const OPEN_CANDIDATE_STATUSES: readonly unknown[] = [
   'conflict',
   'unmatched'
 ];
+
+/** An old card without a version, closed so that the sync makes it anew. */
+const isAskedOnceMore = (card: Readonly<Record<string, unknown>>): boolean =>
+  card['status'] === 'superseded' &&
+  card['supersededReason'] === LEGACY_RESYNC_REASON &&
+  (typeof card['expectedEtag'] !== 'string' ||
+    card['expectedEtag'].trim() === '');
 
 interface SuggestedPatient {
   readonly patientId: string;
@@ -447,19 +460,36 @@ export class FirestoreCalendarSyncRepository
     );
   }
 
-  public async hasCandidate(candidateId: string): Promise<boolean> {
-    return (await this.db.collection(CANDIDATES).doc(candidateId).get()).exists;
+  public async cardState(
+    candidateId: string,
+    sourceVersion: number
+  ): Promise<CalendarCardState | undefined> {
+    const card = await this.db.collection(CANDIDATES).doc(candidateId).get();
+    if (!card.exists) return undefined;
+    const { data } = CalendarPilotCandidateSyncRecordSchema.safeParse(
+      card.data()
+    );
+    // An unreadable card may hold a decision.
+    if (data === undefined) return 'decided';
+    if (OPEN_CANDIDATE_STATUSES.includes(data.status))
+      return data['sourceVersion'] === sourceVersion ? 'open' : 'closed';
+    if (data.status !== 'superseded') return 'decided';
+    if (isAskedOnceMore(data)) return undefined;
+    return data.supersededReason === NEWER_REVISION_REASON
+      ? 'closed'
+      : 'decided';
   }
 
   public async isUnadoptedAddition(
-    mirrorIds: readonly string[]
+    mirrorIds: readonly string[],
+    get: (query: Query) => Promise<QuerySnapshot> = (query) => query.get()
   ): Promise<boolean> {
     // Whatever staff adopt closes a card of the event as accepted, corrections
     // included, and that card is never reopened. One field finds the cards: an
     // event has a handful.
     const found = await Promise.all(
       mirrorIds.map((mirrorId) =>
-        this.db.collection(CANDIDATES).where('mirrorId', '==', mirrorId).get()
+        get(this.db.collection(CANDIDATES).where('mirrorId', '==', mirrorId))
       )
     );
     const cards = found.flatMap((query) =>
@@ -684,6 +714,21 @@ export class FirestoreCalendarSyncRepository
         if (kept.some((document) => document.exists))
           throw new Error('Calendar mirror changed before sync commit.');
       }
+      // Staff may have added one of these events since it was read as refused,
+      // and then what happened to it is a question about what they added.
+      const stillUnadopted = await Promise.all(
+        commit.mutations.flatMap(({ unadoptedMirrorIds }) =>
+          unadoptedMirrorIds === undefined
+            ? []
+            : [
+                this.isUnadoptedAddition(unadoptedMirrorIds, (query) =>
+                  transaction.get(query)
+                )
+              ]
+        )
+      );
+      if (stillUnadopted.includes(false))
+        throw new Error('Calendar card changed before sync commit.');
       const candidateDocuments = await Promise.all(
         commit.mutations
           .filter((mutation) => mutation.candidate !== undefined)
@@ -921,12 +966,7 @@ export class FirestoreCalendarSyncRepository
               kind: mutation.candidate.kind,
               occurredAt: mutation.candidate.createdAt
             });
-          } else if (
-            existingCandidate['status'] === 'superseded' &&
-            existingCandidate['supersededReason'] === LEGACY_RESYNC_REASON &&
-            (typeof existingCandidate['expectedEtag'] !== 'string' ||
-              existingCandidate['expectedEtag'].trim() === '')
-          ) {
+          } else if (isAskedOnceMore(existingCandidate)) {
             transaction.set(
               candidateRef,
               publicCandidate(
