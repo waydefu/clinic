@@ -1873,7 +1873,6 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     'booking-lookup-birth-month',
     'booking-lookup-birth-day'
   ].map((id) => elements[id].value);
-  typedContact[0] = verification.phone;
   // 新一次身份查詢不得留下前一次的卡片與授權，即使表單在本地驗證失敗。
   resetManagedContext();
   // 只清回診確認帶入的值；使用者自己打的電話與生日（初診、本機回診）要保留。
@@ -1944,11 +1943,14 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
       // 與查詢同時下載卡片，通常結果一到就能畫出並移入焦點。3 秒沒到就先顯示
       // 結果訊息；補畫與載不到由繪製那邊處理。
       const cards = atMost3s(loadBookingCards().catch(() => {}));
-      const ask = (phone) =>
-        client.request('/patient/bookings/lookup', {
+      const ask = (phone) => {
+        // 接著約回診要帶查得到的那一種寫法；按「重試」會從頭再查。
+        typedContact[0] = phone;
+        return client.request('/patient/bookings/lookup', {
           method: 'POST',
           body: JSON.stringify({ ...verification, phone })
         });
+      };
       const result = await ask(verification.phone).catch((error) => {
         // 外國籍客人可能就是留 +886…：換成 09 查不到，再用他打的號碼查一次。每次
         // 查不到都算 09 的次數，所以 09 查太多次時也要查；他打的號碼另外計次。
@@ -1958,7 +1960,6 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
           !currentPatientContext(context)
         )
           throw error;
-        typedContact[0] = typedPhone;
         return ask(typedPhone).catch((again) => {
           throw again.code === 'NOT_FOUND' ? error : again;
         });

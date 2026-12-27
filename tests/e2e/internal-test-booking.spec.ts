@@ -6174,7 +6174,7 @@ test.describe('patient booking page failure and result states', () => {
     }
   ])
     test(`查詢回診填 +886 的手機：${name}`, async ({ page }) => {
-      await stubV1(page, 'closed');
+      await stubV1(page, bothKinds);
       const phones: string[] = [];
       await page.route('**/v1/return-lookup', (route) => {
         const { phone } = route.request().postDataJSON() as { phone: string };
@@ -6220,6 +6220,10 @@ test.describe('patient booking page failure and result states', () => {
       await expect(status).toContainText(says);
       expect(phones).toEqual(asked);
       await expect(field).toHaveValue('+886 912 000 001');
+      if (stored === undefined) return;
+      // 接著約回診，帶的是查得到的那一種寫法。
+      await page.getByRole('button', { name: '預約回診時段' }).click();
+      await expect(page.locator('#patient-phone')).toHaveValue(stored);
     });
 
   test('a failed lookup reports at once while the cards are still stalled', async ({
