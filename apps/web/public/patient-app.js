@@ -22,7 +22,7 @@ import {
   FIELD_INPUTS,
   monthDayValue
 } from './modules/patient-app/form.js';
-import { lookupPhone } from './modules/patient-app/lookup-phone.js';
+import { lookupPhones } from './modules/patient-app/lookup-phone.js';
 // Trusted Types 的 default policy。必須第一個匯入：它要在任何模組
 // 有機會寫 innerHTML 之前就註冊好。
 import { assertRenderable } from './modules/trusted-html.js';
@@ -1865,8 +1865,8 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   if (bookingSubmissionPending) return;
   const verification = lookupVerification();
   // 欄位留著客人打的樣子：改寫了，再按一次就不知道他原本打什麼。
-  const typedPhone = verification.phone;
-  verification.phone = lookupPhone(typedPhone);
+  const [phone, typedPhone] = lookupPhones(verification.phone);
+  verification.phone = phone;
   // 送出當下就記住：查詢途中關掉視窗會清空查詢表單，成功時不能再從欄位讀。
   const typedContact = [
     'booking-lookup-phone',
@@ -1954,16 +1954,15 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
         });
       };
       const result = await ask(verification.phone).catch((error) => {
-        // 外國籍客人可能就是留 +886…：換成 09 查不到，再用他打的號碼查一次。每次
-        // 查不到都算 09 的次數，所以 09 查太多次時也要查；他打的號碼另外計次。
+        // 打 +886 的客人換成 09 查不到，再用他打的號碼查一次。每次查不到都算 09 的
+        // 次數，所以 09 查太多次時也要查；他打的號碼另外計次。
         if (
-          typedPhone === verification.phone ||
+          typedPhone === undefined ||
           !['NOT_FOUND', 'RATE_LIMITED'].includes(error.code) ||
           !currentPatientContext(context)
         )
           throw error;
-        // 只留加號與數字：伺服器只比數字，點號或貼上帶進來的隱形字元它不收。
-        return ask(`+${typedPhone.replace(/\D/g, '')}`).catch((again) => {
+        return ask(typedPhone).catch((again) => {
           throw again.code === 'NOT_FOUND' ? error : again;
         });
       });

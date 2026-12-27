@@ -6136,8 +6136,23 @@ test.describe('patient booking page failure and result states', () => {
 
   // OWNER-ANSWERS-2026-12-27：手機自動填入的 +886 先換成 09 查；預約時就留 +886
   // 的外國籍客人，換掉會查不到，要再用他打的號碼查一次。
-  // 他打的寫法伺服器不一定收，所以第二次只留加號與數字；欄位照他打的留著。
-  for (const { name, stored, limited, asked, says } of [
+  // 他打的寫法伺服器不一定收，所以先整理過才送；欄位照他打的留著。
+  for (const {
+    name,
+    typed = '+886.912.000.001',
+    stored,
+    limited,
+    asked,
+    says
+  } of [
+    {
+      name: '打 0912.000.001，只查一次',
+      typed: '0912.000.001',
+      stored: '0912000001',
+      limited: false,
+      asked: ['0912000001'],
+      says: '找到您的回診資料'
+    },
     {
       name: '存 09',
       stored: '0912000001',
@@ -6174,7 +6189,7 @@ test.describe('patient booking page failure and result states', () => {
       says: '操作過於頻繁'
     }
   ])
-    test(`查詢回診填 +886 的手機：${name}`, async ({ page }) => {
+    test(`查詢回診的電話寫法：${name}`, async ({ page }) => {
       await stubV1(page, bothKinds);
       const phones: string[] = [];
       await page.route('**/v1/return-lookup', (route) => {
@@ -6211,8 +6226,8 @@ test.describe('patient booking page failure and result states', () => {
       const status = page.locator('#booking-lookup-status');
       const submit = page.locator('#booking-lookup-form button[type="submit"]');
       const field = page.locator('#booking-lookup-phone');
-      await field.fill('+886.912.000.001');
-      // 先漏填生日：第二次按的時候，還要記得他打的是 +886。
+      await field.fill(typed);
+      // 先漏填生日：第二次按的時候，還要記得他打的是什麼。
       await submit.click();
       await expect(status).toHaveText('請填寫出生的月份。');
       await page.locator('#booking-lookup-birth-month').fill('01');
@@ -6220,7 +6235,7 @@ test.describe('patient booking page failure and result states', () => {
       await submit.click();
       await expect(status).toContainText(says);
       expect(phones).toEqual(asked);
-      await expect(field).toHaveValue('+886.912.000.001');
+      await expect(field).toHaveValue(typed);
       if (stored === undefined) return;
       // 接著約回診，帶的是查得到的那一種寫法。
       await page.getByRole('button', { name: '預約回診時段' }).click();
