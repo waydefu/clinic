@@ -17,6 +17,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 // Fault injection: every booking write path is run once per write position. The
 // Nth buffered write inside the transaction is applied to the transaction and
@@ -246,17 +247,20 @@ describe('booking writes leave no partial document when a write fails', () => {
 
   it('deleteAppointment (booking.repository.ts deleteAppointment)', async () => {
     await proveAtomic(true, (repo) =>
-      repo.deleteAppointment({
-        appointmentId: APPOINTMENT,
-        audit: audit('idem_delete_0001', 'created_in_error'),
-        requestedAt: REQUESTED_AT,
-        idempotency: deleteAppointmentIdempotency({
-          key: 'idem_delete_0001',
-          actorId: ACTOR,
+      repo.deleteAppointment(
+        {
           appointmentId: APPOINTMENT,
-          reasonCode: 'created_in_error'
-        })
-      })
+          audit: audit('idem_delete_0001', 'created_in_error'),
+          requestedAt: REQUESTED_AT,
+          idempotency: deleteAppointmentIdempotency({
+            key: 'idem_delete_0001',
+            actorId: ACTOR,
+            appointmentId: APPOINTMENT,
+            reasonCode: 'created_in_error'
+          })
+        },
+        PASSED_CHECK
+      )
     );
   });
 });

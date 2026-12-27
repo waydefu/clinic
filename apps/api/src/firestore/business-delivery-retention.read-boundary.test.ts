@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ConflictError } from '../platform/errors/api-error.js';
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // A replayed retention log is read through the contract schema: a damaged log
 // is refused before any patient read or write, with none of its values leaked.
@@ -62,7 +63,8 @@ const command = {
   policy: resolveApprovedBusinessDeliveryPolicy(
     'BD-POLICY-2026-09-29',
     'internal_synthetic'
-  )
+  ),
+  check: PASSED_CHECK
 };
 
 describe('retention log read boundary', () => {

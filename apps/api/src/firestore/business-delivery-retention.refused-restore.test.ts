@@ -14,6 +14,7 @@ import {
 import { mapErrorToApiResponse } from '../platform/errors/api-error.js';
 import { COLLECTIONS } from './booking/collections.js';
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // 復原封存、確認身分被拒時，重新整理也不會好的情況要說出真正原因與下一步
 // （OWNER-ANSWERS-2026-12-27）。HTTP 狀態照舊是 409，回應不帶姓名、電話或編號。
@@ -436,9 +437,10 @@ it('archiving a record nobody can read still gives the plain conflict', async ()
   });
   await expect(
     refusal(db, (target) =>
-      new FirestoreBusinessRetentionRepository(target.asFirestore()).archive(
-        base
-      )
+      new FirestoreBusinessRetentionRepository(target.asFirestore()).archive({
+        ...base,
+        check: PASSED_CHECK
+      })
     )
   ).resolves.toEqual({ reason: undefined, message: STALE });
 });

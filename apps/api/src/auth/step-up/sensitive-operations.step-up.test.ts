@@ -8,6 +8,7 @@ import { BusinessExportApplicationService } from '../../business-delivery/busine
 import { BusinessRetentionApplicationService } from '../../business-delivery/business-retention.application-service.js';
 import { BusinessTerminationApplicationService } from '../../business-delivery/business-termination.application-service.js';
 import type { AuthenticationContext } from '../authentication-context.js';
+import type { PassedSensitiveCheck } from './sensitive-operation-gate.js';
 import {
   ACTOR,
   makeHarness
@@ -296,6 +297,27 @@ const OPERATIONS: readonly Operation[] = [
   }
 ];
 
+/** What a transaction gets from the check the service gave the repository. */
+async function receiptFor(
+  h: ReturnType<typeof makeHarness>,
+  calls: ReturnType<typeof recorder>['calls'],
+  operation: Operation
+) {
+  const call = calls.find((entry) => entry.method === operation.method);
+  const check = (call?.args ?? [])
+    .flatMap((arg) => [arg, (arg as { check?: unknown }).check])
+    .find(
+      (value): value is PassedSensitiveCheck =>
+        typeof (value as PassedSensitiveCheck | undefined)?.confirm ===
+        'function'
+    );
+  if (check === undefined)
+    throw new Error(`${operation.name}: the repository got no check.`);
+  return h.db
+    .asFirestore()
+    .runTransaction((transaction) => check.confirm(transaction));
+}
+
 describe.each(OPERATIONS)('$name in server mode', (operation) => {
   it.each(operation.roles)(
     'is refused for %s without a code, and the repository is never called',
@@ -322,7 +344,7 @@ describe.each(OPERATIONS)('$name in server mode', (operation) => {
   });
 
   it.each(operation.roles)(
-    'goes through for %s after the code, and the record carries the verification',
+    'goes through for %s after the code, and the repository can confirm it',
     async (role) => {
       const h = makeHarness();
       await h.enroll();
@@ -333,11 +355,11 @@ describe.each(OPERATIONS)('$name in server mode', (operation) => {
       const session = h.db.read(
         `calendar_pilot_sessions/${ACTOR.sessionId}`
       ) as Record<string, unknown>;
-      const call = calls.find((entry) => entry.method === operation.method);
-      expect(call).toBeDefined();
-      expect(JSON.stringify(call?.args)).toContain(
-        session['stepUpId'] as string
-      );
+      await expect(receiptFor(h, calls, operation)).resolves.toEqual({
+        reauthenticated: true,
+        stepUpId: session['stepUpId'],
+        factorVersion: 1
+      });
     }
   );
 });
@@ -372,9 +394,9 @@ describe('the same operations in firebase mode (behaviour unchanged)', () => {
       const h = makeHarness({ mode: 'firebase' });
       const { calls, repository } = recorder();
       await operation.run(h, repository, context('manager', ACTOR.sessionId));
-      const call = calls.find((entry) => entry.method === operation.method);
-      expect(call).toBeDefined();
-      expect(JSON.stringify(call?.args)).not.toContain('stepUp');
+      await expect(receiptFor(h, calls, operation)).resolves.toEqual({
+        reauthenticated: false
+      });
     }
   );
 

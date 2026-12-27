@@ -16,6 +16,7 @@ import {
   FirestoreBusinessTerminationRepository,
   TERMINATION_COLLECTIONS
 } from './business-delivery-termination.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // GET business-delivery/terminations from stored documents: the real
 // controller (which admits the body through its response schema), application
@@ -97,8 +98,8 @@ function harness(cases: readonly MemoryDocument[]) {
       },
       new FirestoreBusinessTerminationRepository(db.asFirestore()),
       {
-        assertFresh: () => Promise.resolve(),
-        assertServerStepUp: () => Promise.resolve(undefined)
+        assertFresh: () => Promise.resolve(PASSED_CHECK),
+        assertServerStepUp: () => Promise.resolve(PASSED_CHECK)
       },
       () => NOW
     )

@@ -30,6 +30,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
@@ -93,6 +94,7 @@ function command(
     actorRef: 'a'.repeat(64),
     now: '2030-10-20T00:00:00.000Z',
     policy: POLICY,
+    check: PASSED_CHECK,
     ...overrides
   };
 }
@@ -424,6 +426,7 @@ describe('launch date correction', () => {
       actorRef: 'b'.repeat(64),
       now: '2030-10-21T00:00:00.000Z',
       policy: POLICY,
+      check: PASSED_CHECK,
       ...overrides
     };
   }

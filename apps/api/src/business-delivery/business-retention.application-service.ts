@@ -94,7 +94,7 @@ export class BusinessRetentionApplicationService {
     authorizeRetention(authentication);
     const request = RetentionPatientRequestSchema.parse(body);
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -106,7 +106,7 @@ export class BusinessRetentionApplicationService {
     return this.repository.archive({
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       scope: config.scope,
       policy: config.policy
@@ -200,7 +200,7 @@ export class BusinessRetentionApplicationService {
     authorizeDeletionOrHold(authentication);
     const request = PermanentDeletePatientRequestSchema.parse(body);
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -212,7 +212,7 @@ export class BusinessRetentionApplicationService {
     return this.repository.permanentlyDelete({
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       scope: config.scope,
       policy: config.policy
@@ -228,7 +228,7 @@ export class BusinessRetentionApplicationService {
     const request = SetPatientLegalHoldRequestSchema.parse(body);
     const now = this.nowUtc();
     // Setting and clearing a hold both ask for the code in `server` mode.
-    const stepUp = await assertSensitiveServerOnly(
+    const check = await assertSensitiveServerOnly(
       this.reauthentication,
       { now },
       authentication
@@ -236,7 +236,7 @@ export class BusinessRetentionApplicationService {
     return this.repository.setLegalHold({
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       scope: config.scope,
       policy: config.policy

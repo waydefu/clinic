@@ -9,6 +9,7 @@ import { ZodError } from 'zod';
 import { describe, expect, it } from 'vitest';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
+import type { PassedSensitiveCheck } from '../auth/step-up/sensitive-operation-gate.js';
 import type {
   BusinessExportPage,
   CreateExportCommand
@@ -21,6 +22,7 @@ import {
 import type { BusinessDeliveryConfig } from './business-delivery.config.js';
 import { BusinessExportApplicationService } from './business-export.application-service.js';
 import { actorRefForUid } from './usage-events.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 const POLICY = resolveApprovedBusinessDeliveryPolicy(
   'BD-POLICY-2026-09-29',
@@ -99,13 +101,14 @@ function fake() {
 
 function service(
   repository = fake().repository,
-  assertFresh: () => Promise<void> = () => Promise.resolve(),
+  assertFresh: () => Promise<PassedSensitiveCheck> = () =>
+    Promise.resolve(PASSED_CHECK),
   config: BusinessDeliveryConfig = ENABLED
 ) {
   return new BusinessExportApplicationService(
     config,
     repository,
-    { assertFresh, assertServerStepUp: () => Promise.resolve(undefined) },
+    { assertFresh, assertServerStepUp: () => Promise.resolve(PASSED_CHECK) },
     () => NOW
   );
 }
@@ -180,7 +183,8 @@ describe('create', () => {
         endAt: '2030-10-31T16:00:00.000Z',
         actorRef: actorRefForUid('staff_uid_01'),
         now: NOW,
-        policy: POLICY
+        policy: POLICY,
+        check: PASSED_CHECK
       }
     ]);
   });
@@ -210,7 +214,7 @@ describe('create', () => {
     let reauthCalls = 0;
     const instance = service(repo.repository, () => {
       reauthCalls += 1;
-      return Promise.resolve();
+      return Promise.resolve(PASSED_CHECK);
     });
     await expect(
       instance.create(
@@ -240,7 +244,7 @@ describe('create', () => {
     let reauthCalls = 0;
     const instance = service(repo.repository, () => {
       reauthCalls += 1;
-      return Promise.resolve();
+      return Promise.resolve(PASSED_CHECK);
     });
     await expect(
       instance.create(
@@ -267,7 +271,7 @@ describe('create', () => {
       repo.repository,
       () => {
         reauthCalls += 1;
-        return Promise.resolve();
+        return Promise.resolve(PASSED_CHECK);
       },
       strictConfig
     );

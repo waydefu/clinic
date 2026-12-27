@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ConflictError } from '../platform/errors/api-error.js';
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // 封存前的「未來預約」守門：在任何寫入之前就以帶原因代碼的 409 拒絕。
 const NOW = '2030-10-20T00:00:00.000Z';
@@ -32,6 +33,7 @@ function archiveWith(appointments: Array<Record<string, unknown>>) {
       })
   };
   return new FirestoreBusinessRetentionRepository(db as never).archive({
+    check: PASSED_CHECK,
     idempotencyKey: 'key_archive_1',
     patientId: 'patient_wang_1',
     actorRef: 'a'.repeat(64),

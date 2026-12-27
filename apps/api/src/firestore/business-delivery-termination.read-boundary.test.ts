@@ -9,6 +9,7 @@ import {
   FirestoreBusinessTerminationRepository,
   TERMINATION_COLLECTIONS
 } from './business-delivery-termination.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // Stored termination cases and operation logs are read through the contract
 // schema: a damaged document is refused, nothing is written, and the error
@@ -106,6 +107,7 @@ describe('termination stored read boundary', () => {
       await refused(() => repository.list(SCOPE, 5));
       await refused(() =>
         repository.acknowledge({
+          check: PASSED_CHECK,
           terminationId: ID,
           request: {
             idempotencyKey: 'synthetic_ack_request_one',
@@ -120,6 +122,7 @@ describe('termination stored read boundary', () => {
       );
       await refused(() =>
         repository.close({
+          check: PASSED_CHECK,
           terminationId: ID,
           idempotencyKey: 'synthetic_close_request_one',
           expectedVersion: 1,
@@ -147,6 +150,7 @@ describe('termination stored read boundary', () => {
     );
     await refused(() =>
       repository.create({
+        check: PASSED_CHECK,
         idempotencyKey: key,
         noticeDate: '2030-10-20',
         actorRef: ACTOR,
@@ -172,6 +176,7 @@ describe('termination stored read boundary', () => {
     );
     await refused(() =>
       repository.close({
+        check: PASSED_CHECK,
         terminationId: ID,
         idempotencyKey: key,
         expectedVersion: 1,

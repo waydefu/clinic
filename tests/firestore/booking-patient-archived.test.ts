@@ -33,6 +33,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 // AUD-07 (partial): booking creation resolves the patient in one transaction
 // and creates the appointment in another. If the patient is archived in
@@ -80,7 +81,8 @@ function archiveCommand(
     actorRef: ACTOR_REF,
     now: ARCHIVE_NOW,
     scope: 'internal_synthetic',
-    policy: POLICY
+    policy: POLICY,
+    check: PASSED_CHECK
   };
 }
 

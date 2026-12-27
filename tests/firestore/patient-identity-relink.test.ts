@@ -44,6 +44,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 // CP-05 stage 2b: a manager confirms that a flagged provisional patient is the
 // archived patient who returned. Synthetic data only; the whole relink is one
@@ -187,6 +188,7 @@ async function seedArchivedOld(): Promise<void> {
     startsAt: '2028-12-01T04:00:00.000Z'
   });
   await retention.archive({
+    check: PASSED_CHECK,
     idempotencyKey: 'archive-relink-old-0001',
     patientId: OLD_ID,
     actorRef: MANAGER_REF,
@@ -650,6 +652,7 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
   it('refuses a candidate that was permanently deleted after the review', async () => {
     await seedFlagged();
     await retention.permanentlyDelete({
+      check: PASSED_CHECK,
       idempotencyKey: 'delete-relink-old-0001',
       patientId: OLD_ID,
       actorRef: MANAGER_REF,
@@ -679,6 +682,7 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
   it('refuses a candidate under legal hold', async () => {
     await seedFlagged();
     await retention.setLegalHold({
+      check: PASSED_CHECK,
       idempotencyKey: 'hold-relink-old-00001',
       patientId: OLD_ID,
       actorRef: MANAGER_REF,
@@ -699,6 +703,7 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
       () => 'patient_relink_other_archived'
     );
     await retention.archive({
+      check: PASSED_CHECK,
       idempotencyKey: 'archive-relink-other-001',
       patientId: 'patient_relink_other_archived',
       actorRef: MANAGER_REF,
@@ -996,6 +1001,7 @@ describe('races around the confirmation', () => {
     const [confirmed] = await Promise.allSettled([
       retention.confirmArchivedIdentity(confirmCommand()),
       retention.setLegalHold({
+        check: PASSED_CHECK,
         idempotencyKey: 'hold-relink-race-0001',
         patientId: OLD_ID,
         actorRef: MANAGER_REF,
@@ -1118,6 +1124,7 @@ describe('isolation of archived and retired records', () => {
 
     // Export: the retired record's row is never written.
     const exported = await new FirestoreBusinessExportRepository(db).create({
+      check: PASSED_CHECK,
       idempotencyKey: 'relink-matrix-export-01',
       from: '2030-01-02',
       to: '2030-01-02',

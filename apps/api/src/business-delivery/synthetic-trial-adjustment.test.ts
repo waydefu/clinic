@@ -15,6 +15,7 @@ import {
   resolveSyntheticTrialAdjustmentDays,
   type SyntheticTrialAdjustmentCommand
 } from './synthetic-trial-adjustment.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 const policy = resolveApprovedBusinessDeliveryPolicy(
   'BD-POLICY-2026-09-29',
@@ -84,8 +85,8 @@ function fixture(snapshot?: unknown, revision = 0) {
     },
     repository,
     {
-      assertFresh: vi.fn(() => Promise.resolve()),
-      assertServerStepUp: () => Promise.resolve(undefined)
+      assertFresh: vi.fn(() => Promise.resolve(PASSED_CHECK)),
+      assertServerStepUp: () => Promise.resolve(PASSED_CHECK)
     },
     () => '2030-10-22T00:00:00.000Z'
   );
