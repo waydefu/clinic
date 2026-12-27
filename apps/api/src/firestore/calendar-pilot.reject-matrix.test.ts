@@ -378,9 +378,17 @@ describe('CAL-PILOT candidate reject decision matrix (D-33)', () => {
         command({ action: 'resolve_system' })
       );
       expect(response.candidate.status).toBe('accepted');
-      expect(
-        Object.keys(db.collections['calendar_pilot_outbox'] ?? {})
-      ).toEqual([jobId('restore')]);
+      expect(db.collections['calendar_pilot_outbox']).toEqual({
+        [jobId('restore')]: {
+          kind: 'calendar_projection_restore',
+          mirrorId: MIRROR_ID,
+          expectedEtag: ETAG,
+          generation: 1,
+          status: 'pending',
+          createdAt: NOW,
+          attemptCount: 0
+        }
+      });
     });
   });
 
@@ -472,6 +480,7 @@ describe('CAL-PILOT candidate reject decision matrix (D-33)', () => {
         {
           kind: 'calendar_projection_restore',
           mirrorId: MIRROR_ID,
+          expectedEtag: ETAG,
           generation: 1,
           status: 'pending',
           createdAt: NOW,

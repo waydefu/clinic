@@ -763,6 +763,110 @@ describe('GoogleCalendarEventWriter', () => {
     expect(fetchImpl.mock.calls[1]?.[1]?.method).toBe('GET');
   });
 
+  describe('writing an event back under its own id', () => {
+    const event = {
+      eventId: 'typed_by_staff_001',
+      title: '[忙碌] 合成',
+      startsAt: '2026-09-02T06:00:00.000Z',
+      endsAt: '2026-09-02T07:00:00.000Z',
+      linkId: 'appointment_new'
+    };
+    const setup = (stored: Record<string, unknown>) => {
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValueOnce(response({}, 409))
+        .mockResolvedValueOnce(
+          response({ id: event.eventId, etag: '"now"', ...stored })
+        )
+        .mockResolvedValueOnce(response({ status: 'confirmed' }));
+      const writer = new GoogleCalendarEventWriter(
+        'calendar@example.invalid',
+        () => Promise.resolve('token'),
+        fetchImpl
+      );
+      const methods = () =>
+        fetchImpl.mock.calls.map(([, init]) => (init as RequestInit).method);
+      return { fetchImpl, writer, methods };
+    };
+    const marked = (linkId: string) => ({
+      extendedProperties: { private: { beauessenceLinkId: linkId } }
+    });
+
+    it.each([
+      ['no marker', {}, undefined],
+      ['an empty marker', marked(''), undefined],
+      ['an old marker', marked('appointment_old'), 'appointment_old']
+    ])(
+      'reports %s and leaves the new one behind',
+      async (_, stored, linkId) => {
+        const { fetchImpl, writer, methods } = setup({
+          ...stored,
+          status: 'cancelled'
+        });
+        const mayWrite = vi.fn(() => Promise.resolve(true));
+        await expect(writer.restore(event, mayWrite)).resolves.toBe(true);
+        expect(mayWrite).toHaveBeenCalledExactlyOnceWith({
+          etag: '"now"',
+          deleted: true,
+          ...(linkId === undefined ? {} : { linkId })
+        });
+        expect(methods()).toEqual(['POST', 'GET', 'PATCH']);
+        const patch = fetchImpl.mock.calls[2]?.[1] as RequestInit;
+        expect(new Headers(patch.headers).get('If-Match')).toBe('"now"');
+        expect(JSON.parse(patch.body as string)).toMatchObject(
+          marked('appointment_new')
+        );
+      }
+    );
+
+    it('writes nothing when the caller refuses or fails', async () => {
+      const refused = setup(marked('other_live'));
+      await expect(
+        refused.writer.restore(event, () => Promise.resolve(false))
+      ).resolves.toBe(false);
+      expect(refused.methods()).toEqual(['POST', 'GET']);
+
+      const failed = setup(marked('other_live'));
+      await expect(
+        failed.writer.restore(event, () => Promise.reject(new Error('live')))
+      ).rejects.toThrow('live');
+      expect(failed.methods()).toEqual(['POST', 'GET']);
+    });
+
+    it('never asks about an event Google returned under another id', async () => {
+      const { writer, methods } = setup({ id: 'another_event' });
+      const mayWrite = vi.fn(() => Promise.resolve(true));
+      await expect(writer.restore(event, mayWrite)).rejects.toThrow(
+        /identity/iu
+      );
+      expect(mayWrite).not.toHaveBeenCalled();
+      expect(methods()).toEqual(['POST', 'GET']);
+    });
+
+    // A plain projection and a removal only ever name events we created.
+    it.each([
+      ['no marker', {}],
+      ['an old marker', marked('appointment_old')]
+    ])('still refuses %s outside a restore', async (_, stored) => {
+      const projection = setup(stored);
+      await expect(projection.writer.upsert(event)).rejects.toThrow(
+        /identity/iu
+      );
+      expect(projection.methods()).toEqual(['POST', 'GET']);
+
+      const removal = setup(stored);
+      removal.fetchImpl
+        .mockReset()
+        .mockResolvedValueOnce(
+          response({ id: event.eventId, etag: '"now"', ...stored })
+        );
+      await expect(
+        removal.writer.remove(event.eventId, event.linkId)
+      ).rejects.toThrow(/identity/iu);
+      expect(removal.methods()).toEqual(['GET']);
+    });
+  });
+
   it('deletes only with the etag of the matching link and stops on 412', async () => {
     const fetchImpl = vi
       .fn()

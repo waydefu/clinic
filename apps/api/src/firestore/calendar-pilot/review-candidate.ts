@@ -177,6 +177,7 @@ export function reviewCandidate(
         {
           kind: 'calendar_projection_restore',
           mirrorId: candidate.mirrorId,
+          expectedEtag: candidate.expectedEtag,
           generation: configuration.version,
           status: 'pending',
           createdAt: command.occurredAt,
@@ -193,6 +194,7 @@ export function reviewCandidate(
         {
           kind: 'calendar_projection_restore',
           mirrorId: candidate.mirrorId,
+          expectedEtag: candidate.expectedEtag,
           generation: configuration.version,
           status: 'pending',
           createdAt: command.occurredAt,

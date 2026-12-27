@@ -1100,6 +1100,8 @@ describe('calendar pilot lease after a failed Calendar request', () => {
         where: (field: string, op: string, value: unknown) =>
           query(name, []).where(field, op, value)
       }),
+      getAll: (...targets: { id: string; path: string }[]) =>
+        Promise.resolve(targets.map(snap)),
       runTransaction: (callback: (transaction: never) => unknown) =>
         Promise.resolve(
           callback({
@@ -1239,6 +1241,142 @@ describe('calendar pilot lease after a failed Calendar request', () => {
         extendedProperties: { private: { beauessenceLinkId: LINK } }
       })
     );
+
+  describe('a restore staff asked for by keeping the clinic side', () => {
+    const EVENT_ID = 'typed_by_staff_001';
+    const appointment = (id: string) => ({
+      appointmentId: id,
+      patientCode: 'A17',
+      bookingKind: 'initial',
+      serviceId: 'service_snoring',
+      startsAt: '2026-12-02T04:00:00.000Z',
+      endsAt: '2026-12-02T04:30:00.000Z',
+      status: 'confirmed',
+      version: 1
+    });
+
+    async function restore(stored: Record<string, unknown>) {
+      const { runtime, store } = setup({
+        job_1: {
+          kind: 'calendar_projection_restore',
+          status: 'pending',
+          mirrorId: 'mirror_1',
+          expectedEtag: '"reviewed"',
+          generation: 0,
+          createdAt: '2026-12-02T00:00:00.000Z'
+        }
+      });
+      store.set('calendar_pilot_mirrors/mirror_1', {
+        sourceId: C1_SYNTHETIC_CALENDAR_SOURCE_ID,
+        externalEventId: EVENT_ID,
+        etag: '"reviewed"',
+        linkId: LINK,
+        // Moved in Google before it was deleted; nobody adopted that time.
+        parsed: {
+          ok: true,
+          kind: 'appointment',
+          patientCode: 'A17',
+          bookingKind: 'initial',
+          serviceId: 'service_snoring',
+          displayLabel: 'A17，初診，止鼾',
+          startsAt: '2026-12-02T07:00:00.000Z',
+          endsAt: '2026-12-02T07:30:00.000Z'
+        }
+      });
+      store.set(`calendar_pilot_appointments/${LINK}`, appointment(LINK));
+      for (const [path, id] of [
+        ['calendar_pilot_appointments', 'other_booking'],
+        ['calendar_pilot_projections', 'other_busy'],
+        ['appointments', 'other_clinic_booking']
+      ] as const)
+        store.set(`${path}/${id}`, appointment(id));
+      inboundListEvents();
+      const patches: { ifMatch: string | null; body: unknown }[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+        if (init?.method === 'POST')
+          return Promise.resolve(new Response(null, { status: 409 }));
+        if (init?.method === 'PATCH') {
+          patches.push({
+            ifMatch: new Headers(init.headers).get('If-Match'),
+            body: JSON.parse(init.body as string) as unknown
+          });
+          return Promise.resolve(Response.json({ status: 'confirmed' }));
+        }
+        return Promise.resolve(
+          Response.json(
+            (url as string).endsWith(`/events/${EVENT_ID}`)
+              ? { id: EVENT_ID, etag: '"now"', status: 'cancelled', ...stored }
+              : { items: [] }
+          )
+        );
+      });
+      const summary = await runtime.run();
+      return {
+        summary,
+        patches,
+        job: store.get('calendar_pilot_outbox/job_1')
+      };
+    }
+    const marked = (linkId: unknown) => ({
+      extendedProperties: { private: { beauessenceLinkId: linkId } }
+    });
+
+    it.each([
+      ['no marker', {}],
+      ['an empty marker', marked('')],
+      ['the marker of a record that is gone', marked('released_busy')],
+      ['its own marker', marked(LINK)]
+    ])('writes the booking to an event with %s', async (_, stored) => {
+      const { patches, job } = await restore(stored);
+      expect(patches).toEqual([
+        {
+          ifMatch: '"now"',
+          body: expect.objectContaining({
+            status: 'confirmed',
+            start: expect.objectContaining({
+              dateTime: '2026-12-02T04:00:00.000Z'
+            }) as unknown,
+            ...marked(LINK)
+          }) as unknown
+        }
+      ]);
+      expect(job).toMatchObject({ status: 'completed' });
+    });
+
+    it.each(['other_booking', 'other_busy', 'other_clinic_booking'])(
+      'never writes to an event marked as %s, which is still kept',
+      async (linkId) => {
+        const { summary, patches, job } = await restore(marked(linkId));
+        expect(patches).toEqual([]);
+        expect(summary).toMatchObject({ failedJobs: 1 });
+        expect(job).toMatchObject({ status: 'failed' });
+      }
+    );
+
+    it.each([
+      ['no marker', {}],
+      ['its own marker', marked(LINK)]
+    ])(
+      'leaves an event with %s alone that changed after the review',
+      async (_, stored) => {
+        const { patches, job } = await restore({
+          ...stored,
+          status: 'confirmed'
+        });
+        expect(patches).toEqual([]);
+        expect(job).toMatchObject({ status: 'superseded' });
+      }
+    );
+
+    it('writes to a live event that is still the reviewed version', async () => {
+      const { patches, job } = await restore({
+        etag: '"reviewed"',
+        status: 'confirmed'
+      });
+      expect(patches).toMatchObject([{ ifMatch: '"reviewed"' }]);
+      expect(job).toMatchObject({ status: 'completed' });
+    });
+  });
 
   it('releases the lease after an inbound GET timeout so the next run acquires', async () => {
     const { runtime, configuration } = setup();

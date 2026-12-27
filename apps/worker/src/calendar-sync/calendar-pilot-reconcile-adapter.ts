@@ -437,7 +437,10 @@ export class FirestoreCalendarPilotReconciliationAdapter implements CalendarPilo
       appointmentData?.['status'] === 'confirmed' ||
       appointmentData?.['status'] === 'cancelled'
     ) {
-      if (stored !== undefined) {
+      // An event that no longer reads as an appointment is for staff to judge.
+      if (stored !== undefined && stored.parsed.kind !== 'appointment')
+        complete = false;
+      else if (stored !== undefined) {
         try {
           desired = this.options.buildDesired(stored, appointmentData, linkId);
         } catch {

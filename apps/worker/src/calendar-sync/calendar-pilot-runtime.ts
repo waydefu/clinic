@@ -502,7 +502,6 @@ export function calendarWriteEventForAppointment(
   if (
     localRecordId.trim() === '' ||
     mirror.linkId !== localRecordId ||
-    mirror.parsed.kind !== 'appointment' ||
     typeof appointmentValue !== 'object' ||
     appointmentValue === null ||
     Array.isArray(appointmentValue)
@@ -1440,6 +1439,13 @@ export class CalendarPilotRuntime {
         job.restoreSource !== 'confirmed_appointment'
       )
         throw new Error('Calendar restore source is unsupported.');
+      if (job.writeMode === undefined && job.restoreSource === undefined)
+        return this.restoreClinicSide(
+          writer,
+          data,
+          job.mirrorId,
+          job.expectedEtag ?? data.etag
+        );
       let event: CalendarWriteEvent;
       if (job.restoreSource === 'confirmed_appointment') {
         if (
@@ -1461,10 +1467,8 @@ export class CalendarPilotRuntime {
       } else {
         event = calendarWriteEventForMirror(data, job.mirrorId);
       }
-      if (job.writeMode === 'update_existing') {
-        assertExpectedMirrorEtag(data, job.expectedEtag);
-        await writer.update(event, job.expectedEtag);
-      } else await writer.upsert(event);
+      assertExpectedMirrorEtag(data, job.expectedEtag);
+      await writer.update(event, job.expectedEtag);
       return 'completed';
     }
     if (job.localRecordId === undefined)
@@ -1493,6 +1497,49 @@ export class CalendarPilotRuntime {
       )
     );
     return 'completed';
+  }
+
+  /**
+   * Staff kept the clinic side of a deleted event, or of one both sides
+   * changed. Google gets the booking as the clinic has it: the mirror only
+   * holds the Google version staff just refused.
+   */
+  private async restoreClinicSide(
+    writer: GoogleCalendarEventWriter,
+    mirror: StoredMirror,
+    mirrorId: string,
+    reviewedEtag: string
+  ): Promise<'completed' | 'superseded'> {
+    const appointment =
+      mirror.linkId === undefined
+        ? undefined
+        : await this.db
+            .collection(CALENDAR_PILOT_COLLECTIONS.appointments)
+            .doc(mirror.linkId)
+            .get();
+    const event =
+      appointment?.exists === true
+        ? calendarWriteEventForAppointment(
+            mirror,
+            appointment.data(),
+            appointment.id
+          )
+        : calendarWriteEventForMirror(mirror, mirrorId);
+    const written = await writer.restore(event, async (stored) => {
+      // Changed in Google since staff decided: the next sync brings it to them.
+      if (!stored.deleted && stored.etag !== reviewedEtag) return false;
+      // An event typed by hand has no marker, and one that was released and
+      // adopted again has the old one. Only a marker that still names a record
+      // makes the event somebody else's.
+      if (
+        stored.linkId !== undefined &&
+        stored.linkId !== event.linkId &&
+        !(await this.repository.isReleasedLink(stored.linkId))
+      )
+        throw new Error('Calendar event belongs to another clinic record.');
+      return true;
+    });
+    return written ? 'completed' : 'superseded';
   }
 
   private async hasUnfinishedActivation(generation: number): Promise<boolean> {
