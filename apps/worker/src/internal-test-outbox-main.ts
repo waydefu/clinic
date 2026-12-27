@@ -13,6 +13,7 @@ import {
 } from '@beauessence/contracts';
 import { createFirestoreMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 
+import { firestoreBackupWatch, type BackupWatch } from './backup-watch.js';
 import { InMemoryCalendar, type CalendarPort } from './calendar-port.js';
 import { FirestoreCalendarTitleSource } from './calendar-title-source.js';
 import { createCalendarPort, GoogleCalendarClient } from './google-calendar.js';
@@ -110,6 +111,38 @@ function logFailure(
 }
 
 /**
+ * One line for every drain that got an answer, whatever the answer: a pause
+ * still leaves it. The silence alert (infra/terraform/wp-b4-alerting) counts
+ * these, so no line means that no drain ran to its end.
+ */
+function logDrainAnswered(
+  outcome: 'completed' | 'failed' | 'paused' | 'disabled'
+): void {
+  process.stdout.write(
+    `${JSON.stringify({
+      severity: 'INFO',
+      service: 'internal-test-outbox-worker',
+      event: 'outbox_drain_answered',
+      outcome
+    })}\n`
+  );
+}
+
+/** Google logs no failed backup, so the worker says so; see backup-watch.ts. */
+async function logBackupIssue(watch: BackupWatch | undefined): Promise<void> {
+  const errorCode = await watch?.();
+  if (errorCode === undefined) return;
+  console.error(
+    JSON.stringify({
+      severity: 'ERROR',
+      service: 'internal-test-outbox-worker',
+      event: 'backup_check',
+      errorCode
+    })
+  );
+}
+
+/**
  * Only an explicit maintenance pause counts. A control that is missing,
  * expired or unreadable also stops the worker, but nobody chose that. Nor does
  * a failure of another kind count because a pause was set in the meantime.
@@ -132,6 +165,8 @@ async function isPaused(
 
 export interface InternalTestOutboxServerOptions {
   readonly processingEnabled?: boolean;
+  /** Asked once per drain; absent on the emulator, which has no backups. */
+  readonly backupWatch?: BackupWatch;
 }
 
 export function createInternalTestOutboxServer(
@@ -253,26 +288,36 @@ export function createInternalTestOutboxServer(
       send(response, 404, { error: 'not_found' });
       return;
     }
+    // Backups go on during a pause, so this is asked in every case. It never
+    // throws, and it ends before the answer: after that Cloud Run may stop the CPU.
+    const backupReported = logBackupIssue(options.backupWatch);
     if (!processingEnabled) {
-      logFailure('/tasks/outbox-drain', 'processing_disabled');
-      send(response, 503, { error: 'processing_disabled' });
+      void backupReported.then(() => {
+        logFailure('/tasks/outbox-drain', 'processing_disabled');
+        logDrainAnswered('disabled');
+        send(response, 503, { error: 'processing_disabled' });
+      });
       return;
     }
     void runtime.run().then(
-      (drain) =>
+      async (drain) => {
+        await backupReported;
+        logDrainAnswered('completed');
         sendValidated(
           response,
           '/tasks/outbox-drain',
           InternalTestOutboxDrainResponseSchema,
           drain
-        ),
+        );
+      },
       async (error: unknown) => {
+        const paused = await isPaused(runtime, error);
         logFailure(
           '/tasks/outbox-drain',
-          (await isPaused(runtime, error))
-            ? 'maintenance_unavailable'
-            : 'INTERNAL_ERROR'
+          paused ? 'maintenance_unavailable' : 'INTERNAL_ERROR'
         );
+        await backupReported;
+        logDrainAnswered(paused ? 'paused' : 'failed');
         send(response, 503, { error: 'worker_unavailable' });
       }
     );
@@ -314,7 +359,10 @@ export function startInternalTestOutboxWorker(
     internalTestOutboxRuntimeOptions(db, calendar, execution)
   );
   createInternalTestOutboxServer(runtime, {
-    processingEnabled: isInternalTestOutboxProcessingEnabled(env)
+    processingEnabled: isInternalTestOutboxProcessingEnabled(env),
+    ...(execution === 'cloud'
+      ? { backupWatch: firestoreBackupWatch(db.databaseId) }
+      : {})
   }).listen(Number(env['PORT'] ?? '8080'), env['HOST'] ?? '0.0.0.0');
 }
 
