@@ -866,6 +866,20 @@ describe('arrival correction (OWNER-ANSWERS-2026-12-17)', () => {
       expect(contactOf()).toEqual({ ...before, revision: 5 });
     });
 
+    it('is still owed when a no-show was corrected to arrived', async () => {
+      const before = await movedToToday();
+      await transition('appointment_a', 'no_show', AFTER_VISIT);
+      await correct('appointment_a', 'arrived', AFTER_VISIT);
+      const idempotencyKey = 'arrival_contact_key_02';
+      await expect(
+        correctArrival('appointment_a', AFTER_VISIT, { idempotencyKey })
+      ).resolves.toMatchObject({ replayed: false, contactReopened: true });
+      await expect(
+        correctArrival('appointment_a', AFTER_VISIT, { idempotencyKey })
+      ).resolves.toMatchObject({ replayed: true, contactReopened: true });
+      expect(contactOf()).toEqual(before);
+    });
+
     it('is put back once when the same request is sent twice', async () => {
       await movedToToday();
       await arrive();

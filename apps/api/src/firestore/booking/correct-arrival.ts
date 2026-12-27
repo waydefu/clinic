@@ -125,7 +125,12 @@ export async function correctArrival(
 
     return {
       appointmentId: plan.appointmentId,
-      contactReopened: reopened !== undefined,
+      // Also true for a contact the arrival never closed (a corrected no-show):
+      // the call is still owed, and a retry says the same.
+      contactReopened: isAppointmentContactOpen(
+        reopened ?? contact,
+        plan.updatedAt
+      ),
       replayed: false,
       status: plan.nextStatus
     };
