@@ -461,7 +461,7 @@
 
 ### 敏感操作與驗證碼
 
-- **切換前的做法**：確認里程碑、建立匯出、封存、永久刪除與終止合作的寫入，要在 10 分鐘內重新用 Google 加 6 位數驗證過。網頁在 8 分鐘內可沿用同一次驗證，伺服器的 10 分鐘上限不變；切到新模式時取消這個沿用。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[2026-11-09 員工登入與七天 session 決定](phase-1-decision-register.md#2026-11-09-員工登入與七天-session-決定)）
+- **切換前的做法**：確認里程碑、建立匯出、封存、永久刪除、終止合作的寫入，以及刪除預約、設定與解除法律保全，要在 10 分鐘內重新用 Google 加 6 位數驗證過。網頁在 8 分鐘內可沿用同一次驗證，伺服器的 10 分鐘上限不變；這個沿用保留到確定不再退回舊模式之後才刪除。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[2026-11-09 員工登入與七天 session 決定](phase-1-decision-register.md#2026-11-09-員工登入與七天-session-決定)）
 - **新模式要驗證碼的操作**：確認里程碑、建立匯出、封存、永久刪除與終止合作的寫入，加上刪除預約、設定與解除法律保全。下載匯出檔也要（待確認）。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[2026-11-09 員工登入與七天 session 決定](phase-1-decision-register.md#2026-11-09-員工登入與七天-session-決定)）
 - **不用驗證碼的操作**：更正爽約、發布營業時間、啟用或退回日曆來源、復原封存、身分確認、撤銷匯出。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **驗證後的有效時間**：新模式從輸入驗證碼起固定 10 分鐘，不延長。登出、撤銷、重設或按「立即結束」就失效；畫面會顯示已驗證到幾點幾分。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
@@ -972,7 +972,7 @@ e9beca959298 signout-clear-on-failure-2026-12-21伺服器結束登入失敗時�
 edf466f42c82 sol-privacy9-findings僅工程準備
 ae96ecb4c053 staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機
 80ae8ea9c52c staff-read-quota-2026-11-30-已登入員工讀取改用自己的額度
-e61e0f0c7a16 staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼
+797666b0ce4e staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼
 e4239da6b39d surgery-rules-2026-12-14手術排程的已定規則補登尚未動工
 f63f7273db11 synthetic-front-desk-capability-baseline---2026-07-25
 65d099dfc3e5 synthetic-online-preview-authority---2026-07-21-deployment-status-updated-2026-07-27

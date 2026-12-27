@@ -60,6 +60,7 @@ beauessence-clinic-stg-c1a01.web.app is a public domain, not a credential.
 C1 branches (all anchored, horizontal whitespace only, no extra trailing token):
 The scanner hands over a line that is not the first of its block together with the
 newline before it, so each form accepts one leading newline and nothing else.
+An approved line that ends the file without a final newline is still reported.
 1. infra/terraform/c1-internal-test-run/noop.tftest.hcl:
    firebase_auth_domain = "exact host" (double quotes, no comma).
 2. apps/api/src/auth/calendar-pilot-session.test.ts:
