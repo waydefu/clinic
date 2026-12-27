@@ -1176,6 +1176,28 @@ test('NOT_YET：每一筆都有人結算', () => {
   for (const wrong of mistakes)
     expect(settled({ ...good, ...wrong }), JSON.stringify(wrong)).toBe(false);
   expect(NOT_YET.filter((debt) => !settled(debt))).toEqual([]);
+
+  // 同一格登記兩筆時，只有第一筆會被拿來比，第二筆永遠沒有人結算。
+  const claimed = ({ surface, check, states, known }: Debt) => [
+    ...new Set(
+      Object.keys(known)
+        .flatMap((cell) =>
+          cell.includes(':') ? [cell] : [`chromium:${cell}`, `webkit:${cell}`]
+        )
+        .flatMap((cell) =>
+          states.map((state) => `${surface} ${check} ${state} ${cell}`)
+        )
+    )
+  ];
+  const twice = (debts: Debt[]) =>
+    debts
+      .flatMap(claimed)
+      .filter((cell, index, all) => all.indexOf(cell) !== index);
+  expect(twice([good, { ...good, known: { 'webkit:M320': [] } }])).toEqual([
+    `${good.surface} text ${good.states[0]} webkit:M320`
+  ]);
+  expect(twice([good, { ...good, known: { M390: [] } }])).toEqual([]);
+  expect(twice(NOT_YET)).toEqual([]);
 });
 
 for (const viewport of VIEWPORTS) {
