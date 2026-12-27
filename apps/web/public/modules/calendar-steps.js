@@ -56,7 +56,10 @@ export async function createSteps(k) {
   /** 剛被約走的時間：事件自己就是那個時間才不再帶；改選別的時間被約走不算。 */
   const full = new Set();
   const isFull = ({ startsAt }) => full.has(Date.parse(startsAt));
-  /** 不知道有沒有設成忙碌、重讀後還在清單上的：第一次看到是什麼時候。 */
+  /**
+   * 不知道有沒有設成忙碌、重讀後還在清單上的：第一次看到是什麼時候。被擋下的動作沒有做，
+   * 一律回到送出前的樣子；不知道結果的，才以它為準。
+   */
   const waiting = new Map();
   /** 正在回來、清單還沒重讀好：這時到的結果等它畫好再說。 */
   let returning;
@@ -98,6 +101,9 @@ export async function createSteps(k) {
       link
     );
   }
+
+  const unsureText = ({ unknown }, why) =>
+    `不確定「${unknown}」有沒有完成，請重新整理頁面看結果。${why || ''}`;
 
   /** 說明寫在步驟單裡、按鈕下面；步驟單已經關掉就寫到那張卡片上，不會沒有人看到。 */
   function say(candidate, text) {
@@ -519,13 +525,17 @@ export async function createSteps(k) {
       onDecided,
       onFailed(candidate, error, node) {
         hold(candidate, null);
-        // 前面那次「設成忙碌」還不知道結果：確定沒有拿掉的，照原本的等。中間有一次
-        // 「不採用」也不知道結果，就可能已經拿掉了：日曆上那一格還是要提醒去刪。
         const id = candidate.candidateId;
         if (waiting.has(id)) {
-          candidate.unknown ??= SET_BUSY;
-          if (k.isRefusal(error) && candidate.unknown === SET_BUSY)
+          if (k.isRefusal(error)) {
+            // 確定沒有拿掉：前面那次「設成忙碌」還是不知道結果，照原本的等。
+            candidate.unknown = SET_BUSY;
             mark(id, -6);
+          } else {
+            // 可能已經拿掉了：不再等那次「設成忙碌」，日曆上那一格要提醒去刪。
+            waiting.delete(id);
+            candidate.unsure = false;
+          }
         }
         return refused(candidate, error, STEPS[1], node);
       }
@@ -585,17 +595,21 @@ export async function createSteps(k) {
     const changed =
       fresh.expectedVersion !== candidate.expectedVersion ||
       fresh.status !== candidate.status;
-    if (mine) {
+    // 沒有變的留著原本的那一份：按鈕送的就是它，之前不知道結果的也記在它上面。
+    if (mine && changed) {
       sheet.candidate = fresh;
-      if (changed) go(step);
+      go(step);
     }
+    const why = error.reason && error.message;
     say(
       fresh,
-      error.reason && error.message
-        ? `${error.message}資料沒有變。`
-        : changed
-          ? '這筆剛更新過。請看過時間再按一次。'
-          : '這筆處理不了，再按也一樣。資料沒有變，請通知管理者。'
+      !changed && candidate.unknown
+        ? unsureText(candidate, why)
+        : why
+          ? `${why}資料沒有變。`
+          : changed
+            ? '這筆剛更新過。請看過時間再按一次。'
+            : '這筆處理不了，再按也一樣。資料沒有變，請通知管理者。'
     );
   }
 
@@ -740,7 +754,7 @@ export async function createSteps(k) {
     const done = stepOf(id) % 4 === 2;
     const unlock = k.lockButton(send);
     if (unlock === undefined) return;
-    let before;
+    const since = waiting.get(id);
     hold(candidate);
     const note = form.querySelector('#cp-busy-error');
     note.hidden = true;
@@ -752,8 +766,8 @@ export async function createSteps(k) {
     try {
       const correction = busyRequest(form);
       // 回答可能收不到：那一格也許已經是忙碌，重讀後不能叫人去刪它。
-      // 每次真的送出，那一分鐘都重新算；之前就不確定的先記住。
-      before = waiting.delete(id);
+      // 不知道結果的，那一分鐘重新算。
+      waiting.delete(id);
       if (done) mark(id, -6);
       await k.request(`/calendar/candidates/${id}/correct`, {
         method: 'POST',
@@ -784,9 +798,10 @@ export async function createSteps(k) {
         return;
       }
       // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。記在這
-      // 張卡片的資料上：關掉再打開還記得，重讀後就是新的一份。中間有一次「不採用」也不
-      // 知道結果，就可能已經拿掉了：這次確定沒做的，照那一次的記著，提醒才會留著。
-      if (!k.isRefusal(error) || (before && candidate.unknown !== STEPS[1])) {
+      // 張卡片的資料上：關掉再打開還記得，重讀後就是新的一份。
+      const again = since !== undefined && k.isRefusal(error);
+      if (again) waiting.set(id, since);
+      if (again || !k.isRefusal(error)) {
         candidate.unsure = true;
         candidate.unknown = SET_BUSY;
       }
@@ -796,7 +811,7 @@ export async function createSteps(k) {
       say(
         candidate,
         candidate.unsure
-          ? `不確定「${SET_BUSY}」有沒有完成，請重新整理頁面看結果。${error.message}`
+          ? unsureText(candidate, error.message)
           : k.failureText(SET_BUSY, error, candidate)
       );
       return send.focus({ preventScroll: true });
@@ -855,6 +870,8 @@ export async function createSteps(k) {
             mark(id, -2);
           }
         }
+        // 拿掉的還可以復原：回到清單上時從頭算。
+        if (!find(id)) waiting.delete(id);
         if (find(id) || step === 3) continue;
         // 不在清單上了：預約已經建好的，日曆上那一格還要刪；還沒建的就不用接著做。
         mark(id, stepOf(id) === 2 && 3);

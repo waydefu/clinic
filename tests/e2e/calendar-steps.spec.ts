@@ -1225,6 +1225,56 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       await expect(reminder(page)).toContainText(REMIND);
     });
 
+    // 前面那次「設成忙碌」早就看過還在清單上；之後「不採用」不知道結果，就可能已經拿掉了。
+    // 前後不管再被擋下幾次、有沒有重讀，提醒都要留著。
+    for (const { name, before, after, reload } of [
+      {
+        name: '重讀後「不採用」被擋下',
+        before: [],
+        after: ['都不是'],
+        reload: true
+      },
+      {
+        name: '之前「設成忙碌」又被擋下過',
+        before: ['忙碌'],
+        after: [],
+        reload: false
+      },
+      {
+        name: '前後「設成忙碌」都被擋下',
+        before: ['忙碌'],
+        after: ['忙碌'],
+        reload: false
+      }
+    ])
+      test(`「不採用」也不知道結果，${name}：提醒要留著`, async ({ page }) => {
+        const { answers, reread, state } = await unsure(page);
+        const press = async (kind: string) => {
+          await row(page, kind).click();
+          const dialog = sheet(page, kind);
+          if (kind === '忙碌')
+            await dialog.getByText('會議', { exact: true }).click();
+          await dialog
+            .getByRole('button', {
+              name: kind === '忙碌' ? '設成忙碌時段' : '不採用這筆事件'
+            })
+            .click();
+          await expect(dialog.getByRole('alert')).toBeVisible();
+          await dialog.getByRole('button', { name: '關閉' }).click();
+        };
+        answers.tooFast = true;
+        for (const kind of before) await press(kind);
+        answers.tooFast = false;
+        await press('都不是');
+        if (reload) await reread();
+        answers.tooFast = true;
+        for (const kind of after) await press(kind);
+        gone(state);
+        await reread();
+        await expect(card(page)).toHaveCount(0);
+        await expect(reminder(page)).toContainText(REMIND);
+      });
+
     test('再送一次又斷線：那一分鐘重新算，寫好以後不叫人去刪', async ({
       page
     }) => {
@@ -1505,7 +1555,10 @@ test.describe('沒有成功', () => {
         }
       });
       if (booked) {
-        await toStepTwo(page);
+        // 在工作臺真的建好的才會記住；自己按「已經建好了」的，關掉就回到第 1 步。
+        await toWorkbench(page);
+        await fillAndBook(page);
+        await expect(now(page)).toContainText(STEP_2);
         await guest(page).getByRole('button', { name: '關閉' }).click();
       }
       await row(page, kind).click();
@@ -1550,6 +1603,44 @@ test.describe('沒有成功', () => {
     await expect(now(page)).toContainText(STEP_3);
     expect(state.decisions[1]?.body['expectedVersion']).toBe(4);
   });
+
+  for (const [kind, send] of [
+    ['都不是', '不採用這筆事件'],
+    ['忙碌', '設成忙碌時段']
+  ] as const)
+    for (const later of ['做好了', '被別人先處理'] as const)
+      test(`「${kind}」處理不了、不關步驟單再按一次，${later}：照結果收好`, async ({
+        page
+      }) => {
+        const state = await open(page, {
+          decide: async (count, route) => {
+            if (count > 1 && later === '做好了') return false;
+            if (count > 1) state.candidates = [busy('cand_after', 5)];
+            await route.fulfill({ status: 409, json: {} });
+            return true;
+          }
+        });
+        await row(page, kind).click();
+        const dialog = sheet(page, kind);
+        if (kind === '忙碌')
+          await dialog.getByText('會議', { exact: true }).click();
+        const button = dialog.getByRole('button', { name: send });
+        await button.click();
+        await expect(dialog.getByRole('alert')).toHaveText(
+          '這筆處理不了，再按也一樣。資料沒有變，請通知管理者。'
+        );
+        await button.click();
+        if (later === '被別人先處理') {
+          await expect(dialog.getByRole('alert')).toHaveText(
+            '這筆剛被別人處理過，已經不在清單上。'
+          );
+          await expect(button).toHaveCount(0);
+          await dialog.getByRole('button', { name: '知道了' }).click();
+        }
+        await expect(dialog).toHaveCount(0);
+        await expect(card(page)).toHaveCount(0);
+        expect(state.decisions).toHaveLength(2);
+      });
 
   test('送出途中關掉步驟單：失敗寫在那張卡片上', async ({ page }) => {
     let release = () => {};
