@@ -1243,7 +1243,7 @@ describe('calendar pilot lease after a failed Calendar request', () => {
     );
 
   describe('a restore staff asked for by keeping the clinic side', () => {
-    const EVENT_ID = 'typed_by_staff_001';
+    const EVENT_ID = 'handmade0001';
     const appointment = (id: string) => ({
       appointmentId: id,
       patientCode: 'A17',
@@ -1305,7 +1305,12 @@ describe('calendar pilot lease after a failed Calendar request', () => {
         return Promise.resolve(
           Response.json(
             (url as string).endsWith(`/events/${EVENT_ID}`)
-              ? { id: EVENT_ID, etag: '"now"', status: 'cancelled', ...stored }
+              ? {
+                  id: EVENT_ID,
+                  etag: '"reviewed"',
+                  status: 'cancelled',
+                  ...stored
+                }
               : { items: [] }
           )
         );
@@ -1330,7 +1335,7 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       const { patches, job } = await restore(stored);
       expect(patches).toEqual([
         {
-          ifMatch: '"now"',
+          ifMatch: '"reviewed"',
           body: expect.objectContaining({
             status: 'confirmed',
             start: expect.objectContaining({
@@ -1354,14 +1359,17 @@ describe('calendar pilot lease after a failed Calendar request', () => {
     );
 
     it.each([
-      ['no marker', {}],
-      ['its own marker', marked(LINK)]
+      ['no marker', 'confirmed', {}],
+      ['its own marker', 'confirmed', marked(LINK)],
+      ['no marker', 'cancelled', {}],
+      ['its own marker', 'cancelled', marked(LINK)]
     ])(
-      'leaves an event with %s alone that changed after the review',
-      async (_, stored) => {
+      'leaves an event with %s alone that became %s after the review',
+      async (_, status, stored) => {
         const { patches, job } = await restore({
           ...stored,
-          status: 'confirmed'
+          etag: '"now"',
+          status
         });
         expect(patches).toEqual([]);
         expect(job).toMatchObject({ status: 'superseded' });

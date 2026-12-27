@@ -327,10 +327,7 @@ export class FirestoreCalendarSyncRepository
   public async matchesManagedProjection(
     linkId: string,
     parsed: ParsedCalendarEntry,
-    deletion?: {
-      readonly sourceId: string;
-      readonly eventIds: ReadonlySet<string>;
-    }
+    deleted = false
   ) {
     const appointment = await this.db
       .collection(APPOINTMENTS)
@@ -368,39 +365,21 @@ export class FirestoreCalendarSyncRepository
       data['endsAt'] === entry.endsAt;
     const version = readVersion === undefined ? {} : { readVersion };
     if (data['status'] === 'cancelled')
-      return { matches: deletion !== undefined || !parsed.ok, ...version };
-    if (deletion === undefined) return { matches: shows(parsed), ...version };
-    // A booking has the event staff typed and at most one of ours per source.
-    const events = await this.db
-      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
-      .where('linkId', '==', linkId)
-      .limit(20)
-      .get();
-    const stillShown = events.docs.some((document) => {
-      const mirror = CalendarPilotMirrorRecordSchema.safeParse(document.data());
-      return (
-        mirror.success &&
-        mirror.data.sourceId === deletion.sourceId &&
-        mirror.data.externalStatus !== 'cancelled' &&
-        !deletion.eventIds.has(mirror.data.externalEventId) &&
-        shows(mirror.data.parsed)
-      );
-    });
+      return { matches: deleted || !parsed.ok, ...version };
+    if (!deleted)
+      return { matches: shows(parsed), confirmed: true as const, ...version };
     return {
-      matches: stillShown,
+      matches: false,
+      confirmed: true as const,
       ...version,
-      ...(stillShown
-        ? {}
-        : {
-            lostBooking: parseCalendarEntry(
-              {
-                summary: formatSyntheticAppointmentTitle(data),
-                start: { dateTime: data.startsAt },
-                end: { dateTime: data.endsAt }
-              },
-              new Set([data.patientCode])
-            )
-          })
+      lostBooking: parseCalendarEntry(
+        {
+          summary: formatSyntheticAppointmentTitle(data),
+          start: { dateTime: data.startsAt },
+          end: { dateTime: data.endsAt }
+        },
+        new Set([data.patientCode])
+      )
     };
   }
 

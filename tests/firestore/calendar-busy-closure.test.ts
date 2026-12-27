@@ -584,6 +584,41 @@ describe('adopting a Google busy event closes that time for customers', () => {
       ]);
     });
 
+    describe('restored in Google while the clinic keeps the time closed', () => {
+      beforeEach(async () => {
+        await acceptOnly();
+        await sync({ id: meeting.id, etag: '"etag-2"', status: 'cancelled' });
+        const [card] = await open();
+        await calendar.reviewCandidate({
+          candidateId: String(card?.['candidateId']),
+          action: 'reject',
+          expectedVersion: Number(card?.['expectedVersion']),
+          idempotencyKey: 'keep_closed_0001',
+          actorId: 'manager_001',
+          actorRole: 'manager',
+          occurredAt: NOW
+        });
+      });
+
+      it('asks nothing when it says what the clinic keeps', async () => {
+        await sync({ ...meeting, etag: '"etag-3"' });
+        expect(await open()).toEqual([]);
+        expect(await closuresOf()).toHaveLength(1);
+      });
+
+      it('asks about a changed time, not about one to add', async () => {
+        await sync({
+          ...meeting,
+          etag: '"etag-3"',
+          start: { dateTime: '2030-01-02T14:00:00+08:00' },
+          end: { dateTime: '2030-01-02T15:00:00+08:00' }
+        });
+        expect(await open()).toMatchObject([
+          { kind: 'update_block', before: { startsAt: NOON, endsAt: ONE_PM } }
+        ]);
+      });
+    });
+
     it('can still open the time of an event that was a booking before', async () => {
       await db.collection('calendar_pilot_patients').doc('A17').set({
         enabled: true

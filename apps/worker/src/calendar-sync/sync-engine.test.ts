@@ -90,18 +90,20 @@ class MemoryRepository implements CalendarSyncRepository {
   public matchesManagedProjection(
     linkId: string,
     _parsed: import('@beauessence/domain').ParsedCalendarEntry,
-    deletion?: { readonly eventIds: ReadonlySet<string> }
+    deleted = false
   ): Promise<{
     readonly matches: boolean;
     readonly readVersion?: { seconds: number; nanoseconds: number };
+    readonly confirmed?: true;
     readonly lostBooking?: import('@beauessence/domain').ParsedCalendarEntry;
   }> {
     const readVersion = this.projectionVersions.get(linkId);
-    const lostBooking =
-      deletion === undefined ? undefined : this.keptBookings.get(linkId);
+    const kept = this.keptBookings.get(linkId);
+    const lostBooking = deleted ? kept : undefined;
     return Promise.resolve({
       matches: this.managedLinks.has(linkId) && lostBooking === undefined,
       ...(readVersion === undefined ? {} : { readVersion }),
+      ...(kept === undefined ? {} : { confirmed: true }),
       ...(lostBooking === undefined ? {} : { lostBooking })
     });
   }
@@ -285,6 +287,30 @@ describe('CalendarSyncEngine', () => {
           kind: 'cancel_appointment',
           localRecordId: 'appointment_001',
           parsed: booking,
+          previousParsed: booking
+        });
+      }
+    );
+
+    it.each([
+      ['a move while the clinic keeps the booking', true, 'update_appointment'],
+      ['a booking to add once it is cancelled', false, 'create_appointment']
+    ])(
+      'takes an event restored to another time for %s',
+      async (_, kept, kind) => {
+        const { repository, run, booking, lastCard } = await adopted();
+        await run(gone);
+        repository.managedLinks.clear();
+        if (!kept) repository.keptBookings.clear();
+        await run({
+          ...typed,
+          etag: 'etag-back',
+          start: { dateTime: '2026-09-02T16:00:00+08:00' },
+          end: { dateTime: '2026-09-02T16:30:00+08:00' }
+        });
+        expect(lastCard()).toMatchObject({
+          kind,
+          localRecordId: 'appointment_001',
           previousParsed: booking
         });
       }
@@ -576,6 +602,27 @@ describe('CalendarSyncEngine', () => {
       startsAt: '2026-09-02T06:00:00.000Z',
       endsAt: '2026-09-02T07:00:00.000Z'
     };
+
+    const deleted: ExternalCalendarEvent = {
+      id: 'event-busy',
+      etag: 'etag-gone',
+      status: 'cancelled'
+    };
+
+    it('asks nothing when the deleted event is back as adopted', async () => {
+      const mutation = await lastCandidate(deleted, at('etag-3', 14));
+      expect(mutation?.mirror.externalStatus).toBe('confirmed');
+      expect(mutation?.candidate).toBeUndefined();
+    });
+
+    it('takes a deleted event that is back at another time for a move', async () => {
+      const mutation = await lastCandidate(deleted, at('etag-3', 16));
+      expect(mutation?.candidate).toMatchObject({
+        kind: 'update_block',
+        localRecordId: 'block_1',
+        previousParsed: closed
+      });
+    });
 
     it('shows the time the clinic keeps closed, not the previous Google time', async () => {
       const mutation = await lastCandidate(at('etag-2', 16), at('etag-3', 18));

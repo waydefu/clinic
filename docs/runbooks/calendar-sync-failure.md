@@ -20,6 +20,8 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
   （`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts` 的 `LEASE_MS`）。
 - **日曆端的修改不直接改預約**：同步輪偵測到日曆上被移動、刪除等變更，只產生「待審候選」
   （`calendar_pilot_candidates`，狀態 `pending`），預約仍以 Firestore 為準。
+- **有卡片在等時，對帳先跳過那一筆**：員工決定之前，對帳不會把日曆改回去，所以兩邊時間不同是正常的，
+  不是同步壞掉，那一輪也不會算收斂。先請員工處理卡片；決定後下一輪恢復對帳。
 - **候選審核**：由 `manager`、`front_desk` 或 `system_admin`（維護者）角色審核
   （`packages/domain/src/calendar-inbound-review.ts` 的 `CALENDAR_REVIEW_ROLES`）。API 為
   `GET /calendar/candidates` 及 `POST /calendar/candidates/:id/accept|reject|resolve|correct`

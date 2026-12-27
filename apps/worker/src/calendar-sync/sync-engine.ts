@@ -253,17 +253,13 @@ export interface CalendarSyncRepository {
   ): Promise<CalendarStoredMirror | undefined>;
   /**
    * Whether the booking kept under the link is what `parsed` says. For a
-   * deleted event (`deletion`) what it said last does not count: only a booking
-   * the clinic cancelled, or one that another event still shows, matches.
+   * deleted event what it said last does not count: only a booking the clinic
+   * cancelled matches.
    */
   matchesManagedProjection(
     linkId: string,
     parsed: ParsedCalendarEntry,
-    deletion?: {
-      readonly sourceId: string;
-      /** Every event this run read as deleted, committed or not. */
-      readonly eventIds: ReadonlySet<string>;
-    }
+    deleted?: boolean
   ): Promise<{
     readonly matches: boolean;
     readonly readVersion?: {
@@ -272,7 +268,9 @@ export interface CalendarSyncRepository {
     };
     /** The linked record could not be read, so it never counts as a match. */
     readonly unreadable?: true;
-    /** The booking the clinic keeps although no event shows it any more. */
+    /** The clinic keeps the booking: it is not cancelled. */
+    readonly confirmed?: true;
+    /** For a deleted event: the booking the clinic still keeps. */
     readonly lostBooking?: ParsedCalendarEntry;
   }>;
   /**
@@ -419,6 +417,22 @@ function isUntouchedProjection(
   );
 }
 
+/** The same busy time, whatever else changed on the event. */
+function saysTheSame(
+  parsed: ParsedCalendarEntry,
+  busy: ParsedCalendarEntry
+): boolean {
+  return (
+    parsed.ok &&
+    busy.ok &&
+    parsed.kind === 'busy' &&
+    busy.kind === 'busy' &&
+    parsed.busyReason === busy.busyReason &&
+    parsed.startsAt === busy.startsAt &&
+    parsed.endsAt === busy.endsAt
+  );
+}
+
 function candidateKind(
   existing: CalendarMirrorRecord | undefined,
   status: ExternalCalendarEvent['status'],
@@ -477,7 +491,6 @@ export class CalendarSyncEngine {
     const pageTokens = new Set<string>();
     let pages = 0;
     let seen = 0;
-    const deletedEventIds = new Set<string>();
     let candidates = 0;
     let skipped = 0;
     let parseFailures = 0;
@@ -542,7 +555,6 @@ export class CalendarSyncEngine {
           mutations = [];
         }
         seen += 1;
-        if (event.status === 'cancelled') deletedEventIds.add(event.id);
         try {
           if (event.id.trim() === '' || event.etag.trim() === '') {
             skipped += 1;
@@ -829,14 +841,6 @@ export class CalendarSyncEngine {
           // Nothing changed since the mirror and its candidate were committed
           // together: only the mirror is rewritten.
           if (unchanged) kind = undefined;
-          // An adopted busy time is released, whatever booking had its id.
-          const deletion =
-            event.status === 'cancelled' && adoptedBusy === undefined
-              ? {
-                  sourceId: configuration.activeSourceId,
-                  eventIds: deletedEventIds
-                }
-              : undefined;
           const projection =
             managedLink === undefined
               ? undefined
@@ -844,11 +848,29 @@ export class CalendarSyncEngine {
                   this.repository.matchesManagedProjection(
                     managedLink,
                     parsed,
-                    deletion
+                    // An adopted busy time is released, whatever booking had
+                    // its id.
+                    event.status === 'cancelled' && adoptedBusy === undefined
                   )
                 );
           if (projection?.unreadable === true) malformed += 1;
-          const managedProjectionMatch = projection?.matches === true;
+          const managedProjectionMatch =
+            projection?.matches === true ||
+            (event.status !== 'cancelled' &&
+              closedInClinic !== undefined &&
+              saysTheSame(parsed, closedInClinic));
+          // Staff refused the deletion, so an event that is back in Google is a
+          // change of what the clinic keeps, not something to add.
+          if (
+            existing?.externalStatus === 'cancelled' &&
+            (projection?.confirmed === true || closedInClinic !== undefined)
+          )
+            kind =
+              kind === 'create_appointment'
+                ? 'update_appointment'
+                : kind === 'create_block'
+                  ? 'update_block'
+                  : kind;
           // What a deletion takes back is the booking as the clinic keeps it,
           // whatever the event was renamed or moved to. An event that was never
           // mirrored is a duplicate the reconciliation removed.

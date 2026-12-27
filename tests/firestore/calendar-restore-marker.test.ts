@@ -32,7 +32,9 @@ vi.mock('../../apps/worker/src/google-calendar.js', async (importOriginal) => ({
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
 const NOW = '2026-09-01T00:00:00.000Z';
-const EVENT_ID = 'typed_by_staff_001';
+// An event id Google documents for insert: a-v and 0-9 only.
+const EVENT_ID = 'handmade0001';
+const OTHER_EVENT_ID = 'handmade0002';
 const TITLE = '[預約] A17｜初診｜止鼾';
 const NOON = '2026-09-02T04:00:00.000Z';
 const HALF_PAST_NOON = '2026-09-02T04:30:00.000Z';
@@ -401,57 +403,20 @@ describe('deleting the Google event of an adopted booking', () => {
     expect(await openCards()).toEqual([]);
   });
 
-  describe('with a second event of the same booking', () => {
-    /** Two moves in the workbench leave an event of ours next to the typed one. */
-    async function twoEvents() {
-      const appointmentId = await adopt();
-      await reschedule(appointmentId, ONE_PM, 1);
-      await reschedule(appointmentId, NOON, 2);
-      await run();
-      const ours = [...google.keys()].find((id) => id !== EVENT_ID)!;
-      expect(google.get(ours)).toMatchObject({
-        summary: TITLE,
-        start: { dateTime: NOON }
-      });
-      expect(await openCards()).toEqual([]);
-      return { appointmentId, ours };
-    }
-
-    it.each([
-      ['the typed event', true],
-      ['our event', false]
-    ])('asks only once the other is gone too: %s first', async (_, typed) => {
-      const { appointmentId, ours } = await twoEvents();
-      const [first, last] = typed ? [EVENT_ID, ours] : [ours, EVENT_ID];
-      remove(first);
-      await run();
-      expect(await openCards()).toEqual([]);
-
-      remove(last);
-      await run();
-      expect(await openCards()).toMatchObject([
-        { ...deletionCard, appointmentId }
-      ]);
-    });
-
-    it('leaves a typed event alone that the clinic moved away from', async () => {
-      const appointmentId = await adopt();
-      await reschedule(appointmentId, ONE_PM, 1);
-      await run();
-      remove(EVENT_ID);
-      await run();
-      expect(await openCards()).toEqual([]);
-    });
-
-    it('asks once when both go at the same time', async () => {
-      const { appointmentId, ours } = await twoEvents();
-      remove(EVENT_ID);
-      remove(ours);
-      await run();
-      expect(await openCards()).toMatchObject([
-        { ...deletionCard, appointmentId }
-      ]);
-    });
+  it('asks about the typed event even when the clinic moved to one of ours', async () => {
+    const appointmentId = await adopt();
+    await reschedule(appointmentId, ONE_PM, 1);
+    await run();
+    remove(EVENT_ID);
+    await run();
+    expect(await openCards()).toMatchObject([
+      {
+        kind: 'cancel_appointment',
+        appointmentId,
+        startsAt: ONE_PM,
+        endsAt: HALF_PAST_ONE
+      }
+    ]);
   });
 });
 
@@ -481,7 +446,10 @@ describe('keeping a booking whose Google event was deleted', () => {
   it('never writes to an event that another live booking is marked on', async () => {
     await adoptThenKeepAfterDeletion();
     await seedOther();
-    const before = mark('other_001');
+    // Still the version staff decided on, so only the marker stops the write.
+    const { etag } = google.get(EVENT_ID)!;
+    const before = { ...mark('other_001'), etag };
+    google.set(EVENT_ID, before);
     await expect(run()).resolves.toMatchObject({ failedJobs: 1 });
 
     expect(google.get(EVENT_ID)).toEqual(before);
@@ -504,10 +472,40 @@ describe('keeping a booking whose Google event was deleted', () => {
 
       expect(google.get(EVENT_ID)).toEqual(before);
       expect(await restoreJobs()).toMatchObject([{ status: 'superseded' }]);
-      // Staff see the new time instead of losing it.
-      expect(await openCards()).toMatchObject([{ startsAt: THREE_PM }]);
+      // Staff see the new time instead of losing it, as a move of the booking
+      // they kept and not as a booking to add.
+      expect(await openCards()).toMatchObject([
+        {
+          kind: 'update_appointment',
+          appointmentId,
+          startsAt: THREE_PM,
+          before: { startsAt: NOON }
+        }
+      ]);
+      await decide('update_appointment', 'reject');
+      await run();
+      expect(google.get(EVENT_ID)).toMatchObject({
+        start: { dateTime: NOON },
+        end: { dateTime: HALF_PAST_NOON }
+      });
+      expect(await openCards()).toEqual([]);
     }
   );
+
+  it('asks about a booking to add when staff had agreed to the deletion', async () => {
+    await adopt();
+    remove(EVENT_ID);
+    await run();
+    await decide('cancel_appointment', 'accept');
+    put(EVENT_ID, {
+      status: 'confirmed',
+      ...time(THREE_PM, HALF_PAST_THREE)
+    });
+    await run();
+    expect(await openCards()).toMatchObject([
+      { kind: 'create_appointment', startsAt: THREE_PM }
+    ]);
+  });
 });
 
 describe('keeping the clinic time after both sides moved a booking', () => {
@@ -547,6 +545,26 @@ describe('keeping the clinic time after both sides moved a booking', () => {
       { kind: 'conflict', startsAt: NOON }
     ]);
   });
+
+  it.each([
+    ['no marker', undefined],
+    ['the marker of a record that is gone', 'released_busy_001'],
+    ['its own marker', 'own']
+  ])(
+    'leaves an event with %s deleted when that happened afterwards',
+    async (_, oldMarker) => {
+      const own = oldMarker === 'own';
+      const appointmentId = await bothSidesMoved(own ? undefined : oldMarker);
+      if (own) mark(appointmentId);
+      const before = put(EVENT_ID, { status: 'cancelled' });
+      await expect(run()).resolves.toMatchObject({ failedJobs: 0 });
+      await run();
+
+      expect(google.get(EVENT_ID)).toEqual(before);
+      expect(await restoreJobs()).toMatchObject([{ status: 'superseded' }]);
+      expect(await openCards()).toMatchObject([{ kind: 'cancel_appointment' }]);
+    }
+  );
 });
 
 describe('reconciling an adopted booking whose event has an old marker', () => {
@@ -706,7 +724,7 @@ describe('reconciling a booking while staff still have to decide', () => {
       .doc('A18')
       .set({ enabled: true });
     const other = '[預約] A18｜初診｜止鼾';
-    put('typed_by_staff_002', {
+    put(OTHER_EVENT_ID, {
       status: 'confirmed',
       summary: other,
       ...time(ONE_PM, HALF_PAST_ONE)
@@ -715,10 +733,10 @@ describe('reconciling a booking while staff still have to decide', () => {
     await decide('create_appointment', 'accept');
     const event = put(EVENT_ID, time(THREE_PM, HALF_PAST_THREE));
     await run();
-    put('typed_by_staff_002', { summary: '老師開會' });
+    put(OTHER_EVENT_ID, { summary: '老師開會' });
 
     await reconcile();
-    expect(google.get('typed_by_staff_002')).toMatchObject({ summary: other });
+    expect(google.get(OTHER_EVENT_ID)).toMatchObject({ summary: other });
     expect(google.get(EVENT_ID)).toEqual(event);
     expect(await openCards()).toHaveLength(1);
   });
