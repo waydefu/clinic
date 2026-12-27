@@ -2731,32 +2731,40 @@ test.describe('followup page: register a follow-up and book it', () => {
     expect(Math.abs((await top()) - before)).toBeLessThan(1.5);
   });
 
-  // #864 r1-api-data-1：到診會把「要打電話」結掉，改回後不會自己回來。
-  test('到診按錯改回：提醒還沒通知新時間的要打電話', async ({ page }) => {
-    await serve(page, {
-      rows: [
-        visit('appointment_back', {
-          status: 'arrived',
-          startsAt: hours(0),
-          endsAt: hours(0.5)
-        })
-      ]
+  // OWNER-ANSWERS-2026-12-27：到診結掉的那一件改回時放回；舊版伺服器不回這一欄。
+  for (const [name, contactReopened, said] of [
+    ['那一件放回了', true, '要打電話通知客人的那一件已回到「要聯絡的客人」。'],
+    ['沒有要放回的', false, ''],
+    ['舊版伺服器', undefined, '如果還沒通知客人新時間，請記得打電話。']
+  ] as const)
+    test(`到診按錯改回：${name}`, async ({ page }) => {
+      await serve(page, {
+        contactReopened,
+        rows: [
+          visit('appointment_back', {
+            status: 'arrived',
+            startsAt: hours(0),
+            endsAt: hours(0.5)
+          })
+        ]
+      });
+      await open(page, 'admin');
+      await showPanel(page, 'appointments-section');
+      await showAllAppointments(page);
+      const card = page.locator(
+        '#appointments [data-appointment-card="appointment_back"]'
+      );
+      await openCard(card);
+      await card.locator('[data-appointment-action="revert_arrival"]').click();
+      const panel = card.locator('[data-appointment-form="revert"]');
+      await panel.locator('select').selectOption({ index: 1 });
+      await panel.getByRole('button', { name: '改回已約' }).click();
+      await expect(page.locator('#status')).toContainText(
+        `已改回已約。${said}`
+      );
+      if (contactReopened === false)
+        await expect(page.locator('#status')).not.toContainText('打電話');
     });
-    await open(page, 'admin');
-    await showPanel(page, 'appointments-section');
-    await showAllAppointments(page);
-    const card = page.locator(
-      '#appointments [data-appointment-card="appointment_back"]'
-    );
-    await openCard(card);
-    await card.locator('[data-appointment-action="revert_arrival"]').click();
-    const panel = card.locator('[data-appointment-form="revert"]');
-    await panel.locator('select').selectOption({ index: 1 });
-    await panel.getByRole('button', { name: '改回已約' }).click();
-    await expect(page.locator('#status')).toContainText(
-      '已改回已約。如果還沒通知客人新時間，請記得打電話。'
-    );
-  });
 
   // #864 web-booking-modules-7
   for (const order of ['之前', '之後'])

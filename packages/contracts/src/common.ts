@@ -82,7 +82,7 @@ export const PolicyVersionSchema = z.string().regex(/^privacy-v[1-9][0-9]*$/);
  * and is not a client-supplied acceptance payload.
  */
 export const INTERNAL_TEST_PRIVACY_POLICY_VERSION =
-  PolicyVersionSchema.parse('privacy-v2');
+  PolicyVersionSchema.parse('privacy-v3');
 
 /**
  * Maps each privacy notice version id to the text people saw. `sha256` is the
@@ -101,6 +101,11 @@ export const PRIVACY_NOTICE_VERSIONS = {
   'privacy-v2': {
     displayVersion: '2026-12-17-draft',
     sha256: 'b83bfda337aa4310efbab50788c5d47d86e8583e414e4f4efbe582db8ad7b9ee'
+  },
+  // 線上預約不收需求標籤，告知不再提（OWNER-ANSWERS-2026-12-27）。
+  'privacy-v3': {
+    displayVersion: '2026-12-27-draft',
+    sha256: '47becba2c51c31ecf84af5895246ad542d665f7fce26c9282c74cd3bcf98e3cc'
   }
 } as const;
 

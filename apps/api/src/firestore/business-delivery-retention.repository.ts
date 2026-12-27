@@ -41,6 +41,7 @@ import {
   type DocumentReference,
   type DocumentSnapshot,
   type Firestore,
+  type Query,
   type Transaction
 } from 'firebase-admin/firestore';
 
@@ -70,8 +71,11 @@ export interface PendingDeletionPage extends PendingPatientDeletionResponse {
   readonly next?: PendingDeletionPosition;
 }
 
-/** Most rows one patient search returns. */
+/** Most rows one patient search, or the identity review list, returns. */
 export const MAX_PATIENT_SEARCH = 20;
+const IDENTITY_REVIEW_READ_SIZE = 100;
+/** A literal here, so the index matrix check can read the composite queries. */
+const PATIENTS: typeof PATIENT_COLLECTIONS.patients = 'patients';
 
 /** Name, last 3 phone digits and birth month-day, for a manager to tell people apart. */
 function displayLabel(data: Record<string, unknown> | undefined): string {
@@ -242,12 +246,18 @@ async function calendarInputs(
   // Calendar effect for its stable reminder ID. Missing historical sources
   // remain eligible for the existing cleanup; a contradictory explicit ID
   // or a live source with a different/unknown owner cannot authorize writes.
+  // Restoring stops at any of these, and a refresh does not clear them.
+  const refusal = () =>
+    new ConflictError(
+      undefined,
+      effect.removesEvents ? undefined : 'PATIENT_RECORD_UNREADABLE'
+    );
   const ownAppointmentIds = new Set(appointments.docs.map((row) => row.id));
   const unresolvedSources: DocumentReference[] = [];
   for (const decision of followUps.docs) {
     const explicitSource: unknown = decision.data()?.['appointmentId'];
     if (explicitSource !== undefined && explicitSource !== decision.id) {
-      throw new ConflictError();
+      throw refusal();
     }
     if (!ownAppointmentIds.has(decision.id)) {
       unresolvedSources.push(
@@ -262,7 +272,7 @@ async function calendarInputs(
         (source) => source.exists && source.data()?.['patientId'] !== patientId
       )
     ) {
-      throw new ConflictError();
+      throw refusal();
     }
   }
 
@@ -287,7 +297,7 @@ async function calendarInputs(
         // An unreadable decision may have a reminder on the calendar. Removing
         // it needs only its stable id, so archive and delete never get stuck;
         // a restore would have to guess what to write back, so it stops.
-        if (!effect.removesEvents) throw new ConflictError();
+        if (!effect.removesEvents) throw refusal();
         return {
           appointmentId: followUp.id,
           decision: 'required',
@@ -375,7 +385,8 @@ function retentionRefusalReason(
   if (operation === 'permanent_delete' && patient['legalHold'] === true)
     return 'PATIENT_LEGAL_HOLD';
   if (!hasArchivedAt(patient)) return 'PATIENT_NOT_ARCHIVED';
-  if (operation !== 'permanent_delete') return undefined;
+  // An archived record is refused a restore only for contradictory dates.
+  if (operation === 'restore') return 'PATIENT_RECORD_UNREADABLE';
   const until = stringField(patient, 'restorableUntil');
   return until !== undefined && Date.parse(now) < Date.parse(until)
     ? 'PATIENT_RETENTION_PERIOD_ACTIVE'
@@ -409,7 +420,8 @@ function guardAppointmentIds(snapshot: DocumentSnapshot): string[] {
   try {
     return [...parsePatientBookingGuard(snapshot.data()).activeAppointmentIds];
   } catch (error) {
-    if (error instanceof DomainError) throw new ConflictError();
+    if (error instanceof DomainError)
+      throw new ConflictError(undefined, 'PATIENT_RECORD_UNREADABLE');
     throw error;
   }
 }
@@ -618,7 +630,7 @@ export class FirestoreBusinessRetentionRepository {
       // A record retired by an identity confirmation points at its survivor
       // and can never be restored as a second active identity.
       if (patient['retiredIntoPatientId'] !== undefined) {
-        throw new ConflictError();
+        throw new ConflictError(undefined, 'PATIENT_RECORD_MERGED');
       }
       planRetention({
         operation: 'restore',
@@ -660,7 +672,7 @@ export class FirestoreBusinessRetentionRepository {
               isActiveIdentity(candidate.data())
           )
         ) {
-          throw new ConflictError();
+          throw new ConflictError(undefined, 'PATIENT_ACTIVE_RECORD_EXISTS');
         }
       }
 
@@ -761,9 +773,9 @@ export class FirestoreBusinessRetentionRepository {
   /**
    * Manager-only finder for the retention forms. A phone-like query matches
    * the stored phone digits by prefix; anything else matches the name by
-   * prefix. At most MAX_PATIENT_SEARCH rows. Every call writes one log entry
-   * holding the actor, the time and the number of rows, never the query text,
-   * its length or a hash of it.
+   * prefix. At most MAX_PATIENT_SEARCH rows, newest record first. Every call
+   * writes one log entry holding the actor, the time and the number of rows,
+   * never the query text, its length or a hash of it.
    */
   public async searchPatients(input: {
     readonly query: string;
@@ -774,49 +786,81 @@ export class FirestoreBusinessRetentionRepository {
     const phoneLike = /^[0-9+\-() ]+$/.test(input.query) && digits.length >= 3;
     const term = phoneLike ? digits : input.query;
     const end = `${term}\uf8ff`;
-    const found = await (phoneLike
+    // The bound on `createdAt` keeps every dated record; it is there because
+    // the first ordering must be on a field the query filters by range.
+    const newest = await (phoneLike
       ? this.db
-          .collection(PATIENT_COLLECTIONS.patients)
+          .collection(PATIENTS)
+          .where('createdAt', '>', '')
           .where('phoneDigits', '>=', term)
           .where('phoneDigits', '<=', end)
-          .orderBy('phoneDigits')
-          .limit(MAX_PATIENT_SEARCH)
+          .orderBy('createdAt', 'desc')
+          .orderBy('phoneDigits', 'desc')
+          .limit(MAX_PATIENT_SEARCH + 1)
           .get()
       : this.db
-          .collection(PATIENT_COLLECTIONS.patients)
+          .collection(PATIENTS)
+          .where('createdAt', '>', '')
           .where('name', '>=', term)
           .where('name', '<=', end)
-          .orderBy('name')
-          .limit(MAX_PATIENT_SEARCH)
+          .orderBy('createdAt', 'desc')
+          .orderBy('name', 'desc')
+          .limit(MAX_PATIENT_SEARCH + 1)
           .get());
+    const matches = new Map(newest.docs.map((row) => [row.id, row]));
+    if (matches.size <= MAX_PATIENT_SEARCH) {
+      // An ordered query leaves out records without that field, so the same
+      // match is read once more without it: a record with no creation time is
+      // still found, after the dated ones. One row over the limit is enough,
+      // because at most `matches.size` of them are listed already.
+      const undated = await (phoneLike
+        ? this.db
+            .collection(PATIENT_COLLECTIONS.patients)
+            .where('phoneDigits', '>=', term)
+            .where('phoneDigits', '<=', end)
+            .orderBy('phoneDigits')
+            .limit(MAX_PATIENT_SEARCH + 1)
+            .get()
+        : this.db
+            .collection(PATIENT_COLLECTIONS.patients)
+            .where('name', '>=', term)
+            .where('name', '<=', end)
+            .orderBy('name')
+            .limit(MAX_PATIENT_SEARCH + 1)
+            .get());
+      for (const row of undated.docs)
+        if (!matches.has(row.id)) matches.set(row.id, row);
+    }
     const rows = await Promise.all(
-      found.docs.map(async (document) => {
-        const data = document.data();
-        const appointments = await this.db
-          .collection(COLLECTIONS.appointments)
-          .where('patientId', '==', document.id)
-          .get();
-        let latest: { startsAt: string; status: string } | undefined;
-        for (const appointment of appointments.docs) {
-          const startsAt = stringField(appointment.data(), 'startsAt');
-          const status = stringField(appointment.data(), 'status');
-          if (
-            startsAt !== undefined &&
-            status !== undefined &&
-            (latest === undefined || startsAt > latest.startsAt)
-          )
-            latest = { startsAt, status };
-        }
-        return {
-          patientId: document.id,
-          label: displayLabel(data),
-          detail: `最近預約：${
-            latest === undefined
-              ? '無'
-              : `${taipeiMinute(latest.startsAt)} ${APPOINTMENT_STATUS_LABELS[latest.status] ?? latest.status}`
-          }${hasArchivedAt(data) ? '（已封存）' : ''}`
-        };
-      })
+      [...matches.values()]
+        .slice(0, MAX_PATIENT_SEARCH)
+        .map(async (document) => {
+          const data = document.data();
+          const appointments = await this.db
+            .collection(COLLECTIONS.appointments)
+            .where('patientId', '==', document.id)
+            .get();
+          let latest: { startsAt: string; status: string } | undefined;
+          for (const appointment of appointments.docs) {
+            const startsAt = stringField(appointment.data(), 'startsAt');
+            const status = stringField(appointment.data(), 'status');
+            if (
+              startsAt !== undefined &&
+              status !== undefined &&
+              (latest === undefined || startsAt > latest.startsAt)
+            )
+              latest = { startsAt, status };
+          }
+          return {
+            patientId: document.id,
+            label: displayLabel(data),
+            detail: `最近預約：${
+              latest === undefined
+                ? '無'
+                : `${taipeiMinute(latest.startsAt)} ${APPOINTMENT_STATUS_LABELS[latest.status] ?? latest.status}`
+            }${hasArchivedAt(data) ? '（已封存）' : ''}`
+          };
+        })
     );
     await this.db
       .collection(RETENTION_COLLECTIONS.log)
@@ -829,34 +873,48 @@ export class FirestoreBusinessRetentionRepository {
         at: input.now,
         result: { count: rows.length }
       });
-    return { patients: rows };
+    return { patients: rows, hasMore: matches.size > MAX_PATIENT_SEARCH };
   }
 
   /** New records flagged for identity review (待櫃台確認), newest first. */
   public async identityReviews(): Promise<PatientIdentityReviewsResponse> {
-    const found = await this.db
-      .collection(PATIENT_COLLECTIONS.patients)
-      .where('identityReviewRequired', '==', true)
-      .limit(MAX_PATIENT_SEARCH * 5)
-      .get();
-    const rows = found.docs.flatMap((document) => {
-      const data = document.data();
-      if (hasArchivedAt(data)) return [];
-      return [
-        {
-          patientId: document.id,
-          createdAt: stringField(data, 'createdAt') ?? '',
-          label: displayLabel(data)
-        }
-      ];
-    });
-    rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const waiting = new Map<string, Record<string, unknown>>();
+    // Archived records are skipped, so keep reading until the list is full
+    // with one to spare, or every flagged record has been read.
+    const collect = async (query: Query): Promise<void> => {
+      let page = query.limit(IDENTITY_REVIEW_READ_SIZE);
+      while (waiting.size <= MAX_PATIENT_SEARCH) {
+        const { docs } = await page.get();
+        for (const row of docs)
+          if (!hasArchivedAt(row.data()) && !waiting.has(row.id))
+            waiting.set(row.id, row.data());
+        const last = docs.at(-1);
+        if (last === undefined || docs.length < IDENTITY_REVIEW_READ_SIZE)
+          return;
+        page = query.limit(IDENTITY_REVIEW_READ_SIZE).startAfter(last);
+      }
+    };
+    await collect(
+      this.db
+        .collection(PATIENTS)
+        .where('identityReviewRequired', '==', true)
+        .orderBy('createdAt', 'desc')
+    );
+    // Then the ones that ordering leaves out: no creation time on the record.
+    await collect(
+      this.db
+        .collection(PATIENT_COLLECTIONS.patients)
+        .where('identityReviewRequired', '==', true)
+    );
     return {
-      patients: rows.slice(0, MAX_PATIENT_SEARCH).map((row) => ({
-        patientId: row.patientId,
-        label: row.label,
-        detail: `建立時間：${taipeiMinute(row.createdAt)}`
-      }))
+      patients: [...waiting]
+        .slice(0, MAX_PATIENT_SEARCH)
+        .map(([patientId, data]) => ({
+          patientId,
+          label: displayLabel(data),
+          detail: `建立時間：${taipeiMinute(stringField(data, 'createdAt') ?? '')}`
+        })),
+      hasMore: waiting.size > MAX_PATIENT_SEARCH
     };
   }
 
@@ -908,20 +966,22 @@ export class FirestoreBusinessRetentionRepository {
       const archivedSnapshot = await transaction.get(archivedRef);
       const provisional = provisionalSnapshot.data() ?? {};
       const archived = archivedSnapshot.data() ?? {};
-      // The candidate must still be a listed, archived, un-held, un-retired
-      // record, and the provisional record must still be the flagged active one.
+      // The candidate must still be a listed, archived, un-retired record, and
+      // the provisional record must still be the flagged active one. Otherwise
+      // someone changed them meanwhile, and a refresh shows it.
       if (
         !archivedSnapshot.exists ||
         hasArchivedAt(provisional) ||
         provisional['identityReviewRequired'] !== true ||
-        provisional['legalHold'] === true ||
         !stringArrayField(provisional, 'pendingArchivedPatientIds').includes(
           archivedId
         ) ||
-        archived['legalHold'] === true ||
         archived['retiredIntoPatientId'] !== undefined
       ) {
         throw new ConflictError();
+      }
+      if (provisional['legalHold'] === true || archived['legalHold'] === true) {
+        throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
       }
       // Throws (409) unless the candidate is still archived and unrestored.
       planRetention({
@@ -941,7 +1001,7 @@ export class FirestoreBusinessRetentionRepository {
           (archivedKey.phoneDigits !== key.phoneDigits ||
             archivedKey.birthMonthDay !== key.birthMonthDay))
       ) {
-        throw new ConflictError();
+        throw new ConflictError(undefined, 'PATIENT_RECORD_UNREADABLE');
       }
       const lookupRef = this.db
         .collection(PATIENT_COLLECTIONS.lookupIndex)
@@ -954,7 +1014,7 @@ export class FirestoreBusinessRetentionRepository {
         !indexedIds.includes(provisionalId) ||
         !indexedIds.includes(archivedId)
       ) {
-        throw new ConflictError();
+        throw new ConflictError(undefined, 'PATIENT_RECORD_UNREADABLE');
       }
       const otherIds = indexedIds.filter(
         (id) => id !== provisionalId && id !== archivedId
@@ -966,7 +1026,7 @@ export class FirestoreBusinessRetentionRepository {
       if (
         others.some((other) => other.exists && isActiveIdentity(other.data()))
       ) {
-        throw new ConflictError();
+        throw new ConflictError(undefined, 'PATIENT_MERGE_OTHER_ACTIVE_RECORD');
       }
 
       const provisionalAppointments = await transaction.get(
@@ -986,19 +1046,20 @@ export class FirestoreBusinessRetentionRepository {
       const provisionalState = await transaction.get(states.doc(provisionalId));
       const archivedState = await transaction.get(states.doc(archivedId));
 
-      // The merged guard must still respect the per-patient booking limit, and
-      // two follow-up states are never merged by guesswork: fail closed.
+      // Two follow-up states are never merged by guesswork, and the merged
+      // guard must still respect the per-patient booking limit: fail closed.
+      // States first: settling a booking would only be a wasted step.
+      if (provisionalState.exists && archivedState.exists) {
+        throw new ConflictError(undefined, 'PATIENT_MERGE_FOLLOW_UPS_CONFLICT');
+      }
       const activeIds = [
         ...new Set([
           ...guardAppointmentIds(archivedGuard),
           ...guardAppointmentIds(provisionalGuard)
         ])
       ];
-      if (
-        activeIds.length > ACTIVE_BOOKING_LIMIT ||
-        (provisionalState.exists && archivedState.exists)
-      ) {
-        throw new ConflictError();
+      if (activeIds.length > ACTIVE_BOOKING_LIMIT) {
+        throw new ConflictError(undefined, 'PATIENT_MERGE_BOOKING_LIMIT');
       }
 
       // Same restore projections as the plain restore. The moved bookings are

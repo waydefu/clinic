@@ -1,6 +1,5 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { getAuth, type Auth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
 import {
   isRole,
   UNPUBLISHED_SCHEDULE,
@@ -22,6 +21,7 @@ import type { AuthenticationContext } from '../auth/authentication-context.js';
 import {
   CalendarPilotModule,
   defaultFirebaseApp,
+  openFirestore,
   vitestWithoutFirestoreEmulator
 } from '../calendar/calendar-pilot.module.js';
 import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
@@ -180,8 +180,7 @@ export class InternalTestBookingModule {
         },
         {
           provide: 'PatientDirectory',
-          useFactory: () =>
-            new FirestorePatientDirectory(getFirestore(defaultFirebaseApp()))
+          useFactory: () => new FirestorePatientDirectory(openFirestore())
         },
         {
           provide: APPOINTMENT_AUTHORIZATION,
@@ -201,10 +200,7 @@ export class InternalTestBookingModule {
             const authorization: AnnouncementAuthorizationPolicy =
               createAnnouncementAuthorizationPolicy(resolveRole);
             return new AnnouncementApplicationService(
-              new FirestoreAnnouncementRepository(
-                getFirestore(defaultFirebaseApp()),
-                logger
-              ),
+              new FirestoreAnnouncementRepository(openFirestore(), logger),
               authorization,
               clock,
               { next: opaqueBookingId },
@@ -220,10 +216,7 @@ export class InternalTestBookingModule {
           provide: CONSULTANT_REPOSITORY,
           inject: [STRUCTURED_LOGGER],
           useFactory: (logger: StructuredLogger) =>
-            new FirestoreConsultantRepository(
-              getFirestore(defaultFirebaseApp()),
-              logger
-            )
+            new FirestoreConsultantRepository(openFirestore(), logger)
         },
         {
           provide: CONSULTANT_APPLICATION,
@@ -252,10 +245,7 @@ export class InternalTestBookingModule {
             const authorization: CalendarDeliveryAuthorizationPolicy =
               createCalendarDeliveryAuthorizationPolicy(resolveRole);
             return new CalendarDeliveryApplicationService(
-              new FirestoreCalendarDeliveryRepository(
-                getFirestore(defaultFirebaseApp()),
-                logger
-              ),
+              new FirestoreCalendarDeliveryRepository(openFirestore(), logger),
               authorization
             );
           }
@@ -265,9 +255,7 @@ export class InternalTestBookingModule {
           inject: [INTERNAL_TEST_BOOKING_CLOCK],
           useFactory: (clock: InternalTestBookingClock) =>
             new CalendarTakeoverNoticeApplicationService(
-              new FirestoreCalendarTakeoverNoticeRepository(
-                getFirestore(defaultFirebaseApp())
-              ),
+              new FirestoreCalendarTakeoverNoticeRepository(openFirestore()),
               () => clock.nowUtc()
             )
         },
@@ -282,11 +270,7 @@ export class InternalTestBookingModule {
             consultants: ConsultantRepositoryPort,
             logger: StructuredLogger
           ) =>
-            new FirestoreContactRepository(
-              getFirestore(defaultFirebaseApp()),
-              consultants,
-              logger
-            )
+            new FirestoreContactRepository(openFirestore(), consultants, logger)
         },
         {
           provide: CONTACT_APPLICATION,
@@ -355,11 +339,7 @@ export class InternalTestBookingModule {
             logger: StructuredLogger
           ) =>
             new AppointmentApplicationService(
-              new FirestoreBookingRepository(
-                getFirestore(defaultFirebaseApp()),
-                {},
-                logger
-              ),
+              new FirestoreBookingRepository(openFirestore(), {}, logger),
               authorization,
               { next: opaqueBookingId },
               clock,
@@ -379,9 +359,7 @@ export class InternalTestBookingModule {
             new ScheduleApplicationService(
               vitestWithoutFirestoreEmulator()
                 ? unpublishedMemorySchedule()
-                : new FirestoreScheduleRepository(
-                    getFirestore(defaultFirebaseApp())
-                  ),
+                : new FirestoreScheduleRepository(openFirestore()),
               authorization,
               clock,
               { next: opaqueBookingId }

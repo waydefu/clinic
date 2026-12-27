@@ -1,5 +1,9 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import {
+  getFirestore,
+  Timestamp,
+  type Firestore
+} from 'firebase-admin/firestore';
 import {
   DomainError,
   resolveApprovedBusinessDeliveryPolicy
@@ -10,6 +14,7 @@ import { COLLECTIONS } from '../../apps/api/src/firestore/booking.repository.js'
 import {
   EXPORT_COLLECTIONS,
   FirestoreBusinessExportRepository,
+  type BusinessExportPosition,
   type CreateExportCommand
 } from '../../apps/api/src/firestore/business-delivery-export.repository.js';
 import { PATIENT_COLLECTIONS } from '../../apps/api/src/patients/patient-directory.js';
@@ -320,6 +325,57 @@ describe('stored export data corruption', () => {
       ).resolves.toMatchObject({ job: { downloadsRemaining: 2 } });
     }
   );
+});
+
+describe('export list pages (OWNER-ANSWERS-2026-12-27)', () => {
+  it('lists the newest first and continues after the last one, also at the same time', async () => {
+    const template = (
+      await db
+        .collection(EXPORT_COLLECTIONS.jobs)
+        .doc((await repository.create(command())).exportId)
+        .get()
+    ).data();
+    const downloadExpiresAt = (createdAt: string) =>
+      new Date(
+        Date.parse(createdAt) +
+          Date.parse(template?.['downloadExpiresAt'] as string) -
+          Date.parse(template?.['createdAt'] as string)
+      ).toISOString();
+    await wipe();
+    // Three share one time, across the page boundary.
+    const times = [5, 4, 3, 3, 3, 2, 1].map((minutes) => at(minutes * 60_000));
+    const idOf = (index: number) => `exp_${String(9 - index).repeat(40)}`;
+    for (const [index, createdAt] of times.entries())
+      await db
+        .collection(EXPORT_COLLECTIONS.jobs)
+        .doc(idOf(index))
+        .set({
+          ...template,
+          exportId: idOf(index),
+          createdAt,
+          downloadExpiresAt: downloadExpiresAt(createdAt),
+          purgeAt: Timestamp.fromMillis(
+            (template?.['purgeAt'] as Timestamp).toMillis() +
+              Date.parse(createdAt) -
+              Date.parse(template?.['createdAt'] as string)
+          )
+        });
+
+    const pages: string[][] = [];
+    let after: BusinessExportPosition | undefined;
+    do {
+      const page = await repository.list(NOW, 3, after);
+      pages.push(page.jobs.map((job) => job.exportId));
+      after = page.next;
+    } while (after !== undefined && pages.length < 10);
+    expect(pages).toEqual([
+      [idOf(0), idOf(1), idOf(2)],
+      [idOf(3), idOf(4), idOf(5)],
+      [idOf(6)]
+    ]);
+    // Exactly one full page: nothing follows.
+    await expect(repository.list(NOW, 7)).resolves.not.toHaveProperty('next');
+  });
 });
 
 describe('download limits', () => {

@@ -1,4 +1,5 @@
 import {
+  AuditEventV2Schema,
   CalendarTakeoverLinkRecordSchema,
   MAX_CALENDAR_TAKEOVER_NOTICES,
   OpaqueIdentifierSchema,
@@ -108,6 +109,8 @@ export class FirestoreCalendarTakeoverNoticeRepository implements CalendarTakeov
   public acknowledge(input: {
     readonly appointmentId: string;
     readonly actorId: string;
+    readonly actorRole: string;
+    readonly correlationId: string;
     readonly occurredAt: string;
   }): Promise<AcknowledgeCalendarTakeoverResponse> {
     const reference = this.db
@@ -119,11 +122,35 @@ export class FirestoreCalendarTakeoverNoticeRepository implements CalendarTakeov
       if (!link.success || link.data.state !== 'manual_required')
         throw new ConflictError(undefined, 'CALENDAR_TAKEOVER_NOT_AVAILABLE');
       // Pressed twice, or by two people: the first one stands.
-      if (link.data.acknowledgedAt === undefined)
+      if (link.data.acknowledgedAt === undefined) {
+        // Its own id each time: the worker clears an acknowledgement when the
+        // link needs a person again, and that one is acknowledged anew.
+        const event = AuditEventV2Schema.parse({
+          eventId: `audit_${input.appointmentId}_takeover_acknowledged_${input.correlationId}`,
+          occurredAt: input.occurredAt,
+          actorId: input.actorId,
+          actorRole: input.actorRole,
+          action: 'calendar_takeover_notice_acknowledged',
+          resourceType: 'appointment',
+          resourceId: input.appointmentId,
+          before: null,
+          after: null,
+          reasonCode: link.data.manualReason,
+          result: 'succeeded',
+          correlationId: input.correlationId,
+          source: 'api',
+          policyVersion: null,
+          schemaVersion: 2
+        });
         transaction.update(reference, {
           acknowledgedBy: input.actorId,
           acknowledgedAt: input.occurredAt
         });
+        transaction.create(
+          this.db.collection(COLLECTIONS.auditEvents).doc(event.eventId),
+          event
+        );
+      }
       return {
         appointmentId: input.appointmentId,
         acknowledged: true as const

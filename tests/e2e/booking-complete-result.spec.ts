@@ -8,7 +8,7 @@ import {
   openSlots,
   toReturnForm
 } from './support/online-booking';
-import { pickRescheduleSlot } from './support/patient';
+import { pickRescheduleSlot, styled } from './support/patient';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
 
@@ -61,6 +61,7 @@ async function complete(page: Page) {
   await page.locator('#confirm-patient-booking').click();
   await expect(heading(page)).toBeVisible();
   await expect(heading(page)).toHaveText('預約已建立');
+  await styled(page, 'patient-managed');
   const sent: Sent[] = [];
   await page.route(
     /\/v1\/bookings\/[^/]+\/(?:reschedule|cancel)$/,
@@ -238,6 +239,8 @@ test.describe('關掉視窗之後結果才到', () => {
         const { answer } = await take(1);
         await page.locator('#booking-management-close').click();
         await expect(dialog(page)).toBeHidden();
+        // 視窗先收起來，下一拍才把焦點還給原本的按鈕；等它還完，測試才移焦點。
+        await settled(page);
         return async () => {
           await answer();
           await expect(heading(page)).toHaveText(done);

@@ -211,8 +211,17 @@ export function candidateGroup(candidate) {
  *   刪掉的事件常常不帶時間，寫的是 before 那個它原本的時間。
  * - 清單沒帶診所的時間：用單筆預約讀到的補上；已取消、爽約的不補，那不是現在的時間。
  * - visit：診所這筆已到診或看完，時間不能再改（伺服器一定拒絕採用）。
+ * - 診所自己的預約、紀錄讀不到（isUnreadBooking）：標題讀出來的人與建議的客人都不用，
+ *   照那個新增會多一筆，伺服器也不收。
  */
 export function shownCandidate(candidate, booking) {
+  if (isUnreadBooking(candidate))
+    return {
+      ...candidate,
+      titlePrefill: undefined,
+      suggestedPatientId: undefined,
+      suggestedPatientName: undefined
+    };
   if (candidate.kind === 'update_block' && !candidate.appointmentId)
     return { ...candidate, kind: 'create_block', before: null };
   if (neverClosed(candidate))
@@ -235,6 +244,16 @@ export function shownCandidate(candidate, booking) {
     ? { ...candidate, visit: booking.status }
     : candidate;
 }
+/** 對不到客人，卻連著診所的一筆預約：那筆是診所自己的，只是現在讀不到。 */
+export const isUnreadBooking = (candidate) =>
+  candidate.kind === 'unmatched' && typeof candidate.appointmentId === 'string';
+/** 員工在 Google 日曆手打的事件，診所還沒有：可以直接新增成預約。 */
+export const isHandmade = (candidate) =>
+  candidate.kind === 'unmatched' &&
+  candidate.status === 'unmatched' &&
+  candidate.suggestedPatientId === undefined &&
+  !isUnreadBooking(candidate) &&
+  !isGone(candidate);
 /** Google 上的忙碌還沒加進診所就刪掉了：客人一直約得到那段時間。 */
 export const neverClosed = (candidate) =>
   candidate.kind === 'release_block' && !candidate.appointmentId;
@@ -291,6 +310,7 @@ function isBusy(candidate) {
 
 /** 一句話標題：[前（{}＝誰）, 重點, 刪除？]。 */
 const HEADLINES = {
+  unread: ['診所自己的一筆預約', '現在讀不到'],
   unmatched: ['這個事件', '找不到是哪位客人'],
   invalid: ['這個事件', '要看一下'],
   conflict: ['{}的時間', '兩邊都改過'],
@@ -304,6 +324,7 @@ const HEADLINES = {
 };
 
 function headlineKey(candidate) {
+  if (isUnreadBooking(candidate)) return 'unread';
   // 標題讀得出是誰，或找到可能的客人：就是日曆上多了一筆預約，不說找不到客人。
   if (candidate.titlePrefill || candidate.suggestedPatientId)
     return 'create_appointment';
@@ -358,6 +379,13 @@ const VALIDATION_LABELS = {
   busy_reason_unknown: '忙碌的原因看不懂'
 };
 
+/** 每一句都以句號結束。 */
+const sentences = (parts) =>
+  parts
+    .filter(Boolean)
+    .map((part) => `${part}。`)
+    .join('');
+
 /**
  * takeable：卡片上有「新增這筆預約」可以按，下一步就是按它。
  */
@@ -365,24 +393,24 @@ export function candidateDetail(candidate, takeable = false) {
   const label = readableLabel(candidate.displayLabel);
   const prefill = candidate.titlePrefill;
   if (prefill !== undefined)
-    return `標題寫的是${prefill.name}，${KIND_WORDS[prefill.bookingKind]}`;
+    return `標題寫的是${prefill.name}，${KIND_WORDS[prefill.bookingKind]}。`;
   if (isBusy(candidate))
-    return [
+    return sentences([
       // 伺服器寫「忙碌：會議」（packages/domain 的 parseCalendarEntry）。
       label.startsWith('忙碌：') && `原因：${label.slice('忙碌：'.length)}`,
       candidate.status !== 'conflict' &&
         (neverClosed(candidate)
           ? '診所本來就沒有這段忙碌，不會變動'
           : BUSY_EFFECT[candidate.kind])
-    ]
-      .filter(Boolean)
-      .join('。');
-  if (isGone(candidate)) return '診所這邊沒有這筆預約，不用另外處理';
+    ]);
+  if (isUnreadBooking(candidate))
+    return '這是診所自己的預約，現在讀不到它的資料。請先通知維護者，再按「標記已處理」。';
+  if (isGone(candidate)) return '診所這邊沒有這筆預約，不用另外處理。';
   // 對不到客人的事件，伺服器不留標題（可能有個資），要到日曆上看。
   if (candidate.displayLabel === '未對應事件')
     return candidate.suggestedPatientId
       ? ''
-      : `請打開 Google 日曆，看這一筆寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}`;
+      : `請打開 Google 日曆，看這一筆寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}。`;
   // 審核後變成衝突的門診預約只能照診所的：寫出要改時間或取消該去哪裡。
   // 回應沒有說這筆是不是已到診，所以不能改的情形也一起寫，不叫人白跑一趟。
   const clinicOnly = candidate.visit
@@ -403,25 +431,27 @@ export function candidateDetail(candidate, takeable = false) {
       )
       .map((code) => VALIDATION_LABELS[code] ?? '有一項內容看不懂')
       .join('，');
-    return (
+    return sentences([
       clinicOnly ||
-      `${why || VALIDATION_LABELS.title_format_invalid}。先看 Google 上寫什麼，再選下面一項。`
-    );
+        `${why || VALIDATION_LABELS.title_format_invalid}。先看 Google 上寫什麼，再選下面一項`
+    ]);
   }
-  const what = candidate.appointmentPatientName
-    ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。
-      label.split(/^測試患者 \d+[，\s]*/)[1]?.replaceAll('，', ' ')
-    : // 標題已經寫了同一段字，不再寫一次。
-      HEADLINES[headlineKey(candidate)]?.[0].includes('{}')
-      ? ''
-      : `日曆上寫的是「${label}」`;
-  return [
-    what,
+  const then = [
     clinicOnly,
     lacksClinicTime(candidate) && '請先按「重新讀取」，讀到時間再決定'
-  ]
-    .filter(Boolean)
-    .join('。');
+  ];
+  if (candidate.appointmentPatientName) {
+    // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補，那不是一句話。
+    const rest =
+      label.split(/^測試患者 \d+[，\s]*/)[1]?.replaceAll('，', ' ') ?? '';
+    return then.some(Boolean) ? sentences([rest, ...then]) : rest;
+  }
+  return sentences([
+    // 標題已經寫了同一段字，不再寫一次。
+    !HEADLINES[headlineKey(candidate)]?.[0].includes('{}') &&
+      `日曆上寫的是「${label}」`,
+    ...then
+  ]);
 }
 
 const TAKEOVER_NEXT =
@@ -491,6 +521,10 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
       };
 }
 
+/** 卡片與確認框裡常用的短詞、「30 分鐘」這種數字和單位：放大文字時整組換行，不從中間拆開。 */
+const WORDS =
+  /(寫什麼|寫的是誰|這段時間|(?:不給)?客人約(?:不到|得到)?|工作臺|改時間|改期|取消|(?:已)?(?:到診|完成)|不能改?|不開放|這個標題|設定|\d+ (?:分鐘|小時|[筆天分]))/;
+
 /**
  * 一段話切成一句一句，每一句連著自己的「。」；最後一句沒有「。」也留著。不用 `(?<=`：
  * Safari 16.4 以前讀到就是語法錯誤，整頁打不開。
@@ -515,13 +549,24 @@ export function textNode(tag, className, text) {
   else
     node.append(
       ...String(text)
-        .split(/(「[^」]+」[，。]?|Google 日曆|\d+月\d+日（.）[\d:–]+[，。]?)/)
-        .map((part, index) =>
-          index % 2 ? textNode('span', 'cp-when', part) : part
+        .split(
+          /(「[^」]+」[，。]?|Google 日曆[，。]?|\d+月\d+日（.）[\d:–]+[，。]?)/
+        )
+        .flatMap((part, index) =>
+          index % 2
+            ? textNode('span', 'cp-when', part)
+            : part
+                .split(WORDS)
+                .map((word, at) =>
+                  at % 2 ? textNode('span', 'cp-nowrap', word) : word
+                )
         )
     );
   return node;
 }
+
+/** 一句話切好的小塊，放進已經有的節點用：Safari 會把「9月4日（三）」拆成兩行。 */
+export const phrases = (text) => [...textNode('p', '', text).childNodes];
 
 /**
  * 一段日期或時間再切成更小、不可斷開的塊：「9月4日」「（三）」、「09:00」「–09:30」。
@@ -565,8 +610,10 @@ export function renderComparison(list, rows, choices = []) {
   for (const row of rows) {
     const isTime = row.field === TIME_FIELD;
     const group = textNode('div', isTime ? 'cp-time' : 'cp-wrote', '');
+    // 診所沒有這一筆就沒有「兩邊」：只寫欄名。
+    const alone = row.same || row.clinic === NO_CLINIC;
     group.append(
-      textNode('dt', 'cp-sr', row.same ? row.field : `${row.field} 兩邊不同`)
+      textNode('dt', 'cp-sr', alone ? row.field : `${row.field} 兩邊不同`)
     );
     const sides = row.same
       ? [['兩邊相同', row.google]]
@@ -591,7 +638,7 @@ export function renderComparison(list, rows, choices = []) {
         block.classList.add('cp-side');
         block.prepend(textNode('span', '', source), ' ', value, ' ');
         detail.append(block);
-      } else detail.textContent = `${source}寫「${text}」`;
+      } else detail.append(...phrases(`${source}寫「${text}」`));
       group.append(detail);
     }
     list.append(group);

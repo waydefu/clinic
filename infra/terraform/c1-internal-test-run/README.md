@@ -17,6 +17,16 @@ Production-shaped defaults stay fail-closed: booking writes off, worker
 processing off, scheduler paused, images must be digest-pinned, mutable
 `latest` refused.
 
+`firestore_database_id` is empty by default: no service gets
+`FIRESTORE_DATABASE_ID`, every process opens `(default)`, and the plan is
+unchanged. After a restore, set it to the restored database; the API, the
+outbox worker and the inbound sync get the same value in one apply. Keep it in
+the private tfvars from then on, or the next apply returns all of them to
+`(default)`. Hosting pins `/v1/**` to one API revision, so redeploy Hosting
+after that apply. Full procedure, not yet rehearsed:
+[backup-and-restore.md](../../../docs/runbooks/backup-and-restore.md) section
+4.3.1.
+
 Business Delivery report routes also default off. Enabling them requires the
 exact isolated C1 project, an accepted policy version, scope
 `internal_synthetic`, and a valid UTC ISO-8601

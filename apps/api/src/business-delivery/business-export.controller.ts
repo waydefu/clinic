@@ -6,6 +6,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards
@@ -13,6 +14,7 @@ import {
 import {
   BusinessExportIdSchema,
   BusinessExportJobSchema,
+  BusinessExportListQuerySchema,
   BusinessExportListResponseSchema
 } from '@beauessence/contracts';
 
@@ -61,10 +63,16 @@ export class BusinessExportController {
   }
 
   @Get()
-  public async list(@Req() request: CalendarPilotAuthenticatedRequest) {
+  public async list(
+    @Query() query: unknown,
+    @Req() request: CalendarPilotAuthenticatedRequest
+  ) {
     return admitResponse(
       BusinessExportListResponseSchema,
-      await this.application.list(request.calendarPilotAuthentication)
+      // Parsed when the service asks for it, after its feature and role checks.
+      await this.application.list(request.calendarPilotAuthentication, () =>
+        BusinessExportListQuerySchema.parse(query)
+      )
     );
   }
 

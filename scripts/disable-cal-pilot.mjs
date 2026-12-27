@@ -1,11 +1,9 @@
-import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { openFirestore } from './firestore-database.mjs';
 
 const projectId = process.env['GOOGLE_CLOUD_PROJECT'];
 if (projectId !== 'beauessence-clinic-staging')
   throw new Error('Refusing to disable outside beauessence-clinic-staging.');
-if (getApps().length === 0) initializeApp({ projectId });
-const db = getFirestore();
+const db = openFirestore(projectId);
 const now = new Date().toISOString();
 await db.runTransaction(async (transaction) => {
   const configRef = db.collection('calendar_pilot_configuration').doc('active');

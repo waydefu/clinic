@@ -184,8 +184,10 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   SCHEDULE_INTERVALS_OVERLAP: '營業時間裡有同一天的時段重疊，請調整後再發布。',
   NO_SHOW_CORRECTION_NOT_SAME_DAY: '只能更正今天（台北時間）的爽約。',
   SLOT_NOT_ON_GRID: '原時段已不在可約時段內，無法恢復這筆預約。',
+  // Permanent deletion and identity confirmation; the hold may also sit on a
+  // record already joined with this one.
   PATIENT_LEGAL_HOLD:
-    '這位患者設有法律保全，不能永久刪除。需要刪除時，請先由診所負責人確認並解除法律保全。',
+    '這位患者設有法律保全（也可能設在合併過的紀錄上），不能永久刪除，也不能確認身分。請先由診所負責人確認並解除法律保全。',
   PATIENT_NOT_ARCHIVED:
     '這位患者還沒有封存，不能復原或永久刪除。要永久刪除請先封存。',
   PATIENT_RETENTION_PERIOD_ACTIVE:
@@ -211,7 +213,19 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED:
     '尾款已確認，上線日不能在這裡更正，請人工處理。',
   TERMINATION_ALREADY_OPEN: '已有進行中的終止通知，請先處理或取消那一張。',
-  TERMINATION_NOT_CANCELLABLE: '資料返還已經開始，這張終止通知不能取消。'
+  TERMINATION_NOT_CANCELLABLE: '資料返還已經開始，這張終止通知不能取消。',
+  PATIENT_ACTIVE_RECORD_EXISTS:
+    '這支電話和生日已經有一筆使用中的資料，不能復原這一筆。請到「待確認的新紀錄」確認身分；沒列出的話，請交給維護者。',
+  PATIENT_MERGE_BOOKING_LIMIT:
+    '兩筆資料合起來，尚未完成的預約會超過 2 筆。請先完成或取消其中一筆預約，再確認身分。',
+  PATIENT_MERGE_FOLLOW_UPS_CONFLICT:
+    '兩筆資料都有回診紀錄，系統不能決定要留哪一筆。請交給維護者處理，不要重複送出。',
+  PATIENT_MERGE_OTHER_ACTIVE_RECORD:
+    '除了這兩筆，同一支電話和生日還有另一筆使用中的資料，現在不能確認身分。請交給維護者處理，不要重複送出。',
+  PATIENT_RECORD_MERGED:
+    '這一筆已經併入同一人的另一筆資料，不能單獨復原。請用「找患者」改選合併後的那一筆。',
+  PATIENT_RECORD_UNREADABLE:
+    '這位患者的資料有讀不懂或前後對不上的地方，系統不能自動處理。請交給維護者，不要重複送出。'
 };
 
 /**
@@ -235,7 +249,13 @@ const STAFF_ONLY_REASONS: ReadonlySet<ApiErrorReason> = new Set([
   'CALENDAR_TAKEOVER_TIME_DIFFERS',
   'CALENDAR_TAKEOVER_EVENT_CHANGED',
   'CALENDAR_TAKEOVER_EVENT_IN_USE',
-  'CALENDAR_TAKEOVER_NOT_AVAILABLE'
+  'CALENDAR_TAKEOVER_NOT_AVAILABLE',
+  'PATIENT_ACTIVE_RECORD_EXISTS',
+  'PATIENT_MERGE_BOOKING_LIMIT',
+  'PATIENT_MERGE_FOLLOW_UPS_CONFLICT',
+  'PATIENT_MERGE_OTHER_ACTIVE_RECORD',
+  'PATIENT_RECORD_MERGED',
+  'PATIENT_RECORD_UNREADABLE'
 ]);
 
 const DEFAULT_REASON_BY_DOMAIN_CODE: Partial<

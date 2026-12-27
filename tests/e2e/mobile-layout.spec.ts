@@ -7,7 +7,8 @@ import {
   expandReschedule,
   fillBirthDate,
   openPatientRescheduleControls,
-  submitBooking
+  submitBooking,
+  styled
 } from './support/patient.js';
 import {
   createBooking,
@@ -1091,6 +1092,7 @@ test('預約頁手機與平板的枝葉整棵看得到、不壓到標題與電�
   page
 }) => {
   await page.goto('/booking');
+  await styled(page, 'patient-brand');
   await expect(page.locator('.patient-hero h1')).toBeVisible();
   const measure = () =>
     page.locator('.patient-hero').evaluate((hero) => {
