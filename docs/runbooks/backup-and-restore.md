@@ -193,6 +193,9 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 
 **備份檢查：** `pnpm inspect:internal-test-backup` 目前只認 `(default)`，切換後不能用它
 證明新 database 有備份，要直接看 §3 兩個指令的輸出。
+worker 的「備份失敗」告警會跟著改看新 database。新 database 還沒有第一份 `READY` 備份就切過去，
+會一直告警到有為止；這段時間照
+[stage-e-operational.md](stage-e-operational.md)「Backup restore」處理，不要因此關掉告警。
 
 **切回來：** 一樣先停寫，把 `firestore_database_id` 改回空字串，再從步驟 3 走一次
 （步驟 6 的 `databaseId` 要是 `(default)`）。切換期間寫進新 database 的預約**不會**

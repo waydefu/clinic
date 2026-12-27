@@ -1,9 +1,14 @@
+import { Server } from 'node:http';
+
 import { INVALID_FIRESTORE_DATABASE_ID } from '@beauessence/domain/firestore-database.node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { firestoreBackupWatch } from './backup-watch.js';
 import { startCalendarPilotWorker } from './calendar-sync/calendar-pilot-main.js';
 import { openFirestore } from './firestore-database.js';
 import { startInternalTestOutboxWorker } from './internal-test-outbox-main.js';
+
+vi.mock('./backup-watch.js', () => ({ firestoreBackupWatch: vi.fn() }));
 
 const EMULATOR = {
   GOOGLE_CLOUD_PROJECT: 'synthetic-database-setting',
@@ -39,6 +44,30 @@ describe('FIRESTORE_DATABASE_ID in the workers', () => {
         databaseId
       }
     ]);
+  });
+
+  it.each([
+    ['(default)', {}],
+    ['restore-synthetic', { FIRESTORE_DATABASE_ID: 'restore-synthetic' }]
+  ])('looks for the backups of %s when that is open', (databaseId, setting) => {
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const listen = vi
+      .spyOn(Server.prototype, 'listen')
+      .mockImplementation(function (this: Server) {
+        return this;
+      });
+    startInternalTestOutboxWorker({
+      GOOGLE_CLOUD_PROJECT: 'beauessence-clinic-stg-test',
+      INTERNAL_TEST_OUTBOX_EXECUTION: 'cloud',
+      INTERNAL_TEST_OUTBOX_PROCESSING_ENABLED: 'false',
+      GOOGLE_CALENDAR_INTEGRATION_MODE: 'test',
+      GOOGLE_CALENDAR_AUTH: 'CLOUD_ADC',
+      GOOGLE_CALENDAR_ID: 'synthetic-calendar',
+      INTERNAL_TEST_SOURCE_SHA: 'a'.repeat(40),
+      ...setting
+    });
+    expect(listen).toHaveBeenCalledOnce();
+    expect(firestoreBackupWatch).toHaveBeenLastCalledWith(databaseId);
   });
 
   it('does not start the outbox worker on a malformed id', () => {
