@@ -125,21 +125,21 @@ describe('按著的時候不換畫面', () => {
     expect(second.media.mediaText).toBe('all');
   });
 
-  it('打開的那一下停掉過渡、當場排好版面，之後樣式表和原本一樣', async () => {
+  it('打開 → 停掉過渡算一次 → 樣式表變回原本的 → 再算一次 → 才輪到呼叫的人換內容', async () => {
     const { styleWhenFree, layout } = await load();
     const { media, rules, loaded } = lateSheet(styleWhenFree);
-    layout.mockImplementation(() => {
-      expect(media.mediaText).toBe('all');
-      expect(rules).toEqual([
-        '.a {}',
-        '.b {}',
-        expect.stringMatching(
-          /prefers-reduced-motion: reduce.*transition: none !important/
-        )
-      ]);
-    });
+    const still = expect.stringMatching(
+      /prefers-reduced-motion: reduce.*transition: none !important/
+    );
+    const seen: unknown[] = [];
+    const look = (who: string) => seen.push([who, media.mediaText, [...rules]]);
+    layout.mockImplementation(() => look('算一次'));
     loaded();
-    expect(layout).toHaveBeenCalledTimes(1);
-    expect(rules).toEqual(['.a {}', '.b {}']);
+    look('換內容');
+    expect(seen).toEqual([
+      ['算一次', 'all', ['.a {}', '.b {}', still]],
+      ['算一次', 'all', ['.a {}', '.b {}']],
+      ['換內容', 'all', ['.a {}', '.b {}']]
+    ]);
   });
 });

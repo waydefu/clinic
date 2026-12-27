@@ -59,6 +59,8 @@ export function styleWhenFree(link) {
     // 這類會傳給裡面的，Safari 一層走完才換下一層），接著量位置的人會量錯。
     document.body.getBoundingClientRect();
     sheet.deleteRule(last);
+    // 拿掉規則又算改過一次：Safari 還沒重新算就換掉頁面內容，整個分頁偶爾會當掉，所以再算一次。
+    document.body.getBoundingClientRect();
   };
   link.addEventListener('load', () => afterPress(open), { once: true });
 }
