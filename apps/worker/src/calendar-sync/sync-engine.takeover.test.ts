@@ -73,9 +73,6 @@ class Repository implements CalendarSyncRepository {
   public hasCandidate(): Promise<boolean> {
     return Promise.resolve(false);
   }
-  public wasWrittenBack(): Promise<boolean> {
-    return Promise.resolve(false);
-  }
   public matchesManagedProjection() {
     return Promise.resolve({ matches: false });
   }

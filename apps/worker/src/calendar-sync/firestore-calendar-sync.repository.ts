@@ -366,13 +366,10 @@ export class FirestoreCalendarSyncRepository
     const version = readVersion === undefined ? {} : { readVersion };
     if (data['status'] === 'cancelled')
       return { matches: deleted || !parsed.ok, ...version };
-    if (!deleted)
-      return { matches: shows(parsed), confirmed: true as const, ...version };
     return {
-      matches: false,
-      confirmed: true as const,
+      matches: !deleted && shows(parsed),
       ...version,
-      lostBooking: parseCalendarEntry(
+      booking: parseCalendarEntry(
         {
           summary: formatSyntheticAppointmentTitle(data),
           start: { dateTime: data.startsAt },
@@ -385,7 +382,7 @@ export class FirestoreCalendarSyncRepository
 
   public async loadAdoptedBusy(
     linkId: string
-  ): Promise<ParsedCalendarEntry | 'absent' | undefined> {
+  ): Promise<ParsedCalendarEntry | 'absent' | 'unreadable' | undefined> {
     const projection = await this.db.collection(PROJECTIONS).doc(linkId).get();
     if (!projection.exists) return 'absent';
     const data: Record<string, unknown> = projection.data() ?? {};
@@ -400,7 +397,7 @@ export class FirestoreCalendarSyncRepository
     });
     if (stored.success) return stored.data;
     warnUnreadableRecord('calendar_sync_projection_unreadable');
-    return undefined;
+    return 'unreadable';
   }
 
   /** No busy time and no booking, readable or not, is kept under the link. */
@@ -448,31 +445,6 @@ export class FirestoreCalendarSyncRepository
 
   public async hasCandidate(candidateId: string): Promise<boolean> {
     return (await this.db.collection(CANDIDATES).doc(candidateId).get()).exists;
-  }
-
-  public async wasWrittenBack(deletion: {
-    readonly candidateId: string;
-    readonly mirrorId: string;
-    readonly etag: string;
-  }): Promise<boolean> {
-    // The job the API queues when staff refuse: one for a clinic booking, the
-    // other for a synthetic one.
-    const [clinicJob, pilotJobs] = await Promise.all([
-      this.db
-        .collection(CLINIC_COLLECTIONS.outboxJobs)
-        .doc(`outbox_calendar_review_${deletion.candidateId}`)
-        .get(),
-      this.db
-        .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
-        .where('expectedEtag', '==', deletion.etag)
-        .get()
-    ]);
-    return [
-      clinicJob.data(),
-      ...pilotJobs.docs
-        .map((job) => job.data())
-        .filter((job) => job['mirrorId'] === deletion.mirrorId)
-    ].some((job) => job?.['status'] === 'completed');
   }
 
   public async loadAuthoritativeAppointment(
@@ -711,6 +683,46 @@ export class FirestoreCalendarSyncRepository
           })
       );
 
+      // A new card asks staff about a booking's event again, so what they
+      // refused about an earlier state of it may not reach Google any more. Only
+      // the jobs of those refusals: what the clinic changes itself still goes
+      // out. One field finds them, a booking has a handful.
+      const askedAgainAt = new Map(
+        commit.mutations.flatMap((mutation) =>
+          mutation.candidate === undefined ||
+          mutation.candidate.kind === 'unmatched' ||
+          mutation.appointmentGuard === undefined ||
+          existingCandidates.has(mutation.candidate.candidateId)
+            ? []
+            : [
+                [
+                  mutation.appointmentGuard.appointmentId,
+                  mutation.candidate.createdAt
+                ] as const
+              ]
+        )
+      );
+      const outdatedRefusals = (
+        await Promise.all(
+          [...askedAgainAt].map(async ([appointmentId, settledAt]) => {
+            const jobs = await transaction.get(
+              this.db
+                .collection(CLINIC_COLLECTIONS.outboxJobs)
+                .where('appointmentId', '==', appointmentId)
+            );
+            return jobs.docs
+              .filter(
+                (job) =>
+                  job.id.startsWith('outbox_calendar_review_') &&
+                  ['pending', 'in_progress'].includes(
+                    String(job.data()['status'])
+                  )
+              )
+              .map((job) => ({ job: job.ref, settledAt }));
+          })
+        )
+      ).flat();
+
       const supersededAt = new Map(
         commit.mutations.flatMap((mutation) =>
           mutation.supersedesCandidateId === undefined
@@ -807,6 +819,16 @@ export class FirestoreCalendarSyncRepository
           ),
           this.workerLease
         );
+      // Without its lease a worker that has the job cannot settle it either.
+      for (const { job, settledAt } of outdatedRefusals)
+        transaction.update(job, {
+          status: 'completed',
+          needsOperator: false,
+          leaseOwner: FieldValue.delete(),
+          leaseExpiresAt: null,
+          lastError: 'Not sent: staff have a newer Google change to decide.',
+          settledAt
+        });
       // Every open status is fenced to the mirror's ETag at review, so each
       // one is closed; a decided candidate keeps its decision.
       for (const document of supersededDocuments) {

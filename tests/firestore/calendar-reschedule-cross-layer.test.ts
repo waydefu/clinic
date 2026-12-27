@@ -182,14 +182,17 @@ async function projectOutbound(
   };
 }
 
+/** `readVersion` is what Google says when a deletion it listed is read. */
 async function runInbound(
   event: ExternalCalendarEvent,
-  at: string
+  at: string,
+  readVersion?: string
 ): Promise<void> {
   const engine = new CalendarSyncEngine(
     {
       listEvents: () =>
-        Promise.resolve({ events: [event], nextSyncToken: `sync-${at}` })
+        Promise.resolve({ events: [event], nextSyncToken: `sync-${at}` }),
+      getDeletedEventVersion: () => Promise.resolve(readVersion)
     },
     new FirestoreCalendarSyncRepository(
       db,
@@ -201,6 +204,35 @@ async function runInbound(
 
 const candidateDocuments = async () =>
   (await db.collection('calendar_pilot_candidates').get()).docs;
+const openCards = async () =>
+  (await candidateDocuments()).filter(
+    (candidate) => candidate.data()['status'] === 'pending'
+  );
+
+/** A deletion as Google lists it: an id, and mostly a version. */
+const deletion = (version?: string): ExternalCalendarEvent => ({
+  id: EVENT_ID,
+  etag: version ?? deletionEtag(EVENT_ID),
+  status: 'cancelled'
+});
+
+/** The workbench moves the booking; its Calendar job is not delivered yet. */
+async function moveInClinic(): Promise<void> {
+  await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).update({
+    slotId: SLOT_B,
+    startsAt: '2030-01-02T04:30:00.000Z'
+  });
+  await db.collection(OUTBOX_COLLECTION).doc('outbox_002').set({
+    appointmentId: APPOINTMENT,
+    correlationId: 'corr_outbox_002',
+    causationId: 'audit_appointment_001_rescheduled',
+    idempotencyKey: EVENT_ID,
+    type: 'calendar_projection_requested',
+    status: 'pending',
+    attempts: 0,
+    nextAttemptAt: OUTBOUND_AT
+  });
+}
 
 function reviewService(): ClinicCalendarReviewApplicationService {
   return new ClinicCalendarReviewApplicationService(
@@ -405,15 +437,8 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
   it('asks again about a booking that was put back and deleted again, listed without a version', async () => {
     const projected = await projectOutbound();
     await runInbound(projected, SYNC_AT);
-    const deleted: ExternalCalendarEvent = {
-      id: projected.id,
-      etag: deletionEtag(projected.id),
-      status: 'cancelled'
-    };
-    const openCards = async () =>
-      (await candidateDocuments()).filter(
-        (candidate) => candidate.data()['status'] === 'pending'
-      );
+    const deleted = (time: number) =>
+      runInbound(deletion(), SYNC_AGAIN_AT, `etag-deleted-${time}`);
     /** The card is refused, and only the outbox has not delivered yet. */
     const keep = async (round: number) => {
       const [card] = await openCards();
@@ -425,18 +450,18 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
           authentication: manager
         })
       ).resolves.toMatchObject({ candidate: { status: 'rejected' } });
-      await runInbound(deleted, SYNC_AGAIN_AT);
+      await deleted(round);
       expect(await openCards()).toHaveLength(0);
     };
 
-    await runInbound(deleted, SYNC_AGAIN_AT);
+    await deleted(1);
     expect(await openCards()).toHaveLength(1);
     await keep(1);
     // The outbox puts it back, and it is deleted before the next sync.
     await projectOutbound(REVIEW_AT);
-    await runInbound(deleted, SYNC_AGAIN_AT);
+    await deleted(2);
     expect(await openCards()).toHaveLength(1);
-    await runInbound(deleted, SYNC_AGAIN_AT);
+    await deleted(2);
     expect(await candidateDocuments()).toHaveLength(2);
     await keep(2);
 
@@ -444,11 +469,137 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
     await projectOutbound(REVIEW_AT);
     await runInbound({ ...projected, etag: 'etag-put-back' }, SYNC_AGAIN_AT);
     expect(await openCards()).toHaveLength(0);
-    await runInbound(deleted, SYNC_AGAIN_AT);
+    await deleted(3);
     expect((await openCards()).map((card) => card.data())).toMatchObject([
       { kind: 'cancel_appointment', appointmentId: APPOINTMENT }
     ]);
     expect(await candidateDocuments()).toHaveLength(3);
+  });
+
+  it.each([
+    ['listed with its version', 'etag-deleted-2', undefined],
+    ['that has its version when it is read', undefined, 'etag-deleted-2'],
+    ['that has no version anywhere', undefined, undefined]
+  ])(
+    'asks again when the clinic moved the booking before staff decided, about a deletion %s',
+    async (_, listed, read) => {
+      await runInbound(await projectOutbound(), SYNC_AT);
+      await runInbound(
+        deletion(listed && 'etag-deleted-1'),
+        SYNC_AGAIN_AT,
+        read && 'etag-deleted-1'
+      );
+      const [first] = await openCards();
+      // The new time puts the event back, and it is deleted before a sync.
+      await moveInClinic();
+      await projectOutbound(OUTBOUND_AT);
+      await expect(
+        reviewService().tryReview({
+          candidateId: first!.id,
+          action: 'accept',
+          command: { idempotencyKey: 'accept_0001', expectedVersion: 1 },
+          authentication: manager
+        })
+      ).resolves.toMatchObject({
+        candidate: { status: 'superseded' },
+        refusalReason: 'appointment_changed'
+      });
+      await runInbound(deletion(listed), SYNC_AGAIN_AT, read);
+
+      expect((await openCards()).map((card) => card.data())).toMatchObject([
+        { kind: 'cancel_appointment', appointmentId: APPOINTMENT }
+      ]);
+    }
+  );
+
+  describe('a refused deletion the outbox could not deliver yet', () => {
+    const outbox = () => db.collection(OUTBOX_COLLECTION);
+    /** Every request that would change the event, on an outbox run. */
+    async function deliver(): Promise<number> {
+      const writes: string[] = [];
+      const calendar = new GoogleCalendarClient({
+        calendarId: 'synthetic-calendar',
+        getAccessToken: () => Promise.resolve('synthetic-token'),
+        fetchImpl: (_url, init) => {
+          writes.push(String(init.method));
+          return Promise.resolve({
+            status: 200,
+            text: () => Promise.resolve('{}')
+          });
+        }
+      });
+      await new OutboxProcessor(db, calendar).processDue(REVIEW_AT);
+      return writes.length;
+    }
+    const refuse = async (key: string) => {
+      const [card] = await openCards();
+      await expect(
+        reviewService().tryReview({
+          candidateId: card!.id,
+          action: 'reject',
+          command: { idempotencyKey: key, expectedVersion: 1 },
+          authentication: manager
+        })
+      ).resolves.toMatchObject({ candidate: { status: 'rejected' } });
+      return outbox().doc(`outbox_calendar_review_${card!.id}`);
+    };
+
+    it.each([
+      ['a sync saw it back first', 'pending', true],
+      ['a sync saw it back first', 'in_progress', true],
+      ['no sync saw it back', 'pending', false],
+      ['no sync saw it back', 'in_progress', false]
+    ])(
+      'does not undo a later deletion staff have to decide: %s, job %s',
+      async (_, status, seen) => {
+        const projected = await projectOutbound();
+        await runInbound(projected, SYNC_AT);
+        await runInbound(deletion('etag-deleted-1'), SYNC_AGAIN_AT);
+        const old = await refuse('refuse_0001');
+        await old.update({
+          status,
+          attempts: 1,
+          ...(status === 'pending'
+            ? {}
+            : {
+                leaseOwner: 'stopped_worker',
+                generation: 1,
+                leaseExpiresAt: OUTBOUND_AT
+              })
+        });
+        // Somebody brings it back in Google and deletes it again.
+        if (seen)
+          await runInbound(
+            { ...projected, etag: 'etag-put-back' },
+            SYNC_AGAIN_AT
+          );
+        await runInbound(deletion('etag-deleted-2'), SYNC_AGAIN_AT);
+        expect(await openCards()).toHaveLength(1);
+
+        expect(await deliver()).toBe(0);
+        expect((await old.get()).data()).toMatchObject({
+          status: 'completed',
+          needsOperator: false,
+          leaseExpiresAt: null
+        });
+        expect(await openCards()).toHaveLength(1);
+
+        // What staff decide about the new one is written.
+        await refuse('refuse_0002');
+        expect(await deliver()).toBe(1);
+      }
+    );
+
+    it('still delivers what the clinic changed itself', async () => {
+      await runInbound(await projectOutbound(), SYNC_AT);
+      await moveInClinic();
+      await runInbound(deletion('etag-deleted-1'), SYNC_AGAIN_AT);
+      expect(await openCards()).toHaveLength(1);
+      expect((await outbox().doc('outbox_002').get()).data()).toMatchObject({
+        status: 'pending'
+      });
+      expect(await deliver()).toBeGreaterThan(0);
+    });
   });
 
   it('opens no candidate for a clinic reschedule before or after the outbox delivers it (F-W12-43)', async () => {
@@ -458,20 +609,7 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
 
     // The clinic moves the booking to 12:30; the write and its job commit
     // together, and the job is not delivered yet.
-    await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).update({
-      slotId: SLOT_B,
-      startsAt: '2030-01-02T04:30:00.000Z'
-    });
-    await db.collection(OUTBOX_COLLECTION).doc('outbox_002').set({
-      appointmentId: APPOINTMENT,
-      correlationId: 'corr_outbox_002',
-      causationId: 'audit_appointment_001_rescheduled',
-      idempotencyKey: EVENT_ID,
-      type: 'calendar_projection_requested',
-      status: 'pending',
-      attempts: 0,
-      nextAttemptAt: OUTBOUND_AT
-    });
+    await moveInClinic();
 
     // Google still shows 12:00 with a fresh ETag: our own stale projection.
     await runInbound(

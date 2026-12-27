@@ -80,6 +80,8 @@ let goneStatus: number;
 let readsLimited: boolean;
 /** Whether Google fails to list the changes, so a run writes but never syncs. */
 let syncFails: boolean;
+/** Whether Google takes a write and then answers that it is unavailable. */
+let writesUnanswered: boolean;
 
 function put(id: string, change: Record<string, unknown>): GoogleEvent {
   revision += 1;
@@ -148,9 +150,14 @@ async function answer(
             ...(body[key] as object | undefined)
           }).filter(([, value]) => value !== null)
         );
-      return Response.json(
-        put(id!, { ...body, start: merged('start'), end: merged('end') })
-      );
+      const written = put(id!, {
+        ...body,
+        start: merged('start'),
+        end: merged('end')
+      });
+      return writesUnanswered
+        ? new Response(null, { status: 503 })
+        : Response.json(written);
     }
     default: {
       if (id === undefined) {
@@ -262,13 +269,15 @@ const googleWrites = () =>
     .mocked(fetch)
     .mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET').length;
 
-const restoreJobs = async () =>
+const restoreJobDocuments = async () =>
   (
     await db
       .collection('calendar_pilot_outbox')
       .where('kind', '==', 'calendar_projection_restore')
       .get()
-  ).docs.map((document) => document.data());
+  ).docs;
+const restoreJobs = async () =>
+  (await restoreJobDocuments()).map((document) => document.data());
 
 /** Staff type the booking in Google and the clinic adopts it. */
 async function adopt(oldMarker?: string, id = EVENT_ID): Promise<string> {
@@ -282,6 +291,28 @@ async function adopt(oldMarker?: string, id = EVENT_ID): Promise<string> {
   const adopted = await decide('create_appointment', 'accept');
   return adopted.projection?.projectionId ?? '';
 }
+
+/** The clinic has published opening hours, so a busy time can close some. */
+const publishSchedule = () =>
+  db
+    .collection('schedules')
+    .doc('current')
+    .set({
+      schemaVersion: 1,
+      publishedVersion: 1,
+      publishedAt: NOW,
+      schedule: {
+        timeZone: 'Asia/Taipei',
+        weeklyAvailability: [],
+        dateExceptions: []
+      }
+    });
+const closures = async () =>
+  (
+    (await db.collection('schedules').doc('current').get()).data() as {
+      schedule: { closures?: readonly { startsAt?: unknown }[] };
+    }
+  ).schedule.closures ?? [];
 
 const remove = (id: string) => put(id, { status: 'cancelled' });
 const bringBack = (id: string) => put(id, { status: 'confirmed' });
@@ -363,6 +394,7 @@ beforeEach(async () => {
   goneStatus = 404;
   syncFails = false;
   readsLimited = false;
+  writesUnanswered = false;
   vi.stubGlobal('fetch', vi.fn(answer));
   await db.collection('calendar_pilot_configuration').doc('active').set({
     activeSourceId: C1_SYNTHETIC_CALENDAR_SOURCE_ID,
@@ -898,20 +930,85 @@ describe.each([
     await asksAgain('cancel_appointment');
   });
 
-  it('asks again about a busy time staff kept closed', async () => {
-    await db
-      .collection('schedules')
-      .doc('current')
-      .set({
-        schemaVersion: 1,
-        publishedVersion: 1,
-        publishedAt: NOW,
-        schedule: {
-          timeZone: 'Asia/Taipei',
-          weeklyAvailability: [],
-          dateExceptions: []
-        }
+  describe('after the clinic wrote it back, whichever way it did', () => {
+    /** Adopted, deleted in Google, and staff keep the booking. */
+    async function keptAfterDeletion(): Promise<void> {
+      await adopt();
+      remove(EVENT_ID);
+      await run();
+      await decide('cancel_appointment', 'reject');
+    }
+
+    /** Deleted again before a sync; the first decision must not undo it. */
+    async function deletedAgain(): Promise<void> {
+      expect(google.get(EVENT_ID)).toMatchObject({ status: 'confirmed' });
+      remove(EVENT_ID);
+      for (const job of await restoreJobDocuments())
+        await job.ref.update({ nextAttemptAt: null });
+      await asksAgain('cancel_appointment');
+    }
+
+    it('the reconciliation did, while the job waited for the usage limit', async () => {
+      await keptAfterDeletion();
+      readsLimited = true;
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        await run();
+        const [job] = await restoreJobDocuments();
+        expect(job!.data()).toMatchObject({ status: 'pending' });
+        await job!.ref.update({ nextAttemptAt: null });
+      }
+      readsLimited = false;
+      await reconcile();
+      await deletedAgain();
+      expect(await restoreJobs()).toMatchObject([{ status: 'superseded' }]);
+    });
+
+    it('the reconciliation did, right after staff decided', async () => {
+      // The round had already taken its jobs when staff decided.
+      await keptAfterDeletion();
+      await reconcile();
+      await deletedAgain();
+      expect(await restoreJobs()).toMatchObject([{ status: 'superseded' }]);
+    });
+
+    it('the job did, but Google never confirmed it', async () => {
+      await keptAfterDeletion();
+      writesUnanswered = true;
+      syncFails = true;
+      await expect(run()).rejects.toThrow();
+      writesUnanswered = false;
+      syncFails = false;
+      // The worker that may still be writing is given up later.
+      await db.collection('calendar_pilot_configuration').doc('active').update({
+        workerLeaseOwner: null,
+        workerLeaseExpiresAt: null,
+        workerLeaseAcquiredAt: null
       });
+      expect(await restoreJobs()).toMatchObject([
+        { status: 'failed', lastErrorCode: 'needs_reconcile' }
+      ]);
+      await deletedAgain();
+    });
+
+    it('the reconciliation did, for a deletion an earlier version passed over', async () => {
+      await adopt();
+      remove(EVENT_ID);
+      await run();
+      const [card] = (
+        await db.collection('calendar_pilot_candidates').get()
+      ).docs.filter((document) => document.data()['status'] === 'pending');
+      await card!.ref.delete();
+      if (!listed) {
+        const mirrors = await db.collection('calendar_pilot_mirrors').get();
+        await mirrors.docs[0]!.ref.update({ etag: `cancelled:${EVENT_ID}` });
+      }
+      await reconcile();
+      await deletedAgain();
+    });
+  });
+
+  it('asks again about a busy time staff kept closed', async () => {
+    await publishSchedule();
     put(EVENT_ID, {
       status: 'confirmed',
       summary: '[忙碌] 會議',
@@ -1103,7 +1200,17 @@ describe('an event the clinic wrote but had not read back yet', () => {
       put(ours, time(THREE_PM, HALF_PAST_THREE));
       await round();
       expect(await openCards()).toMatchObject([
-        { kind: 'update_appointment', appointmentId, startsAt: THREE_PM }
+        {
+          kind: 'update_appointment',
+          appointmentId,
+          startsAt: THREE_PM,
+          before: {
+            kind: 'appointment',
+            displayLabel: 'A17，初診，止鼾',
+            startsAt: NOON,
+            endsAt: HALF_PAST_NOON
+          }
+        }
       ]);
 
       await decide('update_appointment', action);
@@ -1118,6 +1225,107 @@ describe('an event the clinic wrote but had not read back yet', () => {
     }
   );
 });
+
+describe('another event marked with a booking that already has one', () => {
+  it('is a booking to add, and stays at its own time when staff refuse', async () => {
+    const { appointmentId } = await calendar
+      .createSyntheticAppointment({
+        patientCode: 'A17',
+        bookingKind: 'initial',
+        serviceId: 'service_snoring',
+        startsAt: NOON,
+        idempotencyKey: 'create_0001',
+        expectedVersion: 0,
+        actorId: 'manager_001',
+        occurredAt: NOW
+      })
+      .then(({ appointment }) => appointment);
+    // Written and read back.
+    await run();
+    await run();
+    expect(await openCards()).toEqual([]);
+
+    put(OTHER_EVENT_ID, {
+      status: 'confirmed',
+      summary: TITLE,
+      ...time(THREE_PM, HALF_PAST_THREE)
+    });
+    const other = mark(appointmentId, OTHER_EVENT_ID);
+    await run();
+    expect(await openCards()).toMatchObject([
+      { kind: 'create_appointment', startsAt: THREE_PM }
+    ]);
+
+    const writes = googleWrites();
+    await decide('create_appointment', 'reject');
+    await round();
+    expect(google.get(OTHER_EVENT_ID)).toEqual(other);
+    expect(googleWrites()).toBe(writes);
+    expect(await openCards()).toEqual([]);
+    expect(await booking(appointmentId)).toMatchObject({
+      status: 'confirmed',
+      startsAt: NOON
+    });
+  });
+});
+
+describe.each([
+  ['with', true],
+  ['without', false]
+])(
+  'deleting a busy time the clinic can no longer read, listed %s its version',
+  (_, listed) => {
+    beforeEach(async () => {
+      listsDeletedEtags = listed;
+      await publishSchedule();
+    });
+
+    /** A booking that became a busy time, whose stored copy then broke. */
+    async function unreadableBusy(): Promise<string> {
+      const appointmentId = await adopt();
+      put(EVENT_ID, { summary: '[忙碌] 會議' });
+      await run();
+      await decide('update_block', 'accept');
+      expect(await closures()).toHaveLength(1);
+      await db
+        .collection('calendar_pilot_projections')
+        .doc(appointmentId)
+        .update({ busyReason: 'unreadable' });
+      return appointmentId;
+    }
+
+    it('asks staff to open the time again', async () => {
+      const appointmentId = await unreadableBusy();
+      remove(EVENT_ID);
+      await run();
+      await run();
+      expect(await openCards()).toMatchObject([
+        {
+          kind: 'release_block',
+          appointmentId,
+          startsAt: NOON,
+          endsAt: HALF_PAST_NOON
+        }
+      ]);
+      await decide('release_block', 'accept');
+      expect(await closures()).toEqual([]);
+      await run();
+      expect(await openCards()).toEqual([]);
+    });
+
+    it('does not let it pass unseen when the event cannot be read either', async () => {
+      await unreadableBusy();
+      put(EVENT_ID, { summary: '老師開會' });
+      await run();
+      remove(EVENT_ID);
+      await run();
+      await run();
+      expect(await openCards()).toMatchObject([
+        { kind: 'unmatched', displayLabel: 'Google 上已刪除的事件' }
+      ]);
+    });
+  }
+);
 
 describe('a duplicate of a booking that the reconciliation removed', () => {
   it.each([

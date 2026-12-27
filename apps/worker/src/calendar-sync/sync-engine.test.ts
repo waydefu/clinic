@@ -7,6 +7,7 @@ import {
   calendarEventIdForFollowUp
 } from '@beauessence/domain';
 
+import { calendarEventId } from './calendar-pilot-event-id.js';
 import { deletionEtag } from './deletion-etag.js';
 import {
   CalendarSyncEngine,
@@ -27,9 +28,19 @@ const NOW = '2026-08-28T08:00:00.000Z';
 
 class FakeReader implements CalendarEventReader {
   public readonly requests: CalendarListRequest[] = [];
+  /** The events read one by one, for the version of their deletion. */
+  public readonly versionsRead: string[] = [];
   public constructor(
-    private readonly pages: Array<CalendarEventPage | Error>
+    private readonly pages: Array<CalendarEventPage | Error>,
+    private readonly deletedVersion?: string | Error
   ) {}
+
+  public getDeletedEventVersion(eventId: string): Promise<string | undefined> {
+    this.versionsRead.push(eventId);
+    return this.deletedVersion instanceof Error
+      ? Promise.reject(this.deletedVersion)
+      : Promise.resolve(this.deletedVersion);
+  }
 
   public listEvents(request: CalendarListRequest): Promise<CalendarEventPage> {
     this.requests.push(request);
@@ -99,11 +110,6 @@ class MemoryRepository implements CalendarSyncRepository {
       )
     );
   }
-  /** Deletions staff refused and the clinic has undone, by candidate id. */
-  public readonly writtenBack = new Set<string>();
-  public wasWrittenBack(deletion: { readonly candidateId: string }) {
-    return Promise.resolve(this.writtenBack.has(deletion.candidateId));
-  }
   public readonly projectionVersions = new Map<
     string,
     { readonly seconds: number; readonly nanoseconds: number }
@@ -120,22 +126,20 @@ class MemoryRepository implements CalendarSyncRepository {
   ): Promise<{
     readonly matches: boolean;
     readonly readVersion?: { seconds: number; nanoseconds: number };
-    readonly confirmed?: true;
-    readonly lostBooking?: import('@beauessence/domain').ParsedCalendarEntry;
+    readonly booking?: import('@beauessence/domain').ParsedCalendarEntry;
   }> {
     const readVersion = this.projectionVersions.get(linkId);
-    const kept = this.keptBookings.get(linkId);
-    const lostBooking = deleted ? kept : undefined;
+    const booking = this.keptBookings.get(linkId);
     return Promise.resolve({
-      matches: this.managedLinks.has(linkId) && lostBooking === undefined,
+      matches:
+        this.managedLinks.has(linkId) && !(deleted && booking !== undefined),
       ...(readVersion === undefined ? {} : { readVersion }),
-      ...(kept === undefined ? {} : { confirmed: true }),
-      ...(lostBooking === undefined ? {} : { lostBooking })
+      ...(booking === undefined ? {} : { booking })
     });
   }
   public readonly adoptedBusy = new Map<
     string,
-    import('@beauessence/domain').ParsedCalendarEntry | 'absent'
+    import('@beauessence/domain').ParsedCalendarEntry | 'absent' | 'unreadable'
   >();
   public loadAdoptedBusy(linkId: string) {
     return Promise.resolve(this.adoptedBusy.get(linkId));
@@ -259,18 +263,25 @@ describe('CalendarSyncEngine', () => {
     /** The clinic adopted the event as typed, and keeps the booking. */
     async function adopted() {
       const repository = new MemoryRepository();
-      const run = (next: ExternalCalendarEvent) =>
-        new CalendarSyncEngine(
-          new FakeReader([{ events: [next], nextSyncToken: next.etag }]),
-          repository
-        ).run(NOW);
+      const versionsRead: string[] = [];
+      const run = async (
+        next: ExternalCalendarEvent,
+        deletedVersion?: string | Error
+      ) => {
+        const reader = new FakeReader(
+          [{ events: [next], nextSyncToken: next.etag }],
+          deletedVersion
+        );
+        await new CalendarSyncEngine(reader, repository).run(NOW);
+        versionsRead.push(...reader.versionsRead);
+      };
       repository.managedLinks.add('appointment_001');
       await run(typed);
       const booking = repository.mirrors.get('event-managed')!.parsed;
       repository.keptBookings.set('appointment_001', booking);
       const lastCard = () =>
         repository.commits.at(-1)?.mutations.at(-1)?.candidate;
-      return { repository, run, booking, lastCard };
+      return { repository, run, booking, lastCard, versionsRead };
     }
 
     it('asks staff although the event still said what the clinic keeps', async () => {
@@ -374,42 +385,81 @@ describe('CalendarSyncEngine', () => {
       });
     });
 
-    it('takes an event first read at another time for a move of the booking', async () => {
-      const { repository, run, lastCard } = await adopted();
+    it('takes our event first read at another time for a move of the booking', async () => {
+      const { repository, run, booking, lastCard } = await adopted();
       repository.mirrors.clear();
       repository.managedLinks.clear();
-      await run({ ...typed, etag: 'etag-2' });
+      await run({
+        ...typed,
+        id: calendarEventId('appointment_001'),
+        etag: 'etag-2'
+      });
       expect(lastCard()).toMatchObject({
         kind: 'update_appointment',
+        localRecordId: 'appointment_001',
+        previousParsed: booking
+      });
+    });
+
+    it('takes any other event that names the booking for one to add', async () => {
+      const { repository, run, lastCard } = await adopted();
+      repository.managedLinks.clear();
+      await run({ ...typed, id: 'event-copied', etag: 'etag-2' });
+      expect(lastCard()).toMatchObject({
+        kind: 'create_appointment',
         localRecordId: 'appointment_001'
       });
+      expect(lastCard()).not.toHaveProperty('previousParsed');
+    });
+
+    it('names the clinic time on the card however often the event is moved', async () => {
+      const { repository, run, booking, lastCard } = await adopted();
+      repository.managedLinks.clear();
+      for (const hour of ['16', '18']) {
+        await run({
+          ...typed,
+          etag: `etag-${hour}`,
+          start: { dateTime: `2026-09-02T${hour}:00:00+08:00` },
+          end: { dateTime: `2026-09-02T${hour}:30:00+08:00` }
+        });
+        expect(lastCard()).toMatchObject({
+          kind: 'update_appointment',
+          previousParsed: booking
+        });
+      }
     });
 
     describe('listed without a version', () => {
       const unversioned = { ...gone, etag: deletionEtag(gone.id) };
 
-      it('is another deletion each time the event was back', async () => {
-        const { run, lastCard } = await adopted();
-        const ids = new Set<string>();
-        for (const etag of ['etag-back', 'etag-back-again', 'etag-last']) {
-          await run(unversioned);
-          const card = lastCard();
-          expect(card).toMatchObject({ kind: 'cancel_appointment' });
-          ids.add(card!.candidateId);
-          await run({ ...typed, etag });
+      it.each([
+        ['with the version Google has when it is read', true],
+        ['with no version anywhere', false]
+      ])(
+        'is another deletion each time the event was back, %s',
+        async (_, reads) => {
+          const { run, lastCard } = await adopted();
+          const ids = new Set<string>();
+          for (const etag of ['etag-back', 'etag-back-again', 'etag-last']) {
+            await run(unversioned, reads ? `${etag}-gone` : undefined);
+            const card = lastCard();
+            expect(card).toMatchObject({ kind: 'cancel_appointment' });
+            ids.add(card!.candidateId);
+            await run({ ...typed, etag });
+          }
+          expect(ids.size).toBe(3);
         }
-        expect(ids.size).toBe(3);
-      });
+      );
 
       it.each([
         ['without one as well', unversioned],
         ['with one', gone]
       ])('is the deletion already stored %s', async (_, stored) => {
         const { repository, run } = await adopted();
-        await run(stored);
+        await run(stored, gone.etag);
         const commits = repository.commits.length;
-        await run(unversioned);
-        await run(unversioned);
+        await run(unversioned, gone.etag);
+        await run(unversioned, gone.etag);
         expect(
           repository.commits
             .slice(commits)
@@ -417,17 +467,51 @@ describe('CalendarSyncEngine', () => {
         ).toEqual([]);
       });
 
-      it('is another deletion once the clinic wrote the event back', async () => {
+      it.each([
+        ['Google has another version now', 'etag-gone-again'],
+        ['Google has no version anywhere', undefined]
+      ])(
+        'is another deletion although nothing showed the event back: %s',
+        async (_, version) => {
+          const { repository, run, lastCard } = await adopted();
+          await run(unversioned, version && gone.etag);
+          const first = lastCard()!;
+          await run(unversioned, version);
+          const second = lastCard()!;
+          expect(second).toMatchObject({ kind: 'cancel_appointment' });
+          expect(second.candidateId).not.toBe(first.candidateId);
+          expect(
+            repository.commits.at(-1)?.mutations[0]?.supersedesCandidateId
+          ).toBe(first.candidateId);
+        }
+      );
+
+      it('fails the run, and loses nothing, when the version cannot be read', async () => {
         const { repository, run, lastCard } = await adopted();
-        await run(unversioned);
-        const refused = lastCard()!;
-        repository.writtenBack.add(refused.candidateId);
-        await run(unversioned);
-        const asked = lastCard()!;
-        expect(asked).toMatchObject({ kind: 'cancel_appointment' });
-        expect(asked.candidateId).not.toBe(refused.candidateId);
-        await run(unversioned);
-        expect(repository.commits.at(-1)?.mutations).toEqual([]);
+        const commits = repository.commits.length;
+        await expect(run(unversioned, new Error('offline'))).rejects.toThrow(
+          'offline'
+        );
+        expect(repository.commits).toHaveLength(commits);
+        await run(unversioned, gone.etag);
+        expect(lastCard()).toMatchObject({ kind: 'cancel_appointment' });
+      });
+
+      it('is not read for an event the clinic keeps nothing under', async () => {
+        const { repository, run, versionsRead } = await adopted();
+        const other = appointment('event-other', 'etag-other');
+        await run(other);
+        const deleted = {
+          id: other.id,
+          etag: deletionEtag(other.id),
+          status: 'cancelled' as const
+        };
+        await run(deleted);
+        const commits = repository.commits.length;
+        await run(deleted);
+        await run({ ...gone, etag: 'etag-gone' });
+        expect(versionsRead).toEqual([]);
+        expect(repository.commits[commits]?.mutations).toEqual([]);
       });
     });
   });
