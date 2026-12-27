@@ -10,6 +10,7 @@ import {
   statusKey
 } from './admin-view.js';
 import { icon } from './icons.js';
+import { styleWhenFree } from './press.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { escapeHtml, phraseBreaks, phraseHtml } from './ui-format.js';
 import { SCHEDULE_CLOSURE_REASON_BY_LABEL } from '../vendor/domain/schedule.js';
@@ -40,6 +41,7 @@ function requestStyles(documentRef) {
   const stylesheet = documentRef.createElement('link');
   stylesheet.rel = 'stylesheet';
   stylesheet.href = '../workbench-week.css';
+  styleWhenFree(stylesheet);
   return new Promise((resolve, reject) => {
     stylesheet.addEventListener('load', resolve, { once: true });
     stylesheet.addEventListener(

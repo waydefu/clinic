@@ -87,4 +87,30 @@ describe('按著的時候不換畫面', () => {
     const { whenFree } = await load();
     await expect(whenFree(Promise.resolve(1))).resolves.toBe(1);
   });
+
+  it('樣式檔載到先不生效，放開才打開；沒有按著就馬上打開', async () => {
+    const { styleWhenFree, fire } = await load();
+    const sheet = () => {
+      let loaded = () => {};
+      const media = { mediaText: 'not all' };
+      const link = {
+        media: '',
+        sheet: { media },
+        addEventListener: (_type: string, run: () => void) => (loaded = run)
+      };
+      styleWhenFree(link);
+      expect(link.media).toBe('not all');
+      return { media, loaded: () => loaded() };
+    };
+    const first = sheet();
+    first.loaded();
+    expect(first.media.mediaText).toBe('all');
+    const second = sheet();
+    fire('pointerdown');
+    second.loaded();
+    expect(second.media.mediaText).toBe('not all');
+    fire('pointerup');
+    vi.runAllTimers();
+    expect(second.media.mediaText).toBe('all');
+  });
 });
