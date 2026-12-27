@@ -163,7 +163,7 @@ export function inspectWpB4TerraformSource(readFile = readFileSync) {
   }
   for (const [needle, expectedCount] of [
     // Not on the IAM policy: it opens at once (0s), and Monitoring refuses the
-    // field without a duration. Its auto_close is what closes it.
+    // field without a duration. auto_close is its fallback.
     ['evaluation_missing_data = "EVALUATION_MISSING_DATA_INACTIVE"', 2],
     ['auto_close           = "1800s"', 3],
     // Only the silence policy may treat missing data as a violation.

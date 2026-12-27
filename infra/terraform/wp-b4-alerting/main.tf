@@ -444,7 +444,8 @@ resource "google_monitoring_alert_policy" "iam_setiampolicy_application" {
     display_name = "WP-B4 IAM SetIamPolicy threshold"
     condition_threshold {
       # One change is enough: do not wait for a second one. Without a duration,
-      # evaluation_missing_data is refused by Monitoring; auto_close ends it.
+      # evaluation_missing_data is refused by Monitoring. The next zero closes
+      # it; auto_close does when no data arrives.
       filter          = "metric.type=\"logging.googleapis.com/user/c1-iam-setiampolicy\" AND resource.type=one_of(\"project\", \"audited_resource\", \"cloud_run_revision\", \"pubsub_topic\", \"pubsub_subscription\", \"service_account\", \"gcs_bucket\")"
       duration        = "0s"
       comparison      = "COMPARISON_GT"

@@ -242,7 +242,8 @@ resource "google_monitoring_alert_policy" "iam_setiampolicy" {
   notification_channels = [
     google_monitoring_notification_channel.budget_pubsub.name
   ]
-  # An open incident hides the next change; close it after half an hour.
+  # An open incident hides the next change to the same resource. The next zero
+  # closes it; this does when no data arrives.
   alert_strategy {
     auto_close = "1800s"
   }

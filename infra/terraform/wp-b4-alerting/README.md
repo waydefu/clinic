@@ -50,8 +50,13 @@ closure. This prevents a one-shot proof or recovered workload from leaving a
 seven-day incident open merely because no later matching log arrives.
 
 The IAM SetIamPolicy policy opens on a single change (`duration = "0s"`). Google
-refuses `evaluation_missing_data` without a duration, so only its 30-minute
-`auto_close` closes it.
+refuses `evaluation_missing_data` without a duration. The next zero that Logging
+writes for the metric normally closes it within minutes. If no data arrives, its
+30-minute `auto_close` does, and that timer starts at least 15 minutes after the
+last value
+([missing data](https://docs.cloud.google.com/monitoring/alerts/concepts-indepth),
+2026-12-27). While it is open, another change to the same resource sends no new
+notification.
 
 `WP-B4 outbox worker silent` is the opposite: missing data is the violation. The
 worker writes one `outbox_drain_answered` line for every drain it answers, a
