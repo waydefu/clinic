@@ -9,8 +9,8 @@ import { TAIPEI_TIME_ZONE } from '../vendor/domain/schedule.js';
 /**
  * 走到第幾步，只記在這個分頁：{ 候選編號: 步 }。編號不透明；姓名、電話、標題與時間都不
  * 記。1＝到工作臺去了；2＝預約建好了；3＝已從清單拿掉，還沒按「刪好了」；4＝建立預約送
- * 出去了，還不知道有沒有建好；6＝建好以後改設成忙碌，還不知道有沒有設成。負數：步驟單
- * 關著，不自己跳出來。登出時一起清掉（CALENDAR_PILOT_CLIENT_AUTH_KEYS）。
+ * 出去了，還不知道有沒有建好。再加 8＝可能已經設成忙碌（maybeBusy）。負數：步驟單關著，
+ * 不自己跳出來。登出時一起清掉（CALENDAR_PILOT_CLIENT_AUTH_KEYS）。
  */
 const KEY = 'calPilotSteps';
 const TITLES = { book: '客人預約', busy: '忙碌', none: '都不是' };
@@ -57,26 +57,44 @@ export async function createSteps(k) {
   const full = new Set();
   const isFull = ({ startsAt }) => full.has(Date.parse(startsAt));
   /**
-   * 不知道有沒有設成忙碌、重讀後還在清單上的：第一次看到是什麼時候。被擋下的動作沒有做，
-   * 一律回到送出前的樣子；不知道結果的，才以它為準。
+   * 每一筆送出去、還不知道結果的決定：{ 候選編號: [{ label, flying, since }] }。flying＝
+   * 還沒有回答；since＝之後重讀，第一次看到它還在清單上是什麼時候。只記在這裡，不記在卡
+   * 片的資料上：清單一重畫，那一份就換掉了。
    */
-  const waiting = new Map();
+  const lost = new Map();
   /** 正在回來、清單還沒重讀好：這時到的結果等它畫好再說。 */
   let returning;
   /** 從清單拿掉的那一筆：它的資料（只在記憶體）與排在它前面的卡，提醒才放得回原位。 */
   const taken = new Map();
 
+  const lostOf = (id) => lost.get(id) ?? [];
+  const flying = (id) => lostOf(id).find((one) => one.flying);
+  /**
+   * 那一格可能已經是忙碌，不能叫人去刪。重讀過還在、人又按了「不採用」的，以「不採用」為
+   * 準；「不採用」被擋下就又算數。
+   */
+  const maybeBusy = (id) =>
+    lostOf(id).some(
+      ({ label, since }) =>
+        label === SET_BUSY && !(since && flying(id)?.label === STEPS[1])
+    );
+
   const progress = () => JSON.parse(sessionStorage.getItem(KEY) ?? '{}');
-  function mark(id, step) {
+  function mark(id, step = 0) {
+    const kept = Math.abs(step) + (maybeBusy(id) ? 8 : 0);
     // undefined 的不會寫進去；一筆都沒有就整個拿掉。
-    const all = JSON.stringify({ ...progress(), [id]: step || undefined });
+    const all = JSON.stringify({
+      ...progress(),
+      [id]: (step > 0 ? kept : -kept) || undefined
+    });
     if (all === '{}') sessionStorage.removeItem(KEY);
     else sessionStorage.setItem(KEY, all);
   }
-  /** 記下來的那一步，不管步驟單開著還是關著。 */
-  const stepOf = (id) => Math.abs(progress()[id] ?? 0);
-  /** 預約建好了；改設忙碌還不知道結果的，重讀清單以前都不能蓋掉。 */
-  const booked = (id) => stepOf(id) === 6 || mark(id, 2);
+  /** 記下來的那一步；步驟單關著的是負的。 */
+  const signed = (id) => (progress()[id] ?? 0) % 8;
+  const stepOf = (id) => Math.abs(signed(id));
+  for (const [id, step] of Object.entries(progress()))
+    if (Math.abs(step) > 7) lost.set(id, [{ label: SET_BUSY }]);
   const find = (id) => candidates.find((item) => item.candidateId === id);
   const timeOf = ({ startsAt, endsAt }) =>
     startsAt && endsAt ? k.rangeParts(startsAt, endsAt) : undefined;
@@ -102,8 +120,8 @@ export async function createSteps(k) {
     );
   }
 
-  const unsureText = ({ unknown }, why) =>
-    `不確定「${unknown}」有沒有完成，請重新整理頁面看結果。${why || ''}`;
+  const unsureText = (label, why) =>
+    `不確定「${label}」有沒有完成，請重新整理頁面看結果。${why || ''}`;
 
   /** 說明寫在步驟單裡、按鈕下面；步驟單已經關掉就寫到那張卡片上，不會沒有人看到。 */
   function say(candidate, text) {
@@ -139,7 +157,7 @@ export async function createSteps(k) {
     const own = { candidate, kind, step, node, box };
     sheet = own;
     const id = candidate.candidateId;
-    if (step === 2) booked(id);
+    if (step === 2) mark(id, 2);
     else if (kind === 'book' && stepOf(id) === 4) mark(id, 4);
     node.oncancel = () => rest(id);
     node.onclose = () => closed(own);
@@ -358,9 +376,10 @@ export async function createSteps(k) {
     await k.whenFree(returning?.catch(() => {}));
     sending.delete(id);
     const open = sheet?.kind === 'book' && sheet.candidate.candidateId === id;
-    // 已經不在清單上的，只剩日曆上那一格要刪。
-    if (created) mark(id, open ? 2 : find(id) ? -2 : 3);
-    else if (!unknown) mark(id);
+    if (created) {
+      mark(id, open ? 2 : -2);
+      if (!open && !find(id)) gone(id);
+    } else if (!unknown) mark(id);
     const failure = `預約沒有建立：${reason}`;
     if (open) return go(created ? 2 : 1, !created && !unknown && failure);
     remind();
@@ -494,10 +513,56 @@ export async function createSteps(k) {
     k.focusNextCard(next ? [next.dataset.candidateId] : []);
   }
 
+  // ---- 送出決定 ----
+
   /** 送出途中那張卡片鎖著，和卡片上的決定一樣；送完傳 null 解開。 */
-  function hold(candidate, busy = 'true') {
-    const card = k.candidateCard(candidate.candidateId);
+  function hold(id, busy, scope) {
+    const card = k.candidateCard(id, scope);
     if (card) card.ariaBusy = busy;
+  }
+
+  /**
+   * 送出以前先記下來：回答收不到、馬上重新整理，都還知道送過。只有「客人預約」重新整理後
+   * 自己打開。
+   */
+  function deciding({ candidateId: id }, label) {
+    lost.set(id, [...lostOf(id), { label, flying: true }]);
+    mark(id, sheet.kind === 'book' ? 2 : -stepOf(id));
+    hold(id, 'true');
+  }
+
+  /**
+   * 有回答了。做好了，前面不知道結果的就都沒有做成；被擋下的確定沒做，只拿掉這一次，其他
+   * 照舊；還是不知道結果的才留著。回傳最近一個不知道結果的是什麼：有的話，不能說資料沒
+   * 有變。
+   */
+  function answered({ candidateId: id }, error) {
+    const own = flying(id);
+    let left = error ? lostOf(id).filter((one) => one !== own) : [];
+    if (error && !k.isRefusal(error)) {
+      own.flying = false;
+      // 不知道有沒有拿掉：之前重讀過還在的，當作沒有做成。
+      if (own.label !== SET_BUSY) left = left.filter(({ since }) => !since);
+      left.push(own);
+    }
+    lost.set(id, left);
+    mark(id, signed(id));
+    if (!error) return undefined;
+    hold(id, null);
+    // 等回答的時候，清單上已經沒有它了。
+    if (!find(id)) {
+      gone(id);
+      remind();
+    }
+    return left.at(-1)?.label;
+  }
+
+  /** 不在清單上了：預約已經建好的，日曆上那一格還要刪；可能是忙碌的不叫人刪，也不再記。 */
+  function gone(id) {
+    const left = stepOf(id) % 4 > 1 && !maybeBusy(id);
+    // 還在建立預約的，等有了結果才用得到。
+    if (!sending.has(id)) lost.delete(id);
+    mark(id, left ? 3 : 0);
   }
 
   // ---- 不採用 ----
@@ -513,31 +578,15 @@ export async function createSteps(k) {
       confirmAction: undefined,
       onSend() {
         sheet.box.querySelector('[data-inline-error]')?.remove();
-        const { candidate, kind } = sheet;
-        hold(candidate);
-        // 回答可能收不到：先記下來，重新整理後才知道日曆上還有一格要刪。
-        // 重讀過還在的，人已經決定拿掉它：以這一次為準。
-        const id = candidate.candidateId;
-        // 「都不是」用收起來的寫法，重新整理時不會自己跳出「客人預約」。
-        if (waiting.has(id)) mark(id, kind === 'book' ? 2 : -2);
-        else if (kind === 'book') booked(id);
+        deciding(sheet.candidate, STEPS[1]);
       },
-      onDecided,
+      onDecided(candidate, ...said) {
+        answered(candidate);
+        return onDecided(candidate, ...said);
+      },
       onFailed(candidate, error, node) {
-        hold(candidate, null);
-        const id = candidate.candidateId;
-        if (waiting.has(id)) {
-          if (k.isRefusal(error)) {
-            // 確定沒有拿掉：前面那次「設成忙碌」還是不知道結果，照原本的等。
-            candidate.unknown = SET_BUSY;
-            mark(id, -6);
-          } else {
-            // 可能已經拿掉了：不再等那次「設成忙碌」，日曆上那一格要提醒去刪。
-            waiting.delete(id);
-            candidate.unsure = false;
-          }
-        }
-        return refused(candidate, error, STEPS[1], node);
+        const unknown = answered(candidate, error);
+        return refused(candidate, error, STEPS[1], node, unknown);
       }
     });
   const reviews = { book: review(stepTakenOff), none: review(closeAndTell) };
@@ -553,20 +602,23 @@ export async function createSteps(k) {
 
   /** 從清單拿掉了：關上步驟單，結果照其他決定一樣留在清單上。 */
   function closeAndTell(candidate, message, response) {
-    // 真的拿掉了，前面那次「設成忙碌」就沒有做成：日曆上那一格還是要提醒去刪。
-    const id = candidate.candidateId;
-    if (stepOf(id) === 6) mark(id, -2);
     if (sheet?.candidate === candidate) shut();
     return k.candidateDecided(candidate, message, response);
   }
 
   /** 沒有成功：說明寫在步驟單裡。被別人先處理的，重讀清單後停在合理的那一步。 */
-  async function refused(candidate, error, label, node) {
+  async function refused(
+    candidate,
+    error,
+    label,
+    node,
+    unknown = candidate.unknown
+  ) {
+    const id = candidate.candidateId;
     if (error?.status !== 409) {
-      say(candidate, k.failureText(label, error, candidate));
+      say(candidate, k.failureText(label, error, { unknown }));
       return node.focus({ preventScroll: true });
     }
-    const id = candidate.candidateId;
     const { step, kind } = sheet?.candidate === candidate ? sheet : {};
     if (kind === 'book') remember(candidate);
     try {
@@ -579,11 +631,10 @@ export async function createSteps(k) {
     if (fresh === undefined) {
       if (!mine) return k.announce(GONE, 'error');
       // 預約已經建好，不管是誰拿掉的，日曆上那一格都還要看一下。
-      const left = step === 2 && stepOf(id);
+      const left = stepOf(id) === 3;
       const text = left
         ? `${GONE}請看 Google 日曆上那一格還在不在，在的話再刪。`
         : GONE;
-      if (left) mark(id, 3);
       // 只有「客人預約」有第 3 步；別的留一顆「知道了」，關掉後清單上有提醒。
       if (left && kind === 'book') return go(3, text);
       const now = sheet.box.querySelector('[data-now]');
@@ -595,7 +646,7 @@ export async function createSteps(k) {
     const changed =
       fresh.expectedVersion !== candidate.expectedVersion ||
       fresh.status !== candidate.status;
-    // 沒有變的留著原本的那一份：按鈕送的就是它，之前不知道結果的也記在它上面。
+    // 沒有變的留著原本的那一份：按鈕送的就是它。
     if (mine && changed) {
       sheet.candidate = fresh;
       go(step);
@@ -603,8 +654,8 @@ export async function createSteps(k) {
     const why = error.reason && error.message;
     say(
       fresh,
-      !changed && candidate.unknown
-        ? unsureText(candidate, why)
+      !changed && unknown
+        ? unsureText(unknown, why)
         : why
           ? `${why}資料沒有變。`
           : changed
@@ -736,9 +787,13 @@ export async function createSteps(k) {
     const [startsAt, endsAt] = ['busyStart', 'busyEnd'].map((name) => {
       for (const part of [`${name}Date`, `${name}Time`])
         if (!fields[part]) throw invalid('請選擇完整日期與時間。', part);
-      return new Date(
+      const at = new Date(
         `${fields[`${name}Date`]}T${fields[`${name}Time`]}:00+08:00`
-      ).toISOString();
+      );
+      // 年份打成五位數之類的，讀不成時間。
+      if (Number.isNaN(at.getTime()))
+        throw invalid('請選擇完整日期與時間。', `${name}Date`);
+      return at.toISOString();
     });
     if (endsAt <= startsAt)
       throw invalid('忙碌結束時間必須晚於開始時間。', 'busyEndTime');
@@ -751,11 +806,8 @@ export async function createSteps(k) {
 
   async function sendBusy(candidate, form, send) {
     const id = candidate.candidateId;
-    const done = stepOf(id) % 4 === 2;
     const unlock = k.lockButton(send);
     if (unlock === undefined) return;
-    const since = waiting.get(id);
-    hold(candidate);
     const note = form.querySelector('#cp-busy-error');
     note.hidden = true;
     form.querySelector('[data-inline-error]')?.remove();
@@ -763,12 +815,28 @@ export async function createSteps(k) {
       field.removeAttribute('aria-invalid');
       field.removeAttribute('aria-describedby');
     }
+    let correction;
     try {
-      const correction = busyRequest(form);
-      // 回答可能收不到：那一格也許已經是忙碌，重讀後不能叫人去刪它。
-      // 不知道結果的，那一分鐘重新算。
-      waiting.delete(id);
-      if (done) mark(id, -6);
+      correction = busyRequest(form);
+    } catch ({ field, message }) {
+      // 欄位沒填好：寫在那一格下面。時間欄還收著就先打開。
+      unlock();
+      const box = field.closest('fieldset');
+      box.hidden = false;
+      note.replaceChildren(...k.phrases(message));
+      note.className = 'cp-error';
+      note.hidden = false;
+      (field.closest('.cp-form > *') ?? box.lastElementChild).after(note);
+      field.setAttribute('aria-invalid', 'true');
+      field.setAttribute('aria-describedby', note.id);
+      field.focus({ preventScroll: true });
+      // 從問題看到紅字；放不下時以紅字為準。
+      box.scrollIntoView();
+      note.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    deciding(candidate, SET_BUSY);
+    try {
       await k.request(`/calendar/candidates/${id}/correct`, {
         method: 'POST',
         body: JSON.stringify({
@@ -779,43 +847,14 @@ export async function createSteps(k) {
       });
     } catch (error) {
       unlock();
-      hold(candidate, null);
-      const { field, status } = error;
-      if (field) {
-        // 欄位沒填好：寫在那一格下面。時間欄還收著就先打開。
-        const box = field.closest('fieldset');
-        box.hidden = false;
-        note.replaceChildren(...k.phrases(error.message));
-        note.className = 'cp-error';
-        note.hidden = false;
-        (field.closest('.cp-form > *') ?? box.lastElementChild).after(note);
-        field.setAttribute('aria-invalid', 'true');
-        field.setAttribute('aria-describedby', note.id);
-        field.focus({ preventScroll: true });
-        // 從問題看到紅字；放不下時以紅字為準。
-        box.scrollIntoView();
-        note.scrollIntoView({ block: 'nearest' });
-        return;
-      }
-      // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。記在這
-      // 張卡片的資料上：關掉再打開還記得，重讀後就是新的一份。
-      const again = since !== undefined && k.isRefusal(error);
-      if (again) waiting.set(id, since);
-      if (again || !k.isRefusal(error)) {
-        candidate.unsure = true;
-        candidate.unknown = SET_BUSY;
-      }
-      if (done) mark(id, candidate.unsure ? -6 : -2);
-      if (status === 409 && !candidate.unsure)
-        return refused(candidate, error, SET_BUSY, send);
-      say(
-        candidate,
-        candidate.unsure
-          ? unsureText(candidate, error.message)
-          : k.failureText(SET_BUSY, error, candidate)
-      );
+      // 之前送過、不知道結果的，這次被擋下也不能說資料沒有變：可能就是前一次改好的。
+      const unknown = answered(candidate, error);
+      if (!maybeBusy(id))
+        return refused(candidate, error, SET_BUSY, send, unknown);
+      say(candidate, unsureText(unknown, error.message));
       return send.focus({ preventScroll: true });
     }
+    answered(candidate);
     // 這一格現在是忙碌：之前建過預約的，也不能再叫人去刪它。
     mark(id);
     await closeAndTell(
@@ -829,9 +868,10 @@ export async function createSteps(k) {
   /** 清單上還有沒走完的：打開它，停在記下來的那一步。 */
   function resume() {
     if (sheet || context.expired) return;
-    for (const [id, step] of Object.entries(progress())) {
+    for (const id of Object.keys(progress())) {
+      const step = signed(id);
       const candidate = find(id);
-      if (candidate === undefined || step < 0 || step === 3) continue;
+      if (candidate === undefined || step <= 0 || step === 3) continue;
       if (step === 1) mark(id);
       open(candidate, 'book', step === 2 ? 2 : 1);
       return;
@@ -842,7 +882,7 @@ export async function createSteps(k) {
     /** 按了卡片上的那一列；預約已經建好的那一筆直接到第 2 步。 */
     open(candidate, kind, next) {
       // 同一筆的決定還在送：關掉步驟單再打開，也不能送出第二個。
-      if (k.candidateCard(candidate.candidateId)?.ariaBusy === 'true') return;
+      if (flying(candidate.candidateId)) return;
       // 第一次按才載入，那時清單早就畫好了：這一筆與清單的狀態由卡片帶進來。
       context = next;
       if (find(candidate.candidateId) === undefined)
@@ -860,22 +900,24 @@ export async function createSteps(k) {
       candidates = shown;
       context = next;
       let left;
-      for (const [id, step] of Object.entries(progress())) {
-        // 還在清單上，可能只是還沒寫完：過了一分鐘還在，才當作沒有設成、照原本的第 2 步。
-        // 太早當作沒設成，寫完以後會叫人刪掉剛設好的那一格。
-        if (find(id) && step === -6) {
-          if (!waiting.has(id)) waiting.set(id, Date.now());
-          else if (Date.now() - waiting.get(id) > 60_000) {
-            waiting.delete(id);
-            mark(id, -2);
-          }
+      for (const id of new Set([...lost.keys(), ...Object.keys(progress())])) {
+        const step = signed(id);
+        if (find(id)) {
+          // 還在清單上，可能只是還沒寫完：過了一分鐘還在，才當作沒有做成。太早當作沒做，寫
+          // 完以後會叫人刪掉剛設好的忙碌。
+          const now = Date.now();
+          for (const one of lostOf(id)) if (!one.flying) one.since ??= now;
+          lost.set(
+            id,
+            lostOf(id).filter(({ since = now }) => now - since <= 60_000)
+          );
+          mark(id, step);
+          if (flying(id)) hold(id, 'true', shell);
+        } else if (!flying(id)) {
+          // 還在等回答的，有了回答再說。
+          gone(id);
+          left ||= step === 1 || step === 4;
         }
-        // 拿掉的還可以復原：回到清單上時從頭算。
-        if (!find(id)) waiting.delete(id);
-        if (find(id) || step === 3) continue;
-        // 不在清單上了：預約已經建好的，日曆上那一格還要刪；還沒建的就不用接著做。
-        mark(id, stepOf(id) === 2 && 3);
-        left ||= step === 1 || step === 4;
       }
       remind(shell);
       queueMicrotask(() => {
