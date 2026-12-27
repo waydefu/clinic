@@ -152,4 +152,5 @@
 | PERF-BUSINESS-TAB-2026-12-27：商務桶放寬到 16 KiB | 2026-12-27 | approved |
 | SMALL-LEFTOVERS-2026-12-27 工作臺以前記下的小瑕疵一次清完 | 2026-12-27 | approved |
 | CALENDAR-TAIL-2026-12-27 日曆審核剩下的幾項 | 2026-12-27 | approved |
+| OWNER-ANSWERS-2026-12-27 已記錄瑕疵的收尾：負責人的答覆 | 2026-12-27 | approved |
 | Approval record template | — | （未標 Status） |
