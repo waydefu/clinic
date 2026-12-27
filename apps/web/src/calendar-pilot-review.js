@@ -521,9 +521,9 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
       };
 }
 
-/** 卡片與確認框裡常用的短詞：放大文字時整組換行，不從中間拆開。 */
+/** 卡片與確認框裡常用的短詞、「30 分鐘」這種數字和單位：放大文字時整組換行，不從中間拆開。 */
 const WORDS =
-  /(寫什麼|寫的是誰|這段時間|(?:不給)?客人約(?:不到|得到)?|工作臺|改時間|改期|取消|(?:已)?(?:到診|完成)|不能改?|這個標題|設定)/;
+  /(寫什麼|寫的是誰|這段時間|(?:不給)?客人約(?:不到|得到)?|工作臺|改時間|改期|取消|(?:已)?(?:到診|完成)|不能改?|這個標題|設定|\d+ (?:分鐘|小時|[筆天分]))/;
 
 /**
  * 一段話切成一句一句，每一句連著自己的「。」；最後一句沒有「。」也留著。不用 `(?<=`：
@@ -564,6 +564,9 @@ export function textNode(tag, className, text) {
     );
   return node;
 }
+
+/** 一句話切好的小塊，放進已經有的節點用：Safari 會把「9月4日（三）」拆成兩行。 */
+export const phrases = (text) => [...textNode('p', '', text).childNodes];
 
 /**
  * 一段日期或時間再切成更小、不可斷開的塊：「9月4日」「（三）」、「09:00」「–09:30」。
@@ -634,7 +637,7 @@ export function renderComparison(list, rows, choices = []) {
         block.classList.add('cp-side');
         block.prepend(textNode('span', '', source), ' ', value, ' ');
         detail.append(block);
-      } else detail.textContent = `${source}寫「${text}」`;
+      } else detail.append(...phrases(`${source}寫「${text}」`));
       group.append(detail);
     }
     list.append(group);

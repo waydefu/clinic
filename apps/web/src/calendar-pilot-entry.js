@@ -92,6 +92,7 @@ import {
   syncMetrics,
   taipeiClock,
   takeoverBlock,
+  phrases,
   textNode,
   timeParts,
   whenSpans
@@ -190,7 +191,7 @@ function showInlineError(container, error) {
     node.setAttribute('role', 'alert');
     container.append(node);
   }
-  node.textContent = text;
+  node.replaceChildren(...phrases(text));
   return node;
 }
 
@@ -991,7 +992,7 @@ function candidateItem(candidate, correctionContext) {
   for (const part of headline.mark.split(
     /(?=是哪位|讀不出來|沒有對到|已經|哪些|不是 |不開放|整天的|或半點|回診 |或 45)/
   ))
-    words.append(part, document.createElement('wbr'));
+    words.append(...phrases(part), document.createElement('wbr'));
   mark.append(words);
   title.append(
     ...textNode('p', '', headline.before).childNodes,
@@ -1412,6 +1413,7 @@ const shared = {
   taipeiClock,
   taipeiDay,
   takesSlot: calendarBlockTakesSlot,
+  phrases,
   textNode,
   timeParts,
   whenSpans
@@ -1536,7 +1538,7 @@ function applicationShell({ view, denied, showMaintainerLink }) {
   // 上限很緊，縮排也算在內。
   const topbar = `<header class="cp-topbar"><div class="brand cp-brand"><img class="brand-mark" src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><div class="cp-page"><span>日曆審核</span><b class="cp-badge">測試資料</b></div></div></div><div class="cp-actions">${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div></header>`;
   const body = reviewPage
-    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view).replace('診所', '診所<wbr>')}</h1><div class="sync-line">更新於 ${taipeiClock(new Date().toISOString())}<button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
+    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view).replace('診所', '診所<wbr>')}</h1><div class="sync-line"><span>更新於 <span class="cp-nowrap">${taipeiClock(new Date().toISOString())}</span></span><button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
     : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert">${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`;
   template.innerHTML = assertRenderable(
     `<div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}><a class="skip-link" href="#cp-main">跳至主要內容</a>${topbar}<main class="cp-grid" id="cp-main">${body}</main></div>`
@@ -1722,16 +1724,17 @@ async function renderApplication({ rereadUnsent = false } = {}) {
         // 樣子在 clear-banner.css，和「今天沒有預約」同一套。最大的那一句就是結論：頁首的
         // 標題整個移到樹下面，不再另外放一句更大的字；焦點也回到它。
         lead.innerHTML = assertRenderable(
-          `<span>有新的變更會列在這裡</span>${sync.lastSuccessfulSyncAt ? `<span>上次同步 ${displayTime(sync.lastSuccessfulSyncAt)}</span>` : ''}`
+          `<span>有新的變更會列在這裡</span>${sync.lastSuccessfulSyncAt ? `<span>上次同步 <span class="cp-when">${displayTime(sync.lastSuccessfulSyncAt)}</span></span>` : ''}`
         );
         // 還有沒送到或要看一下的（或這個角色讀不到有沒有）就不說「都一致」。
         const heading = shell.querySelector('h1');
-        heading.innerHTML =
+        heading.innerHTML = assertRenderable(
           sync.lastSuccessfulSyncAt &&
-          unsent?.items.length === 0 &&
-          takeoverNotices?.items.length === 0
+            unsent?.items.length === 0 &&
+            takeoverNotices?.items.length === 0
             ? '日曆和診所<wbr>都一致了'
-            : '日曆的變更<wbr>都處理完了';
+            : '日曆的變更<wbr>都處理完了'
+        );
         lead.prepend(heading);
         document.title = `${heading.textContent}｜一森渼診所`;
         candidatesHeading(shell).remove();
@@ -1977,6 +1980,7 @@ function showNotices(section, loadError) {
         announce,
         displayTime,
         lockButton,
+        phrases,
         request,
         showInlineError,
         fallbackFocus: candidatesHeading,

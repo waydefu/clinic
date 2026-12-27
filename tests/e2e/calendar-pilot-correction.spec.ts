@@ -23,7 +23,12 @@ import {
   onlyText,
   settle
 } from './support/text-size.js';
-import { linesOf, splitWords, textLines } from './support/line-breaks.js';
+import {
+  linesOf,
+  loosePieces,
+  splitWords,
+  textLines
+} from './support/line-breaks.js';
 import { paintedContrast } from './support/painted-contrast.js';
 import { CLEAR_LOOK, clearLook } from './support/clear-screen.js';
 
@@ -1345,6 +1350,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(alert).toHaveText(
       '不確定「新增忙碌時段」有沒有完成。請稍後再按一次，不會做兩次。'
     );
+    expect(await loosePieces(page.locator('.cp-alert'))).toEqual([]);
     await expect(approve).toBeFocused();
     await expect(approve).toHaveText('新增忙碌時段');
     // No success message: the status line still shows only the count.
@@ -3031,6 +3037,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       '有新的變更會列在這裡',
       /^上次同步 .*09:00$/
     ]);
+    expect(await loosePieces(clear)).toEqual([]);
     // Same screen as the workbench's 「今天沒有預約」, clearly apart from the result
     // message above it.
     const gap = () =>
@@ -4106,6 +4113,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     const time = dialog.locator('label > select[name="startsAt"]');
     await expect(day.locator('xpath=..')).toContainText('日期');
     await expect(time.locator('xpath=..')).toContainText('時間（只列可約的）');
+    expect(await loosePieces(dialog)).toEqual([]);
     const shape = (select: typeof day) =>
       select.evaluate((node) => ({
         options: node.querySelectorAll('option').length,
@@ -4140,8 +4148,8 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       box!.height * 0.25
     );
     // 320 wide: the Google time sits under the title row, which stays within
-    // a quarter of the dialog; date with weekday and the time range are each
-    // one unbroken block.
+    // a quarter of the dialog; date with weekday, the time range and 「（只列可約的）」
+    // are each one unbroken block.
     await page.setViewportSize({ width: 320, height: 568 });
     const narrow = await dialog.boundingBox();
     expect((await header.boundingBox())!.height).toBeLessThanOrEqual(
@@ -4157,7 +4165,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
           ).size;
         })
       )
-    ).toEqual([1, 1]);
+    ).toEqual([1, 1, 1]);
     await dialog.evaluate((node) => {
       node.scrollTop = node.scrollHeight;
     });
@@ -5081,6 +5089,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       '已刪除或封存的客人・時間已經查不到要移除，最後一次試是 9月1日（日）11:10'
     ]);
     await expect(section).toContainText('還有其他筆沒有列出來。');
+    expect(await loosePieces(section)).toEqual([]);
     await expect(section.getByRole('button')).toHaveCount(0);
     // It sits above the list (the chosen sample), and is drawn together with it,
     // so it never pushes a card away from under a finger.
@@ -6381,6 +6390,7 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
       await expect(cards).toHaveCount(6);
       await doubleText(page);
       const words = cards.locator(':is(.cp-headline, .cp-subtle)');
+      expect(await loosePieces(cards)).toEqual([]);
       expect(
         await splitWords(words, [
           '整天的',
@@ -6674,6 +6684,7 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
       await expect(rows.nth(1)).toContainText('已刪除或封存的客人');
       await expect(rows.nth(1)).toContainText('日曆上原本那一格找不到了');
       await expect(rows.nth(1)).toContainText('不用處理');
+      expect(await loosePieces(section)).toEqual([]);
       await expect(section.getByRole('button', { name: '知道了' })).toHaveCount(
         2
       );
@@ -8220,6 +8231,7 @@ test.describe('CAL-PILOT nothing is mistaken for something else', () => {
       const cards = page.locator('[data-candidates] > .cp-event');
       await expect(cards).toHaveCount(9);
       await doubleText(page);
+      expect(await loosePieces(page.locator('#cp-main'))).toEqual([]);
       expect(
         await splitWords(
           cards.locator(
@@ -8779,16 +8791,7 @@ test.describe('CAL-PILOT phone bottom navigation', () => {
       await expect(line).toHaveText(/^更新於 \d\d:\d\d/u);
       // 更新時間寫成一行，不折。放得下就和標題同一排；手機放不下，整行在標題下面。
       expect((await line.boundingBox())!.height).toBeLessThanOrEqual(45);
-      expect(
-        await line.evaluate((node) => {
-          const text = document.createRange();
-          text.setStart(node, 0);
-          text.setEndBefore(node.querySelector('button')!);
-          return new Set(
-            [...text.getClientRects()].map((rect) => Math.round(rect.top))
-          ).size;
-        })
-      ).toBe(1);
+      expect(await textLines(line.locator('> span'))).toHaveLength(1);
       const title = (await page.locator('.cp-head h1').boundingBox())!;
       if (width >= 600)
         expect(

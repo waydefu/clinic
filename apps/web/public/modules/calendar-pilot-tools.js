@@ -84,6 +84,7 @@ export function createTools(k) {
     request,
     showInlineError,
     timeParts,
+    phrases,
     whenSpans,
     GENERIC_ERROR_MESSAGE,
     isRefusal,
@@ -309,7 +310,7 @@ export function createTools(k) {
     dialog.innerHTML = assertRenderable(`
     <div data-client-form class="cp-correction" data-correction-form>
       <div class="cp-row"><h2>${title}</h2><button class="cp-button" type="button" data-close-correction>關閉</button></div>
-      <fieldset data-appointment-correction><legend>哪位客人、什麼時候</legend><div class="cp-form"><label>客人<select name="patientCode"><option value="">請選客人</option></select></label><label class="cp-half">初診或回診<select name="bookingKind"><option value="">請選擇</option><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label class="cp-half">看什麼<select name="serviceId"><option value="">請選擇</option><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select name="day" data-slot-day></select></label><label>時間（只列可約的）<select name="startsAt"></select></label></div></fieldset>
+      <fieldset data-appointment-correction><legend>哪位客人、什麼時候</legend><div class="cp-form"><label>客人<select name="patientCode"><option value="">請選客人</option></select></label><label class="cp-half">初診或回診<select name="bookingKind"><option value="">請選擇</option><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label class="cp-half">看什麼<select name="serviceId"><option value="">請選擇</option><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select name="day" data-slot-day></select></label><label><span>時間<span class="cp-when">（只列可約的）</span></span><select name="startsAt"></select></label></div></fieldset>
       <p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-correction-error" data-correction-error hidden></p>
       <div class="cp-correction-send"><button class="cp-button cp-button-primary" type="submit">建立這筆預約</button></div>
     </div>`);
@@ -433,7 +434,7 @@ export function createTools(k) {
           showInlineError(opener.closest('li'), message);
           return;
         }
-        errorNode.textContent = message;
+        errorNode.replaceChildren(...phrases(message));
         errorNode.hidden = false;
         errorNode.className = field ? 'cp-error' : 'cp-alert cp-full';
         // 欄位沒填好：寫在那一格下面；其餘寫在送出鈕上面。

@@ -757,7 +757,7 @@ export async function createSteps(k) {
         // 欄位沒填好：寫在那一格下面。時間欄還收著就先打開。
         const box = field.closest('fieldset');
         box.hidden = false;
-        note.textContent = error.message;
+        note.replaceChildren(...k.phrases(error.message));
         note.className = 'cp-error';
         note.hidden = false;
         (field.closest('.cp-form > *') ?? box.lastElementChild).after(note);
