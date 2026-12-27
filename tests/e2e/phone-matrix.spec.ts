@@ -1118,9 +1118,9 @@ test('量測：次要文字依 R-6 可以 14px，任務文字用該介面的字�
 // 日曆審核的狀態要綁每支測試自己的合成回應，這裡只取段名。
 const reviewParts = partsOf(calendarSurface(newReview()));
 
-test('NOT_YET：每一筆的狀態都在同一個介面的同一段裡', () => {
-  // 一筆欠項的發現是它涵蓋的狀態合起來算的：跨了兩段就分不出哪一段少了，寫錯狀態就
-  // 沒有人結算。要跨段時，一段登記一筆。
+test('NOT_YET：每一筆都有人結算', () => {
+  // 一筆欠項的發現是它涵蓋的狀態合起來算的：跨了兩段就分不出哪一段少了；狀態或視窗格
+  // 寫錯、漏寫，就沒有一條測試會去結算它。要跨段時，一段登記一筆。
   const parts = [booking, workbench, calendarSurface(newReview())].flatMap(
     (surface) =>
       partsOf(surface).map(({ states }) => ({
@@ -1128,16 +1128,42 @@ test('NOT_YET：每一筆的狀態都在同一個介面的同一段裡', () => {
         ids: states.map(({ id }) => id)
       }))
   );
-  expect(
-    NOT_YET.filter(
-      (debt) =>
-        !parts.some(
-          ({ surface, ids }) =>
-            surface === debt.surface &&
-            debt.states.every((id) => ids.includes(id))
-        )
-    )
-  ).toEqual([]);
+  const cells = VIEWPORTS.flatMap(({ name }) => [
+    name,
+    `chromium:${name}`,
+    `webkit:${name}`
+  ]);
+  const settled = ({ surface, states, known }: Debt) =>
+    states.length > 0 &&
+    parts.some(
+      (part) =>
+        part.surface === surface && states.every((id) => part.ids.includes(id))
+    ) &&
+    Object.keys(known).length > 0 &&
+    Object.keys(known).every((cell) => cells.includes(cell));
+  // 清單常常是空的：先確認這個檢查真的擋得住寫錯的一筆。
+  const [first, second] = partsOf(booking);
+  const good: Debt = {
+    surface: booking.id,
+    check: 'text',
+    states: [first!.states[0]!.id],
+    known: { M320: ['p.example'] },
+    owner: '範例',
+    since: '2026-12-27',
+    why: '範例'
+  };
+  expect(settled(good)).toBe(true);
+  const mistakes: Partial<Debt>[] = [
+    { states: [] },
+    { states: ['沒有這個狀態'] },
+    { states: [first!.states[0]!.id, second!.states[0]!.id] },
+    { surface: '沒有這個介面' },
+    { known: {} },
+    { known: { M32O: ['p.example'] } }
+  ];
+  for (const wrong of mistakes)
+    expect(settled({ ...good, ...wrong }), JSON.stringify(wrong)).toBe(false);
+  expect(NOT_YET.filter((debt) => !settled(debt))).toEqual([]);
 });
 
 for (const viewport of VIEWPORTS) {

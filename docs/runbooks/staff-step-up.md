@@ -119,8 +119,8 @@
 
   這份計畫也要恢復 outbox 排程時，再加
   `--allow-unpaused 'google_cloud_scheduler_job.outbox_drain[0]'`。告警和驗證碼排在同一次開窗時，先做到
-  第 2 步，再照[告警開窗順序](stage-e-operational.md#告警開窗順序)確認心跳、套用告警模組並實測，然後才往下做
-  第 3 步。
+  第 2 步，再照[告警開窗順序](stage-e-operational.md#告警開窗順序)確認心跳、套用 `c1-foundation`
+  與告警模組並實測，然後才往下做第 3 步。
 
 - 檢查：套用後讀回 API 服務的三個變數，模式是 `firebase`、綁定是 `true`、金鑰是這個專案的那一把。
 - 退回：`staff_step_up_enrollment_open` 改回 `false` 再套用（`--expect-step-up firebase:closed`）。

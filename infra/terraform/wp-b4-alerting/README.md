@@ -28,8 +28,10 @@ with its checks, is in
 1. the worker's read-only grant on the backup list;
 2. the API and worker images that write these lines, until there is one
    `outbox_drain_answered` a minute and no `BACKUP_CHECK_FAILED`;
-3. this module, because `WP-B4 outbox worker silent` needs a heartbeat to watch;
-4. a test with synthetic errors.
+3. [c1-foundation](../c1-foundation/), which holds the log filter that the IAM
+   alert here reads;
+4. this module, because `WP-B4 outbox worker silent` needs a heartbeat to watch;
+5. a test with synthetic errors.
 
 Going back runs the other way. Before returning to a worker that does not write
 `outbox_drain_answered`, roll this module back or create a snooze first;
@@ -51,7 +53,9 @@ seven-day incident open merely because no later matching log arrives.
 
 The IAM SetIamPolicy policy opens on a single change (`duration = "0s"`). Google
 refuses `evaluation_missing_data` without a duration. The next zero that Logging
-writes for the metric normally closes it within minutes. If no data arrives, its
+writes for the metric
+([log-based metrics](https://docs.cloud.google.com/logging/docs/logs-based-metrics),
+2026-12-27) normally closes it within minutes. If no data arrives, its
 30-minute `auto_close` does, and that timer starts at least 15 minutes after the
 last value
 ([missing data](https://docs.cloud.google.com/monitoring/alerts/concepts-indepth),

@@ -388,7 +388,7 @@ Monitoring 的 Alerting 頁為 `WP-B4 outbox worker silent` 建立 snooze，結�
 只用合成錯誤：直接寫幾行假紀錄，不真的弄壞預約，不用任何預約、患者或員工資料。由負責人在核准的窗口
 自己執行，只在隔離 C1。會真的寄信給告警收件人，先告訴他們。
 
-1. 照「[告警開窗順序](#告警開窗順序)」做完前三步。確認 `WP-B4 durable booking write failure` 是啟用的，而且現在沒有開著的事件。
+1. 照「[告警開窗順序](#告警開窗順序)」做完前四步。確認 `WP-B4 durable booking write failure` 是啟用的，而且現在沒有開著的事件。
 2. **短時間連續失敗：** 一分鐘內寫 5 行，然後停手。
 
    ```bash
