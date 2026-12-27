@@ -16,8 +16,6 @@ import {
   CalendarPilotSourceRecordSchema,
   CalendarPilotSyncStateRecordSchema,
   CalendarSourcePreflightResponseSchema,
-  CalendarTakeoverClaimRecordSchema,
-  CalendarTakeoverLinkRecordSchema,
   hasCalendarPilotWorkerLease,
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
@@ -32,7 +30,6 @@ import {
   CALENDAR_JOB_NOT_SENT,
   CALENDAR_REVIEW_JOB_PREFIX
 } from '@beauessence/domain/calendar-invariants.node';
-import { takeoverClaimId } from '@beauessence/domain/calendar-takeover.node';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 
 import {
@@ -54,6 +51,7 @@ import type {
   CalendarSyncState,
   UnreadableAppointment
 } from './sync-engine.js';
+import { findTakeover } from './takeover-link.js';
 import {
   assertCalendarPilotWorkerLease,
   type CalendarPilotWorkerLease
@@ -439,7 +437,9 @@ export class FirestoreCalendarSyncRepository
       .limit(20)
       .get();
     return jobs.docs.some(
-      (job) => job.data()['type'] === 'calendar_projection_requested'
+      (job) =>
+        job.data()['type'] === 'calendar_projection_requested' &&
+        !job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX)
     );
   }
 
@@ -497,7 +497,9 @@ export class FirestoreCalendarSyncRepository
     );
     return (
       cards.some((card) =>
-        ['create_appointment', 'create_block'].includes(String(card['kind']))
+        ['create_appointment', 'create_block', 'unmatched'].includes(
+          String(card['kind'])
+        )
       ) &&
       // A card without a readable decision may be the accepted one.
       cards.every((card) => {
@@ -530,40 +532,11 @@ export class FirestoreCalendarSyncRepository
       : { appointmentId, ...fields, readVersion };
   }
 
-  public async loadTakeover(
+  public loadTakeover(
     sourceId: string,
     externalEventId: string
   ): Promise<{ readonly appointmentId: string } | undefined> {
-    const claim = await this.db
-      .collection(CLINIC_COLLECTIONS.calendarTakeoverClaims)
-      .doc(takeoverClaimId(sourceId, externalEventId))
-      .get();
-    if (!claim.exists) return undefined;
-    const parsedClaim = CalendarTakeoverClaimRecordSchema.safeParse(
-      claim.data()
-    );
-    if (
-      !parsedClaim.success ||
-      parsedClaim.data.sourceId !== sourceId ||
-      parsedClaim.data.externalEventId !== externalEventId
-    ) {
-      warnUnreadableRecord('calendar_sync_takeover_unreadable');
-      return undefined;
-    }
-    // Only a link that still owns the event makes it the booking's own. One
-    // that gave it up (manual_required, released) leaves a stale hand-made
-    // event that staff were told to delete: that deletion is not a cancel.
-    const link = await this.db
-      .collection(CLINIC_COLLECTIONS.calendarTakeovers)
-      .doc(parsedClaim.data.appointmentId)
-      .get();
-    const parsedLink = CalendarTakeoverLinkRecordSchema.safeParse(link.data());
-    return parsedLink.success &&
-      parsedLink.data.externalEventId === externalEventId &&
-      (parsedLink.data.state === 'pending' ||
-        parsedLink.data.state === 'taken_over')
-      ? { appointmentId: parsedClaim.data.appointmentId }
-      : undefined;
+    return findTakeover(this.db, sourceId, externalEventId);
   }
 
   public commitSync(commit: CalendarSyncCommit): Promise<void> {
@@ -729,6 +702,24 @@ export class FirestoreCalendarSyncRepository
       );
       if (stillUnadopted.includes(false))
         throw new Error('Calendar card changed before sync commit.');
+      // The worker may have given up one of these events since it was read as a
+      // booking's own, and then nobody could decide what happened to it.
+      const stillTakenOver = await Promise.all(
+        commit.mutations.flatMap(({ mirror, takenOverBy }) =>
+          takenOverBy === undefined
+            ? []
+            : [
+                findTakeover(
+                  this.db,
+                  commit.sourceId,
+                  mirror.externalEventId,
+                  (reference) => transaction.get(reference)
+                ).then((found) => found?.appointmentId === takenOverBy)
+              ]
+        )
+      );
+      if (stillTakenOver.includes(false))
+        throw new Error('Calendar takeover changed before sync commit.');
       const candidateDocuments = await Promise.all(
         commit.mutations
           .filter((mutation) => mutation.candidate !== undefined)
@@ -761,7 +752,8 @@ export class FirestoreCalendarSyncRepository
       // A new card asks staff about a booking's event again, so what they
       // refused about an earlier state of it may not reach Google any more. Only
       // the jobs of those refusals: what the clinic changes itself still goes
-      // out. One field finds them, a booking has a handful.
+      // out. A job that is being sent looks again before its next attempt. One
+      // field finds them, a booking has a handful.
       const askedAgainAt = new Map(
         commit.mutations.flatMap((mutation) =>
           mutation.candidate === undefined ||
@@ -789,9 +781,7 @@ export class FirestoreCalendarSyncRepository
               .filter(
                 (job) =>
                   job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX) &&
-                  ['pending', 'in_progress'].includes(
-                    String(job.data()['status'])
-                  )
+                  job.data()['status'] === 'pending'
               )
               .map((job) => ({ job: job.ref, settledAt }));
           })
@@ -894,12 +884,10 @@ export class FirestoreCalendarSyncRepository
           ),
           this.workerLease
         );
-      // Without its lease a worker that has the job cannot settle it either.
       for (const { job, settledAt } of outdatedRefusals)
         transaction.update(job, {
           status: 'completed',
           needsOperator: false,
-          leaseOwner: FieldValue.delete(),
           leaseExpiresAt: null,
           lastError: CALENDAR_JOB_NOT_SENT,
           settledAt

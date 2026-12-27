@@ -50,6 +50,7 @@ import {
   isOpenCandidate
 } from './calendar-sync/calendar-pilot-reconcile-store.js';
 import { isDeletionEtag } from './calendar-sync/deletion-etag.js';
+import { findTakeover } from './calendar-sync/takeover-link.js';
 import { CalendarTakeoverProjector } from './calendar-takeover.js';
 import {
   CalendarTitleReadError,
@@ -408,6 +409,7 @@ export class OutboxProcessor {
    */
   private async isOutdatedReview(
     job: ClaimedOutboxJob,
+    recorded: unknown,
     live: { readonly status: string; readonly startsAt: string },
     options: CalendarProjectionOptions
   ): Promise<boolean> {
@@ -416,24 +418,48 @@ export class OutboxProcessor {
       !job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX)
     )
       return false;
+    // Staff cannot be asked about a booking that nobody can read, so the job is
+    // given up here, where an operator sees it.
+    parseAppointmentSnapshot(job.appointmentId, recorded);
     const card = (
       await this.db
         .collection(CALENDAR_PILOT_COLLECTIONS.candidates)
         .doc(job.id.slice(CALENDAR_REVIEW_JOB_PREFIX.length))
         .get()
     ).data();
-    const reviewed = storedText(card, 'expectedEtag');
+    let reviewed: string | undefined = storedText(card, 'expectedEtag');
     const mirrorId = storedText(card, 'mirrorId');
     if (reviewed === '' || mirrorId === '') return false;
     // Before the event, so that it never knows a later version than the event.
-    const mirror = await this.db
+    let mirror: DocumentSnapshot | undefined = await this.db
       .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
       .doc(mirrorId)
       .get();
-    const eventId = storedText(mirror.data(), 'externalEventId');
+    const sourceId = storedText(mirror.data(), 'sourceId');
+    let eventId = storedText(mirror.data(), 'externalEventId');
     if (eventId === '') return false;
+    if (
+      eventId !== job.idempotencyKey &&
+      (await findTakeover(this.db, sourceId, eventId))?.appointmentId !==
+        job.appointmentId
+    ) {
+      // The booking gave up the typed event that staff decided about, so nobody
+      // is asked about that one any more. What counts is the event of our own
+      // that this job writes instead, which staff may have changed since.
+      eventId = job.idempotencyKey;
+      reviewed = undefined;
+      const mirrors = await this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+        .where('sourceId', '==', sourceId)
+        .where('externalEventId', '==', eventId)
+        .limit(1)
+        .get();
+      mirror = mirrors.docs[0];
+    }
     const event = await this.calendar.readEventState(eventId, options);
-    if (event.etag === reviewed) return false;
+    if (reviewed !== undefined && event.etag === reviewed) return false;
+    // Never made, as far as anybody can tell.
+    if (mirror === undefined && event.etag === undefined) return false;
     // The sync asks nothing about an event that already shows the booking (an
     // earlier attempt got through, or somebody put it back), nor about most
     // changes to the event of a booking that is over.
@@ -455,11 +481,11 @@ export class OutboxProcessor {
     if (detection.action === 'skip_echo') return false;
     // What the sync read last. A deletion without a version, there or here,
     // cannot be told from another, and Google may never list it again.
-    const read = storedText(mirror.data(), 'etag');
+    const read = storedText(mirror?.data(), 'etag');
     const isRead =
       event.etag === read ||
       (event.status === 'cancelled' &&
-        storedText(mirror.data(), 'externalStatus') === 'cancelled' &&
+        storedText(mirror?.data(), 'externalStatus') === 'cancelled' &&
         (event.etag === undefined || isDeletionEtag(read, eventId)));
     const configuration = (
       await this.db
@@ -469,11 +495,8 @@ export class OutboxProcessor {
     ).data();
     // Google lists any other state to the next sync, which asks about it, as
     // long as it reads this calendar.
-    if (!isRead)
-      return (
-        storedText(configuration, 'activeSourceId') ===
-        storedText(mirror.data(), 'sourceId')
-      );
+    if (mirror === undefined || !isRead)
+      return storedText(configuration, 'activeSourceId') === sourceId;
     // Nobody is asked about this state again: whoever was asked goes on, or the
     // job of what they decided. If that was this card, or nobody, it is this job.
     if (read === reviewed) return false;
@@ -932,6 +955,7 @@ export class OutboxProcessor {
           action === 'upsert' &&
           (await this.isOutdatedReview(
             job,
+            recorded,
             { status: projectionStatus, startsAt },
             projectionOptions
           ))

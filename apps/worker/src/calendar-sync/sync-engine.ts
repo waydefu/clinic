@@ -211,6 +211,13 @@ export interface CalendarMirrorMutation {
    * question about what they added. Transient, never persisted.
    */
   readonly unadoptedMirrorIds?: readonly string[];
+  /**
+   * The booking this event was read as belonging to, because staff had typed it
+   * by hand and the booking took it over. The commit fails when the worker has
+   * given it up since: nobody would be asked about the event the booking has
+   * now. Transient, never persisted.
+   */
+  readonly takenOverBy?: string;
   readonly candidate?: CalendarCandidateDraft;
   /** Transient contact data for a server-side lookup; never persisted. */
   readonly suggestionContact?: CalendarContactSuggestion;
@@ -328,7 +335,8 @@ export interface CalendarSyncRepository {
   /**
    * Whether a Calendar projection job for the appointment is still waiting to
    * be delivered (`pending` or `in_progress`). Dead-lettered and completed
-   * jobs do not count.
+   * jobs do not count, nor does the job of a refusal: it may leave the event to
+   * the sync, and then neither would do anything.
    */
   hasPendingClinicProjection(appointmentId: string): Promise<boolean>;
   /** Whether another event of the source belongs to the same booking. */
@@ -1125,6 +1133,9 @@ export class CalendarSyncEngine {
                 }
               : {}),
             ...(releasedLinkIds.length === 0 ? {} : { releasedLinkIds }),
+            ...(takenOver === undefined
+              ? {}
+              : { takenOverBy: takenOver.appointmentId }),
             ...(isOneMore ? { unadoptedMirrorIds: eventMirrorIds } : {})
           };
           const supersedes =

@@ -1538,6 +1538,27 @@ describe('another event marked with a booking that already has one', () => {
     ]);
   });
 
+  it('takes nothing from the booking when it was renamed before it was read first', async () => {
+    const appointmentId = await adopt();
+    mark(appointmentId);
+    await run();
+    // A copy keeps the marker, and its title no longer says what it was.
+    put(OTHER_EVENT_ID, {
+      ...google.get(EVENT_ID),
+      summary: '老師開會',
+      ...time(THREE_PM, HALF_PAST_THREE)
+    });
+    await run();
+    await decide('unmatched', 'reject');
+    remove(OTHER_EVENT_ID);
+    await run();
+    expect(await openCards()).toEqual([]);
+    expect(await booking(appointmentId)).toMatchObject({
+      status: 'confirmed',
+      startsAt: NOON
+    });
+  });
+
   /** Staff add the event while a sync that read it as refused is running. */
   const adoptedMeanwhile = (kind: string) => {
     const syncs = FirestoreCalendarSyncRepository.prototype;
