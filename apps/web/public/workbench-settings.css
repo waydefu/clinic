@@ -10,14 +10,15 @@
   syntax: '<number>';
 }
 
-/* 橫條算好的長度（.st-seg）。 */
+/* 橫條算好的長度（.st-seg）。::before 要用的那幾個設成會繼承：在 ::before 寫
+   `--x: inherit` 時，WebKit 會拿別條橫條的值來畫。 */
 @property --at {
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
   syntax: '<length>';
 }
 @property --long {
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
   syntax: '<length>';
 }
@@ -27,7 +28,7 @@
   syntax: '<length>';
 }
 @property --short {
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
   syntax: '<length>';
 }
@@ -52,17 +53,17 @@
   syntax: '<length>';
 }
 @property --drop {
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
   syntax: '<length>';
 }
 @property --left {
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
   syntax: '<length>';
 }
 @property --edge {
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
   syntax: '<length>';
 }
@@ -83,13 +84,13 @@
 }
 
 @property --from {
-  inherits: false;
+  inherits: true;
   initial-value: 0;
   syntax: '<number>';
 }
 
 @property --to {
-  inherits: false;
+  inherits: true;
   initial-value: 100;
   syntax: '<number>';
 }
@@ -398,6 +399,11 @@
   position: relative;
 }
 
+/* 焦點框比橫條大一圈：不被下一行的軸蓋住。 */
+.st-track:focus-within {
+  z-index: 1;
+}
+
 /* 框照真正的起訖畫，1cqw 是整條軸的百分之一。時間字放得下就寫在框裡，按鈕本身就是框；放不
    下寫在右邊，靠近軸尾寫在左邊；兩邊都放不下（窄手機、放大字）就寫在框下面，框矮一點。這時
    按鈕包住框和字，框由 ::before 畫。
@@ -453,14 +459,6 @@
 }
 
 .st-seg::before {
-  --at: inherit;
-  --drop: inherit;
-  --edge: inherit;
-  --from: inherit;
-  --left: inherit;
-  --long: inherit;
-  --short: inherit;
-  --to: inherit;
   background: linear-gradient(
     90deg,
     var(--tint-honey-1),

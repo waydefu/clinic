@@ -1851,7 +1851,7 @@
   }
   /* 電話那一欄照號碼的長度；跨欄的時間、項目和諮詢師選單（名字可能很長）不把它撐寬，狀態的
      圖示才不會被擠小，整頁也不會比畫面寬。 */
-  .appt-row.is-find :is(.appt-when, .appt-what, .appt-consultant) {
+  .appt-row.is-find .appt-line :is(.appt-when, .appt-what, .appt-consultant) {
     min-width: 100%;
     width: 0;
   }
