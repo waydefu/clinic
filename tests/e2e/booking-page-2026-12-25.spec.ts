@@ -801,6 +801,27 @@ test.describe('查詢改期視窗', () => {
     await expect(page.locator('.booking-lookup-card')).toBeFocused();
   });
 
+  test('卡片的樣式晚到：查詢欄那時才收起來，焦點也移到卡片', async ({
+    page
+  }) => {
+    await openBooking(page);
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => (arrive = resolve));
+    await page.route('**/patient-managed*.css', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.locator('#booking-management-open').click();
+    await fillLookup(page);
+    const card = page.locator('.booking-lookup-card');
+    // 等不到樣式就先畫出來，查詢欄還在上面。
+    await expect(card).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#booking-lookup-form')).toBeVisible();
+    arrive();
+    await expect(page.locator('#booking-lookup-form')).toBeHidden();
+    await expect(card).toBeFocused();
+  });
+
   test('卡片的樣式沒下載到：先畫出卡片，再查一次會重新下載', async ({
     page
   }) => {

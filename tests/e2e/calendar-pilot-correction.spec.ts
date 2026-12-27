@@ -2360,6 +2360,13 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       '不確定「新增忙碌時段」有沒有完成。'
     );
     await expect(first.getByRole('alert')).toContainText('不會做兩次');
+    // 前一次還不知道做了沒有：這一次被擋下，也不能說資料沒有變。
+    answer = { status: 429, json: { error: { code: 'RATE_LIMITED' } } };
+    await add.click();
+    await confirmBusy(page);
+    await expect(first.getByRole('alert')).toHaveText(
+      '不確定「新增忙碌時段」有沒有完成。操作太快了，請等一分鐘再按。'
+    );
     // The clinic changed the booking meanwhile: the card is gone, nothing done.
     answer = {
       status: 200,

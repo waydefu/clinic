@@ -1181,12 +1181,14 @@ function loadDailyStyles() {
       },
       { once: true }
     );
-    // 沒有事情要處理的畫面：不等它，沒下載到只是少了裝飾。
+    document.head.append(link);
+    // 沒有事情要處理的畫面：不等它，沒下載到只是少了裝飾。從日曆審核登入的已經載過了。
+    if (document.querySelector('link[href*="clear-banner"]')) return;
     const banner = document.createElement('link');
     banner.rel = 'stylesheet';
     banner.href = './clear-banner.css';
     styleWhenFree(banner);
-    document.head.append(link, banner);
+    document.head.append(banner);
   });
   return dailyStyles;
 }

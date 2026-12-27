@@ -1306,10 +1306,17 @@ async function candidateDecided(candidate, message, response) {
 const isRefusal = (error) =>
   error?.status < 500 &&
   (error.status !== 429 || error.code === 'RATE_LIMITED');
-const failureText = (label, error) =>
-  isRefusal(error)
-    ? `「${label}」沒有完成，資料沒有變。${errorText(error)}`
-    : `${error?.code === 'NETWORK_ERROR' ? '網路斷了，' : ''}不確定「${label}」有沒有完成。請稍後再按一次，不會做兩次。`;
+/**
+ * 前一次不知道做了沒有，後來才被擋下的，還是不知道：可能就是前一次做好的。哪個動作結果
+ * 不明，記在這張卡片的資料上；重讀清單後是新的一份，就不再記得。
+ */
+function failureText(label, error, candidate) {
+  if (!isRefusal(error)) candidate.unknown = label;
+  const said = errorText(error);
+  if (candidate.unknown === undefined)
+    return `「${label}」沒有完成，資料沒有變。${said}`;
+  return `${error?.code === 'NETWORK_ERROR' ? '網路斷了，' : ''}不確定「${candidate.unknown}」有沒有完成。${isRefusal(error) ? said : '請稍後再按一次，不會做兩次。'}`;
+}
 const CONFLICT_UNREAD =
   '這筆剛被別人處理或更新過，但清單暫時無法重新讀取。請稍後再試。';
 
@@ -1319,7 +1326,7 @@ async function candidateFailed(candidate, error, button) {
     // 寫出是哪個動作、資料有沒有變。再按一次會沿用同一個識別碼，不會做兩次。
     showInlineError(
       button.closest('li'),
-      failureText(actionText(button).textContent, error)
+      failureText(actionText(button).textContent, error, candidate)
     );
     if (button.isConnected) button.focus();
     else focusTitle(candidateCard(candidate.candidateId));
@@ -1444,14 +1451,13 @@ const shared = {
  * 網址再 import 也不會重抓，所以重試只能重新整理頁面（作法同 settings-page）。
  */
 const lazy = (load) => {
+  // 記住的是「正在載」：載好之前再按一次，等的是同一份，不會做出兩份。
   let ready;
-  return async () => {
-    try {
-      return (ready ??= await whenFree(load()));
-    } catch {
+  return () =>
+    (ready ??= whenFree(load()).catch(() => {
+      ready = undefined;
       throw new Error(TOOLS_FAILED);
-    }
-  };
+    }));
 };
 const loadTools = lazy(async () =>
   (await import('../public/modules/calendar-pilot-tools.js')).createTools(

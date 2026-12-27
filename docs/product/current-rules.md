@@ -401,7 +401,8 @@
 - **設成忙碌還不知道結果**：重讀後那一筆還在清單上，先不當作沒有設成；在同一頁重讀、過了一分鐘還在，才照沒有設成處理。再送一次或整頁重新載入，一分鐘都重新算，結果維持「不確定」。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
 - **Google 上沒有寫幾點的預約**：被改成整天或讀不到時間的，只能保留診所的時間；要改時間請到工作臺改期。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
 - **會寫入的都先問一次**：新增忙碌時段、採用 Google 的忙碌時間也一樣，先跳確認框，寫出會變成什麼、按錯了去哪裡改。看不懂的事件在步驟單裡已經寫明，不另外問。（[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)）
-- **操作太快被擋下**：寫「沒有完成，資料沒有變」，請人等一分鐘再按；伺服器錯誤或斷線才寫「不確定」。（[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)）
+- **操作太快被擋下**：寫「沒有完成，資料沒有變」，請人等一分鐘再按；伺服器錯誤、斷線或等了 30 秒沒有回答才寫「不確定」。前一次結果不明的，後來被擋下也仍寫「不確定」。（[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)）
+- **按著按鈕時不重畫**：讀回來的新清單和晚到的樣式都等放開才換上。（[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)）
 - **診所自己的預約讀不到**：不給「新增這筆預約」，請人通知維護者，再按「標記已處理」。（[CALENDAR-LEFTOVERS-2026-12-27](phase-1-decision-register.md#calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵)）
 - **改時間的確認框**：原本的時間用灰色細字，新的時間用粗黑字寫在下一行，前面加箭頭。（[CALENDAR-TAIL-2026-12-27](phase-1-decision-register.md#calendar-tail-2026-12-27-日曆審核剩下的幾項)）
 - **日曆上的忙碌**：不會自己生效，員工按「採用」後才會關閉那段時間。那段時間已有客人就不採用，項目留在待審清單；不採用則照舊開放。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
@@ -865,7 +866,7 @@ f2d667886604 c0-eng-accept-2026-09-11-engineering-c0-acceptance
 a2f308dfd15c cal-sync-dir-2026-09-11-calendar-sync-product-slo
 effb573a4489 calendar-expiry-2026-12-23c1-日曆同步的使用期限延到-2027-03-31
 fca9862f9098 calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊
-df6d7677c400 calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵
+27b597d61223 calendar-leftovers-2026-12-27-日曆審核以前記下的小瑕疵
 97c935434484 calendar-mobile-nav-2026-12-26-日曆審核的手機版加上工作臺的底部選單
 da04f9e148f2 calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒
 ba3bc9d58c3d calendar-tail-2026-12-27-日曆審核剩下的幾項

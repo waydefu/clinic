@@ -1705,7 +1705,7 @@ const atMost3s = (pending) =>
 let drawCards;
 let renderCards;
 async function loadBookingCards() {
-  const { createManagedCards } =
+  const { createManagedCards, loadStyles } =
     await import('./modules/patient-managed-actions.js');
   drawCards ??= createManagedCards({
     apiMode,
@@ -1780,6 +1780,8 @@ async function loadBookingCards() {
     }
   });
   renderCards = await drawCards;
+  // 樣式可能還沒到；包起來才不會連它一起等。
+  return { styles: loadStyles() };
 }
 
 function renderManagedAppointments() {
@@ -1797,16 +1799,22 @@ function renderManagedAppointments() {
     elements['booking-management-dialog'].open &&
     currentPatientContext(context);
   loadBookingCards().then(
-    () => {
+    ({ styles }) => {
       if (!onScreen()) return;
+      // 卡片和它的樣式都到了，查詢表單才收起來：焦點原本在上面的，移到卡片。
+      const inForm = () =>
+        document.activeElement?.closest('#booking-lookup-form *');
+      let lost = inForm();
+      const follow = () => {
+        if (!onScreen()) return;
+        // 收起來的欄位可能已經被瀏覽器拿掉焦點。
+        if (document.activeElement !== document.body) lost = inForm();
+        if (lost && !lost.getClientRects().length)
+          reveal('booking-lookup-status', lost);
+      };
       renderManagedAppointments();
-      // 卡片晚到時查詢表單會收起來：焦點原本在上面的，移到卡片。
-      const lost = document.activeElement;
-      if (
-        lost?.closest('#booking-lookup-form') &&
-        !lost.getClientRects().length
-      )
-        reveal('booking-lookup-status', lost);
+      follow();
+      void styles.then(follow);
     },
     () =>
       onScreen() &&

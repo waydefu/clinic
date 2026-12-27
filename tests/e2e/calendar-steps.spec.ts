@@ -27,6 +27,9 @@ const STEP_2 = '不採用這筆事件';
 const STEP_3 = '刪掉 Google 日曆那一格';
 const REMIND = '記得到 Google 日曆刪掉原本那一格';
 
+/** 伺服器自己擋下來的，請求還沒開始做。 */
+const TOO_FAST = { status: 429, json: { error: { code: 'RATE_LIMITED' } } };
+
 const unknown = (extra: Json = {}): Json => ({
   candidateId: ID,
   kind: 'invalid_format',
@@ -1089,11 +1092,12 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
   test.describe('建好預約後設成忙碌、結果不明，在同一頁重讀', () => {
     /** 建好預約，按一次「設成忙碌時段」，伺服器沒有給結果；時鐘可以往前撥。 */
     async function unsure(page: Page) {
-      const answers = { fail: true };
+      const answers = { fail: true, tooFast: false };
       await page.clock.install();
       const state = await open(page, {
         decide: async (_count, route) => {
-          if (answers.fail) await route.abort();
+          if (answers.tooFast) await route.fulfill(TOO_FAST);
+          else if (answers.fail) await route.abort();
           return answers.fail;
         }
       });
@@ -1152,6 +1156,26 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       await expect(page.locator('dialog[open]')).toHaveCount(0);
     });
 
+    for (const kind of ['都不是', '客人預約'])
+      test(`按「${kind}」的「不採用」被擋下：還是不確定，寫好以後不叫人去刪`, async ({
+        page
+      }) => {
+        const { answers, reread, state } = await unsure(page);
+        answers.tooFast = true;
+        await row(page, kind).click();
+        const dialog = sheet(page, kind);
+        await dialog.getByRole('button', { name: '不採用這筆事件' }).click();
+        await expect(dialog.getByRole('alert')).toHaveText(
+          '不確定「設成忙碌時段」有沒有完成。操作太快了，請等一分鐘再按。'
+        );
+        await dialog.getByRole('button', { name: '關閉' }).click();
+        gone(state);
+        await reread();
+        await expect(card(page)).toHaveCount(0);
+        await expect(reminder(page)).toHaveCount(0);
+        expect(await stored(page)).not.toContain(ID);
+      });
+
     test('再送一次又斷線：那一分鐘重新算，寫好以後不叫人去刪', async ({
       page
     }) => {
@@ -1198,6 +1222,20 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       expect(state.decisions).toHaveLength(1);
       await page.unrouteAll();
     }
+  });
+
+  test('清單空了只剩提醒：標題照樣在「變更」後面換行，不拆開一個詞', async ({
+    page
+  }) => {
+    await open(page, { candidates: [unknown()] });
+    await toStepTwo(page);
+    await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
+    await guest(page).getByRole('button', { name: '關閉' }).click();
+    await expect(reminder(page)).toBeVisible();
+    const heading = page.locator('h1[data-candidates-heading]');
+    await expect(heading).toHaveText('日曆的變更都處理完了');
+    await expect(heading.locator('wbr')).toHaveCount(1);
+    await expect(page).toHaveTitle('日曆的變更都處理完了｜一森渼診所');
   });
 
   test('登出就清掉', async ({ page }) => {
@@ -1819,6 +1857,52 @@ for (const theme of ['light', 'warm', 'dark'])
     await guest(page).getByRole('button', { name: '關閉' }).click();
     await check(`[data-remind="${ID}"]`, ['p']);
   });
+
+test('「不採用」不知道有沒有做到，再按又被擋下：還是說不確定', async ({
+  page
+}) => {
+  await open(page, {
+    decide: async (count, route) => {
+      await route.fulfill(count === 1 ? { status: 503, json: {} } : TOO_FAST);
+      return true;
+    }
+  });
+  await row(page, '都不是').click();
+  const dialog = sheet(page, '都不是');
+  const send = dialog.getByRole('button', { name: '不採用這筆事件' });
+  await send.click();
+  await expect(dialog.getByRole('alert')).toHaveText(
+    '不確定「不採用這筆事件」有沒有完成。請稍後再按一次，不會做兩次。'
+  );
+  await send.click();
+  await expect(dialog.getByRole('alert')).toHaveText(
+    '不確定「不採用這筆事件」有沒有完成。操作太快了，請等一分鐘再按。'
+  );
+});
+
+test('還在載入就連按兩下：只載一份、只開一張', async ({ page }) => {
+  const { held, release } = gate();
+  await page.route('**/calendar-steps*.css', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await open(page);
+  const asked = page.waitForRequest('**/calendar-steps*.css');
+  await row(page, '都不是').click();
+  await asked;
+  await row(page, '都不是').click();
+  release();
+  await expect(sheet(page, '都不是')).toBeVisible();
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await expect(page.locator('link[href*="calendar-steps"]')).toHaveCount(1);
+});
+
+test('從日曆審核到工作臺：同一個樣式檔不載兩次', async ({ page }) => {
+  await open(page);
+  await toWorkbench(page);
+  await expect(page.locator('link[href*="workbench-daily"]')).toHaveCount(1);
+  await expect(page.locator('link[href*="clear-banner"]')).toHaveCount(1);
+});
 
 test('樣式或程式抓不到：卡片上說明，可以重新整理', async ({ page }) => {
   await page.route('**/calendar-steps*.css', (route) => route.abort());

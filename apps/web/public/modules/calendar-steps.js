@@ -22,6 +22,7 @@ const REASONS = {
   other: '其他'
 };
 const UNSURE = '不確定預約有沒有建好，請先到工作臺的「找預約」看一下。';
+const SET_BUSY = '設成忙碌時段';
 const GONE = '這筆剛被別人處理過，已經不在清單上。';
 
 /** 樣式和程式一起、第一次用到才載入；手按著按鈕時，載到也等放開才生效。 */
@@ -463,8 +464,10 @@ export async function createSteps(k) {
       else list.prepend(place);
       // 日曆上還有一格要刪：先不說兩邊都一致。
       const heading = scope.querySelector('h1[data-candidates-heading]');
-      if (heading)
-        document.title = `${(heading.textContent = '日曆的變更都處理完了')}｜一森渼診所`;
+      if (heading) {
+        heading.innerHTML = assertRenderable('日曆的變更<wbr>都處理完了');
+        document.title = `${heading.textContent}｜一森渼診所`;
+      }
     }
   }
 
@@ -516,6 +519,12 @@ export async function createSteps(k) {
       onDecided,
       onFailed(candidate, error, node) {
         hold(candidate, null);
+        // 前面那次「設成忙碌」還不知道結果：確定沒有拿掉的，照原本的等。
+        const id = candidate.candidateId;
+        if (waiting.has(id)) {
+          candidate.unknown ??= SET_BUSY;
+          if (k.isRefusal(error)) mark(id, -6);
+        }
         return refused(candidate, error, STEPS[1], node);
       }
     });
@@ -539,7 +548,7 @@ export async function createSteps(k) {
   /** 沒有成功：說明寫在步驟單裡。被別人先處理的，重讀清單後停在合理的那一步。 */
   async function refused(candidate, error, label, node) {
     if (error?.status !== 409) {
-      say(candidate, k.failureText(label, error));
+      say(candidate, k.failureText(label, error, candidate));
       return node.focus({ preventScroll: true });
     }
     const id = candidate.candidateId;
@@ -553,8 +562,6 @@ export async function createSteps(k) {
     const mine = sheet?.candidate === candidate;
     const fresh = find(id);
     if (fresh === undefined) {
-      // 可能就是自己剛才那次「設成忙碌」寫好了：不叫人去刪。
-      if (waiting.has(id)) mark(id);
       if (!mine) k.announce(GONE, 'error');
       else if (step === 2 && stepOf(id)) {
         // 預約已經建好，不管是誰拿掉的，日曆上那一格都還要看一下。
@@ -667,7 +674,7 @@ export async function createSteps(k) {
         select.value = '';
       }
     }
-    const send = newButton('設成忙碌時段', true);
+    const send = newButton(SET_BUSY, true);
     send.type = 'submit';
     const foot = actions(send);
     foot.classList.add('cp-correction-send');
@@ -772,15 +779,18 @@ export async function createSteps(k) {
       }
       // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。記在這
       // 張卡片的資料上：關掉再打開還記得，重讀後就是新的一份。
-      candidate.unsure ||= before || !k.isRefusal(error);
+      if (before || !k.isRefusal(error)) {
+        candidate.unsure = true;
+        candidate.unknown = SET_BUSY;
+      }
       if (done) mark(id, candidate.unsure ? -6 : -2);
       if (status === 409 && !candidate.unsure)
-        return refused(candidate, error, '設成忙碌時段', send);
+        return refused(candidate, error, SET_BUSY, send);
       say(
         candidate,
         candidate.unsure
-          ? `不確定「設成忙碌時段」有沒有完成，請重新整理頁面看結果。${error.message}`
-          : k.failureText('設成忙碌時段', error)
+          ? `不確定「${SET_BUSY}」有沒有完成，請重新整理頁面看結果。${error.message}`
+          : k.failureText(SET_BUSY, error, candidate)
       );
       return send.focus({ preventScroll: true });
     }
