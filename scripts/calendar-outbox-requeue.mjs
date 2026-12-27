@@ -143,8 +143,7 @@ export async function requeueJob(
 async function main() {
   const options = parse(process.argv.slice(2));
   const projectId = requireIsolatedProject(process.env);
-  const { getApps, initializeApp } = await import('firebase-admin/app');
-  const { getFirestore } = await import('firebase-admin/firestore');
+  const { openFirestore } = await import('./firestore-database.mjs');
   const { OutboxProcessor } =
     await import('../apps/worker/dist/outbox-processor.js').catch((error) => {
       if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
@@ -152,8 +151,7 @@ async function main() {
         cause: error
       });
     });
-  if (getApps().length === 0) initializeApp({ projectId });
-  const db = getFirestore();
+  const db = openFirestore(projectId);
   // Neither deadLetters() nor requeue() touches the calendar, so none is given.
   const processor = new OutboxProcessor(db, undefined);
   const outcome =

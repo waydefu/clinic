@@ -415,3 +415,20 @@ variable "calendar_pilot_system_admin_prerequisites_enabled" {
   description = "First-stage opt-in to create the maintainer allowlist Secret Manager container and API-only access binding. With the version not_granted, the API env remains unmounted. Keep it true in every later stage and in the rollback: with false, returning the version to not_granted would remove the container and every secret version (prevent_destroy then fails the plan)."
   default     = false
 }
+
+variable "firestore_database_id" {
+  type        = string
+  description = "OWNER-ANSWERS-2026-12-27: the Firestore database the API, the outbox worker and the inbound sync open, set after a restore. Empty means (default) and declares no env. Keep it set in every later plan until the services return to (default); see docs/runbooks/backup-and-restore.md section 4.3.1."
+  default     = ""
+  # The same rule as packages/domain/src/firestore-database.node.ts, which stops
+  # a process that gets anything else.
+  validation {
+    condition = (
+      var.firestore_database_id == "" || (
+        can(regex("^[a-z][a-z0-9-]{2,61}[a-z0-9]$", var.firestore_database_id)) &&
+        !can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", var.firestore_database_id))
+      )
+    )
+    error_message = "firestore_database_id must be empty, meaning (default), or a Firestore database id of 4 to 63 lowercase letters, digits or hyphens."
+  }
+}

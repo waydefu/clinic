@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { getFirestore } from 'firebase-admin/firestore';
 import { FirestoreDurableRateLimitStore } from './rate-limit.repository.js';
 import { FirestoreDeniedAccessAuditStore } from './denied-access-audit.repository.js';
 import {
@@ -12,7 +11,7 @@ import {
   WpB2RateLimiter
 } from '../platform/runtime/wp-b2-rate-limiter.js';
 import {
-  defaultFirebaseApp,
+  openFirestore,
   vitestWithoutFirestoreEmulator
 } from '../platform/runtime/firebase-admin-app.js';
 import {
@@ -28,9 +27,7 @@ import {
       useFactory: () =>
         vitestWithoutFirestoreEmulator()
           ? new InMemoryDurableRateLimitStore()
-          : new FirestoreDurableRateLimitStore(
-              getFirestore(defaultFirebaseApp())
-            )
+          : new FirestoreDurableRateLimitStore(openFirestore())
     },
     {
       provide: WP_B2_RATE_LIMITER,
@@ -42,9 +39,7 @@ import {
       useFactory: () =>
         vitestWithoutFirestoreEmulator()
           ? new InMemoryDeniedAccessAuditSink()
-          : new FirestoreDeniedAccessAuditStore(
-              getFirestore(defaultFirebaseApp())
-            )
+          : new FirestoreDeniedAccessAuditStore(openFirestore())
     }
   ],
   exports: [RATE_LIMIT_STORE, WP_B2_RATE_LIMITER, DENIED_AUTHORIZATION_AUDIT]

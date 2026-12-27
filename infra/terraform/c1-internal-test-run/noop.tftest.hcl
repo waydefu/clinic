@@ -1356,3 +1356,94 @@ run "booking_enabled_with_expiry_is_accepted" {
     error_message = "Booking with an expiry must plan, and without a SHA it stays a no-op."
   }
 }
+
+run "default_database_declares_no_env" {
+  command = plan
+
+  variables {
+    exact_apply_authority_sha              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_id                             = "beauessence-clinic-stg-c1a01"
+    api_image                              = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    worker_image                           = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    firebase_auth_domain                   = "beauessence-clinic-stg-c1a01.web.app"
+    calendar_sync_enabled                  = true
+    calendar_sync_pseudonym_secret_version = "1"
+    api_secret_versions = {
+      CALENDAR_PILOT_FIREBASE_WEB_API_KEY = "1"
+      CALENDAR_PILOT_MANAGER_EMAILS       = "1"
+      CALENDAR_PILOT_FRONT_DESK_EMAILS    = "1"
+    }
+    worker_secret_versions = {
+      GOOGLE_CALENDAR_ID = "2"
+    }
+  }
+
+  assert {
+    condition = length(flatten([
+      for service in [
+        google_cloud_run_v2_service.api[0],
+        google_cloud_run_v2_service.worker[0],
+        google_cloud_run_v2_service.calendar_sync["enabled"]
+      ] : [for env in service.template[0].containers[0].env : env.value if env.name == "FIRESTORE_DATABASE_ID"]
+    ])) == 0
+    error_message = "Without firestore_database_id no service may get FIRESTORE_DATABASE_ID, or the plan changes."
+  }
+}
+
+run "restored_database_reaches_every_service" {
+  command = plan
+
+  variables {
+    exact_apply_authority_sha              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_id                             = "beauessence-clinic-stg-c1a01"
+    api_image                              = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    worker_image                           = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    firebase_auth_domain                   = "beauessence-clinic-stg-c1a01.web.app"
+    calendar_sync_enabled                  = true
+    calendar_sync_pseudonym_secret_version = "1"
+    api_secret_versions = {
+      CALENDAR_PILOT_FIREBASE_WEB_API_KEY = "1"
+      CALENDAR_PILOT_MANAGER_EMAILS       = "1"
+      CALENDAR_PILOT_FRONT_DESK_EMAILS    = "1"
+    }
+    worker_secret_versions = {
+      GOOGLE_CALENDAR_ID = "2"
+    }
+    firestore_database_id = "restore-synthetic"
+  }
+
+  assert {
+    condition = join(",", flatten([
+      for service in [
+        google_cloud_run_v2_service.api[0],
+        google_cloud_run_v2_service.worker[0],
+        google_cloud_run_v2_service.calendar_sync["enabled"]
+      ] : [for env in service.template[0].containers[0].env : env.value if env.name == "FIRESTORE_DATABASE_ID"]
+    ])) == "restore-synthetic,restore-synthetic,restore-synthetic"
+    error_message = "The API, the outbox worker and the inbound sync must open the same restored database."
+  }
+}
+
+run "malformed_database_id_is_rejected" {
+  command = plan
+
+  variables {
+    firestore_database_id = "Restore_Synthetic"
+  }
+
+  expect_failures = [
+    var.firestore_database_id
+  ]
+}
+
+run "uuid_like_database_id_is_rejected" {
+  command = plan
+
+  variables {
+    firestore_database_id = "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+  }
+
+  expect_failures = [
+    var.firestore_database_id
+  ]
+}
