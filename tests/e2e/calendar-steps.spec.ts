@@ -1219,10 +1219,7 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       );
       await none.getByRole('button', { name: '關閉' }).click();
       answers.tooFast = true;
-      await row(page, '忙碌').click();
-      const dialog = sheet(page, '忙碌');
-      await dialog.getByText('會議', { exact: true }).click();
-      await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+      const dialog = await setBusy(page);
       await expect(dialog.getByRole('alert')).toHaveText(
         '不確定「不採用這筆事件」有沒有完成。操作太快了，請等一分鐘再按。'
       );
@@ -2305,8 +2302,9 @@ for (const theme of ['light', 'warm', 'dark']) {
         4.5
       );
     // legacy：在這一頁跑完，規則一樣。預設會另開空白分頁整理結果，CI 的 WebKit 開一個
-    // 分頁偶爾要十秒；它少驗的只有別的網站的內嵌框，這裡沒有內嵌框。
-    await expect(page.locator('iframe')).toHaveCount(0);
+    // 分頁偶爾要十秒。它少驗的只有別的網站的內嵌框，要量的範圍裡沒有。（Safari 上登入元件
+    // 會在頁面最外層放一個看不見的，兩種跑法都不看範圍外的。）
+    await expect(page.locator(`${scope} iframe`)).toHaveCount(0);
     const { violations } = await new AxeBuilder({ page })
       .setLegacyMode()
       .include(scope)

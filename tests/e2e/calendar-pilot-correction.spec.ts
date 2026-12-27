@@ -7605,7 +7605,15 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     page: import('@playwright/test').Page,
     button: ReturnType<typeof card>
   ) => {
-    await button.scrollIntoViewIfNeeded();
+    // 整顆在畫面裡、沒被底部分頁列蓋住就不捲。不用 `scrollIntoViewIfNeeded()`：它自己還會先
+    // 等按鈕兩格不動，在 CI 慢的 WebKit 上一次要一秒多，而下面本來就會等它停好。
+    await button.evaluate((node) => {
+      const { top, bottom, left, width } = node.getBoundingClientRect();
+      const seen = [top + 1, bottom - 1].every((y) =>
+        node.contains(document.elementFromPoint(left + width / 2, y))
+      );
+      if (!seen) node.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
     // 時間停著，頁面的動畫格不會走，不能用 `settledScroll`：連兩次量到同一個位置就是停好了。
     let at = '';
     await expect
@@ -7613,7 +7621,7 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
         async () => {
           const was = at;
           at = JSON.stringify(await button.boundingBox());
-          return at === was;
+          return at !== 'null' && at === was;
         },
         { intervals: [50] }
       )
