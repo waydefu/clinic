@@ -372,6 +372,10 @@ export function keepPlace(topOf, change) {
     const was = topOf();
     change();
     moveBy(topOf() - was);
+    // Safari 捲動時直接捨去小數：差超過半格就再捲 1px，連著改幾次才不會越差越多。
+    const off = topOf() - was;
+    if (!gliding() && Math.abs(off) > 0.5 && Math.abs(off) < 1)
+      moveBy(Math.sign(off));
   } finally {
     cancelAnimationFrame(handBack);
     handBack = requestAnimationFrame(() => {
