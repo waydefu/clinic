@@ -9,6 +9,7 @@ import {
 } from './shared.js';
 import { assertRenderable } from '../trusted-html.js';
 import { activateFormPlaceholders } from '../form-placeholders.js';
+import { whenFree } from '../press.js';
 import { backlogGap } from '../admin-view.js';
 import { taipeiDate, taipeiTodayDate } from '../taipei-time.js';
 import {
@@ -75,8 +76,8 @@ async function loadWeekPage() {
   note('正在載入本週頁…');
   let page;
   try {
-    page = await import('../week-page.js');
-    await page.loadWeekStyles();
+    page = await whenFree(import('../week-page.js'));
+    await whenFree(page.loadWeekStyles());
   } catch {
     // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
     weekLoading = false;
@@ -138,16 +139,17 @@ async function loadWeekSlots() {
 }
 
 function renderWeek() {
+  const today = taipeiTodayDate();
+  // 檔案還沒載好就按上一週、下一週，也要知道現在是哪一週。
+  weekStart =
+    weekAuto && state.online === true
+      ? currentWeekStart(state, today)
+      : initialWeekStart(state, weekStart);
   if (!dailyStylesReady(renderWeek)) return;
   if (weekPage === undefined) {
     void loadWeekPage();
     return;
   }
-  const today = taipeiTodayDate();
-  weekStart =
-    weekAuto && state.online === true
-      ? currentWeekStart(state, today)
-      : initialWeekStart(state, weekStart);
   const current = weekStart === currentWeekStart(state, today);
   elements['week-title'].textContent = current ? '本週' : '一週';
   elements['week-range'].replaceChildren(

@@ -95,7 +95,12 @@ import {
   motionMs,
   scrollToElement
 } from './modules/scroll-motion.js';
-import { afterPress, released, whenFree } from './modules/press.js';
+import {
+  afterPress,
+  released,
+  styleWhenFree,
+  whenFree
+} from './modules/press.js';
 import { escapeHtml, phraseBreaks, phraseHtml } from './modules/ui-format.js';
 import { isPatientBirthMonthDay } from './vendor/domain/patient-identity.js';
 
@@ -1163,6 +1168,7 @@ function loadDailyStyles() {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = './workbench-daily.css';
+    styleWhenFree(link);
     link.addEventListener('load', resolve, { once: true });
     link.addEventListener(
       'error',

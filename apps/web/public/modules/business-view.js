@@ -1,4 +1,4 @@
-import { whenFree } from './press.js';
+import { styleWhenFree, whenFree } from './press.js';
 import { taipeiTodayDate } from './taipei-time.js';
 import { appendPhrases } from './ui-format.js';
 
@@ -715,6 +715,7 @@ export function initializeBusinessView({
     sheet.rel = 'stylesheet';
     sheet.href = '../workbench-settings.css';
     sheet.dataset.businessStyles = '';
+    styleWhenFree(sheet);
     head.append(sheet);
   }
   observeBusinessAccessChanges(target, storage);

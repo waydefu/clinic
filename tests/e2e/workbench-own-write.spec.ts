@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Request } from '@playwright/test';
 
 import { contact, serve, visit } from './support/followup';
 import { pressOn, watchClicks } from './support/press';
@@ -166,14 +166,13 @@ async function holdWrite(page: Page, phase: Phase) {
   const gate = new Promise<void>((resolve) => (release = resolve));
   let wrote = false;
   let reached = false;
-  let busy = 0;
+  // 只記開始數之後送出的：更早送出、這時才結束的那一個不算（用加減會變成負的）。
+  const busy = new Set<Request>();
   page.on('request', (request) => {
-    if (request.url().includes('/v1/')) busy += 1;
+    if (request.url().includes('/v1/')) busy.add(request);
   });
   for (const type of ['requestfinished', 'requestfailed'] as const)
-    page.on(type, (request) => {
-      if (request.url().includes('/v1/')) busy -= 1;
-    });
+    page.on(type, (request) => busy.delete(request));
   await page.route('**/v1/**', async (route) => {
     const read = route.request().method() === 'GET';
     const path = new URL(route.request().url()).pathname;
@@ -196,7 +195,7 @@ async function holdWrite(page: Page, phase: Phase) {
     answer: async () => {
       release();
       await settle(page);
-      await expect.poll(() => busy).toBe(0);
+      await expect.poll(() => busy.size).toBe(0);
       await settle(page);
     }
   };
@@ -720,7 +719,8 @@ test.describe('頁面的檔案載完時正按著按鈕', () => {
       'schedule-section',
       'workbench-settings',
       '#date-exception-form'
-    ]
+    ],
+    ['本週', 'week-section', 'workbench-week', '#week-view [data-week-event]']
   ] as const)
     test(`${name}：放開才換上內容，那一下照樣算數`, async ({ page }) => {
       // 先載好的不算：這幾頁第一次打開之前就把樣式扣住。
@@ -750,5 +750,129 @@ test.describe('頁面的檔案載完時正按著按鈕', () => {
       await press.up();
       await expect(page.locator(shown).first()).toBeVisible();
       expect(await clicks()).toEqual([true]);
+    });
+});
+
+// 「本週」載好時才寫上日期範圍，手機的標題列變高，下面的按鈕往下移。
+test.describe('手機第一次打開「本週」：檔案載完時正按著標題列的按鈕', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  const events = (page: Page) => page.locator('#week-view [data-week-event]');
+  const failed = (page: Page) =>
+    page.locator('#week-view').getByText('本週頁目前無法載入');
+
+  /** 扣住樣式、打開「本週」、按住那一顆，檔案到了（或讀不到）再放開。 */
+  async function hold(page: Page, target: Locator, broken = false) {
+    let release = () => {};
+    let asked = 0;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/workbench-week*.css', async (route) => {
+      asked += 1;
+      await gate;
+      return broken && asked === 1 ? route.abort() : route.continue();
+    });
+    await start(page);
+    await page.evaluate(() => (window.location.hash = 'week-section'));
+    await expect.poll(() => asked).toBe(1);
+    const press = await pressOn(page, target, '手指，click 晚 25ms 到');
+    const clicks = await watchClicks(page, target);
+    const before = await target.boundingBox();
+    await press.down();
+    const done = page.waitForEvent(
+      broken ? 'requestfailed' : 'requestfinished',
+      (request) => request.url().includes('/workbench-week')
+    );
+    release();
+    await done;
+    await settle(page);
+    expect(await target.boundingBox()).toEqual(before);
+    await expect(broken ? failed(page) : events(page).first()).toBeHidden();
+    await press.up();
+    expect(await clicks()).toEqual([true]);
+  }
+
+  test('建立預約', async ({ page }) => {
+    await hold(page, page.locator('#week-section [data-booking-shortcut]'));
+    await expect(page.locator('#booking-form')).toBeVisible();
+  });
+
+  test('下一週', async ({ page }) => {
+    await hold(page, page.locator('#week-next'));
+    await expect(page.locator('#week-range')).toHaveText('10月21日到10月27日');
+  });
+
+  test('下一週，樣式讀不到：放開才寫讀不到，重試後是下一週', async ({
+    page
+  }) => {
+    await hold(page, page.locator('#week-next'), true);
+    await expect(failed(page)).toBeVisible();
+    await page
+      .locator('#week-view')
+      .getByRole('button', { name: '重試' })
+      .click();
+    await expect(page.locator('#week-range')).toHaveText('10月21日到10月27日');
+  });
+
+  test('還沒載好就按「下一週」：載好後是下一週', async ({ page }) => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/workbench-week*.css', async (route) => {
+      await gate;
+      return route.continue();
+    });
+    await start(page);
+    await page.evaluate(() => (window.location.hash = 'week-section'));
+    await page.locator('#week-next').click();
+    release();
+    await expect(page.locator('#week-range')).toHaveText('10月21日到10月27日');
+  });
+});
+
+// 樣式檔一載到就會自己生效：今天頁與找預約的樣式登入後才載入，那時頁首的按鈕已經在畫面上。
+test.describe('登入後樣式才載到，正按著已經在畫面上的按鈕', () => {
+  for (const [panel, button, width, hand] of [
+    ['overview', '#today-pick', 390, '手指，click 晚 25ms 到'],
+    ['overview', '#today-pick', 1280, '滑鼠'],
+    [
+      'appointments-section',
+      '#appointment-sort-direction',
+      390,
+      '手指，click 晚 25ms 到'
+    ],
+    ['appointments-section', '#appointment-sort-direction', 1280, '滑鼠']
+  ] as const)
+    test(`${panel}（${width}px）：放開才換上，那一下照樣算數`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/workbench-daily*.css', async (route) => {
+        await gate;
+        return route.continue();
+      });
+      await start(page);
+      await page.evaluate((hash) => (window.location.hash = hash), panel);
+      const target = page.locator(button);
+      // 已結束的幾位收在一行裡，本來就看不到。
+      const rows = page
+        .locator(`#${panel} [data-appointment-card]`)
+        .filter({ visible: true });
+      await expect(target).toBeVisible();
+      const press = await pressOn(page, target, hand);
+      const clicks = await watchClicks(page, target);
+      const before = await target.boundingBox();
+      await press.down();
+      const done = page.waitForEvent('requestfinished', (request) =>
+        request.url().includes('/workbench-daily')
+      );
+      release();
+      await done;
+      await settle(page);
+      expect(await target.boundingBox()).toEqual(before);
+      await expect(rows.first()).toBeHidden();
+      await press.up();
+      expect(await clicks()).toEqual([true]);
+      await expect(rows.first()).toBeVisible();
+      expect(await target.boundingBox()).not.toEqual(before);
     });
 });

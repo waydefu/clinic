@@ -1119,6 +1119,45 @@ test.describe('用量與匯出工作區', () => {
     expect(writes[1]?.headers['x-csrf-token']).toBe('csrf_synthetic_test');
   });
 
+  // 這一頁先畫好、樣式後到；樣式檔一載到就會自己生效，也要等放開。
+  test('the tabs stay under the pointer when the page styles arrive', async ({
+    page
+  }) => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await enableServerSession(page);
+    await page.route('**/v1/business-delivery/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      return json(route, { exports: [], patients: [] });
+    });
+    await page.route('**/workbench-settings*.css', async (route) => {
+      await gate;
+      return route.continue();
+    });
+    await page.goto('/staff#business-section');
+    const tab = page.getByRole('button', { name: '匯出預約', exact: true });
+    await expect(tab).toBeVisible();
+    const press = await pressOn(page, tab, '滑鼠');
+    const clicks = await watchClicks(page, tab);
+    const before = await tab.boundingBox();
+    await press.down();
+    const done = page.waitForEvent('requestfinished', (request) =>
+      request.url().includes('/workbench-settings')
+    );
+    release();
+    await done;
+    await settle(page);
+    expect(await tab.boundingBox()).toEqual(before);
+    await press.up();
+    expect(await clicks()).toEqual([true]);
+    await expect(tab).toHaveAttribute('aria-pressed', 'true');
+    await expect
+      .poll(async () => (await tab.boundingBox())!.height)
+      .toBeGreaterThanOrEqual(44);
+  });
+
   // 存檔的回應、之後重讀的清單回來時手正按著別的按鈕：都等放開才換上（modules/press.js）。
   for (const phase of [
     '',
