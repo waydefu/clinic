@@ -516,6 +516,7 @@ function upcomingIso(hoursFromNow: number): string {
 /**
  * 兩天後起的第一個看診日（週三到週六），台北時間 `time`。要兩個時段在同一天時用這個：
  * `upcomingIso` 差一小時，台北晚上十一點以後跑就會跨到隔天。
+ * 要把時鐘撥到開始之後的也用這個：`upcomingIso` 在台北 23:59 跑，撥過去就是隔天。
  */
 function clinicDayIso(time: string): string {
   const day = new Date(Date.parse(upcomingIso(48)) + 8 * 3_600_000);
@@ -1246,8 +1247,8 @@ test.describe('internal-test booking occupancy overlay', () => {
   test('opt-in staff create posts intake (not a local patient id) then complete hits /v1', async ({
     page
   }) => {
-    const startsAt = upcomingIso(48);
-    const endsAt = upcomingIso(48.5);
+    const startsAt = clinicDayIso('14:00');
+    const endsAt = clinicDayIso('14:30');
     const posted = await stubV1(
       page,
       {
@@ -1338,8 +1339,8 @@ test.describe('internal-test booking occupancy overlay', () => {
   test('opt-in staff no-show posts /v1/bookings/:id/no-show without patient fields', async ({
     page
   }) => {
-    const startsAt = upcomingIso(48);
-    const endsAt = upcomingIso(48.5);
+    const startsAt = clinicDayIso('14:00');
+    const endsAt = clinicDayIso('14:30');
     const posted = await stubV1(
       page,
       {
@@ -1392,7 +1393,7 @@ test.describe('internal-test booking occupancy overlay', () => {
   test('opt-in staff complete does not succeed locally when /v1 complete is closed', async ({
     page
   }) => {
-    const startsAt = upcomingIso(48);
+    const startsAt = clinicDayIso('14:00');
     await stubV1(
       page,
       {
@@ -1409,14 +1410,14 @@ test.describe('internal-test booking occupancy overlay', () => {
         appointmentId: 'appointment_api_001',
         status: 'confirmed',
         startsAt,
-        endsAt: upcomingIso(48.5)
+        endsAt: clinicDayIso('14:30')
       },
       {
         arrive: {
           appointmentId: 'appointment_api_001',
           status: 'arrived',
           startsAt,
-          endsAt: upcomingIso(48.5)
+          endsAt: clinicDayIso('14:30')
         },
         complete: 'closed'
       }
@@ -1447,7 +1448,7 @@ test.describe('internal-test booking occupancy overlay', () => {
   test('opt-in staff complete-without-card posts the new endpoint', async ({
     page
   }) => {
-    const startsAt = upcomingIso(48);
+    const startsAt = clinicDayIso('14:00');
     const posted = await stubV1(
       page,
       {
@@ -1464,20 +1465,20 @@ test.describe('internal-test booking occupancy overlay', () => {
         appointmentId: 'appointment_api_001',
         status: 'confirmed',
         startsAt,
-        endsAt: upcomingIso(48.5)
+        endsAt: clinicDayIso('14:30')
       },
       {
         arrive: {
           appointmentId: 'appointment_api_001',
           status: 'arrived',
           startsAt,
-          endsAt: upcomingIso(48.5)
+          endsAt: clinicDayIso('14:30')
         },
         completeWithoutCard: {
           appointmentId: 'appointment_api_001',
           status: 'completed',
           startsAt,
-          endsAt: upcomingIso(48.5)
+          endsAt: clinicDayIso('14:30')
         }
       }
     );
@@ -2997,8 +2998,8 @@ test.describe('internal-test booking occupancy overlay', () => {
   test('opt-in staff follow-up posts /v1/bookings/:id/follow-up without clinical extras', async ({
     page
   }) => {
-    const startsAt = upcomingIso(48);
-    const endsAt = upcomingIso(48.5);
+    const startsAt = clinicDayIso('14:00');
+    const endsAt = clinicDayIso('14:30');
     const posted = await stubV1(
       page,
       {
@@ -3099,8 +3100,8 @@ test.describe('internal-test booking occupancy overlay', () => {
   test('opt-in staff follow-up does not succeed locally when /v1 follow-up is closed', async ({
     page
   }) => {
-    const startsAt = upcomingIso(48);
-    const endsAt = upcomingIso(48.5);
+    const startsAt = clinicDayIso('14:00');
+    const endsAt = clinicDayIso('14:30');
     await stubV1(
       page,
       {
