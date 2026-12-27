@@ -1,5 +1,9 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  getFirestore,
+  type Firestore
+} from 'firebase-admin/firestore';
 import {
   DomainError,
   resolveApprovedBusinessDeliveryPolicy
@@ -378,7 +382,13 @@ describe('retention follow-up source ownership', () => {
       await seedTitledHistory(operation !== 'archive');
       await seedForeignSource();
       const before = await snapshotAll();
-      await expect(perform(operation)).rejects.toBeInstanceOf(ConflictError);
+      const error: unknown = await perform(operation).catch(
+        (thrown: unknown) => thrown
+      );
+      expect(error).toBeInstanceOf(ConflictError);
+      expect((error as ConflictError).reason).toBe(
+        operation === 'restore' ? 'PATIENT_RECORD_UNREADABLE' : undefined
+      );
       expect(await snapshotAll()).toEqual(before);
     });
 
@@ -623,7 +633,10 @@ describe('archive and restore', () => {
         ...baseCommand(),
         idempotencyKey: 'restore-conflict-0001'
       })
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({
+      name: 'ConflictError',
+      reason: 'PATIENT_ACTIVE_RECORD_EXISTS'
+    });
     expect(
       (
         await db.collection(PATIENT_COLLECTIONS.patients).doc(PATIENT_ID).get()
@@ -979,6 +992,87 @@ describe('permanent deletion write limit (E6)', () => {
     ).toBe(true);
     expect((await db.collection(RETENTION_COLLECTIONS.log).get()).size).toBe(0);
     expect(await retentionJobs()).toHaveLength(0);
+  });
+});
+
+// OWNER-ANSWERS-2026-12-27: at most 20 rows, newest record first. Newer records
+// sort last by name, phone and document id, so any other order fails here.
+describe('newest-first patient lists', () => {
+  const idOf = (index: number) => `patient_new_${500 - index}`;
+  const newest = (count: number, rows = 20) =>
+    Array.from({ length: rows }, (_, n) => idOf(count - 1 - n));
+
+  async function seedMany(
+    count: number,
+    extra: (index: number) => Record<string, unknown> = () => ({})
+  ): Promise<void> {
+    const batch = db.batch();
+    for (let index = 0; index < count; index += 1) {
+      batch.set(db.collection(PATIENT_COLLECTIONS.patients).doc(idOf(index)), {
+        patientId: idOf(index),
+        name: `合成患者${500 - index}`,
+        phoneDigits: `0900000${500 - index}`,
+        birthMonthDay: '--05-20',
+        createdAt: new Date(Date.UTC(2030, 0, 1, 0, index)).toISOString(),
+        ...extra(index)
+      });
+    }
+    await batch.commit();
+  }
+  const dropCreatedAt = (index: number) =>
+    db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc(idOf(index))
+      .update({ createdAt: FieldValue.delete() });
+  const ids = (result: {
+    readonly patients: readonly { readonly patientId: string }[];
+  }) => result.patients.map((patient) => patient.patientId);
+  const search = (query: string) =>
+    repository.searchPatients({ query, actorRef: ACTOR_REF, now: NOW });
+
+  it.each(['合成患者', '0900000'])('search %s', async (query) => {
+    await seedMany(25);
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc('patient_new_elsewhere')
+      .set({
+        name: '其他人',
+        phoneDigits: '0911111111',
+        createdAt: '2030-09-01T00:00:00.000Z'
+      });
+    const result = await search(query);
+    expect(ids(result)).toEqual(newest(25));
+    expect(result.hasMore).toBe(true);
+  });
+
+  it.each(['合成患者', '0900000'])(
+    'search %s still finds a record with no creation time',
+    async (query) => {
+      await seedMany(20);
+      await dropCreatedAt(19);
+      const result = await search(query);
+      expect(ids(result)).toEqual([...newest(19, 19), idOf(19)]);
+      expect(result.hasMore).toBe(false);
+    }
+  );
+
+  it('identity reviews read past archived records and keep undated ones', async () => {
+    await seedMany(130, (index) => ({
+      identityReviewRequired: index !== 3,
+      ...(index < 6 ? {} : { archivedAt: NOW })
+    }));
+    await dropCreatedAt(5);
+    await expect(repository.identityReviews()).resolves.toMatchObject({
+      patients: [4, 2, 1, 0, 5].map((index) => ({ patientId: idOf(index) })),
+      hasMore: false
+    });
+  });
+
+  it('identity reviews say when more than 20 are waiting', async () => {
+    await seedMany(21, () => ({ identityReviewRequired: true }));
+    const result = await repository.identityReviews();
+    expect(ids(result)).toEqual(newest(21));
+    expect(result.hasMore).toBe(true);
   });
 });
 

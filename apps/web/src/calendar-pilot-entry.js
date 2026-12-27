@@ -1,6 +1,12 @@
 import { assertRenderable } from '../public/modules/trusted-html.js';
 import { clearCoverForFocus } from '../public/modules/scroll-motion.js';
 import { showSessionEnded } from '../public/modules/session-ended.js';
+import {
+  afterPress,
+  released,
+  styleWhenFree,
+  whenFree
+} from '../public/modules/press.js';
 import { activateFormPlaceholders } from '../public/modules/form-placeholders.js';
 import { getApps, initializeApp } from 'firebase/app';
 import {
@@ -67,6 +73,8 @@ import {
   candidateHeadline,
   candidateSubject,
   compareRows,
+  isHandmade,
+  isUnreadBooking,
   lacksClinicTime,
   lacksGoogleTime,
   needsBooking,
@@ -90,6 +98,7 @@ import {
   syncMetrics,
   taipeiClock,
   takeoverBlock,
+  phrases,
   textNode,
   timeParts,
   whenSpans
@@ -127,27 +136,39 @@ const escapeHtml = (value) =>
 const NETWORK_ERROR_MESSAGE = '網路連線中斷，請確認網路後再試一次。';
 const GENERIC_ERROR_MESSAGE = '目前無法完成操作，請稍後再試。';
 
-async function request(path, options = {}) {
+/**
+ * 只讀，讀到了不直接改畫面：重畫前讀的都用這個，全部讀完才一起等放開。限時幾秒的（within）
+ * 也不能用下面那一個：手按著的時間會算進去，讀到了也說成讀不到。
+ */
+async function read(path, options = {}) {
   const headers = { Accept: 'application/json' };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (csrfToken !== undefined && (options.method ?? 'GET') !== 'GET')
     headers['X-CSRF-Token'] = csrfToken;
-  let response;
-  try {
-    response = await fetch(`${API}${path}`, {
-      ...options,
-      headers,
-      credentials: 'same-origin'
-    });
-  } catch (cause) {
+  const lost = (cause) => {
     throw Object.assign(new Error(NETWORK_ERROR_MESSAGE, { cause }), {
       code: 'NETWORK_ERROR'
     });
-  }
-  const body = await response.json().catch(() => ({}));
+  };
+  // 連上了卻一直沒有回答，30 秒就算連線失敗，不讓整頁停在讀取中。
+  const response = await fetch(`${API}${path}`, {
+    ...options,
+    headers,
+    credentials: 'same-origin',
+    signal: AbortSignal.timeout(30_000)
+  }).catch(lost);
+  // 讀到一半斷線或逾時不是「空的回應」，不能當成完成。
+  const body = await response
+    .json()
+    .catch((error) => (error?.name === 'SyntaxError' ? {} : lost(error)));
   if (!response.ok) {
     // API 的訊息是固定中文；代理或 SDK 的英文原文不給員工看。
-    const { message, code = 'REQUEST_FAILED', reason } = body?.error ?? {};
+    const { code = 'REQUEST_FAILED', reason, ...refusal } = body?.error ?? {};
+    // 伺服器自己擋下的，還沒開始做；沒有這個代碼的 429 可能是中間的代理，結果不明。
+    const message =
+      code === 'RATE_LIMITED'
+        ? '操作太快了，請等一分鐘再按。'
+        : (refusal.message ?? '');
     throw Object.assign(
       new Error(
         /[\u4e00-\u9fff]/.test(message) ? message : GENERIC_ERROR_MESSAGE
@@ -157,6 +178,9 @@ async function request(path, options = {}) {
   }
   return body;
 }
+
+/** 等到答案（成功或失敗）就要改畫面的：手按著按鈕時，放開才回來（press.js）。 */
+const request = (path, options) => whenFree(read(path, options));
 
 /**
  * 錯誤留在發生的那張卡片或表單裡，直到下一次結果；不用會自己消失的提示。
@@ -180,7 +204,7 @@ function showInlineError(container, error) {
     node.setAttribute('role', 'alert');
     container.append(node);
   }
-  node.textContent = text;
+  node.replaceChildren(...phrases(text));
   return node;
 }
 
@@ -282,9 +306,14 @@ let statusPaint = 0;
 let settling;
 const statusLine = (scope = root) => scope.querySelector('[data-status-line]');
 
-/** 隔一個畫面再做：先前的改變（例如清空）已經畫出來、報讀器也看得到之後。 */
+/**
+ * 隔一個畫面再做：先前的改變（例如清空）已經畫出來、報讀器也看得到之後。那時又按著別的
+ * 按鈕，就等放開。
+ */
 function afterNextFrame(callback) {
-  requestAnimationFrame(() => requestAnimationFrame(callback));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => afterPress(callback))
+  );
 }
 
 const listTop = () =>
@@ -449,13 +478,12 @@ window.addEventListener('beauessence:reauth-discard', () =>
 
 const endSession = () =>
   teardownCalendarPilotSessions({
-    deleteServerSession: () =>
-      request('/calendar-session', { method: 'DELETE' }),
+    deleteServerSession: () => read('/calendar-session', { method: 'DELETE' }),
     signOut: signOutCalendarPilotFirebase,
     storage: sessionStorage
   });
 const endSessionAndReload = async () => {
-  await endSession();
+  await whenFree(endSession());
   csrfToken = undefined;
   location.reload();
 };
@@ -475,8 +503,10 @@ async function freshIdToken() {
     // 只有工作臺會要求重新登入。說明卡要先出現：登出一開始就會清掉登入狀態。登出沒
     // 完成時重新載入，開機流程會顯示「登出未完成」與重試。
     onWrongAccount() {
-      showSessionEnded(WRONG_ACCOUNT_MESSAGE);
-      endSession().catch(() => location.reload());
+      afterPress(() => {
+        showSessionEnded(WRONG_ACCOUNT_MESSAGE);
+        endSession().catch(() => location.reload());
+      });
     },
     async popup() {
       const result = await reauthenticateWithPopup(user, googleProvider());
@@ -575,7 +605,7 @@ function showLogin(statusMessage = '') {
       const status = root.querySelector('[data-login-status]');
       status.textContent = '正在前往 Google 登入…';
       try {
-        await signInWithRedirect(auth, googleProvider());
+        await whenFree(signInWithRedirect(auth, googleProvider()));
       } catch {
         status.textContent =
           '現在連不到 Google 登入，請重新整理再試；一直不行請找主管。';
@@ -775,7 +805,9 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
         `${name}${google}\n${
           candidate.suggestedPatientId
             ? `還沒幫${candidate.suggestedPatientName}建立預約的話，請先建立；這張卡片會移除，不再提醒。`
-            : 'Google 日曆上會留著，診所這邊不會多一筆預約，這裡也不再提醒。'
+            : isUnreadBooking(candidate)
+              ? 'Google 日曆和診所都不會變，這裡也不再提醒。還沒通知維護者的話，請先通知。'
+              : 'Google 日曆上會留著，診所這邊不會多一筆預約，這裡也不再提醒。'
         }`
       )
     ];
@@ -825,7 +857,9 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
         'accept',
         '取消這筆預約',
         `已取消${booking}${clinic}。`,
-        `${booking}${clinic} 會取消，時段會空出來。`
+        `${booking}會取消，時段會空出來。`,
+        UNDOABLE,
+        Array.isArray(from) ? [['時間', from]] : undefined
       )
     ];
   const [acceptLabel, ...rejected] = {
@@ -843,18 +877,35 @@ function candidateDecisions(candidate, { clinic: from, google: to }) {
       '不會加回來'
     ]
   }[candidate.kind] ?? ['核准', '拒絕', '不變'];
+  // 忙碌是從 Google 日曆來的，按錯了也是回那裡改。寫在按下去之前的確認框：結果那一行在
+  // 手機上最多兩行，再多會把清單往下推。
+  const undo = {
+    create_block: '要拿掉，請刪 Google 日曆那一格。',
+    update_block: '要再改，請改 Google 日曆那一格。'
+  }[candidate.kind];
   const done = `已${acceptLabel}${google || clinic}。`;
   // 只有「照日曆新增預約」是單純往前走的一步，才用主要按鈕；改時間、刪除與忙碌
-  // 兩顆一樣重，不替員工選邊（負責人選的樣稿）。
+  // 兩顆一樣重，不替員工選邊（負責人選的樣稿）。會寫入的都先問一次。
+  const [effect, after, change] = {
+    create_appointment: [
+      name + google,
+      '要改時間或取消，請到工作臺。',
+      plan(['多一筆預約'], ['不變'])
+    ],
+    create_block: [
+      name + google,
+      `${undo}刪了之後再回這裡確認。`,
+      plan(['這段時間不給客人約'], ['不變'])
+    ],
+    update_block: [
+      name,
+      `${undo}改了之後再回這裡確認。`,
+      plan(becomes(from), ['不變'])
+    ],
+    release_block: ['這段時間會重新開放給客人預約。']
+  }[candidate.kind] ?? [name + google];
   const accept = {
-    ...decision(
-      'accept',
-      acceptLabel,
-      done,
-      candidate.kind === 'release_block'
-        ? '這段時間會重新開放給客人預約。'
-        : undefined
-    ),
+    ...decision('accept', acceptLabel, done, effect, after, change),
     primary: candidate.kind === 'create_appointment'
   };
   return ['update_block', 'release_block'].includes(candidate.kind)
@@ -892,19 +943,19 @@ const ASKS = [
     'book',
     '<circle cx="12" cy="8.5" r="3.7"/><path d="M5 19.5c.6-3.8 3-5.5 7-5.5s6.4 1.7 7 5.5"/>',
     '客人預約',
-    '到工作臺建立，分三步'
+    '到工作臺<wbr>建立，<wbr>分三步'
   ],
   [
     'busy',
     '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.3h4"/>',
     '忙碌',
-    '這段時間不給客人約'
+    '這段時間<wbr>不給客人約'
   ],
   [
     'none',
     '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
     '都不是',
-    '從清單拿掉'
+    '從清單<wbr>拿掉'
   ]
 ];
 
@@ -946,11 +997,7 @@ function candidateItem(candidate, correctionContext) {
   );
   const main = item.querySelector('.cp-main');
   const actions = item.querySelector('.cp-actions');
-  const handmade =
-    candidate.kind === 'unmatched' &&
-    candidate.status === 'unmatched' &&
-    candidate.suggestedPatientId === undefined &&
-    !isGone(candidate);
+  const handmade = isHandmade(candidate);
   const block = handmade
     ? takeoverBlock(candidate, correctionContext.availability)
     : undefined;
@@ -959,9 +1006,13 @@ function candidateItem(candidate, correctionContext) {
   title.tabIndex = -1;
   // 重點字整塊換行：窄螢幕不會把「客人」拆成兩行。
   const mark = textNode('span', 'cp-when', '');
-  mark.append(
-    textNode('mark', headline.deleted ? 'cp-mark-del' : '', headline.mark)
-  );
+  const words = textNode('mark', headline.deleted ? 'cp-mark-del' : '', '');
+  // 放大文字時一行放不下：在詞的前面換行（「找不到｜是哪位客人」）。
+  for (const part of headline.mark.split(
+    /(?=是哪位|讀不出來|沒有對到|已經|哪些|不是 |不開放|整天的|或半點|回診 |或 45)/
+  ))
+    words.append(...phrases(part), document.createElement('wbr'));
+  mark.append(words);
   title.append(
     ...textNode('p', '', headline.before).childNodes,
     document.createElement('wbr'),
@@ -1041,13 +1092,13 @@ function candidateItem(candidate, correctionContext) {
   else if (item.dataset.candidateGroup === 'look' && !isGone(candidate)) {
     const open = openInGoogle(candidate);
     actions.append(open);
-    if (!candidate.suggestedPatientId) {
+    if (!candidate.suggestedPatientId && !isUnreadBooking(candidate)) {
       open.classList.add('cp-button-primary');
       actions.prepend(open);
     }
   }
   // 不知道診所是幾點就沒辦法選：先給重讀，兩個時間塊排在後面、輕一級。
-  if (lacksClinicTime(candidate)) {
+  if (lacksClinicTime(candidate) && !isUnreadBooking(candidate)) {
     const reread = newButton('重新讀取', true);
     reread.addEventListener('click', () => refreshAll(reread));
     main.append(reread);
@@ -1251,10 +1302,21 @@ async function candidateDecided(candidate, message, response) {
   announceResult(text, tone, next);
 }
 
-const failureText = (label, error) =>
-  error?.status < 500 && error.status !== 429
-    ? `「${label}」沒有完成，資料沒有變。${errorText(error)}`
-    : `${error?.code === 'NETWORK_ERROR' ? '網路斷了，' : ''}不確定「${label}」有沒有完成。請稍後再按一次，不會做兩次。`;
+/** 伺服器明確說沒有做；斷線、5xx 和沒有代碼的 429 都不知道做了沒有。 */
+const isRefusal = (error) =>
+  error?.status < 500 &&
+  (error.status !== 429 || error.code === 'RATE_LIMITED');
+/**
+ * 前一次不知道做了沒有，後來才被擋下的，還是不知道：可能就是前一次做好的。哪個動作結果
+ * 不明，記在這張卡片的資料上；重讀清單後是新的一份，就不再記得。
+ */
+function failureText(label, error, candidate) {
+  if (!isRefusal(error)) candidate.unknown = label;
+  const said = errorText(error);
+  if (candidate.unknown === undefined)
+    return `「${label}」沒有完成，資料沒有變。${said}`;
+  return `${error?.code === 'NETWORK_ERROR' ? '網路斷了，' : ''}不確定「${candidate.unknown}」有沒有完成。${isRefusal(error) ? said : '請稍後再按一次，不會做兩次。'}`;
+}
 const CONFLICT_UNREAD =
   '這筆剛被別人處理或更新過，但清單暫時無法重新讀取。請稍後再試。';
 
@@ -1264,7 +1326,7 @@ async function candidateFailed(candidate, error, button) {
     // 寫出是哪個動作、資料有沒有變。再按一次會沿用同一個識別碼，不會做兩次。
     showInlineError(
       button.closest('li'),
-      failureText(actionText(button).textContent, error)
+      failureText(actionText(button).textContent, error, candidate)
     );
     if (button.isConnected) button.focus();
     else focusTitle(candidateCard(candidate.candidateId));
@@ -1360,6 +1422,7 @@ const shared = {
   focusNextCard,
   getRoot: () => root,
   idempotency,
+  isRefusal,
   lockButton,
   newButton,
   openInGoogle,
@@ -1372,12 +1435,15 @@ const shared = {
   seeTitle,
   showInlineError,
   showToolsLoadFailure,
+  styleWhenFree,
   takeoverBlock,
   taipeiClock,
   taipeiDay,
   takesSlot: calendarBlockTakesSlot,
+  phrases,
   textNode,
   timeParts,
+  whenFree,
   whenSpans
 };
 /**
@@ -1385,14 +1451,13 @@ const shared = {
  * 網址再 import 也不會重抓，所以重試只能重新整理頁面（作法同 settings-page）。
  */
 const lazy = (load) => {
+  // 記住的是「正在載」：載好之前再按一次，等的是同一份，不會做出兩份。
   let ready;
-  return async () => {
-    try {
-      return (ready ??= await load());
-    } catch {
+  return () =>
+    (ready ??= whenFree(load()).catch(() => {
+      ready = undefined;
       throw new Error(TOOLS_FAILED);
-    }
-  };
+    }));
 };
 const loadTools = lazy(async () =>
   (await import('../public/modules/calendar-pilot-tools.js')).createTools(
@@ -1495,12 +1560,12 @@ function applicationShell({ view, denied, showMaintainerLink }) {
         `<button class="cp-chip" type="button" data-filter="${value}" aria-pressed="${value === 'all'}"></button>`
     )
     .join('');
-  const reviewBody = `<section class="cp-undelivered" data-undelivered hidden></section><section class="cp-review"><h2 class="cp-sr-heading" id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><div class="cp-chips" role="group" aria-label="看哪一類" data-candidate-filter data-value="all">${chips}</div><p class="cp-status-line" role="status" data-status-line></p><p class="cp-lead" data-lead></p><ul class="cp-list" data-candidates></ul></section>`;
+  const reviewBody = `<section class="cp-undelivered" data-undelivered hidden></section><section class="cp-review"><h2 class="cp-sr-heading" id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><div class="cp-chips" role="group" aria-label="看哪一類" data-candidate-filter data-value="all">${chips}</div><p class="cp-status-line" role="status" data-status-line></p><div class="cp-lead" data-lead></div><ul class="cp-list" data-candidates></ul></section>`;
   // 待審清單排在最前面：手機上先看到要決定的那一筆（A1）。標籤之間不留空白：下載量
   // 上限很緊，縮排也算在內。
-  const topbar = `<header class="cp-topbar"><div class="brand cp-brand"><img class="brand-mark" src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><span>日曆審核</span></div></div><div class="cp-actions"><span class="cp-badge">測試資料</span>${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div></header>`;
+  const topbar = `<header class="cp-topbar"><div class="brand cp-brand"><img class="brand-mark" src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><div class="cp-page"><span>日曆審核</span><b class="cp-badge">測試資料</b></div></div></div><div class="cp-actions">${pageLink}${BACK_TO_WORKBENCH}<button class="cp-button" data-logout>登出</button></div></header>`;
   const body = reviewPage
-    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view)}</h1><div class="sync-line">更新於 ${taipeiClock(new Date().toISOString())}<button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
+    ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(view).replace('診所', '診所<wbr>')}</h1><div class="sync-line"><span>更新於 <span class="cp-nowrap">${taipeiClock(new Date().toISOString())}</span></span><button class="text-button" type="button" data-refresh>${document.getElementById('sync-refresh').innerHTML}</button></div></div><div class="cp-syncbox">${syncDetails}</div></section>${reviewBody}`
     : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert">${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`;
   template.innerHTML = assertRenderable(
     `<div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}><a class="skip-link" href="#cp-main">跳至主要內容</a>${topbar}<main class="cp-grid" id="cp-main">${body}</main></div>`
@@ -1555,16 +1620,18 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   if (!denied) {
     try {
       data = new Map(
-        await Promise.all(
-          plan.requests.map(async (path) => [
-            path,
-            await request(path).catch((error) => {
-              // 到期或這個環境沒有測試名單：清單照畫，用得到它的按鈕另外停用。
-              if (error.status === 503 && OPTIONAL_READS.includes(path))
-                return undefined;
-              throw error;
-            })
-          ])
+        await whenFree(
+          Promise.all(
+            plan.requests.map(async (path) => [
+              path,
+              await read(path).catch((error) => {
+                // 到期或這個環境沒有測試名單：清單照畫，用得到它的按鈕另外停用。
+                if (error.status === 503 && OPTIONAL_READS.includes(path))
+                  return undefined;
+                throw error;
+              })
+            ])
+          )
         )
       );
     } catch (error) {
@@ -1582,6 +1649,12 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   const noticeError = await loadNoticeView(answer, notices);
   if (sessionStorage.getItem('calPilotSteps'))
     await loadSteps().catch(() => {});
+  const tools =
+    plan.view === 'maintainer' && !denied
+      ? await loadTools().catch((error) => error)
+      : undefined;
+  // 要用的都到齊了：手按著按鈕就等放開。從這裡到畫好，中間不能再等別的。
+  await released();
   // 先確認還是最新一次才記下來：較早的讀取不可把舊清單寫回去。
   if (leaving || turn !== renderCount) return false;
   unsent = answer;
@@ -1683,19 +1756,21 @@ async function renderApplication({ rereadUnsent = false } = {}) {
       lead.textContent = sync ? emptyListText(sync) : '';
       if (sync && allClear(sync)) {
         lead.setAttribute('data-clear', '');
-        // 樣子在 clear-banner.css，和「今天沒有預約」同一套；窄的時候在這裡換行。
+        // 樣子在 clear-banner.css，和「今天沒有預約」同一套。最大的那一句就是結論：頁首的
+        // 標題整個移到樹下面，不再另外放一句更大的字；焦點也回到它。
         lead.innerHTML = assertRenderable(
-          `<strong>有新的變更<wbr>會列在這裡</strong>${sync.lastSuccessfulSyncAt ? `<span>上次同步 ${displayTime(sync.lastSuccessfulSyncAt)}</span>` : ''}`
+          `<span>有新的變更會列在這裡</span>${sync.lastSuccessfulSyncAt ? `<span>上次同步 <span class="cp-when">${displayTime(sync.lastSuccessfulSyncAt)}</span></span>` : ''}`
         );
-        // 都處理完：只留一個標題，焦點也回到它。還有沒送到或要看一下的（或這個角色
-        // 讀不到有沒有）就不說「都一致」。
+        // 還有沒送到或要看一下的（或這個角色讀不到有沒有）就不說「都一致」。
         const heading = shell.querySelector('h1');
-        heading.textContent =
+        heading.innerHTML = assertRenderable(
           sync.lastSuccessfulSyncAt &&
-          unsent?.items.length === 0 &&
-          takeoverNotices?.items.length === 0
-            ? '日曆和診所都一致了'
-            : '日曆的變更都處理完了';
+            unsent?.items.length === 0 &&
+            takeoverNotices?.items.length === 0
+            ? '日曆和診所<wbr>都一致了'
+            : '日曆的變更<wbr>都處理完了'
+        );
+        lead.prepend(heading);
         document.title = `${heading.textContent}｜一森渼診所`;
         candidatesHeading(shell).remove();
         heading.dataset.candidatesHeading = '';
@@ -1774,9 +1849,10 @@ async function renderApplication({ rereadUnsent = false } = {}) {
       paintStatus();
     });
   }
-  if (plan.view === 'maintainer' && !denied) {
+  if (tools !== undefined) {
     try {
-      (await loadTools()).mountMaintainer(shell, {
+      if (tools instanceof Error) throw tools;
+      tools.mountMaintainer(shell, {
         sources,
         appointments,
         availability,
@@ -1855,8 +1931,8 @@ async function renderApplication({ rereadUnsent = false } = {}) {
  * 要人看一下的接手（takeover-notices）也這樣讀，讀不到就當作沒有：這一塊只是提醒。
  */
 const readNotices = (kind) =>
-  request(`/appointments/calendar-${kind}`).then(
-    // request 把讀到一半或不是 JSON 的回應當成 {}：一樣是讀不到。
+  read(`/appointments/calendar-${kind}`).then(
+    // read 把讀到一半或不是 JSON 的回應當成 {}：一樣是讀不到。
     (body) => (Array.isArray(body?.items) ? body : null),
     () => null
   );
@@ -1878,7 +1954,7 @@ const readBookings = (candidates, known = bookings) =>
     candidates
       .filter((item) => needsBooking(item) && !known.has(item.appointmentId))
       .map(({ appointmentId }) =>
-        request(`/bookings/${encodeURIComponent(appointmentId)}`).then(
+        read(`/bookings/${encodeURIComponent(appointmentId)}`).then(
           (booking) => known.set(appointmentId, booking),
           () => {}
         )
@@ -1920,7 +1996,7 @@ function showNotices(section, loadError) {
       const release = lockButton(retry, '正在讀取…');
       if (release === undefined) return;
       const answer = await within(5_000, readNotices('delivery-failures'));
-      const failed = await loadNoticeView(answer, takeoverNotices);
+      const failed = await whenFree(loadNoticeView(answer, takeoverNotices));
       // 等的時候整頁已經重畫：這個答案比較舊，不用。
       if (!section.isConnected) return;
       unsent = answer;
@@ -1940,6 +2016,7 @@ function showNotices(section, loadError) {
         announce,
         displayTime,
         lockButton,
+        phrases,
         request,
         showInlineError,
         fallbackFocus: candidatesHeading,
@@ -1978,7 +2055,8 @@ async function refreshAll(button) {
     return;
   }
   // 先顯示訊息再移焦點：焦點落在訊息底下時才會被讓開。
-  announce('已讀取最新的清單。');
+  // 零寬空格：放大字時在這裡換行，句號不會自己一行。
+  announce('已讀取最新的\u200b清單。');
   // 從卡片按的留在那張卡，不跳回頁面最上面。
   const card = candidateCard(id);
   (
@@ -1991,7 +2069,7 @@ async function refreshAll(button) {
 async function handoffToStaffWorkbench() {
   const verified =
     calendarPilotVerifiedActor() ??
-    (await verifyCalendarPilotClientSession(auth.currentUser?.uid));
+    (await whenFree(verifyCalendarPilotClientSession(auth.currentUser?.uid)));
   if (
     !verified ||
     (auth.currentUser?.uid !== undefined &&
@@ -2034,6 +2112,12 @@ void bootCalendarPilot({
         { capture: true, passive: true }
       );
     document.body.append(root);
+    // 都處理完了的畫面：不等它，沒下載到只是少了裝飾；手按著按鈕時載到，放開才生效。
+    const banner = document.createElement('link');
+    banner.rel = 'stylesheet';
+    banner.href = './clear-banner.css';
+    styleWhenFree(banner);
+    document.head.append(banner);
   },
   setCsrfToken(value) {
     csrfToken = value;

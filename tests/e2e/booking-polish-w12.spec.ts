@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { styled } from './support/patient.js';
+
 // W12 booking-page polish (F-W12-22/23/30 + reduced-motion result heading).
 // Synthetic values only.
 
@@ -13,6 +15,7 @@ async function applyTheme(page: Page, theme: string) {
     theme
   );
   await page.reload();
+  await styled(page, 'patient-brand');
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 }
 
@@ -112,6 +115,7 @@ test.describe('F-W12-30: touch hover does not darken a non-selected slot', () =>
     // least two chips on the first day. Keep timers live.
     await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
     await page.goto('/booking');
+    await styled(page, 'patient-brand');
     await page.locator('[data-booking-type="initial"]').tap();
     await page.locator('#patient-services [data-service]').first().tap();
     const chips = page.locator('[data-patient-slot]');
@@ -160,6 +164,7 @@ test('month pills wrap instead of being clipped at 320px', async ({ page }) => {
   // Mid-month, so the three-month horizon always spans four month pills.
   await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
   await page.goto('/booking');
+  await styled(page, 'patient-brand');
   await page.locator('[data-booking-type="initial"]').click();
   await page.locator('#patient-services [data-service]').first().click();
   const pills = page.locator('.patient-slot-month');
@@ -179,6 +184,7 @@ test('switching month brings the selected day back into view', async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
   await page.goto('/booking');
+  await styled(page, 'patient-brand');
   await page.locator('[data-booking-type="initial"]').click();
   await page.locator('#patient-services [data-service]').first().click();
   const strip = page.locator('#patient-slot-dates');

@@ -3,6 +3,7 @@ import {
   CreateBusinessExportRequestSchema,
   RevokeBusinessExportRequestSchema,
   type BusinessExportJob,
+  type BusinessExportListQuery,
   type BusinessExportListResponse
 } from '@beauessence/contracts';
 import { isRole, taipeiDateRange } from '@beauessence/domain';
@@ -20,7 +21,11 @@ import {
   assertSensitiveServerOnly,
   type SensitiveOperationCheck
 } from '../auth/step-up/sensitive-operation-gate.js';
+import { decodeListCursor, encodeListCursor } from './list-cursor.js';
 import { actorRefForUid } from './usage-events.js';
+
+/** Exports listed per page. */
+const EXPORT_PAGE_SIZE = 10;
 
 export type BusinessExportRepositoryPort = Pick<
   FirestoreBusinessExportRepository,
@@ -104,18 +109,38 @@ export class BusinessExportApplicationService {
     });
   }
 
-  /** Recent exports (newest first) so a manager picks one instead of typing an ID. */
+  /**
+   * Exports (newest first, a page at a time) so a manager picks one instead of
+   * typing an ID. Feature and role are checked before `readQuery` is called.
+   */
   public async list(
-    authentication: AuthenticationContext
+    authentication: AuthenticationContext,
+    readQuery: () => BusinessExportListQuery = () => ({})
   ): Promise<BusinessExportListResponse> {
     this.enabledConfig();
     authorizeExport(authentication);
-    const jobs = await this.repository.list(this.nowUtc(), 10);
+    const { cursor } = readQuery();
+    const after = cursor === undefined ? undefined : decodeListCursor(cursor);
+    const { jobs, next } = await this.repository.list(
+      this.nowUtc(),
+      EXPORT_PAGE_SIZE,
+      after === undefined
+        ? undefined
+        : { createdAt: after.at, exportId: after.id }
+    );
     return {
       exports: jobs.map((job) => ({
         exportId: job.exportId,
         label: `${job.from} 至 ${job.to}｜建立 ${new Date(Date.parse(job.createdAt) + 8 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ')}｜${EXPORT_STATUS_TEXT[job.status]}`
-      }))
+      })),
+      ...(next === undefined
+        ? {}
+        : {
+            nextCursor: encodeListCursor({
+              at: next.createdAt,
+              id: next.exportId
+            })
+          })
     };
   }
 

@@ -51,3 +51,6 @@ worker_secret_versions = {
   GOOGLE_CALENDAR_ID = "2"
 }
 firebase_auth_domain                 = "beauessence-clinic-stg-c1a01.web.app"
+# Empty is the (default) database. Set only to a restored database, and then
+# kept in every later plan: docs/runbooks/backup-and-restore.md section 4.3.1.
+firestore_database_id                = ""

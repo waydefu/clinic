@@ -1,11 +1,10 @@
 import { Inject, Module, type OnModuleInit } from '@nestjs/common';
-import { getFirestore } from 'firebase-admin/firestore';
 
 import { ApiSafetyModule } from '../firestore/api-safety.module.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import {
   CalendarPilotModule,
-  defaultFirebaseApp,
+  openFirestore,
   vitestWithoutFirestoreEmulator
 } from '../calendar/calendar-pilot.module.js';
 import { FirestoreBusinessDeliveryRepository } from '../firestore/business-delivery.repository.js';
@@ -77,10 +76,9 @@ import {
             clock
           );
         }
-        const app = defaultFirebaseApp();
         return new BusinessDeliveryApplicationService(
           config,
-          new FirestoreBusinessDeliveryRepository(getFirestore(app)),
+          new FirestoreBusinessDeliveryRepository(openFirestore()),
           gate,
           clock
         );
@@ -108,10 +106,9 @@ import {
             clock
           );
         }
-        const app = defaultFirebaseApp();
         return new BusinessExportApplicationService(
           config,
-          new FirestoreBusinessExportRepository(getFirestore(app)),
+          new FirestoreBusinessExportRepository(openFirestore()),
           gate,
           clock
         );
@@ -142,10 +139,9 @@ import {
             clock
           );
         }
-        const app = defaultFirebaseApp();
         return new BusinessRetentionApplicationService(
           config,
-          new FirestoreBusinessRetentionRepository(getFirestore(app)),
+          new FirestoreBusinessRetentionRepository(openFirestore()),
           gate,
           clock
         );
@@ -173,10 +169,9 @@ import {
             clock
           );
         }
-        const app = defaultFirebaseApp();
         return new BusinessTerminationApplicationService(
           config,
-          new FirestoreBusinessTerminationRepository(getFirestore(app), logger),
+          new FirestoreBusinessTerminationRepository(openFirestore(), logger),
           gate,
           clock
         );

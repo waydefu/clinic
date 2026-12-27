@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type {
   AcknowledgeCalendarTakeoverResponse,
   CalendarTakeoverNoticesResponse
@@ -12,6 +14,8 @@ export interface CalendarTakeoverNoticeRepositoryPort {
   acknowledge(input: {
     readonly appointmentId: string;
     readonly actorId: string;
+    readonly actorRole: string;
+    readonly correlationId: string;
     readonly occurredAt: string;
   }): Promise<AcknowledgeCalendarTakeoverResponse>;
 }
@@ -49,6 +53,8 @@ export class CalendarTakeoverNoticeApplicationService {
     return this.repository.acknowledge({
       appointmentId,
       actorId: authentication.actorId,
+      actorRole: authentication.actorRole,
+      correlationId: randomUUID(),
       occurredAt: this.nowUtc()
     });
   }

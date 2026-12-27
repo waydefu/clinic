@@ -1,7 +1,5 @@
-import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
-
 import { isDirectRun } from './direct-run.mjs';
+import { openFirestore } from './firestore-database.mjs';
 
 function validateSeed({ projectId, expiresAt }) {
   if (projectId !== 'beauessence-clinic-staging')
@@ -64,8 +62,7 @@ async function main() {
   const expiresAt = process.env['CALENDAR_PILOT_EXPIRES_AT'];
   validateSeed({ projectId, expiresAt });
 
-  if (getApps().length === 0) initializeApp({ projectId });
-  const db = getFirestore();
+  const db = openFirestore(projectId);
   const now = new Date().toISOString();
   await seedCalPilot({ db, projectId, expiresAt, now });
   process.stdout.write(

@@ -229,9 +229,9 @@ describe('export purge status proof', () => {
       await expect(repository.get(JOB.exportId, now)).resolves.toMatchObject({
         status
       });
-      await expect(repository.list(now, 20)).resolves.toMatchObject([
-        { status }
-      ]);
+      await expect(repository.list(now, 20)).resolves.toMatchObject({
+        jobs: [{ status }]
+      });
       await expect(
         repository.create({ ...COMMAND, now })
       ).resolves.toMatchObject({ status, replayed: true });

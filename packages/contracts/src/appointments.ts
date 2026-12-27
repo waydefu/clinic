@@ -620,7 +620,9 @@ export const CorrectArrivalRequestSchema = z
 export const CorrectArrivalResponseSchema = z
   .object({
     appointmentId: OpaqueIdentifierSchema,
-    status: z.literal('confirmed')
+    status: z.literal('confirmed'),
+    /** A "call the patient" contact is open once the arrival is taken back. */
+    contactReopened: z.boolean().optional()
   })
   .strict();
 
