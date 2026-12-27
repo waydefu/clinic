@@ -516,6 +516,42 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
   }
 
   /**
+   * The list guarantees only the id of a deleted event, but reading one event
+   * returns it deleted as well:
+   * https://developers.google.com/workspace/calendar/api/v3/reference/events
+   */
+  public async getDeletedEventVersion(
+    eventId: string
+  ): Promise<string | undefined> {
+    const event = ((await this.getEvent(eventId)) ?? {}) as Record<
+      string,
+      unknown
+    >;
+    // The version of an event that is back names something else.
+    return event['status'] === 'cancelled' &&
+      typeof event['etag'] === 'string' &&
+      event['etag'].trim() !== ''
+      ? event['etag']
+      : undefined;
+  }
+
+  /** The event as Google returns it; undefined when Google does not know it. */
+  private async getEvent(eventId: string): Promise<unknown> {
+    const token = await this.getAccessToken();
+    const response = await this.fetchImpl(
+      `${API_BASE}/calendars/${encodeURIComponent(this.calendarId)}/events/${encodeURIComponent(eventId)}`,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
+      }
+    );
+    if (response.status === 404 || response.status === 410) return undefined;
+    if (!response.ok) throw await failedRequest('get', response);
+    return responseJson(response);
+  }
+
+  /**
    * The event the mirror names, with or without a marker. The marker of a
    * record that is gone (`isReleasedLink`) counts as none; one that names
    * another record makes the event unreadable.
@@ -528,18 +564,8 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
     OpaqueIdentifierSchema.parse(linkId);
     if (eventId.trim() === '')
       throw new Error('Calendar original event ID is invalid.');
-    const token = await this.getAccessToken();
-    const response = await this.fetchImpl(
-      `${API_BASE}/calendars/${encodeURIComponent(this.calendarId)}/events/${encodeURIComponent(eventId)}`,
-      {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
-      }
-    );
-    if (response.status === 404 || response.status === 410) return undefined;
-    if (!response.ok) throw await failedRequest('get', response);
-    const raw = await responseJson(response);
+    const raw = await this.getEvent(eventId);
+    if (raw === undefined) return undefined;
     const marker = privateCalendarProperty(
       (raw ?? {}) as ExternalCalendarEvent,
       CALENDAR_LINK_PROPERTY

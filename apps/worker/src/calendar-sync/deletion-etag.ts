@@ -1,8 +1,9 @@
 /**
  * Google guarantees only the id of a deleted event
  * (https://developers.google.com/workspace/calendar/api/v3/reference/events),
- * so a deletion listed without an etag gets this one. An event can come back
- * and be deleted again: the version it had before tells the deletions apart.
+ * so a deletion listed without an etag gets this one until the sync has read
+ * the event for its version. When Google has none there either, the version
+ * stored before tells one deletion from the next.
  */
 export function deletionEtag(eventId: string, previousEtag = ''): string {
   const first = `cancelled:${eventId}`;
