@@ -11,6 +11,7 @@ import {
 import { FirestoreCalendarPilotRepository } from '../../apps/api/src/firestore/calendar-pilot.repository.js';
 import { FirestoreClinicCalendarCandidateStore } from '../../apps/api/src/firestore/clinic-calendar-review.repository.js';
 import { ConflictError } from '../../apps/api/src/platform/errors/api-error.js';
+import { deletionEtag } from '../../apps/worker/src/calendar-sync/deletion-etag.js';
 import { FirestoreCalendarSyncRepository } from '../../apps/worker/src/calendar-sync/firestore-calendar-sync.repository.js';
 import {
   CalendarSyncEngine,
@@ -147,7 +148,9 @@ async function seed(): Promise<void> {
 }
 
 /** What the real outbound path puts on the wire for the confirmed appointment. */
-async function projectOutbound(): Promise<ExternalCalendarEvent> {
+async function projectOutbound(
+  at = OUTBOUND_AT
+): Promise<ExternalCalendarEvent> {
   const posted: string[] = [];
   const calendar = new GoogleCalendarClient({
     calendarId: 'synthetic-calendar',
@@ -161,9 +164,7 @@ async function projectOutbound(): Promise<ExternalCalendarEvent> {
       });
     }
   });
-  const summary = await new OutboxProcessor(db, calendar).processDue(
-    OUTBOUND_AT
-  );
+  const summary = await new OutboxProcessor(db, calendar).processDue(at);
   expect(summary).toMatchObject({ claimed: 1, completed: 1 });
   expect(posted).toHaveLength(1);
   const body = JSON.parse(posted[0]!) as Pick<
@@ -399,6 +400,55 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
       startsAt: null,
       endsAt: null
     });
+  });
+
+  it('asks again about a booking that was put back and deleted again, listed without a version', async () => {
+    const projected = await projectOutbound();
+    await runInbound(projected, SYNC_AT);
+    const deleted: ExternalCalendarEvent = {
+      id: projected.id,
+      etag: deletionEtag(projected.id),
+      status: 'cancelled'
+    };
+    const openCards = async () =>
+      (await candidateDocuments()).filter(
+        (candidate) => candidate.data()['status'] === 'pending'
+      );
+    /** The card is refused, and only the outbox has not delivered yet. */
+    const keep = async (round: number) => {
+      const [card] = await openCards();
+      await expect(
+        reviewService().tryReview({
+          candidateId: card!.id,
+          action: 'reject',
+          command: { idempotencyKey: `keep_000${round}`, expectedVersion: 1 },
+          authentication: manager
+        })
+      ).resolves.toMatchObject({ candidate: { status: 'rejected' } });
+      await runInbound(deleted, SYNC_AGAIN_AT);
+      expect(await openCards()).toHaveLength(0);
+    };
+
+    await runInbound(deleted, SYNC_AGAIN_AT);
+    expect(await openCards()).toHaveLength(1);
+    await keep(1);
+    // The outbox puts it back, and it is deleted before the next sync.
+    await projectOutbound(REVIEW_AT);
+    await runInbound(deleted, SYNC_AGAIN_AT);
+    expect(await openCards()).toHaveLength(1);
+    await runInbound(deleted, SYNC_AGAIN_AT);
+    expect(await candidateDocuments()).toHaveLength(2);
+    await keep(2);
+
+    // This time the sync reads the event that was put back first.
+    await projectOutbound(REVIEW_AT);
+    await runInbound({ ...projected, etag: 'etag-put-back' }, SYNC_AGAIN_AT);
+    expect(await openCards()).toHaveLength(0);
+    await runInbound(deleted, SYNC_AGAIN_AT);
+    expect((await openCards()).map((card) => card.data())).toMatchObject([
+      { kind: 'cancel_appointment', appointmentId: APPOINTMENT }
+    ]);
+    expect(await candidateDocuments()).toHaveLength(3);
   });
 
   it('opens no candidate for a clinic reschedule before or after the outbox delivers it (F-W12-43)', async () => {

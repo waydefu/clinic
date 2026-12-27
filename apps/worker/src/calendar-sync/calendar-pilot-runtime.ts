@@ -60,6 +60,7 @@ import {
   GoogleCalendarSyncError,
   type CalendarWriteEvent
 } from './google-sync-client.js';
+import { isDeletionEtag } from './deletion-etag.js';
 import { CalendarSyncEngine, type CalendarSyncSummary } from './sync-engine.js';
 import {
   ACTIVATION_COPY_PAGES,
@@ -1527,8 +1528,18 @@ export class CalendarPilotRuntime {
         : calendarWriteEventForMirror(mirror, mirrorId);
     const written = await writer.restore(event, async (stored) => {
       // Changed or deleted in Google since staff decided: the next sync brings
-      // it to them.
-      if (stored.etag !== reviewedEtag) return false;
+      // it to them. A deletion listed without a version has none to compare, so
+      // it counts as the reviewed one while the event is still deleted and the
+      // sync has not read a later change.
+      if (
+        stored.etag !== reviewedEtag &&
+        !(
+          stored.deleted &&
+          mirror.etag === reviewedEtag &&
+          isDeletionEtag(reviewedEtag, event.eventId)
+        )
+      )
+        return false;
       // An event typed by hand has no marker, and one that was released and
       // adopted again has the old one. Only a marker that still names a record
       // makes the event somebody else's.
@@ -1629,6 +1640,8 @@ export class CalendarPilotRuntime {
         const reader = this.reader(sourceId, lease);
         const writer = this.writer(sourceId, lease);
         const deadline = monotonic + 15_000;
+        const isReleasedLink = (linkId: string): Promise<boolean> =>
+          this.repository.isReleasedLink(linkId);
         const audit = (identifier: string): Promise<void> =>
           this.recordConflictAudit(lease, sourceId, generation, identifier);
         const reconciler = new FirestoreCalendarPilotReconciliationAdapter({
@@ -1639,6 +1652,7 @@ export class CalendarPilotRuntime {
           buildDesired: calendarWriteEventForAppointment,
           reader,
           writer,
+          isReleasedLink,
           deadline,
           now: this.monotonicClock,
           onUncertainWrite: (error) => {
@@ -1664,6 +1678,7 @@ export class CalendarPilotRuntime {
           sourceId,
           reader,
           reconciler,
+          isReleasedLink,
           recordUnattributedConflict: audit
         });
         const checkpoint = await this.beginReconciliationSlice(

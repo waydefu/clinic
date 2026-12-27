@@ -17,6 +17,7 @@ import {
   GoogleCalendarSyncError,
   type CalendarWriteEvent
 } from './google-sync-client.js';
+import { deletionEtag } from './deletion-etag.js';
 import {
   assertExpectedMirrorEtag,
   CalendarPilotRuntime,
@@ -1243,7 +1244,7 @@ describe('calendar pilot lease after a failed Calendar request', () => {
     );
 
   describe('a restore staff asked for by keeping the clinic side', () => {
-    const EVENT_ID = 'typed_by_staff_001';
+    const EVENT_ID = 'handmade0001';
     const appointment = (id: string) => ({
       appointmentId: id,
       patientCode: 'A17',
@@ -1255,13 +1256,17 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       version: 1
     });
 
-    async function restore(stored: Record<string, unknown>) {
+    async function restore(
+      stored: Record<string, unknown>,
+      reviewed = '"reviewed"',
+      mirrored = reviewed
+    ) {
       const { runtime, store } = setup({
         job_1: {
           kind: 'calendar_projection_restore',
           status: 'pending',
           mirrorId: 'mirror_1',
-          expectedEtag: '"reviewed"',
+          expectedEtag: reviewed,
           generation: 0,
           createdAt: '2026-12-02T00:00:00.000Z'
         }
@@ -1269,7 +1274,7 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       store.set('calendar_pilot_mirrors/mirror_1', {
         sourceId: C1_SYNTHETIC_CALENDAR_SOURCE_ID,
         externalEventId: EVENT_ID,
-        etag: '"reviewed"',
+        etag: mirrored,
         linkId: LINK,
         // Moved in Google before it was deleted; nobody adopted that time.
         parsed: {
@@ -1293,8 +1298,9 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       inboundListEvents();
       const patches: { ifMatch: string | null; body: unknown }[] = [];
       vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+        // The event is known, so nothing may ask Google for a new one.
         if (init?.method === 'POST')
-          return Promise.resolve(new Response(null, { status: 409 }));
+          return Promise.resolve(new Response(null, { status: 400 }));
         if (init?.method === 'PATCH') {
           patches.push({
             ifMatch: new Headers(init.headers).get('If-Match'),
@@ -1354,7 +1360,8 @@ describe('calendar pilot lease after a failed Calendar request', () => {
         const { summary, patches, job } = await restore(marked(linkId));
         expect(patches).toEqual([]);
         expect(summary).toMatchObject({ failedJobs: 1 });
-        expect(job).toMatchObject({ status: 'failed' });
+        // Nothing was sent, so its outcome is known.
+        expect(job).toMatchObject({ status: 'dead_letter' });
       }
     );
 
@@ -1373,6 +1380,28 @@ describe('calendar pilot lease after a failed Calendar request', () => {
         });
         expect(patches).toEqual([]);
         expect(job).toMatchObject({ status: 'superseded' });
+      }
+    );
+
+    const first = deletionEtag(EVENT_ID);
+    const later = deletionEtag(EVENT_ID, '"before"');
+    it.each([
+      ['writes while it is still deleted', 'cancelled', later, later, true],
+      ['writes for a job of the older form', 'cancelled', first, first, true],
+      ['leaves it alone once it is back', 'confirmed', later, later, false],
+      ['leaves a later deletion alone', 'cancelled', first, later, false]
+    ])(
+      '%s when the deletion was listed without a version',
+      async (_, status, reviewed, mirrored, written) => {
+        const { patches, job } = await restore(
+          { etag: '"now"', status },
+          reviewed,
+          mirrored
+        );
+        expect(patches).toMatchObject(written ? [{ ifMatch: '"now"' }] : []);
+        expect(job).toMatchObject({
+          status: written ? 'completed' : 'superseded'
+        });
       }
     );
 
