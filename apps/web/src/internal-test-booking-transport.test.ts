@@ -4280,6 +4280,58 @@ describe('idempotency key reuse after an unknown outcome', () => {
     expect(f).not.toBe(e);
   });
 
+  it.each([
+    '/bookings',
+    '/patient/bookings/synthetic_booking_001/self-reschedule',
+    '/patient/bookings/synthetic_booking_001/self-cancel'
+  ])(
+    'treats a success whose body is cut off as unknown and keeps the key: %s',
+    async (path) => {
+      const bodies: string[] = [];
+      const memory = new Map([['itrs', 'synthetic_return_cut']]);
+      vi.stubGlobal('location', { pathname: '/booking' });
+      vi.stubGlobal('sessionStorage', {
+        getItem: (key: string) => memory.get(key) ?? null,
+        setItem: (key: string, value: string) => memory.set(key, value),
+        removeItem: (key: string) => memory.delete(key)
+      });
+      const transport = createInternalTestBookingTransport({
+        local: vi.fn(() => Promise.resolve({})),
+        toError: httpTransportError,
+        fetchImpl: vi.fn((_url: string, options: { body: string }) => {
+          bodies.push(options.body);
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              bodies.length === 1
+                ? Promise.reject(new SyntaxError('cut off'))
+                : Promise.resolve({ appointmentId: 'synthetic_booking_001' })
+          });
+        })
+      });
+      const command = {
+        method: 'POST',
+        body: JSON.stringify({
+          slotId: 'slot_a',
+          targetSlotId: 'slot_b',
+          serviceId: 'svc_a',
+          bookingKind: 'follow_up'
+        })
+      };
+      await expect(transport(path, command)).rejects.toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        retryable: true
+      });
+      await transport(path, command);
+      const [first, retry] = bodies.map(
+        (body) =>
+          (JSON.parse(body) as { idempotencyKey: string }).idempotencyKey
+      );
+      expect(first).toEqual(expect.any(String));
+      expect(retry).toBe(first);
+    }
+  );
+
   it('clears exactly the expired current return session and starts a fresh context after verification', async () => {
     const { transport, requests, memory } = setup([
       () => Promise.resolve(response(503)),
