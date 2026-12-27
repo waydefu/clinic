@@ -1,13 +1,13 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { INVALID_FIRESTORE_DATABASE_ID } from '@beauessence/domain/firestore-database.node';
+import type * as AdminFirestore from 'firebase-admin/firestore';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bootstrap } from './main.js';
 
 const { opened } = vi.hoisted(() => ({ opened: [] as unknown[] }));
 vi.mock('firebase-admin/firestore', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('firebase-admin/firestore')>();
+  const actual = await importOriginal<typeof AdminFirestore>();
   return {
     ...actual,
     // Every call in the process is recorded, whoever makes it.
