@@ -22,9 +22,9 @@ import {
 } from '../../packages/config/src/index.js';
 import { syntheticOpenMaintenanceControl } from '../helpers/synthetic-maintenance.js';
 
-// A booking the clinic adopted is deleted or moved in Google: the sync asks
-// staff, and what they keep must reach the event they typed by hand, whatever
-// marker it carries.
+// A booking the clinic adopted is deleted or moved in Google: staff always get
+// to decide, and what they keep must reach the event they typed by hand,
+// whatever marker it carries.
 vi.mock('../../apps/worker/src/google-calendar.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createCloudAdcTokenProvider: () => () => Promise.resolve('test')
@@ -52,7 +52,8 @@ const COLLECTIONS = [
   'calendar_pilot_patient_guards',
   'calendar_pilot_idempotency',
   'calendar_pilot_audit_events',
-  'calendar_pilot_outbox'
+  'calendar_pilot_outbox',
+  'appointments'
 ] as const;
 
 type GoogleEvent = Record<string, unknown> & { readonly etag: string };
@@ -94,7 +95,8 @@ async function answer(
   init?: RequestInit
 ): Promise<Response> {
   await Promise.resolve();
-  const id = new URL(url as string).pathname.split('/events/')[1];
+  const { pathname, searchParams } = new URL(url as string);
+  const id = pathname.split('/events/')[1];
   const body = (
     init?.body === undefined ? {} : JSON.parse(init.body as string)
   ) as Record<string, unknown>;
@@ -122,11 +124,17 @@ async function answer(
       );
     }
     default: {
-      if (id === undefined)
+      if (id === undefined) {
+        const link = searchParams
+          .get('privateExtendedProperty')
+          ?.replace('beauessenceLinkId=', '');
         return Response.json({
-          items: [...google.values()],
+          items: [...google.values()].filter(
+            (event) => link === undefined || markerOf(event) === link
+          ),
           nextSyncToken: 'next'
         });
+      }
       const event = google.get(id);
       return event === undefined
         ? new Response(null, { status: 404 })
@@ -135,19 +143,31 @@ async function answer(
   }
 }
 
-const run = () =>
+const runtime = () =>
   new CalendarPilotRuntime(
     db,
     {
       CALENDAR_PILOT_RUNTIME_MODE: 'C1_SYNTHETIC_ADC',
       GOOGLE_CLOUD_PROJECT: 'beauessence-clinic-stg-c1a01',
       CALENDAR_PILOT_PSEUDONYM_KEY: 'p'.repeat(32),
+      CALENDAR_PILOT_WORKER_SERVICE_ACCOUNT_EMAIL: 'worker@synthetic.invalid',
       GOOGLE_CALENDAR_AUTH: 'CLOUD_ADC',
       GOOGLE_CALENDAR_ID: 'synthetic-calendar-id'
     },
     () => NOW,
     syntheticOpenMaintenanceControl()
-  ).run(NOW);
+  );
+const run = () => runtime().run(NOW);
+
+/** One whole reconciliation: does Google say what the clinic keeps? */
+async function reconcile(): Promise<boolean> {
+  for (let round = 0; round < 20; round += 1) {
+    const result = await runtime().runReconciliationRound();
+    if ('state' in result && result.state?.phase === 'complete')
+      return result.converged;
+  }
+  throw new Error('Synthetic reconciliation did not complete.');
+}
 
 const openCards = async () =>
   (
@@ -215,6 +235,19 @@ async function reschedule(
     occurredAt: NOW
   });
 }
+
+/** Another live booking, whose id a marker may name. */
+const seedOther = () =>
+  db.collection('calendar_pilot_appointments').doc('other_001').set({
+    appointmentId: 'other_001',
+    patientCode: 'A18',
+    bookingKind: 'initial',
+    serviceId: 'service_snoring',
+    startsAt: THREE_PM,
+    endsAt: HALF_PAST_THREE,
+    status: 'confirmed',
+    version: 1
+  });
 
 /** Moved in Google to a time nobody adopted, then deleted there. */
 async function adoptThenKeepAfterDeletion(oldMarker?: string) {
@@ -433,16 +466,7 @@ describe('keeping a booking whose Google event was deleted', () => {
 
   it('never writes to an event that another live booking is marked on', async () => {
     await adoptThenKeepAfterDeletion();
-    await db.collection('calendar_pilot_appointments').doc('other_001').set({
-      appointmentId: 'other_001',
-      patientCode: 'A18',
-      bookingKind: 'initial',
-      serviceId: 'service_snoring',
-      startsAt: THREE_PM,
-      endsAt: HALF_PAST_THREE,
-      status: 'confirmed',
-      version: 1
-    });
+    await seedOther();
     const before = mark('other_001');
     await expect(run()).resolves.toMatchObject({ failedJobs: 1 });
 
@@ -509,4 +533,59 @@ describe('keeping the clinic time after both sides moved a booking', () => {
       { kind: 'conflict', startsAt: NOON }
     ]);
   });
+});
+
+describe('reconciling an adopted booking whose event has an old marker', () => {
+  const conflicts = async () =>
+    (
+      await db
+        .collection('calendar_pilot_audit_events')
+        .where('action', '==', 'calendar_reconciliation_conflict')
+        .get()
+    ).size;
+
+  it.each([
+    ['no marker', undefined],
+    ['the marker of a record that is gone', 'released_busy_001']
+  ])('finds nothing to do for an event with %s', async (_, oldMarker) => {
+    await adopt(oldMarker);
+    const before = google.get(EVENT_ID);
+
+    expect(await reconcile()).toBe(true);
+    expect(await conflicts()).toBe(0);
+    expect(google.get(EVENT_ID)).toEqual(before);
+  });
+
+  it('writes the booking to it when they differ', async () => {
+    const appointmentId = await adopt('released_busy_001');
+    put(EVENT_ID, { summary: '老師開會' });
+
+    expect(await reconcile()).toBe(false);
+    expect(google.get(EVENT_ID)).toMatchObject({ summary: TITLE });
+    expect(marker()).toBe(appointmentId);
+    expect(await conflicts()).toBe(0);
+    expect(await reconcile()).toBe(true);
+  });
+
+  it.each([
+    ['calendar_pilot_appointments', undefined],
+    ['calendar_pilot_projections', { kind: 'busy' }],
+    ['appointments', { status: 'confirmed' }]
+  ])(
+    'leaves it alone when the marker names a record in %s',
+    async (collection, record) => {
+      await adopt();
+      if (record === undefined) await seedOther();
+      else await db.collection(collection).doc('other_001').set(record);
+      const before = mark('other_001');
+      put(EVENT_ID, { summary: '老師開會' });
+
+      expect(await reconcile()).toBe(false);
+      expect(google.get(EVENT_ID)).toMatchObject({
+        summary: '老師開會',
+        extendedProperties: before['extendedProperties']
+      });
+      expect(await conflicts()).toBeGreaterThan(0);
+    }
+  );
 });

@@ -76,6 +76,8 @@ export interface CalendarPilotReconcileAdapterOptions {
     GoogleCalendarEventWriter,
     'upsert' | 'update' | 'removeWithEtag'
   >;
+  /** Whether the clinic keeps nothing under the link any more. */
+  readonly isReleasedLink: (linkId: string) => Promise<boolean>;
   readonly deadline: number;
   readonly now: () => number;
   readonly cursor?: string;
@@ -509,7 +511,8 @@ export class FirestoreCalendarPilotReconciliationAdapter implements CalendarPilo
       if (stored !== undefined && !this.expired()) {
         const original = await this.options.reader.getReconciliationOriginal(
           stored.externalEventId,
-          linkId
+          linkId,
+          this.options.isReleasedLink
         );
         if (original === undefined) {
           if (events.has(stored.externalEventId)) inventoryComplete = false;
