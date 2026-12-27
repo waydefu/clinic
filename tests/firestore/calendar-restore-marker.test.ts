@@ -1295,6 +1295,45 @@ describe('a deletion that Google shows us now and then', () => {
     await run();
     expect(await openCards()).toEqual(open);
   });
+
+  it('asks again when the only card is of an earlier source generation', async () => {
+    const appointmentId = await adopt();
+    remove(EVENT_ID);
+    await run();
+    expect(await openCards()).toMatchObject([{ sourceVersion: 1 }]);
+    // The calendar is chosen anew, and read from the start.
+    await db
+      .collection('calendar_pilot_configuration')
+      .doc('active')
+      .update({ version: 2 });
+    const [source] = (await db.collection('calendar_pilot_sources').get()).docs;
+    await source!.ref.set({ displayName: 'synthetic source' });
+    await run();
+    expect(
+      (await openCards()).filter((card) => card['sourceVersion'] === 2)
+    ).toMatchObject([{ kind: 'cancel_appointment', appointmentId }]);
+  });
+
+  it('keeps a card that staff can decide when an earlier one cannot be read', async () => {
+    listsDeletedEtags = false;
+    const appointmentId = await adopt();
+    remove(EVENT_ID);
+    await run();
+    const [first] = (
+      await db
+        .collection('calendar_pilot_candidates')
+        .where('status', '==', 'pending')
+        .get()
+    ).docs;
+    deletedReads.set(EVENT_ID, () => new Response(null, { status: 404 }));
+    await run();
+    await first!.ref.update({ status: '?' });
+    deletedReads.clear();
+    await run();
+    expect(await openCards()).toMatchObject([
+      { kind: 'cancel_appointment', appointmentId }
+    ]);
+  });
 });
 
 describe('a deletion that is listed again with another version', () => {
@@ -1415,6 +1454,18 @@ describe('an event the clinic wrote but had not read back yet', () => {
       expect(await openCards()).toEqual([]);
     }
   );
+
+  it('is asked about when it was renamed before it was read first, and is deleted', async () => {
+    const { appointmentId, ours } = await written();
+    put(ours, { summary: '老師開會' });
+    await run();
+    await decide('unmatched', 'reject');
+    remove(ours);
+    await run();
+    expect(await openCards()).toMatchObject([
+      { kind: 'cancel_appointment', appointmentId }
+    ]);
+  });
 });
 
 describe('another event marked with a booking that already has one', () => {
@@ -1538,25 +1589,91 @@ describe('another event marked with a booking that already has one', () => {
     ]);
   });
 
-  it('takes nothing from the booking when it was renamed before it was read first', async () => {
+  // A copy keeps the marker, and its title may no longer say what it was.
+  describe.each([
+    ['is no title of ours', '老師開會', 'unmatched'],
+    ['gives no treatment', '[預約] A17｜初診', 'invalid_format'],
+    ['names nobody we know', '[預約] A99｜初診｜止鼾', 'invalid_format']
+  ])('read first with a title that %s', (_, summary, kind) => {
+    /** Staff can only close the card, and the booking keeps its event. */
+    async function closedByStaff(): Promise<string> {
+      const appointmentId = await adopt();
+      mark(appointmentId);
+      await run();
+      put(OTHER_EVENT_ID, {
+        ...google.get(EVENT_ID),
+        summary,
+        ...time(THREE_PM, HALF_PAST_THREE)
+      });
+      await run();
+      await decide(kind, 'reject');
+      return appointmentId;
+    }
+
+    it('takes nothing from the booking when it is deleted', async () => {
+      const appointmentId = await closedByStaff();
+      remove(OTHER_EVENT_ID);
+      await run();
+      expect(await openCards()).toEqual([]);
+      expect(await booking(appointmentId)).toMatchObject({
+        status: 'confirmed',
+        startsAt: NOON
+      });
+    });
+
+    it('is one to add when its title is put right and it is moved', async () => {
+      await closedByStaff();
+      put(OTHER_EVENT_ID, { summary: TITLE, ...time(ONE_PM, HALF_PAST_ONE) });
+      await run();
+      expect(await openCards()).toMatchObject([
+        { kind: 'create_appointment', startsAt: ONE_PM, before: null }
+      ]);
+    });
+  });
+
+  it.each(['deleted', 'put right and moved'] as const)(
+    'opens no closed time when it gives no reason, was refused and is %s',
+    async (change) => {
+      await closeTime();
+      const closed = await closures();
+      const [mirror] = (await db.collection('calendar_pilot_mirrors').get())
+        .docs;
+      put(OTHER_EVENT_ID, {
+        status: 'confirmed',
+        summary: '[忙碌]',
+        ...time(THREE_PM, HALF_PAST_THREE)
+      });
+      mark(String(mirror!.data()['linkId']), OTHER_EVENT_ID);
+      await run();
+      await decide('invalid_format', 'reject');
+      if (change === 'deleted') remove(OTHER_EVENT_ID);
+      else
+        put(OTHER_EVENT_ID, {
+          summary: '[忙碌] 會議',
+          ...time(ONE_PM, HALF_PAST_ONE)
+        });
+      await run();
+      expect(await openCards()).toMatchObject(
+        change === 'deleted'
+          ? []
+          : [{ kind: 'create_block', startsAt: ONE_PM, before: null }]
+      );
+      expect(await closures()).toEqual(closed);
+    }
+  );
+
+  it('leaves an adopted event the event of its booking when its title was spoiled', async () => {
     const appointmentId = await adopt();
     mark(appointmentId);
     await run();
-    // A copy keeps the marker, and its title no longer says what it was.
-    put(OTHER_EVENT_ID, {
-      ...google.get(EVENT_ID),
-      summary: '老師開會',
-      ...time(THREE_PM, HALF_PAST_THREE)
-    });
+    put(EVENT_ID, { summary: '[預約] A17｜初診' });
     await run();
-    await decide('unmatched', 'reject');
-    remove(OTHER_EVENT_ID);
+    await decide('invalid_format', 'reject');
+    remove(EVENT_ID);
     await run();
-    expect(await openCards()).toEqual([]);
-    expect(await booking(appointmentId)).toMatchObject({
-      status: 'confirmed',
-      startsAt: NOON
-    });
+    expect(await openCards()).toMatchObject([
+      { kind: 'cancel_appointment', appointmentId }
+    ]);
   });
 
   /** Staff add the event while a sync that read it as refused is running. */
@@ -1662,6 +1779,30 @@ describe('another event marked with a booking that already has one', () => {
       expect(await closures()).toEqual(closed);
     }
   );
+
+  it('opens no busy time when it says one and the clinic cannot read what it closed', async () => {
+    await publishSchedule();
+    const appointmentId = await adopt();
+    put(EVENT_ID, { summary: '[忙碌] 會議' });
+    await run();
+    await decide('update_block', 'accept');
+    put(OTHER_EVENT_ID, {
+      status: 'confirmed',
+      summary: '[忙碌] 會議',
+      ...time(THREE_PM, HALF_PAST_THREE)
+    });
+    mark(appointmentId, OTHER_EVENT_ID);
+    await run();
+    await decide('create_block', 'reject');
+    await db
+      .collection('calendar_pilot_projections')
+      .doc(appointmentId)
+      .update({ busyReason: 'unreadable' });
+    remove(OTHER_EVENT_ID);
+    await run();
+    expect(await openCards()).toEqual([]);
+    expect(await closures()).toHaveLength(1);
+  });
 });
 
 describe('an adopted event with a refused card to add it', () => {

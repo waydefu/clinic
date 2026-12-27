@@ -45,7 +45,9 @@ requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
  *
  * The Google here behaves like the real one where that matters: a sync with a
  * token lists only what changed since, a deletion is listed without its
- * version, and reading it may give the version, none, or a refusal.
+ * version, and reading it may give the version, none, or a refusal. It may also
+ * hide what is there: an event or a whole calendar is not found for a while, and
+ * after a token expired the sync reads some days only and no old deletions.
  */
 const SOURCE = 'calendar_source_primary';
 const STARTS_AT = Date.parse('2030-01-02T04:00:00.000Z');
@@ -92,7 +94,13 @@ const CHANGES = {
   'moved in Google': { back: true, to: 'later' },
   'made all-day': { back: true, to: 'all day' }
 } as const;
-type Change = keyof typeof CHANGES;
+/** What a sync never reads when its token has expired since. */
+const HIDDEN = {
+  'moved far away': { back: true, to: 'far away' },
+  'deleted and forgotten': { back: true, deleted: true, forgotten: true }
+} as const;
+const ALL_CHANGES = { ...CHANGES, ...HIDDEN } as const;
+type Change = keyof typeof ALL_CHANGES;
 
 /**
  * Whose event a booking has: our own, or one that staff typed, which the worker
@@ -105,7 +113,18 @@ type Origin = (typeof ORIGINS)[number];
 const WRITES = ['200', '503', '429', '503, but made'] as const;
 type Write = (typeof WRITES)[number];
 
+/** What the outbox gets when Google does not find an event that is there. */
+const NOT_FOUND = 'not found, but there';
+
 type GoogleEvent = Record<string, unknown> & { readonly status: string };
+interface Stored {
+  readonly event: GoogleEvent;
+  readonly revision: number;
+  /** A deletion that only a sync with a token still lists. */
+  readonly forgotten?: boolean;
+  /** Whether a sync has read everything since, but not this. */
+  unlisted?: boolean;
+}
 interface Booking {
   readonly appointmentId: string;
   /** The event that our own writes make for it. */
@@ -128,7 +147,10 @@ interface Booking {
 
 let app: App;
 let db: Firestore;
-let google: Map<string, { event: GoogleEvent; revision: number }>;
+let google: Map<string, Stored>;
+/** Whether Google does not find the calendar, as while it is not shared. */
+let calendarMissing: boolean;
+let oldestToken: number;
 let bookings: Map<string, Booking>;
 let revision: number;
 let listedUpTo: number;
@@ -139,12 +161,27 @@ let syncs: number;
 const iso = (at: number) => new Date(at).toISOString();
 const all = () => [...new Set(bookings.values())];
 
-function save(eventId: string, event: GoogleEvent): void {
+function save(eventId: string, event: GoogleEvent, forgotten = false): void {
   revision += 1;
   google.set(eventId, {
     event: { ...event, id: eventId, etag: `"r${revision}"` },
-    revision
+    revision,
+    ...(forgotten ? { forgotten } : {})
   });
+}
+
+/** Whether a full read asks for the days this event is on; a deletion has none. */
+function isAskedFor({ event }: Stored, search: URLSearchParams): boolean {
+  const { dateTime, date } = (event['start'] ?? {}) as {
+    readonly dateTime?: string;
+    readonly date?: string;
+  };
+  const start = dateTime ?? date;
+  return (
+    event.status === 'cancelled' ||
+    start === undefined ||
+    (start >= search.get('timeMin')! && start < search.get('timeMax')!)
+  );
 }
 
 /** One request to the calendar, by the sync or by the outbox. */
@@ -155,13 +192,26 @@ function request(url: string, method = 'GET', body = '{}', expected?: string) {
     status,
     text: JSON.stringify(answer)
   });
+  if (calendarMissing)
+    return reply(404, { error: { errors: [{ reason: 'notFound' }] } });
   if (method === 'GET' && named === undefined) {
     const token = Number(searchParams.get('syncToken') ?? 0);
+    if (token > 0 && token < oldestToken) {
+      for (const { story } of all()) story.push('token expired');
+      return reply(410);
+    }
     const from = Number(searchParams.get('pageToken') ?? 0);
     const next = from + EVENTS_PER_PAGE;
     const listed = [...google.values()].filter(
-      (stored) => stored.revision > token
+      (stored) =>
+        stored.revision > token &&
+        (token > 0 ||
+          (stored.forgotten !== true && isAskedFor(stored, searchParams)))
     );
+    if (token === 0 && from === 0)
+      for (const stored of google.values())
+        if (stored.revision > listedUpTo && !listed.includes(stored))
+          stored.unlisted = true;
     return reply(200, {
       items: listed.slice(from, next).map(({ event }) => {
         const { id, etag, status } = event;
@@ -176,9 +226,15 @@ function request(url: string, method = 'GET', body = '{}', expected?: string) {
   }
   const sent = JSON.parse(body) as GoogleEvent & { readonly id: string };
   const eventId = named ?? sent.id;
-  const stored = google.get(eventId)?.event;
-  const { answer, write } = bookings.get(eventId)!;
+  const known = google.get(eventId);
+  const stored = known?.forgotten === true ? undefined : known?.event;
+  const entry = bookings.get(eventId)!;
+  const { answer, write } = entry;
   if (method === 'GET') {
+    if (answer === NOT_FOUND) {
+      entry.answer = '200';
+      return reply(404);
+    }
     // One event only: Google refuses the whole calendar with another reason.
     if (answer === '400' || answer === '403')
       return reply(Number(answer), {
@@ -229,6 +285,13 @@ async function syncOnce(): Promise<void> {
     )
   ).run(iso(now));
   listedUpTo = revision;
+  // One that failed half way may have read it with the token it still had.
+  const read = (await documents('calendar_pilot_mirrors')).map((mirror) =>
+    String(mirror.data()['etag'])
+  );
+  for (const stored of google.values())
+    if (read.some((etag) => etag.endsWith(String(stored.event['etag']))))
+      stored.unlisted = false;
 }
 
 /**
@@ -307,12 +370,13 @@ async function project(entry: Booking): Promise<void> {
 
 async function change(entry: Booking, what: Change): Promise<void> {
   const { appointmentId } = entry;
-  const { back, to, clinic, waits, deleted } = CHANGES[what] as {
+  const { back, to, clinic, waits, deleted, forgotten } = ALL_CHANGES[what] as {
     readonly back?: boolean;
-    readonly to?: 'later' | 'all day';
+    readonly to?: 'later' | 'all day' | 'far away';
     readonly clinic?: 'moves' | 'completes';
     readonly waits?: boolean;
     readonly deleted?: boolean;
+    readonly forgotten?: boolean;
   };
   const show = (status: string) => {
     // A typed event stays where it is until the booking has one of our own.
@@ -322,11 +386,19 @@ async function change(entry: Booking, what: Change): Promise<void> {
         ? {}
         : to === 'all day'
           ? { start: { date: '2030-01-02' }, end: { date: '2030-01-03' } }
-          : {
-              start: { dateTime: iso(entry.startsAt + 120 * MINUTE) },
-              end: { dateTime: iso(entry.startsAt + 150 * MINUTE) }
-            };
-    save(shown, { ...google.get(shown)!.event, ...range, status });
+          : (() => {
+              const start =
+                entry.startsAt + (to === 'later' ? 120 * MINUTE : 70 * DAY);
+              return {
+                start: { dateTime: iso(start) },
+                end: { dateTime: iso(start + 30 * MINUTE) }
+              };
+            })();
+    save(
+      shown,
+      { ...google.get(shown)!.event, ...range, status },
+      status === 'cancelled' && forgotten === true
+    );
   };
   entry.story.push(what);
   if (clinic !== undefined && entry.status === 'confirmed') {
@@ -377,18 +449,28 @@ async function deliver(
   const versions = new Set<unknown>(
     Array.from({ length: revision }, (_, at) => `"r${at + 1}"`)
   );
+  // An event that is not found is taken for one that is still deleted, when that
+  // is what a sync read last, and for one that was never made.
+  const readAsThere = new Set(
+    (await documents('calendar_pilot_mirrors'))
+      .filter((mirror) => mirror.data()['externalStatus'] !== 'cancelled')
+      .map((mirror) => String(mirror.data()['externalEventId']))
+  );
   // Nobody was asked about these, and the outbox can tell: two deletions differ
   // only by their versions.
   const unread = all().filter((entry) => {
     const stored = google.get(entry.eventId);
     return (
       stored !== undefined &&
-      stored.revision > listedUpTo &&
+      (stored.revision > listedUpTo || stored.unlisted === true) &&
       !shows(entry) &&
       entry.status === 'confirmed' &&
       !clinicWrites.has(entry.appointmentId) &&
+      (answerOf(entry) !== NOT_FOUND || readAsThere.has(entry.eventId)) &&
       (stored.event.status !== 'cancelled' ||
-        (versions.has(entry.refused) && VERSIONED.includes(answerOf(entry))))
+        (versions.has(entry.refused) &&
+          stored.forgotten !== true &&
+          VERSIONED.includes(answerOf(entry))))
     );
   });
   const were = new Map(
@@ -397,7 +479,11 @@ async function deliver(
   for (const entry of all()) {
     entry.answer = answerOf(entry);
     entry.write = writeOf(entry);
-    entry.story.push(`sent, read: ${entry.answer}, written: ${entry.write}`);
+    entry.story.push(
+      calendarMissing
+        ? 'sent, no calendar found'
+        : `sent, read: ${entry.answer}, written: ${entry.write}`
+    );
   }
   const port = calendar();
   await new OutboxProcessor(
@@ -411,19 +497,9 @@ async function deliver(
     { calendarId: 'synthetic-calendar', port }
   ).processDue(iso(now), Number.MAX_SAFE_INTEGER);
   await follow();
-  const waiting = await unfinished();
   for (const entry of all()) {
     entry.answer = entry.write = '200';
-    const stored = google.get(entry.eventId);
-    // Written, or left to the sync, which asks about any change to the event of
-    // a completed booking but its deletion (F-W12-03): from here on staff are
-    // owed what they decide next, and not that one.
-    if (
-      before.get(entry.eventId) !== stored ||
-      (entry.status === 'completed' &&
-        stored?.event.status === 'confirmed' &&
-        !waiting.has(entry.appointmentId))
-    )
+    if (before.get(entry.eventId) !== google.get(entry.eventId))
       entry.owed = false;
   }
   return unread
@@ -527,9 +603,13 @@ async function check(at: string, wrong: string[] = []): Promise<Checked> {
       !entry.owed &&
       (status === 'cancelled' ||
         (status === 'completed' && stored?.event.status === 'cancelled'));
+    // No sync looks for a change that it did not read, so staff are not asked
+    // about one that came after all they decided was written.
+    const unseen = stored?.unlisted === true && !entry.owed;
     if (
       !shows(entry) &&
       !over &&
+      !unseen &&
       !waiting.has(appointmentId) &&
       (stored === undefined || stored.revision <= listedUpTo)
     )
@@ -618,8 +698,14 @@ async function settle(wrong: string[]): Promise<void> {
     await sync(() => 'version');
     await decide(await check(at, wrong), () => 'reject');
   }
+  await deliver();
   for (const { story } of (await check('at rest', wrong)).open.values())
     wrong.push(`${story.join(' → ')}: still open`);
+  // Only what no sync ever reads still waits, for an operator in the end.
+  const waiting = await unfinished();
+  for (const { appointmentId, eventId, story } of all())
+    if (waiting.has(appointmentId) && google.get(eventId)?.unlisted !== true)
+      wrong.push(`${story.join(' → ')}: still waits`);
 }
 
 /** Bookings whose events were read once and are deleted now. */
@@ -740,6 +826,8 @@ beforeEach(async () => {
   listedUpTo = 0;
   syncs = 0;
   now = FIRST_SYNC;
+  calendarMissing = false;
+  oldestToken = 0;
   await db.collection('calendar_pilot_configuration').doc('active').set({
     activeSourceId: SOURCE,
     version: 1,
@@ -922,6 +1010,69 @@ describe('a booking whose event was deleted', () => {
     }
   );
 
+  /** Google hides something from the outbox, from the sync, or from both. */
+  const HIDDEN_STORIES = storiesOf({
+    origin: ORIGINS,
+    asked: ['nothing', 'moved in Google', 'made all-day'] as const,
+    /** What reading the event gets, before or after it is changed again. */
+    read: ['200', NOT_FOUND] as const,
+    since: [
+      'nothing',
+      'put back',
+      'moved in Google',
+      'moved far away',
+      'deleted and forgotten',
+      'completed and deleted'
+    ] as const,
+    early: [true, false]
+  });
+  const HIDDEN_RUNS = [
+    { missing: false, expired: false },
+    { missing: false, expired: true },
+    { missing: true, expired: false },
+    { missing: true, expired: true }
+  ].flatMap((hides, run) =>
+    EVERYTHING
+      ? Array.from({ length: 2 }, (_, at) => ({
+          ...hides,
+          stories: every(HIDDEN_STORIES, 2, at)
+        }))
+      : [
+          {
+            ...hides,
+            stories: every(spread(HIDDEN_STORIES, 144, 5), 4, run)
+          }
+        ]
+  );
+
+  it.each(HIDDEN_RUNS)(
+    'is so when Google hides something: calendar missing $missing, token expired $expired',
+    async ({ missing, expired, stories }) => {
+      const of = (entry: Booking) => stories[entry.index]!;
+      const wrong: string[] = [];
+      await book(stories.length, (index) => stories[index]!.origin);
+      for (const entry of all()) await change(entry, of(entry).asked);
+      await sync(() => 'version');
+      await decide(await check('asked', wrong), () => 'reject');
+      const changeAll = async (early: boolean) => {
+        for (const entry of all())
+          if (of(entry).early === early) await change(entry, of(entry).since);
+      };
+      await changeAll(true);
+      calendarMissing = missing;
+      wrong.push(...(await deliver((entry) => of(entry).read)));
+      if (missing) await expect(syncOnce()).rejects.toThrow();
+      calendarMissing = false;
+      await check('sent', wrong);
+      await changeAll(false);
+      if (expired) oldestToken = revision += 1;
+      await sync(() => 'version');
+      await check('read', wrong);
+      await settle(wrong);
+      expect(wrong).toEqual([]);
+    }
+  );
+
   /** The same numbers between 0 and 1 for the same seed, by mulberry32. */
   const numbers = (seed: number) => () => {
     seed = (seed + 0x6d2b79f5) | 0;
@@ -933,27 +1084,29 @@ describe('a booking whose event was deleted', () => {
    * Two that were lost before: 3 when staff agree, 16 when they refuse. The
    * same two with typed events, more that happens to them, and failed attempts.
    */
-  const WALKS = [OURS, TYPED].flatMap((originOf) =>
-    (EVERYTHING ? Array.from({ length: 40 }, (_, at) => at) : [3, 16]).map(
-      (seed) => ({
-        seed,
-        events: originOf === OURS ? 'our own' : 'typed',
-        originOf
-      })
+  const WALKS = [
+    { events: 'our own', originOf: OURS, hides: false, seeds: [3, 16] },
+    { events: 'typed', originOf: TYPED, hides: false, seeds: [3, 16] },
+    // Google hides something as well.
+    { events: 'our own', originOf: OURS, hides: true, seeds: [3] },
+    { events: 'typed', originOf: TYPED, hides: true, seeds: [1] }
+  ].flatMap(({ seeds, ...walk }) =>
+    (EVERYTHING ? Array.from({ length: 40 }, (_, at) => at) : seeds).map(
+      (seed) => ({ ...walk, seed })
     )
   );
 
   it.each(WALKS)(
-    'is so after many rounds in any order: $events events, seed $seed',
-    async ({ seed, originOf }) => {
+    'is so after many rounds in any order: $events events, hidden $hides, seed $seed',
+    async ({ seed, originOf, hides }) => {
       const next = numbers(seed);
       const happens = (chance: number) => next() < chance;
       const pick = <Choice>(some: readonly Choice[]) =>
         some[Math.floor(next() * some.length)]!;
-      const more = originOf === TYPED;
-      const changes = more
-        ? (Object.keys(CHANGES) as Change[])
-        : (Object.keys(DELETIONS) as Change[]);
+      const more = originOf === TYPED || hides;
+      const changes = Object.keys(
+        hides ? ALL_CHANGES : more ? CHANGES : DELETIONS
+      ) as Change[];
       const changeSome = async (chance: number) => {
         for (const entry of all())
           if (happens(chance)) await change(entry, pick(changes));
@@ -965,6 +1118,7 @@ describe('a booking whose event was deleted', () => {
         if (round > 1) await changeSome(0.6);
         if (happens(0.3)) now += DAY;
         const readings = all().map(() => pick(READINGS));
+        if (hides && happens(0.3)) oldestToken = revision += 1;
         wrong.push(
           ...(await sync(
             (entry) => readings[entry.index]!,
@@ -992,15 +1146,22 @@ describe('a booking whose event was deleted', () => {
           if (!happens(0.6)) break;
           if (attempt > 1) await changeSome(0.4);
           const sent = all().map(() =>
-            pick(['200', ...STORY.sent, ...(more ? ['400', '403'] : [])])
+            pick([
+              '200',
+              ...STORY.sent,
+              ...(more ? ['400', '403'] : []),
+              ...(hides ? [NOT_FOUND] : [])
+            ])
           );
           const written = all().map(() => (more ? pick(WRITES) : '200'));
+          calendarMissing = hides && happens(0.2);
           wrong.push(
             ...(await deliver(
               (entry) => sent[entry.index]!,
               (entry) => written[entry.index]!
             ))
           );
+          calendarMissing = false;
           await check(`sent in round ${round}`, wrong);
         }
       }
