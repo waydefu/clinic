@@ -5,6 +5,7 @@ import { fromCalendarEventId, isCalendarEventId } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
 import type { IdempotencyContext } from './idempotency.js';
 import {
+  followUpSourceRefusal,
   mayBecomeFollowUpSource,
   planFollowUpDecision,
   resolveEffectiveFollowUpState,
@@ -484,5 +485,56 @@ describe('mayBecomeFollowUpSource', () => {
         earlier
       )
     ).toBe(true);
+  });
+});
+
+describe('followUpSourceRefusal', () => {
+  const visit = {
+    id: 'visit_later',
+    patientId: 'patient_a',
+    startsAt: '2026-07-10T04:00:00.000Z'
+  };
+  const earlier = {
+    patientId: 'patient_a',
+    startsAt: '2026-07-01T04:00:00.000Z'
+  };
+  const newer = { ...earlier, startsAt: '2026-07-20T04:00:00.000Z' };
+  const round = { required: true, sourceAppointmentId: 'visit_source' };
+  const booked = { ...round, activeFollowUpAppointmentId: 'visit_booked' };
+
+  it('names an open return visit of the earlier round', () => {
+    expect(followUpSourceRefusal(visit, booked, earlier)).toBe(
+      'open_follow_up'
+    );
+    expect(followUpSourceRefusal(visit, booked, undefined)).toBe(
+      'open_follow_up'
+    );
+    expect(followUpSourceRefusal(visit, round, earlier)).toBeUndefined();
+  });
+
+  it('names a later visit first: settling the return visit would not help', () => {
+    for (const state of [round, booked]) {
+      expect(followUpSourceRefusal(visit, state, newer)).toBe('newer_visit');
+      expect(
+        followUpSourceRefusal(visit, state, {
+          ...earlier,
+          startsAt: visit.startsAt
+        })
+      ).toBe('newer_visit');
+    }
+  });
+
+  it('names records that cannot be compared', () => {
+    for (const state of [round, booked]) {
+      for (const source of [
+        { ...earlier, startsAt: undefined },
+        { ...earlier, startsAt: 'not-a-time' },
+        { ...earlier, patientId: 'patient_b' }
+      ])
+        expect(followUpSourceRefusal(visit, state, source)).toBe('unreadable');
+      expect(
+        followUpSourceRefusal({ ...visit, startsAt: undefined }, state, earlier)
+      ).toBe('unreadable');
+    }
   });
 });

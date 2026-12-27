@@ -96,6 +96,15 @@ exports are accepted, and retention restarts from the last one. The single
 `GET` then carries `returnCoverage`: the returned dates, the dates missing
 between them, and how many receipts have no recorded period.
 
+A `data_return` acknowledgement whose export cannot be signed for is a 409 with
+a `reason`. An export that does not exist is `TERMINATION_EXPORT_NOT_FOUND`.
+Otherwise, when the case itself takes a return now, the first that applies is
+returned: `TERMINATION_EXPORT_MISMATCH`, `TERMINATION_EXPORT_ALREADY_SIGNED`,
+`TERMINATION_EXPORT_REVOKED`, `TERMINATION_EXPORT_PURGED`,
+`TERMINATION_EXPORT_NOT_DOWNLOADED`. A case that takes no return now, or that
+changed in the meantime, keeps the generic conflict without a reason
+(OWNER-ANSWERS-2026-12-27).
+
 Contracts and per-operation validation are owned by the corresponding
 business-delivery application services and `@beauessence/contracts` schemas;
 the CSV download uses `text/csv` and `Cache-Control: no-store`. This inventory
@@ -423,7 +432,8 @@ Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
 `CALENDAR_TAKEOVER_NOT_AVAILABLE`, `PATIENT_ACTIVE_RECORD_EXISTS`,
 `PATIENT_MERGE_BOOKING_LIMIT`, `PATIENT_MERGE_FOLLOW_UPS_CONFLICT`,
 `PATIENT_MERGE_OTHER_ACTIVE_RECORD`, `PATIENT_RECORD_MERGED`,
-`PATIENT_RECORD_UNREADABLE`) are sent only to a
+`PATIENT_RECORD_UNREADABLE`, `IDENTITY_REVIEW_OLD_RECORD_EXISTS`,
+`IDENTITY_REVIEW_RECORD_LIMIT`, `FOLLOW_UP_NEWER_VISIT`) are sent only to a
 signed-in manager, front-desk or system_admin caller; anonymous and patient callers keep the
 generic message and status. No message carries an id, name or phone.
 

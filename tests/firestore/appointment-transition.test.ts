@@ -1,5 +1,9 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  getFirestore,
+  type Firestore
+} from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -16,6 +20,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { mapErrorToApiResponse } from '../../apps/api/src/platform/errors/api-error.js';
 import { AuditEventV2Schema } from '../../packages/contracts/src/audit.js';
 import type { AppointmentTransition } from '@beauessence/domain';
 
@@ -1021,7 +1026,10 @@ describe('current follow-up lineage and decision replay', () => {
     const before = (await stateRef.get()).data();
     await expect(
       decide(prior, 'not_required', 'obsolete_edit')
-    ).rejects.toMatchObject({ code: 'FOLLOW_UP_NOT_DECIDABLE' });
+    ).rejects.toMatchObject({
+      code: 'FOLLOW_UP_NOT_DECIDABLE',
+      reason: 'FOLLOW_UP_NEWER_VISIT'
+    });
     expect((await stateRef.get()).data()).toEqual(before);
     expect(
       (await db.collection(COLLECTIONS.followUps).doc(prior).get()).data()?.[
@@ -1038,8 +1046,116 @@ describe('current follow-up lineage and decision replay', () => {
 
     await expect(
       decide(prior, 'not_required', 'older_round')
-    ).rejects.toMatchObject({ code: 'FOLLOW_UP_NOT_DECIDABLE' });
+    ).rejects.toMatchObject({
+      code: 'FOLLOW_UP_NOT_DECIDABLE',
+      reason: 'FOLLOW_UP_NEWER_VISIT'
+    });
     expect((await stateRef.get()).data()).toEqual(before);
+  });
+  describe('what a refused instruction says', () => {
+    const booked = 'appointment_booked_return';
+    const refusedUnchanged = async (
+      appointmentId: string,
+      key: string,
+      refusal: Record<string, unknown>
+    ) => {
+      const everything = () =>
+        Promise.all(
+          Object.values(COLLECTIONS).map(async (name) =>
+            (await db.collection(name).get()).docs.map((row) => [
+              row.ref.path,
+              row.data()
+            ])
+          )
+        );
+      const before = await everything();
+      const failure = await decide(appointmentId, 'required', key).catch(
+        (error: unknown) => error
+      );
+      expect(failure).toMatchObject({
+        code: 'FOLLOW_UP_NOT_DECIDABLE',
+        ...refusal
+      });
+      expect(await everything()).toEqual(before);
+      return mapErrorToApiResponse(failure, 'corr_refused', { staff: true });
+    };
+    const bookReturn = async (startsAt = '2030-01-20T04:00:00.000Z') => {
+      await db.collection(COLLECTIONS.appointments).doc(booked).set({
+        slotId: 'slot_booked_return',
+        startsAt,
+        patientId,
+        bookingKind: 'follow_up',
+        status: 'confirmed',
+        sourceAppointmentId: prior
+      });
+      await db
+        .collection(COLLECTIONS.followUpState)
+        .doc(patientId)
+        .update({ activeFollowUpAppointmentId: booked });
+    };
+
+    it('names an open return visit of the earlier round, and takes the instruction once it is settled', async () => {
+      await decide(prior, 'required', 'open_return_source');
+      await bookReturn();
+      const mapped = await refusedUnchanged(APPOINTMENT, 'open_return', {
+        reason: 'FOLLOW_UP_ALREADY_SCHEDULED'
+      });
+      expect(mapped).toMatchObject({
+        status: 409,
+        body: {
+          error: {
+            code: 'CONFLICT',
+            reason: 'FOLLOW_UP_ALREADY_SCHEDULED',
+            message:
+              '這位患者還有一筆回診預約沒處理，現在不能登錄這一次的回診指示。請先把那一筆完成看診、標記爽約或取消，再回來登錄。'
+          }
+        }
+      });
+
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc(booked)
+        .update({ status: 'cancelled' });
+      await expect(
+        decide(APPOINTMENT, 'required', 'open_return_settled')
+      ).resolves.toMatchObject({ appointmentId: APPOINTMENT });
+    });
+
+    it('names the later visit when both apply', async () => {
+      await decide(APPOINTMENT, 'required', 'both_source');
+      await bookReturn();
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc(booked)
+        .update({ sourceAppointmentId: APPOINTMENT });
+      await refusedUnchanged(prior, 'both_apply', {
+        reason: 'FOLLOW_UP_NEWER_VISIT'
+      });
+    });
+
+    it.each([
+      ['has no recorded time', { startsAt: FieldValue.delete() }],
+      ['belongs to another patient', { patientId: 'patient_other' }]
+    ])('names a source it cannot compare: it %s', async (_, patch) => {
+      await decide(prior, 'required', 'unreadable_source');
+      await db.collection(COLLECTIONS.appointments).doc(prior).update(patch);
+      await refusedUnchanged(APPOINTMENT, 'unreadable', {
+        reason: 'PATIENT_RECORD_UNREADABLE'
+      });
+    });
+
+    it('keeps the generic wording when the visit itself just changed', async () => {
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc(APPOINTMENT)
+        .update({ status: 'arrived' });
+      const mapped = await refusedUnchanged(APPOINTMENT, 'just_changed', {});
+      expect(mapped.body.error).toMatchObject({
+        code: 'CONFLICT',
+        message: '資料狀態已變更，請重新整理後再試。'
+      });
+      expect(mapped.body.error).not.toHaveProperty('reason');
+    });
   });
   it('deliberately lets an older visit decide once the newer source row was deleted', async () => {
     await decide(APPOINTMENT, 'required', 'newer_decision');

@@ -7172,7 +7172,14 @@ test.describe('consultants and the attention flag online', () => {
         )
           return route.fulfill({
             status: 409,
-            json: { error: { code: 'CONFLICT' } }
+            json: {
+              error: {
+                code: 'CONFLICT',
+                reason: 'IDENTITY_REVIEW_OLD_RECORD_EXISTS',
+                message:
+                  '還有以前封存的資料沒刪除，不能選「舊資料已刪除」。確定是不同的人，請按「不是同一人」；其他情況請找主管處理。'
+              }
+            }
           });
         for (const other of rows)
           if (other.patientId === row.patientId)
@@ -7654,9 +7661,11 @@ test.describe('consultants and the attention flag online', () => {
         .locator('select')
         .selectOption('identity_deleted_by_clinic');
       await deleted.locator('button[type="submit"]').click();
+      // 照伺服器說的原因與下一步寫，不是「可能還在，或已經有人處理過」。
       await expect(page.locator('#status')).toContainText(
-        '沒有拿掉「待櫃台確認」：以前的資料可能還在'
+        '沒有拿掉「待櫃台確認」：還有以前封存的資料沒刪除，不能選「舊資料已刪除」。確定是不同的人，請按「不是同一人」；其他情況請找主管處理。'
       );
+      await expect(page.locator('#status')).not.toContainText('可能');
       // 被退回就收起來，畫面才會換成最新的。
       await expect(deleted).toBeHidden();
 

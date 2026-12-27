@@ -2512,6 +2512,39 @@ test.describe('followup page: register a follow-up and book it', () => {
     await expect(form.locator('select[name="wait"]')).toHaveValue('30');
   });
 
+  test('登錄被拒時寫出是哪一種原因，填好的內容還在', async ({ page }) => {
+    await serve(page, { rows: [visit('appointment_visit_one')] });
+    await open(page);
+    const refusals = [
+      [
+        'FOLLOW_UP_ALREADY_SCHEDULED',
+        '這位患者還有一筆回診預約沒處理，現在不能登錄這一次的回診指示。請先把那一筆完成看診、標記爽約或取消，再回來登錄。'
+      ],
+      [
+        'FOLLOW_UP_NEWER_VISIT',
+        '這位患者的回診已經以較新的一次看診為準，這一次不用再登錄。要登錄或修改，請改用較新的那一次。'
+      ]
+    ] as const;
+    let sent = 0;
+    await page.route('**/v1/bookings/*/follow-up', (route) => {
+      const [reason, message] = refusals[sent++]!;
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'CONFLICT', message, reason } }
+      });
+    });
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    await form.locator('select[name="wait"]').selectOption('30');
+    for (const [, message] of refusals) {
+      await form.getByRole('button', { name: '儲存回診指示' }).click();
+      await expect(page.locator('#status')).toContainText(message);
+      await expect(form.locator('select[name="wait"]')).toHaveValue('30');
+    }
+    expect(sent).toBe(refusals.length);
+  });
+
   test('about two weeks becomes a bookable day; a closed day is refused before anything is sent', async ({
     page
   }) => {

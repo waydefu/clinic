@@ -421,6 +421,18 @@ describe('refusal reasons raised as a plain conflict', () => {
     [
       'PATIENT_RECORD_UNREADABLE',
       '這位患者的資料有讀不懂或前後對不上的地方，系統不能自動處理。請交給維護者，不要重複送出。'
+    ],
+    [
+      'IDENTITY_REVIEW_OLD_RECORD_EXISTS',
+      '還有以前封存的資料沒刪除，不能選「舊資料已刪除」。確定是不同的人，請按「不是同一人」；其他情況請找主管處理。'
+    ],
+    [
+      'IDENTITY_REVIEW_RECORD_LIMIT',
+      '這位客人要核對的舊資料超過 50 筆，系統記不下，現在不能處理。請交給維護者，不要重複送出。'
+    ],
+    [
+      'FOLLOW_UP_NEWER_VISIT',
+      '這位患者的回診已經以較新的一次看診為準，這一次不用再登錄。要登錄或修改，請改用較新的那一次。'
     ]
   ];
   it.each(ROWS)('%s is explained to staff only', (reason, message) => {
@@ -432,6 +444,45 @@ describe('refusal reasons raised as a plain conflict', () => {
     const other = map(error, false);
     expect(other.body.error.reason).toBeUndefined();
     expect(other.body.error.message).toBe(GENERIC['CONFLICT']);
+  });
+});
+
+describe('an export that cannot be signed for', () => {
+  const ROWS: Array<[ConflictReason, string]> = [
+    [
+      'TERMINATION_EXPORT_NOT_FOUND',
+      '找不到這份匯出的紀錄，不能登記簽收。請重新選一份；清單裡沒有的話，請重新匯出一份，下載並交給對方後再登記。'
+    ],
+    [
+      'TERMINATION_EXPORT_NOT_DOWNLOADED',
+      '這份匯出還沒有下載過，不能登記簽收。請先下載並交給對方，再回來登記；已經不能下載的話，請重新匯出一份。'
+    ],
+    [
+      'TERMINATION_EXPORT_REVOKED',
+      '這份匯出已經撤銷，不能登記簽收。請重新匯出一份，下載並交給對方後再登記。'
+    ],
+    [
+      'TERMINATION_EXPORT_PURGED',
+      '這份匯出的檔案已經過了清除時間，不能登記簽收。請重新匯出一份，下載並交給對方後再登記。'
+    ],
+    [
+      'TERMINATION_EXPORT_MISMATCH',
+      '這份匯出和之前登記簽收的內容對不上，系統不能自動處理。請交給維護者，不要重複送出。'
+    ],
+    [
+      'TERMINATION_EXPORT_ALREADY_SIGNED',
+      '這份匯出已經登記簽收過了，不能再登記一次。如果是登記在另一案，這一案請重新匯出一份，下載並交給對方後再登記。'
+    ]
+  ];
+  it.each(ROWS)('%s says what to do next, on a 409', (reason, message) => {
+    const mapped = map(new ConflictError(undefined, reason));
+    expect(mapped.status).toBe(409);
+    expect(mapped.body.error).toMatchObject({
+      code: 'CONFLICT',
+      reason,
+      message
+    });
+    expect(ApiErrorResponseSchema.safeParse(mapped.body).success).toBe(true);
   });
 });
 

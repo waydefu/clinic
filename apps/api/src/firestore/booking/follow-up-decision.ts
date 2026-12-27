@@ -1,18 +1,21 @@
+import type { ApiErrorReason } from '@beauessence/contracts';
 import {
   assertIdempotencyContext,
   DomainError,
   followUpActivePointerId,
-  mayBecomeFollowUpSource,
+  followUpSourceRefusal,
   resolveEffectiveFollowUpState,
   parsePublishedScheduleSnapshot,
   planFollowUpDecision,
   taipeiInstant,
   type ExistingFollowUpSnapshot,
-  type FollowUpDecisionRequest
+  type FollowUpDecisionRequest,
+  type FollowUpSourceRefusal
 } from '@beauessence/domain';
 import type { DocumentSnapshot } from 'firebase-admin/firestore';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { FollowUpResult } from '../../appointments/appointment.repository-port.js';
+import { DomainReasonError } from '../../platform/errors/api-error.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
 import {
@@ -20,6 +23,19 @@ import {
   writeFollowUpProjection,
   snapshotOf
 } from './booking-writes.js';
+
+/** What staff read for each refusal: the reason, and its own words if any. */
+const SOURCE_REFUSALS: Record<
+  FollowUpSourceRefusal,
+  readonly [ApiErrorReason, string?]
+> = {
+  unreadable: ['PATIENT_RECORD_UNREADABLE'],
+  newer_visit: ['FOLLOW_UP_NEWER_VISIT'],
+  open_follow_up: [
+    'FOLLOW_UP_ALREADY_SCHEDULED',
+    '這位患者還有一筆回診預約沒處理，現在不能登錄這一次的回診指示。請先把那一筆完成看診、標記爽約或取消，再回來登錄。'
+  ]
+};
 
 export async function recordFollowUp(
   booking: BookingContext,
@@ -106,12 +122,17 @@ export async function recordFollowUp(
             booking.db.collection(COLLECTIONS.appointments).doc(currentSourceId)
           )
         );
-        if (!mayBecomeFollowUpSource(appointment, effectiveState, current)) {
-          throw new DomainError(
+        const refusal = followUpSourceRefusal(
+          appointment,
+          effectiveState,
+          current
+        );
+        if (refusal !== undefined)
+          throw new DomainReasonError(
             'FOLLOW_UP_NOT_DECIDABLE',
-            'The visit is not the current follow-up source.'
+            'The visit is not the current follow-up source.',
+            ...SOURCE_REFUSALS[refusal]
           );
-        }
       }
     }
 

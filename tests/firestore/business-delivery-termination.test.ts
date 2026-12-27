@@ -1477,7 +1477,113 @@ describe('returning data in several exports', () => {
     ]);
     expect(
       results.find((result) => result.status === 'rejected')?.reason
-    ).toBeInstanceOf(ConflictError);
+    ).toMatchObject({
+      name: 'ConflictError',
+      reason: 'TERMINATION_EXPORT_ALREADY_SIGNED'
+    });
+  });
+
+  const refused = async (
+    run: () => Promise<unknown>,
+    reason: string | undefined
+  ) => {
+    const before = await storedDeliveryState();
+    await expect(run()).rejects.toMatchObject({
+      name: 'ConflictError',
+      reason
+    });
+    expect(await storedDeliveryState()).toEqual(before);
+  };
+
+  it('names why an export cannot be signed for, as a first or a further receipt', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const missing = `exp_${'9'.repeat(40)}`;
+    const unread = await exports.create(
+      createExportCommand({ idempotencyKey: 'termination-export-unread02' })
+    );
+    const revoked = await period('2030-09-01', '2030-09-30', 'revoked-2031');
+    await exports.revoke(
+      revoked.exportId,
+      'termination-revoke-0002',
+      ACTOR,
+      NOTICE_DUE
+    );
+    const kept = await period('2030-08-01', '2030-08-31', 'kept-2030');
+    const purged = await period('2030-07-01', '2030-07-31', 'purged-2030');
+    const afterPurge = at(NOTICE_DUE, 7 * 24 * HOUR);
+    const refusals = [
+      [missing, NOTICE_DUE, 'TERMINATION_EXPORT_NOT_FOUND'],
+      ['not-an-export-id', NOTICE_DUE, 'TERMINATION_EXPORT_NOT_FOUND'],
+      [unread.exportId, NOTICE_DUE, 'TERMINATION_EXPORT_NOT_DOWNLOADED'],
+      [revoked.exportId, NOTICE_DUE, 'TERMINATION_EXPORT_REVOKED'],
+      [purged.exportId, afterPurge, 'TERMINATION_EXPORT_PURGED'],
+      // Downloading is no longer possible, so that is not the way out.
+      [unread.exportId, afterPurge, 'TERMINATION_EXPORT_PURGED']
+    ] as const;
+    for (const key of ['first-0002', 'further-0002']) {
+      for (const [exportId, now, reason] of refusals)
+        await refused(
+          () => returnData(terminationId, exportId, key, now),
+          reason
+        );
+      if (key === 'first-0002')
+        await returnData(terminationId, kept.exportId, 'kept-0001');
+    }
+  });
+
+  it('says an export is already signed for on this case, not to export it again', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const job = await downloadedExport();
+    await returnData(terminationId, job.exportId, 'signed-0001');
+    await refused(
+      () =>
+        returnData(
+          terminationId,
+          job.exportId,
+          'signed-0002',
+          at(NOTICE_DUE, 7 * 24 * HOUR)
+        ),
+      'TERMINATION_EXPORT_ALREADY_SIGNED'
+    );
+  });
+
+  it('names a receipt whose hash differs from the export, before anything staff could redo', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const job = await downloadedExport();
+    await returnData(terminationId, job.exportId, 'mismatch-0001');
+    await db
+      .collection(EXPORT_COLLECTIONS.jobs)
+      .doc(job.exportId)
+      .update({ sha256: 'f'.repeat(64) });
+    for (const now of [NOTICE_DUE, at(NOTICE_DUE, 7 * 24 * HOUR)])
+      await refused(
+        () => returnData(terminationId, job.exportId, 'mismatch-0002', now),
+        'TERMINATION_EXPORT_MISMATCH'
+      );
+  });
+
+  it('keeps the generic refusal when the case itself takes no return now', async () => {
+    const unread = await exports.create(
+      createExportCommand({ idempotencyKey: 'termination-export-unread03' })
+    );
+    const good = await period('2030-08-01', '2030-08-31', 'good-2030');
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    // Someone else cancelled it: a refresh shows that, and neither another
+    // download nor another export would help.
+    await terminations.cancel(cancelCommand(terminationId));
+    for (const { exportId } of [good, unread])
+      await refused(
+        () => returnData(terminationId, exportId, 'cancelled-0001'),
+        undefined
+      );
   });
 
   it('refuses an export that was not downloaded or was revoked, and writes nothing', async () => {
