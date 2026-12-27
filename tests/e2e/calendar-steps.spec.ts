@@ -1176,6 +1176,28 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
         expect(await stored(page)).not.toContain(ID);
       });
 
+    test('「不採用」也不知道結果，再按又被擋下：可能已經拿掉了，提醒要留著', async ({
+      page
+    }) => {
+      const { answers, reread, state } = await unsure(page);
+      await row(page, '都不是').click();
+      const dialog = sheet(page, '都不是');
+      const send = dialog.getByRole('button', { name: '不採用這筆事件' });
+      const said = dialog.getByRole('alert');
+      await send.click();
+      await expect(said).toContainText('不確定「不採用這筆事件」有沒有完成');
+      answers.tooFast = true;
+      await send.click();
+      await expect(said).toHaveText(
+        '不確定「不採用這筆事件」有沒有完成。操作太快了，請等一分鐘再按。'
+      );
+      await dialog.getByRole('button', { name: '關閉' }).click();
+      gone(state);
+      await reread();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toContainText(REMIND);
+    });
+
     test('再送一次又斷線：那一分鐘重新算，寫好以後不叫人去刪', async ({
       page
     }) => {

@@ -519,11 +519,13 @@ export async function createSteps(k) {
       onDecided,
       onFailed(candidate, error, node) {
         hold(candidate, null);
-        // 前面那次「設成忙碌」還不知道結果：確定沒有拿掉的，照原本的等。
+        // 前面那次「設成忙碌」還不知道結果：確定沒有拿掉的，照原本的等。中間有一次
+        // 「不採用」也不知道結果，就可能已經拿掉了：日曆上那一格還是要提醒去刪。
         const id = candidate.candidateId;
         if (waiting.has(id)) {
           candidate.unknown ??= SET_BUSY;
-          if (k.isRefusal(error)) mark(id, -6);
+          if (k.isRefusal(error) && candidate.unknown === SET_BUSY)
+            mark(id, -6);
         }
         return refused(candidate, error, STEPS[1], node);
       }

@@ -1970,6 +1970,54 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       await expect(refused).not.toContainText('不確定');
     });
 
+  test('補上資料 with an unknown outcome: a refusal of another decision on that card still says so', async ({
+    page
+  }) => {
+    let answer: { status: number; json: object } = { status: 503, json: {} };
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({
+          json: [
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_inv_012',
+              kind: 'invalid_format',
+              status: 'pending',
+              displayLabel: '格式需修正',
+              ...slot(19, 6),
+              validationErrors: ['title_format_invalid'],
+              before: null
+            }
+          ]
+        });
+        return true;
+      },
+      decide: async (_decision, route) => {
+        await route.fulfill(answer);
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const drawer = await openCorrection(page);
+    await drawer.getByLabel('客人').selectOption({ index: 1 });
+    await drawer.locator('[name="bookingKind"]').selectOption('initial');
+    await drawer.locator('[name="serviceId"]').selectOption({ index: 1 });
+    await drawer.locator('[name="day"]').selectOption({ index: 1 });
+    await drawer.locator('[name="startsAt"]').selectOption({ index: 1 });
+    await drawer.getByRole('button', { name: '建立這筆預約' }).click();
+    await expect(drawer.getByRole('alert')).toContainText(
+      '不確定「補上資料」有沒有完成'
+    );
+    await drawer.getByRole('button', { name: '關閉' }).click();
+    await expect(drawer).toHaveCount(0);
+    answer = { status: 429, json: { error: { code: 'RATE_LIMITED' } } };
+    const none = await openSteps(page, '都不是');
+    await none.getByRole('button', { name: '不採用這筆事件' }).click();
+    await expect(none.getByRole('alert')).toHaveText(
+      '不確定「補上資料」有沒有完成。操作太快了，請等一分鐘再按。'
+    );
+  });
+
   test('設成忙碌時段 after an unknown outcome: a later refusal never says nothing changed', async ({
     page
   }) => {
