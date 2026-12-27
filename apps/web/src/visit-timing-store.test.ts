@@ -65,7 +65,7 @@ describe('local store visit timing', () => {
 
   it('rejects a no-show before the start and keeps the state', async () => {
     vi.setSystemTime(new Date('2030-01-02T03:59:59.000Z'));
-    await expect(post('no-show')).rejects.toThrow('預約開始後才能記爽約。');
+    await expect(post('no-show')).rejects.toThrow('預約開始後才能標記爽約。');
     expect(status()).toBe('confirmed');
   });
 

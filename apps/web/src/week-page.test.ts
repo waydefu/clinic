@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { phraseBreaks } from '../public/modules/ui-format.js';
 import { initialState } from '../public/modules/state-schema.js';
 import { assertRenderable } from '../public/modules/trusted-html.js';
 import {
@@ -34,6 +35,7 @@ const stateWith = (...rows: Array<[string, string, string, string?]>) => {
   });
   return state;
 };
+const wordsOf = (html: string) => html.replace(/<[^>]+>/g, '');
 const grid = (state: any, now = at('11:00'), today = '2030-01-02') =>
   renderWeek(state, WEEK, { today, now, compact: false });
 const list = (state: any, now = at('11:00'), today = '2030-01-02') =>
@@ -125,7 +127,7 @@ describe('本週頁畫什麼', () => {
     // 整週都休診、只剩這一天有預約，也不能說成整週沒有門診就不列。
     state.schedule.weeklyAvailability = [];
     expect(grid(state)).toContain('客人0');
-    expect(grid(state)).not.toContain('這一週都休診');
+    expect(grid(state).replace(/<[^>]+>/g, '')).not.toContain('這一週都休診');
   });
 
   // #864 web-booking-modules-10
@@ -139,8 +141,8 @@ describe('本週頁畫什麼', () => {
         reason: 'other'
       }
     ];
-    expect(list(state)).toContain('18:30–20:00 不開放</span>');
-    expect(list(state)).not.toContain('不開放不開放');
+    expect(wordsOf(list(state))).toContain('18:30–20:00 不開放');
+    expect(list(state).replace(/<[^>]+>/g, '')).not.toContain('不開放不開放');
   });
 
   it('桌機的說明只列這一週畫面上有的；小塊斜線寫「不開放」', () => {
@@ -187,7 +189,7 @@ describe('本週頁畫什麼', () => {
     expect(html).toContain('wk-off wk-fixed" aria-hidden="true" data-at="180"');
     expect(html).toContain('wk-off wk-fixed" aria-hidden="true" data-at="195"');
     // 手機清單把某一段不開放寫在「還能約」那一行。
-    expect(list(state)).toContain('18:30–20:00 會議不開放');
+    expect(wordsOf(list(state))).toContain('18:30–20:00 會議不開放');
   });
 
   it('初診在左欄、回診在右欄；同時間重疊才分欄；長姓名完整放在說明文字', () => {
@@ -304,8 +306,8 @@ describe('本週頁畫什麼', () => {
         })
       ).toContain(none);
     const listed = list(state, at('11:00', '2029-12-30'), '2029-12-30');
-    expect(listed).not.toContain('還能約');
-    expect(listed).not.toContain('0 位');
+    expect(listed.replace(/<[^>]+>/g, '')).not.toContain('還能約');
+    expect(listed.replace(/<[^>]+>/g, '')).not.toContain('0 位');
     // 時間軸的營業時間也畫斜線，不留白得像整天都能約。
     expect(
       renderWeek(state, WEEK, {
@@ -352,12 +354,12 @@ describe('本週頁畫什麼', () => {
     const options = { today: '2030-01-02', now: at('11:00'), compact: true };
     // 沒有預約的那天縮成一行。
     expect(renderWeek(state, WEEK, options)).toContain(
-      '<span class="phrase">沒有預約，</span><span class="phrase">可約初診&nbsp;1、</span><span class="phrase">回診&nbsp;1</span>'
+      phraseBreaks('沒有預約，可約初診&nbsp;1、回診&nbsp;1')
     );
     const busy = stateWith(['appointment_a', '13:30', 'initial']);
     busy.slots = state.slots;
     expect(renderWeek(busy, WEEK, options)).toContain(
-      '<span class="phrase">可約初診&nbsp;1、</span><span class="phrase">回診&nbsp;1</span>'
+      phraseBreaks('可約初診&nbsp;1、回診&nbsp;1')
     );
     // 手機沒有時間表：展開寫哪些時間可約、哪些不開放；過了的、約走的不列。
     const list = renderWeek(busy, WEEK, options).replace(/<[^>]+>/g, '');
@@ -369,7 +371,7 @@ describe('本週頁畫什麼', () => {
       notes: { slots: 'failed' }
     });
     expect(failed).toContain('data-week-retry');
-    expect(failed).not.toContain('可約初診');
+    expect(failed.replace(/<[^>]+>/g, '')).not.toContain('可約初診');
     const loading = renderWeek(state, WEEK, {
       ...options,
       notes: { slots: 'loading', early: true, truncated: true }

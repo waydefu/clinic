@@ -1,4 +1,4 @@
-import { whenFree } from './press.js';
+import { afterPress, whenFree } from './press.js';
 import { taipeiMinutes } from './taipei-time.js';
 import { appendPhrases } from './ui-format.js';
 
@@ -672,8 +672,10 @@ export function mountStaffStepUpPanel({
     }
   };
   const unsubscribe = stepUp.subscribe(paint);
-  // 到期時把「到幾點」換回說明，不必等下一次操作。
-  const clock = globalThis.setInterval(() => paint(stepUp.status), 30_000);
+  // 到期時把「到幾點」換回說明，不必等下一次操作。這一塊會變高或變矮，下面的分頁鈕跟著移：
+  // 正按著就等放開；交出去的是同一個函式，按很久也只排一次。
+  const expire = () => paint(stepUp.status);
+  const clock = globalThis.setInterval(() => afterPress(expire), 30_000);
 
   endButton.addEventListener('click', async () => {
     endButton.disabled = true;

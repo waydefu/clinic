@@ -91,12 +91,12 @@ export function limitOnlinePanels(doc = document) {
   );
   describe(
     '#communications-section .section-description',
-    '維護時間：線上版由系統管理者設定。'
+    '維護時間由系統管理者設定，這裡不能改。'
   );
   hide('#audit-filter, #audit-events');
   describe(
     '#audit-section .section-description',
-    '線上版的稽核紀錄由伺服器保存，不在這裡列出；需要查詢請洽系統管理者。'
+    '稽核紀錄存在伺服器，這裡不列出；要查請找系統管理者。'
   );
   // 日曆同步由伺服器在背景處理；這裡的模擬同步與重新排入只對本機資料有用，按了只會
   // 看到失敗，讓人誤以為同步故障（WS-4）。

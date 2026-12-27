@@ -2,7 +2,13 @@ import type { Page } from '@playwright/test';
 
 import { contact, said, serve, taipeiDay, visit } from './support/followup';
 import { linesOf } from './support/line-breaks';
-import { doubleText, partedNames, splitWords } from './support/text-size';
+import { expectSpokenAsShown } from './support/spoken-names';
+import {
+  doubleText,
+  partedNames,
+  splitWords,
+  strays
+} from './support/text-size';
 import { expect, test } from './support/test';
 import { login, settingsReady, showPanel } from './support/workbench';
 
@@ -41,12 +47,13 @@ async function open(
   page: Page,
   seed: () => Parameters<typeof serve>[1],
   width: number,
-  now: string
+  now: string,
+  role: 'front' | 'admin' = 'front'
 ) {
   await page.setViewportSize({ width, height: 844 });
   await page.clock.setFixedTime(new Date(now));
   await serve(page, seed());
-  await login(page, 'front', {
+  await login(page, role, {
     fresh: true,
     path: '/staff?internalTestBooking=1'
   });
@@ -63,37 +70,6 @@ async function drawn(page: Page, panel: string) {
     ).toBeVisible();
 }
 
-/** 自己掉到行首的標點：每一段文字逐字看，換行後第一個字是標點就記下那一段。 */
-const strays = (page: Page, scope: string) =>
-  page.evaluate((root) => {
-    const found = new Set<string>();
-    const range = document.createRange();
-    for (const block of document.querySelectorAll(root)) {
-      const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-      let last: DOMRect | undefined;
-      while (walk.nextNode()) {
-        const text = walk.currentNode as Text;
-        for (let index = 0; index < text.length; index += 1) {
-          range.setStart(text, index);
-          range.setEnd(text, index + 1);
-          // 行首的字在 WebKit 會多一個寬度 0 的框，留在上一行。
-          const box = [...range.getClientRects()].find(
-            ({ width }) => width > 1
-          );
-          if (!box || text.data[index]!.trim() === '') continue;
-          if (
-            last !== undefined &&
-            box.top + box.height / 2 > last.bottom &&
-            /[，。、；：）]/.test(text.data[index])
-          )
-            found.add(block.textContent.trim());
-          last = box;
-        }
-      }
-    }
-    return [...found];
-  }, scope);
-
 /** 從中間斷開的短詞，和自己掉到行首的標點。`sentence` 裡的一般句子不管短詞。 */
 const broken = async (page: Page, panel: string, sentence: string) =>
   [
@@ -105,7 +81,7 @@ const broken = async (page: Page, panel: string, sentence: string) =>
     ))
   ].map((words) => `${panel}：${words}`);
 
-// 日期、時間、「電話末三碼 104」、欄位名這類短詞不能從中間斷成兩行，放不下就整組換行。
+// 日期、時間、欄位名這類短詞不能從中間斷成兩行，放不下就整組換行。
 for (const [width, percent] of [
   [320, 100],
   [340, 100],
@@ -227,6 +203,8 @@ for (const [width, percent] of [
     await panel.getByRole('button', { name: '登錄回診' }).click();
     const form = panel.locator('.followup-form');
     await form.locator('select[name="status"]').selectOption('required');
+    // 月曆載好之前先佔著位子，說明也在裡面：等換上真的月曆才量。
+    await expect(form.locator('.sc:not(.is-hold)')).toBeVisible();
     await expect(form.locator('.sc-note')).toContainText('有底色的日期才能約');
     if (percent > 100) await doubleText(page, percent);
     expect(await broken(page, 'follow-up-section', '.contact-line')).toEqual(
@@ -267,6 +245,9 @@ for (const [width, percent] of [
   }) => {
     await open(page, () => ({ rows: DAY() }), width, at('14:05'));
     await showPanel(page, 'booking-section');
+    await expect(
+      page.locator('#booking-section .sc:not(.is-hold)')
+    ).toBeVisible();
     await expect(page.locator('#booking-section .sc-note')).toContainText(
       '有底色的日期才能約'
     );
@@ -275,9 +256,7 @@ for (const [width, percent] of [
   });
 
 for (const width of [360, 375])
-  test(`找預約：名字六個字時，電話末三碼的數字不拆開（${width}px）`, async ({
-    page
-  }) => {
+  test(`找預約：名字六個字時，電話不拆開（${width}px）`, async ({ page }) => {
     await open(
       page,
       () => ({
@@ -287,9 +266,9 @@ for (const width of [360, 375])
       at('14:05')
     );
     await showPanel(page, 'appointments-section');
-    const tail = '#appointments .phone-tail';
-    await expect(page.locator(tail)).toHaveText('電話末三碼 678');
-    expect(await linesOf(page, tail, '678')).toBe(1);
+    const phone = '#appointments .appt-phone';
+    await expect(page.locator(phone)).toHaveText('0912345678');
+    expect(await linesOf(page, phone, '0912345678')).toBe(1);
   });
 
 // 標題、欄位名、說明裡的「30 分」和引號裡的按鈕名：放得下就不拆。負責人的帳號才看得到營業時間。
@@ -366,3 +345,74 @@ for (const [width, percent] of [
     }
     expect(found).toEqual([]);
   });
+
+// 短詞怎麼換行，報讀器不該聽得出來：名稱裡不多出空格。
+test('每一頁的標題、欄位名、摘要、按鈕，報讀的名稱和畫面上的字一樣', async ({
+  page
+}) => {
+  await open(
+    page,
+    () => ({
+      rows: DAY(),
+      contacts: [
+        contact('appointment_a', { reason: 'overdue' }),
+        contact('appointment_b', {
+          lastOutcome: 'no_answer',
+          lastOutcomeAt: at('16:00', -1)
+        }),
+        contact('appointment_c', { nextCallOn: taipeiDay(1) })
+      ]
+    }),
+    390,
+    at('14:05'),
+    'admin'
+  );
+  for (const panel of [
+    'overview',
+    'week-section',
+    'follow-up-section',
+    'appointments-section',
+    'booking-section',
+    'schedule-section'
+  ]) {
+    await showPanel(page, panel);
+    await drawn(page, panel);
+    if (panel === 'booking-section')
+      await expect(page.locator('#booking-items')).toBeVisible();
+    if (panel === 'week-section')
+      await expect(page.locator('#week-view h3').first()).toBeVisible();
+    if (panel === 'follow-up-section') {
+      await page.getByRole('button', { name: '登錄回診' }).first().click();
+      await expect(page.locator('.followup-form')).toBeVisible();
+      await page
+        .locator('[data-contact-row]')
+        .getByRole('button', { name: '沒接' })
+        .first()
+        .click();
+      await expect(page.locator('[data-contact-form]')).toBeVisible();
+    }
+    await page.evaluate(() => {
+      for (const fold of document.querySelectorAll('details')) fold.open = true;
+    });
+    expect(await expectSpokenAsShown(page), panel).toBeGreaterThan(0);
+  }
+});
+
+test('預約頁的標題、欄位名、按鈕，報讀的名稱和畫面上的字一樣', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/booking');
+  await expect(
+    page.locator('[data-booking-type="follow_up"]').first()
+  ).toBeVisible();
+  // 每一步的字都在頁面裡，還沒走到的先藏著。
+  await page.evaluate(() => {
+    for (const part of document.querySelectorAll<HTMLElement>('[hidden]'))
+      part.hidden = false;
+  });
+  // 測試版本的確認句由別的工作改。
+  expect(
+    await expectSpokenAsShown(page, '#synthetic-confirmation')
+  ).toBeGreaterThan(0);
+});

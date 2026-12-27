@@ -11,8 +11,10 @@ import {
   pickRescheduleSlot,
   rescheduleDone,
   submitBooking,
-  styled
+  styled,
+  toRescheduleControls
 } from './support/patient';
+import { press } from './support/tap';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
 import { linesOf, pulledDown } from './support/line-breaks.js';
 import { doubleText } from './support/text-size.js';
@@ -1063,7 +1065,8 @@ test.describe('患者線上預約', () => {
   test('查詢卡：取消是危險外框鈕且排在改期之後；查詢、改期、取消後焦點在結果', async ({
     page
   }) => {
-    await openPatientRescheduleControls(page);
+    // 每條測試開始前預約頁已經開好；約好、查詢的步驟由這個檔別的測試用真的滑鼠走。
+    await toRescheduleControls(page, press);
     await expect(page.locator('.booking-lookup-card')).toBeFocused();
 
     const cancel = page.locator('[data-managed-cancel]');
@@ -1347,7 +1350,9 @@ test.describe('患者線上預約', () => {
         test.beforeEach(async ({ page }) => {
           await page.evaluate(() => {
             const sheet = new CSSStyleSheet();
-            sheet.replaceSync('html { overflow-anchor: none !important }');
+            sheet.replaceSync(
+              'html, body { overflow-anchor: none !important }'
+            );
             document.adoptedStyleSheets = [
               ...document.adoptedStyleSheets,
               sheet
@@ -1474,7 +1479,7 @@ test.describe('患者線上預約', () => {
 
   // M 留給 E3：患者頁的程式捲動經過 modules/scroll-motion.js。鍵盤換步驟不做捲動動畫
   // （booking-19）；減少動態時送出漏填也瞬間到位（web-booking-1-5，先前寫死 smooth）。
-  // 包住 window.scrollTo 記下每次的 behavior：helper 最後一次呼叫就是實際捲動。
+  // 包住三種捲動，記下每次的 behavior：哪一種都不能做動畫。
   for (const [width, height] of [
     [320, 568],
     [390, 664],
@@ -1507,11 +1512,17 @@ test.describe('患者線上預約', () => {
         const calls: Array<string | undefined> = [];
         (window as unknown as { scrollCalls: typeof calls }).scrollCalls =
           calls;
-        const scrollTo = window.scrollTo.bind(window);
-        window.scrollTo = ((options: ScrollToOptions) => {
-          calls.push(options.behavior);
-          scrollTo(options);
-        }) as typeof window.scrollTo;
+        for (const [owner, name] of [
+          [window, 'scrollTo'],
+          [window, 'scrollBy'],
+          [Element.prototype, 'scrollIntoView']
+        ] as [any, string][]) {
+          const scroll = owner[name];
+          owner[name] = function (options: ScrollToOptions) {
+            calls.push(options.behavior);
+            scroll.call(this, options);
+          };
+        }
         // 頁面加長，第二步面板才能捲到視窗上方：換到第三步時一定要捲。要立刻生效，不然頁面
         // 還很矮，換步驟收起第二步的瞬間會被瀏覽器夾回 0，第三步就不必捲了（減少動態只縮短
         // 過渡時，WebKit 418 次裡有 9 次；現在過渡整個關掉）。
@@ -1544,7 +1555,9 @@ test.describe('患者線上預約', () => {
       await page.keyboard.press('Enter');
       await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
       const keyboard = await scrolls();
-      expect(keyboard.calls.at(-1), JSON.stringify(keyboard)).toBe('instant');
+      expect([...new Set(keyboard.calls)], JSON.stringify(keyboard)).toEqual([
+        'instant'
+      ]);
       expect(
         keyboard.panelTop,
         JSON.stringify(keyboard)
@@ -1573,7 +1586,9 @@ test.describe('患者線上預約', () => {
           viewport: window.innerHeight
         };
       });
-      expect(submitted.calls.at(-1), JSON.stringify(submitted)).toBe('instant');
+      expect([...new Set(submitted.calls)], JSON.stringify(submitted)).toEqual([
+        'instant'
+      ]);
       expect(submitted.after, JSON.stringify(submitted)).toBeLessThan(
         submitted.before
       );

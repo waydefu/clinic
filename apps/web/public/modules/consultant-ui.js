@@ -11,7 +11,7 @@ import { PERMISSIONS } from './constants.js';
 import { isNotHere } from './contact-view-model.js';
 import { readContacts, reassignContact } from './contact-transport.js';
 import { styleWhenFree } from './press.js';
-import { escapeHtml } from './ui-format.js';
+import { escapeHtml, phrase } from './ui-format.js';
 import { assertRenderable } from './trusted-html.js';
 
 export const UNASSIGNED = '還沒指派';
@@ -89,7 +89,7 @@ export function bookingFieldHtml(roster, keep = false) {
   const active = roster.filter((item) => item.active);
   return active.length === 0 && !keep
     ? ''
-    : `<label id="booking-consultant-field"><span>諮詢師<span class="phrase">（可以不選）</span></span><select id="booking-consultant">${option('', UNASSIGNED, true)}${active.map((item) => option(item.consultantId, item.displayName, false)).join('')}</select></label>`;
+    : `<label id="booking-consultant-field"><span>諮詢師${phrase('（可以不選）')}</span><select id="booking-consultant">${option('', UNASSIGNED, true)}${active.map((item) => option(item.consultantId, item.displayName, false)).join('')}</select></label>`;
 }
 
 /** 主管的名單維護：新增、改名、停用／恢復。 */

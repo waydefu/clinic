@@ -17,8 +17,19 @@ export async function paintedContrast(
   page: Page,
   text: Locator
 ): Promise<number> {
-  const all = await paintedWords(page, text);
-  return Math.min(...all.map(({ ratio }) => ratio));
+  return (await paintedContrasts(page, [text]))[0]!;
+}
+
+/**
+ * 同一個畫面上的幾個元素共用一張截圖，照給的順序各回報一個最低對比。CI 慢的 WebKit 上，每多
+ * 截一張要多一秒以上。
+ */
+export async function paintedContrasts(
+  page: Page,
+  texts: Locator[]
+): Promise<number[]> {
+  const all = await paintedPieces(page, texts);
+  return all.map((words) => Math.min(...words.map(({ ratio }) => ratio)));
 }
 
 /** 同上，每一段字各自回報。漸層字的每一個顏色都對整塊底量，取最低的。 */
@@ -26,7 +37,15 @@ export async function paintedWords(
   page: Page,
   text: Locator
 ): Promise<PaintedWords[]> {
-  const inks = await text.evaluate((node: HTMLElement) => {
+  return (await paintedPieces(page, [text]))[0]!;
+}
+
+async function paintedPieces(
+  page: Page,
+  texts: Locator[]
+): Promise<PaintedWords[][]> {
+  const nodes = await Promise.all(texts.map((text) => text.elementHandle()));
+  const inks = await page.evaluate((nodes) => {
     // 剛換主題時字色還在慢慢變（漸層字換成實色的途中字是半透明的）：關掉過場，直接量最後的
     // 樣子。
     const before = document.adoptedStyleSheets;
@@ -34,8 +53,15 @@ export async function paintedWords(
     still.replaceSync('*, *::before, *::after { transition: none !important }');
     document.adoptedStyleSheets = [...before, still];
     // 只量字：按鈕的邊框、圖示、核取方塊是另一個顏色，不是字的底。
-    const words = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const parts = nodes.flatMap((node, from) => {
+      const words = document.createTreeWalker(node!, NodeFilter.SHOW_TEXT);
+      const found: { from: number; part: Node }[] = [];
+      while (words.nextNode()) found.push({ from, part: words.currentNode });
+      return found;
+    });
     const inks: {
+      /** 是第幾個元素裡的字。 */
+      from: number;
       words: string;
       gradient: boolean;
       large: boolean;
@@ -49,8 +75,7 @@ export async function paintedWords(
       /^rgba\(.*, 0\)$/.test(getComputedStyle(node).webkitTextFillColor);
     const mix = (from: number[], to: number[], part: number) =>
       `rgb(${from.map((value, at) => value + (to[at]! - value) * part).join(' ')})`;
-    while (words.nextNode()) {
-      const part = words.currentNode;
+    for (const { from, part } of parts) {
       const owner = part.parentElement!;
       // 只給報讀器的字縮成一個點或一條線，畫面上沒有。
       const space = owner.getBoundingClientRect();
@@ -95,6 +120,7 @@ export async function paintedWords(
       for (const { x, y, width, height } of range.getClientRects())
         if (width > 0 && height > 0)
           inks.push({
+            from,
             words: said,
             gradient,
             large,
@@ -121,8 +147,34 @@ export async function paintedWords(
     );
     document.adoptedStyleSheets = [...before, plain];
     return inks;
-  });
-  const shot = await page.screenshot();
+  }, nodes);
+  // 只截有字的那一塊：整頁的圖在 CI 慢的 WebKit 上，截完再解開要一秒以上。
+  const { width, height } = page.viewportSize()!;
+  const within = (edge: number, limit: number) =>
+    Math.min(Math.max(edge, 0), limit);
+  const x = within(
+    Math.floor(Math.min(...inks.map(({ box }) => box.x))),
+    width - 1
+  );
+  const y = within(
+    Math.floor(Math.min(...inks.map(({ box }) => box.y))),
+    height - 1
+  );
+  const right = within(
+    Math.ceil(Math.max(...inks.map(({ box }) => box.x + box.width))),
+    width
+  );
+  const bottom = within(
+    Math.ceil(Math.max(...inks.map(({ box }) => box.y + box.height))),
+    height
+  );
+  const clip = {
+    x,
+    y,
+    width: Math.max(1, right - x),
+    height: Math.max(1, bottom - y)
+  };
+  const shot = await page.screenshot({ clip });
   await page.evaluate(() => {
     // 有過渡的話，顏色一層一層往內還原，WebKit 上最裡面的字會停在透明。先關著過渡、把每個
     // 元素的顏色算完，再放回原本的樣式表（「減少動態」時頁面自己已經關掉，這裡不靠它）。
@@ -137,8 +189,11 @@ export async function paintedWords(
       painter.removeAttribute('data-measuring-ink');
   });
   // 截圖只截得到畫面裡的：有一段在畫面外就量不到，直接說，不當成量過了。
-  const { width, height } = page.viewportSize()!;
-  expect(inks.length, '沒有看得到的字').toBeGreaterThan(0);
+  for (const [index, text] of texts.entries())
+    expect(
+      inks.filter(({ from }) => from === index).length,
+      `沒有看得到的字：${String(text)}`
+    ).toBeGreaterThan(0);
   for (const { box, words } of inks) {
     expect(box.y, `字在畫面上緣外：${words}`).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height, `字在畫面下緣外：${words}`).toBeLessThanOrEqual(
@@ -147,8 +202,8 @@ export async function paintedWords(
   }
   // 在原頁解圖：不另開空白分頁，CI 的 WebKit 開一個分頁有時要四秒多。直接從位元組讀，
   // 不經過網址，不受這個網站的 CSP 限制。
-  return page.evaluate(
-    async ([source, wide, inks]) => {
+  const all = await page.evaluate(
+    async ([source, clip, inks]) => {
       const bytes = Uint8Array.from(atob(source), (one) => one.charCodeAt(0));
       const image = await createImageBitmap(
         new Blob([bytes], { type: 'image/png' })
@@ -168,7 +223,7 @@ export async function paintedWords(
                 : ((value + 0.055) / 1.055) ** 2.4)
           );
         }, 0);
-      const scale = image.width / wide;
+      const scale = image.width / clip.width;
       const inkOf = (color: string) => {
         // 字色可能是 color-mix() 算出來的，畫成一點再讀回 sRGB。
         context.clearRect(0, 0, 1, 1);
@@ -178,13 +233,10 @@ export async function paintedWords(
       };
       const shades = inks.map(({ colors }) => colors.map(inkOf));
       context.drawImage(image, 0, 0);
-      return inks.map(({ words, gradient, large, box }, index) => {
-        const from = [box.x, box.y].map((edge) => Math.floor(edge * scale)) as [
-          number,
-          number
-        ];
+      return inks.map(({ from, words, gradient, large, box }, index) => {
         const { data } = context.getImageData(
-          ...from,
+          Math.floor((box.x - clip.x) * scale),
+          Math.floor((box.y - clip.y) * scale),
           Math.max(1, Math.floor(box.width * scale)),
           Math.max(1, Math.floor(box.height * scale))
         );
@@ -199,9 +251,10 @@ export async function paintedWords(
               (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05)
             );
         }
-        return { words, gradient, large, ratio };
+        return { from, words, gradient, large, ratio };
       });
     },
-    [shot.toString('base64'), width, inks] as const
+    [shot.toString('base64'), clip, inks] as const
   );
+  return texts.map((_, index) => all.filter(({ from }) => from === index));
 }

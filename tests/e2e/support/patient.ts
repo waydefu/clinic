@@ -1,10 +1,7 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
+import { click, tick, type Tap } from './tap.js';
 import { STORAGE_KEY } from './workbench.js';
-
-/** 怎麼按一個按鈕。共用步驟沒有指定時，就是 Playwright 的點擊。 */
-export type Tap = (target: Locator) => Promise<void>;
-export const click: Tap = (target) => target.click();
 
 /**
  * 患者預約頁的共用操作。
@@ -24,9 +21,10 @@ export async function fillBirthDate(
 /** 國籍只分本國／外國，同一決定取代了身分證與護照欄。 */
 export async function chooseNationality(
   page: Page,
-  nationality: 'domestic' | 'foreign' = 'domestic'
+  nationality: 'domestic' | 'foreign' = 'domestic',
+  tap: Tap = click
 ): Promise<void> {
-  await page.locator(`#patient-nationality-${nationality}`).check();
+  await tick(page.locator(`#patient-nationality-${nationality}`), tap);
 }
 
 /**
@@ -57,8 +55,11 @@ export async function styled(
  * 會跑在還沒寫進 localStorage 的狀態上（2026-07-27 實際踩到：讀出來是 null）。
  * `#booking-result` 的預約日期是成功處理器才填的，那才是真的訊號。
  */
-export async function submitBooking(page: Page): Promise<void> {
-  await page.locator('#confirm-patient-booking').click();
+export async function submitBooking(
+  page: Page,
+  tap: Tap = click
+): Promise<void> {
+  await tap(page.locator('#confirm-patient-booking'));
   await expect(page.locator('#booking-result')).toContainText(
     /\d{4}年\d{1,2}月\d{1,2}日/
   );
@@ -71,13 +72,14 @@ export async function submitBooking(page: Page): Promise<void> {
  */
 export async function lookupBooking(
   page: Page,
-  { phone, birth }: { phone: string; birth: { month: string; day: string } }
+  { phone, birth }: { phone: string; birth: { month: string; day: string } },
+  tap: Tap = click
 ): Promise<void> {
-  await page.locator('#booking-management-open').click();
+  await tap(page.locator('#booking-management-open'));
   await page.locator('#booking-lookup-phone').fill(phone);
   await page.locator('#booking-lookup-birth-month').fill(birth.month);
   await page.locator('#booking-lookup-birth-day').fill(birth.day);
-  await page.locator('#booking-lookup-form button[type="submit"]').click();
+  await tap(page.locator('#booking-lookup-form button[type="submit"]'));
   await expect(page.locator('.booking-lookup-card')).toBeVisible();
   await styled(page, 'patient-managed');
 }
@@ -126,17 +128,18 @@ export async function createPatientInitialBooking(
     name: string;
     phone: string;
     birth: { month: string; day: string };
-  }
+  },
+  tap: Tap = click
 ): Promise<void> {
-  await page.locator('[data-booking-type="initial"]').click();
-  await page.locator('#patient-services [data-service]').first().click();
-  await page.locator('[data-patient-slot]').first().click();
+  await tap(page.locator('[data-booking-type="initial"]'));
+  await tap(page.locator('#patient-services [data-service]').first());
+  await tap(page.locator('[data-patient-slot]').first());
   await page.locator('#patient-name').fill(name);
   await page.locator('#patient-phone').fill(phone);
   await fillBirthDate(page, birth);
-  await chooseNationality(page);
-  await page.locator('#synthetic-confirmation').check();
-  await submitBooking(page);
+  await chooseNationality(page, 'domestic', tap);
+  await tick(page.locator('#synthetic-confirmation'), tap);
+  await submitBooking(page, tap);
 }
 
 /** 按「改期」，展開和第二步同一套的月曆（PATIENT-BOOKING-2026-12-25）。 */
@@ -209,19 +212,27 @@ export async function pickRescheduleSlot(
   await tap(target);
 }
 
-/** 打開查詢卡，看得到「改期」與「取消這筆預約」。 */
+/** 從空的預約頁開始：約一筆、查出來，看得到「改期」與「取消這筆預約」。 */
 export async function openPatientRescheduleControls(page: Page): Promise<void> {
+  await page.goto('/booking');
+  await page.evaluate(() => window.localStorage.clear());
+  await page.reload();
+  await styled(page, 'patient-brand');
+  await toRescheduleControls(page);
+}
+
+/** 同上，預約頁已經開好、是空的。 */
+export async function toRescheduleControls(
+  page: Page,
+  tap: Tap = click
+): Promise<void> {
   const identity = {
     name: '改期品質患者',
     phone: '0977000222',
     birth: { month: '04', day: '18' }
   };
-  await page.goto('/booking');
-  await page.evaluate(() => window.localStorage.clear());
-  await page.reload();
-  await styled(page, 'patient-brand');
-  await createPatientInitialBooking(page, identity);
+  await createPatientInitialBooking(page, identity, tap);
   await makeLatestBookingSelfCancellable(page);
-  await lookupBooking(page, { phone: identity.phone, birth: identity.birth });
+  await lookupBooking(page, identity, tap);
   await expect(page.locator('[data-managed-reschedule]')).toBeVisible();
 }

@@ -16,6 +16,7 @@ import {
   showPanel,
   markVisitArrived,
   seedAppointmentCopies,
+  seedBooked,
   setWorkbenchTime,
   settingsReady,
   showAllAppointments,
@@ -311,7 +312,7 @@ test.describe('櫃台處理清單', () => {
     expect(await lefts(0)).toEqual(await lefts(1));
   });
 
-  test('手機寬度一列一顆打開鈕，電話只留末三碼', async ({ page }) => {
+  test('手機寬度一列一顆打開鈕，電話寫完整號碼', async ({ page }) => {
     await login(page);
     await createBooking(page);
     await showAllAppointments(page);
@@ -319,9 +320,8 @@ test.describe('櫃台處理清單', () => {
 
     const row = page.locator('#appointments li[data-appointment-card]').first();
     await expect(row.locator('button.appt-open')).toBeVisible();
-    await expect(row.locator('.phone-tail')).toBeVisible();
-    await expect(row.locator('.phone-tail')).toContainText('末三碼');
-    await expect(row.locator('.phone-full')).toBeHidden();
+    await expect(row.locator('.appt-phone')).toBeVisible();
+    await expect(row.locator('.appt-phone')).toHaveText(/^\d{10}$/);
     const open = await row.locator('button.appt-open').boundingBox();
     expect(open?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
@@ -505,9 +505,9 @@ test.describe('批次選取與批次操作', () => {
     // 不能按的寫明原因，報讀也接在按鈕上；能按的「取消預約」沒有。
     const batchCancel = page.locator('#appointment-batch-cancel');
     const why = page.locator('#appointment-batch-why');
-    await expect(why).toHaveText('還沒開始的預約不能記爽約。');
+    await expect(why).toHaveText('還沒開始的預約不能標記爽約。');
     await expect(batchNoShow).toHaveAccessibleDescription(
-      '還沒開始的預約不能記爽約。'
+      '還沒開始的預約不能標記爽約。'
     );
     await expect(batchCancel).toBeEnabled();
     await expect(batchCancel).toHaveAccessibleDescription('');
@@ -576,7 +576,7 @@ test.describe('批次選取與批次操作', () => {
 
     // 一起勾：哪一種、幾筆擋住寫清楚，兩顆都接到同一句。
     await page.locator('#appointment-select-all').check();
-    const reason = '已記爽約 1 筆，不能一起取消或記爽約。';
+    const reason = '已標記爽約 1 筆，不能一起取消或標記爽約。';
     await expect(page.locator('#appointment-batch-why')).toHaveText(reason);
     for (const key of ['cancel', 'no-show']) {
       const button = page.locator(`#appointment-batch-${key}`);
@@ -1083,15 +1083,19 @@ test.describe('工作臺預約生命週期', () => {
   // 「約回診」會先後要求畫初診、回診兩次月曆。月曆程式還在下載時，兩次誰先等到
   // 不一定；後要求的那一次才算數，否則畫面寫回診、列的卻是初診的時段。
   test('約回診時月曆程式下載得慢，列出來的仍是回診時段', async ({ page }) => {
-    await login(page);
-    await createBooking(page);
-    await showAllAppointments(page);
-    await finishVisit(page);
-    const form = page.locator('#follow-up-list [data-follow-up-form]').first();
-    await form.locator('select[name="status"]').selectOption('required');
-    await form.locator('button[type="submit"]').click();
-    await expect(page.locator('#status')).toContainText('回診指示已登錄');
-    await showPanel(page, 'appointments-section');
+    // 登入、建立、看診、登錄回診指示這一段畫面，上一條測試走過。
+    await seedBooked(page, (state) => {
+      const [booked] = state['appointments'];
+      booked.status = 'completed';
+      state['followUps'] = [
+        {
+          appointmentId: booked.id,
+          patientId: booked.patientId,
+          status: 'required',
+          decidedAt: booked.createdAt
+        }
+      ];
+    });
     await page.route('**/modules/slot-*.js', async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 300));
       await route.continue();
@@ -1100,8 +1104,8 @@ test.describe('工作臺預約生命週期', () => {
     const slots = page.locator('#slots');
     // 先後顛倒不是每次都發生：重新載入幾次，每次都要是回診時段。
     for (let round = 0; round < 3; round += 1) {
-      await page.goto('/staff#appointments-section');
-      await page.reload();
+      // 網址每次不同才會整頁重新載入：只差井號的不會。
+      await page.goto(`/staff?round=${round}#appointments-section`);
       await showAllAppointments(page);
       await openCard(card);
       await card.locator('[data-follow-up-book]').click();

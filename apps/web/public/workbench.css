@@ -440,7 +440,7 @@ a.button {
   display: inline-flex;
 }
 /* 今天頁上面幾行的間距先寫好（和 workbench-daily.css 同值）：等那一份載入才改，
-   減少動態時清單會多跳一格。 */
+   清單會跟著跳一下。 */
 #today-summary {
   margin: 0;
 }
@@ -1453,11 +1453,16 @@ a.button {
 .nowrap {
   white-space: nowrap;
 }
-/* 引號裡的按鈕名、短詞切成的一塊：整塊換到下一行，放大到比整行還寬才在裡面斷。 */
+/* 引號裡的按鈕名、短詞切成的一塊：整塊換到下一行，放大到比整行還寬才在裡面斷。前後的換行點
+   報讀時不唸；inline-block 與 <wbr> 都會讓報讀名稱多出空格（modules/ui-format.js）。 */
 .phrase {
-  display: inline-block;
-  max-width: 100%;
   overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.phrase::before,
+.phrase::after {
+  content: '\200b';
+  content: '\200b' / '';
 }
 /* styles.css 讓下拉可以比選項文字窄（min-width: 0）；WebKit 不會自己裁掉放不下的
    選項文字，它會撐出頁面的水平捲動（320 寬、文字 200% 時多出 34px，E2b 第四輪 #1）。 */
@@ -2145,4 +2150,124 @@ select {
   ) {
   overflow-wrap: anywhere;
   word-break: keep-all;
+}
+
+/* 選時段的月曆，格子的大小與排列。真的月曆（slot-calendar.js）和載好之前先佔的位子
+   （slot-hold.js）用同一份，換上去的時候下面的東西不會移動；顏色與狀態在 slot-calendar.css。 */
+.slot-host {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.sc {
+  container-type: inline-size;
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.sc-nav {
+  align-items: center;
+  display: grid;
+  gap: var(--space-2xs);
+  grid-template-columns: var(--control-height-md) minmax(0, 1fr) var(
+      --control-height-md
+    );
+}
+.sc-nav-button,
+.sc-month {
+  min-height: var(--control-height-md);
+}
+.sc-month-body {
+  position: relative;
+}
+.sc-grid {
+  display: grid;
+  gap: var(--space-3xs);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.sc-listed {
+  display: none;
+}
+.sc-day {
+  border: 1px solid transparent;
+  display: grid;
+  font: inherit;
+  font-weight: var(--weight-bold);
+  min-height: var(--control-height-md);
+  min-width: 0;
+  padding: 0;
+  place-items: center;
+}
+/* 「今天」「原本」寫在數字下面，不用另外猜底線的意思。 */
+.sc-day small {
+  display: block;
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: 1.2;
+}
+.sc-day:has(small) {
+  padding-block: var(--space-2xs) var(--space-3xs);
+}
+.sc-times {
+  display: grid;
+  gap: var(--space-xs);
+}
+.sc-note,
+.sc-picked {
+  font-size: var(--text-body);
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: wrap;
+  word-break: keep-all;
+}
+.sc-note {
+  color: var(--ink-muted);
+}
+/* 正在讀、讀不到：蓋在調淡的日期上面，下面的內容不跟著跳動。 */
+.sc-status {
+  align-content: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-2xs);
+  inset: 50% auto auto 50%;
+  justify-items: center;
+  max-width: 100%;
+  padding: var(--space-xs) min(var(--space-sm), 5vw);
+  position: absolute;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  width: max-content;
+}
+.sc-status > p {
+  color: var(--ink);
+  font-size: var(--text-body);
+  margin: 0;
+}
+.is-hold :is(.sc-nav, .sc-grid, .sc-times > *) {
+  visibility: hidden;
+}
+/* 七欄各放不下 44px（320px 手機、放大字級）時改成清單：只列有時段的日子，日期旁寫星期，
+   不再需要星期列與空格。寬度用 rem，字放大時門檻跟著變大。 */
+@container (max-width: 19.99rem) {
+  .sc-nav {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sc-month {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  .sc-grid {
+    gap: var(--space-2xs);
+    grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+    min-height: 8rem;
+  }
+  .sc-weekday,
+  .sc-blank,
+  .sc .sc-day.is-empty {
+    display: none;
+  }
+  .sc-listed {
+    display: inline;
+  }
 }

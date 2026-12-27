@@ -319,3 +319,34 @@ test('按著的時候剛好到了每分鐘自己重畫的那一刻：按鈕不�
   expect(await clicks()).toEqual([true]);
   await expect(page.locator('[data-old]')).toHaveCount(0);
 });
+
+test('按著成功的訊息時剛好滿六秒：放開才離開頂端', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // 時鐘先裝好，再包它的 setTimeout。
+  await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
+  await page.addInitScript(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
+      if (ms !== 6_000) return real(run, ms, ...rest);
+      Object.assign(window, { sixSeconds: run });
+      return 0;
+    }) as typeof window.setTimeout;
+  });
+  await openToday(page);
+  const card = cardA(page);
+  await openCard(card);
+  await card.locator('.appt-note-input').fill('要輪椅');
+  await card
+    .locator('.notes-form')
+    .getByRole('button', { name: '儲存' })
+    .click();
+  const status = page.locator('#status');
+  await expect(status).toContainText('備註已更新');
+  await status.dispatchEvent('pointerdown', { pointerId: 7 });
+  await page.evaluate(() =>
+    (window as unknown as { sixSeconds: () => void }).sixSeconds()
+  );
+  await expect(status).not.toHaveAttribute('data-settled');
+  await status.dispatchEvent('pointercancel', { pointerId: 7 });
+  await expect(status).toHaveAttribute('data-settled');
+});

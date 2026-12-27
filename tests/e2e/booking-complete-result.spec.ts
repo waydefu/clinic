@@ -8,7 +8,8 @@ import {
   openSlots,
   toReturnForm
 } from './support/online-booking';
-import { click, pickRescheduleSlot, styled, type Tap } from './support/patient';
+import { pickRescheduleSlot, styled } from './support/patient';
+import { click, press, type Tap } from './support/tap';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
 
@@ -53,64 +54,9 @@ async function expectCalendar(page: Page, startsAt: string) {
   );
 }
 
-/**
- * 按下去，但不等按鈕連續兩格不動。Playwright 的點擊會等；CI 的 WebKit 慢的時候，等這
- * 兩格的中位數是 0.4 秒，占點擊時間的八成。一條測試按十幾次，就離 30 秒很近。
- *
- * 其他檢查照舊：沒停用、看得到、正中央沒被蓋住，最多等 5 秒。檢查和按下是同一個 task，
- * 不會按空。事件照滑鼠的順序送：產品從 `mousedown` 起算「按著」，`detail` 是 0 會當成鍵盤。
- *
- * 測不到的：按下到放開之間版面移動。真的滑鼠那一下會落空，`press` 照樣送出。
- *
- * 真的用滑鼠點的留在：「關掉視窗之後結果才到」每一條（開視窗、改期、取消、關閉）、
- * 「診所幫忙改了時間或取消」（查詢其他預約）、「斷線後按重試」、「按過再約一筆之後才到」，
- * 以及走完整個訂位流程的「建立預約回了成功、內容卻斷掉」。
- */
-const press: Tap = (target) =>
-  expect
-    .poll(
-      () =>
-        target.evaluate((node) => {
-          const button = node as HTMLElement;
-          if (
-            button.matches(':disabled') ||
-            button.closest('[aria-disabled="true"]') !== null
-          )
-            return '停用中';
-          const middle = () => {
-            const box = button.getBoundingClientRect();
-            return {
-              clientX: box.x + box.width / 2,
-              clientY: box.y + box.height / 2
-            };
-          };
-          const reachable = () => {
-            const { clientX, clientY } = middle();
-            return button.contains(document.elementFromPoint(clientX, clientY));
-          };
-          if (!reachable())
-            button.scrollIntoView({ block: 'center', behavior: 'instant' });
-          if (!reachable()) return '看不到，或被蓋住';
-          const mouse = {
-            ...middle(),
-            bubbles: true,
-            cancelable: true,
-            composed: true,
-            view: window,
-            detail: 1
-          };
-          const pointer = { ...mouse, pointerId: 1, pointerType: 'mouse' };
-          button.dispatchEvent(new PointerEvent('pointerdown', pointer));
-          if (button.dispatchEvent(new MouseEvent('mousedown', mouse)))
-            button.focus({ preventScroll: true });
-          button.dispatchEvent(new PointerEvent('pointerup', pointer));
-          button.dispatchEvent(new MouseEvent('mouseup', mouse));
-          button.dispatchEvent(new MouseEvent('click', mouse));
-          return '按了';
-        }),
-      { intervals: [20, 50, 100] }
-    )
-    .toBe('按了');
+// 這個檔的準備步驟用 `press`，不用滑鼠。真的用滑鼠點的留在：「關掉視窗之後結果才到」每一條
+// （開視窗、改期、取消、關閉）、「診所幫忙改了時間或取消」（查詢其他預約）、「斷線後按重試」、
+// 「按過再約一筆之後才到」，以及走完整個訂位流程的「建立預約回了成功、內容卻斷掉」。
 
 /** 約好一筆回診，停在完成頁；改期與取消的答覆由測試決定什麼時候回來。 */
 async function complete(page: Page) {
@@ -791,7 +737,8 @@ const retry = (page: Page) =>
   press(lookupStatus(page).getByRole('button', { name: '重試' }));
 
 // 先送出的那一次（A）晚回來。規則：晚送出、而且真的換過內容的，不被早送出的蓋掉；
-// 查詢只讀到原本的時間時，A 還是算數。
+// 查詢只讀到原本的時間時，A 還是算數。唯一例外是取消成功：取消了就不能再改，不看先後
+// 一律換成「預約已取消」，時間寫完成頁上最新的那個。
 test.describe('先送出的晚回來：後來發生的事 × 最後的結果', () => {
   type Look = {
     title: string;
@@ -817,6 +764,10 @@ test.describe('先送出的晚回來：後來發生的事 × 最後的結果', (
   const CANCELLED: Look = {
     title: '預約已取消',
     text: /^2027年1月13日 星期三\s*15:00\s*已取消$/
+  };
+  const LATEST_CANCELLED: Look = {
+    title: '預約已取消',
+    text: /^2027年1月16日 星期六\s*16:00\s*已取消$/
   };
 
   async function expectLook(page: Page, look: Look) {
@@ -917,7 +868,15 @@ test.describe('先送出的晚回來：後來發生的事 × 最後的結果', (
           await expectLook(page, after);
           await answer(reply);
           await settled(page);
-          await expectLook(page, counts ? look : after);
+          const cancelled = first === '取消' && result === '成功';
+          await expectLook(
+            page,
+            counts
+              ? look
+              : cancelled && after === TO_LATEST
+                ? LATEST_CANCELLED
+                : after
+          );
         });
 
     // 查詢只確認了後來那一次沒有改成；更早的這一次還沒有答覆，成功了照樣算數。
@@ -953,6 +912,21 @@ test.describe('先送出的晚回來：後來發生的事 × 最後的結果', (
       await expectLook(page, TO_LATEST);
     });
   }
+
+  test('取消成功之後，更晚送出的改期才回來：仍然是已取消', async ({ page }) => {
+    const { take } = await complete(page);
+    await openCard(page);
+    await cancel(page);
+    const first = await take(1);
+    await look(page, { startsAt: FIRST });
+    await reschedule(page);
+    const second = await take(2);
+    await first.answer();
+    await expectLook(page, CANCELLED);
+    await second.answer({ startsAt: LATEST });
+    await settled(page);
+    await expectLook(page, CANCELLED);
+  });
 });
 
 test.describe('結果不明之後再送', () => {
@@ -1029,6 +1003,27 @@ test.describe('結果不明之後再送', () => {
     await settled(page);
     expect(new Set(sent.map(({ key }) => key)).size).toBe(3);
     await expect(google(page)).toBeHidden();
+  });
+
+  test('超過五分鐘的「重試」又不明，再重試被拒絕：最早那一次仍然不明，不放回來', async ({
+    page
+  }) => {
+    const { take, sent } = await complete(page);
+    await openCard(page);
+    await reschedule(page);
+    await (await take(1)).answer(LOST);
+    await expect(google(page)).toBeHidden();
+    await page.clock.setFixedTime(new Date(Date.parse(NOW) + 301_000));
+    await retry(page);
+    await (await take(2)).answer(LOST);
+    await expect(lookupStatus(page)).toHaveAttribute('data-state', 'error');
+    await retry(page);
+    await (await take(3)).answer(REFUSED);
+    await settled(page);
+    expect(sent[1]!.key).not.toBe(sent[0]!.key);
+    expect(sent[2]!.key).toBe(sent[1]!.key);
+    await expect(google(page)).toBeHidden();
+    await expect(reminder(page)).toBeHidden();
   });
 
   test('超過五分鐘才按「重試」：是新的請求，被拒絕也不放回來', async ({

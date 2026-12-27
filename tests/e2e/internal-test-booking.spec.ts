@@ -3445,10 +3445,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await expect(
       page.locator('#communications-section .section-description').first()
-    ).toContainText('線上版由系統管理者設定');
+    ).toContainText('維護時間由系統管理者設定，這裡不能改。');
     await expect(
       page.locator('#audit-section .section-description').first()
-    ).toContainText('稽核紀錄由伺服器保存');
+    ).toContainText('稽核紀錄存在伺服器，這裡不列出');
   });
 
   // 公告表單線上打開：存草稿、發布、版本不符、離線都有訊息；櫃台看不到也不發請求。

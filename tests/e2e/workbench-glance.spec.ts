@@ -271,7 +271,7 @@ test.describe('今天頁與本週頁的數字', () => {
     await openCard(card);
     const noShow = card.locator('[data-appointment-action="no_show"]');
     await expect(noShow).toBeHidden();
-    await expect(card).not.toContainText('預約開始後才能記爽約');
+    await expect(card).not.toContainText('預約開始後才能標記爽約');
     await page.clock.setFixedTime(new Date(at('14:31')));
     await page.clock.runFor(61_000);
     await expect(noShow).toBeVisible();
@@ -834,7 +834,7 @@ test.describe('回診頁', () => {
     await showPanel(page, 'follow-up-section');
     await expect(page.locator('#follow-up-summary button')).toHaveText([
       '要打 2',
-      '過了時間 1'
+      '另有過了時間 1'
     ]);
     const list = page.locator('#contact-list');
     await expect(list.locator('.contact-aside')).toHaveText([
@@ -1759,7 +1759,7 @@ test.describe('預約卡片', () => {
       const [noShow, cancel, hint, print, group] = await boxes(
         risk.getByRole('button', { name: '爽約' }),
         risk.getByRole('button', { name: '取消預約' }),
-        risk.getByText('預約開始後才能記爽約'),
+        risk.getByText('預約開始後才能標記爽約'),
         card.getByRole('button', { name: '列印到診單' }),
         risk
       );
@@ -1876,12 +1876,12 @@ test.describe('預約卡片', () => {
     await expect(caret).not.toHaveCSS('transform', 'none');
   });
 
-  test('手機上指派選單旁邊寫「諮詢師」，末三碼寫明是電話', async ({ page }) => {
+  test('手機上指派選單旁邊寫「諮詢師」，電話寫完整號碼', async ({ page }) => {
     await openStaff(page, { rows: DAY() });
     const card = row(page, '陳小安');
     await expect(card.locator('.consultant-label')).toBeVisible();
     await expect(card.locator('.consultant-label')).toHaveText('諮詢師');
-    await expect(card).toContainText('電話末三碼 678');
+    await expect(card.locator('.appt-phone')).toHaveText('0912345678');
   });
 });
 
@@ -2642,7 +2642,7 @@ test.describe('諮詢師與時間底色', () => {
           card.getByText(phone, { exact: true }),
           card.locator('.consultant-label'),
           card.locator('.consultant-select'),
-          card.locator('.phone-full')
+          card.locator('.appt-phone')
         );
         // 電話緊接在初診下面，不被旁邊的選單往下推。
         expect(tel.y - kind.bottom, name).toBeLessThan(8);
@@ -2705,7 +2705,7 @@ test.describe('諮詢師與時間底色', () => {
       const risk = card.locator('.appt-risk');
       await expect(risk).toHaveCSS('border-inline-start-width', '0px');
       expect(
-        await linesOf(risk.getByText('預約開始後才能記爽約'))
+        await linesOf(risk.getByText('預約開始後才能標記爽約'))
       ).toHaveLength(1);
     });
 });

@@ -57,7 +57,16 @@ import {
   userErrorMessage
 } from './modules/api-client.js';
 import { runPendingAction } from './modules/async-action.js';
-import { scrollBehavior, scrollToElement } from './modules/scroll-motion.js';
+import {
+  browserKeepsPlace,
+  glideTo,
+  gliding,
+  holdHeight,
+  moveBy,
+  moveTo,
+  scrollToElement,
+  showNow
+} from './modules/scroll-motion.js';
 
 const identityKeyStorage = 'beauessence_patient_last_identity';
 const isOnline = !['127.0.0.1', 'localhost'].includes(window.location.hostname);
@@ -404,16 +413,15 @@ function settle(panel, behavior) {
   const want =
     headerBottom +
     1.25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const top = Math.min(
-    ...[document.querySelector('.booking-stepper'), progress, panel]
-      .filter((element) => element.offsetHeight > 0)
-      .map((element) => element.getBoundingClientRect().top)
-  );
-  if (top < want || top > window.innerHeight * 0.72)
-    window.scrollTo({
-      top: window.scrollY + top - want,
-      behavior: behavior ?? scrollBehavior()
-    });
+  const top = () =>
+    Math.min(
+      ...[document.querySelector('.booking-stepper'), progress, panel]
+        .filter((element) => element.offsetHeight > 0)
+        .map((element) => element.getBoundingClientRect().top)
+    );
+  // 上一步還在平滑捲動：也要換成這一步的終點。
+  if (gliding() || top() < want || top() > window.innerHeight * 0.72)
+    glideTo(panel, header, () => window.scrollY + top() - want, behavior);
 }
 
 function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
@@ -759,6 +767,9 @@ const calendar = {
 
 // 第二步與查詢視窗的改期共用；`slots` 至少要有一個。
 function drawCalendar(view, slots) {
+  holdHeight(view.list.parentElement, () => fillCalendar(view, slots));
+}
+function fillCalendar(view, slots) {
   view.list.style.minHeight = '';
   const groups = groupSlotsByDate(slots);
   const months = [...new Set(groups.map((group) => group.key.slice(0, 7)))];
@@ -852,7 +863,7 @@ function bindCalendar(view, redraw) {
       const offset = event.key === 'ArrowRight' ? 1 : -1;
       const next = tabs[(current + offset + tabs.length) % tabs.length];
       activate(next.getAttribute(attr));
-      document.activeElement.scrollIntoView({ block: 'nearest' });
+      showNow(document.activeElement);
     });
   }
 }
@@ -1744,7 +1755,8 @@ async function loadBookingCards() {
       // 等結果時關掉視窗、已經捲過標題的人，不把他拉回來，眼前的內容留在原地。
       if (inView || document.querySelector('#booking-management-dialog[open]'))
         settle(bookingResultPanel, 'instant');
-      else window.scrollTo({ top: from + end() - before, behavior: 'instant' });
+      else if (gliding()) moveBy(0);
+      else moveTo(from + end() - before);
     },
     shortWhen,
     whenHtml,
@@ -1829,7 +1841,7 @@ function renderManagedAppointments() {
 function openBookingManagement(trigger, title = '查詢／取消回診') {
   if (bookingSubmissionPending) return;
   elements['booking-management-heading'].innerHTML = assertRenderable(
-    title.replace('／', '／<wbr>')
+    title.replace('／', '／<span class="cut"></span>')
   );
   elements['booking-management-close'].setAttribute(
     'aria-label',
@@ -2133,7 +2145,7 @@ if (apiMode) {
 
 // 換步驟時自己量、自己捲。Safari 27 起的捲動錨定（內容高度一變就跟著挪捲動位置）會在
 // 平滑捲動途中再挪一次：換到第二步時捲過頭好幾百 px，整張卡片跑到畫面外。
-document.documentElement.style.setProperty('overflow-anchor', 'none');
+browserKeepsPlace(false);
 
 // 頁首在窄寬會折成兩列（320 寬 108px）：捲動對齊與黏頂狀態列用實際高度，焦點才不被蓋住。
 // 寫成行內樣式：用固定高度的那兩條在 clinic-booking.css（官網凍結檔），不能改。

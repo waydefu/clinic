@@ -245,8 +245,6 @@ export const itemText = (label) =>
 export const whatLine = (appointment) =>
   `${BOOKING_KIND_LABELS[appointment.bookingKind] ?? ''} ${itemText(appointment.itemLabel)}`.trim();
 
-const lastDigits = (phone) => String(phone).replace(/\D/g, '').slice(-3);
-
 /**
  * 一列（今天與找預約共用）。展開的卡片由 appointment-card.js 接在 .appt-line 後面。
  * options：find（找預約的列）、selected、next（下一位）、canManageFollowUp、
@@ -273,11 +271,7 @@ function appointmentRow(state, entry, options) {
   const chips = noteChips(state, entry);
   const statusHtml = `<span class="appt-status is-${key}">${statusIcon(key)}<span>${STATUS_ROW[key][0]}</span></span>`;
   const whatHtml = `<span class="appt-what"><span class="appt-kindline"><span class="appt-kind is-${kind === 'follow_up' ? 'follow' : 'initial'}">${escapeHtml(BOOKING_KIND_LABELS[kind] ?? '')}</span><span class="appt-item">${escapeHtml(itemText(appointment.itemLabel))}</span></span>${chips === '' ? '' : `<span class="appt-tags">${chips}</span>`}</span>`;
-  const phoneHtml = `<span class="appt-phone">${
-    phone === ''
-      ? ''
-      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">電話末三碼 <span class="nowrap">${escapeHtml(lastDigits(phone))}</span></span>`
-  }</span>`;
+  const phoneHtml = `<span class="appt-phone">${escapeHtml(phone)}</span>`;
   const consultant = options.cell?.(appointment) ?? '';
   const consultantHtml =
     consultant === ''
@@ -390,7 +384,7 @@ function endedTodo(ended) {
       count(({ appointment, decision }) =>
         needsInstruction(appointment, decision)
       ),
-      '<wbr>還沒登錄<wbr>回診'
+      '<span class="cut"></span>還沒登錄<span class="cut"></span>回診'
     ],
     [
       count(({ appointment }) => appointment.identityReviewRequired === true),
@@ -401,7 +395,7 @@ function endedTodo(ended) {
   return parts
     .map(
       ([number, text], index) =>
-        `<span class="appt-todo">${index === 0 ? '（' : ''}${number}\u00a0位${text}${index === parts.length - 1 ? '）' : '，'}</span>`
+        `<span class="appt-todo phrase"><span class="nowrap">${index === 0 ? '（' : ''}${number}\u00a0位</span>${text}${index === parts.length - 1 ? '）' : '，'}</span>`
     )
     .join('');
 }
@@ -697,7 +691,7 @@ export function renderNextUp(state, now = Date.now()) {
     .filter(([text]) => Boolean(text))
     .map(([text, attrs = '']) => `<span${attrs}>${escapeHtml(text)}</span>`)
     .join('');
-  return `<button class="next-up-open is-${tint}" type="button" data-appointment-open="${escapeHtml(next.id)}" data-next-up-open="${escapeHtml(next.id)}"><span class="next-up-time"><strong><span class="visually-hidden">${period} </span>${escapeHtml(formatTime(next.startsAt))}</strong></span><span class="next-up-body"><span class="next-up-lead">下一位會到的，<wbr><span class="nowrap">${awayText(Date.parse(next.startsAt), now)}</span></span><span class="next-up-name">${escapeHtml(patientLabel(state, next.patientId))}</span></span><span class="next-up-meta">${meta}</span></button>`;
+  return `<button class="next-up-open is-${tint}" type="button" data-appointment-open="${escapeHtml(next.id)}" data-next-up-open="${escapeHtml(next.id)}"><span class="next-up-time"><strong><span class="visually-hidden">${period} </span>${escapeHtml(formatTime(next.startsAt))}</strong></span><span class="next-up-body"><span class="next-up-lead">下一位會到的，<span class="cut"></span><span class="nowrap">${awayText(Date.parse(next.startsAt), now)}</span></span><span class="next-up-name">${escapeHtml(patientLabel(state, next.patientId))}</span></span><span class="next-up-meta">${meta}</span></button>`;
 }
 
 /**

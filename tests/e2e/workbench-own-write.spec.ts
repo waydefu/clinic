@@ -153,7 +153,9 @@ async function start(page: Page) {
   // Chromium 會自己補捲動，iPhone 的 Safari 不會：關掉才量得出按鈕有沒有移走。
   // 合成的名單很短，捲到底時上面的東西收起來也看不出按鈕移動：下面加長，像真的一整天。
   await page.evaluate(() => {
-    document.documentElement.style.setProperty('overflow-anchor', 'none');
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('html, body { overflow-anchor: none !important; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     document.body.style.setProperty('padding-bottom', '200vh');
   });
   return served;
