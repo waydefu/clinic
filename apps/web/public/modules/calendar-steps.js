@@ -97,8 +97,6 @@ export async function createSteps(k) {
   for (const [id, step] of Object.entries(progress()))
     if (Math.abs(step) > 5) lost.set(id, [{ label: SET_BUSY, at: 0 }]);
   const find = (id) => candidates.find((item) => item.candidateId === id);
-  const timeOf = ({ startsAt, endsAt }) =>
-    startsAt && endsAt ? k.rangeParts(startsAt, endsAt) : undefined;
 
   function button(label, primary, onClick) {
     const node = newButton(label, primary);
@@ -194,8 +192,8 @@ export async function createSteps(k) {
     head.append(title, button('關閉', false, shut));
     // 和清單同一種大時間；Google 上的讀不出來就寫診所那一筆的。
     const when = textNode('p', 'cp-value', '');
-    const google = timeOf(candidate);
-    const clinic = google ? undefined : timeOf(candidate.before ?? {});
+    const google = k.timed(candidate);
+    const clinic = google ? undefined : k.timed(candidate.before);
     if (clinic) when.append('診所：');
     if (google ?? clinic) when.append(...k.whenSpans(google ?? clinic));
     else when.append('讀不到時間');
@@ -472,7 +470,7 @@ export async function createSteps(k) {
         continue;
       const { candidate = { candidateId: id }, before = [] } =
         taken.get(id) ?? {};
-      const time = timeOf(candidate);
+      const time = k.timed(candidate);
       const place = textNode('li', 'cp-list-item cp-remind', '');
       place.dataset.remind = id;
       // 換到別的分類就先收起來，和「要看一下」的卡片一樣。
@@ -600,7 +598,7 @@ export async function createSteps(k) {
     });
   const reviews = { book: review(stepTakenOff), none: review(closeAndTell) };
   function reject(candidate) {
-    const time = timeOf(candidate);
+    const time = k.timed(candidate);
     const send = reviews[sheet.kind];
     return button(STEPS[1], true, (node) =>
       send(candidate, 'reject', {}, node, {
@@ -707,7 +705,8 @@ export async function createSteps(k) {
       <p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-busy-error" hidden></p>`);
     const field = (name) => form.querySelector(`[name="${name}"]`);
     const times = form.querySelector('[data-busy-time]');
-    const known = timeOf(candidate) !== undefined;
+    // 整天的沒有幾點可以帶，一樣請人選。
+    const known = Boolean(candidate.startsAt && candidate.endsAt);
     times.hidden = known;
     form.querySelector('[data-busy-note]').textContent = known
       ? '這段時間會設成不開放。時間不對可以改。'

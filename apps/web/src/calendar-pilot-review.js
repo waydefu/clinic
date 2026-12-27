@@ -81,13 +81,33 @@ export function rangeParts(startsAt, endsAt) {
 export const slotParts = (startsAt) =>
   rangeParts(startsAt, Date.parse(startsAt) + SLOT_MS);
 
+/** 台北那一天的 00:00。日期沒有時區，先帶上台北的時差，才不會差一天。 */
+const dayStart = (date) => `${date}T00:00:00+08:00`;
+
+/** 事件從哪一刻開始；整天的沒有幾點，用第一天的 00:00。排順序和開日曆那一天用。 */
+export const eventStart = ({ startsAt, allDay }) =>
+  startsAt || (allDay && dayStart(allDay.startDate));
+
+/**
+ * 整天的事件：「12月27日（日）」「整天」，跨多天寫第一天與最後一天。Google 的結束日
+ * 不含當天，前一天才是最後一天。
+ */
+export function allDayParts({ startDate, endDate }) {
+  const first = taipeiDay(dayStart(startDate)).label;
+  if (endDate === undefined) return [first, '整天'];
+  const last = taipeiDay(Date.parse(dayStart(endDate)) - 1).label;
+  return [`${first}–${last}`, '整天'];
+}
+
 export const CLINIC_SOURCE = '診所';
 export const GOOGLE_SOURCE = 'Google 日曆';
 export const NO_CLINIC = '診所沒有這筆';
 const TIME_FIELD = '時間';
 
-function timed(item, startOnly) {
-  if (!item?.startsAt || !item?.endsAt) return null;
+/** 一邊的日期與時間：有幾點的寫幾點，整天的寫日期；讀不到就是 null。 */
+export function timed(item, startOnly) {
+  if (!item?.startsAt || !item?.endsAt)
+    return item?.allDay ? allDayParts(item.allDay) : null;
   return startOnly
     ? timeParts(item.startsAt)
     : rangeParts(item.startsAt, item.endsAt);
@@ -263,13 +283,16 @@ const isPendingMove = (candidate) =>
   candidate.kind === 'update_appointment' && candidate.status === 'pending';
 
 /**
- * 依預約日期由近到遠排（兩邊不同時看較早的那一個）；讀不到時間的留在最後，照原本
- * 的先後。只影響畫面：清單由伺服器一次給完，沒有分頁。
+ * 依預約日期由近到遠排（兩邊不同時看較早的那一個）；整天的排在那一天有時間的前面，
+ * 跨多天看第一天。讀不到日期的留在最後，照原本的先後。只影響畫面：清單由伺服器一次
+ * 給完，沒有分頁。
  */
 export const byDate = (candidates) => {
-  const day = ({ before, startsAt }) =>
+  const day = (candidate) =>
     Math.min(
-      ...[before?.startsAt, startsAt].map((at) => Date.parse(at) || Infinity)
+      ...[candidate.before?.startsAt, eventStart(candidate)].map(
+        (at) => Date.parse(at) || Infinity
+      )
     );
   return candidates.sort((a, b) => day(a) - day(b) || 0);
 };
@@ -293,7 +316,7 @@ export const needsBooking = (candidate, now = Date.now()) =>
     (isPendingMove(candidate) &&
       Date.parse(candidate.before.startsAt) < now + 86_400_000));
 
-/** Google 日曆上的那一天；沒有時間的（整天的）只打開日曆。 */
+/** Google 日曆上的那一天；讀不到是哪一天的只打開日曆。 */
 export const googleDayUrl = (iso) =>
   `https://calendar.google.com/calendar/r${iso ? `/day/${taipeiDay(iso).key.replaceAll('-', '/')}` : ''}`;
 

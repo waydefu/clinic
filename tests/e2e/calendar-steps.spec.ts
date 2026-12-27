@@ -1685,6 +1685,44 @@ test.describe('忙碌', () => {
     });
   });
 
+  // OWNER-ANSWERS-2026-12-27：寫出是哪一天，但不會變成某個時間。
+  test('整天的事件：步驟單寫出是哪一天，時間還是請人選', async ({ page }) => {
+    const state = await open(page, {
+      candidates: [
+        unknown({
+          startsAt: null,
+          endsAt: null,
+          allDay: { startDate: '2030-09-10', endDate: '2030-09-12' }
+        })
+      ]
+    });
+    await expect(
+      card(page).getByRole('link', { name: '看 Google 上的標題' })
+    ).toHaveAttribute(
+      'href',
+      'https://calendar.google.com/calendar/r/day/2030/9/10'
+    );
+    await row(page, '忙碌').click();
+    const dialog = sheet(page, '忙碌');
+    await expect(dialog.locator('.cp-value')).toHaveText(
+      '9月10日（二）–9月11日（三）整天'
+    );
+    await expect(dialog.locator('[name="busyStartDate"]')).toHaveValue('');
+    await expect(dialog.locator('[name="busyStartTime"]')).toHaveValue('');
+    await dialog.getByRole('button', { name: '關閉' }).click();
+    await row(page, '都不是').click();
+    await sheet(page, '都不是')
+      .getByRole('button', { name: '不採用這筆事件' })
+      .click();
+    await expect(
+      page.getByText('已處理這一筆 9月10日（二）–9月11日（三）整天。')
+    ).toBeVisible();
+    expect(state.decisions[0]?.body).toEqual({
+      idempotencyKey: expect.any(String),
+      expectedVersion: 3
+    });
+  });
+
   test('讀不到時間：直接給時間欄位，整天也可以', async ({ page }) => {
     const state = await open(page, {
       candidates: [unknown({ startsAt: null, endsAt: null })]

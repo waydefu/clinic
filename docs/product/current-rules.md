@@ -410,7 +410,7 @@
 - **採用日曆時間不限多遠**：員工審核時採用日曆上的時間，不受客人自己預約的期限限制。（[BOOKING-HORIZON-2026-12-17](phase-1-decision-register.md#booking-horizon-2026-12-17客人自己約最遠-3-個月櫃台不限)）
 - **日曆工具放在維護者頁**：日曆來源、合成預約工具與已核准的時段都在維護者頁。日曆審核頁留同步摘要與待審清單；有還沒送到 Google 日曆的預約，或日曆上要看一下的接手時，最上面另有通知區。日曆來源的查看、驗證、切換、退回只有維護者能做。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[PERF-CALENDAR-NOTICES-2026-12-18](phase-1-decision-register.md#perf-calendar-notices-2026-12-18日曆審核頁的通知區另立一桶)）
 - **切換來源失敗**：新的日曆來源切換失敗時，舊來源照舊使用。（[CAL-PILOT D-009／D-016 synthetic-…](phase-1-decision-register.md#cal-pilot-d-009d-016-synthetic-only-sub-scope-approval--2026-08-28)）
-- **整天的事件**：待審卡片寫出是哪一天。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
+- **整天的事件**：待審卡片寫出是哪一天，照那一天排，排在當天有時間的前面；讀不到日期的排最後。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
 
 ### 手建事件轉成預約
 
@@ -912,7 +912,7 @@ a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診�
 667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
-bd1c2b91d5a5 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
+e48c41bd7f34 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
