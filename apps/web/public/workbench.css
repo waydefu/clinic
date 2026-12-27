@@ -2239,8 +2239,10 @@ select {
   transform: translate(-50%, -50%);
   width: max-content;
 }
-.sc-status > .sc-note {
+.sc-status > p {
   color: var(--ink);
+  font-size: var(--text-body);
+  margin: 0;
 }
 .is-hold :is(.sc-nav, .sc-grid, .sc-times > *) {
   visibility: hidden;

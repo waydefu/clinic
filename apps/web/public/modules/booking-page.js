@@ -17,6 +17,7 @@ import { hasPermission } from './permissions.js';
 import { styleWhenFree } from './press.js';
 import { scrollToElement } from './scroll-motion.js';
 import { dayText, slotWhen } from './slot-calendar.js';
+import { slotHoldHtml } from './slot-hold.js';
 import { renderTagOptions } from './tag-picker.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
@@ -567,12 +568,20 @@ function draw(ctx) {
     }
     locked.textContent = `${BOOKING_KIND_LABELS[kind]}，${slotWhen(takeover.startsAt)}。照 Google 日曆上的時間，不能改`;
   }
-  if (!list && takeover === undefined && ctx.isActive())
+  if (!list && takeover === undefined && ctx.isActive()) {
+    // 月曆載好之前先留好高度，下面的欄位和按鈕不會往下掉。
+    if (elements.slots.childElementCount === 0)
+      elements.slots.innerHTML = assertRenderable(
+        slotHoldHtml(state, kind, {
+          from: slot ? taipeiDate(slot.startsAt) : followUp?.from
+        })
+      );
     ctx.picker('bookingPicker', elements.slots, {
       kind,
       selectedSlotId: slotId,
       from: followUp?.from
     });
+  }
 }
 
 // 這一次門診的欄位：看什麼、告知方式、備註（含常用備註）、諮詢師。

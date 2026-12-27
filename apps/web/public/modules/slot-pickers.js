@@ -80,7 +80,7 @@ export async function bookingPicker(ctx, { kind, selectedSlotId, from }) {
     onSelect: (slotId) => ctx.selectSlot(slotId)
   };
   // 失敗說明會蓋掉月曆；月曆不在畫面上就重新掛，不能更新已經脫離頁面的那一份。
-  if (host.querySelector('.sc') === null)
+  if (host.querySelector('.sc:not(.is-hold)') === null)
     booking = mountSlotCalendar(host, options);
   else booking.update(options);
 }

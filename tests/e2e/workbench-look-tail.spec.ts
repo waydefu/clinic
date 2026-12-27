@@ -152,6 +152,38 @@ test.describe('改期的月曆', () => {
       else await expect(form.locator('.appt-panel-who')).toBeInViewport();
     });
 
+  for (const [width, percent] of [
+    [390, 100],
+    [1280, 100],
+    [390, 200]
+  ] as const)
+    test(`建立預約 ${width} 寬${percent === 200 ? '、文字 200%' : ''}：月曆載好後，下面的欄位和按鈕不動`, async ({
+      page
+    }) => {
+      await openStaff(page, { width });
+      const release = await holdCalendar(page);
+      await showPanel(page, 'booking-section');
+      const form = page.locator('#booking-form');
+      await expect(form.getByText('載入月曆中…')).toBeVisible();
+      if (percent === 200) await doubleText(page);
+      await settle(page);
+      const at = () =>
+        form.evaluate((node) =>
+          ['#booking-patient', '#booking-items', '[type="submit"]'].map(
+            (part) =>
+              Math.round(
+                node.querySelector(part)!.getBoundingClientRect().top +
+                  window.scrollY
+              )
+          )
+        );
+      const before = await at();
+      release();
+      await expect(form.locator('.sc:not(.is-hold)')).toBeVisible();
+      await settle(page);
+      expect(await at()).toEqual(before);
+    });
+
   test('月曆載不到：留的高度收回，「重試」看得到，按了就好', async ({
     page
   }) => {
@@ -440,6 +472,8 @@ test.describe('找預約', () => {
 
   for (const [width, percent] of [
     [320, 100],
+    [360, 100],
+    [375, 100],
     [390, 100],
     [320, 200],
     [390, 200]

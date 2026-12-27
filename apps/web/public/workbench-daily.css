@@ -386,19 +386,18 @@
   margin-inline: 0;
   padding-inline: var(--space-2xs);
 }
-/* 一件一段：放得下就整段換行，不從中間斷；比整行還寬（手機放大字）才用裡面的換行點，
-   件數後面那一個最後才用。 */
+/* 一件一段：放得下就整段換行，不從中間斷；比整行還寬（手機放大字）才各自從新的一行開始、
+   用裡面的換行點。 */
 .appt-todo > .cut::after {
   content: none;
 }
-@container (max-width: 10.5rem) {
-  .appt-todo > .cut:not(.nowrap + .cut)::after {
-    content: '\200b';
-    content: '\200b' / '';
+@container (max-width: 12rem) {
+  .appt-todo::before {
+    content: '\a';
+    content: '\a' / '';
+    white-space: pre;
   }
-}
-@container (max-width: 9.5rem) {
-  .appt-todo > .cut.cut.cut::after {
+  .appt-todo > .cut::after {
     content: '\200b';
     content: '\200b' / '';
   }
@@ -1398,6 +1397,9 @@
   .appt-row.appt-row.appt-row.appt-row:not(.is-find) .appt-name {
     font-size: var(--text-body);
   }
+}
+/* 找預約：姓名、電話、狀態一行放不下，電話自己一行。 */
+@container (max-width: 21rem) {
   .appt-row.appt-row.appt-row.is-find .appt-line {
     grid-template-areas:
       'sel name stat'
@@ -1834,7 +1836,7 @@
       'sel what what open'
       'sel cons cons cons';
     grid-template-columns:
-      var(--control-height-md) minmax(0, auto) minmax(0, 1fr)
+      var(--control-height-md) minmax(0, auto) minmax(max-content, 1fr)
       auto;
   }
   .appt-row.is-find.is-open .appt-what {
@@ -1897,7 +1899,7 @@
     flex: 1 1 4rem;
   }
   .find-tools label:has(#appointment-status-filter) {
-    flex-basis: 6rem;
+    flex: 3 1 6rem;
   }
   /* 欄名五個字，字放大也不折行；右邊多留一點，才不會和「排序」連成一句。 */
   .find-tools label:has(#appointment-kind-filter) {
@@ -1914,7 +1916,7 @@
   }
   #appointment-sort-direction {
     min-width: 0;
-    padding-inline: var(--space-2xs);
+    padding-inline: calc(var(--space-2xs) - var(--space-4xs));
     white-space: nowrap;
   }
   .appt-row.is-find :is(.appt-when, .appt-phone) {

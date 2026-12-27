@@ -44,16 +44,19 @@ const FOLLOW_UP_LABEL =
 export const followUpSlotHtml = (calendar = '') =>
   `${FOLLOW_UP_LABEL}<div class="slot-host" data-slot-host role="group" aria-label="回診時段">${calendar}</div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>`;
 
+/** `from` 是月曆會從哪一天打開；不給就是第一個有時段的月份。 */
 export function slotHoldHtml(
   state,
   kind,
-  { original = '', optional = false } = {}
+  { original = '', optional = false, from = '' } = {}
 ) {
   const open = new Set(
     bookableSlots(state, kind).map(({ startsAt }) => taipeiDate(startsAt))
   );
-  const ym =
-    [...open].sort()[0]?.slice(0, 7) ?? state.slotMonths?.toSorted()[0];
+  const months = state.slotMonths ?? [...open].map((date) => date.slice(0, 7));
+  const ym = months.includes(from.slice(0, 7))
+    ? from.slice(0, 7)
+    : ([...open].sort()[0]?.slice(0, 7) ?? months.toSorted()[0]);
   if (ym === undefined) return '<span role="status">載入月曆中…</span>';
   const today = taipeiTodayDate();
   const cell = (date) => {
@@ -68,7 +71,7 @@ export function slotHoldHtml(
     open.size > 0
       ? pickNote(optional)
       : `${Number(ym.slice(5))}月沒有可約的時段，請看別的月份。`;
-  return `<div class="sc is-hold"><div class="sc-nav" aria-hidden="true"><span class="sc-nav-button"></span><span class="sc-month"></span><span class="sc-nav-button"></span></div><div class="sc-month-body"><div class="sc-grid" aria-hidden="true">${WEEKDAYS.map((name) => `<span class="sc-weekday">${name}</span>`).join('')}${monthCells(ym).map(cell).join('')}</div><div class="sc-status"><p class="sc-note" role="status">載入月曆中…</p></div></div><div class="sc-times" aria-hidden="true"><p class="sc-note">${phraseBreaks(note)}</p></div></div>`;
+  return `<div class="sc is-hold"><div class="sc-nav" aria-hidden="true"><span class="sc-nav-button"></span><span class="sc-month"></span><span class="sc-nav-button"></span></div><div class="sc-month-body"><div class="sc-grid" aria-hidden="true">${WEEKDAYS.map((name) => `<span class="sc-weekday">${name}</span>`).join('')}${monthCells(ym).map(cell).join('')}</div><div class="sc-status"><p role="status">載入月曆中…</p></div></div><div class="sc-times" aria-hidden="true"><p class="sc-note">${phraseBreaks(note)}</p></div></div>`;
 }
 
 /**
