@@ -40,6 +40,7 @@ export const EXPORT_COLLECTIONS = {
 
 import {
   stepUpRecordFields,
+  type PassedSensitiveCheck,
   type StepUpReceipt
 } from '../auth/step-up/sensitive-operation-gate.js';
 const MAX_CHUNKS = 20;
@@ -107,8 +108,8 @@ export function decodeStoredExportJob(
 }
 
 export interface CreateExportCommand {
-  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
-  readonly stepUp?: StepUpReceipt;
+  /** Confirmed again as the first read of the transaction. */
+  readonly check: PassedSensitiveCheck;
   readonly idempotencyKey: string;
   readonly from: string;
   readonly to: string;
@@ -222,6 +223,7 @@ export class FirestoreBusinessExportRepository {
       .limit(MAX_EXPORT_APPOINTMENTS + 1);
 
     return this.db.runTransaction(async (transaction) => {
+      const confirmed = await command.check.confirm(transaction);
       const existing = await transaction.get(jobRef);
       if (existing.exists) {
         const stored = decodeStoredExportJob(existing.data(), existing.id);
@@ -367,7 +369,7 @@ export class FirestoreBusinessExportRepository {
         'created',
         command.actorRef,
         command.now,
-        command.stepUp
+        confirmed
       );
       return view(job, command.now, false);
     });
@@ -436,10 +438,11 @@ export class FirestoreBusinessExportRepository {
     exportId: string,
     actorRef: string,
     now: string,
-    stepUp?: StepUpReceipt
+    check: PassedSensitiveCheck
   ): Promise<ExportDownload | undefined> {
     const jobRef = this.db.collection(EXPORT_COLLECTIONS.jobs).doc(exportId);
     return this.db.runTransaction(async (transaction) => {
+      const confirmed = await check.confirm(transaction);
       const snapshot = await transaction.get(jobRef);
       if (!snapshot.exists) return undefined;
       const job = decodeStoredExportJob(snapshot.data(), snapshot.id);
@@ -481,7 +484,7 @@ export class FirestoreBusinessExportRepository {
         'downloaded',
         actorRef,
         now,
-        stepUp
+        confirmed
       );
       return { job: view(next, now), content };
     });
@@ -567,7 +570,7 @@ export class FirestoreBusinessExportRepository {
     action: 'created' | 'downloaded' | 'revoked',
     actorRef: string,
     at: string,
-    stepUp?: StepUpReceipt
+    receipt?: StepUpReceipt
   ): void {
     transaction.create(this.db.collection(EXPORT_COLLECTIONS.log).doc(), {
       schemaVersion: 1,
@@ -575,7 +578,7 @@ export class FirestoreBusinessExportRepository {
       action,
       actorRef,
       at,
-      ...stepUpRecordFields(stepUp)
+      ...stepUpRecordFields(receipt)
     });
   }
 }

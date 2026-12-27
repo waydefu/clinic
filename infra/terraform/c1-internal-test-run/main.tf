@@ -35,12 +35,21 @@ locals {
     environment = "staging"
     slice       = "stage-f"
   }
-  required_services = toset([
-    "run.googleapis.com",
-    "artifactregistry.googleapis.com",
-    "cloudbuild.googleapis.com",
-    "cloudscheduler.googleapis.com"
-  ])
+  required_services = setunion(
+    toset([
+      "run.googleapis.com",
+      "artifactregistry.googleapis.com",
+      "cloudbuild.googleapis.com",
+      "cloudscheduler.googleapis.com"
+    ]),
+    var.staff_step_up_key_enabled ? toset(["cloudkms.googleapis.com"]) : toset([])
+  )
+  # STAFF-STEP-UP-2026-12-17. The full key name is written out, not read from
+  # google_kms_crypto_key.step_up: the plan that creates the key must already
+  # show the name, or scripts/c1-window-plan-check.mjs stops on an unknown value.
+  step_up_key_ring = "c1-staff-step-up"
+  step_up_key      = "authenticator-secrets"
+  step_up_key_name = "projects/${var.project_id}/locations/${var.region}/keyRings/${local.step_up_key_ring}/cryptoKeys/${local.step_up_key}"
   # c1-calendar-service-account-json is a leftover empty container from the
   # key-JSON attempt. It is not mounted. Stage F worker auth is CLOUD_ADC.
   runtime_secrets = setunion(
@@ -191,6 +200,16 @@ resource "google_project_iam_member" "worker_firestore" {
   member  = "serviceAccount:${google_service_account.worker[0].email}"
 }
 
+# The drain looks for a recent backup and writes the line that alerts when there
+# is none (apps/worker/src/backup-watch.ts). This role only lists and reads
+# backups; it cannot restore or delete one.
+resource "google_project_iam_member" "worker_backups_viewer" {
+  count   = local.apply_enabled ? 1 : 0
+  project = var.project_id
+  role    = "roles/datastore.backupsViewer"
+  member  = "serviceAccount:${google_service_account.worker[0].email}"
+}
+
 resource "google_project_iam_member" "calendar_sync_firestore" {
   for_each = local.apply_enabled ? (local.calendar_sync_prerequisites_active ? toset(["enabled"]) : toset([])) : toset([])
   project  = var.project_id
@@ -327,6 +346,49 @@ resource "google_secret_manager_secret_iam_member" "calendar_sync_calendar_id" {
   member    = "serviceAccount:${google_service_account.calendar_sync["enabled"].email}"
 }
 
+# Encrypts the secret behind each employee's authenticator. Losing the key, or
+# any of its versions, loses every authenticator: rotation encrypts new data with
+# a new version and does not re-encrypt what is stored.
+resource "google_kms_key_ring" "step_up" {
+  for_each   = local.apply_enabled ? (var.staff_step_up_key_enabled ? toset(["enabled"]) : toset([])) : toset([])
+  project    = var.project_id
+  name       = local.step_up_key_ring
+  location   = var.region
+  depends_on = [google_project_service.stage_f]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "google_kms_crypto_key" "step_up" {
+  for_each        = local.apply_enabled ? (var.staff_step_up_key_enabled ? toset(["enabled"]) : toset([])) : toset([])
+  name            = local.step_up_key
+  key_ring        = google_kms_key_ring.step_up["enabled"].id
+  purpose         = "ENCRYPT_DECRYPT"
+  rotation_period = "7776000s" # 90 days
+  labels          = local.labels
+
+  version_template {
+    algorithm        = "GOOGLE_SYMMETRIC_ENCRYPTION"
+    protection_level = "SOFTWARE"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# On this one key and only for the API. The worker and the owner's scripts never
+# read an authenticator secret.
+resource "google_kms_crypto_key_iam_member" "step_up_api" {
+  for_each      = local.apply_enabled ? (var.staff_step_up_key_enabled ? toset(["enabled"]) : toset([])) : toset([])
+  crypto_key_id = local.step_up_key_name
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = "serviceAccount:${google_service_account.api[0].email}"
+  depends_on    = [google_kms_crypto_key.step_up]
+}
+
 resource "google_cloud_run_v2_service" "api" {
   count               = local.apply_enabled ? 1 : 0
   project             = var.project_id
@@ -338,7 +400,8 @@ resource "google_cloud_run_v2_service" "api" {
   depends_on = [
     google_project_service.stage_f,
     google_secret_manager_secret_iam_member.api_business_delivery_maintenance,
-    google_secret_manager_secret_iam_member.api_calendar_pilot_system_admin
+    google_secret_manager_secret_iam_member.api_calendar_pilot_system_admin,
+    google_kms_crypto_key_iam_member.step_up_api
   ]
 
   template {
@@ -450,6 +513,29 @@ resource "google_cloud_run_v2_service" "api" {
         for_each = toset(compact([var.firestore_database_id]))
         content {
           name  = "FIRESTORE_DATABASE_ID"
+          value = env.value
+        }
+      }
+      # All three or none: with the defaults the API gets no STAFF_STEP_UP_* and
+      # the plan is unchanged.
+      dynamic "env" {
+        for_each = toset(var.staff_step_up_key_enabled ? [var.staff_step_up_mode] : [])
+        content {
+          name  = "STAFF_STEP_UP_MODE"
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = toset(var.staff_step_up_key_enabled ? [tostring(var.staff_step_up_enrollment_open)] : [])
+        content {
+          name  = "STAFF_STEP_UP_ENROLLMENT"
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = toset(var.staff_step_up_key_enabled ? [local.step_up_key_name] : [])
+        content {
+          name  = "STAFF_STEP_UP_KMS_KEY"
           value = env.value
         }
       }

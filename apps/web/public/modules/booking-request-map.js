@@ -155,6 +155,9 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       }
     };
   }
+  // 刪除預約前查：要重新登入，還是由伺服器要求驗證碼。
+  if (verb === 'GET' && path === '/staff-step-up')
+    return { url: '/v1/staff-step-up', method: 'GET' };
   // 要聯絡的客人（CONTACT-TASKS-2026-12-17）：清單與兩個寫入。
   if (verb === 'GET' && path === '/contacts')
     return { url: '/v1/contacts', method: 'GET' };

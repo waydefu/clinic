@@ -23,6 +23,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
@@ -52,6 +53,7 @@ function command(
     actorRef: ACTOR,
     now: NOW,
     policy: POLICY,
+    check: PASSED_CHECK,
     ...overrides
   };
 }
@@ -142,7 +144,8 @@ describe('export creation', () => {
     const baselineFile = await repository.download(
       baseline.exportId,
       ACTOR,
-      NOW
+      NOW,
+      PASSED_CHECK
     );
     const noteOffset = baselineFile!.content.indexOf('合成備註');
     expect(noteOffset).toBeGreaterThan(0);
@@ -155,7 +158,12 @@ describe('export creation', () => {
     const job = await repository.create(
       command({ idempotencyKey: 'export-key-utf8-boundary' })
     );
-    const file = await repository.download(job.exportId, ACTOR, NOW);
+    const file = await repository.download(
+      job.exportId,
+      ACTOR,
+      NOW,
+      PASSED_CHECK
+    );
     expect(file!.content.includes(note)).toBe(true);
     const chunks = await db
       .collection(EXPORT_COLLECTIONS.chunks)
@@ -175,7 +183,12 @@ describe('export creation', () => {
       purgeAt: at(7 * 24 * HOUR),
       replayed: false
     });
-    const file = await repository.download(job.exportId, ACTOR, NOW);
+    const file = await repository.download(
+      job.exportId,
+      ACTOR,
+      NOW,
+      PASSED_CHECK
+    );
     const lines = file!.content.split('\r\n');
     expect(lines[0]).toBe(
       '﻿姓名,電話,生日（月-日）,國籍,預約時間（台北）,初診／回診,服務,狀態,患者備註,櫃台備註'
@@ -199,7 +212,7 @@ describe('export creation', () => {
 
   it('keeps no patient value in the export log', async () => {
     const job = await repository.create(command());
-    await repository.download(job.exportId, ACTOR, NOW);
+    await repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK);
     const log = await db.collection(EXPORT_COLLECTIONS.log).get();
     expect(log.size).toBe(2);
     for (const document of log.docs) {
@@ -261,7 +274,7 @@ describe('stored job version admission', () => {
       ConflictError
     );
     await expect(
-      repository.download(job.exportId, ACTOR, NOW)
+      repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK)
     ).rejects.toBeInstanceOf(ConflictError);
     await expect(
       repository.revoke(job.exportId, 'revoke-version-0001', ACTOR, NOW)
@@ -297,7 +310,7 @@ describe('stored export data corruption', () => {
       await expect(repository.list(NOW, 20)).rejects.toThrow();
       await expect(repository.create(command())).rejects.toThrow();
       await expect(
-        repository.download(job.exportId, ACTOR, NOW)
+        repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK)
       ).rejects.toThrow();
       await expect(
         repository.revoke(job.exportId, 'revoke-corrupt-0001', ACTOR, NOW)
@@ -321,7 +334,7 @@ describe('stored export data corruption', () => {
         })
       );
       await expect(
-        repository.download(job.exportId, ACTOR, NOW)
+        repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK)
       ).resolves.toMatchObject({ job: { downloadsRemaining: 2 } });
     }
   );
@@ -383,23 +396,23 @@ describe('download limits', () => {
     const job = await repository.create(command());
     for (let index = 0; index < 3; index += 1) {
       expect(
-        (await repository.download(job.exportId, ACTOR, NOW))?.job
+        (await repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK))?.job
           .downloadsRemaining
       ).toBe(2 - index);
     }
     await expect(
-      repository.download(job.exportId, ACTOR, NOW)
+      repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK)
     ).rejects.toBeInstanceOf(ConflictError);
     expect((await repository.get(job.exportId, NOW))?.status).toBe('exhausted');
   });
 
   it('lets only one of two parallel requests take the last download', async () => {
     const job = await repository.create(command());
-    await repository.download(job.exportId, ACTOR, NOW);
-    await repository.download(job.exportId, ACTOR, NOW);
+    await repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK);
+    await repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK);
     const settled = await Promise.allSettled([
-      repository.download(job.exportId, ACTOR, NOW),
-      repository.download(job.exportId, ACTOR, NOW)
+      repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK),
+      repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK)
     ]);
     expect(
       settled.filter((result) => result.status === 'fulfilled')
@@ -426,7 +439,7 @@ describe('download limits', () => {
         DomainError
       );
       await expect(
-        repository.download(job.exportId, ACTOR, NOW)
+        repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK)
       ).rejects.toBeInstanceOf(DomainError);
       expect((await record.get()).data()).toEqual(before);
       expect((await db.collection(EXPORT_COLLECTIONS.log).get()).size).toBe(
@@ -439,7 +452,7 @@ describe('download limits', () => {
   it('refuses after the 24-hour window and after purgeAt even before TTL runs', async () => {
     const job = await repository.create(command());
     await expect(
-      repository.download(job.exportId, ACTOR, at(24 * HOUR))
+      repository.download(job.exportId, ACTOR, at(24 * HOUR), PASSED_CHECK)
     ).rejects.toBeInstanceOf(ConflictError);
     expect((await repository.get(job.exportId, at(24 * HOUR)))?.status).toBe(
       'expired'
@@ -448,7 +461,7 @@ describe('download limits', () => {
       (await repository.get(job.exportId, at(7 * 24 * HOUR)))?.status
     ).toBe('purge_pending');
     await expect(
-      repository.download(job.exportId, ACTOR, at(7 * 24 * HOUR))
+      repository.download(job.exportId, ACTOR, at(7 * 24 * HOUR), PASSED_CHECK)
     ).rejects.toBeInstanceOf(ConflictError);
     const chunks = await db
       .collection(EXPORT_COLLECTIONS.chunks)
@@ -471,7 +484,7 @@ describe('download limits', () => {
     const before = (await jobRef.get()).data();
     const logsBefore = (await db.collection(EXPORT_COLLECTIONS.log).get()).size;
     await expect(
-      repository.download(job.exportId, ACTOR, NOW)
+      repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK)
     ).rejects.toBeInstanceOf(ConflictError);
     expect((await jobRef.get()).data()).toEqual(before);
     expect((await db.collection(EXPORT_COLLECTIONS.log).get()).size).toBe(
@@ -499,7 +512,12 @@ describe('download limits', () => {
 
   it('answers undefined for an unknown export', async () => {
     expect(
-      await repository.download(`exp_${'d'.repeat(40)}`, ACTOR, NOW)
+      await repository.download(
+        `exp_${'d'.repeat(40)}`,
+        ACTOR,
+        NOW,
+        PASSED_CHECK
+      )
     ).toBeUndefined();
   });
 });
@@ -516,7 +534,7 @@ describe('revoke', () => {
     expect(revoked).toMatchObject({ status: 'revoked', replayed: false });
     expect(await chunkCount()).toBe(0);
     await expect(
-      repository.download(job.exportId, ACTOR, NOW)
+      repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK)
     ).rejects.toBeInstanceOf(ConflictError);
   });
 
@@ -544,7 +562,12 @@ describe('empty range', () => {
       })
     );
     expect(job.rowCount).toBe(0);
-    const file = await repository.download(job.exportId, ACTOR, NOW);
+    const file = await repository.download(
+      job.exportId,
+      ACTOR,
+      NOW,
+      PASSED_CHECK
+    );
     expect(file?.content.split('\r\n')).toHaveLength(2);
   });
 });

@@ -30,7 +30,6 @@ import {
 } from './pending-deletion-cursor.js';
 import {
   assertSensitive,
-  assertSensitiveServerOnly,
   type SensitiveOperationCheck
 } from '../auth/step-up/sensitive-operation-gate.js';
 import { actorRefForUid } from './usage-events.js';
@@ -94,7 +93,7 @@ export class BusinessRetentionApplicationService {
     authorizeRetention(authentication);
     const request = RetentionPatientRequestSchema.parse(body);
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -106,7 +105,7 @@ export class BusinessRetentionApplicationService {
     return this.repository.archive({
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       scope: config.scope,
       policy: config.policy
@@ -200,7 +199,7 @@ export class BusinessRetentionApplicationService {
     authorizeDeletionOrHold(authentication);
     const request = PermanentDeletePatientRequestSchema.parse(body);
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -212,7 +211,7 @@ export class BusinessRetentionApplicationService {
     return this.repository.permanentlyDelete({
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       scope: config.scope,
       policy: config.policy
@@ -221,22 +220,28 @@ export class BusinessRetentionApplicationService {
 
   public async setLegalHold(
     body: unknown,
+    reauthenticationToken: string | undefined,
     authentication: AuthenticationContext
   ): Promise<PatientLegalHoldResponse> {
     const config = this.enabledConfig();
     authorizeDeletionOrHold(authentication);
     const request = SetPatientLegalHoldRequestSchema.parse(body);
     const now = this.nowUtc();
-    // Setting and clearing a hold both ask for the code in `server` mode.
-    const stepUp = await assertSensitiveServerOnly(
+    // Setting and clearing a hold are both checked, in either mode.
+    const check = await assertSensitive(
       this.reauthentication,
-      { now },
+      {
+        idToken: reauthenticationToken,
+        now,
+        maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds,
+        reauthRefusal: 'denied'
+      },
       authentication
     );
     return this.repository.setLegalHold({
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       scope: config.scope,
       policy: config.policy

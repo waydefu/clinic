@@ -21,12 +21,22 @@ The status string in `infra/monitoring/` stays
 `HUMAN_NOTIFICATION_PATH_IMPLEMENTED_NOT_DEPLOYED`: it describes the source and
 several checks read it. It does not mean that C1 has no alerts.
 
-The conditions changed on 2026-12-27 are not applied yet. Deploy the API and
-worker images that write these lines first, then apply this module; the other way
-round, `WP-B4 outbox worker silent` has no heartbeat to watch.
+The conditions changed on 2026-12-27 are not applied yet. The order of the window,
+with its checks, is in
+[stage-e-operational.md](../../../docs/runbooks/stage-e-operational.md#告警開窗順序):
 
-**The worker needs one more role, which nothing in this repository grants yet:**
-`roles/datastore.backupsViewer` for `internal-test-outbox@<project>`. It allows
+1. the worker's read-only grant on the backup list;
+2. the API and worker images that write these lines, until there is one
+   `outbox_drain_answered` a minute and no `BACKUP_CHECK_FAILED`;
+3. this module, because `WP-B4 outbox worker silent` needs a heartbeat to watch;
+4. a test with synthetic errors.
+
+Going back runs the other way. Before returning to a worker that does not write
+`outbox_drain_answered`, roll this module back or create a snooze first;
+otherwise the missing heartbeat keeps alerting.
+
+The grant is `roles/datastore.backupsViewer` for `internal-test-outbox@<project>`,
+declared in [c1-internal-test-run](../c1-internal-test-run/README.md). It allows
 `datastore.backups.get` and `datastore.backups.list` (metadata, never content or
 restore); the worker's `roles/datastore.user` has neither
 ([Firestore IAM](https://docs.cloud.google.com/firestore/native/docs/security/iam),
@@ -42,9 +52,12 @@ seven-day incident open merely because no later matching log arrives.
 `WP-B4 outbox worker silent` is the opposite: missing data is the violation. The
 worker writes one `outbox_drain_answered` line for every drain it answers, a
 maintenance pause included, and Cloud Scheduler asks every minute. Fewer than one
-line in 15 minutes, for 5 more minutes, opens one incident that stays open while
-the silence lasts (`auto_close` 7 days). Snooze it before pausing the Scheduler
-job on purpose. A condition that has never seen a heartbeat has not been observed
+line in 15 minutes, for 5 more minutes, opens one incident. It stays open for
+about 8 days at most: with no data, Google closes it after `auto_close` (7 days)
+plus 24 hours
+([missing data](https://docs.cloud.google.com/monitoring/alerts/concepts-indepth),
+2026-12-27). A closed incident does not mean that the worker is back. Snooze the
+policy before pausing the Scheduler job on purpose. A condition that has never seen a heartbeat has not been observed
 to fire.
 
 Do not claim `HUMAN_NOTIFICATION_PROVEN`. Do not `terraform apply` until

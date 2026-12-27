@@ -25,6 +25,7 @@ import {
 import { mapErrorToApiResponse } from '../platform/errors/api-error.js';
 import { FirestoreBookingRepository } from './booking.repository.js';
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // OR-22 against a small in-process store. Contention and real rollback belong
 // to the Emulator: tests/firestore/phone-booking-limit.test.ts.
@@ -226,17 +227,20 @@ const move = (appointmentId: string, targetSlotId: string, at = NOW) =>
     })
   });
 const remove = (appointmentId: string) =>
-  bookings.deleteAppointment({
-    appointmentId,
-    audit: audit('system_admin', 'duplicate_record'),
-    requestedAt: NOW,
-    idempotency: deleteAppointmentIdempotency({
-      key: key(),
-      actorId: 'actor_system_admin',
+  bookings.deleteAppointment(
+    {
       appointmentId,
-      reasonCode: 'duplicate_record'
-    })
-  });
+      audit: audit('system_admin', 'duplicate_record'),
+      requestedAt: NOW,
+      idempotency: deleteAppointmentIdempotency({
+        key: key(),
+        actorId: 'actor_system_admin',
+        appointmentId,
+        reasonCode: 'duplicate_record'
+      })
+    },
+    PASSED_CHECK
+  );
 const correct = (
   appointmentId: string,
   restoreTo: 'confirmed' | 'arrived',
@@ -655,7 +659,8 @@ describe('OR-22: patient records that are deleted or joined', () => {
     actorRef: 'c'.repeat(64),
     now,
     scope: 'internal_synthetic' as const,
-    policy: POLICY
+    policy: POLICY,
+    check: PASSED_CHECK
   });
   const retention = () => new FirestoreBusinessRetentionRepository(db as never);
 
@@ -1431,7 +1436,8 @@ describe('pre-launch follow-up (OWNER-ANSWERS-2026-12-17)', () => {
         actorRef: 'c'.repeat(64),
         now,
         scope: 'internal_synthetic' as const,
-        policy: POLICY
+        policy: POLICY,
+        check: PASSED_CHECK
       });
       await retention.archive(command(NOW));
       await retention.permanentlyDelete({

@@ -157,7 +157,7 @@ export class BusinessDeliveryApplicationService {
     if (milestoneId === undefined) throw new NotFoundException();
     const request = MilestoneAcknowledgementRequestSchema.parse(body);
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -175,7 +175,7 @@ export class BusinessDeliveryApplicationService {
         ? {}
         : { launchDate: request.launchDate }),
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       policy: config.policy
     });
@@ -196,7 +196,7 @@ export class BusinessDeliveryApplicationService {
     authorizeAcknowledge(authentication);
     const request = LaunchDateCorrectionRequestSchema.parse(body);
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -208,7 +208,7 @@ export class BusinessDeliveryApplicationService {
     const result = await this.repository.correctLaunchDate({
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       policy: config.policy
     });

@@ -432,3 +432,35 @@ variable "firestore_database_id" {
     error_message = "firestore_database_id must be empty, meaning (default), or a Firestore database id of 4 to 63 lowercase letters, digits or hyphens."
   }
 }
+
+variable "staff_step_up_key_enabled" {
+  type        = bool
+  description = "STAFF-STEP-UP-2026-12-17: creates the Cloud KMS key for authenticator secrets, grants it to the API only and sets the three STAFF_STEP_UP_* values. Keep it true once applied: with false the plan would delete the key, and prevent_destroy fails that plan."
+  default     = false
+}
+
+variable "staff_step_up_mode" {
+  type        = string
+  description = "What a sensitive staff action asks for: firebase is the existing sign-in check, server is the employee's own authenticator code."
+  default     = "firebase"
+  validation {
+    condition     = contains(["firebase", "server"], var.staff_step_up_mode)
+    error_message = "staff_step_up_mode must be firebase or server."
+  }
+  # Required condition (blocking): the server check cannot work without the key.
+  validation {
+    condition     = var.staff_step_up_mode != "server" || var.staff_step_up_key_enabled
+    error_message = "staff_step_up_mode server requires staff_step_up_key_enabled = true."
+  }
+}
+
+variable "staff_step_up_enrollment_open" {
+  type        = bool
+  description = "Lets employees who hold a permit set up their authenticator. Closed by default."
+  default     = false
+  # Required condition (blocking): enrollment encrypts a secret with the key.
+  validation {
+    condition     = !var.staff_step_up_enrollment_open || var.staff_step_up_key_enabled
+    error_message = "staff_step_up_enrollment_open requires staff_step_up_key_enabled = true."
+  }
+}

@@ -173,8 +173,8 @@
       "class": "NON_SECRET_CONFIG",
       "requiredFor": ["api"],
       "cloudRequired": false,
-      "allowedValues": ["true"],
-      "notes": "STAFF-STEP-UP-2026-12-17. Unset means authenticator enrollment is closed; keep it unset at the first deployment."
+      "allowedValues": ["true", "false"],
+      "notes": "STAFF-STEP-UP-2026-12-17. Only true opens authenticator enrollment; false and unset both mean closed. Terraform sends true or false while the key input is on, and nothing while it is off. Keep it unset at the first deployment, before the key exists."
     },
     {
       "name": "STAFF_STEP_UP_KMS_KEY",

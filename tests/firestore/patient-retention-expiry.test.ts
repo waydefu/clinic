@@ -32,6 +32,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
@@ -333,7 +334,8 @@ describe('synthetic automatic patient-retention expiry', () => {
       actorRef: MANAGER_REF,
       now: NOW,
       scope: 'internal_synthetic',
-      policy: POLICY
+      policy: POLICY,
+      check: PASSED_CHECK
     });
     await expect(retentionService().archiveIfExpired(request)).resolves.toEqual(
       manual

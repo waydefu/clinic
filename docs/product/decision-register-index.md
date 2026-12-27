@@ -155,3 +155,4 @@
 | OWNER-ANSWERS-2026-12-27 已記錄瑕疵的收尾：負責人的答覆 | 2026-12-27 | approved |
 | CALENDAR-LEFTOVERS-2026-12-27 日曆審核以前記下的小瑕疵 | 2026-12-27 | approved |
 | Approval record template | — | （未標 Status） |
+| E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27 WebKit 首次導覽逾時的放行延到 2027-01-31 | 2026-12-27 | approved |

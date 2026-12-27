@@ -87,7 +87,7 @@ export class BusinessExportApplicationService {
       maxDays: config.policy.export.maxRangeDays
     });
     const now = this.nowUtc();
-    const stepUp = await assertSensitive(
+    const check = await assertSensitive(
       this.reauthentication,
       {
         idToken: reauthenticationToken,
@@ -103,7 +103,7 @@ export class BusinessExportApplicationService {
       startAt: range.startAt,
       endAt: range.endAt,
       actorRef: actorRefForUid(authentication.actorId),
-      ...(stepUp === undefined ? {} : { stepUp }),
+      check,
       now,
       policy: config.policy
     });
@@ -166,7 +166,7 @@ export class BusinessExportApplicationService {
     if (exportId === undefined) throw new NotFoundException();
     const now = this.nowUtc();
     // A file that was already made still asks for the code in `server` mode.
-    const stepUp = await assertSensitiveServerOnly(
+    const check = await assertSensitiveServerOnly(
       this.reauthentication,
       { now },
       authentication
@@ -175,7 +175,7 @@ export class BusinessExportApplicationService {
       exportId,
       actorRefForUid(authentication.actorId),
       now,
-      ...(stepUp === undefined ? [] : [stepUp])
+      check
     );
     if (result === undefined) throw new NotFoundException();
     return result;

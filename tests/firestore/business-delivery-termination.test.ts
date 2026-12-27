@@ -38,6 +38,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
@@ -73,6 +74,7 @@ function createTerminationCommand(
     now: NOTICE_AT,
     scope: 'internal_synthetic',
     policy: POLICY,
+    check: PASSED_CHECK,
     ...overrides
   };
 }
@@ -89,6 +91,7 @@ function createExportCommand(
     actorRef: ACTOR,
     now: NOTICE_DUE,
     policy: POLICY,
+    check: PASSED_CHECK,
     ...overrides
   };
 }
@@ -96,7 +99,12 @@ function createExportCommand(
 async function downloadedExport(overrides: Partial<CreateExportCommand> = {}) {
   const command = createExportCommand(overrides);
   const job = await exports.create(command);
-  const downloaded = await exports.download(job.exportId, ACTOR, command.now);
+  const downloaded = await exports.download(
+    job.exportId,
+    ACTOR,
+    command.now,
+    PASSED_CHECK
+  );
   expect(downloaded).toBeDefined();
   return job;
 }
@@ -112,7 +120,8 @@ function acknowledgement(
     actorRef: ACTOR,
     now,
     scope: 'internal_synthetic',
-    policy: POLICY
+    policy: POLICY,
+    check: PASSED_CHECK
   };
 }
 
@@ -129,7 +138,8 @@ function closeCommand(
     actorRef: ACTOR,
     now,
     scope: 'internal_synthetic',
-    policy: POLICY
+    policy: POLICY,
+    check: PASSED_CHECK
   };
 }
 
@@ -146,6 +156,7 @@ function cancelCommand(
     now: at(NOTICE_AT, HOUR),
     scope: 'internal_synthetic',
     policy: POLICY,
+    check: PASSED_CHECK,
     ...overrides
   };
 }
@@ -540,7 +551,7 @@ describe('business termination data-return receipt coverage', () => {
         )
       });
       for (let i = 1; i < count; i++) {
-        await exports.download(job.exportId, ACTOR, NOTICE_DUE);
+        await exports.download(job.exportId, ACTOR, NOTICE_DUE, PASSED_CHECK);
       }
       const command = acknowledgement(
         created.terminationId,

@@ -31,6 +31,7 @@ import {
   type BusinessExportRepositoryPort
 } from './business-export.application-service.js';
 import { BusinessExportController } from './business-export.controller.js';
+import { PASSED_CHECK } from '../../../../tests/helpers/passed-check.js';
 
 // 合作終止「已簽收的匯出」：一次 10 筆，用游標往更早的列（OWNER-ANSWERS-2026-12-27）。
 const URL = '/v1/business-delivery/exports';
@@ -120,8 +121,8 @@ const repository = {
         },
         repository,
         {
-          assertFresh: () => Promise.resolve(),
-          assertServerStepUp: () => Promise.resolve(undefined)
+          assertFresh: () => Promise.resolve(PASSED_CHECK),
+          assertServerStepUp: () => Promise.resolve(PASSED_CHECK)
         },
         () => NOW
       )
