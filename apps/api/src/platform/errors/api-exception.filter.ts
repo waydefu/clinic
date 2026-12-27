@@ -7,12 +7,15 @@ import {
   type ArgumentsHost,
   type ExceptionFilter
 } from '@nestjs/common';
+import { GrpcStatus } from 'firebase-admin/firestore';
 import {
+  isBookingWritePath,
   planDeniedAccessAudit,
   routeFamilyFromPath,
   sanitizeStructuredLog,
   type DeniedAccessAuditEvent,
-  type DeniedAccessReasonCategory
+  type DeniedAccessReasonCategory,
+  type StructuredLog
 } from '@beauessence/domain';
 
 import {
@@ -88,6 +91,20 @@ export function structuredLogOperation(request: HttpRequest): string {
   return route;
 }
 
+/**
+ * The name of the gRPC status Firestore failed with, or undefined for any other
+ * error. The SDK has already retried what it can retry, so an error that gets
+ * here did not go away by itself. Only the status name is used: the message can
+ * hold document paths.
+ */
+function firestoreFailure(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !('code' in error)) return undefined;
+  const { code } = error;
+  if (typeof code !== 'number') return undefined;
+  const status: string | undefined = GrpcStatus[code];
+  return status === 'OK' ? undefined : status;
+}
+
 function reasonCategory(
   error: unknown
 ): DeniedAccessReasonCategory | undefined {
@@ -137,29 +154,30 @@ export class ApiExceptionFilter implements ExceptionFilter {
         errorCode: mapped.body.error.code
       })
     );
-    try {
-      this.logger?.emit(
-        sanitizeStructuredLog({
-          timestamp: new Date().toISOString(),
-          environment: 'internal_test',
-          service: 'api',
-          correlationId,
-          operation: structuredLogOperation(request),
-          result:
-            mapped.body.error.code === 'RATE_LIMITED'
-              ? 'rate_limited'
-              : mapped.body.error.code === 'AUTHORIZATION_DENIED' ||
-                  mapped.body.error.code === 'AUTHENTICATION_REQUIRED'
-                ? 'denied'
-                : 'error',
-          errorCode: mapped.body.error.code,
-          durationMs: 0,
-          retryState: 'none'
-        })
+    this.emitFailure(
+      correlationId,
+      structuredLogOperation(request),
+      mapped.body.error.code === 'RATE_LIMITED'
+        ? 'rate_limited'
+        : mapped.body.error.code === 'AUTHORIZATION_DENIED' ||
+            mapped.body.error.code === 'AUTHENTICATION_REQUIRED'
+          ? 'denied'
+          : 'error',
+      mapped.body.error.code
+    );
+    // The line above says that a booking write failed; this one says that it was
+    // the database. Its own code keeps the 5xx alert from counting it twice.
+    const status = firestoreFailure(error);
+    if (
+      status !== undefined &&
+      isBookingWritePath(request.method ?? 'GET', path)
+    )
+      this.emitFailure(
+        correlationId,
+        'booking_transaction',
+        'error',
+        `FIRESTORE_${status}`
       );
-    } catch {
-      // Logging must never change the HTTP status or body.
-    }
     const append = await this.recordDenial(error, request, correlationId);
     for (const [name, value] of Object.entries(mapped.headers))
       reply.header(name, value);
@@ -236,7 +254,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
     }
   }
 
-  private emitAppendFailure(correlationId: string): void {
+  private emitFailure(
+    correlationId: string,
+    operation: string,
+    result: StructuredLog['result'],
+    errorCode: string
+  ): void {
     try {
       this.logger?.emit(
         sanitizeStructuredLog({
@@ -244,16 +267,25 @@ export class ApiExceptionFilter implements ExceptionFilter {
           environment: 'internal_test',
           service: 'api',
           correlationId,
-          operation: 'denied_access_audit',
-          result: 'error',
-          errorCode: 'INTERNAL_ERROR',
+          operation,
+          result,
+          errorCode,
           durationMs: 0,
           retryState: 'none'
         })
       );
     } catch {
-      // Failure evidence must never change the HTTP status or body.
+      // Logging must never change the HTTP status or body.
     }
+  }
+
+  private emitAppendFailure(correlationId: string): void {
+    this.emitFailure(
+      correlationId,
+      'denied_access_audit',
+      'error',
+      'INTERNAL_ERROR'
+    );
     try {
       this.metrics?.recordSignal('denied_audit_append_failure');
     } catch {

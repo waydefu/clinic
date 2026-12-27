@@ -51,3 +51,40 @@ run "recovery_strategy_is_bounded" {
     error_message = "WP-B4 IAM recovery must be explicit and bounded."
   }
 }
+
+run "silence_opens_an_alert_and_keeps_it_open" {
+  command = plan
+
+  variables {
+    exact_apply_authority_sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_id                = "beauessence-clinic-stg-c1a01"
+    alert_email_address       = "fixture\u0040example.invalid"
+  }
+
+  assert {
+    condition = (
+      google_monitoring_alert_policy.outbox_silent[0].conditions[0].condition_threshold[0].comparison == "COMPARISON_LT" &&
+      google_monitoring_alert_policy.outbox_silent[0].conditions[0].condition_threshold[0].threshold_value == 1 &&
+      google_monitoring_alert_policy.outbox_silent[0].conditions[0].condition_threshold[0].evaluation_missing_data == "EVALUATION_MISSING_DATA_ACTIVE"
+    )
+    error_message = "No heartbeat at all, reported as zero or as no data, must violate the condition."
+  }
+
+  assert {
+    condition = (
+      google_monitoring_alert_policy.outbox_silent[0].conditions[0].condition_threshold[0].aggregations[0].alignment_period == "900s" &&
+      google_monitoring_alert_policy.outbox_silent[0].conditions[0].condition_threshold[0].aggregations[0].cross_series_reducer == "REDUCE_SUM" &&
+      google_monitoring_alert_policy.outbox_silent[0].conditions[0].condition_threshold[0].duration == "300s"
+    )
+    error_message = "One late line or a new revision must not look like silence."
+  }
+
+  assert {
+    condition = (
+      google_monitoring_alert_policy.outbox_silent[0].alert_strategy[0].auto_close == "604800s" &&
+      contains(google_monitoring_alert_policy.outbox_silent[0].alert_strategy[0].notification_prompts, "OPENED") &&
+      contains(google_monitoring_alert_policy.outbox_silent[0].alert_strategy[0].notification_prompts, "CLOSED")
+    )
+    error_message = "A silent worker must stay an open incident, with one message when it opens and one when it closes."
+  }
+}
