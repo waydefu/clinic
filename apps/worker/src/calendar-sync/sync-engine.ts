@@ -72,8 +72,10 @@ export interface CalendarEventReader {
   listEvents(request: CalendarListRequest): Promise<CalendarEventPage>;
   /**
    * The version of a deletion that was listed without one; nothing when Google
-   * has none for it either, or when the event is no longer deleted. A reader
-   * that cannot read one event leaves it out.
+   * has none for it either, when the event is no longer deleted, or when Google
+   * will not let us read it: one such event must not stop the others. Any other
+   * failure is thrown, and the sync starts again. A reader that cannot read one
+   * event leaves it out.
    */
   getDeletedEventVersion?(eventId: string): Promise<string | undefined>;
 }
@@ -324,6 +326,11 @@ export interface CalendarSyncRepository {
   ): Promise<boolean>;
   /** Whether staff were ever asked about this state of an event. */
   hasCandidate(candidateId: string): Promise<boolean>;
+  /**
+   * Whether staff were asked to add the event of these mirrors and never took
+   * anything from it. Without any card nothing is known, so it is not.
+   */
+  isUnadoptedAddition(mirrorIds: readonly string[]): Promise<boolean>;
   commitSync(commit: CalendarSyncCommit): Promise<void>;
   clearSyncToken(
     sourceId: string,
@@ -682,6 +689,24 @@ export class CalendarSyncEngine {
                   logicalKind: 'appointment' as const,
                   linkId: takenOver.appointmentId
                 };
+          // Any event but our own that names something the clinic keeps is one
+          // more, until staff adopt it. Nothing that happens to it says anything
+          // about what the clinic keeps, even after staff refused it.
+          const namedLinks = [identity.linkId, existing?.linkId].filter(
+            (link) => isCalendarLinkId(link)
+          );
+          const isOneMore =
+            existing !== undefined &&
+            identity.logicalKind === undefined &&
+            namedLinks.length > 0 &&
+            !namedLinks.some((link) => event.id === calendarEventId(link)) &&
+            (await fromRepository(
+              this.repository.isUnadoptedAddition(
+                [...new Set([mirrorId, existing.mirrorId])].filter(
+                  (id) => id !== ''
+                )
+              )
+            ));
           // The busy time the clinic adopted from this event and keeps closed.
           // The mirror only knows the last Google state, which nobody may have
           // reviewed.
@@ -693,7 +718,7 @@ export class CalendarSyncEngine {
                 )
               : undefined;
           const closedInClinic =
-            typeof adopted === 'object' ? adopted : undefined;
+            typeof adopted === 'object' && !isOneMore ? adopted : undefined;
           // What a deletion takes back is what the clinic adopted. The event's
           // last title may no longer say so (renamed first, then deleted), and
           // an adopted busy time keeps customers out until it is released. One
@@ -701,7 +726,9 @@ export class CalendarSyncEngine {
           const adoptedBusy =
             event.status !== 'cancelled'
               ? undefined
-              : adopted === 'unreadable' && existing?.parsed.ok === true
+              : adopted === 'unreadable' &&
+                  !isOneMore &&
+                  existing?.parsed.ok === true
                 ? existing.parsed
                 : closedInClinic;
           let parsed =
@@ -713,6 +740,7 @@ export class CalendarSyncEngine {
           const unknownBusy =
             event.status === 'cancelled' &&
             adopted === 'unreadable' &&
+            !isOneMore &&
             !parsed.ok;
           const clinicAppointmentId =
             identity.logicalKind === 'appointment'
@@ -818,7 +846,11 @@ export class CalendarSyncEngine {
             ));
           let kind =
             adoptedBusy === undefined
-              ? candidateKind(existing, event.status, parsed)
+              ? candidateKind(
+                  isOneMore ? undefined : existing,
+                  event.status,
+                  parsed
+                )
               : 'release_block';
           if (detection.action === 'skip_echo' || stalePendingProjection)
             kind = undefined;
@@ -911,6 +943,7 @@ export class CalendarSyncEngine {
           const unknownDeletion =
             unknownBusy ||
             (existing?.unreadable === true &&
+              !isOneMore &&
               !parsed.ok &&
               existing.externalStatus !== 'cancelled' &&
               event.status === 'cancelled' &&
@@ -928,13 +961,23 @@ export class CalendarSyncEngine {
               ? undefined
               : 'unmatched';
           // Nothing changed since the mirror and its candidate were committed
-          // together: only the mirror is rewritten.
-          if (unchanged) kind = undefined;
+          // together: only the mirror is rewritten. Nor is there anything to
+          // decide about a deletion that was read before, once staff released
+          // what the clinic kept, whatever version Google lists it in now.
+          if (
+            unchanged ||
+            (event.status === 'cancelled' &&
+              existing?.externalStatus === 'cancelled' &&
+              managedLink === undefined &&
+              releasedLinkIds.length > 0)
+          )
+            kind = undefined;
           // An adopted busy time is released, whatever booking had its id.
           const deletesBooking =
             event.status === 'cancelled' &&
             adoptedBusy === undefined &&
-            !unknownBusy;
+            !unknownBusy &&
+            !isOneMore;
           const projection =
             managedLink === undefined
               ? undefined
@@ -959,7 +1002,7 @@ export class CalendarSyncEngine {
             (existing === undefined
               ? managedLink !== undefined &&
                 event.id === calendarEventId(managedLink)
-              : existing.externalStatus === 'cancelled') &&
+              : existing.externalStatus === 'cancelled' && !isOneMore) &&
             (projection?.booking !== undefined ||
               closedInClinic !== undefined ||
               adopted === 'unreadable')
@@ -1085,8 +1128,9 @@ export class CalendarSyncEngine {
           );
           // The clinic side of the card is what the clinic keeps, not the last
           // Google time. An event to add has none.
-          const clinicSide =
-            lostBooking !== undefined
+          const clinicSide = isOneMore
+            ? undefined
+            : lostBooking !== undefined
               ? parsed
               : (closedInClinic ??
                 (kind === 'create_appointment'

@@ -8,6 +8,7 @@ import {
   COLLECTIONS,
   FirestoreBookingRepository
 } from '../../apps/api/src/firestore/booking.repository.js';
+import { FirestoreCalendarDeliveryRepository } from '../../apps/api/src/firestore/calendar-delivery.repository.js';
 import { FirestoreCalendarPilotRepository } from '../../apps/api/src/firestore/calendar-pilot.repository.js';
 import { FirestoreClinicCalendarCandidateStore } from '../../apps/api/src/firestore/clinic-calendar-review.repository.js';
 import { ConflictError } from '../../apps/api/src/platform/errors/api-error.js';
@@ -45,6 +46,8 @@ const OUTBOUND_AT = '2026-07-21T09:00:00.000Z';
 const SYNC_AT = '2026-08-28T08:00:00.000Z';
 const SYNC_AGAIN_AT = '2026-08-28T08:05:00.000Z';
 const REVIEW_AT = '2029-12-15T09:00:00.000Z';
+const RETRY_AT = '2029-12-15T09:05:00.000Z';
+const RETRY_AGAIN_AT = '2029-12-15T10:05:00.000Z';
 const SOURCE = 'calendar_source_primary';
 const APPOINTMENT = 'appointment_001';
 const SLOT_A = 'slot_20300102_1200';
@@ -147,9 +150,13 @@ async function seed(): Promise<void> {
   });
 }
 
-/** What the real outbound path puts on the wire for the confirmed appointment. */
+/**
+ * What the real outbound path puts on the wire for the confirmed appointment.
+ * `current` is the event as Google has it when the worker reads it first.
+ */
 async function projectOutbound(
-  at = OUTBOUND_AT
+  at = OUTBOUND_AT,
+  current?: ExternalCalendarEvent
 ): Promise<ExternalCalendarEvent> {
   const posted: string[] = [];
   const calendar = new GoogleCalendarClient({
@@ -160,7 +167,10 @@ async function projectOutbound(
         posted.push(init.body);
       return Promise.resolve({
         status: 200,
-        text: () => Promise.resolve('{}')
+        text: () =>
+          Promise.resolve(
+            init.method === 'GET' ? JSON.stringify(current ?? null) : '{}'
+          )
       });
     }
   });
@@ -458,7 +468,7 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
     expect(await openCards()).toHaveLength(1);
     await keep(1);
     // The outbox puts it back, and it is deleted before the next sync.
-    await projectOutbound(REVIEW_AT);
+    await projectOutbound(REVIEW_AT, deletion('etag-deleted-1'));
     await deleted(2);
     expect(await openCards()).toHaveLength(1);
     await deleted(2);
@@ -466,7 +476,7 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
     await keep(2);
 
     // This time the sync reads the event that was put back first.
-    await projectOutbound(REVIEW_AT);
+    await projectOutbound(REVIEW_AT, deletion('etag-deleted-2'));
     await runInbound({ ...projected, etag: 'etag-put-back' }, SYNC_AGAIN_AT);
     expect(await openCards()).toHaveLength(0);
     await deleted(3);
@@ -514,22 +524,53 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
 
   describe('a refused deletion the outbox could not deliver yet', () => {
     const outbox = () => db.collection(OUTBOX_COLLECTION);
+    /** The event as Google has it now; every write gives it a new version. */
+    let current: ExternalCalendarEvent | undefined;
+    /** What Google answers instead of doing what a request asks. */
+    let failing: { readonly method: string; readonly status: number }[];
+    /** Whether Google takes a write and then answers that it is unavailable. */
+    let writesUnanswered: boolean;
+    let writes: number;
+    beforeEach(() => {
+      current = undefined;
+      failing = [];
+      writesUnanswered = false;
+      writes = 0;
+    });
+
     /** Every request that would change the event, on an outbox run. */
-    async function deliver(): Promise<number> {
-      const writes: string[] = [];
+    async function deliver(at = REVIEW_AT): Promise<number> {
+      const before = writes;
+      const reply = (status: number, body: unknown = null) =>
+        Promise.resolve({
+          status,
+          text: () => Promise.resolve(JSON.stringify(body))
+        });
       const calendar = new GoogleCalendarClient({
         calendarId: 'synthetic-calendar',
         getAccessToken: () => Promise.resolve('synthetic-token'),
-        fetchImpl: (_url, init) => {
-          writes.push(String(init.method));
-          return Promise.resolve({
-            status: 200,
-            text: () => Promise.resolve('{}')
-          });
+        fetchImpl: (_url, { method, body }) => {
+          if (method !== 'GET') writes += 1;
+          const refused = failing.find((entry) => entry.method === method);
+          if (refused !== undefined) return reply(refused.status);
+          if (method === 'GET')
+            return current === undefined ? reply(404) : reply(200, current);
+          if (method === 'POST' && current !== undefined) return reply(409);
+          const written = JSON.parse(body ?? '{}') as ExternalCalendarEvent;
+          current = {
+            ...current,
+            ...written,
+            id: EVENT_ID,
+            status: 'confirmed',
+            etag: `etag-written-${writes}`
+          };
+          return reply(writesUnanswered ? 503 : 200, current);
         }
       });
-      await new OutboxProcessor(db, calendar).processDue(REVIEW_AT);
-      return writes.length;
+      await new OutboxProcessor(db, calendar, undefined, () => 0).processDue(
+        at
+      );
+      return writes - before;
     }
     const refuse = async (key: string) => {
       const [card] = await openCards();
@@ -573,7 +614,8 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
             { ...projected, etag: 'etag-put-back' },
             SYNC_AGAIN_AT
           );
-        await runInbound(deletion('etag-deleted-2'), SYNC_AGAIN_AT);
+        current = deletion('etag-deleted-2');
+        await runInbound(current, SYNC_AGAIN_AT);
         expect(await openCards()).toHaveLength(1);
 
         expect(await deliver()).toBe(0);
@@ -586,7 +628,8 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
 
         // What staff decide about the new one is written.
         await refuse('refuse_0002');
-        expect(await deliver()).toBe(1);
+        expect(await deliver()).toBe(2);
+        expect(current).toMatchObject({ status: 'confirmed' });
       }
     );
 
@@ -620,6 +663,244 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
       });
       expect(await deliver()).toBeGreaterThan(0);
     });
+
+    /** Refused, and the outbox could not write it yet: it waits to retry. */
+    async function refusedAndWaiting() {
+      const projected = await projectOutbound();
+      await runInbound(projected, SYNC_AT);
+      current = deletion('etag-deleted-1');
+      await runInbound(current, SYNC_AGAIN_AT);
+      const job = await refuse('refuse_0001');
+      failing = [{ method: 'POST', status: 503 }];
+      expect(await deliver()).toBe(1);
+      expect((await job.get()).data()).toMatchObject({
+        status: 'pending',
+        attempts: 1
+      });
+      failing = [];
+      return { projected, job };
+    }
+    const movedInGoogle = (event: ExternalCalendarEvent) => ({
+      ...event,
+      etag: 'etag-put-back',
+      start: { dateTime: '2030-01-02T05:00:00.000Z' },
+      end: { dateTime: '2030-01-02T05:30:00.000Z' }
+    });
+    const notSent = {
+      status: 'completed',
+      needsOperator: false,
+      lastError: 'Not sent: staff have a newer Google change to decide.'
+    };
+
+    describe('retried before the next sync', () => {
+      it.each([
+        ['listed with its version', 'etag-deleted-2', undefined],
+        ['listed without one', undefined, 'etag-deleted-2']
+      ])('does not undo a later deletion %s', async (_, listed, read) => {
+        const { job } = await refusedAndWaiting();
+        current = deletion('etag-deleted-2');
+        expect(await deliver(RETRY_AT)).toBe(0);
+        expect((await job.get()).data()).toMatchObject(notSent);
+        expect(current).toEqual(deletion('etag-deleted-2'));
+
+        await runInbound(deletion(listed), SYNC_AGAIN_AT, read);
+        expect((await openCards()).map((card) => card.data())).toMatchObject([
+          { kind: 'cancel_appointment', appointmentId: APPOINTMENT }
+        ]);
+        // What staff decide about that one is written.
+        await refuse('refuse_0002');
+        expect(await deliver(RETRY_AT)).toBe(2);
+        expect(current).toMatchObject({ status: 'confirmed' });
+      });
+
+      it('does not undo a later move', async () => {
+        const { projected, job } = await refusedAndWaiting();
+        current = movedInGoogle(projected);
+        expect(await deliver(RETRY_AT)).toBe(0);
+        expect((await job.get()).data()).toMatchObject(notSent);
+
+        await runInbound(current, SYNC_AGAIN_AT);
+        expect((await openCards()).map((card) => card.data())).toMatchObject([
+          { kind: 'update_appointment', startsAt: '2030-01-02T05:00:00.000Z' }
+        ]);
+      });
+
+      it('does not undo a deletion after staff refused a move', async () => {
+        const projected = await projectOutbound();
+        await runInbound(projected, SYNC_AT);
+        current = movedInGoogle(projected);
+        await runInbound(current, SYNC_AGAIN_AT);
+        const job = await refuse('refuse_0001');
+        current = deletion('etag-deleted-1');
+        expect(await deliver()).toBe(0);
+        expect((await job.get()).data()).toMatchObject(notSent);
+
+        await runInbound(current, SYNC_AGAIN_AT);
+        expect((await openCards()).map((card) => card.data())).toMatchObject([
+          { kind: 'cancel_appointment' }
+        ]);
+      });
+
+      it.each([
+        ['the same deletion', () => deletion('etag-deleted-1')],
+        ['the event back as the clinic has it', undefined],
+        ['nothing under the event id', () => undefined]
+      ])('writes what staff decided when Google has %s', async (_, now) => {
+        const { projected, job } = await refusedAndWaiting();
+        current =
+          now === undefined ? { ...projected, etag: 'etag-put-back' } : now();
+        expect(await deliver(RETRY_AT)).toBeGreaterThan(0);
+        const { lastError, ...settled } = (await job.get()).data()!;
+        expect(settled).toMatchObject({ status: 'completed' });
+        expect(lastError).not.toBe(notSent.lastError);
+        expect(current).toMatchObject({ status: 'confirmed' });
+      });
+
+      it('finishes a write that Google took without answering', async () => {
+        const projected = await projectOutbound();
+        await runInbound(projected, SYNC_AT);
+        current = deletion('etag-deleted-1');
+        await runInbound(current, SYNC_AGAIN_AT);
+        const job = await refuse('refuse_0001');
+        writesUnanswered = true;
+        expect(await deliver()).toBe(2);
+        expect(current).toMatchObject({ status: 'confirmed' });
+        expect((await job.get()).data()).toMatchObject({ status: 'pending' });
+
+        writesUnanswered = false;
+        expect(await deliver(RETRY_AT)).toBe(2);
+        expect((await job.get()).data()).toMatchObject({
+          status: 'completed',
+          lastError: 'Calendar patch failed (503).'
+        });
+      });
+
+      it('writes it for a card from before the version was read', async () => {
+        const { job } = await refusedAndWaiting();
+        const etag = deletionEtag(EVENT_ID);
+        const [mirror] = (await db.collection('calendar_pilot_mirrors').get())
+          .docs;
+        await mirror!.ref.update({ etag });
+        const [card] = await candidateDocuments();
+        await card!.ref.update({ expectedEtag: etag });
+        expect(await deliver(RETRY_AT)).toBe(2);
+        expect((await job.get()).data()).toMatchObject({ status: 'completed' });
+        expect(current).toMatchObject({ status: 'confirmed' });
+      });
+
+      it('writes the clinic time when a sync read the change and asked nothing', async () => {
+        const { projected, job } = await refusedAndWaiting();
+        // The clinic moved the booking too, and that job is given up.
+        await moveInClinic();
+        await outbox().doc('outbox_002').update({ status: 'dead_letter' });
+        // Somebody restores the event with the time the clinic had written.
+        current = { ...projected, etag: 'etag-put-back' };
+        await runInbound(current, SYNC_AGAIN_AT);
+        expect(await openCards()).toHaveLength(0);
+
+        expect(await deliver(RETRY_AT)).toBe(2);
+        expect((await job.get()).data()).toMatchObject({ status: 'completed' });
+        expect(current).toMatchObject({
+          start: { dateTime: '2030-01-02T04:30:00.000Z' }
+        });
+      });
+
+      it.each([
+        ['still have to decide', false],
+        ['refused as well', true]
+      ])(
+        'does not undo a later deletion staff %s when it is put back in the queue',
+        async (_, decided) => {
+          const { job } = await refusedAndWaiting();
+          // A sync leaves a job that was given up as it is.
+          await job.update({ status: 'dead_letter', needsOperator: true });
+          current = deletion('etag-deleted-2');
+          await runInbound(current, SYNC_AGAIN_AT);
+          expect(await openCards()).toHaveLength(1);
+          const later = decided ? await refuse('refuse_0002') : undefined;
+          await later?.update({ nextAttemptAt: RETRY_AGAIN_AT });
+
+          await job.update({
+            status: 'pending',
+            needsOperator: false,
+            attempts: 0,
+            nextAttemptAt: RETRY_AT
+          });
+          expect(await deliver(RETRY_AT)).toBe(0);
+          expect((await job.get()).data()).toMatchObject(notSent);
+
+          // The later decision has a job of its own.
+          await (later === undefined ? refuse('refuse_0002') : undefined);
+          expect(await deliver(RETRY_AGAIN_AT)).toBe(2);
+          expect(current).toMatchObject({ status: 'confirmed' });
+        }
+      );
+
+      it.each([
+        [503, 'pending', 2],
+        [429, 'pending', 2],
+        [403, 'pending', 2],
+        [400, 'dead_letter', 2]
+      ])(
+        'follows the retry rules when the event cannot be read: %i',
+        async (status, expected, attempts) => {
+          const { job } = await refusedAndWaiting();
+          failing = [{ method: 'GET', status }];
+          expect(await deliver(RETRY_AT)).toBe(0);
+          expect((await job.get()).data()).toMatchObject({
+            status: expected,
+            attempts
+          });
+        }
+      );
+
+      it('still delivers what the clinic changed itself', async () => {
+        await runInbound(await projectOutbound(), SYNC_AT);
+        await moveInClinic();
+        current = deletion('etag-deleted-1');
+        failing = [{ method: 'GET', status: 503 }];
+        expect(await deliver()).toBe(2);
+        expect(current).toMatchObject({
+          status: 'confirmed',
+          start: { dateTime: '2030-01-02T04:30:00.000Z' }
+        });
+      });
+    });
+
+    it.each(['the sync', 'the outbox'])(
+      'keeps an earlier failure on the list when %s settles it unsent',
+      async (by) => {
+        const failures = async () =>
+          (await new FirestoreCalendarDeliveryRepository(db).list()).items.map(
+            (item) => item.appointmentId
+          );
+        const { job } = await refusedAndWaiting();
+        await outbox().doc('outbox_earlier').set({
+          appointmentId: APPOINTMENT,
+          correlationId: 'corr_outbox_earlier',
+          causationId: 'audit_appointment_001_confirmed',
+          idempotencyKey: EVENT_ID,
+          type: 'calendar_projection_requested',
+          status: 'dead_letter',
+          needsOperator: true,
+          attempts: 8,
+          createdAt: OUTBOUND_AT,
+          nextAttemptAt: OUTBOUND_AT
+        });
+        expect(await failures()).toEqual([APPOINTMENT]);
+
+        current = deletion('etag-deleted-2');
+        if (by === 'the outbox') await deliver(RETRY_AT);
+        await runInbound(current, SYNC_AGAIN_AT);
+        expect((await job.get()).data()).toMatchObject(notSent);
+        expect(await failures()).toEqual([APPOINTMENT]);
+
+        // What staff decide next goes out, and that settles the failure.
+        await refuse('refuse_0002');
+        await deliver(RETRY_AT);
+        expect(await failures()).toEqual([]);
+      }
+    );
   });
 
   it('opens no candidate for a clinic reschedule before or after the outbox delivers it (F-W12-43)', async () => {

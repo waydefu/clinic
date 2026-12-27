@@ -23,6 +23,10 @@ import {
   parseCalendarEntry,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
+import {
+  CALENDAR_JOB_NOT_SENT,
+  CALENDAR_REVIEW_JOB_PREFIX
+} from '@beauessence/domain/calendar-invariants.node';
 import { takeoverClaimId } from '@beauessence/domain/calendar-takeover.node';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 
@@ -447,6 +451,32 @@ export class FirestoreCalendarSyncRepository
     return (await this.db.collection(CANDIDATES).doc(candidateId).get()).exists;
   }
 
+  public async isUnadoptedAddition(
+    mirrorIds: readonly string[]
+  ): Promise<boolean> {
+    // Whatever staff adopt closes a card of the event as accepted, corrections
+    // included, and that card is never reopened. One field finds the cards: an
+    // event has a handful.
+    const found = await Promise.all(
+      mirrorIds.map((mirrorId) =>
+        this.db.collection(CANDIDATES).where('mirrorId', '==', mirrorId).get()
+      )
+    );
+    const cards = found.flatMap((query) =>
+      query.docs.map((card) => card.data())
+    );
+    return (
+      cards.some((card) =>
+        ['create_appointment', 'create_block'].includes(String(card['kind']))
+      ) &&
+      // A card without a readable decision may be the accepted one.
+      cards.every((card) => {
+        const { data } = CalendarPilotCandidateSyncRecordSchema.safeParse(card);
+        return data?.status !== undefined && data.status !== 'accepted';
+      })
+    );
+  }
+
   public async loadAuthoritativeAppointment(
     appointmentId: string
   ): Promise<
@@ -713,7 +743,7 @@ export class FirestoreCalendarSyncRepository
             return jobs.docs
               .filter(
                 (job) =>
-                  job.id.startsWith('outbox_calendar_review_') &&
+                  job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX) &&
                   ['pending', 'in_progress'].includes(
                     String(job.data()['status'])
                   )
@@ -826,7 +856,7 @@ export class FirestoreCalendarSyncRepository
           needsOperator: false,
           leaseOwner: FieldValue.delete(),
           leaseExpiresAt: null,
-          lastError: 'Not sent: staff have a newer Google change to decide.',
+          lastError: CALENDAR_JOB_NOT_SENT,
           settledAt
         });
       // Every open status is fenced to the mirror's ETag at review, so each

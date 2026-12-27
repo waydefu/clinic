@@ -110,6 +110,11 @@ class MemoryRepository implements CalendarSyncRepository {
       )
     );
   }
+  /** Mirrors whose event staff were asked to add and never took. */
+  public readonly unadopted = new Set<string>();
+  public isUnadoptedAddition(mirrorIds: readonly string[]): Promise<boolean> {
+    return Promise.resolve(mirrorIds.some((id) => this.unadopted.has(id)));
+  }
   public readonly projectionVersions = new Map<
     string,
     { readonly seconds: number; readonly nanoseconds: number }

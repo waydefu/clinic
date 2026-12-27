@@ -129,6 +129,17 @@ export interface CalendarInvariantReport {
 /** An `outbox_jobs` document as stored; nothing about it is trusted. */
 export type StoredCalendarJob = Readonly<Record<string, unknown>>;
 
+/** Starts the id of the job that carries out a refusal; the card's id follows. */
+export const CALENDAR_REVIEW_JOB_PREFIX = 'outbox_calendar_review_';
+
+/**
+ * `lastError` of a `completed` job that wrote nothing: the event changed in
+ * Google after staff decided, so they are asked again instead. It settles that
+ * job only, and makes no earlier failure good.
+ */
+export const CALENDAR_JOB_NOT_SENT =
+  'Not sent: staff have a newer Google change to decide.';
+
 /** Gave up, or still retries but has asked for a person. */
 export function isCalendarDeliveryFailure(job: StoredCalendarJob): boolean {
   return (
@@ -148,8 +159,9 @@ function writesMovedEvents(job: StoredCalendarJob): boolean {
  *
  * A failure is resolved by a job for the same event (`idempotencyKey`, so a
  * reminder and its visit never answer for each other) that was created later
- * and completed. A job that also carried "改期" events is resolved only by one
- * that carried them too: any other job writes the main event alone. A failure
+ * and completed, unless that job was settled without being sent. A job that also
+ * carried "改期" events is resolved only by one that carried them too: any other
+ * job writes the main event alone. A failure
  * whose key or creation time cannot be read stays unresolved.
  *
  * `completedAfter` returns every completed job of `idempotencyKey` created
@@ -201,6 +213,7 @@ export async function unresolvedCalendarFailures<T>(
         return (
           typeof createdAt === 'string' &&
           createdAt > event.createdAt &&
+          job['lastError'] !== CALENDAR_JOB_NOT_SENT &&
           (!moved || writesMovedEvents(job))
         );
       });

@@ -1,5 +1,9 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import {
+  getFirestore,
+  type DocumentReference,
+  type Firestore
+} from 'firebase-admin/firestore';
 import {
   afterAll,
   afterEach,
@@ -78,6 +82,8 @@ let listsDeletedEtags: boolean;
 let goneStatus: number;
 /** Whether Google refuses to answer a read because of its usage limit. */
 let readsLimited: boolean;
+/** What reading a deleted event gets instead of the event, by its id. */
+let deletedReads: Map<string, () => Response>;
 /** Whether Google fails to list the changes, so a run writes but never syncs. */
 let syncFails: boolean;
 /** Whether Google takes a write and then answers that it is unavailable. */
@@ -179,6 +185,8 @@ async function answer(
       }
       if (readsLimited) return new Response(null, { status: 429 });
       const event = google.get(id);
+      if (event?.['status'] === 'cancelled' && deletedReads.has(id))
+        return deletedReads.get(id)!();
       return event === undefined
         ? new Response(null, { status: goneStatus })
         : Response.json(event);
@@ -314,6 +322,18 @@ const closures = async () =>
     }
   ).schedule.closures ?? [];
 
+/** Staff type a busy time in Google and the clinic closes it. */
+async function closeTime(id = EVENT_ID): Promise<void> {
+  await publishSchedule();
+  put(id, {
+    status: 'confirmed',
+    summary: '[忙碌] 會議',
+    ...time(NOON, HALF_PAST_NOON)
+  });
+  await run();
+  await decide('create_block', 'accept');
+}
+
 const remove = (id: string) => put(id, { status: 'cancelled' });
 const bringBack = (id: string) => put(id, { status: 'confirmed' });
 
@@ -395,6 +415,7 @@ beforeEach(async () => {
   revision = 0;
   listsDeletedEtags = true;
   goneStatus = 404;
+  deletedReads = new Map();
   syncFails = false;
   readsLimited = false;
   writesUnanswered = false;
@@ -1011,14 +1032,7 @@ describe.each([
   });
 
   it('asks again about a busy time staff kept closed', async () => {
-    await publishSchedule();
-    put(EVENT_ID, {
-      status: 'confirmed',
-      summary: '[忙碌] 會議',
-      ...time(NOON, HALF_PAST_NOON)
-    });
-    await run();
-    await decide('create_block', 'accept');
+    await closeTime();
     remove(EVENT_ID);
     await run();
     await decide('release_block', 'reject');
@@ -1106,6 +1120,98 @@ describe('a deletion that Google lists without a version', () => {
     expect(await restoreJobs()).toMatchObject([{ status: 'superseded' }]);
     expect(google.get(EVENT_ID)).toEqual(event);
     expect(await openCards()).toMatchObject([{ kind: 'cancel_appointment' }]);
+  });
+});
+
+describe('a busy time staff opened again after its event was deleted', () => {
+  const noVersion = { id: EVENT_ID, status: 'cancelled' };
+  it.each<[string, (() => Response) | undefined]>([
+    ['a 404', () => new Response(null, { status: 404 })],
+    ['a 410', () => new Response(null, { status: 410 })],
+    ['no version', () => Response.json(noVersion)],
+    ['its version, after a card from before versions were read', undefined]
+  ])(
+    'is not asked about again when reading the deleted event gets %s',
+    async (_, answered) => {
+      listsDeletedEtags = false;
+      await closeTime();
+      deletedReads.set(
+        EVENT_ID,
+        answered ?? (() => new Response(null, { status: 404 }))
+      );
+      remove(EVENT_ID);
+      await run();
+      if (answered === undefined) {
+        deletedReads.clear();
+        const stored = { etag: `cancelled:${EVENT_ID}` };
+        const mirrors = await db.collection('calendar_pilot_mirrors').get();
+        await mirrors.docs[0]!.ref.update(stored);
+        const open = await db
+          .collection('calendar_pilot_candidates')
+          .where('kind', '==', 'release_block')
+          .get();
+        await open.docs[0]!.ref.update({ expectedEtag: stored.etag });
+      }
+      await decide('release_block', 'accept');
+      expect(await closures()).toEqual([]);
+      const all = await cards();
+
+      await run();
+      await run();
+      expect(await openCards()).toEqual([]);
+      expect(await cards()).toEqual(all);
+
+      // Back in Google it is a new time to close.
+      bringBack(EVENT_ID);
+      await run();
+      expect(await openCards()).toMatchObject([{ kind: 'create_block' }]);
+    }
+  );
+});
+
+describe('one deleted event that Google does not let us read', () => {
+  const BUSY_EVENT_ID = OTHER_EVENT_ID;
+  const refused = (reason: string) =>
+    Response.json({ error: { errors: [{ reason }] } }, { status: 403 });
+
+  /** Both are deleted, and only the first cannot be read. */
+  async function bothDeleted(answered: () => Response): Promise<void> {
+    listsDeletedEtags = false;
+    await adopt();
+    put(EVENT_ID, time(ONE_PM, HALF_PAST_ONE));
+    await run();
+    await decide('update_appointment', 'accept');
+    await run();
+    await closeTime(BUSY_EVENT_ID);
+    remove(EVENT_ID);
+    remove(BUSY_EVENT_ID);
+    deletedReads.set(EVENT_ID, answered);
+  }
+  const kinds = async () =>
+    (await openCards()).map((card) => String(card['kind'])).sort();
+
+  it.each([
+    ['a 403 about the event', () => refused('forbidden')],
+    ['a 400', () => new Response(null, { status: 400 })]
+  ])('is asked about without its version after %s', async (_, answered) => {
+    await bothDeleted(answered);
+    await run();
+    expect(await kinds()).toEqual(['cancel_appointment', 'release_block']);
+  });
+
+  it.each([
+    ['a 403 for the usage limit', () => refused('rateLimitExceeded')],
+    ['a 429', () => new Response(null, { status: 429 })],
+    ['a 500', () => new Response(null, { status: 500 })],
+    ['an unreadable answer', () => new Response('{', { status: 200 })]
+  ])('waits for the next sync after %s', async (_, answered) => {
+    await bothDeleted(answered);
+    await expect(run()).rejects.toThrow();
+    expect(await kinds()).toEqual([]);
+
+    deletedReads.clear();
+    await run();
+    expect(await kinds()).toEqual(['cancel_appointment', 'release_block']);
   });
 });
 
@@ -1230,7 +1336,8 @@ describe('an event the clinic wrote but had not read back yet', () => {
 });
 
 describe('another event marked with a booking that already has one', () => {
-  it('is a booking to add, and stays at its own time when staff refuse', async () => {
+  /** The booking's own event is at noon; the other one says three o'clock. */
+  async function oneMore(): Promise<string> {
     const { appointmentId } = await calendar
       .createSyntheticAppointment({
         patientCode: 'A17',
@@ -1253,12 +1360,16 @@ describe('another event marked with a booking that already has one', () => {
       summary: TITLE,
       ...time(THREE_PM, HALF_PAST_THREE)
     });
-    const other = mark(appointmentId, OTHER_EVENT_ID);
+    mark(appointmentId, OTHER_EVENT_ID);
     await run();
     expect(await openCards()).toMatchObject([
-      { kind: 'create_appointment', startsAt: THREE_PM }
+      { kind: 'create_appointment', startsAt: THREE_PM, before: null }
     ]);
-
+    return appointmentId;
+  }
+  /** Staff refuse it, and nothing of that reaches Google or the booking. */
+  async function refuse(appointmentId: string): Promise<void> {
+    const other = google.get(OTHER_EVENT_ID);
     const writes = googleWrites();
     await decide('create_appointment', 'reject');
     await round();
@@ -1269,7 +1380,167 @@ describe('another event marked with a booking that already has one', () => {
       status: 'confirmed',
       startsAt: NOON
     });
+  }
+  const decided = [
+    ['after staff refused it', true],
+    ['before staff decided', false]
+  ] as const;
+
+  it('is a booking to add, and stays at its own time when staff refuse', async () => {
+    await refuse(await oneMore());
   });
+
+  it.each(decided)(
+    'is still one to add when it is moved %s',
+    async (_, first) => {
+      const appointmentId = await oneMore();
+      if (first) await refuse(appointmentId);
+      put(OTHER_EVENT_ID, time(ONE_PM, HALF_PAST_ONE));
+      await run();
+      expect(await openCards()).toMatchObject([
+        { kind: 'create_appointment', startsAt: ONE_PM, before: null }
+      ]);
+      await refuse(appointmentId);
+    }
+  );
+
+  it.each(decided)(
+    'takes nothing from the booking when it is deleted %s',
+    async (_, first) => {
+      const appointmentId = await oneMore();
+      if (first) await refuse(appointmentId);
+      for (const listed of [true, false]) {
+        listsDeletedEtags = listed;
+        remove(OTHER_EVENT_ID);
+        await run();
+        expect(await openCards()).toEqual([]);
+      }
+      expect(await booking(appointmentId)).toMatchObject({
+        status: 'confirmed',
+        startsAt: NOON
+      });
+
+      // Back in Google it is one to add again.
+      bringBack(OTHER_EVENT_ID);
+      await run();
+      expect(await openCards()).toMatchObject([
+        { kind: 'create_appointment', startsAt: THREE_PM, before: null }
+      ]);
+      await refuse(appointmentId);
+    }
+  );
+
+  it('is still one to add after the clinic changed the booking', async () => {
+    const appointmentId = await oneMore();
+    await refuse(appointmentId);
+    const mirrors = await db.collection('calendar_pilot_mirrors').get();
+    await Promise.all(
+      mirrors.docs.map((mirror) => mirror.ref.update({ localDirty: true }))
+    );
+    put(OTHER_EVENT_ID, time(ONE_PM, HALF_PAST_ONE));
+    await run();
+    expect(await openCards()).toMatchObject([
+      { kind: 'create_appointment', startsAt: ONE_PM, before: null }
+    ]);
+    await refuse(appointmentId);
+  });
+
+  it('leaves the deletion of the own event a question about the booking', async () => {
+    const appointmentId = await oneMore();
+    await refuse(appointmentId);
+    const [ours] = [...google.keys()];
+    remove(ours!);
+    await run();
+    expect(await openCards()).toMatchObject([
+      { kind: 'cancel_appointment', appointmentId }
+    ]);
+  });
+
+  const gone = (card: DocumentReference) => card.delete();
+  const unreadable = (card: DocumentReference) => card.update({ status: '?' });
+
+  it.each([
+    ['moved', 'gone', gone],
+    ['deleted', 'gone', gone],
+    ['moved', 'unreadable', unreadable],
+    ['deleted', 'unreadable', unreadable]
+  ] as const)(
+    'is taken for the event of the booking when %s and its cards are %s',
+    async (change, _, lose) => {
+      const appointmentId = await oneMore();
+      await refuse(appointmentId);
+      const all = await db.collection('calendar_pilot_candidates').get();
+      await Promise.all(all.docs.map((card) => lose(card.ref)));
+      if (change === 'moved') put(OTHER_EVENT_ID, time(ONE_PM, HALF_PAST_ONE));
+      else remove(OTHER_EVENT_ID);
+      await run();
+      expect(await openCards()).toMatchObject([
+        {
+          kind:
+            change === 'moved' ? 'update_appointment' : 'cancel_appointment',
+          appointmentId
+        }
+      ]);
+    }
+  );
+
+  it.each(['moved', 'deleted'] as const)(
+    'opens no busy time when it says one and is %s after staff refused it',
+    async (change) => {
+      await closeTime();
+      const closed = await closures();
+      expect(closed).toHaveLength(1);
+      const [mirror] = (await db.collection('calendar_pilot_mirrors').get())
+        .docs;
+      put(OTHER_EVENT_ID, {
+        status: 'confirmed',
+        summary: '[忙碌] 會議',
+        ...time(THREE_PM, HALF_PAST_THREE)
+      });
+      mark(String(mirror!.data()['linkId']), OTHER_EVENT_ID);
+      await run();
+      await decide('create_block', 'reject');
+
+      if (change === 'moved') put(OTHER_EVENT_ID, time(ONE_PM, HALF_PAST_ONE));
+      else remove(OTHER_EVENT_ID);
+      await run();
+      expect(await openCards()).toMatchObject(
+        change === 'moved' ? [{ kind: 'create_block', before: null }] : []
+      );
+      expect(await closures()).toEqual(closed);
+    }
+  );
+});
+
+describe('an adopted event with a refused card to add it', () => {
+  /** What an earlier version left when a refused deletion came back. */
+  const refusedAddition = async () => {
+    const [accepted] = (await db.collection('calendar_pilot_candidates').get())
+      .docs;
+    await db
+      .collection('calendar_pilot_candidates')
+      .doc('earlier_refusal')
+      .set({
+        ...accepted!.data(),
+        candidateId: 'earlier_refusal',
+        status: 'rejected'
+      });
+  };
+
+  it.each([
+    ['moved', 'update_appointment'],
+    ['deleted', 'cancel_appointment']
+  ])(
+    'is still the event of its booking when it is %s',
+    async (change, kind) => {
+      const appointmentId = await adopt();
+      await refusedAddition();
+      if (change === 'moved') put(EVENT_ID, time(THREE_PM, HALF_PAST_THREE));
+      else remove(EVENT_ID);
+      await run();
+      expect(await openCards()).toMatchObject([{ kind, appointmentId }]);
+    }
+  );
 });
 
 describe.each([

@@ -45,7 +45,7 @@ function retryableStatus(status: number): boolean {
  * A timeout, a server error or an unreadable success is not one, and neither
  * is a usage limit: Google does not document that it leaves no effect.
  */
-export function isRefusedCalendarWrite(error: unknown): boolean {
+export function isRefusedCalendarRequest(error: unknown): boolean {
   return (
     error instanceof GoogleCalendarSyncError &&
     error.status >= 400 &&
@@ -519,14 +519,15 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
    * The list guarantees only the id of a deleted event, but reading one event
    * returns it deleted as well:
    * https://developers.google.com/workspace/calendar/api/v3/reference/events
+   * A refusal would come back every time, so it counts as no version.
    */
   public async getDeletedEventVersion(
     eventId: string
   ): Promise<string | undefined> {
-    const event = ((await this.getEvent(eventId)) ?? {}) as Record<
-      string,
-      unknown
-    >;
+    const event = ((await this.getEvent(eventId).catch((error: unknown) => {
+      if (isRefusedCalendarRequest(error)) return undefined;
+      throw error;
+    })) ?? {}) as Record<string, unknown>;
     // The version of an event that is back names something else.
     return event['status'] === 'cancelled' &&
       typeof event['etag'] === 'string' &&

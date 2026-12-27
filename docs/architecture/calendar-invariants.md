@@ -47,7 +47,8 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 死信與「還在重試但需要人工」（`needsOperator`）的工作，如果**同一個事件**（同一把
 `idempotencyKey`）有**建立時間較晚而且已完成**的工作，就算已解決，不再是差異。帶「改期」
 清單（`historyStartsAt`）的失敗，要由同樣帶清單的完成工作才算解決，因為其他工作只寫本體事件，
-不補「改期」事件。讀不出 `idempotencyKey` 或 `createdAt` 的失敗一律算未解決。
+不補「改期」事件。標成完成、但沒送出的審核寫回（`lastError` 是 `CALENDAR_JOB_NOT_SENT`）什麼都沒寫，也不算
+解決。讀不出 `idempotencyKey` 或 `createdAt` 的失敗一律算未解決。
 
 規則只有一份（`unresolvedCalendarFailures`），夜間比對、worker 的佇列快照（`/health`、`/ready`
 與 log 的 `deadLettered`）、主管的「還沒送到 Google 日曆的預約」清單都用它。回診提醒有自己的

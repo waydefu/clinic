@@ -624,6 +624,70 @@ describe('GoogleCalendarClient', () => {
   });
 });
 
+describe('GoogleCalendarClient.readEventState', () => {
+  const read = (status: number, body?: unknown) => {
+    const { impl, calls } = fakeFetch(
+      [status],
+      [typeof body === 'string' ? body : JSON.stringify(body ?? null)]
+    );
+    return { state: client(impl).readEventState(KEY), calls };
+  };
+
+  it('reads the event with its version, time and markers, and no title', async () => {
+    const event = {
+      id: KEY,
+      etag: '"3"',
+      status: 'confirmed',
+      start: { dateTime: '2030-01-02T04:00:00.000Z' },
+      end: { dateTime: '2030-01-02T04:30:00.000Z' },
+      extendedProperties: { private: { beauessenceLinkId: 'appointment_001' } }
+    };
+    const { state, calls } = read(200, { ...event, summary: 'A17' });
+    expect(await state).toEqual(event);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: 'GET', body: undefined });
+    expect(calls[0]!.url).toContain(`/events/${KEY}`);
+  });
+
+  it.each([
+    ['with its version', { etag: '"4"' }, { etag: '"4"' }],
+    ['without a version', {}, {}],
+    ['with a blank version', { etag: ' ' }, {}]
+  ])('reads a deleted event %s', async (_, given, expected) => {
+    const { state } = read(200, { id: KEY, status: 'cancelled', ...given });
+    expect(await state).toEqual({ id: KEY, status: 'cancelled', ...expected });
+  });
+
+  it.each([404, 410])(
+    'counts an unknown event as deleted: %i',
+    async (code) => {
+      expect(await read(code).state).toEqual({ id: KEY, status: 'cancelled' });
+    }
+  );
+
+  it.each([
+    ['no event', null],
+    ['no JSON', '{'],
+    ['another event', { id: 'other', etag: '"3"', status: 'confirmed' }],
+    ['no status', { id: KEY, etag: '"3"' }],
+    ['a live event without a version', { id: KEY, status: 'confirmed' }]
+  ])('takes nothing from an answer with %s', async (_, body) => {
+    await expect(read(200, body).state).rejects.toMatchObject({
+      name: 'CalendarError',
+      retryable: false
+    });
+  });
+
+  it.each([
+    [400, false],
+    [403, true],
+    [429, true],
+    [500, true]
+  ])('fails like every other request: %i', async (status, retryable) => {
+    expect(await codeOf(() => read(status).state)).toEqual({ retryable });
+  });
+});
+
 describe('createCalendarPort', () => {
   it('沒有憑證時回退到假日曆，不會意外對外呼叫', () => {
     expect(createCalendarPort({})).toBeInstanceOf(InMemoryCalendar);

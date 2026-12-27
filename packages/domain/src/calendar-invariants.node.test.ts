@@ -7,6 +7,7 @@ import {
 } from './calendar-event-id.js';
 import {
   CALENDAR_INVARIANT_CODES,
+  CALENDAR_JOB_NOT_SENT,
   calendarInvariantWindow,
   calendarInvariantsPassed,
   checkCalendarInvariants,
@@ -653,6 +654,24 @@ describe('unresolvedCalendarFailures', () => {
       failed(),
       [done({ idempotencyKey: 'key_b' })],
       true
+    ],
+    [
+      'the later job was settled without being sent',
+      failed(),
+      [done({ lastError: CALENDAR_JOB_NOT_SENT })],
+      true
+    ],
+    [
+      'the later job went through at a second attempt',
+      failed(),
+      [done({ lastError: 'Synthetic calendar failure.' })],
+      false
+    ],
+    [
+      'one later job was not sent and another went through',
+      failed(),
+      [done({ lastError: CALENDAR_JOB_NOT_SENT }), done({ createdAt: at(4) })],
+      false
     ],
     [
       'a move failed and only the main event was written since',
