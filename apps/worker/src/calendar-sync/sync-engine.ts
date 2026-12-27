@@ -507,15 +507,18 @@ export class CalendarSyncEngine {
 
   /**
    * Which deletion this is. Google mostly lists one without a version, so the
-   * event is read for it. It may have been written back and deleted again since
-   * the last sync, by staff in Google or by any of our writers, and a version
-   * read before says it was not. Without one it counts as a new deletion once
-   * staff have decided: they may be asked twice, but never not at all.
+   * event is read for it: it may have been written back and deleted again since
+   * the last sync, by staff in Google or by any of our writers. A version that
+   * was asked about before is still that deletion, whatever became of its card.
    *
-   * While they have not, their card stays, however the readings come and go: it
-   * asks the same. Only a version that was never asked about replaces it. A card
-   * that was closed is not used again, because staff may have decided the one
-   * that replaced it.
+   * Without a version nobody can tell, and Google will not list the deletion
+   * again, so it counts as a new one: the card staff have, about the booking as
+   * it was, makes way for one about the booking as it is. They may be asked
+   * twice, but never not at all. A card that was closed is not used again,
+   * because staff may have decided the one that replaced it.
+   *
+   * So the stored version is always the state read last, or says that it had no
+   * version. The outbox relies on that to know whether staff will be asked.
    */
   private async deletionVersion(
     listed: ExternalCalendarEvent,
@@ -529,35 +532,23 @@ export class CalendarSyncEngine {
       listed.etag === deletionEtag(listed.id) ? undefined : listed.etag;
     const { appointmentId, linkId } = resolveCalendarEventIdentity(listed);
     if ((existing?.linkId ?? linkId ?? appointmentId) === undefined)
-      // The clinic keeps nothing under this event, so it need not be read.
-      return (
-        given ??
-        (stored === '' ? deletionEtag(listed.id, existing?.etag) : stored)
-      );
+      // The clinic keeps nothing under this event, so it need not be read, and
+      // no version of its deletion asks anything new.
+      return stored === ''
+        ? (given ?? deletionEtag(listed.id, existing?.etag))
+        : stored;
     const version =
       given ??
       (await fromRepository(
         this.reader.getDeletedEventVersion?.(listed.id) ??
           Promise.resolve(undefined)
       ));
-    const cardAbout = async (
-      etag: string
-    ): Promise<CalendarCardState | undefined> =>
-      etag === ''
-        ? undefined
-        : fromRepository(
-            this.repository.cardState(cardId(etag), sourceVersion)
-          );
-    const card = await cardAbout(stored);
-    if (card === 'open')
-      return version !== undefined && (await cardAbout(version)) === undefined
-        ? version
-        : stored;
+    const cardAbout = (etag: string): Promise<CalendarCardState | undefined> =>
+      fromRepository(this.repository.cardState(cardId(etag), sourceVersion));
     if (version !== undefined) {
-      const asked = version === stored ? card : await cardAbout(version);
-      if (asked !== 'closed') return version;
-      // Decided since, under another version of the same deletion.
-      if (stored !== '' && card !== 'closed') return stored;
+      if ((await cardAbout(version)) === undefined) return version;
+      if (stored !== '' && (await cardAbout(stored)) !== 'closed')
+        return stored;
     }
     const next = (etag: string) =>
       deletionEtag(listed.id, opaqueId(pseudonymKey, 'deletion', etag));

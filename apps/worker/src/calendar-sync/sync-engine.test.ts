@@ -510,18 +510,25 @@ describe('CalendarSyncEngine', () => {
         ['with a version', gone.etag],
         ['without one', undefined]
       ])(
-        'keeps the card staff have not decided, first read %s',
+        'replaces the card staff have not decided when no version is read, first read %s',
         async (_, first) => {
-          const { repository, run } = await adopted();
+          const { repository, run, lastCard } = await adopted();
           await run(unversioned, first);
-          const commits = repository.commits.length;
-          await run(unversioned, undefined);
-          await run(unversioned, undefined);
-          expect(
-            repository.commits
-              .slice(commits)
-              .flatMap((commit) => commit.mutations)
-          ).toEqual([]);
+          const asked = [lastCard()!.candidateId];
+          for (let again = 0; again < 2; again += 1) {
+            await run(unversioned, undefined);
+            const [mutation] = repository.commits.at(-1)!.mutations;
+            expect(mutation?.supersedesCandidateId).toBe(asked.at(-1));
+            expect(mutation?.candidate).toMatchObject({
+              kind: 'cancel_appointment'
+            });
+            expect(asked).not.toContain(mutation!.candidate!.candidateId);
+            asked.push(mutation!.candidate!.candidateId);
+          }
+          // Read again, it is the same deletion: that card stays.
+          await run(unversioned, gone.etag);
+          if (first !== undefined)
+            expect(repository.commits.at(-1)?.mutations).toEqual([]);
         }
       );
 
@@ -539,15 +546,26 @@ describe('CalendarSyncEngine', () => {
         expect(repository.commits.at(-1)?.mutations).toEqual([]);
         // Decided too: the same deletion, and then perhaps another one.
         repository.decided.add(second.candidateId);
-        // (The commit leaves a card that was decided as it is.)
         await run(unversioned, gone.etag);
-        expect(lastCard()!.candidateId).toBe(first.candidateId);
+        expect(repository.commits.at(-1)?.mutations).toEqual([]);
         await run(unversioned, undefined);
         const third = lastCard()!;
         expect(third).toMatchObject({ kind: 'cancel_appointment' });
         expect([first.candidateId, second.candidateId]).not.toContain(
           third.candidateId
         );
+      });
+
+      it('does not take the version of a deletion before the event was back', async () => {
+        const { repository, run, lastCard } = await adopted();
+        await run(unversioned, gone.etag);
+        const first = lastCard()!;
+        repository.decided.add(first.candidateId);
+        await run({ ...typed, etag: 'etag-back' });
+        // Reading it still gives what Google had before.
+        await run(unversioned, gone.etag);
+        expect(lastCard()).toMatchObject({ kind: 'cancel_appointment' });
+        expect(lastCard()!.candidateId).not.toBe(first.candidateId);
       });
 
       it('fails the run, and loses nothing, when the version cannot be read', async () => {

@@ -46,6 +46,7 @@ const OUTBOUND_AT = '2026-07-21T09:00:00.000Z';
 const SYNC_AT = '2026-08-28T08:00:00.000Z';
 const SYNC_AGAIN_AT = '2026-08-28T08:05:00.000Z';
 const LATER_SYNC_AT = '2026-08-28T08:10:00.000Z';
+const LAST_SYNC_AT = '2026-08-28T08:15:00.000Z';
 const REVIEW_AT = '2029-12-15T09:00:00.000Z';
 const RETRY_AT = '2029-12-15T09:05:00.000Z';
 const RETRY_AGAIN_AT = '2029-12-15T10:05:00.000Z';
@@ -721,6 +722,136 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
         // What staff decide about that one is written.
         await refuse('refuse_0002');
         expect(await deliver(RETRY_AT)).toBe(2);
+        expect(current).toMatchObject({ status: 'confirmed' });
+      });
+
+      it.each([
+        ['read', 'etag-deleted-2'],
+        ['refused', undefined]
+      ])(
+        'does not lose a refusal when the later deletion was %s',
+        async (_, version) => {
+          await runInbound(await projectOutbound(), SYNC_AT);
+          await runInbound(deletion(), SYNC_AGAIN_AT, 'etag-deleted-1');
+          current = deletion('etag-deleted-2');
+          await runInbound(deletion(), LATER_SYNC_AT, version);
+          await refuse('refuse_0001');
+          await deliver();
+          const cards = (await openCards()).length;
+          expect({ cards, event: current.status }).toEqual({
+            cards: 0,
+            event: 'confirmed'
+          });
+        }
+      );
+
+      it.each([
+        ['read', 'etag-deleted-2'],
+        ['refused', undefined]
+      ])(
+        'cancels the booking the clinic moved when the later deletion was %s',
+        async (_, version) => {
+          await runInbound(await projectOutbound(), SYNC_AT);
+          await runInbound(deletion(), SYNC_AGAIN_AT, 'etag-deleted-1');
+          // The clinic moves the booking, Google has it, and it is deleted.
+          await moveInClinic();
+          await deliver();
+          expect(current).toMatchObject({
+            start: { dateTime: '2030-01-02T04:30:00.000Z' }
+          });
+          current = deletion('etag-deleted-2');
+          await runInbound(deletion(), LATER_SYNC_AT, version);
+          const [card] = await openCards();
+          await expect(
+            reviewService().tryReview({
+              candidateId: card!.id,
+              action: 'accept',
+              command: { idempotencyKey: 'accept_0001', expectedVersion: 1 },
+              authentication: manager
+            })
+          ).resolves.toMatchObject({ candidate: { status: 'accepted' } });
+          expect(
+            (
+              await db
+                .collection(COLLECTIONS.appointments)
+                .doc(APPOINTMENT)
+                .get()
+            ).data()
+          ).toMatchObject({ status: 'cancelled' });
+        }
+      );
+
+      it.each([
+        ['open', false],
+        ['closed by staff', true]
+      ])(
+        'is not held back by a card that writes nothing: %s',
+        async (_, closed) => {
+          const { job } = await refusedAndWaiting();
+          const booking = db
+            .collection(COLLECTIONS.appointments)
+            .doc(APPOINTMENT);
+          const { startsAt } = (await booking.get()).data()!;
+          await booking.update({ startsAt: 'unreadable' });
+          current = deletion('etag-deleted-2');
+          await runInbound(current, LATER_SYNC_AT);
+          const [card] = (await candidateDocuments()).filter(
+            (candidate) => candidate.data()['status'] === 'unmatched'
+          );
+          expect(card?.data()).toMatchObject({ kind: 'unmatched' });
+          await booking.update({ startsAt });
+          if (closed)
+            await expect(
+              reviewService().tryReview({
+                candidateId: card!.id,
+                action: 'reject',
+                command: { idempotencyKey: 'close_0001', expectedVersion: 1 },
+                authentication: manager
+              })
+            ).resolves.toMatchObject({ candidate: { status: 'rejected' } });
+
+          expect(await deliver(RETRY_AT)).toBe(2);
+          expect((await job.get()).data()).not.toMatchObject(notSent);
+          expect(current).toMatchObject({ status: 'confirmed' });
+        }
+      );
+
+      it('writes it when a sync read a later change and asked nothing', async () => {
+        const { projected, job } = await refusedAndWaiting();
+        await job.update({ status: 'dead_letter', needsOperator: true });
+        current = deletion('etag-deleted-2');
+        await runInbound(current, LATER_SYNC_AT);
+        await refuse('refuse_0002');
+        expect(await deliver(RETRY_AT)).toBe(2);
+        // The clinic moves the booking, and that job is given up. Somebody puts
+        // the event back at the time before while the first job is tried again.
+        await moveInClinic();
+        await outbox().doc('outbox_002').update({ status: 'dead_letter' });
+        await job.update({
+          status: 'pending',
+          needsOperator: false,
+          attempts: 0,
+          nextAttemptAt: RETRY_AGAIN_AT
+        });
+        current = { ...projected, etag: 'etag-put-back' };
+        await runInbound(current, LAST_SYNC_AT);
+        expect(await openCards()).toHaveLength(0);
+
+        expect(await deliver(RETRY_AGAIN_AT)).toBe(2);
+        expect(current).toMatchObject({
+          start: { dateTime: '2030-01-02T04:30:00.000Z' }
+        });
+      });
+
+      it('writes it when no sync reads that calendar any more', async () => {
+        const { job } = await refusedAndWaiting();
+        await db
+          .collection('calendar_pilot_configuration')
+          .doc('active')
+          .update({ activeSourceId: 'calendar_source_other', version: 2 });
+        current = deletion('etag-deleted-2');
+        expect(await deliver(RETRY_AT)).toBe(2);
+        expect((await job.get()).data()).not.toMatchObject(notSent);
         expect(current).toMatchObject({ status: 'confirmed' });
       });
 

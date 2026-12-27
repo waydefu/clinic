@@ -45,7 +45,10 @@ import {
   type CalendarPort,
   type CalendarTakeoverBinding
 } from './calendar-port.js';
-import { hasOpenCandidate } from './calendar-sync/calendar-pilot-reconcile-store.js';
+import {
+  currentCandidates,
+  isOpenCandidate
+} from './calendar-sync/calendar-pilot-reconcile-store.js';
 import { isDeletionEtag } from './calendar-sync/deletion-etag.js';
 import { CalendarTakeoverProjector } from './calendar-takeover.js';
 import {
@@ -397,10 +400,11 @@ export class OutboxProcessor {
   }
 
   /**
-   * Whether the event changed in Google after staff made the decision this job
-   * carries out, and they are or will be asked about that. Writing it would
-   * answer for them. What the clinic changes itself is no such job and always
-   * goes out.
+   * Whether somebody else goes on from what Google has now, so that this job of
+   * a decision staff made must not write. That takes a card they can decide, the
+   * job of a later decision, or a change that the next sync will ask about: a
+   * job that is not sent for any other reason would lose what they decided. What
+   * the clinic changes itself is no such job and always goes out.
    */
   private async isOutdatedReview(
     job: ClaimedOutboxJob,
@@ -449,59 +453,40 @@ export class OutboxProcessor {
       ...(range === undefined ? {} : { proposedStartsAt: range.startsAt })
     });
     if (detection.action === 'skip_echo') return false;
-    // Staff were asked again since: that card, or its own job, decides. A sync
-    // settles the jobs that wait then, not one put back in the queue later.
-    if (
-      (await this.hasOpenReview(mirror)) ||
-      (await this.hasLaterDecision(mirrorId, card))
-    )
-      return true;
-    // A deletion without a version, then or now, cannot be told from another.
-    if (
-      event.status === 'cancelled' &&
-      storedText(card, 'kind') === 'cancel_appointment' &&
-      (event.etag === undefined || isDeletionEtag(reviewed, eventId))
-    )
-      return false;
-    // A change that a sync read without asking brings no question later either.
-    return (
-      event.etag === undefined ||
-      event.etag !== storedText(mirror.data(), 'etag')
-    );
-  }
-
-  /** Whether a card about the event waits that staff can still decide. */
-  private async hasOpenReview(mirror: DocumentSnapshot): Promise<boolean> {
-    const configuration = await this.db
-      .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
-      .doc('active')
-      .get();
-    const generation: unknown = configuration.data()?.['version'];
-    return (
-      typeof generation === 'number' &&
-      (await hasOpenCandidate(this.db, [mirror], generation))
-    );
-  }
-
-  /** Whether staff decided a card about the event that was opened after this. */
-  private async hasLaterDecision(
-    mirrorId: string,
-    card: Readonly<Record<string, unknown>> | undefined
-  ): Promise<boolean> {
-    const cards = await this.db
-      .collection(CALENDAR_PILOT_COLLECTIONS.candidates)
-      .where('mirrorId', '==', mirrorId)
-      .get();
-    const openedAt = Date.parse(storedText(card, 'createdAt'));
-    return cards.docs.some((document) => {
-      const later = document.data();
+    // What the sync read last. A deletion without a version, there or here,
+    // cannot be told from another, and Google may never list it again.
+    const read = storedText(mirror.data(), 'etag');
+    const isRead =
+      event.etag === read ||
+      (event.status === 'cancelled' &&
+        storedText(mirror.data(), 'externalStatus') === 'cancelled' &&
+        (event.etag === undefined || isDeletionEtag(read, eventId)));
+    const configuration = (
+      await this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
+        .doc('active')
+        .get()
+    ).data();
+    // Google lists any other state to the next sync, which asks about it, as
+    // long as it reads this calendar.
+    if (!isRead)
       return (
-        ['accepted', 'rejected'].includes(storedText(later, 'status')) &&
-        // That one only says that somebody has seen it, and writes nothing.
-        storedText(later, 'kind') !== 'unmatched' &&
-        Date.parse(storedText(later, 'createdAt')) > openedAt
+        storedText(configuration, 'activeSourceId') ===
+        storedText(mirror.data(), 'sourceId')
       );
-    });
+    // Nobody is asked about this state again: whoever was asked goes on, or the
+    // job of what they decided. If that was this card, or nobody, it is this job.
+    if (read === reviewed) return false;
+    const generation: unknown = configuration?.['version'];
+    const asked = await currentCandidates(this.db, [mirror]);
+    return asked.some(
+      (candidate) =>
+        // That one writes nothing, whatever they decide.
+        candidate.kind !== 'unmatched' &&
+        (['accepted', 'rejected'].includes(candidate.status) ||
+          (typeof generation === 'number' &&
+            isOpenCandidate(candidate, generation)))
+    );
   }
 
   /**

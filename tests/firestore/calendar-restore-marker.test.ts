@@ -1165,6 +1165,12 @@ describe('a busy time staff opened again after its event was deleted', () => {
       expect(await openCards()).toEqual([]);
       expect(await cards()).toEqual(all);
 
+      // Nor when Google lists it with its version from then on.
+      listsDeletedEtags = true;
+      await run();
+      expect(await openCards()).toEqual([]);
+      expect(await cards()).toEqual(all);
+
       // Back in Google it is a new time to close.
       bringBack(EVENT_ID);
       await run();
@@ -1230,7 +1236,7 @@ describe('a deletion that Google shows us now and then', () => {
     shown.flatMap(([what, kind, keep]) =>
       answers.map((status) => [what, status, kind, keep] as const)
     )
-  )('keeps the one card about %s after a %i', async (_, status, kind, keep) => {
+  )('leaves one card about %s after a %i', async (_, status, kind, keep) => {
     listsDeletedEtags = false;
     await keep();
     remove(EVENT_ID);
@@ -1238,14 +1244,17 @@ describe('a deletion that Google shows us now and then', () => {
     const [first] = await openCards();
     expect(first).toMatchObject({ kind });
 
-    // Refused once, and then shown as before, on the next day as well.
+    // Not read once, it may be another deletion: a new card replaces that one.
     deletedReads.set(EVENT_ID, () => new Response(null, { status }));
     await run();
-    expect(await openCards()).toEqual([first]);
+    const second = await openCards();
+    expect(second).toMatchObject([{ kind }]);
+    expect(second[0]!['candidateId']).not.toBe(first!['candidateId']);
+    // Shown as before, on the next day as well, it is the same one.
     deletedReads.clear();
     await run();
     await run();
-    expect(await openCards()).toEqual([first]);
+    expect(await openCards()).toEqual(second);
 
     // Staff decide it, and are not asked about it again.
     await decide(kind, 'accept');
