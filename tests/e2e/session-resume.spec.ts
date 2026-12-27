@@ -384,7 +384,7 @@ async function signInWithEarlyReads(page: Page, url: string) {
     new MutationObserver((_, watching) => {
       if (document.getElementById('status')?.dataset.state !== 'error') return;
       watching.disconnect();
-      void fetch('/privacy?handled');
+      fetch('/privacy?handled').catch(() => {});
     }).observe(document, { subtree: true, attributeFilter: ['data-state'] });
   });
   // 從 Google 轉回來的那一頁開始載入以後才算；按下登入時，原本那一頁可能還在讀。
@@ -392,6 +392,10 @@ async function signInWithEarlyReads(page: Page, url: string) {
   let returned = false;
   let done!: () => void;
   const handled = new Promise<void>((resolve) => (done = resolve));
+  // WebKit 一開始重新載入就自己取消還沒回來的讀取，也不再送新的：401 不會到，一樣算處理完。
+  page.on('requestfailed', (request) => {
+    if (returned && request.url().includes('/v1/bookings')) done();
+  });
   page.on('request', (request) => {
     if (returned && request.url().endsWith('/privacy?handled')) done();
     if (!request.isNavigationRequest()) return;
@@ -402,10 +406,12 @@ async function signInWithEarlyReads(page: Page, url: string) {
     if (!returned || signIn.sessions.length > 0) return route.fallback();
     early();
     await hold(route, released);
-    await route.fulfill({
-      status: 401,
-      json: { error: { code: 'AUTHENTICATION_REQUIRED' } }
-    });
+    await route
+      .fulfill({
+        status: 401,
+        json: { error: { code: 'AUTHENTICATION_REQUIRED' } }
+      })
+      .catch(() => {});
   });
   await page.route('**/v1/calendar-session', async (route) => {
     if (route.request().method() === 'POST') await waiting;
