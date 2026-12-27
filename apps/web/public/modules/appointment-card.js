@@ -838,7 +838,8 @@ function resetPanel(panel) {
     else if (field.localName !== 'input' || field.type !== 'hidden')
       field.value = '';
   const count = panel.querySelector('[data-card-count]');
-  if (count !== null) count.innerHTML = countHtml(FLAG_REASON_MAX);
+  if (count !== null)
+    count.innerHTML = assertRenderable(countHtml(FLAG_REASON_MAX));
   // 清掉了，「還沒選…」那一句要跟著改。
   panel.dispatchEvent(new Event('change'));
 }
@@ -882,7 +883,9 @@ function wire(detail, deps) {
     if (parts.length > FLAG_REASON_MAX)
       event.target.value = parts.slice(0, FLAG_REASON_MAX).join('');
     const left = FLAG_REASON_MAX - Math.min(parts.length, FLAG_REASON_MAX);
-    detail.querySelector('[data-card-count]').innerHTML = countHtml(left);
+    detail.querySelector('[data-card-count]').innerHTML = assertRenderable(
+      countHtml(left)
+    );
   });
   // 改期、取消、注意、改回送出後卡片會收起來：備註還沒存就先停下來說，不要一起丟掉。
   detail.addEventListener('submit', (event) => {
