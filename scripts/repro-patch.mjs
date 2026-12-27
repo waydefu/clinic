@@ -33,6 +33,42 @@ const PATCHES = {
     { once: true }
   );`
   ],
+  // main, and the 0.01ms transitions of reduced motion are finished on the spot.
+  F: [
+    PRESS,
+    "const open = () => (link.sheet.media.mediaText = 'all');",
+    `const open = () => {
+    link.sheet.media.mediaText = 'all';
+    for (const running of document.getAnimations())
+      if (running instanceof CSSTransition) running.finish();
+  };`
+  ],
+  // P with the same finishing touch.
+  G: [
+    PRESS,
+    `  link.media = 'not all';
+  // 改 link.media 會讓 Safari 重新載一次；改樣式表自己的才是當場生效。
+  const open = () => (link.sheet.media.mediaText = 'all');
+  link.addEventListener('load', () => afterPress(open), { once: true });`,
+    `  link.rel = 'preload';
+  link.as = 'style';
+  link.addEventListener(
+    'load',
+    (event) => {
+      event.stopImmediatePropagation();
+      link.addEventListener(
+        'load',
+        () => {
+          for (const running of document.getAnimations())
+            if (running instanceof CSSTransition) running.finish();
+        },
+        { once: true, capture: true }
+      );
+      afterPress(() => (link.rel = 'stylesheet'));
+    },
+    { once: true }
+  );`
+  ],
   R: [
     'apps/web/public/styles.css',
     `    animation-iteration-count: 1 !important;
