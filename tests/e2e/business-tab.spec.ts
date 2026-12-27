@@ -1987,7 +1987,8 @@ test.describe('用量與匯出工作區', () => {
             patientId: String(index).padStart(32, '0'),
             label: `陳美${index}`,
             detail: '最近預約：2026-10-01 09:00 已完成'
-          }))
+          })),
+          hasMore: found === 20
         });
       if (path.endsWith('/identity-reviews'))
         return json(route, {
@@ -1995,7 +1996,8 @@ test.describe('用量與匯出工作區', () => {
             patientId: String(index + 100).padStart(32, '0'),
             label: `待確認 ${index}`,
             detail: '建立時間：2026-10-01 09:00'
-          }))
+          })),
+          hasMore: true
         });
       if (path.endsWith('/terminations') && request.method() === 'POST') {
         notices.push(request.postDataJSON().noticeDate);
@@ -2026,15 +2028,17 @@ test.describe('用量與匯出工作區', () => {
     const section = page.locator('#business-section');
     await page.getByRole('button', { name: '封存與刪除', exact: true }).click();
     await expect(section).toContainText(
-      '最多列出 20 筆，處理完再看有沒有其他筆。'
+      '還有更多，這裡只列最新的 20 筆，處理完會接著顯示。'
     );
     await page.getByLabel('姓名或電話').fill('陳');
     await page.getByRole('button', { name: '找患者' }).click();
-    await expect(section).toContainText('最多顯示 20 位，請多輸入幾個字。');
+    await expect(section).toContainText(
+      '還有更多，這裡只列最新的 20 位。請多輸入幾個字。'
+    );
     found = 19;
     await page.getByRole('button', { name: '找患者' }).click();
     await expect(section.getByText('陳美18')).toBeVisible();
-    await expect(section).not.toContainText('最多顯示 20 位');
+    await expect(section).not.toContainText('只列最新的 20 位');
 
     await page.getByRole('button', { name: '合作終止', exact: true }).click();
     // 送審與取消的都不算進行中，可以再開一張。
@@ -2117,6 +2121,8 @@ test.describe('用量與匯出工作區', () => {
     page
   }) => {
     await enableServerSession(page);
+    const refusal =
+      '兩筆資料合起來，尚未完成的預約會超過 2 筆。請先完成或取消其中一筆預約，再確認身分。';
     const writes = [];
     const lookups = [];
     await page.route('**/v1/business-delivery/**', async (route) => {
@@ -2153,6 +2159,18 @@ test.describe('用量與匯出工作區', () => {
       if (request.method() === 'POST' && path.endsWith('/confirm-identity')) {
         const body = request.postDataJSON();
         writes.push({ path, body, headers: request.headers() });
+        if (writes.length === 1)
+          return json(
+            route,
+            {
+              error: {
+                code: 'CONFLICT',
+                message: refusal,
+                details: { reason: 'PATIENT_MERGE_BOOKING_LIMIT' }
+              }
+            },
+            409
+          );
         return json(route, {
           patientId: body.archivedPatientId,
           provisionalPatientId: body.provisionalPatientId,
@@ -2182,10 +2200,15 @@ test.describe('用量與匯出工作區', () => {
     await expect(
       page.getByLabel('確認原因').locator('option[value="retention_expired"]')
     ).toHaveCount(0);
-    await page.getByRole('button', { name: '確認為同一人並復原' }).click();
+    const confirm = page.getByRole('button', { name: '確認為同一人並復原' });
+    await confirm.click();
+    // 被拒時照伺服器說的原因與下一步寫，不會只叫人重新整理。
+    await expect(page.locator('#business-section')).toContainText(refusal);
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
     await expect(page.locator('#business-section')).toContainText('身分已確認');
     expect(lookups).toEqual(['patient_test_provisional_001']);
-    expect(writes).toHaveLength(1);
+    expect(writes).toHaveLength(2);
     expect(writes[0].body).toMatchObject({
       provisionalPatientId: 'patient_test_provisional_001',
       archivedPatientId: 'patient_test_candidate_001',
@@ -2456,7 +2479,7 @@ test.describe('用量與匯出工作區', () => {
     await expect(section).toContainText('匯出（期間沒有記錄，不在合計裡）');
     await expect(section).not.toContainText('中間缺');
 
-    const exportChoice = page.getByLabel('已簽收的匯出（只列最近 10 筆）');
+    const exportChoice = page.getByLabel('已簽收的匯出');
     const submit = page.getByRole('button', { name: '重新登入並記錄確認' });
     await exportChoice.selectOption(newExport);
     await submit.click();
@@ -2494,6 +2517,79 @@ test.describe('用量與匯出工作區', () => {
     await submit.click();
     await expect(section).toContainText('請先選一筆已簽收的匯出。');
     expect(writes).toHaveLength(1);
+  });
+
+  test('已簽收的匯出按「顯示更多」往更早的列，選好的那一筆不會被清掉', async ({
+    page
+  }) => {
+    await enableServerSession(page);
+    const TOTAL = 23;
+    const cursors: (string | null)[] = [];
+    // 第 0 筆最新：每筆一天，往前推。
+    const exported = Array.from({ length: TOTAL }, (_, index) => {
+      const day = new Date(Date.UTC(2026, 9, 30 - index))
+        .toISOString()
+        .slice(0, 10);
+      return {
+        exportId: `exp_${String(index).padStart(40, '0')}`,
+        label: `${day} 至 ${day}`
+      };
+    });
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const url = new URL(route.request().url());
+      const path = url.pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/exports')) {
+        const cursor = url.searchParams.get('cursor');
+        cursors.push(cursor);
+        const start = cursor === null ? 0 : Number(cursor.slice('at_'.length));
+        return json(route, {
+          exports: exported.slice(start, start + 10),
+          ...(start + 10 < TOTAL ? { nextCursor: `at_${start + 10}` } : {})
+        });
+      }
+      const record = {
+        terminationId: 'term_synthetic_open',
+        state: 'termination_pending',
+        noticeDate: '2026-10-01',
+        noticeStartedAt: '2026-10-01T00:00:00.000Z',
+        noticeDueAt: '2026-10-31T00:00:00.000Z',
+        controlledRetentionUntil: null,
+        version: 1,
+        receipts: [],
+        closeReadiness: { ready: false, missingSteps: ['data_return'] }
+      };
+      if (path.endsWith('/terminations'))
+        return json(route, { terminations: [record] });
+      if (path.includes('/terminations/')) return json(route, record);
+      return json(route, { patients: [] });
+    });
+    await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '合作終止', exact: true }).click();
+    await page.getByRole('button', { name: '查看這一案' }).click();
+    const choice = page.getByLabel('已簽收的匯出');
+    const options = choice.locator('option');
+    const more = page.getByRole('button', { name: '顯示更多' });
+    // 多出來的一個是「請選擇」。
+    await expect(options).toHaveCount(11);
+    await choice.selectOption(exported[3]!.exportId);
+
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(options).toHaveCount(21);
+    await expect(choice).toHaveValue(exported[3]!.exportId);
+    await expect(more).toBeFocused();
+    await more.click();
+    await expect(options).toHaveCount(TOTAL + 1);
+    await expect(more).toBeHidden();
+    // 按鈕收起來以後，鍵盤焦點回到下拉，不會掉到頁首。
+    await expect(choice).toBeFocused();
+    await expect(choice).toHaveValue(exported[3]!.exportId);
+    await expect(options.last()).toHaveText('2026年10月8日 至 2026年10月8日');
+    expect(cursors).toEqual([null, 'at_10', 'at_20']);
+    await choice.selectOption(exported[22]!.exportId);
+    await expect(choice).toHaveValue(exported[22]!.exportId);
   });
 
   test('records attributed termination receipts and sends close to manual review', async ({
@@ -2718,9 +2814,9 @@ test.describe('用量與匯出工作區', () => {
     await expect(page.locator('[data-business-panel="use"]')).toContainText(
       '這個月有使用，數字完整。'
     );
-    await expect(
-      page.getByLabel('已簽收的匯出（只列最近 10 筆）')
-    ).toContainText('2026年10月1日 至 2026年10月1日（已下載）');
+    await expect(page.getByLabel('已簽收的匯出')).toContainText(
+      '2026年10月1日 至 2026年10月1日（已下載）'
+    );
     const noticeDate = await page.getByLabel('通知日期').inputValue();
     expect(noticeDate).toBe('2026-10-01');
     await page.getByRole('button', { name: '重新登入並開啟終止通知' }).click();
@@ -2765,9 +2861,7 @@ test.describe('用量與匯出工作區', () => {
         .getByText('對象：通知日 2026年10月1日（')
     ).toHaveCount(1);
     await page.getByLabel('確認項目').selectOption('data_return');
-    await page
-      .getByLabel('已簽收的匯出（只列最近 10 筆）')
-      .selectOption({ index: 1 });
+    await page.getByLabel('已簽收的匯出').selectOption({ index: 1 });
     await page.getByRole('button', { name: '重新登入並記錄確認' }).click();
     // 開始返還以後不能再取消。
     await expect(

@@ -53,7 +53,7 @@ Routes being mounted is not production, real-data or deployment authority.
 - `GET /v1/business-delivery/milestones`
 - `POST /v1/business-delivery/milestones/:milestoneId/acknowledgements`
 - `POST /v1/business-delivery/milestones/formal_launch/corrections`
-- `GET /v1/business-delivery/exports`
+- `GET /v1/business-delivery/exports` (newest first, 10 a page; `nextCursor` in the body, present only when earlier exports follow, goes back as `?cursor=`)
 - `POST /v1/business-delivery/exports`
 - `GET /v1/business-delivery/exports/:exportId`
 - `GET /v1/business-delivery/exports/:exportId/download`
@@ -61,8 +61,8 @@ Routes being mounted is not production, real-data or deployment authority.
 - `POST /v1/business-delivery/retention/archive`
 - `POST /v1/business-delivery/retention/restore`
 - `GET /v1/business-delivery/retention/identity-candidates`
-- `GET /v1/business-delivery/retention/identity-reviews`
-- `POST /v1/business-delivery/retention/patient-search` (manager or system_admin session + CSRF; strict JSON body `{ q: string }`, never a URL query parameter)
+- `GET /v1/business-delivery/retention/identity-reviews` (newest 20; `hasMore` says whether others are not listed)
+- `POST /v1/business-delivery/retention/patient-search` (manager or system_admin session + CSRF; strict JSON body `{ q: string }`, never a URL query parameter; newest 20, `hasMore` as above)
 - `POST /v1/business-delivery/retention/confirm-identity`
 - `POST /v1/business-delivery/retention/permanent-delete`
 - `POST /v1/business-delivery/retention/legal-hold`
@@ -413,7 +413,10 @@ Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
 `PATIENT_RETENTION_PERIOD_ACTIVE`, `PATIENT_ALREADY_ARCHIVED`,
 `SYNTHETIC_PATIENT_ALREADY_BOOKED`, `CALENDAR_TAKEOVER_TIME_DIFFERS`,
 `CALENDAR_TAKEOVER_EVENT_CHANGED`, `CALENDAR_TAKEOVER_EVENT_IN_USE`,
-`CALENDAR_TAKEOVER_NOT_AVAILABLE`) are sent only to a
+`CALENDAR_TAKEOVER_NOT_AVAILABLE`, `PATIENT_ACTIVE_RECORD_EXISTS`,
+`PATIENT_MERGE_BOOKING_LIMIT`, `PATIENT_MERGE_FOLLOW_UPS_CONFLICT`,
+`PATIENT_MERGE_OTHER_ACTIVE_RECORD`, `PATIENT_RECORD_MERGED`,
+`PATIENT_RECORD_UNREADABLE`) are sent only to a
 signed-in manager, front-desk or system_admin caller; anonymous and patient callers keep the
 generic message and status. No message carries an id, name or phone.
 

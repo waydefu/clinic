@@ -447,6 +447,14 @@ export function createLatestGuard() {
 
 // 與伺服器的上限一致（合作終止清單、找患者）；達到時畫面註明還有沒列出來的。
 const LIST_LIMIT = 20;
+
+/** 沒列完時的那一句；舊的伺服器不說有沒有列完（沒有 hasMore），列滿了就用 full。 */
+export const listNote = ({ patients, hasMore }, more, full) =>
+  hasMore
+    ? more
+    : hasMore === false || patients.length < LIST_LIMIT
+      ? ''
+      : full;
 const EXPORTS_FAILED = '最近的匯出讀不到，請再讀一次匯出清單';
 
 /**
@@ -936,8 +944,13 @@ export function initializeBusinessView({
   const evidenceRef = evidenceInput();
   const recentExports = select('recentExport');
   const exportField = element('div', 'field-group');
+  const exportNote = element('span', 'field-hint');
+  const exportMore = button('顯示更多');
+  exportMore.hidden = true;
   exportField.append(
-    makeField('已簽收的匯出（只列最近 10 筆）', recentExports)
+    makeField('已簽收的匯出', recentExports),
+    exportNote,
+    exportMore
   );
   const evidenceField = evidenceLabel('核對', evidenceRef);
   const acknowledgmentSubmit = submitButton('重新登入並記錄確認');
@@ -1408,9 +1421,11 @@ export function initializeBusinessView({
           'result-summary',
           data.patients.length === 0
             ? '找不到符合的患者。請輸入姓名開頭的字，或電話開頭的數字（至少 3 碼）。'
-            : data.patients.length < LIST_LIMIT
-              ? ''
-              : `最多顯示 ${LIST_LIMIT} 位，請多輸入幾個字。`
+            : listNote(
+                data,
+                `還有更多，這裡只列最新的 ${LIST_LIMIT} 位。請多輸入幾個字。`,
+                `最多顯示 ${LIST_LIMIT} 位，請多輸入幾個字。`
+              )
         )
       );
       for (const p of data.patients)
@@ -1532,9 +1547,11 @@ export function initializeBusinessView({
       reviewsSummary.textContent =
         data.patients.length === 0
           ? '沒有待確認的新紀錄。'
-          : data.patients.length < LIST_LIMIT
-            ? ''
-            : `最多列出 ${LIST_LIMIT} 筆，處理完再看有沒有其他筆。`;
+          : listNote(
+              data,
+              `還有更多，這裡只列最新的 ${LIST_LIMIT} 筆，處理完會接著顯示。`,
+              `最多列出 ${LIST_LIMIT} 筆，處理完再看有沒有其他筆。`
+            );
       for (const p of data.patients)
         reviewsOutput.append(
           listCard(p, [p.detail], '找封存的資料', () => {
@@ -1871,14 +1888,51 @@ export function initializeBusinessView({
     evidenceField.hidden = evidenceRef.disabled = dataReturn;
   };
   const exportReads = createLatestGuard();
+  let exportCursor;
+  // 只在下拉後面加，不重建：選好的那一筆不動。
+  const listExports = ({ exports: jobs, nextCursor }) => {
+    for (const job of jobs)
+      recentExports.append(
+        new Option((job.label = zhDates(job.label)), job.exportId)
+      );
+    exportCursor = nextCursor;
+    exportMore.hidden = !nextCursor;
+    exportMore.disabled = false;
+    const shown = recentExports.length - 1;
+    exportNote.textContent = shown
+      ? `已列出最近 ${shown} 筆${nextCursor ? '，還有更早的' : ''}。`
+      : '';
+  };
+  exportMore.addEventListener('click', async () => {
+    const isLatest = exportReads();
+    exportMore.disabled = true;
+    try {
+      const page = await api(`exports?cursor=${exportCursor}`);
+      if (disposed || !isLatest()) return;
+      listExports(page);
+      setStatus(exportNote.textContent);
+    } catch (error) {
+      if (disposed || !isLatest()) return;
+      exportMore.disabled = false;
+      setStatus(reportError(error), 'error');
+    }
+    // 按鈕停用或收起會丟掉焦點：接回按鈕，到底了就接到下拉。人已經移到別處就不動。
+    if ([document.body, exportMore].includes(document.activeElement))
+      (exportMore.hidden ? recentExports : exportMore).focus({
+        preventScroll: true
+      });
+  });
   async function loadRecentExports() {
     const isLatest = exportReads();
-    let jobs;
+    exportMore.disabled = true;
+    let page;
     try {
-      ({ exports: jobs } = await api('exports'));
+      page = await api('exports');
     } catch {
       if (!disposed && isLatest()) {
         recentExports.replaceChildren(new Option(EXPORTS_FAILED, ''));
+        exportNote.textContent = '';
+        exportMore.hidden = true;
         exportRetry.hidden = false;
         exportListStatus.textContent = EXPORTS_FAILED;
         return true;
@@ -1887,10 +1941,8 @@ export function initializeBusinessView({
     }
     if (disposed || !isLatest()) return;
     recentExports.replaceChildren(new Option('請選擇', ''));
-    for (const job of jobs)
-      recentExports.append(
-        new Option((job.label = zhDates(job.label)), job.exportId)
-      );
+    listExports(page);
+    const jobs = page.exports;
     exportListStatus.textContent =
       jobs.length || exportCards.size ? '' : '最近沒有匯出。';
     const focused = document.activeElement;

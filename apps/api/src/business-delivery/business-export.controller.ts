@@ -6,6 +6,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards
@@ -61,10 +62,13 @@ export class BusinessExportController {
   }
 
   @Get()
-  public async list(@Req() request: CalendarPilotAuthenticatedRequest) {
+  public async list(
+    @Query() query: unknown,
+    @Req() request: CalendarPilotAuthenticatedRequest
+  ) {
     return admitResponse(
       BusinessExportListResponseSchema,
-      await this.application.list(request.calendarPilotAuthentication)
+      await this.application.list(request.calendarPilotAuthentication, query)
     );
   }
 

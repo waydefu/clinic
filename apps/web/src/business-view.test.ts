@@ -5,6 +5,7 @@ import {
   createBusinessWriteRunner,
   createLatestGuard,
   initializeBusinessView,
+  listNote,
   clearBusinessWriteIdempotencyKey,
   clearBusinessWriteIdempotencyKeys,
   getBusinessWriteIdempotencyKey,
@@ -1263,6 +1264,10 @@ class FakeNode {
   value = '';
   own = '';
   constructor(readonly tag = 'div') {}
+  /** `select.length`：選項數。 */
+  get length() {
+    return this.children.length;
+  }
   get textContent(): string {
     return this.own + this.children.map((node) => node.textContent).join('');
   }
@@ -1315,6 +1320,159 @@ class FakeNode {
     for (const listener of this.listeners.click ?? []) void listener({});
   }
 }
+
+describe('清單沒列完（OWNER-ANSWERS-2026-12-27）', () => {
+  const patients = (count: number) => Array.from({ length: count });
+
+  it.each([
+    ['伺服器說還有', 20, true, '還有更多'],
+    ['伺服器說列完了，剛好 20 筆', 20, false, ''],
+    ['舊的伺服器沒說，列滿 20 筆', 20, undefined, '最多 20 筆'],
+    ['舊的伺服器沒說，沒列滿', 19, undefined, '']
+  ])('%s', (_name, count, hasMore, said) => {
+    expect(
+      listNote({ patients: patients(count), hasMore }, '還有更多', '最多 20 筆')
+    ).toBe(said);
+  });
+});
+
+describe('合作終止：已簽收的匯出「顯示更多」（OWNER-ANSWERS-2026-12-27）', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const answer = (status: number, body: unknown) => ({
+    ok: status < 400,
+    status,
+    json: () => Promise.resolve(body)
+  });
+  const rows = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      exportId: `export_synthetic_${from + index}`,
+      label: `合成匯出 ${from + index}`
+    }));
+
+  /** `pages`：每一次讀清單依序回什麼；沒有了就回最後一頁。 */
+  async function open(pages: unknown[]) {
+    vi.stubGlobal('document', {
+      createElement: (tag: string) => new FakeNode(tag),
+      createTextNode: (text: string) =>
+        Object.assign(new FakeNode('#text'), { own: text })
+    });
+    vi.stubGlobal(
+      'Option',
+      class extends FakeNode {
+        constructor(label: string, value: string) {
+          super('option');
+          this.own = label;
+          this.value = value;
+        }
+      }
+    );
+    const content = new FakeNode();
+    const parts: Record<string, FakeNode> = {
+      '#business-availability': new FakeNode(),
+      '#business-content': content,
+      '#business-heading': new FakeNode()
+    };
+    const asked: string[] = [];
+    initializeBusinessView({
+      root: Object.assign(new FakeNode(), {
+        querySelector: (selector: string) => parts[selector]
+      }),
+      target: Object.assign(new EventTarget(), {
+        document: { querySelector: () => null },
+        location: { href: 'https://clinic.test/staff' },
+        history: { replaceState() {} }
+      }),
+      fetchImpl: (path: string) => {
+        if (!/\/exports(\?|$)/.test(path))
+          return Promise.resolve(answer(404, {}));
+        asked.push(path.replace(/^.*\/exports/, ''));
+        const page = pages.shift();
+        return Promise.resolve(
+          page === undefined ? answer(500, {}) : answer(200, page)
+        );
+      },
+      storage: storage()
+    } as any);
+    await settle();
+    const nodes = () => content.all() as any[];
+    const choice = nodes().find((node) => node.name === 'recentExport')!;
+    return {
+      asked,
+      choice,
+      listed: () => choice.children.map((node: any) => node.value).slice(1),
+      more: nodes().find(
+        (node) => node.tag === 'button' && node.textContent === '顯示更多'
+      )!,
+      note: () => {
+        const siblings = choice.parent.parent.children as any[];
+        return siblings.find((node) => node.className === 'field-hint')!
+          .textContent;
+      },
+      status: () =>
+        nodes().find((node) => node.className === 'form-status')!.textContent
+    };
+  }
+  const ids = (from: number, count: number) =>
+    rows(from, count).map((row) => row.exportId);
+
+  it('一次再列 10 筆，選好的那一筆不動，到底時按鈕消失', async () => {
+    const view = await open([
+      { exports: rows(0, 10), nextCursor: 'after_9' },
+      { exports: rows(10, 10), nextCursor: 'after_19' },
+      { exports: rows(20, 3) }
+    ]);
+    expect(view.listed()).toEqual(ids(0, 10));
+    expect(view.more.hidden).toBe(false);
+    expect(view.note()).toBe('已列出最近 10 筆，還有更早的。');
+    const picked = view.choice.children[4];
+    view.choice.value = picked.value;
+
+    view.more.click();
+    // 還在讀：按鈕停用，連按兩下不會多讀一次。
+    expect(view.more.disabled).toBe(true);
+    view.more.click();
+    await settle();
+    expect(view.listed()).toEqual(ids(0, 20));
+    expect(view.more.disabled).toBe(false);
+    view.more.click();
+    await settle();
+    expect(view.listed()).toEqual(ids(0, 23));
+    expect(view.more.hidden).toBe(true);
+    expect(view.note()).toBe('已列出最近 23 筆。');
+    expect(view.asked).toEqual(['', '?cursor=after_9', '?cursor=after_19']);
+    // 同一個選項還在原位，沒有被換掉。
+    expect(view.choice.children[4]).toBe(picked);
+    expect(view.choice.value).toBe(picked.value);
+  });
+
+  it('讀不到下一頁：說明原因，已列出的都還在，可以再按', async () => {
+    const view = await open([
+      { exports: rows(0, 10), nextCursor: 'after_9' },
+      undefined,
+      { exports: rows(10, 1) }
+    ]);
+    view.more.click();
+    await settle();
+    expect(view.status()).not.toBe('');
+    expect(view.listed()).toEqual(ids(0, 10));
+    expect(view.more.hidden || view.more.disabled).toBe(false);
+    view.more.click();
+    await settle();
+    expect(view.listed()).toEqual(ids(0, 11));
+    expect(view.asked.slice(1)).toEqual(['?cursor=after_9', '?cursor=after_9']);
+  });
+
+  it.each([
+    ['舊的伺服器不給游標', rows(0, 10), '已列出最近 10 筆。'],
+    ['沒有匯出', [], '']
+  ])('%s：不出現「顯示更多」', async (_name, exports, said) => {
+    const view = await open([{ exports }]);
+    expect(view.more.hidden).toBe(true);
+    expect(view.note()).toBe(said);
+  });
+});
 
 describe('exports made earlier', () => {
   afterEach(() => vi.unstubAllGlobals());

@@ -520,11 +520,18 @@ export const PatientSearchResultSchema = z
   })
   .strict();
 
+/** Newest records first. `hasMore`: some matches are not listed. */
 export const PatientSearchResponseSchema = z
-  .object({ patients: z.array(PatientSearchResultSchema).max(20) })
+  .object({
+    patients: z.array(PatientSearchResultSchema).max(20),
+    hasMore: z.boolean().optional()
+  })
   .strict();
 
-/** New records flagged "待櫃台確認"; the manager picks one to find candidates. */
+/**
+ * New records flagged "待櫃台確認", newest first; the manager picks one to find
+ * candidates. `hasMore`: some flagged records are not listed.
+ */
 export const PatientIdentityReviewsResponseSchema = z
   .object({
     patients: z
@@ -537,11 +544,26 @@ export const PatientIdentityReviewsResponseSchema = z
           })
           .strict()
       )
-      .max(20)
+      .max(20),
+    hasMore: z.boolean().optional()
   })
   .strict();
 
-/** Recent exports as ready-to-show choices: date range, created time, status. */
+/** Without `cursor`: the newest exports. With it: the ones before that page. */
+export const BusinessExportListQuerySchema = z
+  .object({
+    cursor: z
+      .string()
+      .max(256)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional()
+  })
+  .strict();
+
+/**
+ * Exports as ready-to-show choices: date range, created time, status. Newest
+ * first; `nextCursor` is there only when earlier exports follow.
+ */
 export const BusinessExportListResponseSchema = z
   .object({
     exports: z
@@ -550,7 +572,8 @@ export const BusinessExportListResponseSchema = z
           .object({ exportId: OpaqueIdentifierSchema, label: z.string() })
           .strict()
       )
-      .max(20)
+      .max(20),
+    nextCursor: z.string().optional()
   })
   .strict();
 
