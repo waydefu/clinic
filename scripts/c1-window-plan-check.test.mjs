@@ -281,6 +281,13 @@ describe('evaluateC1WindowPlan', () => {
     };
     plan.resource_changes[1].change.after_unknown = {};
     expect(evaluateC1WindowPlan(plan).ok).toBe(true);
+    // A variable whose name is not known yet could be any of them.
+    plan.resource_changes[1].change.after_unknown = {
+      template: [{ containers: [{ env: [{}, { name: true }] }] }]
+    };
+    expect(evaluateC1WindowPlan(plan).findings).toEqual([
+      'google_cloud_run_v2_service.worker[0]: environment is unknown at plan time and cannot be checked'
+    ]);
     expect(evaluateC1WindowPlan(null).findings[0]).toMatch(
       /no resource_changes/
     );
@@ -290,7 +297,7 @@ describe('evaluateC1WindowPlan', () => {
 const PROJECT = ISOLATED_C1_PROJECT_ID;
 const KEY = `projects/${PROJECT}/locations/asia-east1/keyRings/c1-staff-step-up/cryptoKeys/authenticator-secrets`;
 const WRONG_PROJECT =
-  'google_cloud_run_v2_service.api: not in the plan as a service of the registered test project, so step-up and IAM changes cannot be approved';
+  'google_cloud_run_v2_service.api: not in the plan as a service of the registered test project, so step-up, database and IAM changes cannot be approved';
 const account = (name, project = PROJECT) =>
   `serviceAccount:${name}@${project}.iam.gserviceaccount.com`;
 
@@ -422,6 +429,188 @@ describe('the approved step-up state', () => {
       `${API}: drops STAFF_STEP_UP_ENROLLMENT`,
       `${API}: drops STAFF_STEP_UP_KMS_KEY`
     ]);
+  });
+});
+
+const SERVICES = [
+  'google_cloud_run_v2_service.api[0]',
+  'google_cloud_run_v2_service.worker[0]',
+  'google_cloud_run_v2_service.calendar_sync["enabled"]'
+];
+const RESTORED = 'restore-synthetic';
+
+/**
+ * A window plan whose services open the given database before and after it.
+ * null is what C1 runs today: the setting is empty and no service has the
+ * variable (noop.tftest.hcl, default_database_declares_no_env).
+ */
+function databasePlan(from, to) {
+  const plan = stepUpPlan({});
+  for (const { type, change } of plan.resource_changes) {
+    if (type !== 'google_cloud_run_v2_service') continue;
+    for (const [side, value] of [
+      [change.before, from],
+      [change.after, to]
+    ])
+      if (value !== null)
+        side.template[0].containers[0].env.push({
+          name: 'FIRESTORE_DATABASE_ID',
+          value
+        });
+  }
+  return plan;
+}
+
+describe('the Firestore database', () => {
+  const stops = (what, addresses = SERVICES) =>
+    addresses.map((address) => `${address}: ${what}`);
+  const CHANGES = 'changes FIRESTORE_DATABASE_ID';
+  const NOT_APPROVED = 'FIRESTORE_DATABASE_ID is not the approved value';
+  const envOfService = (plan, index) =>
+    plan.resource_changes[index].change.after.template[0].containers[0].env;
+
+  it('lets the next ordinary window through, with or without the option', () => {
+    const plan = databasePlan(null, null);
+    expect(evaluateC1WindowPlan(plan, { expectSha: FROZEN }).findings).toEqual(
+      []
+    );
+    expect(
+      evaluateC1WindowPlan(plan, { expectDatabase: 'default' }).findings
+    ).toEqual([]);
+    // After a switch, a window that keeps the restored database is ordinary.
+    const switched = databasePlan(RESTORED, RESTORED);
+    expect(evaluateC1WindowPlan(switched).findings).toEqual([]);
+    expect(
+      evaluateC1WindowPlan(switched, { expectDatabase: RESTORED }).findings
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['set', null, RESTORED],
+    ['dropped', RESTORED, null],
+    ['changed', RESTORED, 'restore-other'],
+    // What a value unknown at plan time looks like.
+    ['unknown', RESTORED, undefined]
+  ])('stops when it is %s and nobody asked for it', (_name, from, to) => {
+    expect(evaluateC1WindowPlan(databasePlan(from, to)).findings).toEqual(
+      stops(CHANGES)
+    );
+  });
+
+  it('stops when one new service opens another database', () => {
+    const plan = databasePlan(null, null);
+    const { change } = plan.resource_changes[2];
+    change.actions = ['create'];
+    change.before = null;
+    envOfService(plan, 2).push({
+      name: 'FIRESTORE_DATABASE_ID',
+      value: RESTORED
+    });
+    expect(
+      evaluateC1WindowPlan(plan, { allowCreate: [SERVICES[2]] }).findings
+    ).toEqual(stops(CHANGES, [SERVICES[2]]));
+  });
+
+  it('passes a switch and the way back only to the database that was named', () => {
+    const there = databasePlan(null, RESTORED);
+    const back = databasePlan(RESTORED, null);
+    const check = (plan, expectDatabase) =>
+      evaluateC1WindowPlan(plan, { expectDatabase }).findings;
+    expect(check(there, RESTORED)).toEqual([]);
+    expect(check(back, 'default')).toEqual([]);
+    for (const [plan, name] of [
+      [there, 'default'],
+      [there, 'restore-other'],
+      [back, RESTORED],
+      [databasePlan(null, undefined), RESTORED],
+      [databasePlan(null, undefined), 'default'],
+      // "default" says that the variable is absent, not that it holds the word.
+      [databasePlan(null, 'default'), 'default'],
+      [databasePlan(null, '(default)'), 'default']
+    ])
+      expect(check(plan, name)).toEqual(stops(NOT_APPROVED));
+  });
+
+  it('stops when any service is left behind or left out', () => {
+    for (const [index, address] of SERVICES.entries()) {
+      const plan = databasePlan(null, RESTORED);
+      envOfService(plan, index).pop();
+      expect(
+        evaluateC1WindowPlan(plan, { expectDatabase: RESTORED }).findings
+      ).toEqual(stops(NOT_APPROVED, [address]));
+      // Also a service that the plan does not touch.
+      plan.resource_changes[index].change.actions = ['no-op'];
+      expect(
+        evaluateC1WindowPlan(plan, { expectDatabase: RESTORED }).findings
+      ).toEqual(stops(NOT_APPROVED, [address]));
+    }
+    const plan = databasePlan(null, RESTORED);
+    plan.resource_changes.splice(1, 1);
+    expect(
+      evaluateC1WindowPlan(plan, { expectDatabase: RESTORED }).findings
+    ).toEqual([
+      'google_cloud_run_v2_service.worker: not in the plan, so its database cannot be checked'
+    ]);
+  });
+
+  it('stops when a service has it twice', () => {
+    const plan = databasePlan(RESTORED, RESTORED);
+    envOfService(plan, 0).unshift({
+      name: 'FIRESTORE_DATABASE_ID',
+      value: 'restore-other'
+    });
+    expect(evaluateC1WindowPlan(plan).findings).toEqual(
+      stops(CHANGES, [SERVICES[0]])
+    );
+    expect(
+      evaluateC1WindowPlan(plan, { expectDatabase: RESTORED }).findings
+    ).toEqual(stops(NOT_APPROVED, [SERVICES[0]]));
+  });
+});
+
+/** The plan-check commands of a runbook, as the words a shell would pass. */
+const commandsOf = (runbook, placeholders) =>
+  [
+    ...readFileSync(
+      new URL(`../docs/runbooks/${runbook}`, import.meta.url),
+      'utf8'
+    ).matchAll(/node scripts\/c1-window-plan-check\.mjs(.*?)```/gsu)
+  ].map(([, text]) =>
+    Object.entries({ '<計畫.json>': 'plan.json', ...placeholders })
+      .reduce((line, [from, to]) => line.replace(from, to), text)
+      .match(/'[^']*'|[^\s\\]+/gu)
+      .map((word) => word.replaceAll("'", ''))
+  );
+const findingsOf = (command, plan) =>
+  evaluateC1WindowPlan(plan, parsePlanCheckArgs(command).options).findings;
+
+describe('section 4.3.1 of docs/runbooks/backup-and-restore.md', () => {
+  const commands = commandsOf('backup-and-restore.md', {
+    '<新 database 的名稱>': RESTORED
+  });
+
+  /** Only the database moves; step 1 also pauses the three schedules. */
+  function switchPlan(from, to) {
+    const plan = databasePlan(from, to);
+    for (const { type, change } of plan.resource_changes)
+      if (type === 'google_cloud_run_v2_service') {
+        const [before] = change.before.template[0].containers;
+        const [after] = change.after.template[0].containers;
+        before.image = after.image;
+        before.env[0] = structuredClone(after.env[0]);
+      }
+    plan.resource_changes.push(scheduler(INVARIANTS, true));
+    return plan;
+  }
+
+  it('passes each command on its own plan, and neither on the other', () => {
+    expect(commands).toHaveLength(2);
+    const plans = [switchPlan(null, RESTORED), switchPlan(RESTORED, null)];
+    for (const [step, command] of commands.entries()) {
+      expect(findingsOf(command, plans[step])).toEqual([]);
+      expect(findingsOf(command, plans[1 - step])).toHaveLength(3);
+      expect(findingsOf(['plan.json'], plans[step])).toHaveLength(3);
+    }
   });
 });
 
@@ -562,7 +751,8 @@ describe('a plan of another project', () => {
       { expectStepUp: { mode: 'firebase', enrollment: 'open' } }
     ],
     ['a key grant', { allowKmsIam: ['a.b'] }],
-    ['a backup-list grant', { allowBackupViewerIam: ['a.b'] }]
+    ['a backup-list grant', { allowBackupViewerIam: ['a.b'] }],
+    ['a database', { expectDatabase: 'default' }]
   ])('stops when the approval names %s', (_name, options) => {
     const plan = stepUpPlan(OPEN_FIREBASE);
     expect(evaluateC1WindowPlan(plan, options).findings).not.toContain(
@@ -577,19 +767,9 @@ describe('a plan of another project', () => {
 // Step 1 makes the key in the same plan that already names it, so Terraform has
 // to write the name out: a reference to the new key is unknown at plan time.
 describe('step 1 of docs/runbooks/staff-step-up.md', () => {
-  const runbook = readFileSync(
-    new URL('../docs/runbooks/staff-step-up.md', import.meta.url),
-    'utf8'
-  );
-  const commands = [
-    ...runbook.matchAll(/node scripts\/c1-window-plan-check\.mjs(.*?)```/gsu)
-  ].map(([, text]) =>
-    text
-      .replace('<計畫.json>', 'plan.json')
-      .replace('<凍結的 40 碼 commit>', FROZEN)
-      .match(/'[^']*'|[^\s\\]+/gu)
-      .map((word) => word.replaceAll("'", ''))
-  );
+  const commands = commandsOf('staff-step-up.md', {
+    '<凍結的 40 碼 commit>': FROZEN
+  });
   const create = (address, after, after_unknown = {}) => ({
     address,
     type: address.split('.')[0],
@@ -627,27 +807,24 @@ describe('step 1 of docs/runbooks/staff-step-up.md', () => {
     return plan;
   }
 
-  const findings = (command, plan) =>
-    evaluateC1WindowPlan(plan, parsePlanCheckArgs(command).options).findings;
-
   it('passes with the written command, and stops without it', () => {
     expect(commands).toHaveLength(2);
-    expect(findings(commands[0], stepOnePlan())).toEqual([]);
-    expect(findings(['plan.json'], stepOnePlan()).length).toBeGreaterThan(5);
+    expect(findingsOf(commands[0], stepOnePlan())).toEqual([]);
+    expect(findingsOf(['plan.json'], stepOnePlan()).length).toBeGreaterThan(5);
   });
 
   it('needs the longer command when the backup grant is in the plan', () => {
     const plan = stepOnePlan();
     plan.resource_changes.push(viewer);
-    expect(findings(commands[1], plan)).toEqual([]);
-    expect(findings(commands[0], plan)).toEqual([
+    expect(findingsOf(commands[1], plan)).toEqual([]);
+    expect(findingsOf(commands[0], plan)).toEqual([
       `${viewer.address}: IAM change`
     ]);
   });
 
   it('stops when the key name is unknown until the apply', () => {
     expect(
-      findings(commands[0], stepOnePlan({}, { crypto_key_id: true }))
+      findingsOf(commands[0], stepOnePlan({}, { crypto_key_id: true }))
     ).toEqual([
       'google_kms_crypto_key_iam_member.step_up_api["enabled"]: IAM change'
     ]);
@@ -733,6 +910,20 @@ describe('runC1WindowPlanCheckCli', () => {
     });
   });
 
+  it('takes the database from the command line', () => {
+    const plan = databasePlan(null, RESTORED);
+    const option = '--expect-database';
+    expect(run(['plan.json', option, RESTORED], plan).code).toBe(0);
+    const { code, err } = run(['plan.json', option, 'default'], plan);
+    expect(code).toBe(1);
+    expect(err).not.toContain(RESTORED);
+    // Only what the services accept, by the same rule; (default) is not a name
+    // that a plan can carry.
+    for (const name of ['(default)', 'Restore-1', 'abc', '--expect-sha'])
+      expect(run(['plan.json', option, name], plan).code, name).toBe(2);
+    expect(run(['plan.json', option], plan).code).toBe(2);
+  });
+
   it('parses repeated --allow-create and --allow-unpaused', () => {
     expect(
       parsePlanCheckArgs([
@@ -752,7 +943,8 @@ describe('runC1WindowPlanCheckCli', () => {
         allowKmsIam: [],
         allowBackupViewerIam: [],
         expectSha: null,
-        expectStepUp: null
+        expectStepUp: null,
+        expectDatabase: null
       }
     });
   });

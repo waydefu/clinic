@@ -1572,7 +1572,7 @@ run "step_up_key_is_created_and_named_in_one_plan" {
     condition = {
       for env in google_cloud_run_v2_service.api[0].template[0].containers[0].env : env.name => env.value
       if startswith(env.name, "STAFF_STEP_UP_")
-    } == {
+      } == {
       STAFF_STEP_UP_MODE       = "firebase"
       STAFF_STEP_UP_ENROLLMENT = "true"
       STAFF_STEP_UP_KMS_KEY    = "projects/beauessence-clinic-stg-c1a01/locations/asia-east1/keyRings/c1-staff-step-up/cryptoKeys/authenticator-secrets"
@@ -1581,7 +1581,7 @@ run "step_up_key_is_created_and_named_in_one_plan" {
   }
 
   assert {
-    condition     = length({
+    condition = length({
       for env in google_cloud_run_v2_service.worker[0].template[0].containers[0].env : env.name => env.value
       if startswith(env.name, "STAFF_STEP_UP_")
     }) == 0

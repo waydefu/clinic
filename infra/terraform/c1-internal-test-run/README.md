@@ -242,16 +242,21 @@ Hosting deploy):
   on an errored plan, any delete or replace, IAM change, unnamed create, update
   outside Cloud Run services and scheduler jobs, change of a service's
   `ingress` or `invoker_iam_disabled`, unpaused scheduler, `STAFF_STEP_UP_*`
-  variable, or a source SHA that changes while the image does not. A window
+  variable, `FIRESTORE_DATABASE_ID` that is set, dropped or changed, or a source
+  SHA that changes while the image does not. A window
   builds both images from the one frozen SHA, so with `--expect-sha` every
   Cloud Run service in the plan must report that SHA, including the ones the
   plan leaves alone, and the api and worker services must be in the plan
   (calendar sync may be off). Without `--expect-sha` the SHA itself is not
   checked. Keep the JSON in the private folder; the script prints addresses
-  only. Three options approve what it otherwise stops on, each in one exact shape
+  only. Four options approve what it otherwise stops on, each in one exact shape
   and only for the registered test project: `--expect-step-up`,
-  `--allow-kms-iam-create` and `--allow-backup-viewer-iam-create`. The commands
-  are in [staff-step-up.md](../../../docs/runbooks/staff-step-up.md).
+  `--allow-kms-iam-create` and `--allow-backup-viewer-iam-create`, with the
+  commands in [staff-step-up.md](../../../docs/runbooks/staff-step-up.md), and
+  `--expect-database <database id|default>`, with the commands in
+  [backup-and-restore.md](../../../docs/runbooks/backup-and-restore.md) section
+  4.3.1. The last one needs every Cloud Run service in the plan to open that
+  database; `default` means that none has the variable.
 - Hosting payload: after the build, `node scripts/check-hosting-payload.mjs
 --config firebase.isolated-api-preview.json` scans the whole public
   directory with the `check-tracked-secrets` path and content rules.

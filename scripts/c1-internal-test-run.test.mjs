@@ -485,6 +485,40 @@ describe('C1 internal-test Cloud Run Terraform source', () => {
     }
   });
 
+  it('sends no value that the config contract does not allow', () => {
+    const { entries } = JSON.parse(
+      read('infra/config/c1-internal-test-config-contract.json')
+    );
+    // A bool gives both strings; for a text variable, what its validation lists.
+    const valuesOf = (expression) => {
+      const [, name] = /\bvar\.(\w+)/u.exec(expression);
+      const block = variables.slice(variables.indexOf(`variable "${name}"`));
+      if (/^\s*type\s+= (\w+)$/mu.exec(block)[1] === 'bool')
+        return ['true', 'false'];
+      const condition = /condition\s+= ([\s\S]*?)error_message/u.exec(block)[1];
+      return [...condition.matchAll(/"([^"]*)"/gu)].map(([, value]) => value);
+    };
+    const limited = entries.filter((entry) => entry.allowedValues);
+    expect(limited.map(({ name }) => name)).toContain(
+      'STAFF_STEP_UP_ENROLLMENT'
+    );
+    for (const { name, allowedValues } of limited) {
+      const [before, value] = main.split(
+        new RegExp(`^\\s+name\\s+= "${name}"\\n\\s+value\\s+= `, 'mu')
+      );
+      expect(value, name).toBeDefined();
+      // A dynamic block takes its value from the list in its for_each.
+      const expression = value.startsWith('env.value')
+        ? /.*\? \[(.+)\] : \[\]\)$/mu.exec(
+            before.slice(before.lastIndexOf('for_each'))
+          )[1]
+        : value.slice(0, value.indexOf('\n'));
+      const sent = valuesOf(expression);
+      expect(sent.length, name).toBeGreaterThan(1);
+      expect(allowedValues, name).toEqual(expect.arrayContaining(sent));
+    }
+  });
+
   it('keeps step-up off by default', () => {
     expect(example).toMatch(/^staff_step_up_key_enabled\s*= false$/mu);
     expect(example).toMatch(/^staff_step_up_mode\s*= "firebase"$/mu);

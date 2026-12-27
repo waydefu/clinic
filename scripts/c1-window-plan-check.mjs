@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
 
+import {
+  DEFAULT_FIRESTORE_DATABASE_ID,
+  firestoreDatabaseId
+} from '../packages/domain/src/firestore-database.node.ts';
 import { isDirectRun } from './direct-run.mjs';
 import {
   ISOLATED_C1_PROJECT_ID,
@@ -12,17 +16,18 @@ import {
 // services and scheduler jobs in place, and may create only the resources the
 // approval names. Anything else — a delete or replace, an IAM change, a new
 // resource nobody approved, a scheduler left unpaused, a staff step-up
-// variable, a service reporting a source SHA other than the frozen one, a new
-// source SHA on an unchanged image — is a stop. It prints addresses and reasons
+// variable, another Firestore database, a service reporting a source SHA other
+// than the frozen one, a new source SHA on an unchanged image — is a stop. It prints addresses and reasons
 // only, never attribute values: the plan JSON stays in the private folder.
 //
-// Two IAM grants and the step-up state can be approved by name, and only in the
-// exact shape written here (docs/runbooks/staff-step-up.md). Any of the three
-// needs a plan of the registered test project: a plan that ran in another one
-// agrees with itself everywhere.
+// Two IAM grants, the step-up state (docs/runbooks/staff-step-up.md) and the
+// database (docs/runbooks/backup-and-restore.md, 4.3.1) can be approved by name,
+// and only in the exact shape written here. Any of the four needs a plan of the
+// registered test project: a plan that ran in another one agrees with itself
+// everywhere.
 
 export const PLAN_CHECK_USAGE =
-  'Usage: node scripts/c1-window-plan-check.mjs <plan.json> [--allow-create <address>]... [--expect-sha <40-hex>] [--allow-unpaused <address>]... [--expect-step-up <firebase|server>:<open|closed>] [--allow-kms-iam-create <address>]... [--allow-backup-viewer-iam-create <address>]...';
+  'Usage: node scripts/c1-window-plan-check.mjs <plan.json> [--allow-create <address>]... [--expect-sha <40-hex>] [--allow-unpaused <address>]... [--expect-step-up <firebase|server>:<open|closed>] [--allow-kms-iam-create <address>]... [--allow-backup-viewer-iam-create <address>]... [--expect-database <database id|default>]';
 
 export const UPDATABLE_TYPES = Object.freeze([
   'google_cloud_run_v2_service',
@@ -30,6 +35,9 @@ export const UPDATABLE_TYPES = Object.freeze([
 ]);
 export const FORBIDDEN_ENV_PREFIXES = Object.freeze(['STAFF_STEP_UP_']);
 export const SOURCE_SHA_ENV = 'INTERNAL_TEST_SOURCE_SHA';
+export const DATABASE_ENV = 'FIRESTORE_DATABASE_ID';
+/** What --expect-database calls (default): no service has the variable. */
+const DEFAULT_DATABASE = 'default';
 /** Fixed for good: Cloud KMS never lets the name of a deleted key be used again. */
 export const STEP_UP_KEY_RING = 'c1-staff-step-up';
 export const STEP_UP_KEY = 'authenticator-secrets';
@@ -64,6 +72,29 @@ function stepUpFindings(address, service, approved) {
         values[name] !== value || names.filter((n) => n === name).length !== 1
     )
     .map(([name]) => `${address}: ${name} is not the approved value`);
+}
+
+/** null: no variable, so (default). undefined: the plan does not say which. */
+function databaseOf(service) {
+  const { names, values } = envOf(service);
+  const given = names.filter((name) => name === DATABASE_ENV).length;
+  if (given === 0) return null;
+  return given === 1 ? values[DATABASE_ENV] : undefined;
+}
+
+/**
+ * Losing the variable sends a service back to (default), and a service that
+ * differs from the others splits the data over two databases.
+ */
+function databaseFindings({ address, change }, expected) {
+  const after = databaseOf(change?.after);
+  if (expected !== null)
+    return after === (expected === DEFAULT_DATABASE ? null : expected)
+      ? []
+      : [`${address}: ${DATABASE_ENV} is not the approved value`];
+  return after !== undefined && after === databaseOf(change?.before)
+    ? []
+    : [`${address}: changes ${DATABASE_ENV}`];
 }
 
 /**
@@ -126,6 +157,7 @@ function envUnknown(afterUnknown) {
     if (template === true || template?.containers === true) return true;
     for (const container of template?.containers ?? []) {
       if (container === true || container?.env === true) return true;
+      if ((container?.env || []).some((env) => env?.name === true)) return true;
     }
   }
   return false;
@@ -139,7 +171,8 @@ export function evaluateC1WindowPlan(
     allowKmsIam = [],
     allowBackupViewerIam = [],
     expectSha = null,
-    expectStepUp = null
+    expectStepUp = null,
+    expectDatabase = null
   } = {}
 ) {
   const findings = [];
@@ -160,29 +193,35 @@ export function evaluateC1WindowPlan(
 
   if (plan.errored === true)
     findings.push('terraform marked this plan as errored; it is incomplete');
-  if (expectSha !== null) {
-    for (const required of REQUIRED_SERVICES) {
-      if (
-        !resourceChanges.some((rc) =>
-          [required, `${required}[0]`].includes(rc?.address)
-        )
+  const checked = [
+    ...(expectSha === null ? [] : ['source SHA']),
+    ...(expectDatabase === null ? [] : ['database'])
+  ];
+  for (const required of REQUIRED_SERVICES) {
+    if (
+      !resourceChanges.some((rc) =>
+        [required, `${required}[0]`].includes(rc?.address)
       )
-        findings.push(
-          `${required}: not in the plan, so its source SHA cannot be checked`
-        );
-    }
+    )
+      findings.push(
+        ...checked.map(
+          (what) =>
+            `${required}: not in the plan, so its ${what} cannot be checked`
+        )
+      );
   }
 
   const apiService = resourceChanges.find((rc) => isApiService(rc?.address));
   const approvesByName =
     expectStepUp !== null ||
+    expectDatabase !== null ||
     allowKmsIam.length + allowBackupViewerIam.length > 0;
   if (
     approvesByName &&
     apiService?.change?.after?.project !== ISOLATED_C1_PROJECT_ID
   )
     findings.push(
-      `${API_SERVICE}: not in the plan as a service of the registered test project, so step-up and IAM changes cannot be approved`
+      `${API_SERVICE}: not in the plan as a service of the registered test project, so step-up, database and IAM changes cannot be approved`
     );
   const approvedStepUp = expectStepUp === null ? {} : stepUpEnvOf(expectStepUp);
   if (expectStepUp !== null && apiService !== undefined)
@@ -198,6 +237,8 @@ export function evaluateC1WindowPlan(
     const address = String(rc?.address ?? '<unknown>');
     const type = String(rc?.type ?? '');
     const actions = rc?.change?.actions ?? [];
+    if (type === 'google_cloud_run_v2_service' && !actions.includes('delete'))
+      findings.push(...databaseFindings(rc, expectDatabase));
     if (
       actions.length === 0 ||
       actions.every((a) => a === 'no-op' || a === 'read')
@@ -312,6 +353,15 @@ export function evaluateC1WindowPlan(
   return { ok: findings.length === 0, counts, changed, findings };
 }
 
+/** The names the services accept, but for (default), which no plan writes. */
+function isDatabaseName(name) {
+  try {
+    return firestoreDatabaseId(name) !== DEFAULT_FIRESTORE_DATABASE_ID;
+  } catch {
+    return false;
+  }
+}
+
 export function parsePlanCheckArgs(argv) {
   const options = {
     allowCreate: [],
@@ -319,7 +369,8 @@ export function parsePlanCheckArgs(argv) {
     allowKmsIam: [],
     allowBackupViewerIam: [],
     expectSha: null,
-    expectStepUp: null
+    expectStepUp: null,
+    expectDatabase: null
   };
   let planPath = null;
   for (let index = 0; index < argv.length; index += 1) {
@@ -342,6 +393,10 @@ export function parsePlanCheckArgs(argv) {
         /^(firebase|server):(open|closed)$/.exec(next) ?? [];
       if (mode === undefined) return null;
       options.expectStepUp = { mode, enrollment };
+      index += 1;
+    } else if (arg === '--expect-database' && next) {
+      if (!isDatabaseName(next)) return null;
+      options.expectDatabase = next;
       index += 1;
     } else if (arg === '--expect-sha' && next) {
       if (!/^[a-f0-9]{40}$/.test(next)) return null;
