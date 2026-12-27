@@ -1416,6 +1416,46 @@ test.describe('followup page: customers to call', () => {
   });
 });
 
+// 樣式登入後才載入，一載好就畫清單、量位置。原本就在頁面上的標題與外框要當場換好：
+// 減少動態時以前晚一兩格，量到的位置差 28 到 32px。
+for (const [name, motion] of [
+  ['減少動態', 'reduce'],
+  ['一般動態', 'no-preference']
+] as const)
+  test(`回診頁第一次打開（${name}）：清單畫出來的當下，版面已經到位`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.addInitScript(() => {
+      const look = () => {
+        const style = (selector: string) =>
+          getComputedStyle(document.querySelector(selector)!);
+        return {
+          gap: style('#contact-section').marginTop,
+          title: style('#contact-heading').fontSize,
+          top: Math.round(
+            document.querySelector('.contact-more')!.getBoundingClientRect()
+              .top + scrollY
+          )
+        };
+      };
+      const drawn = new Promise((resolve) =>
+        new MutationObserver((_, watch) => {
+          if (document.querySelector('[data-contact-row]') === null) return;
+          watch.disconnect();
+          resolve(look());
+        }).observe(document, { childList: true, subtree: true })
+      );
+      Object.assign(window, { drawn, look });
+    });
+    await serve(page, { contacts: [contact('appointment_a')] });
+    await open(page);
+    const drawn = await page.evaluate('drawn');
+    await page.waitForTimeout(500);
+    expect(drawn).toEqual(await page.evaluate('look()'));
+  });
+
 // FOLLOWUP-PHONE-MORE-2026-12-26：手機上每一位外面只留常用的，其餘收進「更多」。
 test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
   const PEOPLE = () => [

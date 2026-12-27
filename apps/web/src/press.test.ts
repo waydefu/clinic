@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Listener = (event: Record<string, unknown>) => void;
 
+class CssTransition {
+  finish = vi.fn();
+}
+
 // 一個只收事件的假頁面：按下、放開、click 由測試自己送。
 async function load() {
   vi.resetModules();
@@ -13,7 +17,13 @@ async function load() {
     setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
     clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
   });
-  vi.stubGlobal('document', { addEventListener: add });
+  // 頁面上正在動的，每一個記著自己有沒有被走完。
+  const animations: { finish: () => void }[] = [];
+  vi.stubGlobal('document', {
+    addEventListener: add,
+    getAnimations: () => [...animations]
+  });
+  vi.stubGlobal('CSSTransition', CssTransition);
   const reported = vi.fn();
   vi.stubGlobal('reportError', reported);
   const press = await import('../public/modules/press.js');
@@ -21,7 +31,7 @@ async function load() {
     for (const run of listeners.get(type) ?? [])
       run({ pointerId: 1, pointerType: 'mouse', target: {} });
   };
-  return { ...press, fire, reported };
+  return { ...press, fire, reported, animations };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -112,5 +122,30 @@ describe('按著的時候不換畫面', () => {
     fire('pointerup');
     vi.runAllTimers();
     expect(second.media.mediaText).toBe('all');
+  });
+
+  it('打開樣式檔引起的過渡當場走完；本來就在動的、不是過渡的動畫不碰', async () => {
+    const { styleWhenFree, animations } = await load();
+    const before = new CssTransition();
+    const caused = new CssTransition();
+    const keyframes = { finish: vi.fn() };
+    animations.push(before);
+    let loaded = () => {};
+    styleWhenFree({
+      media: '',
+      sheet: {
+        media: {
+          set mediaText(_: string) {
+            animations.push(caused, keyframes);
+          }
+        }
+      },
+      addEventListener: (_type: string, run: () => void) => (loaded = run)
+    });
+    expect(caused.finish).not.toHaveBeenCalled();
+    loaded();
+    expect(caused.finish).toHaveBeenCalledTimes(1);
+    expect(before.finish).not.toHaveBeenCalled();
+    expect(keyframes.finish).not.toHaveBeenCalled();
   });
 });

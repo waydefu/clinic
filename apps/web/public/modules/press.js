@@ -46,8 +46,20 @@ export async function whenFree(waitingFor) {
 export function styleWhenFree(link) {
   link.media = 'not all';
   // 改 link.media 會讓 Safari 重新載一次；改樣式表自己的才是當場生效。
-  const open = () => (link.sheet.media.mediaText = 'all');
+  const open = () => atOnce(() => (link.sheet.media.mediaText = 'all'));
   link.addEventListener('load', () => afterPress(open), { once: true });
+}
+
+/**
+ * 換樣式不是動畫。原本就在頁面上的元素會走一段過渡才換到新樣子（styles.css 的「減少動態」
+ * 是所有屬性都走 0.01ms），頭一兩格量到的還是舊位置。這一下引起的過渡當場走完，本來就在
+ * 動的不碰。
+ */
+function atOnce(change) {
+  const moving = new Set(document.getAnimations());
+  change();
+  for (const one of document.getAnimations())
+    if (one instanceof CSSTransition && !moving.has(one)) one.finish();
 }
 
 function release() {
