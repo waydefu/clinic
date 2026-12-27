@@ -27,13 +27,17 @@ jobs:
         #   q150x8  each cell may use 1.5 CPUs, eight loops a browser
         #   pinx8   each cell pinned to two CPUs, eight loops a browser
         run:
-          - off-q150x4-1
-          - off-q100x4-1
-          - off-q150x8-1
-          - off-pinx8-1
+          - off-q150x4-2
+          - on-q150x4-1
+          - on-q150x4-2
+          - on-q150x4-3
+          - on-q150x4-4
+          - on-q150x4-5
+          - on-q150x4-6
+          - nocoop-q150x4-1
     env:
       RUN: ${{ matrix.run }}
-      SECONDS_PER_BROWSER: '600'
+      SECONDS_PER_BROWSER: '1200'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
