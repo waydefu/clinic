@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 const EXCEPT: Readonly<Record<string, string>> = {
   'intake-print.css': '只有列印時才套用，不會動到畫面',
   'calendar-pilot.css':
-    '連伺服器時，登入那一關就載好了，工作臺還沒出現；沒載過才由重新登入的視窗補上'
+    '連伺服器時，開機檔先等它載好才往下走，工作臺還沒出現；沒載過才由重新登入的視窗補上'
 };
 
 // 日曆審核頁打包後的檔案；查的是打包前的 src/calendar-pilot-entry.js。
@@ -16,7 +16,9 @@ const BUILT = '/calendar-pilot-client.js';
 
 const starts = [
   new URL('../public/admin-bootstrap.js', import.meta.url),
-  new URL('./calendar-pilot-entry.js', import.meta.url)
+  new URL('./calendar-pilot-entry.js', import.meta.url),
+  // 連伺服器時的開機檔，工作臺和日曆審核頁都經過它。
+  new URL('../public/calendar-pilot-entry.js', import.meta.url)
 ];
 
 /** 從工作臺和日曆審核頁的程式開始，凡是 import 得到的檔案（一開始就載的和用到才載的都算）。 */
