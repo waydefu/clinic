@@ -7,6 +7,7 @@ import {
 
 import { isCalendarUsageLimitBody } from '../google-calendar.js';
 import { sameEvent, type ReconcileEvent } from './calendar-pilot-reconciler.js';
+import { deletionEtag } from './deletion-etag.js';
 import {
   CalendarSyncTokenExpiredError,
   type CalendarEventPage,
@@ -81,15 +82,6 @@ function dateTimeOrDate(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return undefined;
   const fields = value as Record<string, unknown>;
   return fields['dateTime'] ?? fields['date'];
-}
-
-/**
- * Google guarantees only the id of a deleted event
- * (https://developers.google.com/workspace/calendar/api/v3/reference/events),
- * so a deletion listed without an etag gets this fixed one.
- */
-export function deletionEtag(eventId: string): string {
-  return `cancelled:${eventId}`;
 }
 
 function safeEvent(value: unknown): ExternalCalendarEvent | undefined {

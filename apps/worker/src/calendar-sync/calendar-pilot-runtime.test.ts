@@ -15,9 +15,9 @@ import {
   GoogleCalendarEventReader,
   GoogleCalendarEventWriter,
   GoogleCalendarSyncError,
-  deletionEtag,
   type CalendarWriteEvent
 } from './google-sync-client.js';
+import { deletionEtag } from './deletion-etag.js';
 import {
   assertExpectedMirrorEtag,
   CalendarPilotRuntime,
@@ -1258,7 +1258,8 @@ describe('calendar pilot lease after a failed Calendar request', () => {
 
     async function restore(
       stored: Record<string, unknown>,
-      reviewed = '"reviewed"'
+      reviewed = '"reviewed"',
+      mirrored = reviewed
     ) {
       const { runtime, store } = setup({
         job_1: {
@@ -1273,7 +1274,7 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       store.set('calendar_pilot_mirrors/mirror_1', {
         sourceId: C1_SYNTHETIC_CALENDAR_SOURCE_ID,
         externalEventId: EVENT_ID,
-        etag: '"reviewed"',
+        etag: mirrored,
         linkId: LINK,
         // Moved in Google before it was deleted; nobody adopted that time.
         parsed: {
@@ -1382,15 +1383,20 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       }
     );
 
+    const first = deletionEtag(EVENT_ID);
+    const later = deletionEtag(EVENT_ID, '"before"');
     it.each([
-      ['writes to the event while it is still deleted', 'cancelled', true],
-      ['leaves the event alone once it is back', 'confirmed', false]
+      ['writes while it is still deleted', 'cancelled', later, later, true],
+      ['writes for a job of the older form', 'cancelled', first, first, true],
+      ['leaves it alone once it is back', 'confirmed', later, later, false],
+      ['leaves a later deletion alone', 'cancelled', first, later, false]
     ])(
       '%s when the deletion was listed without a version',
-      async (_, status, written) => {
+      async (_, status, reviewed, mirrored, written) => {
         const { patches, job } = await restore(
           { etag: '"now"', status },
-          deletionEtag(EVENT_ID)
+          reviewed,
+          mirrored
         );
         expect(patches).toMatchObject(written ? [{ ifMatch: '"now"' }] : []);
         expect(job).toMatchObject({

@@ -7,6 +7,7 @@ import {
   calendarEventIdForFollowUp
 } from '@beauessence/domain';
 
+import { deletionEtag } from './deletion-etag.js';
 import {
   CalendarSyncEngine,
   CalendarSyncTokenExpiredError,
@@ -77,6 +78,31 @@ class MemoryRepository implements CalendarSyncRepository {
   public readonly pendingProjections = new Set<string>();
   public hasPendingClinicProjection(appointmentId: string): Promise<boolean> {
     return Promise.resolve(this.pendingProjections.has(appointmentId));
+  }
+  public hasOtherEvent(
+    _sourceId: string,
+    linkId: string,
+    mirrorId: string
+  ): Promise<boolean> {
+    return Promise.resolve(
+      [...this.mirrors.values()].some(
+        (mirror) => mirror.linkId === linkId && mirror.mirrorId !== mirrorId
+      )
+    );
+  }
+  public hasCandidate(candidateId: string): Promise<boolean> {
+    return Promise.resolve(
+      this.commits.some((commit) =>
+        commit.mutations.some(
+          (mutation) => mutation.candidate?.candidateId === candidateId
+        )
+      )
+    );
+  }
+  /** Deletions staff refused and the clinic has undone, by candidate id. */
+  public readonly writtenBack = new Set<string>();
+  public wasWrittenBack(deletion: { readonly candidateId: string }) {
+    return Promise.resolve(this.writtenBack.has(deletion.candidateId));
   }
   public readonly projectionVersions = new Map<
     string,
@@ -326,10 +352,83 @@ describe('CalendarSyncEngine', () => {
       expect(lastCard()).toBeUndefined();
     });
 
-    it('says nothing about a duplicate the reconciliation removed', async () => {
+    it('says nothing about a duplicate the reconciliation removed, whatever its version', async () => {
       const { run, lastCard } = await adopted();
-      await run({ ...typed, ...gone, id: 'event-never-mirrored' });
+      const duplicate = { ...typed, ...gone, id: 'event-never-mirrored' };
+      await run({ ...duplicate, etag: deletionEtag(duplicate.id) });
       expect(lastCard()).toBeUndefined();
+      for (const etag of ['etag-later', 'etag-latest']) {
+        await run({ ...duplicate, etag });
+        expect(lastCard()).toBeUndefined();
+      }
+    });
+
+    it('asks about the only event of a booking when it was gone at the first read', async () => {
+      const { repository, run, booking, lastCard } = await adopted();
+      repository.mirrors.clear();
+      await run({ ...typed, ...gone });
+      expect(lastCard()).toMatchObject({
+        kind: 'cancel_appointment',
+        localRecordId: 'appointment_001',
+        previousParsed: booking
+      });
+    });
+
+    it('takes an event first read at another time for a move of the booking', async () => {
+      const { repository, run, lastCard } = await adopted();
+      repository.mirrors.clear();
+      repository.managedLinks.clear();
+      await run({ ...typed, etag: 'etag-2' });
+      expect(lastCard()).toMatchObject({
+        kind: 'update_appointment',
+        localRecordId: 'appointment_001'
+      });
+    });
+
+    describe('listed without a version', () => {
+      const unversioned = { ...gone, etag: deletionEtag(gone.id) };
+
+      it('is another deletion each time the event was back', async () => {
+        const { run, lastCard } = await adopted();
+        const ids = new Set<string>();
+        for (const etag of ['etag-back', 'etag-back-again', 'etag-last']) {
+          await run(unversioned);
+          const card = lastCard();
+          expect(card).toMatchObject({ kind: 'cancel_appointment' });
+          ids.add(card!.candidateId);
+          await run({ ...typed, etag });
+        }
+        expect(ids.size).toBe(3);
+      });
+
+      it.each([
+        ['without one as well', unversioned],
+        ['with one', gone]
+      ])('is the deletion already stored %s', async (_, stored) => {
+        const { repository, run } = await adopted();
+        await run(stored);
+        const commits = repository.commits.length;
+        await run(unversioned);
+        await run(unversioned);
+        expect(
+          repository.commits
+            .slice(commits)
+            .flatMap((commit) => commit.mutations)
+        ).toEqual([]);
+      });
+
+      it('is another deletion once the clinic wrote the event back', async () => {
+        const { repository, run, lastCard } = await adopted();
+        await run(unversioned);
+        const refused = lastCard()!;
+        repository.writtenBack.add(refused.candidateId);
+        await run(unversioned);
+        const asked = lastCard()!;
+        expect(asked).toMatchObject({ kind: 'cancel_appointment' });
+        expect(asked.candidateId).not.toBe(refused.candidateId);
+        await run(unversioned);
+        expect(repository.commits.at(-1)?.mutations).toEqual([]);
+      });
     });
   });
 

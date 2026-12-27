@@ -429,6 +429,52 @@ export class FirestoreCalendarSyncRepository
     );
   }
 
+  public async hasOtherEvent(
+    sourceId: string,
+    linkId: string,
+    mirrorId: string
+  ): Promise<boolean> {
+    // The mirrors the reconciliation takes for the booking's events. One field
+    // is enough to find them: a booking has a handful.
+    const mirrors = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .where('linkId', '==', linkId)
+      .get();
+    return mirrors.docs.some(
+      (mirror) =>
+        mirror.id !== mirrorId && mirror.data()['sourceId'] === sourceId
+    );
+  }
+
+  public async hasCandidate(candidateId: string): Promise<boolean> {
+    return (await this.db.collection(CANDIDATES).doc(candidateId).get()).exists;
+  }
+
+  public async wasWrittenBack(deletion: {
+    readonly candidateId: string;
+    readonly mirrorId: string;
+    readonly etag: string;
+  }): Promise<boolean> {
+    // The job the API queues when staff refuse: one for a clinic booking, the
+    // other for a synthetic one.
+    const [clinicJob, pilotJobs] = await Promise.all([
+      this.db
+        .collection(CLINIC_COLLECTIONS.outboxJobs)
+        .doc(`outbox_calendar_review_${deletion.candidateId}`)
+        .get(),
+      this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
+        .where('expectedEtag', '==', deletion.etag)
+        .get()
+    ]);
+    return [
+      clinicJob.data(),
+      ...pilotJobs.docs
+        .map((job) => job.data())
+        .filter((job) => job['mirrorId'] === deletion.mirrorId)
+    ].some((job) => job?.['status'] === 'completed');
+  }
+
   public async loadAuthoritativeAppointment(
     appointmentId: string
   ): Promise<
