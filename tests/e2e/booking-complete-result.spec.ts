@@ -198,6 +198,8 @@ test.describe('關掉視窗之後結果才到', () => {
       [320, 568, 100],
       [390, 664, 100],
       [320, 568, 150],
+      [390, 664, 150],
+      [320, 568, 200],
       [390, 664, 200]
     ] as const) {
       const size = `${width}px${percent === 100 ? '' : `，文字 ${percent}%`}`;
@@ -207,9 +209,9 @@ test.describe('關掉視窗之後結果才到', () => {
         const { take } = await complete(page);
         if (percent !== 100) {
           await doubleText(page, percent);
-          // 這時頁首不黏在上面，會跟著捲走。
-          await expect(page.locator('body')).toHaveAttribute(
-            'data-header-scrolls'
+          // 這時頁首不黏在上面，會跟著捲走；390 寬 150% 還放得下，照樣黏著。
+          await expect(page.locator('body[data-header-scrolls]')).toHaveCount(
+            width === 390 && percent === 150 ? 0 : 1
           );
         }
         await openCard(page);
@@ -230,7 +232,11 @@ test.describe('關掉視窗之後結果才到', () => {
         const arrive = await closeEarly(page);
         // 文字放大時，「查詢／取消回診」在第二屏：捲回來看著標題。
         await heading(page).evaluate((node) => {
-          if (node.getBoundingClientRect().top < 0)
+          const header = document.querySelector('.patient-header')!;
+          if (
+            node.getBoundingClientRect().top <
+            Math.max(0, header.getBoundingClientRect().bottom)
+          )
             node.scrollIntoView({ block: 'center', behavior: 'instant' });
         });
         await arrive();

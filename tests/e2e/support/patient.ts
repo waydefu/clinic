@@ -77,6 +77,16 @@ export async function makeLatestBookingSelfCancellable(
 }
 
 /**
+ * 改期完成，查詢卡也換成新的時間了。不能只等完成頁的標題：`makeLatestBookingSelfCancellable`
+ * 先改過時間，查詢一讀到，標題就已經寫「預約已改期」；標題也比查詢卡早換好。
+ */
+export async function rescheduleDone(page: Page): Promise<void> {
+  await expect(page.locator('#booking-lookup-status')).toContainText(
+    '預約已改期，請以新的時間為準。'
+  );
+}
+
+/**
  * 走完患者初次預約表單，留下一筆可查詢的合成預約。
  *
  * 品質掃描要的是「查詢對話框裡的改期控制」這個狀態，不是再驗一次建立流程。

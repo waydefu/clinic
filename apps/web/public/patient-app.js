@@ -1514,13 +1514,15 @@ async function setCalendarExports(appointment, context) {
   const google = /** @type {HTMLAnchorElement} */ (
     elements['add-to-google-calendar']
   );
+  const missing = /** @type {HTMLElement} */ (elements['calendar-app-missing']);
   const clear = () => {
     google.hidden = true;
-    elements['calendar-app-missing'].hidden = true;
+    missing.hidden = true;
     elements['booking-complete-reminder'].hidden = true;
     google.removeAttribute('href');
   };
-  // 同一筆改期：按鈕留到新網址好了一次換掉，頁面不會先縮短再變長、把捲到下面的人帶走。
+  // 同一筆改期：按鈕一直留著，只換網址。收起來再打開，WebKit 會先量到比較短的頁面，
+  // 把捲到下面的人往上帶。
   const renew =
     !google.hidden &&
     appointment !== undefined &&
@@ -1536,7 +1538,7 @@ async function setCalendarExports(appointment, context) {
       await import('./modules/calendar-export.js');
     // 模組可能在成功畫面之後才到；只要畫面上還是同一筆預約就補上按鈕。
     if (completedAppointment !== appointment) return;
-    clear();
+    missing.hidden = true;
     Object.assign(google, googleCalendarTarget(appointment));
     google.hidden = false;
   } catch {
@@ -1730,16 +1732,16 @@ async function loadBookingCards() {
         box(elements['booking-complete-heading']).bottom >
         // 文字放大時頁首不黏頂，會捲到畫面外面。
         Math.max(0, box(header).bottom);
-      const end = box(bookingResultPanel).bottom;
+      // 從頁面最上面算起，不從視窗算：換好的那一刻頁面會變短，WebKit 先把人往上帶，
+      // 再用差的高度捲就扣了兩次。
+      const from = window.scrollY;
+      const end = () => box(bookingResultPanel).bottom + window.scrollY;
+      const before = end();
       draw();
       // 等結果時關掉視窗、已經捲過標題的人，不把他拉回來，眼前的內容留在原地。
       if (inView || document.querySelector('#booking-management-dialog[open]'))
         settle(bookingResultPanel, 'instant');
-      else
-        window.scrollBy({
-          top: box(bookingResultPanel).bottom - end,
-          behavior: 'instant'
-        });
+      else window.scrollTo({ top: from + end() - before, behavior: 'instant' });
     },
     shortWhen,
     whenHtml,

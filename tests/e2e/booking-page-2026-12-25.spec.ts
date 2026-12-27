@@ -18,7 +18,8 @@ import {
   lookupBooking,
   makeLatestBookingSelfCancellable,
   openPatientRescheduleControls,
-  pickRescheduleSlot
+  pickRescheduleSlot,
+  rescheduleDone
 } from './support/patient';
 import { expect, test } from './support/test';
 import { doubleText } from './support/text-size';
@@ -2401,6 +2402,7 @@ test.describe('第六輪：完成頁最後一顆按鈕', () => {
     await openPatientRescheduleControls(page);
     await pickRescheduleSlot(page, 'last');
     await page.getByRole('button', { name: '確認改期' }).click();
+    await rescheduleDone(page);
     const heading = page.locator('#booking-complete-heading');
     const again = page.locator('#book-another');
     await expect(heading).toHaveText('預約已改期');
@@ -3111,6 +3113,7 @@ test.describe('客人預約頁的零星小瑕疵', () => {
     await openPatientRescheduleControls(page);
     await pickRescheduleSlot(page, 'last');
     await page.getByRole('button', { name: '確認改期' }).click();
+    await rescheduleDone(page);
     const heading = page.locator('#booking-complete-heading');
     const stepper = page.locator('.booking-stepper');
     await expect(heading).toHaveText('預約已改期');
@@ -3510,6 +3513,7 @@ test.describe('照片對照後的排版修正', () => {
       // Chromium 打開視窗時頁面會回到最上面；不回去的瀏覽器也要停對位置。
       await page.evaluate(() => window.scrollTo(0, 120));
       await page.getByRole('button', { name: '確認改期' }).click();
+      await rescheduleDone(page);
       const heading = page.locator('#booking-complete-heading');
       await expect(heading).toHaveText('預約已改期');
       const close = page.locator('#booking-management-close');
