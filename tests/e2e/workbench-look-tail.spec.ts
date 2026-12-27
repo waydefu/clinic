@@ -368,6 +368,37 @@ test.describe('營業時間的橫條', () => {
       };
     });
 
+  /** 截圖每一列的顏色；位置換回畫面上的 px：Safari 的截圖是兩倍大。 */
+  type Dot = { from: number; to: number; rgb: number[] };
+  const pixels = (page: Page, shot: Buffer, high: number) =>
+    page.evaluate(
+      async ([source, rows]) => {
+        const image = await createImageBitmap(
+          new Blob([Uint8Array.from(atob(source), (c) => c.charCodeAt(0))])
+        );
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const scale = image.height / rows;
+        return [...Array(rows).keys()].map((row) => {
+          const { data } = context.getImageData(
+            0,
+            Math.floor((row + 0.5) * scale),
+            image.width,
+            1
+          );
+          return [...Array(image.width).keys()].map((x) => ({
+            from: x / scale,
+            to: (x + 1) / scale,
+            rgb: [...data.slice(x * 4, x * 4 + 3)]
+          }));
+        });
+      },
+      [shot.toString('base64'), high] as const
+    );
+
   /** 色塊和框線真正畫在哪裡（鐘點與位置），從截圖的顏色讀：看時間字下面那幾點。 */
   async function painted(page: Page, bar: Locator) {
     await bar.scrollIntoViewIfNeeded();
@@ -385,32 +416,18 @@ test.describe('營業時間的橫條', () => {
         height: 3
       }
     });
-    const seen = await page.evaluate(async (source) => {
-      const image = await createImageBitmap(
-        new Blob([Uint8Array.from(atob(source), (c) => c.charCodeAt(0))])
-      );
-      const context = new OffscreenCanvas(image.width, image.height).getContext(
-        '2d'
-      )!;
-      context.drawImage(image, 0, 0);
-      const { data } = context.getImageData(0, 1, image.width, 1);
-      const dots = [...Array(image.width).keys()].map((x) => [
-        ...data.slice(x * 4, x * 4 + 3)
-      ]);
-      // 淡彩有顏色，沒開的底是灰的：看紅綠藍差多少。框線比淡彩和格線都深。
-      const tinted = [...dots.keys()].filter(
-        (x) => Math.max(...dots[x]!) - Math.min(...dots[x]!) > 9
-      );
-      const lines = [...dots.keys()].filter((x) => Math.max(...dots[x]!) < 190);
-      return {
-        lines: [lines[0]!, lines.at(-1)! + 1],
-        tinted: [tinted[0]!, tinted.at(-1)! + 1]
-      };
-    }, shot.toString('base64'));
+    const [, dots] = (await pixels(page, shot, 3)) as [Dot[], Dot[], Dot[]];
+    // 淡彩有顏色，沒開的底是灰的：看紅綠藍差多少。框線比淡彩和格線都深。
+    const tinted = dots.filter(
+      ({ rgb }) => Math.max(...rgb) - Math.min(...rgb) > 9
+    );
+    const lines = dots.filter(({ rgb }) => Math.max(...rgb) < 190);
+    const span = (found: Dot[]) => [found[0]!.from, found.at(-1)!.to] as const;
+    const seen = { lines: span(lines), tinted: span(tinted) };
     const hour = (x: number) => 9 + ((x + from - track.x) / track.width) * 12;
     return {
-      from: hour(seen.tinted[0]!),
-      to: hour(seen.tinted[1]!),
+      from: hour(seen.tinted[0]),
+      to: hour(seen.tinted[1]),
       lines: seen.lines,
       at: (clock: number) => track.x - from + ((clock - 9) / 12) * track.width
     };
@@ -426,8 +443,20 @@ test.describe('營業時間的橫條', () => {
     const seen = await painted(page, bar);
     expect(Math.abs(seen.from - from)).toBeLessThan(0.1);
     expect(Math.abs(seen.to - to)).toBeLessThan(0.1);
-    expect(Math.abs(seen.lines[0]! - seen.at(from))).toBeLessThanOrEqual(1);
-    expect(Math.abs(seen.lines[1]! - seen.at(to))).toBeLessThanOrEqual(1);
+    expect(Math.abs(seen.lines[0] - seen.at(from))).toBeLessThanOrEqual(1);
+    expect(Math.abs(seen.lines[1] - seen.at(to))).toBeLessThanOrEqual(1);
+  }
+
+  /** 畫面上每一條都畫在自己寫的鐘點，包括本來就有的。 */
+  async function expectAllTrue(page: Page) {
+    const bars = page.locator('#schedule-weekly .st-seg');
+    for (const bar of await bars.all()) {
+      const [from, to] = (await bar.innerText())
+        .split('–')
+        .map((time) => parseInt(time));
+      await expectTrue(page, bar, from!, to!);
+      await expectWords(bar);
+    }
   }
 
   /** 時間字：在軸裡面；不是整個在框裡，就是整個在框外（旁邊或下面）。 */
@@ -566,7 +595,87 @@ test.describe('營業時間的橫條', () => {
         }
       }
     });
+
+  // 好幾天的班表一樣、或只有一天不同：每一條還是照自己的起訖畫，不會拿到別條的。
+  for (const width of [390, 820, 1280])
+    test(`${width} 寬：好幾天同一種班表，每一條都畫在自己的鐘點，換班表也一樣`, async ({
+      page
+    }) => {
+      await openHours(page, width);
+      await measureAt(page, width, 100);
+      await expectAllTrue(page);
+      for (const day of ['1', '2'])
+        for (const [from, to] of [
+          ['09:00', '12:00'],
+          ['14:00', '18:00']
+        ] as const)
+          await add(page, day, from, to);
+      await settle(page);
+      await expectAllTrue(page);
+    });
+
+  for (const width of [390, 1280])
+    test(`${width} 寬：同一天兩段，第一段的鍵盤焦點框上下一樣完整`, async ({
+      page
+    }) => {
+      await openHours(page, width);
+      await add(page, '1', '09:00', '12:00');
+      await add(page, '1', '14:00', '18:00');
+      await measureAt(page, width, 100);
+      const bar = page.locator('[data-weekly-row="1:0"]');
+      await bar.scrollIntoViewIfNeeded();
+      await page.keyboard.press('Shift');
+      await bar.focus();
+      await settle(page);
+      expect(await bar.evaluate((node) => node.matches(':focus-visible'))).toBe(
+        true
+      );
+      const at = await box(bar);
+      // 焦點框離按鈕 3px、粗 3px：上面和下面各讀正中間那一段的 7 列。
+      const ring = async (y: number) => {
+        const shot = await page.screenshot({
+          clip: { x: Math.round(at.x + at.width / 2), y, width: 4, height: 7 }
+        });
+        return (await pixels(page, shot, 7)).map((line) => line[2]!.rgb);
+      };
+      const color = await bar.evaluate((node) =>
+        getComputedStyle(node)
+          .outlineColor.match(/\d+/g)!
+          .slice(0, 3)
+          .map(Number)
+      );
+      const thick = (rows: number[][]) =>
+        rows.filter((rgb) =>
+          rgb.every((value, index) => Math.abs(value - color[index]!) < 12)
+        ).length;
+      const above = thick(await ring(Math.round(at.y) - 7));
+      expect(above).toBeGreaterThanOrEqual(2);
+      expect(thick(await ring(Math.round(at.bottom)))).toBeGreaterThanOrEqual(
+        above
+      );
+    });
 });
+
+for (const width of [390, 768])
+  test(`本週，${width} 寬：打開一筆，諮詢師選單不拉成整行，「收起」不被擠下去`, async ({
+    page
+  }) => {
+    await openStaff(page, { width });
+    await showPanel(page, 'week-section');
+    await page.locator('[data-week-event="appointment_3"]').first().click();
+    const head = page.locator('#week-view .wk-open-head');
+    await expect(head.locator('[data-consultant-select]')).toBeVisible();
+    await settle(page);
+    const consultant = await box(head.locator('.appt-consultant'));
+    const close = await box(head.locator('.wk-close'));
+    // 選單只佔自己的寬度，不拉成整行；手機上「收起」就在它右邊。
+    expect(consultant.width).toBeLessThan((await box(head)).width / 2);
+    if (width === 390) {
+      expect(close.x).toBeGreaterThanOrEqual(consultant.right);
+      expect(close.y).toBeGreaterThanOrEqual(consultant.y);
+      expect(close.bottom).toBeLessThanOrEqual(consultant.bottom);
+    }
+  });
 
 test('登錄回診，1280 寬：灰底和欄位同寬，月份選單和「建立預約」一樣', async ({
   page
