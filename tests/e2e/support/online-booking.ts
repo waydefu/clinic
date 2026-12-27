@@ -149,4 +149,6 @@ export async function toReturnForm(page: Page) {
   await page.locator('[data-return-book]').click();
   await page.locator('[data-patient-slot]').first().click();
   await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+  // 回診也要勾測試版那一格才能送出。
+  await page.locator('#synthetic-confirmation').check();
 }

@@ -199,7 +199,7 @@
 - **已有回診預約**：直接顯示那一筆，不能重複約。需要回診但還沒約的，才進入選時段。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **不用重填**：回診身分確認後沿用原本的姓名、電話與生日。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **誰能在網路上約回診**：要有看診紀錄，而且目前有回診資格。員工替舊客人補登的那種約法，客人自己不能用；但補登過的客人沒來或自己取消時，可以自己上網再約（待確認）。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[FOLLOW-UP-ENDS-WITH-VISIT-2026-12-23](phase-1-decision-register.md#follow-up-ends-with-visit-2026-12-23刪掉醫師說要回診的就診回診資格一起取消)）
-- **+886 的電話**：查詢時把 `+8869` 或 `8869` 開頭的本國手機自動換成 `09` 開頭；其他國家的號碼照舊。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
+- **+886 的電話**：查詢時把 `+8869` 或 `8869` 開頭的本國手機自動換成 `09` 開頭，查不到再用原本打的號碼查一次；其他國家的號碼照舊。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
 
 ### 舊客人的比對
 
@@ -530,7 +530,7 @@
 ### 告知與隱私政策
 
 - **不顯示全文**：送出前不顯示隱私政策全文，也不另寫摘要，由客人自己點連結看。（[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)）
-- **告知版本**：目前的告知是 `privacy-v2`（2026-12-17 草稿），`privacy-v1` 全文照留。版本與時間由伺服器決定並記錄，不採網頁回報。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)）
+- **告知版本**：目前的告知是 `privacy-v3`（2026-12-27 草稿），`privacy-v1`、`privacy-v2` 全文照留。版本與時間由伺服器決定並記錄，不採網頁回報。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)）
 - **員工代約的告知**：畫面提醒員工口頭告知客人，並提供隱私政策網址。系統記下告知版本、時間、管道與代建者，不記成客人同意；私訊的管道名稱寫「私訊（LINE 等）」。（[LEGAL-BASIS-2026-12-08](phase-1-decision-register.md#legal-basis-2026-12-08預約資料定性與蒐集依據依法規原文)、[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)）
 - **隱私窗口**：先用診所電話 02-2577-1314／0800-000-913，不用私人信箱。請求由負責人受理並留紀錄；公用角色信箱（待定）。（[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)、[APPROVAL-RC-2026-11-15](phase-1-decision-register.md#approval-rc-2026-11-15rc-第二批1119-前已決部分)）
 - **政策怎麼發布**：文字由 Claude 定稿，診所負責人正式簽核，生效日是正式上線日。蒐集者要寫診所登記全名，除非確認登記名稱就是負責醫師，否則不能用醫師姓名代替。登記全名與公用信箱補齊前不得發布（待定）。（[APPROVAL-RC-2026-11-15](phase-1-decision-register.md#approval-rc-2026-11-15rc-第二批1119-前已決部分)、[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)、[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)、[D-001 - 2026-07-20 — historical…](phase-1-decision-register.md#d-001---2026-07-20--historical-input-superseded-in-part)）
@@ -906,7 +906,7 @@ a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診�
 667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
-a29fcce82108 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
+bd1c2b91d5a5 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24

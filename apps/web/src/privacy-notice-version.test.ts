@@ -50,6 +50,17 @@ describe('privacy notice version manifest (P5)', () => {
     );
   });
 
+  // OWNER-ANSWERS-2026-12-27：線上預約不收需求標籤，第 3 版起告知不再提。
+  it('the current notice is privacy-v3 and never mentions the request tag', () => {
+    expect(CURRENT_PRIVACY_NOTICE_VERSION).toBe('privacy-v3');
+    const page = readFileSync(pageUrl, 'utf8');
+    expect(page).not.toMatch(/需求標籤|本次門診需求/);
+    // 舊版本照原文留著。
+    expect(readFileSync(frozenUrl('privacy-v2'), 'utf8')).toContain(
+      '本次門診需求標籤'
+    );
+  });
+
   it('the displayed version string matches the manifest', () => {
     const page = readFileSync(pageUrl, 'utf8');
     expect(page).toContain(

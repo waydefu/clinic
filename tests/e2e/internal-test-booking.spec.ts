@@ -452,6 +452,7 @@ async function createVerifiedReturnBooking(
   await page.goto('/booking?internalTestBooking=1');
   await startVerifiedReturnBooking(page);
   await page.locator(`[data-patient-slot="${slotId}"]`).click();
+  await page.locator('#synthetic-confirmation').check();
   await page.locator('#confirm-patient-booking').click();
   await expect(page.locator('#booking-result')).toContainText(
     /\d{4}年\d{1,2}月\d{1,2}日/
@@ -2250,7 +2251,30 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('#patient-birth-month')).toHaveValue('');
   });
 
-  test('初診沒勾確認就送出，再改走回診：紅字和「請先勾選」都收掉', async ({
+  // OWNER-ANSWERS-2026-12-27
+  test('回診沒勾確認不能送出：同一句提示與焦點，勾了才送', async ({ page }) => {
+    await openReturnInvite(page, {});
+    await page.locator('[data-return-book]').click();
+    await page.locator('[data-patient-slot="slot_invite_follow_up"]').click();
+    const created: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().endsWith('/v1/bookings')) created.push(request.url());
+    });
+    await page.locator('#confirm-patient-booking').click();
+    const unconfirmed = page.locator('#synthetic-confirmation-error');
+    await expect(unconfirmed).toContainText('請勾選此項才能送出');
+    await expect(page.locator('#synthetic-confirmation')).toBeFocused();
+    await expect(page.locator('#patient-submit-status')).toContainText(
+      '請先勾選資料保存的確認項目'
+    );
+    expect(created).toEqual([]);
+
+    await page.locator('#synthetic-confirmation').check();
+    await expect(unconfirmed).toBeHidden();
+    await expect(page.locator('#patient-submit-status')).toHaveText('');
+  });
+
+  test('初診沒勾確認就送出，再改走回診：紅字留著，勾了才收掉', async ({
     page
   }) => {
     await openReturnInvite(page, {});
@@ -2265,6 +2289,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('[data-return-book]').click();
     await page.locator('[data-patient-slot="slot_invite_follow_up"]').click();
     await expect(page.locator('#booking-contact-summary')).toBeVisible();
+    await expect(unconfirmed).toBeVisible();
+    await page.locator('#synthetic-confirmation').check();
     await expect(unconfirmed).toHaveAttribute('hidden', '');
     await expect(unconfirmed).toHaveText('');
     await expect(page.locator('#patient-submit-status')).toHaveText('');
@@ -2370,6 +2396,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('#patient-identity-section')).toBeHidden();
     await expect(page.locator('#patient-name')).toBeHidden();
     await expect(page.locator('#patient-phone')).toBeHidden();
+    await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
 
     await expect(page.locator('#booking-result')).toContainText(
@@ -2502,6 +2529,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-lookup-form button[type="submit"]').click();
     await page.locator('[data-return-book]').click();
     await page.locator('[data-patient-slot="return_expired_slot"]').click();
+    await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-status')).toContainText(
       '過太久了，請重新查詢'
@@ -2745,6 +2773,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       '已確認回診身分'
     );
     await page.locator('[data-patient-slot="slot_return_001"]').click();
+    await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#booking-result')).toContainText(
       /\d{4}年\d{1,2}月\d{1,2}日/
@@ -5327,6 +5356,7 @@ test.describe('patient booking page failure and result states', () => {
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
     const status = page.locator('#patient-submit-status');
     const submit = page.locator('#confirm-patient-booking');
+    await page.locator('#synthetic-confirmation').check();
     await submit.click();
     await expect(status).toContainText('還不確定有沒有約成');
     returnLookup.sessionId = 'return_session_2';
@@ -5551,6 +5581,7 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('#patient-birth-month')).toHaveValue('01');
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
     await page.evaluate(() => sessionStorage.removeItem('itrs'));
+    await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-status')).toContainText(
       '過太久了，請重新查詢'
@@ -5657,6 +5688,7 @@ test.describe('patient booking page failure and result states', () => {
     await startVerifiedReturnBooking(page);
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
     await note.fill('合成回診備註');
+    await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
     await expect.poll(() => posted.body?.patientNote).toBe('合成回診備註');
     await expect(note).toHaveValue('');
@@ -5885,6 +5917,7 @@ test.describe('patient booking page failure and result states', () => {
     await page.goto('/booking?internalTestBooking=1');
     await startVerifiedReturnBooking(page);
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
+    await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-submit-status')).toContainText(
       '查詢／取消回診'
@@ -6100,6 +6133,98 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('.booking-lookup-card')).toBeVisible();
     await expect(status).toHaveText('找到您的回診資料。');
   });
+
+  // OWNER-ANSWERS-2026-12-27：手機自動填入的 +886 先換成 09 查；預約時就留 +886
+  // 的外國籍客人，換掉會查不到，要再用他打的號碼查一次。
+  for (const { name, stored, limited, asked, says } of [
+    {
+      name: '存 09',
+      stored: '0912000001',
+      limited: false,
+      asked: ['0912000001'],
+      says: '找到您的回診資料'
+    },
+    {
+      name: '存 +886',
+      stored: '+886 912 000 001',
+      limited: false,
+      asked: ['0912000001', '+886 912 000 001'],
+      says: '找到您的回診資料'
+    },
+    {
+      name: '存 +886，09 已經查太多次',
+      stored: '+886 912 000 001',
+      limited: true,
+      asked: ['0912000001', '+886 912 000 001'],
+      says: '找到您的回診資料'
+    },
+    {
+      name: '兩個都沒有',
+      stored: undefined,
+      limited: false,
+      asked: ['0912000001', '+886 912 000 001'],
+      says: '找不到'
+    },
+    {
+      name: '兩個都沒有，09 已經查太多次',
+      stored: undefined,
+      limited: true,
+      asked: ['0912000001', '+886 912 000 001'],
+      says: '操作過於頻繁'
+    }
+  ])
+    test(`查詢回診填 +886 的手機：${name}`, async ({ page }) => {
+      await stubV1(page, bothKinds);
+      const phones: string[] = [];
+      await page.route('**/v1/return-lookup', (route) => {
+        const { phone } = route.request().postDataJSON() as { phone: string };
+        phones.push(phone);
+        return phone === stored
+          ? route.fulfill({
+              json: {
+                outcome: 'schedule',
+                sessionId: 'return_session_886',
+                maskedName: '測○甲',
+                expiresAt: upcomingIso(0.25)
+              }
+            })
+          : limited && phone === '0912000001'
+            ? route.fulfill({
+                status: 429,
+                json: {
+                  error: {
+                    code: 'RATE_LIMITED',
+                    message: '操作過於頻繁，請稍後再試。'
+                  }
+                }
+              })
+            : route.fulfill({
+                status: 404,
+                json: {
+                  error: { code: 'NOT_FOUND', message: '找不到指定的資料。' }
+                }
+              });
+      });
+      await page.goto('/booking?internalTestBooking=1');
+      await page.locator('#booking-management-open').click();
+      const status = page.locator('#booking-lookup-status');
+      const submit = page.locator('#booking-lookup-form button[type="submit"]');
+      const field = page.locator('#booking-lookup-phone');
+      await field.fill('+886 912 000 001');
+      // 先漏填生日：第二次按的時候，還要記得他打的是 +886。
+      await submit.click();
+      await expect(status).toHaveText('請填寫出生的月份。');
+      await page.locator('#booking-lookup-birth-month').fill('01');
+      await page.locator('#booking-lookup-birth-day').fill('15');
+      await submit.click();
+      await expect(status).toContainText(says);
+      expect(phones).toEqual(asked);
+      await expect(field).toHaveValue('+886 912 000 001');
+      if (stored === undefined) return;
+      // 接著約回診，帶的是查得到的那一種寫法。
+      await page.getByRole('button', { name: '預約回診時段' }).click();
+      await expect(page.locator('#patient-phone')).toHaveValue(stored);
+    });
 
   test('a failed lookup reports at once while the cards are still stalled', async ({
     page
