@@ -3,6 +3,7 @@
 /* eslint-disable */
 // @ts-nocheck
 import process from 'node:process';
+import { chromium } from '@playwright/test';
 import { expect, test } from '../e2e/support/test';
 import { doubleText } from '../e2e/support/text-size';
 import { reviewCard } from '../e2e/support/calendar-review';
@@ -97,11 +98,40 @@ for (const [width, height, big] of [
     await shot(page, `預約頁-第三步漏填${tail}`);
   });
 
+/**
+ * 電腦寬度的 200%：瀏覽器的預設字級設成 32px，和使用者自己在瀏覽器放大字級一樣，
+ * 寬度分界也會跟著變。手機寬度照舊用 doubleText。
+ */
+async function bigBrowser(viewport, baseURL, run) {
+  const browser = await chromium.launch({
+    args: ['--blink-settings=defaultFontSize=32']
+  });
+  try {
+    const context = await browser.newContext({
+      viewport,
+      baseURL,
+      deviceScaleFactor: 2,
+      reducedMotion: 'reduce',
+      locale: 'zh-TW',
+      timezoneId: 'Asia/Taipei'
+    });
+    await run(await context.newPage());
+  } finally {
+    await browser.close();
+  }
+}
+
 /** 登錄回診（選「要回診」，月曆打開）與建立預約：看下拉選單的字有沒有被切掉。 */
 async function openForms(page, take) {
   await go(page, 'follow-up-section');
   await page.getByRole('button', { name: '登錄回診' }).first().click();
   const form = page.locator('.followup-form').first();
+  await expect(form.locator('select[name="status"]')).toHaveValue('');
+  await form.evaluate((node) =>
+    node.closest('[data-followup-row]').scrollIntoView()
+  );
+  await page.waitForTimeout(300);
+  await take('登錄回診還沒選醫師指示');
   await form.locator('select[name="status"]').selectOption('required');
   await expect(form.locator('.sc-month')).toBeVisible();
   await form.evaluate((node) =>
@@ -273,22 +303,26 @@ for (const [width, height, big] of [
   [390, 844, true],
   [1280, 800, true]
 ])
-  test(`workbench 放大 ${width}`, async ({ page }) => {
+  test(`workbench 放大 ${width}`, async ({ page, baseURL }) => {
     test.skip(PART !== 'workbench');
     const tail = big ? '文字放大200%' : '';
+    const all = async (page) => {
+      await staff(page, 'admin');
+      if (big && width < 768) await doubleText(page);
+      await shot(page, `工作臺-今天${tail}`);
+      for (const [id, name] of [
+        ['week-section', '本週'],
+        ['follow-up-section', '回診'],
+        ['appointments-section', '找預約'],
+        ['schedule-section', '營業時間']
+      ]) {
+        await go(page, id);
+        await shot(page, `工作臺-${name}${tail}`);
+      }
+    };
+    if (big && width >= 768) return bigBrowser({ width, height }, baseURL, all);
     await page.setViewportSize({ width, height });
-    await staff(page, 'admin');
-    if (big) await doubleText(page);
-    await shot(page, `工作臺-今天${tail}`);
-    for (const [id, name] of [
-      ['week-section', '本週'],
-      ['follow-up-section', '回診'],
-      ['appointments-section', '找預約'],
-      ['schedule-section', '營業時間']
-    ]) {
-      await go(page, id);
-      await shot(page, `工作臺-${name}${tail}`);
-    }
+    await all(page);
   });
 
 for (const [width, height] of [
@@ -296,12 +330,16 @@ for (const [width, height] of [
   [768, 1024],
   [769, 1024]
 ])
-  test(`workbench 下拉選單 放大 ${width}`, async ({ page }) => {
+  test(`workbench 下拉選單 放大 ${width}`, async ({ page, baseURL }) => {
     test.skip(PART !== 'workbench');
+    const all = async (page) => {
+      await staff(page, 'front');
+      if (width < 768) await doubleText(page);
+      await openForms(page, (name) => shot(page, `工作臺-${name}文字放大200%`));
+    };
+    if (width >= 768) return bigBrowser({ width, height }, baseURL, all);
     await page.setViewportSize({ width, height });
-    await staff(page, 'front');
-    await doubleText(page);
-    await openForms(page, (name) => shot(page, `工作臺-${name}文字放大200%`));
+    await all(page);
   });
 
 for (const [width, height] of [
