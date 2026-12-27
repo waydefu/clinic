@@ -3804,6 +3804,15 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       expect(await applied()).toBe(false);
       release();
       await expect.poll(applied).toBe(true);
+      // Reduced motion still runs every change through a 0.01ms transition, so
+      // the first frame shows the old size. Measure once those have finished.
+      await page.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .map(({ finished }) => finished.catch(() => undefined))
+        ).then(() => undefined)
+      );
       expect(await boxes()).toEqual(before);
     });
 

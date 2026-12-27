@@ -543,6 +543,9 @@ export async function createSteps(k) {
 
   /** 從清單拿掉了：關上步驟單，結果照其他決定一樣留在清單上。 */
   function closeAndTell(candidate, message, response) {
+    // 真的拿掉了，前面那次「設成忙碌」就沒有做成：日曆上那一格還是要提醒去刪。
+    const id = candidate.candidateId;
+    if (stepOf(id) === 6) mark(id, -2);
     if (sheet?.candidate === candidate) shut();
     return k.candidateDecided(candidate, message, response);
   }
@@ -564,19 +567,20 @@ export async function createSteps(k) {
     const mine = sheet?.candidate === candidate;
     const fresh = find(id);
     if (fresh === undefined) {
-      if (!mine) k.announce(GONE, 'error');
-      else if (step === 2 && stepOf(id)) {
-        // 預約已經建好，不管是誰拿掉的，日曆上那一格都還要看一下。
-        mark(id, 3);
-        go(3, `${GONE}請看 Google 日曆上那一格還在不在，在的話再刪。`);
-      } else {
-        const now = sheet.box.querySelector('[data-now]');
-        now.replaceChildren();
-        say(candidate, GONE);
-        now.append(actions(button('知道了', true, shut)));
-        now.querySelector('button').focus();
-      }
-      return;
+      if (!mine) return k.announce(GONE, 'error');
+      // 預約已經建好，不管是誰拿掉的，日曆上那一格都還要看一下。
+      const left = step === 2 && stepOf(id);
+      const text = left
+        ? `${GONE}請看 Google 日曆上那一格還在不在，在的話再刪。`
+        : GONE;
+      if (left) mark(id, 3);
+      // 只有「客人預約」有第 3 步；別的留一顆「知道了」，關掉後清單上有提醒。
+      if (left && kind === 'book') return go(3, text);
+      const now = sheet.box.querySelector('[data-now]');
+      now.replaceChildren();
+      say(candidate, text);
+      now.append(actions(button('知道了', true, shut)));
+      return now.querySelector('button').focus();
     }
     const changed =
       fresh.expectedVersion !== candidate.expectedVersion ||
@@ -780,8 +784,9 @@ export async function createSteps(k) {
         return;
       }
       // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。記在這
-      // 張卡片的資料上：關掉再打開還記得，重讀後就是新的一份。
-      if (before || !k.isRefusal(error)) {
+      // 張卡片的資料上：關掉再打開還記得，重讀後就是新的一份。中間有一次「不採用」也不
+      // 知道結果，就可能已經拿掉了：這次確定沒做的，照那一次的記著，提醒才會留著。
+      if (!k.isRefusal(error) || (before && candidate.unknown !== STEPS[1])) {
         candidate.unsure = true;
         candidate.unknown = SET_BUSY;
       }
