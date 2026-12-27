@@ -127,7 +127,7 @@ test.describe('工作臺手機版版面', () => {
     await card.locator('button.appt-open').click();
     await expect(card).not.toHaveClass(/is-open/);
 
-    // 手機一筆只有三行：姓名＋末三碼｜狀態；日期時間｜打開；看什麼。
+    // 手機一筆只有三行：姓名＋電話｜狀態；日期時間｜打開；看什麼。
     const rowHeight = (await card.boundingBox())?.height ?? 0;
     expect(rowHeight).toBeLessThan(110);
     const open = await card.locator('button.appt-open').boundingBox();

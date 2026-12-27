@@ -2532,6 +2532,11 @@ dialog {
   min-height: var(--control-height-md);
 }
 
+/* 可以換行的地方，報讀時不唸：<wbr> 會讓標題、欄位名、按鈕的報讀名稱多一個空格。 */
+.cut::after {
+  content: '\200b';
+  content: '\200b' / '';
+}
 /* 詞拆到兩行會讀錯（「健康資／料」，畫面驗收 12/18）：整個詞一起換行；放大字時自己
    一行都放不下才折開，不伸到隔壁欄。 */
 .patient-body .keep-phrase,

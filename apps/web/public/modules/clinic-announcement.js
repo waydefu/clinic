@@ -2,6 +2,8 @@
 // 純文字：只用 textContent，內容裡的 < > 原樣顯示；讀不到、空的、壞的都是「什麼都不顯示」，
 // 不擋預約，也不留空框。
 
+import { moveBy } from './scroll-motion.js';
+
 const READ_TIMEOUT_MS = 5000;
 
 /** 只接受 { title, body } 都是非空字串的公告；其他一律當沒有。 */
@@ -74,8 +76,5 @@ function placeWithoutMoving(container, box) {
   );
   const before = step.getBoundingClientRect().top;
   container.replaceChildren(box);
-  globalThis.scrollBy({
-    top: step.getBoundingClientRect().top - before,
-    behavior: 'instant'
-  });
+  moveBy(step.getBoundingClientRect().top - before);
 }

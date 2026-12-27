@@ -485,9 +485,38 @@ test.describe('設定頁既有操作都還在', () => {
     await page.locator('#exception-start').fill('14:00');
     await page.locator('#exception-end').fill('17:00');
     await submit.click();
+    // 換掉之前先問：寫出原本是什麼、要換成什麼。
+    const ask = page.locator('.confirm-dialog[open]');
+    await expect(ask).toContainText(
+      '12月29日（日）原本是加開 10:00–12:00，要換成加開 14:00–17:00 嗎？'
+    );
+    // 按取消：清單不變，填好的也還在。
+    await ask.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(ask).toBeHidden();
+    await expect(status).toContainText('這一天加好了，還沒發布。');
+    await expect(page.locator('#schedule-diff-list')).toContainText(
+      '加開 10:00–12:00'
+    );
+    await expect(page.locator('#exception-date')).toHaveValue('2030-12-29');
+    await expect(page.locator('#exception-kind')).toHaveValue('extra_open');
+    await expect(page.locator('#exception-start')).toHaveValue('14:00');
+    await expect(page.locator('#exception-end')).toHaveValue('17:00');
+    await submit.click();
+    await ask.getByRole('button', { name: '換成新的' }).click();
     await expect(status).toContainText(
       '12月29日（日）原本的「加開 10:00–12:00」已換成「加開 14:00–17:00」，還沒發布。'
     );
+    // 內容完全一樣就不用問。
+    await submit.click();
+    await expect(status).toContainText('這一天加好了，還沒發布。');
+    await expect(ask).toBeHidden();
+    // 加開換成休診也要問。
+    await page.locator('#exception-kind').selectOption('closed');
+    await submit.click();
+    await expect(ask).toContainText(
+      '12月29日（日）原本是加開 14:00–17:00，要換成休診嗎？'
+    );
+    await ask.getByRole('button', { name: '取消', exact: true }).click();
 
     await page.locator('#closure-date').fill('2030-12-30');
     await page.locator('#closure-start').fill('13:00');

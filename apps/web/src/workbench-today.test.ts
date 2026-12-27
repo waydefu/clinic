@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { phraseBreaks } from '../public/modules/ui-format.js';
 import {
   headcount,
   noShowText,
@@ -138,9 +139,7 @@ describe('今天沒有預約', () => {
     ];
     const html = renderNextUp(state, NOW);
     expect(html).toContain('<strong>今天<wbr>沒有預約</strong>');
-    expect(html).toContain(
-      '<span><span class="phrase">1月2日</span><span class="phrase">（三）</span></span>'
-    );
+    expect(html).toContain(`<span>${phraseBreaks('1月2日（三）')}</span>`);
     expect(html).toContain('<span>可約 2 個時段</span>');
     expect(html).not.toContain('is-banner');
     expect(renderTodaySummary(state)).not.toContain('位');
@@ -150,7 +149,7 @@ describe('今天沒有預約', () => {
     vi.setSystemTime(monday);
     const html = renderNextUp(stateWith(), monday);
     expect(html).toContain('<strong>今天<wbr>沒有門診</strong>');
-    expect(html).not.toContain('還可約');
+    expect(html.replace(/<[^>]+>/g, '')).not.toContain('還可約');
     expect(html).not.toContain('<span></span>');
   });
   it('只剩爽約的那天不是沒有預約', () => {

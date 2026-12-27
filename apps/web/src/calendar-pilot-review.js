@@ -599,15 +599,14 @@ export function whenChunks(piece) {
   return piece.split(/(?=（)|(?=–.)/);
 }
 
-/** 每一段之間可以換行。 */
-export const withBreaks = (nodes) =>
-  nodes.flatMap((node, index) =>
-    index === 0 ? [node] : [document.createElement('wbr'), node]
-  );
+/** 每一段之間放一個換行點。 */
+const withBreaks = (nodes, make) =>
+  nodes.flatMap((node, index) => (index === 0 ? [node] : [make(), node]));
 
 /**
  * 每段日期或時間一個整塊的 span（.cp-when），塊與塊之間放 <wbr>（keep-all 下
- * 仍可在此換行）；塊裡再分成不斷行的小塊。一般文字原樣，放大字級時仍可換行。
+ * 仍可在此換行）；塊裡再分成不斷行的小塊，中間用 `.cut`（styles.css）：<wbr> 會讓選時間的
+ * 按鈕唸成「9月4日 （三）」。一般文字原樣，放大字級時仍可換行。
  */
 export function whenSpans(value) {
   if (!Array.isArray(value)) return [value];
@@ -616,11 +615,13 @@ export function whenSpans(value) {
       const block = textNode('span', 'cp-when', '');
       block.append(
         ...withBreaks(
-          whenChunks(piece).map((chunk) => textNode('span', '', chunk))
+          whenChunks(piece).map((chunk) => textNode('span', '', chunk)),
+          () => textNode('span', 'cut', '')
         )
       );
       return block;
-    })
+    }),
+    () => document.createElement('wbr')
   );
 }
 

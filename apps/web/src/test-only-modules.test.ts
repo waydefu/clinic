@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { phraseBreaks } from '../public/modules/ui-format.js';
 import {
   activeBookingsFor,
   createBooking,
@@ -41,7 +42,7 @@ const cardIds = (state: any, options: { find?: boolean } = {}) =>
   );
 import { renderAudit } from '../public/modules/settings-view.js';
 import { renderIntakeSheet } from '../public/modules/intake-sheet.js';
-import { followUpAllowed } from '../public/modules/slot-pickers.js';
+import { followUpAllowed } from '../public/modules/slot-hold.js';
 import {
   bookingHorizonEndExclusive,
   calendarEventIdForAppointment,
@@ -205,9 +206,7 @@ describe('週曆事件排版', () => {
     // 桌機表頭與手機日期標題寫「1月2日」，不寫「01-02」；掛號別與營業時間都看得到。
     expect(grid).toContain('aria-label="1月2日（三）"');
     expect(grid).toContain('<span>週三</span>');
-    expect(list).toContain(
-      '<span class="phrase">1月2日</span><span class="phrase">（三）</span>'
-    );
+    expect(list).toContain(phraseBreaks('1月2日（三）'));
     for (const html of [grid, list]) {
       expect(html.replace(/<[^>]+>/g, '')).not.toContain('01-02');
       expect(html).toContain('data-week-event="appointment_agenda"');
@@ -256,13 +255,11 @@ describe('週曆事件排版', () => {
         .find((part) => part.includes(`wk-head-${date}`))!;
     // 位數不含已取消與爽約，爽約另外寫（和今天頁同一個算法）。
     // 有預約的日子不說「沒有預約」，整天沒有預約的才說。
-    expect(day('2030-01-02')).toContain(
-      '<span class="phrase">1 位，</span><span class="phrase">另有爽約\u00a01</span>'
-    );
-    expect(day('2030-01-02')).not.toContain('沒有預約');
-    expect(day('2030-01-03')).toContain('<span class="phrase">2 位</span>');
+    expect(day('2030-01-02')).toContain(phraseBreaks('1 位，另有爽約\u00a01'));
+    expect(day('2030-01-02').replace(/<[^>]+>/g, '')).not.toContain('沒有預約');
+    expect(day('2030-01-03').replace(/<[^>]+>/g, '')).toContain('，2 位');
     // 沒有預約的日子只有日期加一行（按了才列時間），不重複平常的看診時間。
-    expect(day('2030-01-04')).toContain('沒有預約');
+    expect(day('2030-01-04').replace(/<[^>]+>/g, '')).toContain('沒有預約');
     expect(day('2030-01-04').match(/class="wk-meta"/g)).toHaveLength(1);
     expect(day('2030-01-04')).not.toContain('12:00–20:00');
     expect(grid).toContain('，已完成"');
@@ -272,9 +269,7 @@ describe('週曆事件排版', () => {
     const html = week(initialState());
 
     expect(html.match(/class="wk-headcell/g)).toHaveLength(4);
-    expect(html).toContain(
-      '<span class="phrase">週一、</span><span class="phrase">二、</span><span class="phrase">日休診。</span>'
-    );
+    expect(html).toContain(phraseBreaks('週一、二、日休診。'));
     expect(html).toContain('<span class="wk-off"></span>不開放');
     // 時間軸涵蓋 10:00（週六開診）到 20:00。
     expect(html).toContain('<span data-at="0">10:00</span>');
@@ -316,7 +311,9 @@ describe('週曆事件排版', () => {
     const html = week(state, '2029-12-31', true);
     expect(html).toContain('加開');
     expect(html).toContain(
-      '<span class="phrase"><span class="nowrap">09:00–11:00</span>、</span><span class="phrase"><span class="nowrap">12:00–20:00</span>，</span>'
+      phraseBreaks(
+        '<span class="nowrap">09:00–11:00</span>、<span class="nowrap">12:00–20:00</span>，'
+      )
     );
     // 桌機的時間軸從加開的 09:00 開始。
     expect(week(state)).toContain('<span data-at="0">09:00</span>');
@@ -356,7 +353,7 @@ describe('週曆事件排版', () => {
     expect(html).toContain('<span data-at="0">09:00</span>');
     // 1/2 被關掉：不再有那一欄，只在休診那句話裡出現。
     expect(html).not.toContain('wk-head-2030-01-02');
-    expect(html).toContain('1月2日休診。');
+    expect(html.replace(/<[^>]+>/g, '')).toContain('1月2日休診。');
   });
 });
 
