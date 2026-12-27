@@ -211,6 +211,8 @@ type Flow = {
   beside?: (page: Page, phase: Phase) => Locator;
   /** 結果寫在哪裡；沒寫就是最上面那一條。 */
   status?: string;
+  /** 存好後會帶去登錄回診：頁面捲過去、焦點進到表單，才算停好。 */
+  goesToForm?: boolean;
   /** 伺服器拒絕時，原因寫在哪裡；沒寫就是同一句。 */
   refused?: string;
   /** 存好之後沒有重讀。 */
@@ -322,6 +324,7 @@ const FLOWS: Record<string, Flow> = {
   完成看診: {
     panel: 'appointments-section',
     send: act('c', 'complete'),
+    goesToForm: true,
     said: '看診已完成',
     // 存好會帶去回診頁登錄。
     beside: (page, phase) =>
@@ -332,6 +335,7 @@ const FLOWS: Record<string, Flow> = {
   '完成看診（未帶卡）': {
     panel: 'appointments-section',
     send: act('c', 'complete_without_card'),
+    goesToForm: true,
     said: '未帶健保卡',
     beside: (page, phase) =>
       NEIGHBOUR[
@@ -570,7 +574,10 @@ for (const [hand, width, height, percent] of SIZES)
           const held = await holdWrite(page, phase);
           await flow.send(page);
           await held.reached();
-          // 看診完成會帶去登錄回診，畫面平順捲過去：停下來才按。
+          if (flow.goesToForm && phase === '之後的重讀')
+            await expect(
+              page.locator('.followup-form select').first()
+            ).toBeFocused();
           await waitForScrollIdle(page);
           const beside = (flow.beside ?? NEIGHBOUR[flow.panel]!)(page, phase);
           const press = await pressOn(page, beside, hand);

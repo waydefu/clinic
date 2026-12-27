@@ -18,7 +18,10 @@ export async function pressOn(
   target: Locator,
   hand: Hand
 ): Promise<Press> {
-  await target.scrollIntoViewIfNeeded();
+  // 捲到中間：停在最上緣會被黏在頂端的訊息蓋住。
+  await target.evaluate((node) =>
+    node.scrollIntoView({ block: 'center', behavior: 'instant' })
+  );
   await settle(page);
   const box = (await target.boundingBox())!;
   const x = Math.round(box.x + box.width / 2);
