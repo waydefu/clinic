@@ -585,17 +585,15 @@ export class CalendarSyncEngine {
             'mirror',
             `${configuration.activeSourceId}:${listed.id}`
           );
-          const candidateIdOf = (etag: string, status: string): string =>
-            opaqueId(
-              configuration.pseudonymKey,
-              'candidate',
-              `${mirrorId}:${etag}:${status}`
-            );
           // The card of the state this run may replace.
           const previousCandidateId =
             existing === undefined || existing.etag === ''
               ? undefined
-              : candidateIdOf(existing.etag, existing.externalStatus);
+              : opaqueId(
+                  configuration.pseudonymKey,
+                  'candidate',
+                  `${mirrorId}:${existing.etag}:${existing.externalStatus}`
+                );
           // Google listed the deletion without a version. It is the one already
           // stored, unless the event was back in between: a deletion that looks
           // like an earlier one would never be asked about.
@@ -1024,13 +1022,13 @@ export class CalendarSyncEngine {
           const titlePrefill = bookable
             ? parseHandmadeTitle(event.summary)
             : undefined;
-          // The clinic side of the card is what was adopted, not the last
-          // Google time.
-          const previousParsed =
-            closedInClinic ??
-            (lostBooking === undefined ? existing?.parsed : parsed);
+          const candidateId = opaqueId(
+            configuration.pseudonymKey,
+            'candidate',
+            `${mirrorId}:${event.etag}:${event.status}`
+          );
           const candidate: CalendarCandidateDraft = {
-            candidateId: candidateIdOf(event.etag, event.status),
+            candidateId,
             mirrorId,
             expectedEtag: event.etag,
             kind,
@@ -1044,10 +1042,16 @@ export class CalendarSyncEngine {
               kind === 'invalid_format' && !parsed.ok ? parsed.errors : [],
             createdAt: now,
             ...(titlePrefill === undefined ? {} : { titlePrefill }),
-            ...(previousParsed === undefined ? {} : { previousParsed }),
+            // The clinic side of the card is what was adopted, not the last
+            // Google time.
+            ...(existing?.parsed === undefined
+              ? {}
+              : { previousParsed: closedInClinic ?? existing.parsed }),
             ...(managedLink === undefined || unknownDeletion
               ? {}
               : { localRecordId: managedLink }),
+            // A deletion takes back the booking the card names.
+            ...(lostBooking === undefined ? {} : { previousParsed: parsed }),
             ...(liveAppointment === undefined
               ? {}
               : {
