@@ -57,8 +57,10 @@ async function expectCalendar(page: Page, startsAt: string) {
  * 按下去，但不等按鈕連續兩格不動。Playwright 的點擊會等；CI 的 WebKit 慢的時候，等這
  * 兩格的中位數是 0.4 秒，占點擊時間的八成。一條測試按十幾次，就離 30 秒很近。
  *
- * 其他檢查照舊：沒停用、看得到、正中央沒被蓋住。檢查和按下是同一個 task，不會按空。
- * 事件照滑鼠的順序送：產品從 `mousedown` 起算「按著」，`detail` 是 0 會當成鍵盤。
+ * 其他檢查照舊：沒停用、看得到、正中央沒被蓋住，最多等 5 秒。檢查和按下是同一個 task，
+ * 不會按空。事件照滑鼠的順序送：產品從 `mousedown` 起算「按著」，`detail` 是 0 會當成鍵盤。
+ *
+ * 測不到的：按下到放開之間版面移動。真的滑鼠那一下會落空，`press` 照樣送出。
  *
  * 真的用滑鼠點的留在：「關掉視窗之後結果才到」每一條（開視窗、改期、取消、關閉）、
  * 「診所幫忙改了時間或取消」（查詢其他預約）、「斷線後按重試」、「按過再約一筆之後才到」，
@@ -262,7 +264,8 @@ const settled = (page: Page) =>
       )
   );
 
-// 最短的放在最前面：每個 worker 的第一條要多等瀏覽器啟動（CI 的 WebKit 上 2～7 秒）。
+// 最短的放在最前面：每個 worker 的第一條要多等瀏覽器啟動和第一個分頁（CI 的 WebKit 上
+// 共 2～7 秒）。
 for (const [width, percent] of [
   [320, 100],
   [320, 200],
@@ -898,6 +901,25 @@ test.describe('先送出的晚回來：後來發生的事 × 最後的結果', (
           await settled(page);
           await expectLook(page, counts ? look : after);
         });
+
+    // 查詢只確認了後來那一次沒有改成；更早的這一次還沒有答覆，成功了照樣算數。
+    test(`${first}還沒回來，後來的改期結果不明，查詢讀到同一個時間，${first}最後成功`, async ({
+      page
+    }) => {
+      const { take } = await complete(page);
+      await openCard(page);
+      await act(page);
+      const { answer } = await take(1);
+      await look(page, { startsAt: FIRST });
+      await reschedule(page, press, 'first');
+      await (await take(2)).answer(LOST);
+      await expect(google(page)).toBeHidden();
+      await look(page, { startsAt: FIRST });
+      await expectLook(page, CREATED);
+      await answer();
+      await settled(page);
+      await expectLook(page, done);
+    });
 
     test(`${first}結果不明，更早就送出的查詢才讀到新的時間：照新的時間放回來`, async ({
       page
