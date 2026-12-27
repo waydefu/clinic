@@ -862,9 +862,14 @@ function forgetDrafts() {
 let transport; // 第一次線上寫入時載入
 /**
  * 寫入。`accepted`：伺服器一收下就叫，只能記「這份已經送出去了」，不能動畫面——畫面要等
- * 放開，那一下的 click 會先跑，不能把已經存好的說成還沒存。
+ * 放開，那一下的 click 會先跑，不能把已經存好的說成還沒存。`reauthToken`：剛重新登入的憑證。
  */
-async function post(path, body = {}, accepted = undefined) {
+async function post(
+  path,
+  body = {},
+  accepted = undefined,
+  reauthToken = undefined
+) {
   const previousSession = {
     authenticated: state?.session?.authenticated === true,
     accountId: state?.session?.account?.id,
@@ -970,7 +975,7 @@ async function post(path, body = {}, accepted = undefined) {
         body,
         state,
         request: (nextPath, nextOptions) =>
-          client.request(nextPath, nextOptions),
+          client.request(nextPath, { ...nextOptions, reauthToken }),
         currentState: () => state,
         applyContractWrite: (writePath, writeBody, writeResult) => {
           if (writePath.endsWith('/arrival-correction'))
@@ -2861,6 +2866,22 @@ onRows('click', async (event) => {
         entry.status === 'required' &&
         (!state.online || entry.current)
     );
+    // 線上刪除要確認是本人。確認框打開時就先查好、準備好，按下確認才來得及開 Google 視窗。
+    /** @type {(remove: any, say: any) => Promise<any>} */
+    let proveIdentity = (remove) => remove();
+    if (isInternalTestBookingEnabled()) {
+      const loading = whenFree(import('./modules/deletion-identity.js')).then(
+        ({ prepareDeletion }) =>
+          (proveIdentity = prepareDeletion(() =>
+            client.request('/staff-step-up')
+          )),
+        () => {
+          throw new Error('重新登入的畫面沒有載入，請重新載入頁面再試一次。');
+        }
+      );
+      loading.catch(() => {});
+      proveIdentity = async (remove, say) => (await loading)(remove, say);
+    }
     const answer = await confirmWithReason(
       `刪了就不能復原。要刪除的是 ${appointmentTarget(state, id)} 的預約紀錄：時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（操作紀錄仍會留下這次刪除）。${round ? `\n這筆記著「要回診」，刪除後回診資格會一起取消${round.scheduledAppointmentId ? '，已約好的回診會保留' : ''}。還要回診的話，請在留下的那筆重新登錄。` : ''}`,
       {
@@ -2876,19 +2897,27 @@ onRows('click', async (event) => {
       }
     );
     if (answer === undefined) return;
+    const pendingMessage = '正在刪除預約紀錄，請稍候。';
     await runUiAction({
       control: button,
       pendingLabel: '刪除中…',
-      pendingMessage: '正在刪除預約紀錄，請稍候。',
+      pendingMessage,
       action: () => {
-        const remove = () =>
-          post(`/bookings/${id}/delete`, {
-            reasonCode: answer.reasonCode,
-            authorizationSecret: answer.secret
-          });
+        const remove = (reauthToken) =>
+          post(
+            `/bookings/${id}/delete`,
+            {
+              reasonCode: answer.reasonCode,
+              authorizationSecret: answer.secret
+            },
+            undefined,
+            reauthToken
+          );
         // 新模式（STAFF-STEP-UP-2026-12-17）伺服器會回「要先輸入驗證碼」：問一次再送。
-        // 舊模式不會收到這個代碼，流程照舊；驗證碼模組用到才載入。
-        return remove().catch(async (error) => {
+        // 舊模式不會收到這個代碼；驗證碼模組用到才載入。
+        return proveIdentity(remove, (text = pendingMessage) =>
+          message(text, 'info')
+        ).catch(async (error) => {
           if (!String(error?.code).startsWith('STEP_UP_')) throw error;
           const { sharedStaffStepUp, stepUpErrorMessage } = await whenFree(
             import('./modules/staff-step-up.js')

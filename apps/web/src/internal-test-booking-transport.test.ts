@@ -653,6 +653,11 @@ describe('mapInternalTestBookingRequest', () => {
         }
       )?.body
     ).not.toHaveProperty('authorizationSecret');
+    // 刪除前先查要怎麼確認身分。
+    expect(mapInternalTestBookingRequest('/staff-step-up', 'GET', {})).toEqual({
+      url: '/v1/staff-step-up',
+      method: 'GET'
+    });
     expect(
       mapInternalTestBookingRequest('/bookings/appointment_001/notes', 'POST', {
         noteTags: ['same_day', 'same_day', 'overseas'],
@@ -849,6 +854,64 @@ describe('createInternalTestBookingTransport', () => {
       'X-CSRF-Token': 'csrf_test_token',
       Authorization: 'Bearer id_token_test'
     });
+  });
+
+  // 舊模式刪除預約（STAFF-STEP-UP-2026-12-17）。
+  it('sends the fresh sign-in only as a header, never in the body or the stored retry key', async () => {
+    const stored: string[] = [];
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => null,
+      setItem: (_key: string, value: string) => stored.push(value),
+      removeItem: () => {}
+    });
+    const fetchImpl = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ deleted: true })
+      })
+    );
+    const transport = createInternalTestBookingTransport({
+      local: vi.fn(),
+      toError: httpTransportError,
+      fetchImpl,
+      csrfToken: () => 'csrf_test_token'
+    });
+    const remove = (options = {}) =>
+      transport('/bookings/appointment_001/delete', {
+        method: 'POST',
+        body: JSON.stringify({ reasonCode: 'created_in_error' }),
+        ...options
+      });
+    await remove({ reauthToken: 'reauth_token_alpha' });
+    await remove();
+    const [first, second] = fetchImpl.mock.calls.map(([, init]) => init);
+    expect(first?.headers).toMatchObject({
+      'x-reauth-id-token': 'reauth_token_alpha'
+    });
+    expect(first?.body as string).not.toContain('reauth_token_alpha');
+    expect(stored.join()).not.toContain('reauth_token_alpha');
+    expect(second?.headers).not.toHaveProperty('x-reauth-id-token');
+  });
+
+  it('asks the server which identity check a deletion needs', async () => {
+    const local = vi.fn();
+    const fetchImpl = vi.fn((_url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ mode: 'firebase' })
+      })
+    );
+    const transport = createInternalTestBookingTransport({
+      local,
+      toError: httpTransportError,
+      fetchImpl,
+      csrfToken: () => 'csrf_test_token'
+    });
+    await expect(transport('/staff-step-up')).resolves.toEqual({
+      mode: 'firebase'
+    });
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('/v1/staff-step-up');
+    expect(local).not.toHaveBeenCalled();
   });
 
   it('saves the counter note right after a staff booking is created', async () => {

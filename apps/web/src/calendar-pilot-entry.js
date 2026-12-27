@@ -534,8 +534,9 @@ async function freshIdToken() {
   });
 }
 
-async function completeGoogleSignIn() {
+async function completeGoogleSignIn({ loginSecondFactor }) {
   return completeGoogleTotpSignIn({
+    loginSecondFactor,
     getRedirectResult: () => getRedirectResult(auth),
     getMultiFactorResolver: (error) => getMultiFactorResolver(auth, error),
     totp: TotpMultiFactorGenerator,

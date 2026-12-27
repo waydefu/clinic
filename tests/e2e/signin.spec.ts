@@ -73,6 +73,136 @@ async function openOnlineSignin(
   await page.goto('/staff');
 }
 
+const base64Url = (value: unknown) =>
+  Buffer.from(JSON.stringify(value)).toString('base64url');
+
+/**
+ * 已經選好 Google 帳號、還沒有工作臺登入狀態的人，而且帳號沒綁過舊的驗證器。Firebase 的
+ * 回應全部是合成的；回傳伺服器收到的登入要求。
+ */
+async function openAfterGoogle(
+  page: Page,
+  clientConfig: Record<string, string>
+): Promise<{ sessions: string[] }> {
+  const uid = 'opaque_google_only_manager';
+  const now = Math.floor(Date.now() / 1000);
+  const idToken = [
+    { alg: 'none' },
+    { sub: uid, user_id: uid, auth_time: now, iat: now, exp: now + 3_600 },
+    'synthetic'
+  ]
+    .map(base64Url)
+    .join('.');
+  const sessions: string[] = [];
+  let signedIn = false;
+  await suppressDailyNotice(page);
+  // 外部網址一律在這裡回答，不真的連出去。
+  const external = (url: URL) => url.protocol === 'https:';
+  await page.route(external, (route) => {
+    const { hostname, pathname } = new URL(route.request().url());
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*'
+    };
+    const answer = pathname.endsWith('/accounts:lookup')
+      ? { users: [{ localId: uid, providerUserInfo: [] }] }
+      : hostname === 'securetoken.googleapis.com'
+        ? {
+            access_token: idToken,
+            id_token: idToken,
+            refresh_token: 'synthetic-refresh',
+            expires_in: '3600',
+            user_id: uid
+          }
+        : pathname.endsWith('/mfaEnrollment:start')
+          ? {
+              totpSessionInfo: {
+                sharedSecretKey: 'SYNTHETICENROLLMENT',
+                verificationCodeLength: 6,
+                hashingAlgorithm: 'SHA1',
+                periodSec: 30,
+                sessionInfo: 'synthetic',
+                finalizeEnrollmentTime: new Date(
+                  Date.now() + 300_000
+                ).toISOString()
+              }
+            }
+          : undefined;
+    return answer === undefined
+      ? route.abort()
+      : route.fulfill({ headers, json: answer });
+  });
+  const api = (url: URL) => !external(url) && url.pathname.startsWith('/v1/');
+  await page.route(api, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/v1/calendar-session/client-config')
+      return route.fulfill({
+        json: {
+          apiKey: 'test-api-key',
+          authDomain: 'example.invalid',
+          projectId: 'test-project',
+          appId: 'test-app-id',
+          ...clientConfig
+        }
+      });
+    if (path === '/v1/calendar-session' && request.method() === 'POST') {
+      sessions.push(request.postDataJSON().idToken);
+      signedIn = true;
+      return route.fulfill({
+        json: { csrfToken: 'csrf_test_token', role: 'manager' }
+      });
+    }
+    if (path === '/v1/calendar-session/me' && signedIn)
+      return route.fulfill({ json: { actorId: uid, actorRole: 'manager' } });
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.addInitScript(
+    ([id, token]) =>
+      localStorage.setItem(
+        'firebase:authUser:test-api-key:calendar-pilot',
+        JSON.stringify({
+          uid: id,
+          emailVerified: true,
+          isAnonymous: false,
+          providerData: [],
+          stsTokenManager: {
+            refreshToken: 'synthetic-refresh',
+            accessToken: token,
+            expirationTime: Date.now() + 3_600_000
+          }
+        })
+      ),
+    [uid, idToken] as const
+  );
+  await page.goto('/staff');
+  return { sessions };
+}
+
+// STAFF-STEP-UP-2026-12-17：新模式登入只選 Google 帳號，不設定舊的驗證器。
+test.describe('選好 Google 帳號之後', () => {
+  test('新模式：直接進工作臺，不出現設定驗證器的畫面', async ({ page }) => {
+    const { sessions } = await openAfterGoogle(page, {
+      loginSecondFactor: 'none'
+    });
+    await expect(page.locator('.app-shell')).toBeVisible();
+    await expect(page.getByText('設定手機驗證器')).toHaveCount(0);
+    expect(sessions).toHaveLength(1);
+  });
+
+  for (const [name, config] of [
+    ['舊模式', { loginSecondFactor: 'firebase' }],
+    ['舊版 API 沒有說', {}]
+  ] as const)
+    test(`${name}：沒綁過的人照舊先設定驗證器`, async ({ page }) => {
+      const { sessions } = await openAfterGoogle(page, config);
+      await expect(
+        page.getByRole('heading', { name: '設定手機驗證器' })
+      ).toBeVisible();
+      expect(sessions).toEqual([]);
+    });
+});
+
 test.describe('登入成功後的展開動畫', () => {
   test.beforeEach(async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
