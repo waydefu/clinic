@@ -199,7 +199,7 @@
 - **已有回診預約**：直接顯示那一筆，不能重複約。需要回診但還沒約的，才進入選時段。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **不用重填**：回診身分確認後沿用原本的姓名、電話與生日。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **誰能在網路上約回診**：要有看診紀錄，而且目前有回診資格。員工替舊客人補登的那種約法，客人自己不能用；但補登過的客人沒來或自己取消時，可以自己上網再約（待確認）。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[FOLLOW-UP-ENDS-WITH-VISIT-2026-12-23](phase-1-decision-register.md#follow-up-ends-with-visit-2026-12-23刪掉醫師說要回診的就診回診資格一起取消)）
-- **+886 的電話**：查詢時把 `+8869` 或 `8869` 開頭的本國手機自動換成 `09` 開頭；其他國家的號碼照舊。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
+- **+886 的電話**：查詢時把 `+8869` 或 `8869` 開頭的本國手機自動換成 `09` 開頭，查不到再用原本打的號碼查一次；其他國家的號碼照舊。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
 
 ### 舊客人的比對
 
@@ -906,7 +906,7 @@ a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診�
 667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
-a29fcce82108 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
+bd1c2b91d5a5 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24

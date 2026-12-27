@@ -1049,7 +1049,6 @@ if (privacyCategories === null) {
     '出生月、日（不收年份）',
     '國籍（本國或外國）',
     '線上預約不蒐集身分證統一編號、居留證號、護照號碼',
-    '本次門診需求標籤',
     '簡短備註',
     '預約與到診紀錄',
     '時段',
@@ -1065,6 +1064,11 @@ if (privacyCategories === null) {
       `The privacy categories section no longer discloses: ${marker}.`
     );
 }
+// OWNER-ANSWERS-2026-12-27：線上預約不收需求標籤，告知不能再寫會收。
+if (/需求標籤|本次門診需求/.test(files.privacyHtml))
+  failures.push(
+    'The privacy page lists a request tag that online booking never collects.'
+  );
 const privacyUseDraft = files.privacyHtml.match(
   /<section\b[^>]*aria-labelledby="s4"[^>]*>([\s\S]*?)<\/section>/i
 );

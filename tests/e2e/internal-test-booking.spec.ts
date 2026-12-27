@@ -6134,6 +6134,58 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).toHaveText('找到您的回診資料。');
   });
 
+  // OWNER-ANSWERS-2026-12-27：手機自動填入的 +886 先換成 09 查；預約時就留 +886
+  // 的外國籍客人，換掉會查不到，要再用他打的號碼查一次。
+  for (const { name, stored, asked } of [
+    { name: '存 09', stored: '0912000001', asked: ['0912000001'] },
+    {
+      name: '存 +886',
+      stored: '+886 912 000 001',
+      asked: ['0912000001', '+886 912 000 001']
+    },
+    {
+      name: '兩個都沒有',
+      stored: undefined,
+      asked: ['0912000001', '+886 912 000 001']
+    }
+  ])
+    test(`查詢回診填 +886 的手機：${name}`, async ({ page }) => {
+      await stubV1(page, 'closed');
+      const phones: string[] = [];
+      await page.route('**/v1/return-lookup', (route) => {
+        const { phone } = route.request().postDataJSON() as { phone: string };
+        phones.push(phone);
+        return phone === stored
+          ? route.fulfill({
+              json: {
+                outcome: 'schedule',
+                sessionId: 'return_session_886',
+                maskedName: '測○甲',
+                expiresAt: upcomingIso(0.25)
+              }
+            })
+          : route.fulfill({
+              status: 404,
+              json: {
+                error: { code: 'NOT_FOUND', message: '找不到指定的資料。' }
+              }
+            });
+      });
+      await page.goto('/booking?internalTestBooking=1');
+      await page.locator('#booking-management-open').click();
+      await page.locator('#booking-lookup-phone').fill('+886 912 000 001');
+      await page.locator('#booking-lookup-birth-month').fill('01');
+      await page.locator('#booking-lookup-birth-day').fill('15');
+      await page.locator('#booking-lookup-form button[type="submit"]').click();
+      await expect(page.locator('#booking-lookup-status')).toContainText(
+        stored === undefined ? '找不到' : '找到您的回診資料'
+      );
+      expect(phones).toEqual(asked);
+      await expect(page.locator('#booking-lookup-phone')).toHaveValue(
+        '0912000001'
+      );
+    });
+
   test('a failed lookup reports at once while the cards are still stalled', async ({
     page
   }) => {

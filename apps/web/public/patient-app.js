@@ -1867,7 +1867,8 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   const phoneField = /** @type {HTMLInputElement} */ (
     elements['booking-lookup-phone']
   );
-  phoneField.value = lookupPhone(phoneField.value);
+  const typedPhone = phoneField.value;
+  phoneField.value = lookupPhone(typedPhone);
   const verification = lookupVerification();
   // 送出當下就記住：查詢途中關掉視窗會清空查詢表單，成功時不能再從欄位讀。
   const typedContact = [
@@ -1945,9 +1946,21 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
       // 與查詢同時下載卡片，通常結果一到就能畫出並移入焦點。3 秒沒到就先顯示
       // 結果訊息；補畫與載不到由繪製那邊處理。
       const cards = atMost3s(loadBookingCards().catch(() => {}));
-      const result = await client.request('/patient/bookings/lookup', {
-        method: 'POST',
-        body: JSON.stringify(verification)
+      const ask = (phone) =>
+        client.request('/patient/bookings/lookup', {
+          method: 'POST',
+          body: JSON.stringify({ ...verification, phone })
+        });
+      const result = await ask(verification.phone).catch((error) => {
+        // 外國籍客人可能就是留 +886…：換成 09 查不到，再用他打的號碼查一次。
+        if (
+          typedPhone === verification.phone ||
+          error.code !== 'NOT_FOUND' ||
+          !currentPatientContext(context)
+        )
+          throw error;
+        typedContact[0] = typedPhone;
+        return ask(typedPhone);
       });
       if (apiMode) {
         if (result?.sessionId !== currentReturnSession() || !result?.sessionId)
