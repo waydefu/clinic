@@ -13,7 +13,11 @@ async function load() {
     setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
     clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
   });
-  vi.stubGlobal('document', { addEventListener: add });
+  const layout = vi.fn();
+  vi.stubGlobal('document', {
+    addEventListener: add,
+    body: { getBoundingClientRect: () => layout() }
+  });
   const reported = vi.fn();
   vi.stubGlobal('reportError', reported);
   const press = await import('../public/modules/press.js');
@@ -21,7 +25,7 @@ async function load() {
     for (const run of listeners.get(type) ?? [])
       run({ pointerId: 1, pointerType: 'mouse', target: {} });
   };
-  return { ...press, fire, reported };
+  return { ...press, fire, reported, layout };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -88,29 +92,54 @@ describe('按著的時候不換畫面', () => {
     await expect(whenFree(Promise.resolve(1))).resolves.toBe(1);
   });
 
+  const lateSheet = (styleWhenFree: (link: object) => void) => {
+    let loaded = () => {};
+    const rules = ['.a {}', '.b {}'];
+    const media = { mediaText: 'not all' };
+    const link = {
+      media: '',
+      sheet: {
+        media,
+        cssRules: rules,
+        insertRule: (rule: string, at: number) => rules.splice(at, 0, rule),
+        deleteRule: (at: number) => rules.splice(at, 1)
+      },
+      addEventListener: (_type: string, run: () => void) => (loaded = run)
+    };
+    styleWhenFree(link);
+    expect(link.media).toBe('not all');
+    return { media, rules, loaded: () => loaded() };
+  };
+
   it('樣式檔載到先不生效，放開才打開；沒有按著就馬上打開', async () => {
     const { styleWhenFree, fire } = await load();
-    const sheet = () => {
-      let loaded = () => {};
-      const media = { mediaText: 'not all' };
-      const link = {
-        media: '',
-        sheet: { media },
-        addEventListener: (_type: string, run: () => void) => (loaded = run)
-      };
-      styleWhenFree(link);
-      expect(link.media).toBe('not all');
-      return { media, loaded: () => loaded() };
-    };
-    const first = sheet();
+    const first = lateSheet(styleWhenFree);
     first.loaded();
     expect(first.media.mediaText).toBe('all');
-    const second = sheet();
+    const second = lateSheet(styleWhenFree);
     fire('pointerdown');
     second.loaded();
     expect(second.media.mediaText).toBe('not all');
     fire('pointerup');
     vi.runAllTimers();
     expect(second.media.mediaText).toBe('all');
+  });
+
+  it('打開 → 停掉過渡算一次 → 樣式表變回原本的 → 再算一次 → 才輪到呼叫的人換內容', async () => {
+    const { styleWhenFree, layout } = await load();
+    const { media, rules, loaded } = lateSheet(styleWhenFree);
+    const still = expect.stringMatching(
+      /prefers-reduced-motion: reduce.*transition: none !important/
+    );
+    const seen: unknown[] = [];
+    const look = (who: string) => seen.push([who, media.mediaText, [...rules]]);
+    layout.mockImplementation(() => look('算一次'));
+    loaded();
+    look('換內容');
+    expect(seen).toEqual([
+      ['算一次', 'all', ['.a {}', '.b {}', still]],
+      ['算一次', 'all', ['.a {}', '.b {}']],
+      ['換內容', 'all', ['.a {}', '.b {}']]
+    ]);
   });
 });
