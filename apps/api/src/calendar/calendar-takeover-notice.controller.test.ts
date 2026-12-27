@@ -185,6 +185,8 @@ describe('calendar takeover notices', () => {
       expect(repository.acknowledge).toHaveBeenCalledWith({
         appointmentId: 'appointment_a',
         actorId: 'actor_001',
+        actorRole: role,
+        correlationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
         occurredAt: '2026-12-20T02:00:00.000Z'
       });
     }

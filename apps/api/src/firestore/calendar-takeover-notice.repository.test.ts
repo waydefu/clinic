@@ -11,6 +11,7 @@ type Data = Record<string, unknown>;
 class FakeFirestore {
   public readonly docs = new Map<string, Data>();
   public readonly updates: { path: string; data: Data }[] = [];
+  public readonly creates: { path: string; data: Data }[] = [];
 
   public collection(name: string) {
     const make = (
@@ -65,6 +66,9 @@ class FakeFirestore {
       get: (ref) => Promise.resolve(this.snapshot(ref.path)),
       update: (ref, data) => {
         this.updates.push({ path: ref.path, data });
+      },
+      create: (ref, data) => {
+        this.creates.push({ path: ref.path, data });
       }
     });
   }
@@ -220,6 +224,8 @@ describe('calendar takeover notices', () => {
     const input = {
       appointmentId: 'appt_a',
       actorId: 'staff_beta',
+      actorRole: 'front_desk',
+      correlationId: 'corr_ack',
       occurredAt: AT(30)
     };
 
@@ -237,6 +243,33 @@ describe('calendar takeover notices', () => {
       ]);
     });
 
+    it('leaves one audit event with ids and the reason code only', async () => {
+      db.docs.set('calendar_event_takeovers/appt_a', link('appt_a'));
+      await repository.acknowledge(input);
+      expect(db.creates).toEqual([
+        {
+          path: 'audit_events/audit_appt_a_takeover_acknowledged_corr_ack',
+          data: {
+            eventId: 'audit_appt_a_takeover_acknowledged_corr_ack',
+            occurredAt: AT(30),
+            actorId: 'staff_beta',
+            actorRole: 'front_desk',
+            action: 'calendar_takeover_notice_acknowledged',
+            resourceType: 'appointment',
+            resourceId: 'appt_a',
+            before: null,
+            after: null,
+            reasonCode: 'changed_since_approval',
+            result: 'succeeded',
+            correlationId: 'corr_ack',
+            source: 'api',
+            policyVersion: null,
+            schemaVersion: 2
+          }
+        }
+      ]);
+    });
+
     it('keeps the first acknowledgement when pressed again', async () => {
       db.docs.set(
         'calendar_event_takeovers/appt_a',
@@ -249,6 +282,7 @@ describe('calendar takeover notices', () => {
         acknowledged: true
       });
       expect(db.updates).toEqual([]);
+      expect(db.creates).toEqual([]);
     });
 
     it.each([
@@ -268,6 +302,7 @@ describe('calendar takeover notices', () => {
         ConflictError
       );
       expect(db.updates).toEqual([]);
+      expect(db.creates).toEqual([]);
     });
   });
 });
