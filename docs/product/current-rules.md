@@ -682,7 +682,7 @@
 - **交付前的安全檢查**：交付前從攻擊者的角度檢查一輪對外入口。只讀程式，並在本機模擬器與 CI 用合成資料重現；對 C1 只做唯讀查詢、不送大量請求；不碰正式環境、試營運專案、真實資料與第三方系統，也不產出可以直接攻擊正式系統的工具。發現分為「交付前必修」與「之後修」。（[SCOPE-GOVERNANCE-2026-12-15](phase-1-decision-register.md#scope-governance-2026-12-15衝突時的先後範圍加減同一本帳交付前的攻擊者檢查)）
 - **程式碼安全掃描**：用固定版本的 Semgrep CE 掃描，沒過就不能合併，掃描的 commit 要和候選 commit 相同。正式上線評估前，或程式庫符合上傳掃描結果的資格時，重新評估掃描工具，以先到者為準。（[D-013 Branch protection: require…](phase-1-decision-register.md#d-013-branch-protection-required-check-plus-an-admin-bypass---2026-07-26)）
 - **安全掃描的例外**：只認核准清單 `security/sast-approved-suppressions.json` 上的條目，一筆只對一個結果。新增條目要先在登記簿記下負責人的核准；登記簿目前核准的是 `step-up.node.ts` 產生驗證碼那一行。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
-- **Safari（WebKit）測試偶發卡住**：第一次開頁逾時、重試後通過的，CI 可以放行，每個測試工作最多 3 個；其他失敗照舊擋下。到 2026-12-31 為止（暫行）：找到根因就修好並撤銷，找不到就重新審視，要延長得另立條目。（[E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08](phase-1-decision-register.md#e2e-webkit-goto-allowance-2026-12-08webkit-首次導覽逾時重試通過時不擋-ci)）
+- **Safari（WebKit）測試偶發卡住**：第一次開頁逾時、重試後通過的，CI 可以放行，每個測試工作最多 3 個；其他失敗照舊擋下。到 2027-01-31 為止（暫行）：找到根因就修好並撤銷，要再延長得另立條目。（[E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08](phase-1-decision-register.md#e2e-webkit-goto-allowance-2026-12-08webkit-首次導覽逾時重試通過時不擋-ci)、[E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27](phase-1-decision-register.md#e2e-webkit-goto-allowance-ext-2026-12-27-webkit-首次導覽逾時的放行延到-2027-01-31)）
 - **已知限制的台帳（shortcut）**：最晚 2026-12-30 全部處理完，不延期。能升級的升級並附測試；改寫 `guard-commands.mjs` 與 `check-structure.mjs` 要先寫計畫；升級前提不在 AI 手上的兩筆，寫明升級條件並由負責人接受。（[SHORTCUT-LEDGER-2026-12-13](phase-1-decision-register.md#shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清)）
 - **網頁速度量測改用標準算法**：`lab-vitals.mjs` 要改用 web-vitals 套件，得先另經套件政策核准（待定）。（[SHORTCUT-LEDGER-2026-12-13](phase-1-decision-register.md#shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清)）
 
@@ -886,7 +886,8 @@ f44ce14e551d d-010-infrastructure-and-resilience-target-approved---2026-07-28
 9a280bcf32e0 demo-followup-2026-12-15演示需求的後續答覆諮詢師google-日曆-app到診確認框敏感操作驗證
 20f9be61d5b6 demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定
 b244ef306e9c demo-result-2026-12-14演示驗收記-defer1219-前完成產品hold-pr-審查通過即合併
-52576e2f776a e2e-webkit-goto-allowance-2026-12-08webkit-首次導覽逾時重試通過時不擋-ci
+8d1dd844be32 e2e-webkit-goto-allowance-2026-12-08webkit-首次導覽逾時重試通過時不擋-ci
+614629b7494b e2e-webkit-goto-allowance-ext-2026-12-27-webkit-首次導覽逾時的放行延到-2027-01-31
 a794c450ff6a expansion-s-surgery-follow-up-payment-and-calendar-inbound---2026-07-28
 18315d2a0a0b fix-recorded-flaws-2026-12-27已記錄的瑕疵不留到下次
 9939264a8fea follow-up-ends-with-visit-2026-12-23刪掉醫師說要回診的就診回診資格一起取消
