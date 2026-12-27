@@ -381,7 +381,7 @@ test.describe('底部的條寫出還缺什麼', () => {
       await page.locator('#booking-name').fill('合成客人甲');
       await expect(hint).toHaveText('還缺時間和 5 項資料');
       await chooseCalendarSlot(page.locator('#slots'));
-      await expect(hint).toHaveText(/日（.）\d\d:\d\d，還缺 5 項資料$/);
+      await expect(hint).toHaveText(/日（.）\d\d:\d\d，還缺\s5\s項資料$/);
       await expectLow();
       await fillIdentity(page);
       await expect(hint).toHaveText(/\d\d:\d\d，還缺看什麼、告知方式$/);
@@ -434,7 +434,7 @@ test.describe('底部的條寫出還缺什麼', () => {
     ]);
     // 選了時段，其他還沒補：仍是紅字。
     await chooseCalendarSlot(page.locator('#slots'));
-    await expect(hint).toHaveText(/\d\d:\d\d，還缺 4 項$/);
+    await expect(hint).toHaveText(/\d\d:\d\d，還缺\s4\s項$/);
     expect(await ink()).not.toBe(plain);
     await page.locator('#booking-phone').fill('0912000999');
     await chip(page, 'nationality', 'domestic').check();

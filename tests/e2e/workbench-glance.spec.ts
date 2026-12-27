@@ -2157,14 +2157,16 @@ test.describe('手機第一屏與找預約', () => {
     expect((await box(summary)).height).toBeLessThan(32);
     expect((await box(summary)).right).toBeLessThanOrEqual(375);
     // 整句都看得到，沒有收起來只給報讀的尾巴：手機和電腦是同一句。
-    await expect(summary.locator('*')).toHaveCount(0);
+    // 裡面只有不拆行的件數（.nowrap）和換行點。
+    const hidden = summary.locator(':not(.nowrap, wbr)');
+    await expect(hidden).toHaveCount(0);
     // 打了字也一樣是一行。
     await page.locator('#appointment-search').fill('陳');
     await expect(summary).toHaveText(
       /^找到 \d+ 筆。一週前的只列還沒處理完的。$/
     );
     expect((await box(summary)).height).toBeLessThan(32);
-    await expect(summary.locator('*')).toHaveCount(0);
+    await expect(hidden).toHaveCount(0);
   });
 
   // 批次列黏在底部、自己佔一格：捲到底時停在換頁列後面。以前空位留在清單裡面，換頁列在

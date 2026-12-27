@@ -1188,10 +1188,19 @@ test.describe('followup page: customers to call', () => {
     await button.hover();
     const before = await button.boundingBox();
     await page.mouse.down();
+    const saved = page.waitForResponse('**/v1/contacts/outcome');
     answer();
-    await expect(page.locator('#status')).toContainText('合成客人a：沒接');
+    await saved;
+    // 結果那句也等放開才寫：它可能比「正在記下」多一行，會把按鈕往下推。
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        )
+    );
     expect(await button.boundingBox()).toEqual(before);
     await page.mouse.up();
+    await expect(page.locator('#status')).toContainText('合成客人a：沒接');
     await expect(second.locator('input[type="date"]')).toBeVisible();
     await expect(first.locator('[data-contact-form]')).toHaveCount(0);
   });
@@ -1220,8 +1229,9 @@ test.describe('followup page: customers to call', () => {
     const touch = (type: string) =>
       button.dispatchEvent(type, { bubbles: true, pointerType: 'touch' });
     await touch('pointerdown');
+    const saved = page.waitForResponse('**/v1/contacts/outcome');
     answer();
-    await expect(page.locator('#status')).toContainText('合成客人a：沒接');
+    await saved;
     // 觸控的 click 比放開晚一個工作才到：這段時間清單不能先重排。
     const stayed = await button.evaluate(async (node) => {
       node.dispatchEvent(
@@ -1234,6 +1244,7 @@ test.describe('followup page: customers to call', () => {
       return waiting;
     });
     expect(stayed).toBe(true);
+    await expect(page.locator('#status')).toContainText('合成客人a：沒接');
     await expect(
       row(page, 'appointment_b').locator('input[type="date"]')
     ).toBeVisible();
@@ -1253,13 +1264,15 @@ test.describe('followup page: customers to call', () => {
       bubbles: true,
       pointerType: 'touch'
     });
+    const savedSecond = page.waitForResponse('**/v1/contacts/outcome');
     answerSecond();
-    await expect(page.locator('#status')).toContainText('合成客人b：沒接');
+    await savedSecond;
     await expect(second).not.toContainText('上次：沒接');
     await other.dispatchEvent('pointerup', {
       bubbles: true,
       pointerType: 'touch'
     });
+    await expect(page.locator('#status')).toContainText('合成客人b：沒接');
     await expect(second).toContainText('上次：沒接');
   });
 
@@ -1632,7 +1645,6 @@ test.describe('回診頁手機版：少用的按鈕收進「更多」', () => {
     await reached.hover();
     await page.mouse.down();
     await saved;
-    await expect(page.locator('#status')).toContainText('由合成諮詢師甲追');
     await page.waitForTimeout(100);
     // 還沒放開：這一列先不換。
     await expect(owner).toContainText('合成諮詢師乙');
