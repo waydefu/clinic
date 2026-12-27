@@ -1,6 +1,12 @@
-import { calendarPilotAuthenticationGeneration } from './calendar-pilot-authority.js';
+import {
+  calendarPilotAuthenticationGeneration,
+  EXPIRED_WRITE
+} from './calendar-pilot-authority.js';
 async function clearCalendarPilotClientAuthState(storage) {
+  const generation = calendarPilotAuthenticationGeneration();
   const session = await import('./pilot-google-totp-session.js');
+  // 載入的這段時間又登入了：不清掉新的。
+  if (generation !== calendarPilotAuthenticationGeneration()) return;
   session.clearCalendarPilotClientAuthState(storage);
 }
 export { forgetAllSends } from './booking-retry-store.js';
@@ -38,7 +44,10 @@ import {
   withSlots
 } from './booking-listed-state.js';
 export { mapInternalTestBookingRequest } from './booking-request-map.js';
-export { clearInternalTestReturnSession } from './booking-send-keys.js';
+export {
+  clearInternalTestReturnSession,
+  renewHeldKeys
+} from './booking-send-keys.js';
 export {
   applyDeleteContractWrite,
   applyEditWrite,
@@ -372,7 +381,11 @@ async function requestV1(
       // 工作臺據此顯示「請重新登入」；登入頁在線上模式是隱藏的，不通知就整頁空白。
       // 要在清掉登入狀態之前通知：清除會同步把工作臺改成未登入，之後就分不出
       // 是「用到一半失效」還是「還沒登入」。
-      globalThis.dispatchEvent?.(new Event('workbench:session-ended'));
+      globalThis.dispatchEvent?.(
+        new CustomEvent('workbench:session-ended', {
+          detail: payload?.error?.code
+        })
+      );
       await clearCalendarPilotClientAuthState(globalThis.sessionStorage);
     }
     const error =
@@ -397,6 +410,11 @@ async function requestV1(
     ) {
       clearInternalTestReturnSession();
       failure.returnSessionExpired = true;
+    }
+    // 看得到這句的只有重新登入後接著填的人（session-hold.js）。
+    if (response.status === 401 && !isPublic && mapped.method !== 'GET') {
+      failure.message = EXPIRED_WRITE;
+      failure.sessionExpired = true;
     }
     throw failure;
   }
@@ -890,8 +908,16 @@ export function createInternalTestBookingTransport({
       )
         throw new DOMException('Booking context changed.', 'AbortError');
     } catch (error) {
-      // 逾時、斷線、5xx、429 結果不明，保留 key；其餘 4xx 是明確答覆，換新 key。
-      if (error?.retryable === false) {
+      // 逾時、斷線、5xx、429 結果不明，保留 key；其餘 4xx 是明確答覆，換新 key。登入過期
+      // 也留著：同一個人接著填、再按一次要是同一筆。更早那一次結果不明的，現在還是不明。
+      if (error?.sessionExpired) {
+        if (held?.held.unsure) {
+          error.retryable = true;
+          error.message = '登入過期了。';
+        }
+      } else if (error?.retryable !== false) {
+        if (held) held.held.unsure = true;
+      } else {
         releaseStickyKey(held);
         // 重新整理前那一次也跟著有結果了，畫面不必再說「還不確定」。
         if (held?.settles) error.settlesEarlier = true;

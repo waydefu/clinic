@@ -1,4 +1,7 @@
-import { invalidateCalendarPilotAuthority } from '../public/modules/calendar-pilot-authority.js';
+import {
+  calendarPilotAuthenticationGeneration,
+  invalidateCalendarPilotAuthority
+} from '../public/modules/calendar-pilot-authority.js';
 import {
   CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT,
   verifyCalendarPilotClientSession
@@ -1005,6 +1008,39 @@ describe('runWorkbenchCalendarPilotLogout', () => {
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith('/workspace/logout');
     expect(render).toHaveBeenCalledTimes(1);
+    expect(storage.getItem('calPilotCsrf')).toBeNull();
+  });
+});
+
+describe('登入成立的那一刻', () => {
+  it('換到下一次登入，之前送出的請求都不算在它上面', async () => {
+    const before = calendarPilotAuthenticationGeneration();
+    let during: number | undefined;
+    const { ports, storage } = portsWith({
+      loginSecondFactor: 'none',
+      getRedirectResult: vi.fn(() => Promise.resolve({ user: {} })),
+      createCalendarSession: vi.fn(() => {
+        during = calendarPilotAuthenticationGeneration();
+        return Promise.resolve({ csrfToken: 'csrf_test', role: 'manager' });
+      })
+    });
+    expect(await completeGoogleSignIn(ports)).toMatchObject({
+      outcome: CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED
+    });
+    expect(during).toBe(before);
+    expect(calendarPilotAuthenticationGeneration()).toBe(before + 1);
+    expect(storage.getItem('calPilotCsrf')).toBe('csrf_test');
+  });
+
+  it('伺服器沒有收下就不算登入成立', async () => {
+    const { ports, storage } = portsWith({
+      loginSecondFactor: 'none',
+      getRedirectResult: vi.fn(() => Promise.resolve({ user: {} })),
+      createCalendarSession: vi.fn(() => Promise.reject(new Error('offline')))
+    });
+    const before = calendarPilotAuthenticationGeneration();
+    await expect(completeGoogleSignIn(ports)).rejects.toThrow('offline');
+    expect(calendarPilotAuthenticationGeneration()).toBe(before);
     expect(storage.getItem('calPilotCsrf')).toBeNull();
   });
 });

@@ -2641,7 +2641,7 @@ test.describe('followup page: register a follow-up and book it', () => {
     await notice.selectOption('phone');
     await form.getByRole('button', { name: '儲存回診指示' }).click();
     await expect(page.locator('#status')).toContainText(
-      /回診已預約：\d+月\d+日（.）\d\d:\d\d。/
+      new RegExp(`回診已預約：${said(hours(72)).slice(0, -5)}\\d\\d:\\d\\d。`)
     );
     const booking = server.posted.find((item) => item.path === '/v1/bookings')!;
     expect(booking.body).toMatchObject({
@@ -2750,6 +2750,9 @@ test.describe('followup page: register a follow-up and book it', () => {
     test(`改期的新時段剛被別人約走，月曆換上新的，${own ? '瀏覽器自己會補捲動' : '瀏覽器不會補捲動'}：日期留在原來的位置，第一次按就有效`, async ({
       page
     }) => {
+      // 被約走之後還留在同一個月的月曆：隔天已經是下個月，就用前一天。
+      const month = taipeiDay(3).slice(0, 7);
+      const ahead = taipeiDay(4).startsWith(month) ? 4 : 2;
       await serve(page, {
         rows: [
           visit('appointment_move', {
@@ -2759,7 +2762,7 @@ test.describe('followup page: register a follow-up and book it', () => {
             endsAt: hours(24.5)
           })
         ],
-        moreFollowUpSlots: [96],
+        moreFollowUpSlots: [ahead * 24],
         bookingFails: [
           { status: 409, error: { code: 'CONFLICT', reason: 'SLOT_TAKEN' } }
         ]
@@ -2785,7 +2788,7 @@ test.describe('followup page: register a follow-up and book it', () => {
       );
       await waitForScrollIdle(page);
       // 還能約的那一天：重掛前後是同一天。
-      const day = form.locator('[data-slot-day]:not(.is-empty)').last();
+      const day = form.locator(`[data-slot-day="${taipeiDay(ahead)}"]`);
       const top = () =>
         day.evaluate((node) => node.getBoundingClientRect().top);
       const before = await top();
@@ -2801,7 +2804,9 @@ test.describe('followup page: register a follow-up and book it', () => {
       const scrolled = await page.evaluate(() => window.scrollY);
       await day.click();
       await expect(day).toHaveAttribute('aria-pressed', 'true');
-      const time = form.locator('[data-select-slot="slot_followup_96"]');
+      const time = form.locator(
+        `[data-select-slot="slot_followup_${ahead * 24}"]`
+      );
       await expect(time).toBeInViewport();
       // 當天的時段在下面：頁面只會往下捲到看得到它，不往回跳。
       await waitForScrollIdle(page);

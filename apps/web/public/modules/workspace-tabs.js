@@ -12,6 +12,7 @@
 // 本模組把「可見 = 是目前分頁 且 未被權限擋下」集中在一處判斷，避免兩套
 // 邏輯搶同一個 hidden 屬性（櫃台帳號切過去會被導回今天）。
 
+import { isSessionHeld } from './calendar-pilot-authority.js';
 import { resolveScopedWorkbenchPanel } from './workbench-scope-policy.js';
 import { scrollBehavior, scrollToElement } from './scroll-motion.js';
 
@@ -97,6 +98,8 @@ export function applyWorkspacePanel({
   behavior = scrollBehavior(),
   draw
 } = {}) {
+  // 登入過期、外框收在記憶體裡：沒有面板可以換，網址等接回來時還原。
+  if (isSessionHeld()) return undefined;
   const activeId = resolvePanelId();
   for (const panel of panels())
     /** @type {HTMLElement} */ (panel).hidden =
@@ -145,7 +148,7 @@ export function applyWorkspacePanel({
  * 手機把「其他工作區」與帳號區搬進「更多」面板、桌機搬回側欄：節點只有一份，
  * 也就沒有兩份 id 或兩組按鈕要同步。
  */
-function placeMoreItems() {
+export function placeMoreItems() {
   const items = ['workspace-more-nav', 'topbar-tools']
     .map((id) => document.getElementById(id))
     .filter((item) => item !== null);
@@ -245,6 +248,8 @@ export async function bootStaffWorkbench(workbench) {
             const wasSignedIn =
               workbench.getState()?.session?.authenticated === true;
             workbench.setState(next);
+            // 登入過期、等同一個人回來：重新登入那一刻不是開機，由接回的那一步畫。
+            if (isSessionHeld()) return;
             workbench.enforceRoleDomBoundary();
             workbench.render();
             // /me 比 /state 晚到時，開機收尾已在未登入下跑過；登入成立時補跑一次。

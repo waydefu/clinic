@@ -52,6 +52,10 @@ export const CALENDAR_PILOT_CLIENT_AUTH_KEYS = Object.freeze([
 
 export const CALENDAR_PILOT_LOGOUT_GUARD_KEY = 'calPilotOut';
 
+// 填到一半的內容因為逾時、停用或別處登出而清掉（session-hold.js）：開機停在登入畫面，等人
+// 按登入。只寫 '1'，按了登入鈕才移除。
+export const CALENDAR_PILOT_ASK_SIGN_IN_KEY = 'calPilotAsk';
+
 let calendarPilotLogoutInFlight;
 import {
   calendarPilotAuthenticationGeneration,
@@ -154,6 +158,17 @@ export function clearCalendarPilotClientAuthState(storage) {
   storage.removeItem('internalTestIdToken');
   for (const key of CALENDAR_PILOT_CLIENT_AUTH_KEYS) storage.removeItem(key);
   invalidateCalendarPilotAuthority();
+}
+
+/**
+ * 伺服器收下新的登入了。這之前送出去、還沒回來的請求都不是用它送的（開機時的第一次讀取，
+ * 或上一次登入），晚到的 401 不能算在它上面。
+ */
+export function startCalendarPilotClientSession(storage, { role, csrfToken }) {
+  invalidateCalendarPilotAuthority();
+  if (role === 'manager' || role === 'front_desk' || role === 'system_admin')
+    storage.setItem('calPilotRole', role);
+  storage.setItem('calPilotCsrf', csrfToken);
 }
 
 export function beginCalendarPilotLogout(storage) {
@@ -467,14 +482,7 @@ export async function completeGoogleSignIn(ports) {
     };
   }
 
-  if (
-    session.role === 'manager' ||
-    session.role === 'front_desk' ||
-    session.role === 'system_admin'
-  ) {
-    ports.storage.setItem('calPilotRole', session.role);
-  }
-  ports.storage.setItem('calPilotCsrf', session.csrfToken);
+  startCalendarPilotClientSession(ports.storage, session);
   return {
     outcome: CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED,
     csrfToken: session.csrfToken,

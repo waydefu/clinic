@@ -26,6 +26,7 @@ import {
   travelPastAppointmentStart,
   waitForScrollIdle
 } from './support/workbench.js';
+import { said, taipeiDay } from './support/followup.js';
 import { doubleText } from './support/text-size.js';
 
 // 工作臺的完整生命週期：登入 → 建立 → 到診 → 回診 → 刪除，跑在打包後的產物上。
@@ -75,6 +76,16 @@ async function firstAppointmentStart(page: Page): Promise<number> {
     const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
     return Date.parse(state.appointments[0].startsAt);
   }, STORAGE_KEY);
+}
+
+/** 剛建立那一筆的時間，照畫面的寫法（在明年時前面有年份）。 */
+async function newestAppointmentSaid(page: Page): Promise<string> {
+  return said(
+    await page.evaluate((key) => {
+      const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+      return state.appointments.at(-1).startsAt as string;
+    }, STORAGE_KEY)
+  );
 }
 
 test('工作臺首次載入不下載患者自助管理模組', async ({ page }) => {
@@ -1478,8 +1489,11 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await createBooking(page, { stay: true });
     const done = page.locator('#booking-done');
     await expect(done).toBeFocused();
+    const when = await newestAppointmentSaid(page);
     await expect(done).toHaveAccessibleName(
-      /^\d\d:\d\d ?約好了，\d+月\d+日（.） ?測試患者甲 ?初診 /
+      new RegExp(
+        `^${when.slice(-5)} ?約好了，${when.slice(0, -5)} ?測試患者甲 ?初診 `
+      )
     );
     await expect(page.locator('#booking-form')).toBeHidden();
     await expect(page.locator('#booking-leave')).toBeHidden();
@@ -1848,10 +1862,29 @@ test.describe('C1 線上登出', () => {
     page.getByRole('button', { name: '用 Google 帳號登入' });
 
   // F-W12-41：同一帳號在別處登出後，這台的下一個請求回 401；先前登入頁與主畫面
-  // 都被藏起來，整頁空白。
-  test('登入後請求收到 401 時顯示「請重新登入」卡片，主畫面藏起來', async ({
+  // 都被藏起來，整頁空白。同一個人接著填的流程在 session-resume.spec.ts；這裡 Google 連不上，
+  // 說明卡留著。
+  test('登入後請求收到 401 時顯示「請重新登入」卡片，主畫面拿掉', async ({
     page
   }) => {
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('e2eGoogle') !== null) return;
+      sessionStorage.setItem('e2eGoogle', '1');
+      localStorage.setItem(
+        'firebase:authUser:test-api-key:calendar-pilot',
+        JSON.stringify({
+          uid: 'opaque_c1_manager',
+          emailVerified: true,
+          isAnonymous: false,
+          providerData: [],
+          stsTokenManager: {
+            refreshToken: 'synthetic-refresh',
+            accessToken: 'synthetic',
+            expirationTime: Date.now() + 3_600_000
+          }
+        })
+      );
+    });
     const server = await openC1Workbench(page);
     server.sessionEnded = true;
     // 開著的確認框掛在 body；卡片出現時要一起收掉，不能蓋住它。
@@ -1863,12 +1896,15 @@ test.describe('C1 線上登出', () => {
     await page.locator('#sync-refresh').dispatchEvent('click');
     const card = page.getByRole('main', { name: '請重新登入' });
     await expect(card).toBeVisible();
-    await expect(card).toContainText('帳號在別處登出了。');
+    await expect(card).toContainText(
+      '10 分鐘內用同一個帳號重新登入，可以接著填剛才的內容。'
+    );
+    await expect(card).toContainText('現在連不上，請確認網路後再按一次。');
     await expect(
       card.getByRole('heading', { name: '請重新登入' })
     ).toBeFocused();
     await expect(page.locator('.app-shell')).toHaveCount(0);
-    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(page.locator('dialog')).toHaveCount(0);
     await expect(page.locator('#login-form')).toBeHidden();
     // 選錯 Google 帳號時說明卡出現後才自動登出；登出途中的閘門重畫不能再插一張
     // 「登出未完成」。
@@ -1885,11 +1921,23 @@ test.describe('C1 線上登出', () => {
     });
     await expect(recoveryPanel(page)).toBeHidden();
     await expect(card).toBeVisible();
-    const login = card.getByRole('button', { name: '重新登入' });
-    await expect(login).toBeEnabled();
-    await login.click();
+    await expect(
+      card.getByRole('button', { name: '重新登入，接著填' })
+    ).toBeDisabled();
+    await card.getByRole('button', { name: '不接著填' }).click();
     await expect(googleLogin(page)).toBeVisible();
     await expect(card).toBeHidden();
+  });
+
+  // 這台電腦已經沒有 Google 登入：認不出是不是同一個人，直接回到登入畫面。
+  test('登入後請求收到 401、這台也沒有 Google 登入：清掉，回到登入畫面', async ({
+    page
+  }) => {
+    const server = await openC1Workbench(page);
+    server.sessionEnded = true;
+    await page.locator('#sync-refresh').dispatchEvent('click');
+    await expect(googleLogin(page)).toBeVisible();
+    await expect(page.locator('.app-shell')).toBeHidden();
   });
 
   // 登入有效、但第一次讀資料失敗，或有開機檔下載不到：先前整頁空白，沒有原因也沒有
@@ -2389,7 +2437,9 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await expect(done).toBeFocused();
       await expect(done).toBeInViewport({ ratio: 1 });
       const lead = done.locator('.next-up-lead');
-      await expect(lead).toHaveText(/^約好了，\d+月\d+日（.）$/);
+      await expect(lead).toHaveText(
+        `約好了，${(await newestAppointmentSaid(page)).slice(0, -5)}`
+      );
       const broken = await lead.locator('.nowrap').evaluate((element) => {
         const text = element.firstChild as Text;
         const top = (index: number) => {
@@ -2994,7 +3044,7 @@ const LONG_NAME = `歐陽${'測試長名字範例'.repeat(4)}`;
 /** 加兩列最難排的資料：30 字中文姓名配兩位數月日、30 字拉丁姓名。 */
 async function seedLongRows(page: Page): Promise<void> {
   await page.evaluate(
-    ({ key, longName }) => {
+    ({ key, longName, lastDay }) => {
       const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
       const source = state.appointments.at(-1);
       const patient = state.patients.find(
@@ -3013,19 +3063,23 @@ async function seedLongRows(page: Page): Promise<void> {
           ...source,
           id: 'appointment_w2_long',
           patientId: 'patient_w2_long',
-          startsAt: '2026-12-31T04:00:00.000Z',
+          startsAt: `${lastDay}T04:00:00.000Z`,
           itemLabel: '鼻中膈彎曲、下鼻甲 RF'
         },
         {
           ...source,
           id: 'appointment_w2_latin',
           patientId: 'patient_w2_latin',
-          startsAt: '2026-12-31T04:30:00.000Z'
+          startsAt: `${lastDay}T04:30:00.000Z`
         }
       );
       window.localStorage.setItem(key, JSON.stringify(state));
     },
-    { key: STORAGE_KEY, longName: LONG_NAME }
+    {
+      key: STORAGE_KEY,
+      longName: LONG_NAME,
+      lastDay: `${taipeiDay().slice(0, 4)}-12-31`
+    }
   );
   await page.reload();
   await expect(page.locator('#login-view')).toBeHidden();

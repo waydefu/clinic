@@ -63,7 +63,6 @@ import {
   gliding,
   holdHeight,
   moveBy,
-  moveTo,
   scrollToElement,
   showNow
 } from './modules/scroll-motion.js';
@@ -1755,8 +1754,7 @@ async function loadBookingCards() {
       // 等結果時關掉視窗、已經捲過標題的人，不把他拉回來，眼前的內容留在原地。
       if (inView || document.querySelector('#booking-management-dialog[open]'))
         settle(bookingResultPanel, 'instant');
-      else if (gliding()) moveBy(0);
-      else moveTo(from + end() - before);
+      else moveBy(from + end() - before - window.scrollY);
     },
     shortWhen,
     whenHtml,
