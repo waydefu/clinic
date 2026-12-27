@@ -971,6 +971,7 @@ export class FirestoreBusinessRetentionRepository {
       // someone changed them meanwhile, and a refresh shows it.
       if (
         !archivedSnapshot.exists ||
+        !hasArchivedAt(archived) ||
         hasArchivedAt(provisional) ||
         provisional['identityReviewRequired'] !== true ||
         !stringArrayField(provisional, 'pendingArchivedPatientIds').includes(
@@ -980,10 +981,9 @@ export class FirestoreBusinessRetentionRepository {
       ) {
         throw new ConflictError();
       }
-      if (provisional['legalHold'] === true || archived['legalHold'] === true) {
-        throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
-      }
-      // Throws (409) unless the candidate is still archived and unrestored.
+      // What staff cannot clear themselves is said first; a hold or a booking
+      // settled before that would only be a wasted step.
+      // Throws (409) when the archive dates contradict each other.
       planRetention({
         operation: 'restore',
         command,
@@ -1046,9 +1046,7 @@ export class FirestoreBusinessRetentionRepository {
       const provisionalState = await transaction.get(states.doc(provisionalId));
       const archivedState = await transaction.get(states.doc(archivedId));
 
-      // Two follow-up states are never merged by guesswork, and the merged
-      // guard must still respect the per-patient booking limit: fail closed.
-      // States first: settling a booking would only be a wasted step.
+      // Two follow-up states are never merged by guesswork.
       if (provisionalState.exists && archivedState.exists) {
         throw new ConflictError(undefined, 'PATIENT_MERGE_FOLLOW_UPS_CONFLICT');
       }
@@ -1058,9 +1056,6 @@ export class FirestoreBusinessRetentionRepository {
           ...guardAppointmentIds(provisionalGuard)
         ])
       ];
-      if (activeIds.length > ACTIVE_BOOKING_LIMIT) {
-        throw new ConflictError(undefined, 'PATIENT_MERGE_BOOKING_LIMIT');
-      }
 
       // Same restore projections as the plain restore. The moved bookings are
       // this return visit, so they are re-added too (their event ids differ
@@ -1098,6 +1093,15 @@ export class FirestoreBusinessRetentionRepository {
           calendarJobs.length +
           9
       );
+
+      // Now what staff can clear: the hold, then the per-patient booking limit
+      // the merged guard must still respect.
+      if (provisional['legalHold'] === true || archived['legalHold'] === true) {
+        throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
+      }
+      if (activeIds.length > ACTIVE_BOOKING_LIMIT) {
+        throw new ConflictError(undefined, 'PATIENT_MERGE_BOOKING_LIMIT');
+      }
 
       const response: PatientIdentityConfirmedResponse = {
         patientId: archivedId,

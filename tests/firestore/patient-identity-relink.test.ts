@@ -26,13 +26,20 @@ import {
   RETENTION_COLLECTIONS,
   type ConfirmArchivedIdentityCommand
 } from '../../apps/api/src/firestore/business-delivery-retention.repository.js';
+import {
+  toFollowUpRequest,
+  toTransitionRequest
+} from '../../apps/api/src/appointments/appointment.application-service.js';
 import { createAppointmentIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import {
   FirestorePatientDirectory,
   opaqueLookupIdentity,
   PATIENT_COLLECTIONS
 } from '../../apps/api/src/patients/patient-directory.js';
-import { ConflictError } from '../../apps/api/src/platform/errors/api-error.js';
+import {
+  ConflictError,
+  mapErrorToApiResponse
+} from '../../apps/api/src/platform/errors/api-error.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -665,7 +672,8 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
       archivedByRef: FieldValue.delete(),
       restorableUntil: FieldValue.delete()
     });
-    await expectRejectedUnchanged(confirmCommand(), 'PATIENT_NOT_ARCHIVED');
+    // Someone changed it meanwhile: the refresh message, not "archive it first".
+    await expectRejectedUnchanged(confirmCommand());
   });
 
   it('refuses a candidate under legal hold', async () => {
@@ -745,6 +753,102 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
       confirmCommand(),
       'PATIENT_MERGE_BOOKING_LIMIT'
     );
+  });
+
+  // 照「超過 2 筆」的說明一步一步做：完成預約、回診指示先不登錄、確認身分、再登錄。
+  describe('following the booking-limit message', () => {
+    const VISIT_AT = '2030-01-02T05:00:00.000Z';
+    const LATER = '2030-01-02T06:00:00.000Z';
+    const audit = (key: string) => ({
+      actorId: 'actor_front_desk_001',
+      actorRole: 'test_front_desk' as const,
+      correlationId: `corr_${key}`,
+      source: 'api' as const,
+      reasonCode: null,
+      policyVersion: null
+    });
+    const instruct = (appointmentId: string, key: string) =>
+      bookings.recordFollowUp(
+        toFollowUpRequest(
+          appointmentId,
+          { idempotencyKey: key, decision: 'required' },
+          { requestedAt: VISIT_AT, audit: audit(key) }
+        )
+      );
+    const finish = async () => {
+      for (const step of ['arrive', 'complete'] as const) {
+        const key = `relink-limit-${step}-0001`;
+        await bookings.transition(
+          toTransitionRequest(
+            NEW_APPOINTMENT_ID,
+            { idempotencyKey: key },
+            step,
+            { requestedAt: VISIT_AT, audit: audit(key) }
+          )
+        );
+      }
+    };
+    /** The archived record has a follow-up instruction and two bookings. */
+    const seedOverLimit = async () => {
+      await seedFlagged();
+      await instruct(OLD_APPOINTMENT_ID, 'relink-limit-old-0001');
+      await db
+        .collection(COLLECTIONS.patientBookingGuards)
+        .doc(OLD_ID)
+        .set({
+          activeAppointmentIds: [
+            'appointment_relink_a',
+            'appointment_relink_b'
+          ],
+          updatedAt: REQUESTED_AT
+        });
+    };
+    const attempt = (key: string) =>
+      retention.confirmArchivedIdentity(
+        confirmCommand({ idempotencyKey: key, now: LATER })
+      );
+
+    it('confirms once the visit is done and its instruction waits', async () => {
+      await seedOverLimit();
+      const refused: unknown = await attempt('relink-limit-try-0001').catch(
+        (error: unknown) => error
+      );
+      expect(
+        mapErrorToApiResponse(refused, 'corr_relink_limit', { staff: true })
+          .body.error
+      ).toMatchObject({
+        reason: 'PATIENT_MERGE_BOOKING_LIMIT',
+        message: expect.stringContaining('回診指示先不要登錄') as string
+      });
+
+      await finish();
+      await expect(attempt('relink-limit-try-0002')).resolves.toMatchObject({
+        patientId: OLD_ID,
+        state: 'active'
+      });
+
+      // 確認身分後，這次看診的回診指示照樣登錄得了。
+      await expect(
+        instruct(NEW_APPOINTMENT_ID, 'relink-limit-new-0001')
+      ).resolves.toMatchObject({ decision: 'required' });
+      expect(
+        (
+          await db.collection(COLLECTIONS.followUpState).doc(OLD_ID).get()
+        ).data()
+      ).toMatchObject({
+        required: true,
+        sourceAppointmentId: NEW_APPOINTMENT_ID
+      });
+    });
+
+    it('leaves only the maintainer once the instruction is recorded first', async () => {
+      await seedOverLimit();
+      await finish();
+      await instruct(NEW_APPOINTMENT_ID, 'relink-limit-new-0001');
+      await expect(attempt('relink-limit-try-0001')).rejects.toMatchObject({
+        reason: 'PATIENT_MERGE_FOLLOW_UPS_CONFLICT'
+      });
+    });
   });
 
   it('refuses to merge two follow-up states', async () => {
