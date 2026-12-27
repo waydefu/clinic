@@ -1,9 +1,9 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
- * 把文字放大到 200%（或 `percent`），等整頁都放大完才回來。「減少動態」只把過渡縮成 0.01ms，沒有關掉：
- * 字級與間距一層一層往內傳，WebKit 忙的時候最裡面的按鈕晚很多格才變大，測試就在它
- * 移動的途中按下去，按空了。放大的那一刻先關掉過渡，整頁一次到位。
+ * 把文字放大到 200%（或 `percent`），等整頁都放大完才回來。有過渡的話，字級與間距一層一層
+ * 往內傳，WebKit 忙的時候最裡面的按鈕晚很多格才變大，測試就在它移動的途中按下去，按空了。
+ * 放大的那一刻先關掉過渡，整頁一次到位（「減少動態」時頁面自己已經關掉，這裡不靠它）。
  */
 export async function doubleText(page: Page, percent = 200): Promise<void> {
   await page.evaluate(async (size) => {
@@ -39,8 +39,8 @@ export async function doubleText(page: Page, percent = 200): Promise<void> {
 }
 
 /**
- * 等畫面停好才量。「減少動態」把過渡縮成 0.01ms，沒有關掉：剛換寬度或剛展開時，內距與排列要到
- * 下一格才開始走。先等一格，再把過渡走完；外層走完，內層可能才開始，所以走到沒有為止。
+ * 等畫面停好才量。有的留白跟著別人的高度走（底部選單），下一格才改寫：先等一格。再把還在跑的
+ * 過渡走完；外層走完，內層可能才開始，所以走到沒有為止（「減少動態」時頁面自己已經關掉過渡）。
  */
 export const settle = (page: Page) =>
   page.evaluate(async () => {

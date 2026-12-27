@@ -440,7 +440,7 @@ a.button {
   display: inline-flex;
 }
 /* 今天頁上面幾行的間距先寫好（和 workbench-daily.css 同值）：等那一份載入才改，
-   減少動態時清單會多跳一格。 */
+   清單會跟著跳一下。 */
 #today-summary {
   margin: 0;
 }

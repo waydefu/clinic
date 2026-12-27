@@ -253,6 +253,7 @@ function makeAdapter(input: {
         return Promise.resolve();
       }
     },
+    isReleasedLink: () => Promise.resolve(false),
     deadline: input.deadline ?? 100,
     now: () => 0,
     ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
@@ -797,6 +798,7 @@ describe('Firestore CAL-PILOT reconciliation adapter', () => {
         lease,
         sourceId: 'source_a',
         reconciler,
+        isReleasedLink: () => Promise.resolve(false),
         recordUnattributedConflict: (id) => {
           conflicts.push(id);
           return Promise.resolve();

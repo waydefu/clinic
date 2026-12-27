@@ -97,6 +97,7 @@ import {
   createScrollKeeper,
   holdHeight,
   motionMs,
+  moveTo,
   scrollToElement
 } from './modules/scroll-motion.js';
 import {
@@ -476,7 +477,7 @@ function openPanel(id) {
   if (window.location.hash !== `#${id}`) {
     window.history.pushState(null, '', `#${id}`);
     panelChanged();
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    moveTo(0);
   }
   drawPanel(applyWorkspacePanel());
 }
@@ -2861,8 +2862,8 @@ onFollowUpClick(async (event) => {
   if (edit === null) return;
   const id = edit.dataset.followUpEdit;
   openPanel('follow-up-section');
-  await revealFollowUpForm(id);
   message('已重新開啟回診指示，依醫師指示調整後儲存即可。', 'info');
+  await revealFollowUpForm(id);
 });
 
 /**

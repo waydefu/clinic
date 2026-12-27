@@ -1,8 +1,13 @@
 import { OpaqueIdentifierSchema } from '@beauessence/contracts';
-import { CALENDAR_LINK_PROPERTY, isCalendarLinkId } from '@beauessence/domain';
+import {
+  CALENDAR_LINK_PROPERTY,
+  isCalendarLinkId,
+  privateCalendarProperty
+} from '@beauessence/domain';
 
 import { isCalendarUsageLimitBody } from '../google-calendar.js';
-import type { ReconcileEvent } from './calendar-pilot-reconciler.js';
+import { sameEvent, type ReconcileEvent } from './calendar-pilot-reconciler.js';
+import { deletionEtag } from './deletion-etag.js';
 import {
   CalendarSyncTokenExpiredError,
   type CalendarEventPage,
@@ -89,14 +94,11 @@ function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
     !['confirmed', 'tentative', 'cancelled'].includes(raw['status'])
   )
     return undefined;
-  // Google guarantees only the id of a deleted event
-  // (https://developers.google.com/workspace/calendar/api/v3/reference/events),
-  // so a deletion without an etag gets a fixed one instead of being dropped.
   const etag =
     typeof raw['etag'] === 'string' && raw['etag'].trim() !== ''
       ? raw['etag']
       : raw['status'] === 'cancelled'
-        ? `cancelled:${raw['id']}`
+        ? deletionEtag(raw['id'])
         : undefined;
   if (etag === undefined) return undefined;
 
@@ -135,10 +137,11 @@ function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
 function parseReconcileEvent(
   value: unknown,
   linkId: string,
-  requireLink: boolean
+  requireLink: boolean,
+  releasedMarker?: string
 ): ReconcileEvent {
   try {
-    return readReconcileEvent(value, linkId, requireLink);
+    return readReconcileEvent(value, linkId, requireLink, releasedMarker);
   } catch {
     const id =
       typeof value === 'object' && value !== null
@@ -156,7 +159,8 @@ function parseReconcileEvent(
 function readReconcileEvent(
   value: unknown,
   linkId: string,
-  requireLink: boolean
+  requireLink: boolean,
+  releasedMarker?: string
 ): ReconcileEvent {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     throw new Error('Calendar reconciliation event is invalid.');
@@ -180,10 +184,11 @@ function readReconcileEvent(
       Array.isArray(privateFields))
   )
     throw new Error('Calendar reconciliation event identity is invalid.');
-  const storedLink =
+  const marker =
     typeof privateFields === 'object' && privateFields !== null
       ? (privateFields as Record<string, unknown>)['beauessenceLinkId']
       : undefined;
+  const storedLink = marker === releasedMarker ? undefined : marker;
   if (
     typeof event['id'] !== 'string' ||
     event['id'] === '' ||
@@ -510,13 +515,28 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
     };
   }
 
-  public async getReconciliationOriginal(
-    eventId: string,
-    linkId: string
-  ): Promise<ReconcileEvent | undefined> {
-    OpaqueIdentifierSchema.parse(linkId);
-    if (eventId.trim() === '')
-      throw new Error('Calendar original event ID is invalid.');
+  /**
+   * The list guarantees only the id of a deleted event, but reading one event
+   * returns it deleted as well:
+   * https://developers.google.com/workspace/calendar/api/v3/reference/events
+   */
+  public async getDeletedEventVersion(
+    eventId: string
+  ): Promise<string | undefined> {
+    const event = ((await this.getEvent(eventId)) ?? {}) as Record<
+      string,
+      unknown
+    >;
+    // The version of an event that is back names something else.
+    return event['status'] === 'cancelled' &&
+      typeof event['etag'] === 'string' &&
+      event['etag'].trim() !== ''
+      ? event['etag']
+      : undefined;
+  }
+
+  /** The event as Google returns it; undefined when Google does not know it. */
+  private async getEvent(eventId: string): Promise<unknown> {
     const token = await this.getAccessToken();
     const response = await this.fetchImpl(
       `${API_BASE}/calendars/${encodeURIComponent(this.calendarId)}/events/${encodeURIComponent(eventId)}`,
@@ -528,10 +548,37 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
     );
     if (response.status === 404 || response.status === 410) return undefined;
     if (!response.ok) throw await failedRequest('get', response);
+    return responseJson(response);
+  }
+
+  /**
+   * The event the mirror names, with or without a marker. The marker of a
+   * record that is gone (`isReleasedLink`) counts as none; one that names
+   * another record makes the event unreadable.
+   */
+  public async getReconciliationOriginal(
+    eventId: string,
+    linkId: string,
+    isReleasedLink: (linkId: string) => Promise<boolean>
+  ): Promise<ReconcileEvent | undefined> {
+    OpaqueIdentifierSchema.parse(linkId);
+    if (eventId.trim() === '')
+      throw new Error('Calendar original event ID is invalid.');
+    const raw = await this.getEvent(eventId);
+    if (raw === undefined) return undefined;
+    const marker = privateCalendarProperty(
+      (raw ?? {}) as ExternalCalendarEvent,
+      CALENDAR_LINK_PROPERTY
+    );
     const event = parseReconcileEvent(
-      await responseJson(response),
+      raw,
       linkId,
-      false
+      false,
+      isCalendarLinkId(marker) &&
+        marker !== linkId &&
+        (await isReleasedLink(marker))
+        ? marker
+        : undefined
     );
     if (event.id !== eventId)
       throw new Error('Calendar original event ID changed.');
@@ -567,6 +614,24 @@ export interface StoredCalendarEvent {
   readonly deleted: boolean;
   /** The clinic record our private marker names; absent without a marker. */
   readonly linkId?: string;
+}
+
+function storedEvent(record: Record<string, unknown>): StoredCalendarEvent {
+  const extended = record['extendedProperties'];
+  const privateProperties =
+    typeof extended === 'object' && extended !== null
+      ? (extended as Record<string, unknown>)['private']
+      : undefined;
+  const marker =
+    typeof privateProperties === 'object' && privateProperties !== null
+      ? (privateProperties as Record<string, unknown>)[CALENDAR_LINK_PROPERTY]
+      : undefined;
+  return {
+    // `find` admits only a record with a string etag.
+    etag: record['etag'] as string,
+    deleted: record['status'] === 'cancelled',
+    ...(isCalendarLinkId(marker) ? { linkId: marker } : {})
+  };
 }
 
 export class GoogleCalendarEventWriter {
@@ -605,7 +670,7 @@ export class GoogleCalendarEventWriter {
   public async upsert(event: CalendarWriteEvent): Promise<void> {
     if (await this.insert(event)) return;
     const { etag } = this.owned(
-      await this.readExisting(event.eventId),
+      storedEvent(await this.findExisting(event.eventId)),
       event.linkId
     );
     await this.update(event, etag, true);
@@ -615,13 +680,26 @@ export class GoogleCalendarEventWriter {
    * Writes an event back under its own id, whatever marker it carries: one
    * typed by hand never had a marker, and one adopted again has the old one.
    * `mayWrite` judges what Google holds now; false leaves the event alone.
+   *
+   * Read before adding: one day of a repeating event has an id outside the
+   * rule Google documents for a new event, so only an event that Google no
+   * longer knows is added.
    */
   public async restore(
     event: CalendarWriteEvent,
     mayWrite: (stored: StoredCalendarEvent) => Promise<boolean>
   ): Promise<boolean> {
-    if (await this.insert(event)) return true;
-    const stored = await this.readExisting(event.eventId);
+    let found = await this.find(event.eventId);
+    if (found === undefined) {
+      if (await this.insert(event)) return true;
+      // Added by somebody else since the read.
+      found = await this.findExisting(event.eventId);
+    }
+    // An attempt whose answer never arrived already wrote it: ours, and not a
+    // change somebody else made.
+    if (sameEvent(parseReconcileEvent(found, event.linkId, true), event))
+      return true;
+    const stored = storedEvent(found);
     if (!(await mayWrite(stored))) return false;
     await this.update(event, stored.etag, true);
     return true;
@@ -700,9 +778,10 @@ export class GoogleCalendarEventWriter {
     });
   }
 
-  private async read(
+  /** The event as Google returns it; undefined when Google does not know it. */
+  private async find(
     eventId: string
-  ): Promise<StoredCalendarEvent | undefined> {
+  ): Promise<Record<string, unknown> | undefined> {
     const response = await this.request(
       `/events/${encodeURIComponent(eventId)}`,
       { method: 'GET' },
@@ -719,31 +798,20 @@ export class GoogleCalendarEventWriter {
       !/^"[\x21\x23-\x7e]*"$/u.test(record['etag'])
     )
       throw new Error('Calendar event identity or version is unavailable.');
-    const extended = record['extendedProperties'];
-    const privateProperties =
-      typeof extended === 'object' && extended !== null
-        ? (extended as Record<string, unknown>)['private']
-        : undefined;
-    const marker =
-      typeof privateProperties === 'object' && privateProperties !== null
-        ? (privateProperties as Record<string, unknown>)[CALENDAR_LINK_PROPERTY]
-        : undefined;
-    return {
-      etag: record['etag'],
-      deleted: record['status'] === 'cancelled',
-      ...(isCalendarLinkId(marker) ? { linkId: marker } : {})
-    };
+    return record;
   }
 
-  private async readExisting(eventId: string): Promise<StoredCalendarEvent> {
-    const stored = await this.read(eventId);
-    if (stored === undefined)
+  private async findExisting(
+    eventId: string
+  ): Promise<Record<string, unknown>> {
+    const found = await this.find(eventId);
+    if (found === undefined)
       throw new GoogleCalendarSyncError(
         'Google Calendar event is missing.',
         404,
         false
       );
-    return stored;
+    return found;
   }
 
   private owned(
@@ -756,9 +824,12 @@ export class GoogleCalendarEventWriter {
   }
 
   public async remove(eventId: string, linkId: string): Promise<void> {
-    const stored = await this.read(eventId);
-    if (stored === undefined) return;
-    await this.removeWithEtag(eventId, this.owned(stored, linkId).etag);
+    const found = await this.find(eventId);
+    if (found === undefined) return;
+    await this.removeWithEtag(
+      eventId,
+      this.owned(storedEvent(found), linkId).etag
+    );
   }
 
   public async removeWithEtag(eventId: string, etag: string): Promise<void> {

@@ -29,8 +29,6 @@ export const pulledDown = (target: Locator, phrase: string) =>
       throw new Error('超出文字長度');
     };
     const before = element.style.cssText;
-    // 減少動態時每個元素都有極短的轉場，寬度不會馬上生效。
-    element.style.transition = 'none';
     element.style.display = 'block';
     const found: string[] = [];
     let wrapped = 0;

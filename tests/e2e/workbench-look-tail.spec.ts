@@ -636,21 +636,23 @@ test.describe('營業時間的橫條', () => {
 
   // 好幾天的班表一樣、或只有一天不同：每一條還是照自己的起訖畫，不會拿到別條的。
   for (const width of [390, 820, 1280])
-    test(`${width} 寬：好幾天同一種班表，每一條都畫在自己的鐘點，換班表也一樣`, async ({
-      page
-    }) => {
-      await openHours(page, width);
-      await measureAt(page, width, 100);
-      await expectAllTrue(page);
-      for (const day of ['1', '2'])
-        for (const [from, to] of [
-          ['09:00', '12:00'],
-          ['14:00', '18:00']
-        ] as const)
-          await add(page, day, from, to);
-      await settle(page);
-      await expectAllTrue(page);
-    });
+    for (const changed of [false, true])
+      test(`${width} 寬：好幾天同一種班表，${changed ? '兩天換了班表' : '還沒改過'}：每一條都畫在自己的鐘點`, async ({
+        page
+      }) => {
+        await openHours(page, width);
+        await measureAt(page, width, 100);
+        if (changed) {
+          for (const day of ['1', '2'])
+            for (const [from, to] of [
+              ['09:00', '12:00'],
+              ['14:00', '18:00']
+            ] as const)
+              await add(page, day, from, to);
+          await settle(page);
+        }
+        await expectAllTrue(page);
+      });
 
   for (const width of [390, 1280])
     test(`${width} 寬：同一天兩段，第一段的鍵盤焦點框上下一樣完整`, async ({

@@ -59,7 +59,7 @@ const MILESTONE_READER_ROLE = ROLES.find(
 // Same ceilings as scripts/check-performance-budget.mjs. Playwright loads this
 // spec as CommonJS and cannot import that script (it uses import.meta), so
 // check-performance-budget.test.mjs pins these two lines to its constants.
-const CALENDAR_SESSION_GZIP_CEILING_BYTES = 74 * 1024;
+const CALENDAR_SESSION_GZIP_CEILING_BYTES = 70 * 1024;
 const BUSINESS_TAB_GZIP_CEILING_BYTES = 17 * 1024;
 
 type BusinessListenerSnapshot = Record<
@@ -773,8 +773,7 @@ test.describe('用量與匯出工作區', () => {
     await show();
     for (const width of [320, 375, 1280]) {
       await page.setViewportSize({ width, height: 800 });
-      // 視窗剛變寬窄的那一格，標題的字級和左右邊距還是舊的（減少動態時過渡是 0.01ms，
-      // 不是沒有）：等換好再量，標準不變。
+      // 視窗剛變寬窄：等標題的字級和左右邊距換好再量，標準不變。
       await expect
         .poll(
           () =>

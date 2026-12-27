@@ -15,7 +15,7 @@ import {
 import { phoneError, phoneHint, upsertPatient } from './patient-registry.js';
 import { hasPermission } from './permissions.js';
 import { styleWhenFree } from './press.js';
-import { scrollToElement } from './scroll-motion.js';
+import { moveTo, scrollToElement } from './scroll-motion.js';
 import { dayText, slotWhen } from './slot-calendar.js';
 import { slotHoldHtml } from './slot-hold.js';
 import { renderTagOptions } from './tag-picker.js';
@@ -980,7 +980,7 @@ function showDone(ctx, { created, name, startsAt, noteLost, takenOver }) {
   // 已經建好了，沒有東西可以「先不要」。
   elements['booking-leave'].hidden = true;
   done.hidden = false;
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  moveTo(0);
   done.focus({ preventScroll: true });
 }
 

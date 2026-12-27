@@ -2,7 +2,9 @@ import { assertRenderable } from '../public/modules/trusted-html.js';
 import {
   clearCoverForFocus,
   holdHeight,
-  keepPlace
+  keepPlace,
+  moveBy,
+  scrollToElement
 } from '../public/modules/scroll-motion.js';
 import { showSessionEnded } from '../public/modules/session-ended.js';
 import {
@@ -356,8 +358,7 @@ function holdWhileSettling(line) {
       Math.min(grown, 0),
       Math.min(Math.max(grown, 0), now - seen)
     );
-    if (seen < window.innerHeight)
-      window.scrollBy({ top: moved, behavior: 'instant' });
+    if (seen < window.innerHeight) moveBy(moved);
     seen = listTop();
     at = seen + window.scrollY;
   });
@@ -1336,10 +1337,12 @@ function focusNextCard(ids) {
 function showWhole(card) {
   const box = card.getBoundingClientRect();
   if (box.top < 0 || box.bottom > window.innerHeight)
-    card.scrollIntoView({
-      block: box.height > window.innerHeight ? 'start' : 'nearest',
-      behavior: 'instant'
-    });
+    scrollToElement(
+      card,
+      box.height > window.innerHeight ? 'start' : 'nearest',
+      undefined,
+      'instant'
+    );
 }
 
 const focusTitle = (card, options) =>
