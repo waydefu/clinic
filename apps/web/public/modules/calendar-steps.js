@@ -708,9 +708,13 @@ export async function createSteps(k) {
     // 整天的沒有幾點可以帶，一樣請人選。
     const known = Boolean(candidate.startsAt && candidate.endsAt);
     times.hidden = known;
-    form.querySelector('[data-busy-note]').textContent = known
-      ? '這段時間會設成不開放。時間不對可以改。'
-      : '這段時間會設成不開放。讀不到原本的時間，請自己選。';
+    form.querySelector('[data-busy-note]').textContent =
+      '這段時間會設成不開放。' +
+      (known
+        ? '時間不對可以改。'
+        : candidate.allDay
+          ? '這一格是整天的，請選要擋的時間。要擋整天就選「整天／跨日」，結束日期選最後一天的隔天。'
+          : '讀不到原本的時間，請自己選。');
     const timeKind = field('timeKind');
     const toggle = () => {
       for (const part of form.querySelectorAll('[data-when]')) {

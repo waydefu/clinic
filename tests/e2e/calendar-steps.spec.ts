@@ -1707,6 +1707,10 @@ test.describe('忙碌', () => {
     await expect(dialog.locator('.cp-value')).toHaveText(
       '9月10日（二）–9月11日（三）整天'
     );
+    // 上面已經寫出是哪幾天，說明不能再說讀不到；「不含」的那一天也要講明。
+    await expect(dialog.locator('[data-busy-note]')).toHaveText(
+      '這段時間會設成不開放。這一格是整天的，請選要擋的時間。要擋整天就選「整天／跨日」，結束日期選最後一天的隔天。'
+    );
     await expect(dialog.locator('[name="busyStartDate"]')).toHaveValue('');
     await expect(dialog.locator('[name="busyStartTime"]')).toHaveValue('');
     await dialog.getByRole('button', { name: '關閉' }).click();
