@@ -413,18 +413,18 @@ it('只有 scroll-motion.js 能自己補捲動；例外逐一列在這裡', () =
       )
   );
   expect(files.length).toBeGreaterThan(80);
-  const using = (pattern: RegExp) =>
+  const filesWith = (pattern: RegExp) =>
     files
       .filter((name) => pattern.test(readFileSync(new URL(name, root), 'utf8')))
       .sort();
-  expect(using(/\.scrollBy\(/)).toEqual([
+  expect(filesWith(/\.scrollBy\(/)).toEqual([
     // 客人頁：整頁都不讓瀏覽器補（patient-app.js 的 browserKeepsPlace），只有它自己補。
     'public/modules/clinic-announcement.js',
     'public/modules/scroll-motion.js',
     // 樣式晚一兩個畫面才套上時補差額：先算瀏覽器補了多少（holdWhileSettling）。
     'src/calendar-pilot-entry.js'
   ]);
-  expect(using(/overflow-?anchor/i)).toEqual([
+  expect(filesWith(/overflow-?anchor/i)).toEqual([
     'public/modules/scroll-motion.js'
   ]);
 });
