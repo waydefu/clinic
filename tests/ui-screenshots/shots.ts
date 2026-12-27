@@ -178,6 +178,8 @@ export const rescheduled = async (page) => {
   // 當天的不能自己改，選後面的日子。
   await page.locator('[data-slot-date]:not([disabled])').nth(4).click();
   await page.locator('[data-patient-slot]:not([disabled])').nth(1).click();
+  // 接著約回診也要勾測試版本那一格。
+  await page.locator('#synthetic-confirmation').check();
   await page.locator('#confirm-patient-booking').click();
   await expect(page.locator('#booking-result')).toContainText(/年/);
   await page.locator('#booking-result-manage').click();
