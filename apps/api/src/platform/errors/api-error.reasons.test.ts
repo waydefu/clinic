@@ -486,6 +486,52 @@ describe('an export that cannot be signed for', () => {
   });
 });
 
+describe('a termination case that takes no acknowledgement', () => {
+  const ROWS: Array<[ConflictReason, string]> = [
+    [
+      'TERMINATION_CASE_CLOSED',
+      '這一案已經送交結案審查或取消，不再收登記。請按「重新整理清單」，再打開這一案看目前的狀態。'
+    ],
+    [
+      'TERMINATION_EXPORT_UNREADABLE',
+      '這份匯出的紀錄讀不懂，不能登記簽收。請找維護者，不要重複送出。'
+    ],
+    [
+      'TERMINATION_NOTICE_NOT_DUE',
+      '通知期還沒滿，現在不能登記。請看畫面上的「通知期限」，期滿後再登記。'
+    ],
+    [
+      'TERMINATION_RETURN_REQUIRED',
+      '要先登記「資料返還」，才能登記這一項。請在「確認項目」改選「資料返還」，登記好再回來登記這一項。'
+    ],
+    [
+      'TERMINATION_RECEIPT_EXISTS',
+      '這一項已經登記過了，不能再登記，也不能更正。內容要改的話，請找維護者。'
+    ]
+  ];
+  it.each(ROWS)('%s says what to do next, on a 409', (reason, message) => {
+    const mapped = map(new ConflictError(undefined, reason));
+    expect(mapped.status).toBe(409);
+    expect(mapped.body.error).toMatchObject({
+      code: 'CONFLICT',
+      reason,
+      message
+    });
+    expect(ApiErrorResponseSchema.safeParse(mapped.body).success).toBe(true);
+  });
+
+  it('shows the sentence with the date when the caller made one', () => {
+    const detail = '通知期還沒滿，2030年11月19日 12:00 起才能登記。';
+    const mapped = map(
+      new ConflictError(undefined, 'TERMINATION_NOTICE_NOT_DUE', detail)
+    );
+    expect(mapped.body.error).toMatchObject({
+      reason: 'TERMINATION_NOTICE_NOT_DUE',
+      message: detail
+    });
+  });
+});
+
 describe('a counter note changed by someone else', () => {
   it('is a 409 conflict that says the save was refused', () => {
     const mapped = map(

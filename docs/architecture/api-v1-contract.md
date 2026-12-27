@@ -96,13 +96,19 @@ exports are accepted, and retention restarts from the last one. The single
 `GET` then carries `returnCoverage`: the returned dates, the dates missing
 between them, and how many receipts have no recorded period.
 
-A `data_return` acknowledgement whose export cannot be signed for is a 409 with
-a `reason`. An export that does not exist is `TERMINATION_EXPORT_NOT_FOUND`.
-Otherwise, when the case itself takes a return now, the first that applies is
-returned: `TERMINATION_EXPORT_MISMATCH`, `TERMINATION_EXPORT_ALREADY_SIGNED`,
-`TERMINATION_EXPORT_REVOKED`, `TERMINATION_EXPORT_PURGED`,
-`TERMINATION_EXPORT_NOT_DOWNLOADED`. A case that takes no return now, or that
-changed in the meantime, keeps the generic conflict without a reason
+An acknowledgement that is refused is a 409 with a `reason`; the first that
+applies is returned. For a `data_return`: `TERMINATION_CASE_CLOSED` (sent for
+review or cancelled), `TERMINATION_EXPORT_UNREADABLE`,
+`TERMINATION_NOTICE_NOT_DUE`, then the export itself:
+`TERMINATION_EXPORT_NOT_FOUND`, `TERMINATION_EXPORT_MISMATCH`,
+`TERMINATION_EXPORT_ALREADY_SIGNED`, `TERMINATION_EXPORT_REVOKED`,
+`TERMINATION_EXPORT_PURGED`, `TERMINATION_EXPORT_NOT_DOWNLOADED`. For the other
+kinds: `TERMINATION_CASE_CLOSED`, `TERMINATION_NOTICE_NOT_DUE`,
+`TERMINATION_RETURN_REQUIRED` (no data return recorded yet),
+`TERMINATION_RECEIPT_EXISTS` (recorded with other evidence; receipts are never
+corrected). The `TERMINATION_NOTICE_NOT_DUE` message carries the due time the
+case already shows. A request that conflicts for any other reason, such as a
+reused idempotency key, keeps the generic conflict without a reason
 (OWNER-ANSWERS-2026-12-27).
 
 Contracts and per-operation validation are owned by the corresponding

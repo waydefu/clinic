@@ -32,6 +32,14 @@ const EXPORT_STATUS_LABELS = {
   purge_pending: '檔案已到清除期限，尚未確認清除',
   purged: '檔案已清除'
 };
+// 下載被拒後讀到的狀態，只寫不能下載的那幾種。
+const DOWNLOAD_REFUSALS = {
+  exhausted: '3 次下載都用完了',
+  expired: '這份匯出已經超過 24 小時',
+  revoked: '這份匯出已經撤銷',
+  purge_pending: '這份匯出的檔案已到清除期限',
+  purged: '這份匯出的檔案已經清除'
+};
 const MILESTONE_STATUS_LABELS = {
   not_started: '尚未開始',
   in_progress: '進行中',
@@ -1320,8 +1328,30 @@ export function initializeBusinessView({
         updateExportCard(card, job);
         setStatus('CSV 已下載。', 'success');
       } catch (error) {
+        let refusal;
+        // 和「查詢狀態」同一個讀取；讀不到就維持伺服器那一句。
+        if (error?.code === 'CONFLICT')
+          try {
+            const latest = await api(path, { signal: controller.signal });
+            if (controller.signal.aborted || !isCurrentSession()) return;
+            updateExportCard(card, Object.assign(job, latest));
+            refusal = DOWNLOAD_REFUSALS[job.status];
+            // 按鈕收起來時，焦點留在這張卡片上。
+            if (
+              download.hidden &&
+              [document.body, download].includes(document.activeElement)
+            )
+              refresh.focus({ preventScroll: true });
+          } catch {
+            // 照原本那句寫。
+          }
         if (!controller.signal.aborted && isViewActive())
-          setStatus(reportError(error), 'error');
+          setStatus(
+            refusal
+              ? `${refusal}，不能再下載。請重新建立匯出。`
+              : reportError(error),
+            'error'
+          );
       } finally {
         activeDownloadControllers.delete(controller);
         download.disabled = false;
