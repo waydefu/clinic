@@ -4,6 +4,7 @@ import {
   getFirestore,
   type Firestore
 } from 'firebase-admin/firestore';
+import type { ApiErrorReason } from '@beauessence/contracts';
 import {
   calendarEventIdForAppointment,
   resolveApprovedBusinessDeliveryPolicy,
@@ -222,15 +223,22 @@ async function appointmentData(id: string): Promise<Record<string, unknown>> {
   );
 }
 
-/** A confirm that must fail closed: error type and byte-identical state. */
+/**
+ * A confirm that must fail closed: error type, the reason staff are told (none
+ * for a change made meanwhile, which a refresh shows) and byte-identical state.
+ */
 async function expectRejectedUnchanged(
   command: ConfirmArchivedIdentityCommand,
+  reason?: ApiErrorReason,
   errorName = 'ConflictError'
 ): Promise<void> {
   const before = await snapshotAll();
-  await expect(
-    retention.confirmArchivedIdentity(command)
-  ).rejects.toMatchObject({ name: errorName });
+  const error: unknown = await retention.confirmArchivedIdentity(command).then(
+    () => undefined,
+    (thrown: unknown) => thrown
+  );
+  expect(error).toMatchObject({ name: errorName });
+  expect((error as { reason?: ApiErrorReason }).reason).toBe(reason);
   expect(await snapshotAll()).toEqual(before);
 }
 
@@ -467,7 +475,10 @@ describe('manager-confirmed archived identity restore and relink', () => {
         scope: 'internal_synthetic',
         policy: POLICY
       })
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({
+      name: 'ConflictError',
+      reason: 'PATIENT_ACTIVE_RECORD_EXISTS'
+    });
     expect(await patientData(OLD_ID)).toHaveProperty('archivedAt');
   });
 
@@ -483,7 +494,10 @@ describe('manager-confirmed archived identity restore and relink', () => {
         scope: 'internal_synthetic',
         policy: POLICY
       })
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({
+      name: 'ConflictError',
+      reason: 'PATIENT_RECORD_MERGED'
+    });
     expect(await patientData(PENDING_ID)).toHaveProperty(
       'retiredIntoPatientId',
       OLD_ID
@@ -546,7 +560,10 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
         decision: 'required',
         dueAt: '2030-01-03T04:15:00.000Z'
       });
-      await expectRejectedUnchanged(confirmCommand());
+      await expectRejectedUnchanged(
+        confirmCommand(),
+        'PATIENT_RECORD_UNREADABLE'
+      );
     }
   );
 
@@ -566,7 +583,10 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
         decision: 'required',
         dueAt: null
       });
-      await expectRejectedUnchanged(confirmCommand());
+      await expectRejectedUnchanged(
+        confirmCommand(),
+        'PATIENT_RECORD_UNREADABLE'
+      );
     }
   );
 
@@ -578,7 +598,10 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
       decision: 'required',
       dueAt: null
     });
-    await expectRejectedUnchanged(confirmCommand());
+    await expectRejectedUnchanged(
+      confirmCommand(),
+      'PATIENT_RECORD_UNREADABLE'
+    );
   });
 
   it('moves a legal legacy orphan without guessing an appointment owner', async () => {
@@ -642,7 +665,7 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
       archivedByRef: FieldValue.delete(),
       restorableUntil: FieldValue.delete()
     });
-    await expectRejectedUnchanged(confirmCommand());
+    await expectRejectedUnchanged(confirmCommand(), 'PATIENT_NOT_ARCHIVED');
   });
 
   it('refuses a candidate under legal hold', async () => {
@@ -657,7 +680,7 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
       hold: true,
       reasonCode: 'other'
     });
-    await expectRejectedUnchanged(confirmCommand());
+    await expectRejectedUnchanged(confirmCommand(), 'PATIENT_LEGAL_HOLD');
   });
 
   it('refuses an archived record the front desk never flagged', async () => {
@@ -683,7 +706,10 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
   it('refuses a candidate whose stored contact no longer matches the key', async () => {
     await seedFlagged();
     await patientDoc(OLD_ID).update({ phoneDigits: '0900000602' });
-    await expectRejectedUnchanged(confirmCommand());
+    await expectRejectedUnchanged(
+      confirmCommand(),
+      'PATIENT_RECORD_UNREADABLE'
+    );
   });
 
   it('refuses when another active identity holds the same key', async () => {
@@ -700,7 +726,10 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
       .update({
         patientIds: FieldValue.arrayUnion('patient_relink_third')
       });
-    await expectRejectedUnchanged(confirmCommand());
+    await expectRejectedUnchanged(
+      confirmCommand(),
+      'PATIENT_MERGE_OTHER_ACTIVE_RECORD'
+    );
   });
 
   it('refuses when the merged booking guard would exceed the active limit', async () => {
@@ -712,7 +741,10 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
         activeAppointmentIds: ['appointment_relink_a', 'appointment_relink_b'],
         updatedAt: REQUESTED_AT
       });
-    await expectRejectedUnchanged(confirmCommand());
+    await expectRejectedUnchanged(
+      confirmCommand(),
+      'PATIENT_MERGE_BOOKING_LIMIT'
+    );
   });
 
   it('refuses to merge two follow-up states', async () => {
@@ -723,7 +755,10 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
         updatedAt: REQUESTED_AT
       });
     }
-    await expectRejectedUnchanged(confirmCommand());
+    await expectRejectedUnchanged(
+      confirmCommand(),
+      'PATIENT_MERGE_FOLLOW_UPS_CONFLICT'
+    );
   });
 
   it('refuses a provisional record that is not flagged', async () => {
@@ -741,6 +776,7 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
     );
     await expectRejectedUnchanged(
       confirmCommand({ provisionalPatientId: 'patient_relink_missing' }),
+      undefined,
       'NotFoundException'
     );
   });

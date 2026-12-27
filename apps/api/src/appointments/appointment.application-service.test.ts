@@ -1831,6 +1831,27 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
     );
   });
 
+  it('passes on whether the arrival correction put a call back', async () => {
+    const { correctArrival, service } = createBoundary();
+    correctArrival.mockResolvedValueOnce({
+      appointmentId: 'appointment_server_001',
+      contactReopened: true,
+      replayed: false,
+      status: 'confirmed'
+    });
+
+    await expect(
+      service.correctArrival(
+        'appointment_server_001',
+        {
+          idempotencyKey: 'correct_arrival_contact',
+          reasonCode: 'arrival_wrong_patient'
+        },
+        STAFF
+      )
+    ).resolves.toMatchObject({ contactReopened: true });
+  });
+
   it('does not touch storage when the arrival correction is denied', async () => {
     const { assertCanCorrectArrival, correctArrival, service } =
       createBoundary();

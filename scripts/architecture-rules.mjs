@@ -397,3 +397,159 @@ export function staleDomainRules(rules, domainSources) {
         '請同步更新 scripts/architecture-rules.mjs 的 DOMAIN_RULES_FORBIDDEN_IN_BROWSER。'
     );
 }
+
+/**
+ * 可以自己開 Firestore 的檔案。API、worker 與腳本各有一個共用函式，都讀
+ * FIRESTORE_DATABASE_ID；`recovery-clone-verify.mjs` 只讀命令列指定的還原複本，
+ * 刻意不看這個設定。
+ */
+export const FIRESTORE_OPENERS = Object.freeze([
+  'apps/api/src/platform/runtime/firebase-admin-app.ts',
+  'apps/worker/src/firestore-database.ts',
+  'scripts/firestore-database.mjs',
+  'scripts/recovery-clone-verify.mjs'
+]);
+
+/** 開資料庫的函式，和指明資料庫時至少要給幾個參數。 */
+const OPENING_NAMES = new Map([
+  ['getFirestore', 2],
+  ['initializeFirestore', 3]
+]);
+/** 自己建 client 的類別。 */
+const CLIENT_CLASS = /(?:^|\.|\[['"`])Firestore(?:Client)?(?:['"`]\])?$/;
+/** 改名以後，用到的地方就看不出是在開資料庫。 */
+const hidesOpening = (name) =>
+  name !== undefined && (OPENING_NAMES.has(name) || CLIENT_CLASS.test(name));
+/** 整包匯入就能開資料庫的模組，含底層套件的子路徑；`import type` 不算。 */
+const isOpeningModule = (name) =>
+  name === 'firebase-admin' || /^@google-cloud\/firestore(?:\/|$)/.test(name);
+
+/**
+ * 這份原始碼裡每一處開 Firestore 的寫法，以及它有沒有指明資料庫。
+ *
+ * 不涵蓋：算出來的屬性名稱（`sdk['get' + 'Firestore']`）、用 fetch 直接打 REST。
+ */
+function firestoreOpenings(source) {
+  // 只省時間：下面認得的每一種寫法都含有其中一個字。
+  if (!/Firestore|firebase-admin|@google-cloud\/firestore/.test(source))
+    return [];
+  const parsed = ts.createSourceFile(
+    'architecture-firestore.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS
+  );
+  const found = [];
+  const add = (node, namesDatabase) =>
+    found.push({
+      line:
+        parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1,
+      namesDatabase
+    });
+  const visit = (node) => {
+    if (ts.isImportDeclaration(node)) {
+      if (
+        !node.importClause?.isTypeOnly &&
+        isOpeningModule(literalModuleSpecifier(node.moduleSpecifier))
+      )
+        add(node, false);
+      // 只匯入名字還沒有開；用到的地方會各自算到。改名匯入會讓用的地方看不出來。
+      for (const element of node.importClause?.namedBindings?.elements ?? [])
+        if (
+          !node.importClause.isTypeOnly &&
+          !element.isTypeOnly &&
+          hidesOpening(element.propertyName?.text)
+        )
+          add(element, false);
+      return;
+    }
+    // 整包轉匯出，或改名轉匯出：匯入那一份的地方看不出來。
+    if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
+      const from =
+        node.moduleSpecifier && literalModuleSpecifier(node.moduleSpecifier);
+      if (
+        node.exportClause?.elements === undefined &&
+        (isOpeningModule(from) || from === 'firebase-admin/firestore')
+      )
+        add(node, false);
+      for (const element of node.exportClause?.elements ?? [])
+        if (
+          !element.isTypeOnly &&
+          CLIENT_CLASS.test(element.propertyName?.text ?? '')
+        )
+          add(element, false);
+    }
+    // import(…)、require(…) 與 import x = require(…)
+    const loaded = ts.isExternalModuleReference(node)
+      ? node.expression
+      : ts.isCallExpression(node) &&
+          (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+            (ts.isIdentifier(node.expression) &&
+              node.expression.text === 'require'))
+        ? node.arguments[0]
+        : undefined;
+    if (loaded !== undefined && isOpeningModule(literalModuleSpecifier(loaded)))
+      add(node, false);
+    if (
+      (ts.isIdentifier(node) ||
+        (ts.isStringLiteralLike(node) &&
+          ts.isElementAccessExpression(node.parent))) &&
+      OPENING_NAMES.has(node.text) &&
+      !ts.isBindingElement(node.parent)
+    )
+      add(
+        node,
+        ts.isCallExpression(node.parent) &&
+          node.parent.expression === node &&
+          node.parent.arguments.length >= OPENING_NAMES.get(node.text)
+      );
+    // 改名解構：const { getFirestore: open } = …
+    if (ts.isBindingElement(node) && hidesOpening(node.propertyName?.text))
+      add(node, false);
+    if (
+      (ts.isNewExpression(node) ||
+        // class X extends Firestore
+        (ts.isExpressionWithTypeArguments(node) &&
+          node.parent.token === ts.SyntaxKind.ExtendsKeyword &&
+          ts.isClassLike(node.parent.parent))) &&
+      CLIENT_CLASS.test(node.expression.getText(parsed))
+    )
+      add(node, false);
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  return found;
+}
+
+/**
+ * 繞過 FIRESTORE_DATABASE_ID 的地方。
+ *
+ * 還原後只要漏掉一處，那一處就會繼續寫舊的資料庫，等於同時寫兩個。`files` 是
+ * `{ path, source }`；允許的檔案也要每次都指明資料庫，而且必須真的還在開，否則
+ * 這份清單守不到東西。
+ */
+export function firestoreBypasses(files, openers = FIRESTORE_OPENERS) {
+  const violations = [];
+  const live = new Set();
+  for (const { path, source } of files) {
+    const allowed = openers.includes(path);
+    for (const { line, namesDatabase } of firestoreOpenings(source)) {
+      if (allowed && namesDatabase) live.add(path);
+      else
+        violations.push(
+          allowed
+            ? `${path}:${line} 開 Firestore 沒有指明資料庫，會默默用 (default)。`
+            : `${path}:${line} 自己開 Firestore，還原後改 FIRESTORE_DATABASE_ID 時這裡會留在舊的資料庫。` +
+                '請改用共用的 openFirestore()（API：platform/runtime/firebase-admin-app.ts，' +
+                'worker：firestore-database.ts，腳本：scripts/firestore-database.mjs）。'
+        );
+    }
+  }
+  for (const path of openers)
+    if (!live.has(path))
+      violations.push(
+        `${path} 已經不開 Firestore（改名、搬走或換了寫法），請同步更新 FIRESTORE_OPENERS。`
+      );
+  return violations;
+}

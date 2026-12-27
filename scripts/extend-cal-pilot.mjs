@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
-
 import { isDirectRun } from './direct-run.mjs';
+import { openFirestore } from './firestore-database.mjs';
 import {
   validateExtensionRequest,
   validateExtensionState
@@ -87,9 +85,8 @@ async function main() {
       'Extension is review-only; CALENDAR_PILOT_CONFIRM_EXTENSION=YES is required.'
     );
 
-  if (getApps().length === 0) initializeApp({ projectId });
   const result = await extendCalPilot({
-    db: getFirestore(),
+    db: openFirestore(projectId),
     projectId,
     expectedCurrentExpiry,
     requestedExpiry,

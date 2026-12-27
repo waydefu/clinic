@@ -22,6 +22,7 @@ import {
   FIELD_INPUTS,
   monthDayValue
 } from './modules/patient-app/form.js';
+import { lookupPhones } from './modules/patient-app/lookup-phone.js';
 // Trusted Types 的 default policy。必須第一個匯入：它要在任何模組
 // 有機會寫 innerHTML 之前就註冊好。
 import { assertRenderable } from './modules/trusted-html.js';
@@ -928,9 +929,9 @@ function renderConfirmation() {
 // 送出鈕刻意保持可按。停用的按鈕不會說明「為什麼不能按」，使用者只能自己猜；
 // 改為按下後把問題逐欄指出來，並把焦點帶到第一個要修正的地方。
 function updateSubmitState() {
-  // 回診沿用原聯絡資料，不用勾這一項。
-  if (hasReturnSession()) clearUnconfirmed();
-  const problems = Object.keys(showFieldErrors()).length > 0;
+  // 回診沿用原聯絡資料：收起來的身分欄位不算沒填完。
+  const problems =
+    Object.keys(showFieldErrors()).length > 0 && !hasReturnSession();
   const notice = elements['patient-submit-status'].textContent;
   if (
     !problems &&
@@ -1321,22 +1322,23 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     return;
   }
   const reuseReturn = hasReturnSession();
+  // 測試版本那一格初診和回診都要勾（OWNER-ANSWERS-2026-12-27）。
+  // 沒勾也一起標出來，不等其他欄位都填完才說。
+  const unconfirmed = !elements['synthetic-confirmation'].checked;
+  if (unconfirmed) {
+    phrases(
+      elements['synthetic-confirmation-error'],
+      apiMode
+        ? API_STORAGE_NOTICE.confirmationError
+        : '請勾選此項才能送出：確認資料只保存在這台裝置的瀏覽器。'
+    );
+    elements['synthetic-confirmation-error'].hidden = false;
+  }
   if (!reuseReturn) {
     // 送出時把每一欄都視為已造訪，錯誤一次講完，並把焦點帶到第一個問題欄位。
     for (const field of formFields) touched.add(field);
     const errors = showFieldErrors();
     const [firstProblem] = Object.keys(errors);
-    // 測試版本沒勾也一起標出來，不等其他欄位都填完才說。
-    const unconfirmed = !elements['synthetic-confirmation'].checked;
-    if (unconfirmed) {
-      phrases(
-        elements['synthetic-confirmation-error'],
-        apiMode
-          ? API_STORAGE_NOTICE.confirmationError
-          : '請勾選此項才能送出：確認資料只保存在這台裝置的瀏覽器。'
-      );
-      elements['synthetic-confirmation-error'].hidden = false;
-    }
     if (firstProblem !== undefined) {
       const { input } = fieldUi(firstProblem);
       const target =
@@ -1352,15 +1354,15 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       );
       return;
     }
-    if (unconfirmed) {
-      elements['synthetic-confirmation'].focus();
-      message(
-        notSent('還沒送出', '請先勾選資料保存的確認項目。'),
-        'error',
-        'patient-submit-status'
-      );
-      return;
-    }
+  }
+  if (unconfirmed) {
+    elements['synthetic-confirmation'].focus();
+    message(
+      notSent('還沒送出', '請先勾選資料保存的確認項目。'),
+      'error',
+      'patient-submit-status'
+    );
+    return;
   }
 
   const submitButton = elements['confirm-patient-booking'];
@@ -1402,7 +1404,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     action: () => {
       if (
         bookingRequest().body !== request.body ||
-        (!reuseReturn && !elements['synthetic-confirmation'].checked)
+        !elements['synthetic-confirmation'].checked
       ) {
         throw new Error(CONTENT_CHANGED);
       }
@@ -1703,7 +1705,7 @@ const atMost3s = (pending) =>
 let drawCards;
 let renderCards;
 async function loadBookingCards() {
-  const { createManagedCards } =
+  const { createManagedCards, loadStyles } =
     await import('./modules/patient-managed-actions.js');
   drawCards ??= createManagedCards({
     apiMode,
@@ -1778,6 +1780,8 @@ async function loadBookingCards() {
     }
   });
   renderCards = await drawCards;
+  // 樣式可能還沒到；包起來才不會連它一起等。
+  return { styles: loadStyles() };
 }
 
 function renderManagedAppointments() {
@@ -1795,16 +1799,22 @@ function renderManagedAppointments() {
     elements['booking-management-dialog'].open &&
     currentPatientContext(context);
   loadBookingCards().then(
-    () => {
+    ({ styles }) => {
       if (!onScreen()) return;
+      // 卡片和它的樣式都到了，查詢表單才收起來：焦點原本在上面的，移到卡片。
+      const inForm = () =>
+        document.activeElement?.closest('#booking-lookup-form *');
+      let lost = inForm();
+      const follow = () => {
+        if (!onScreen()) return;
+        // 收起來的欄位可能已經被瀏覽器拿掉焦點。
+        if (document.activeElement !== document.body) lost = inForm();
+        if (lost && !lost.getClientRects().length)
+          reveal('booking-lookup-status', lost);
+      };
       renderManagedAppointments();
-      // 卡片晚到時查詢表單會收起來：焦點原本在上面的，移到卡片。
-      const lost = document.activeElement;
-      if (
-        lost?.closest('#booking-lookup-form') &&
-        !lost.getClientRects().length
-      )
-        reveal('booking-lookup-status', lost);
+      follow();
+      void styles.then(follow);
     },
     () =>
       onScreen() &&
@@ -1862,6 +1872,9 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   if (bookingSubmissionPending) return;
   const verification = lookupVerification();
+  // 欄位留著客人打的樣子：改寫了，再按一次就不知道他原本打什麼。
+  const [phone, typedPhone] = lookupPhones(verification.phone);
+  verification.phone = phone;
   // 送出當下就記住：查詢途中關掉視窗會清空查詢表單，成功時不能再從欄位讀。
   const typedContact = [
     'booking-lookup-phone',
@@ -1937,10 +1950,29 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
       asked = renderCards?.asked() ?? 0;
       // 與查詢同時下載卡片，通常結果一到就能畫出並移入焦點。3 秒沒到就先顯示
       // 結果訊息；補畫與載不到由繪製那邊處理。
-      const cards = atMost3s(loadBookingCards().catch(() => {}));
-      const result = await client.request('/patient/bookings/lookup', {
-        method: 'POST',
-        body: JSON.stringify(verification)
+      // 沒有網路就先不抓：抓失敗的模組瀏覽器會記住，連上後按「重試」也畫不出來。
+      const cards =
+        navigator.onLine && atMost3s(loadBookingCards().catch(() => {}));
+      const ask = (phone) => {
+        // 接著約回診要帶查得到的那一種寫法；按「重試」會從頭再查。
+        typedContact[0] = phone;
+        return client.request('/patient/bookings/lookup', {
+          method: 'POST',
+          body: JSON.stringify({ ...verification, phone })
+        });
+      };
+      const result = await ask(verification.phone).catch((error) => {
+        // 打 +886 的客人換成 09 查不到，再用他打的號碼查一次。每次查不到都算 09 的
+        // 次數，所以 09 查太多次時也要查；他打的號碼另外計次。
+        if (
+          typedPhone === undefined ||
+          !['NOT_FOUND', 'RATE_LIMITED'].includes(error.code) ||
+          !currentPatientContext(context)
+        )
+          throw error;
+        return ask(typedPhone).catch((again) => {
+          throw again.code === 'NOT_FOUND' ? error : again;
+        });
       });
       if (apiMode) {
         if (result?.sessionId !== currentReturnSession() || !result?.sessionId)

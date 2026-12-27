@@ -57,6 +57,25 @@ describe('check-web-ui gate', () => {
     }
   });
 
+  it('fails when the privacy page says it collects the request tag again', () => {
+    const page = join(sandbox, 'apps/web/public/privacy.html');
+    const original = readFileSync(page, 'utf8');
+    writeFileSync(
+      page,
+      original.replace(
+        '<li>聯絡電話</li>',
+        '<li>聯絡電話</li><li>需求標籤</li>'
+      )
+    );
+    try {
+      const result = run(sandbox);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('lists a request tag');
+    } finally {
+      writeFileSync(page, original);
+    }
+  });
+
   // 分成小檔寫的三個檔：原檔和小檔都要看，而且看的是目前工作目錄的那一份。
   it.each([
     'admin-bootstrap.js',
