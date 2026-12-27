@@ -1512,11 +1512,9 @@ test.describe('患者線上預約', () => {
           calls.push(options.behavior);
           scrollTo(options);
         }) as typeof window.scrollTo;
-        // 頁面加長，第二步面板才能捲到視窗上方：換到第三步時一定要捲。
-        // 要立刻生效：減少動態時，樣式表的 `* { transition-duration }` 讓 padding 變成要等
-        // 下一格畫面的過渡。那之前頁面還很矮，換步驟收起第二步的瞬間會被瀏覽器夾回 0，
-        // 第三步就不必捲了（WebKit 偶發，418 次裡 9 次；這樣寫之後 523 次都沒有）。
-        document.body.style.transition = 'none';
+        // 頁面加長，第二步面板才能捲到視窗上方：換到第三步時一定要捲。要立刻生效，不然頁面
+        // 還很矮，換步驟收起第二步的瞬間會被瀏覽器夾回 0，第三步就不必捲了（減少動態只縮短
+        // 過渡時，WebKit 418 次裡有 9 次；現在過渡整個關掉）。
         document.body.style.paddingBottom = '3000px';
         const panel = document.querySelector('[data-booking-step="2"]')!;
         window.scrollTo({
@@ -2467,8 +2465,7 @@ test.describe('身分欄位', () => {
     await expect(page.locator('#patient-phone-hint')).toHaveText('');
     await expect(phone).toHaveAttribute('aria-invalid', 'true');
     await expect(page.locator('#patient-nationality-error')).toBeVisible();
-    // 錯誤的字與框和必填星號同一個紅色，不是灰色的說明。測試開了「減少動態」，
-    // 每個屬性都有 0.01ms 的過渡；WebKit 要等下一格才讀得到最後的顏色，所以用 poll。
+    // 錯誤的字與框和必填星號同一個紅色，不是灰色的說明。
     const readColors = () =>
       page.evaluate(() => {
         const color = (

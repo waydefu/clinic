@@ -49,9 +49,9 @@ export function loadFollowUpStyles(documentRef = globalThis.document) {
 }
 
 /**
- * 這一位的登錄表單，等它的位置連續三格不動才回傳（最多等 30 格）。第一次打開時樣式剛
- * 套上，減少動態的 0.01ms 過渡要再一兩格版面才到位；電腦忙的時候固定等兩格不夠，量到的
- * 位置差 32px，捲過去後名字會被結果訊息蓋住。
+ * 這一位的登錄表單，等它的位置連續三格不動才回傳（最多等 30 格）。表單出現後，上面的
+ * 內容可能還在變；曾固定只等兩格，電腦忙的時候不夠，量到的位置差 32px，捲過去後名字
+ * 會被結果訊息蓋住。
  */
 export async function settledForm(id) {
   const find = () =>

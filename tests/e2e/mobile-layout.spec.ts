@@ -1117,7 +1117,7 @@ test('預約頁手機與平板的枝葉整棵看得到、不壓到標題與電�
     });
   for (const width of [360, 375, 390, 480, 481, 600, 768]) {
     await page.setViewportSize({ width, height: 740 });
-    // 減少動態時全站轉場是 0.01ms，剛換寬度那一刻讀到的還是舊位置，等它定下來。
+    // 剛換寬度：等版面定下來再看。
     await expect
       .poll(measure, `${width} 有葉子，而且是右下角連莖的那一棵`)
       .toMatchObject({ sprig: true, corner: true });
