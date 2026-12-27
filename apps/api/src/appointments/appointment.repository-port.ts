@@ -190,6 +190,8 @@ export interface TransitionResult {
   readonly appointmentId: string;
   readonly replayed: boolean;
   readonly status: AppointmentStatusValue;
+  /** `correctArrival` only: the appointment's call contact is open again. */
+  readonly contactReopened?: boolean;
 }
 
 export interface FollowUpResult {

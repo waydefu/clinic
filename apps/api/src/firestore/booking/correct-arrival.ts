@@ -1,8 +1,12 @@
 import {
   assertIdempotencyContext,
+  isAppointmentContactOpen,
+  parseContactRecord,
   planArrivalCorrection,
+  reopenContactAfterArrival,
   type ArrivalCorrectionRequest
 } from '@beauessence/domain';
+import type { Transaction } from 'firebase-admin/firestore';
 import { occupiesPhone } from '@beauessence/domain/phone-booking-guard.node';
 import {
   assertPatientNotArchived,
@@ -21,10 +25,8 @@ import { replayOf, snapshotOf } from './booking-writes.js';
  * follow-up pointer all stay: planTransition retains them for `arrive`), so
  * the only thing to take back is the phone entry of a start still ahead.
  *
- * Deliberately left alone: the appointment's `contact`. Arriving closed an open
- * "call the patient" task, but the closed record does not say whether the
- * arrival or the patient's own change closed it, so the correction does not
- * reopen it: a patient not yet told of a new time must be called by hand.
+ * A "call the patient" contact that the arrival closed is opened again in the
+ * same write (OWNER-ANSWERS-2026-12-27); one that ended any other way stays.
  */
 export async function correctArrival(
   booking: BookingContext,
@@ -45,13 +47,19 @@ export async function correctArrival(
       request.idempotency
     );
     if (replay !== undefined) {
+      // Answers with where the contact stands, so a retry says the same.
+      const contact = parseContactRecord(
+        (await transaction.get(appointmentRef)).data()?.['contact']
+      );
       return {
+        contactReopened: isAppointmentContactOpen(contact, request.requestedAt),
         appointmentId: replay.appointmentId,
         replayed: true,
         status: 'confirmed'
       };
     }
-    const appointment = snapshotOf(await transaction.get(appointmentRef));
+    const appointmentDocument = await transaction.get(appointmentRef);
+    const appointment = snapshotOf(appointmentDocument);
     const patientDocument =
       appointment === undefined
         ? undefined
@@ -60,6 +68,12 @@ export async function correctArrival(
               .collection(PATIENT_COLLECTIONS.patients)
               .doc(appointment.patientId)
           );
+
+    const contact = parseContactRecord(appointmentDocument.data()?.['contact']);
+    const arrivedAt =
+      contact?.settledAt === undefined
+        ? undefined
+        : await readArrivedAt(booking, transaction, request.appointmentId);
 
     // --- decision (pure) ---------------------------------------------
     const plan = planArrivalCorrection(request, appointment);
@@ -83,11 +97,19 @@ export async function correctArrival(
           )
         : undefined;
 
+    const reopened = reopenContactAfterArrival({
+      existing: contact,
+      arrivedAt,
+      startsAt: appointment?.startsAt,
+      now: plan.updatedAt
+    });
+
     // --- writes -------------------------------------------------------
     occupyPhone?.();
     transaction.update(appointmentRef, {
       status: plan.nextStatus,
-      updatedAt: plan.updatedAt
+      updatedAt: plan.updatedAt,
+      ...(reopened === undefined ? {} : { contact: reopened })
     });
     transaction.create(
       booking.db
@@ -103,8 +125,32 @@ export async function correctArrival(
 
     return {
       appointmentId: plan.appointmentId,
+      contactReopened: reopened !== undefined,
       replayed: false,
       status: plan.nextStatus
     };
   });
+}
+
+/**
+ * When the appointment was last marked arrived, from the audit trail:
+ * `updatedAt` also moves on a note or an assignment. One equality only, so no
+ * composite index.
+ */
+async function readArrivedAt(
+  booking: BookingContext,
+  transaction: Transaction,
+  appointmentId: string
+): Promise<string | undefined> {
+  const events = await transaction.get(
+    booking.db
+      .collection(COLLECTIONS.auditEvents)
+      .where('resourceId', '==', appointmentId)
+  );
+  return events.docs
+    .map((document) => document.data())
+    .filter((event) => event['action'] === 'appointment_arrived')
+    .map((event) => String(event['occurredAt']))
+    .sort()
+    .at(-1);
 }

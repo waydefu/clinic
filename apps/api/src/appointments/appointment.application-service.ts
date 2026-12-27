@@ -1537,7 +1537,13 @@ export class AppointmentApplicationService {
         reasonCode: command.reasonCode
       })
     });
-    return { appointmentId: result.appointmentId, status: 'confirmed' };
+    return {
+      appointmentId: result.appointmentId,
+      status: 'confirmed',
+      ...(result.contactReopened === undefined
+        ? {}
+        : { contactReopened: result.contactReopened })
+    };
   }
 
   public async delete(

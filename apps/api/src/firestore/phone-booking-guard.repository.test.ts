@@ -763,7 +763,7 @@ describe('arrival correction (OWNER-ANSWERS-2026-12-17)', () => {
       status: 'confirmed',
       updatedAt: AFTER_VISIT,
       slotId: SLOT_A,
-      // The call-the-patient task the arrival closed is not guessed back.
+      // Not a contact this arrival closed (no reason): left as it is.
       contact
     });
     // Slot and the patient's booking-guard entry were never given up.
@@ -771,6 +771,100 @@ describe('arrival correction (OWNER-ANSWERS-2026-12-17)', () => {
     expect(db.docs.get(`patient_booking_guards/${FIRST}`)).toEqual(
       patientGuard
     );
+  });
+
+  describe('the call-the-patient contact the arrival closed', () => {
+    const contactOf = () =>
+      db.docs.get('appointments/appointment_a')!['contact'];
+    // Booked next week, moved by the clinic to today: a call is owed.
+    const movedToToday = async () => {
+      await reserve('appointment_a', FIRST, SLOT_B);
+      await move('appointment_a', SLOT_A);
+      return contactOf() as Record<string, unknown>;
+    };
+    const arrive = () => transition('appointment_a', 'arrive', VISIT_MORNING);
+
+    it('is open again after the arrival is taken back', async () => {
+      const before = await movedToToday();
+      await arrive();
+      expect(contactOf()).toMatchObject({ settledAt: VISIT_MORNING });
+
+      await expect(
+        correctArrival('appointment_a', AFTER_VISIT)
+      ).resolves.toMatchObject({ contactReopened: true });
+      expect(contactOf()).toEqual({ ...before, revision: 3 });
+    });
+
+    it('keeps an unanswered call on record', async () => {
+      const before = {
+        ...(await movedToToday()),
+        revision: 2,
+        lastOutcome: 'no_answer',
+        lastOutcomeAt: NOW
+      };
+      db.docs.set('appointments/appointment_a', {
+        ...db.docs.get('appointments/appointment_a'),
+        contact: before
+      });
+      await arrive();
+      await correctArrival('appointment_a', AFTER_VISIT);
+      expect(contactOf()).toEqual({ ...before, revision: 4 });
+    });
+
+    it('says nothing was put back when there was no contact', async () => {
+      await arrivedAt(VISIT_MORNING);
+      await expect(
+        correctArrival('appointment_a', AFTER_VISIT)
+      ).resolves.toMatchObject({ contactReopened: false });
+      expect(contactOf()).toBeUndefined();
+    });
+
+    it('leaves one that staff had already settled', async () => {
+      const { openUntil: _ended, ...rest } = await movedToToday();
+      const settled = {
+        ...rest,
+        revision: 2,
+        lastOutcome: 'reached',
+        lastOutcomeAt: NOW,
+        settledAt: NOW
+      };
+      db.docs.set('appointments/appointment_a', {
+        ...db.docs.get('appointments/appointment_a'),
+        contact: settled
+      });
+      await arrive();
+      await expect(
+        correctArrival('appointment_a', AFTER_VISIT)
+      ).resolves.toMatchObject({ contactReopened: false });
+      expect(contactOf()).toEqual(settled);
+    });
+
+    it('leaves one an earlier arrival closed', async () => {
+      await movedToToday();
+      await arrive();
+      const closed = contactOf();
+      // Taken back before this rule, then arrived again.
+      db.docs.set('appointments/appointment_a', {
+        ...db.docs.get('appointments/appointment_a'),
+        status: 'confirmed'
+      });
+      await transition('appointment_a', 'arrive', AFTER_VISIT);
+      await expect(
+        correctArrival('appointment_a', AFTER_VISIT)
+      ).resolves.toMatchObject({ contactReopened: false });
+      expect(contactOf()).toEqual(closed);
+    });
+
+    it('is put back once when the same request is sent twice', async () => {
+      await movedToToday();
+      await arrive();
+      const idempotencyKey = 'arrival_contact_key_01';
+      await correctArrival('appointment_a', AFTER_VISIT, { idempotencyKey });
+      await expect(
+        correctArrival('appointment_a', AFTER_VISIT, { idempotencyKey })
+      ).resolves.toMatchObject({ replayed: true, contactReopened: true });
+      expect(contactOf()).toMatchObject({ revision: 3 });
+    });
   });
 
   it('writes one audit event and one calendar job, with no personal data', async () => {

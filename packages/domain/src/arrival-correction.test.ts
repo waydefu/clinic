@@ -5,6 +5,11 @@ import {
   isArrivalCorrectionDue,
   planArrivalCorrection
 } from './arrival-correction.js';
+import {
+  planAppointmentContact,
+  reopenContactAfterArrival,
+  type ContactRecord
+} from './contact-list.js';
 import { DomainError } from './errors.js';
 
 // 12:00 Taipei on 2030-01-02.
@@ -142,5 +147,62 @@ describe('planArrivalCorrection', () => {
     for (const reasonCode of [null, 'other', 'oops I pressed it']) {
       expect(codeOf(() => plan({ reasonCode }))).toBe('INVALID_VALUE');
     }
+  });
+});
+
+describe('reopenContactAfterArrival', () => {
+  const MOVED_AT = '2029-12-20T09:00:00.000Z';
+  const KNOWN = '2030-01-09T04:00:00.000Z';
+  const ARRIVED_AT = '2030-01-02T03:50:00.000Z';
+  const open = planAppointmentContact({
+    existing: undefined,
+    change: 'reschedule',
+    requestedBy: 'clinic',
+    now: MOVED_AT,
+    previousStartsAt: KNOWN,
+    startsAt: STARTS_AT
+  })!;
+  const closed = planAppointmentContact({
+    existing: open,
+    change: 'visit',
+    requestedBy: 'clinic',
+    now: ARRIVED_AT
+  })!;
+  const reopen = (
+    patch: {
+      existing?: ContactRecord;
+      arrivedAt?: string;
+      now?: string;
+    } = {}
+  ) =>
+    reopenContactAfterArrival({
+      existing: closed,
+      arrivedAt: ARRIVED_AT,
+      startsAt: STARTS_AT,
+      now: SAME_DAY,
+      ...patch
+    });
+
+  it('gives back the open contact the arrival closed', () => {
+    expect(reopen()).toEqual({ ...open, revision: 3 });
+  });
+
+  it.each([
+    ['closed at another time', { arrivedAt: SAME_DAY }],
+    ['still open', { existing: open }],
+    [
+      'closed by a call result at that instant',
+      {
+        existing: {
+          ...closed,
+          lastOutcome: 'reached' as const,
+          lastOutcomeAt: ARRIVED_AT
+        }
+      }
+    ],
+    // Both times are behind: it would have ended by itself.
+    ['past its end', { now: KNOWN }]
+  ])('leaves a record %s alone', (_name, patch) => {
+    expect(reopen(patch)).toBeUndefined();
   });
 });

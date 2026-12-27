@@ -206,4 +206,34 @@ describe('FirestoreBookingRepository.correctArrival (OWNER-ANSWERS-2026-12-17)',
     ]);
     expect(await count(COLLECTIONS.auditEvents)).toBe(1);
   });
+
+  it('puts back the call the arrival closed, once', async () => {
+    const contact = {
+      revision: 2,
+      reason: 'rescheduled',
+      openedAt: '2029-12-20T09:00:00.000Z',
+      previousStartsAt: '2030-01-09T04:00:00.000Z',
+      settledAt: STARTS_AT
+    };
+    await seed({ contact });
+    await db.collection(COLLECTIONS.auditEvents).doc('audit_arrived').set({
+      action: 'appointment_arrived',
+      resourceId: APPOINTMENT,
+      occurredAt: STARTS_AT
+    });
+
+    await expect(correct()).resolves.toMatchObject({ contactReopened: true });
+    await expect(correct()).resolves.toMatchObject({
+      replayed: true,
+      contactReopened: true
+    });
+    const { settledAt: _settled, ...rest } = contact;
+    expect(
+      (await get(COLLECTIONS.appointments, APPOINTMENT))?.['contact']
+    ).toEqual({
+      ...rest,
+      revision: 3,
+      openUntil: '2030-01-09T04:00:00.000Z'
+    });
+  });
 });

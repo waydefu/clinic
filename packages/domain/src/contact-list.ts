@@ -232,14 +232,8 @@ export function planAppointmentContact(input: {
     ? (existing?.previousStartsAt ?? input.previousStartsAt)
     : input.previousStartsAt;
   const next = input.startsAt;
-  const candidates = [known, next].filter(
-    (value): value is string => value !== undefined
-  );
-  if (candidates.length === 0) return undefined;
-  const openUntil = candidates.reduce((latest, value) =>
-    ms(value) > ms(latest) ? value : latest
-  );
-  if (ms(openUntil) <= ms(now)) return undefined;
+  const openUntil = laterOf(known, next);
+  if (openUntil === undefined || ms(openUntil) <= ms(now)) return undefined;
   return {
     revision: (existing?.revision ?? 0) + 1,
     reason: input.change === 'cancel' ? 'cancelled' : 'rescheduled',
@@ -249,6 +243,47 @@ export function planAppointmentContact(input: {
     ...(existing?.ownerConsultantId === undefined
       ? {}
       : { ownerConsultantId: existing.ownerConsultantId })
+  };
+}
+
+function laterOf(
+  first: string | undefined,
+  second: string | undefined
+): string | undefined {
+  if (first === undefined) return second;
+  if (second === undefined) return first;
+  return ms(second) > ms(first) ? second : first;
+}
+
+/**
+ * The open contact again, when an arrival that closed it is taken back;
+ * `undefined` to leave the record alone. An arrival stamps `settledAt` with its
+ * own time, so a contact settled at any other time ended for another reason.
+ * The end is the one `planAppointmentContact` gave a reschedule, and one that
+ * has passed meanwhile stays ended.
+ */
+export function reopenContactAfterArrival(input: {
+  readonly existing: ContactRecord | undefined;
+  /** When the arrival being taken back happened. */
+  readonly arrivedAt: string | undefined;
+  readonly startsAt: string | undefined;
+  readonly now: string;
+}): ContactRecord | undefined {
+  const { existing, arrivedAt, now } = input;
+  if (
+    arrivedAt === undefined ||
+    existing?.reason !== 'rescheduled' ||
+    existing.settledAt !== arrivedAt ||
+    existing.openUntil !== undefined ||
+    existing.lastOutcomeAt === arrivedAt
+  )
+    return undefined;
+  const openUntil = laterOf(existing.previousStartsAt, input.startsAt);
+  if (openUntil === undefined || ms(openUntil) <= ms(now)) return undefined;
+  return {
+    ...without(existing, 'settledAt'),
+    revision: existing.revision + 1,
+    openUntil
   };
 }
 
