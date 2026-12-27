@@ -1494,6 +1494,26 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       );
     });
 
+    test('步驟單開著時清單重畫，那一筆已經不在：再按「不採用」成功，就要提醒去刪', async ({
+      page
+    }) => {
+      const { book, leave, send, shut, slowly } = await start(page);
+      await book();
+      await send('忙碌', '斷線');
+      await shut();
+      // 「忙碌」其實沒有設成，拿掉它的是這一次「不採用」：兩次都收不到回答。
+      leave();
+      const drawn = await slowly();
+      await send('都不是', '斷線');
+      await drawn();
+      await expect(card(page)).toHaveCount(0);
+      await expect(reminder(page)).toHaveCount(0);
+      // 同一張單再按：伺服器回「就是你剛才做好的」。
+      await send('都不是', '做好了');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(reminder(page)).toContainText(REMIND);
+    });
+
     test('送出以前就開始讀的清單，畫好時那一筆還在：不當作沒有設成忙碌', async ({
       page
     }) => {
