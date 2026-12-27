@@ -197,7 +197,8 @@
 - **`--actor` 與 `--operator` 填什麼：** Firebase 的帳號代號（uid），不是信箱；填信箱會被拒絕。在 Firebase
   主控台的 Authentication 使用者清單查得到。
 - **切換過資料庫之後：** 先在終端機設定 `FIRESTORE_DATABASE_ID`，並核對腳本印出的 `Firestore database:`。
-  沒設定會開到舊的資料庫：乾跑印出 0，加 `--apply` 也結束不了那個人現在的登入。見
+  沒設定會開到舊的資料庫：印出的是舊資料庫裡的登入數，可能是 0，也可能不是，不能用數字判斷；加
+  `--apply` 也結束不了那個人現在的登入。`retire-login-factor` 不開資料庫，不會印這一行。見
   [backup-and-restore.md](backup-and-restore.md) §4.3.1。
 - **寫入前先看乾跑印出的數字：** `end-sessions` 與 `reset` 會印出要結束幾個登入，`retire-login-factor` 會印出
   人數。0 代表代號或專案可能打錯，也可能是那個人現在沒有登入；先核對代號再加 `--apply`。`permit` 不檢查
