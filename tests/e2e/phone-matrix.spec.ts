@@ -52,8 +52,9 @@ import {
 
 // PHONE-GATE：三個介面 × 狀態清單 × 六個視窗格，Chromium 與 WebKit 各跑一次
 // （WebKit 清單在 scripts/e2e-webkit-specs.mjs）。狀態清單是
-// docs/design/art-layout-standard.md §4.3；每個視窗格一支測試，依任務順序走過
-// 那個介面的狀態，每到一個狀態就量六項（tests/e2e/support/phone-matrix.ts）。
+// docs/design/art-layout-standard.md §4.3；每個視窗格依任務順序走過那個介面的狀態，
+// 每到一個狀態就量六項（tests/e2e/support/phone-matrix.ts）。一個介面切成幾段（`part`），
+// 一段一支測試：整個介面一次走完，在慢的 WebKit 機器上要 24 秒，離 30 秒的上限太近。
 //
 // 這是**護欄**：已經在 CI 通過的格斷言「合格」。還沒通過的格登記在
 // support/phone-matrix-debt.json（NOT_YET），是棘輪而不是 skip：那幾格斷言「仍然不合格，
@@ -76,6 +77,13 @@ const NOT_YET: Debt[] = JSON.parse(
 
 type State = {
   id: string;
+  /** 從這個狀態開始新的一段，直到下一個有 `part` 的狀態；每一段是一支獨立的測試。 */
+  part?: {
+    /** 寫在測試名稱裡：這一段走過什麼。 */
+    name: string;
+    /** 從空白頁走到這個狀態之前；`enter` 自己會打開頁面的不用寫。 */
+    arrive?: (page: Page) => Promise<void>;
+  };
   /** 走進這個狀態；回傳後 `anchor` 必須看得見。 */
   enter: (page: Page) => Promise<void>;
   anchor: (page: Page) => Locator;
@@ -93,14 +101,32 @@ type Surface = {
   states: State[];
 };
 
+type Part = NonNullable<State['part']> & { states: State[] };
+
+/** 依 `part` 切段；第一個狀態沒寫 `part` 就在載入時丟錯，不會有狀態沒人走。 */
+function partsOf({ states }: Surface): Part[] {
+  const parts: Part[] = [];
+  for (const state of states) {
+    if (state.part !== undefined) parts.push({ ...state.part, states: [] });
+    parts.at(-1)!.states.push(state);
+  }
+  return parts;
+}
+
 async function walk(
   page: Page,
   surface: Surface,
+  part: Part,
   viewport: Viewport,
   records: ProbeRecord[],
   project: string
 ) {
-  for (const state of surface.states) {
+  // 只結算這一段走得到的欠項；每一筆都落在同一段裡，由下面的自我檢查把關。
+  const debts = NOT_YET.filter((debt) =>
+    part.states.some(({ id }) => debt.states.includes(id))
+  );
+  await part.arrive?.(page);
+  for (const state of part.states) {
     if (state.appliesTo !== undefined && !state.appliesTo(viewport)) continue;
     await test.step(`${surface.id}／${state.id}`, async () => {
       await state.enter(page);
@@ -136,14 +162,15 @@ async function walk(
       await state.leave?.(page);
     });
   }
-  expectDebtsSettled(records, NOT_YET, surface.id, viewport.name, project);
+  expectDebtsSettled(records, debts, surface.id, viewport.name, project);
 }
 
 /** 桌機 1280：不套手機的 44px，只量不橫捲、控制項不被切、24px 與等寬數字。 */
 const DESKTOP = { name: 'D1280', width: 1280, height: 900 };
 
-async function walkDesktop(page: Page, surface: Surface) {
-  for (const state of surface.states) {
+async function walkDesktop(page: Page, surface: Surface, part: Part) {
+  await part.arrive?.(page);
+  for (const state of part.states) {
     if (state.appliesTo !== undefined && !state.appliesTo(DESKTOP)) continue;
     await test.step(`${surface.id}／${state.id}`, async () => {
       await state.enter(page);
@@ -205,6 +232,7 @@ const booking: Surface = {
   states: [
     {
       id: 'step1-type',
+      part: { name: '選類型到填資料' },
       enter: freshBooking,
       anchor: (page) => page.locator('[data-booking-type="initial"]')
     },
@@ -258,6 +286,20 @@ const booking: Surface = {
     {
       // 填好之後、送出之前，時段被別人訂走（合成狀態裡已經沒有任何時段）。
       id: 'submit-failure',
+      part: {
+        name: '沒約到、沒有時段、暫停服務',
+        arrive: async (page) => {
+          await freshBooking(page);
+          await page.locator('[data-booking-type="initial"]').click();
+          await page
+            .locator('#patient-services [data-service]')
+            .first()
+            .click();
+          await page.locator('[data-patient-slot]').first().click();
+          await page.locator('#confirm-patient-booking').click();
+          await expect(page.locator('#patient-name-error')).toBeVisible();
+        }
+      },
       enter: async (page) => {
         await page.locator('#patient-name').fill(PATIENT.name);
         await page.locator('#patient-phone').fill(PATIENT.phone);
@@ -296,6 +338,7 @@ const booking: Surface = {
     },
     {
       id: 'success',
+      part: { name: '約好了、查詢、改期、取消' },
       enter: async (page) => {
         await freshBooking(page);
         await createPatientInitialBooking(page, PATIENT);
@@ -360,6 +403,7 @@ const workbench: Surface = {
   states: [
     {
       id: 'login',
+      part: { name: '登入到約好一筆' },
       enter: async (page) => {
         await page.goto('/staff');
       },
@@ -424,6 +468,15 @@ const workbench: Surface = {
     },
     {
       id: 'appointments-one',
+      part: {
+        name: '找預約的一筆',
+        arrive: async (page) => {
+          await login(page, 'admin', { awaitBoot: true });
+          await createBooking(page, { stay: true });
+          // 結果出來才換頁；先走的話，工作臺會改在上方多寫一句「已約好」。
+          await expect(page.locator('#booking-done')).toBeVisible();
+        }
+      },
       enter: async (page) => {
         await openSection(page, 'appointments-section', 'appointments-heading');
         await showAllAppointments(page);
@@ -478,6 +531,13 @@ const workbench: Surface = {
     },
     {
       id: 'appointments-longest-name',
+      part: {
+        name: '最長姓名、很多筆、本週',
+        arrive: async (page) => {
+          await login(page, 'admin', { awaitBoot: true });
+          await createBooking(page);
+        }
+      },
       enter: async (page) => {
         await createBooking(page, {
           name: LONGEST_NAME,
@@ -521,6 +581,14 @@ const workbench: Surface = {
     {
       // 兩位看完診、還沒登錄回診：今天頁有提醒膠囊。
       id: 'overview-tasks',
+      part: {
+        name: '今天的提醒、回診、設定',
+        arrive: async (page) => {
+          await login(page, 'admin', { awaitBoot: true });
+          await createBooking(page);
+          await seedAppointmentCopies(page);
+        }
+      },
       enter: async (page) => {
         await page.evaluate((key) => {
           const state = JSON.parse(window.localStorage.getItem(key)!);
@@ -800,6 +868,13 @@ async function mockReview(page: Page, review: Review) {
   });
 }
 
+const newReview = (): Review => ({
+  signedIn: true,
+  candidates: [],
+  listFails: false,
+  decisionFails: false
+});
+
 const REVIEW_URL = '/staff?calendarPilot=1';
 // 清單空了只剩一個標題，文字也不同，所以認標記不認字。
 const reviewHeading = (page: Page) => page.locator('[data-candidates-heading]');
@@ -823,6 +898,7 @@ function calendarSurface(review: Review): Surface {
     states: [
       {
         id: 'login',
+        part: { name: '登入、一筆、步驟單' },
         enter: async (page) => {
           review.signedIn = false;
           await page.goto(REVIEW_URL);
@@ -868,6 +944,7 @@ function calendarSurface(review: Review): Surface {
       },
       {
         id: 'list-many',
+        part: { name: '很多筆、決定、讀不到' },
         enter: (page) => show(page, MANY),
         anchor: (page) => reviewCard(page, '忙碌：會議')
       },
@@ -1038,69 +1115,98 @@ test('量測：次要文字依 R-6 可以 14px，任務文字用該介面的字�
 
 // ---------------------------------------------------------------- 矩陣
 
+// 日曆審核的狀態要綁每支測試自己的合成回應，這裡只取段名。
+const reviewParts = partsOf(calendarSurface(newReview()));
+
+test('NOT_YET：每一筆的狀態都在同一個介面的同一段裡', () => {
+  // 一筆欠項的發現是它涵蓋的狀態合起來算的：跨了兩段就分不出哪一段少了，寫錯狀態就
+  // 沒有人結算。要跨段時，一段登記一筆。
+  const parts = [booking, workbench, calendarSurface(newReview())].flatMap(
+    (surface) =>
+      partsOf(surface).map(({ states }) => ({
+        surface: surface.id,
+        ids: states.map(({ id }) => id)
+      }))
+  );
+  expect(
+    NOT_YET.filter(
+      (debt) =>
+        !parts.some(
+          ({ surface, ids }) =>
+            surface === debt.surface &&
+            debt.states.every((id) => ids.includes(id))
+        )
+    )
+  ).toEqual([]);
+});
+
 for (const viewport of VIEWPORTS) {
   test.describe(`手機矩陣 ${viewport.name}（${viewport.width}×${viewport.height}）`, () => {
     test.use({
       viewport: { width: viewport.width, height: viewport.height }
     });
 
-    test('預約頁', async ({ page }, testInfo) => {
-      const records: ProbeRecord[] = [];
-      try {
-        await walk(page, booking, viewport, records, testInfo.project.name);
-      } finally {
-        await attachProbes(testInfo, records);
-      }
-    });
+    for (const [title, surface] of [
+      ['預約頁', booking],
+      ['工作臺', workbench]
+    ] as const)
+      for (const part of partsOf(surface))
+        test(`${title}：${part.name}`, async ({ page }, testInfo) => {
+          const records: ProbeRecord[] = [];
+          try {
+            await walk(
+              page,
+              surface,
+              part,
+              viewport,
+              records,
+              testInfo.project.name
+            );
+          } finally {
+            await attachProbes(testInfo, records);
+          }
+        });
 
-    test('工作臺', async ({ page }, testInfo) => {
-      const records: ProbeRecord[] = [];
-      try {
-        await walk(page, workbench, viewport, records, testInfo.project.name);
-      } finally {
-        await attachProbes(testInfo, records);
-      }
-    });
-
-    test('日曆審核', async ({ page }, testInfo) => {
-      const review: Review = {
-        signedIn: true,
-        candidates: [],
-        listFails: false,
-        decisionFails: false
-      };
-      await mockReview(page, review);
-      const records: ProbeRecord[] = [];
-      try {
-        await walk(
-          page,
-          calendarSurface(review),
-          viewport,
-          records,
-          testInfo.project.name
-        );
-      } finally {
-        await attachProbes(testInfo, records);
-      }
-    });
+    for (const [index, { name }] of reviewParts.entries())
+      test(`日曆審核：${name}`, async ({ page }, testInfo) => {
+        const review = newReview();
+        await mockReview(page, review);
+        const surface = calendarSurface(review);
+        const records: ProbeRecord[] = [];
+        try {
+          await walk(
+            page,
+            surface,
+            partsOf(surface)[index]!,
+            viewport,
+            records,
+            testInfo.project.name
+          );
+        } finally {
+          await attachProbes(testInfo, records);
+        }
+      });
   });
 }
 
 test.describe('桌機 1280', () => {
   test.use({ viewport: { width: DESKTOP.width, height: DESKTOP.height } });
 
-  test('預約頁', ({ page }) => walkDesktop(page, booking));
-  test('工作臺', ({ page }) => walkDesktop(page, workbench));
-  test('日曆審核', async ({ page }) => {
-    const review: Review = {
-      signedIn: true,
-      candidates: [],
-      listFails: false,
-      decisionFails: false
-    };
-    await mockReview(page, review);
-    await walkDesktop(page, calendarSurface(review));
-  });
+  for (const [title, surface] of [
+    ['預約頁', booking],
+    ['工作臺', workbench]
+  ] as const)
+    for (const part of partsOf(surface))
+      test(`${title}：${part.name}`, ({ page }) =>
+        walkDesktop(page, surface, part));
+
+  for (const [index, { name }] of reviewParts.entries())
+    test(`日曆審核：${name}`, async ({ page }) => {
+      const review = newReview();
+      await mockReview(page, review);
+      const surface = calendarSurface(review);
+      await walkDesktop(page, surface, partsOf(surface)[index]!);
+    });
 });
 
 // ---------------------------------------------------------------- 預約狀態
