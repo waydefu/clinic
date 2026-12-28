@@ -1126,6 +1126,43 @@ describe('a single read that fails', () => {
     }
   );
 
+  const health = async () => {
+    const { alerts } = await inspectCalendarPilotHealth(db, iso(now));
+    return alerts.map(({ code }) => code);
+  };
+
+  it.each([
+    ['an event is read alone', '/events/', true],
+    ['the daily full read lists them', 'timeMin=', false]
+  ])(
+    'the sync says that it did not finish when its time is up while %s',
+    async (_, slow, isForgotten) => {
+      await twoMoved();
+      if (!isForgotten) await sync();
+      let isSlow = true;
+      vi.stubGlobal('fetch', (url: string) => {
+        if (isSlow && url.includes(slow)) now += 5 * MINUTE;
+        const { status, text } = request(url);
+        return Promise.resolve(new Response(text, { status }));
+      });
+      try {
+        now += DAY;
+        const before = isForgotten ? null : await lastFullSyncAt();
+        await expect(runtime().run(iso(now))).rejects.toThrow(/lease/iu);
+        expect(await lastFullSyncAt()).toBe(before);
+        expect(await health()).toEqual(['sync_degraded']);
+
+        isSlow = false;
+        now += 5 * MINUTE;
+        await runtime().run(iso(now));
+        expect(await lastFullSyncAt()).toBe(iso(now));
+        expect(await health()).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
   it('makes a full read in every round while two events fail, and the sync goes on and says so', async () => {
     await twoMoved();
     await book('appointment_003', '2030-01-04T04:00:00.000Z');
@@ -1136,10 +1173,6 @@ describe('a single read that fails', () => {
       const { status, text } = request(url);
       return Promise.resolve(new Response(text, { status }));
     });
-    const health = async () => {
-      const { alerts } = await inspectCalendarPilotHealth(db, iso(now));
-      return alerts.map(({ code }) => code);
-    };
     try {
       for (const hour of [5, 6, 7]) {
         // Something else that staff move in Google is asked about all the same.
