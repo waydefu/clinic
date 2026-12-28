@@ -1194,6 +1194,24 @@ test.describe('查詢視窗：取消與改期結果不明', () => {
       expect(sent).toHaveLength(2);
     });
 
+    test(`${name}：診所剛改過，補讀卡住也很快就說，不用等到逾時`, async ({
+      page
+    }) => {
+      const { take } = await complete(page);
+      await openCard(page);
+      await act(page);
+      const press1 = await take(1);
+      await page.route(`**/v1/bookings/${MINE}`, () => {});
+      const text = '這筆預約剛改過，現在是 1月15日 15:00。請看過再決定。';
+      await press1.answer({
+        status: 409,
+        code: 'CONFLICT',
+        reason: 'APPOINTMENT_CHANGED',
+        message: text
+      });
+      await expect(lookupStatus(page)).toHaveText(text, { timeout: 8_000 });
+    });
+
     test(`${name}：診所已經取消，說已經取消，不能再按`, async ({ page }) => {
       const { take } = await complete(page);
       await openCard(page);

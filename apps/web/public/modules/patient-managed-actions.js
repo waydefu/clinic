@@ -342,11 +342,12 @@ export async function createManagedCards(app) {
       ? { seen: { slotId, status } }
       : {};
 
-  // 剛被改過：卡片與完成頁換成現在的樣子；讀不到就留著，訊息已經寫了新的時間。
+  // 剛被改過：卡片與完成頁換成現在的樣子。讀不到、或 3 秒還沒到就留著：訊息已經寫了
+  // 新的時間，不讓客人等；晚到的不用，下一次按的時候會再讀。
   async function catchUp(appointment, sent) {
-    const now = await app.client
-      .request(`/bookings/${appointment.id}`)
-      .catch(() => undefined);
+    const now = await app.atMost3s(
+      app.client.request(`/bookings/${appointment.id}`).catch(() => undefined)
+    );
     if (now?.startsAt === undefined) return;
     picking = undefined;
     const { startsAt, status, slotId = appointment.slotId } = now;

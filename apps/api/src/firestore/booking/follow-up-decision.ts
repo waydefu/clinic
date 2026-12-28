@@ -157,7 +157,8 @@ export async function recordFollowUp(
     }
 
     const existing = followUpSnapshotOf(followUpDocument);
-    assertFollowUpAsSeen(request, existing);
+    // Without the visit there is nothing to compare: the plan answers 404.
+    if (appointment !== undefined) assertFollowUpAsSeen(request, existing);
     const plan = planFollowUpDecision(
       request,
       appointment === undefined

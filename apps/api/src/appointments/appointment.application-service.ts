@@ -622,11 +622,10 @@ export class AppointmentApplicationService {
       authentication.actorId !== 'anonymous';
     if (command.noticeChannel !== undefined && !isStaff)
       throw new AuthorizationDeniedError();
-    if (
-      (command.noteTags !== undefined || command.noteText !== undefined) &&
-      !isStaff
-    )
-      throw new AuthorizationDeniedError();
+    if (command.noteTags !== undefined || command.noteText !== undefined) {
+      if (!isStaff) throw new AuthorizationDeniedError();
+      await this.authorization.assertCanUpdateNotes(authentication);
+    }
     // Staff only, judged before any read: a patient or an anonymous caller may
     // not send it at all (OWNER-ANSWERS-2026-12-17).
     if (command.preLaunchPatient !== undefined && !isStaff)

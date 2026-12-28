@@ -768,7 +768,8 @@ export class FirestoreBusinessRetentionRepository {
 
   /**
    * Manager-only candidate list for one flagged provisional record: opaque
-   * ids and archive dates, no names or contact values. Stale refs (deleted,
+   * ids, archive dates and the finder's label (name, phone last 3 digits, birth
+   * month and day). Read only: none of it is logged or audited. Stale refs (deleted,
    * restored or retired records) are dropped here and again at confirm time.
    */
   public async identityCandidates(

@@ -65,7 +65,6 @@ export async function rescheduleAppointment(
 
     const appointmentDocument = await transaction.get(appointmentRef);
     const appointment = snapshotOf(appointmentDocument);
-    assertAppointmentAsSeen(request, appointment);
     const targetDocument = await transaction.get(targetRef);
     const scheduleDocument = await transaction.get(scheduleRef);
     const previousDocument =
@@ -104,6 +103,7 @@ export async function rescheduleAppointment(
         appointment.patientId
     )
       refuseArchived(appointmentDocument, patientDocument);
+    assertAppointmentAsSeen(request, appointment);
 
     const existingTarget = targetDocument.exists
       ? parseSlotSnapshot(targetDocument.id, targetDocument.data())

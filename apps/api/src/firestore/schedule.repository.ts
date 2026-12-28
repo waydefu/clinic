@@ -35,7 +35,7 @@ import {
   NOOP_STRUCTURED_LOGGER,
   type StructuredLogger
 } from '../platform/runtime/structured-logger.js';
-import { DomainReasonError } from '../platform/errors/api-error.js';
+import { PastScheduleDateError } from '../platform/errors/api-error.js';
 import { COLLECTIONS } from './booking/collections.js';
 import { publishedScheduleOf } from './published-schedule.js';
 
@@ -210,11 +210,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
           taipeiCalendarDateOf(request.requestedAt)
         ).length > 0
       )
-        throw new DomainReasonError(
-          'INVALID_VALUE',
-          'A newly added date has already passed.',
-          'SCHEDULE_DATE_PAST'
-        );
+        throw new PastScheduleDateError();
 
       transaction.set(scheduleRef, {
         schemaVersion: 1,

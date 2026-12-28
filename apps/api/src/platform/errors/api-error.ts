@@ -145,6 +145,13 @@ export class DomainReasonError extends DomainError {
   }
 }
 
+/** A day off, extra hours or a closed time added on a day already over. */
+export class PastScheduleDateError extends DomainError {
+  public constructor() {
+    super('INVALID_VALUE', 'A newly added date has already passed.');
+  }
+}
+
 /**
  * Runs a booking decision and, when it refuses the slot, says whether the slot
  * is merely too close or already past (the slot's start is under the 2-hour
@@ -212,7 +219,6 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   CALENDAR_TAKEOVER_NOTICE_CHANGED: '這一筆剛有新的情況，請看過再按。',
   CALENDAR_SCHEDULE_NOT_PUBLISHED:
     '還沒發布營業時間，先到「營業時間」發布再採用。',
-  SCHEDULE_DATE_PAST: '這一天已經過了，請檢查年份。',
   SCHEDULE_CLOSURES_FULL:
     '不開放的時段太多了，先到「營業時間」刪掉舊的再採用。',
   CALENDAR_TAKEOVER_TIME_DIFFERS:
@@ -447,6 +453,16 @@ function retryAfterHeader(error: unknown): Record<string, string> {
   return { 'Retry-After': String(Math.max(1, Math.ceil(seconds))) };
 }
 
+/**
+ * What the caller can do about it, in a sentence of its own; `undefined` keeps
+ * the fixed one of the code (OWNER-ANSWERS-2026-12-28).
+ */
+function nextStepOf(error: unknown): string | undefined {
+  return error instanceof PastScheduleDateError
+    ? '這一天已經過了，請檢查年份。'
+    : undefined;
+}
+
 function classify(error: unknown): ApiErrorCode {
   if (error instanceof ZodError) return 'VALIDATION_FAILED';
   if (error instanceof PlatformError) return error.apiCode;
@@ -510,7 +526,8 @@ export function mapErrorToApiResponse(
     reason !== undefined
       ? (detail ?? MESSAGE_BY_REASON[reason])
       : missingSteps === undefined || missingSteps.length === 0
-        ? (SAFE_MESSAGE_BY_API_CODE[code] ??
+        ? (nextStepOf(error) ??
+          SAFE_MESSAGE_BY_API_CODE[code] ??
           SAFE_MESSAGE_BY_API_CODE.INTERNAL_ERROR)
         : `結案條件尚未完成：${missingSteps
             .map((step) => BUSINESS_TERMINATION_MISSING_STEP_LABELS[step])
