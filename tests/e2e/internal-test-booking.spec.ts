@@ -1157,8 +1157,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('[data-managed-cancel]').click();
     await page.getByRole('button', { name: '確認取消' }).click();
 
+    // 503 分不出伺服器有沒有做到一半，和建立預約一樣當成不知道結果
+    //（OWNER-ANSWERS-2026-12-28），不能說成取消成功，也不能說成沒取消。
     await expect(page.locator('#booking-lookup-status')).toContainText(
-      '服務暫時無法使用，請稍後再試。'
+      '還不確定有沒有取消成。請按「重試」，不會重複；離開了請來電 02-2577-1314。'
     );
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已建立'
