@@ -332,12 +332,24 @@ export const apiClient = createApiClient(stagingRequest, {
   timeoutMs: DEFAULT_TIMEOUT_MS
 });
 
+// 預約頁可以用的網址都寫在這裡，換網域時只改這一處。
+// 會把資料送到診所的：
 const C1_INTERNAL_HOST = 'beauessence-clinic-stg-c1a01.web.app';
+// 只用這台瀏覽器示範的：本機，與登記過的預覽頻道（docs/runbooks/synthetic-online-preview.md）。
+const DEMO_HOSTS =
+  /^(?:localhost|127\.0\.0\.1|\[::1\]|beauessence-clinic-staging--synthetic-review-[a-z0-9]+\.web\.app)$/;
+
+/** 兩種都不是：在這裡約，診所收不到（OWNER-ANSWERS-2026-12-28）。 */
+export const isUnknownBookingAddress = (location = globalThis.location) =>
+  !isInternalTestBookingEnabled(location) &&
+  !DEMO_HOSTS.test(String(location?.hostname ?? '').toLowerCase());
+
 export function isInternalTestBookingEnabled(location = globalThis.location) {
   if (location === undefined || location === null) return false;
   const hostname = String(location.hostname ?? '').toLowerCase();
   const protocol = String(location.protocol ?? '');
-  const path = String(location.pathname ?? '');
+  // 網址最後多打一個斜線也算。
+  const path = String(location.pathname ?? '').replace(/(.)\/$/, '$1');
   const port = String(location.port ?? '');
   if (
     !['/staff', '/booking', '/index.html', '/patient.html', '/'].includes(path)

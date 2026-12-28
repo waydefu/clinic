@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { storageKey } from '../../apps/web/public/modules/state-schema.js';
 import { linesOf } from './support/line-breaks';
 import {
   fillLookup,
@@ -1202,4 +1203,83 @@ test('建立預約回了成功、內容卻斷掉：說結果還不確定，「�
   await status.getByRole('button', { name: '重試' }).click();
   await expect(heading(page)).toHaveText('預約已建立');
   expect(keys[1]).toBe(keys[0]);
+});
+
+// OWNER-ANSWERS-2026-12-28：不是診所提供的網址不能預約。把那個網址整個轉到本機建好的
+// 檔案；任何送出都記下來。
+
+async function openAt(page: Page, origin: string) {
+  const local = String(test.info().project.use.baseURL);
+  const calls: string[] = [];
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname.startsWith('/v1/')) {
+      calls.push(`${route.request().method()} ${url.pathname}`);
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+      });
+    }
+    try {
+      await route.fulfill({
+        response: await route.fetch({
+          url: `${local}${url.pathname}${url.search}`,
+          maxRetries: 2
+        })
+      });
+    } catch (error) {
+      // 測試結束時還在路上的檔案。
+      if (!/disposed|closed|Test ended|ECONNRESET/.test(String(error)))
+        throw error;
+    }
+  });
+  await page.goto(`${origin}/booking`);
+  return calls;
+}
+
+for (const width of [390, 1280])
+  test(`不認得的網址：只說不能預約，電話可以點（${width}px）`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const calls = await openAt(
+      page,
+      'https://beauessence-clinic-stg-c1a01.firebaseapp.com'
+    );
+    const said = page.getByRole('heading', { level: 1 });
+    await expect(said).toHaveText(
+      '這個網址不能預約，請改用診所提供的網址，或來電 02-2577-1314。'
+    );
+    await expect(
+      said.getByRole('link', { name: '02-2577-1314' })
+    ).toHaveAttribute('href', 'tel:+886225771314');
+    await expect(page.locator('#patient-booking-app')).toBeHidden();
+    await expect(page.locator('#booking-management-open')).toBeHidden();
+    await expect(page.locator('.patient-notice')).toBeHidden();
+    await expect(page.locator('.booking-loading')).toBeHidden();
+    // 別的分頁動到這台瀏覽器的示範資料，也不會把流程叫出來。
+    await page.evaluate(
+      (key) => window.dispatchEvent(new StorageEvent('storage', { key })),
+      storageKey
+    );
+    await expect(page.locator('#patient-booking-app')).toBeHidden();
+    expect(calls).toEqual([]);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+    ).toBeLessThanOrEqual(0);
+  });
+
+test('診所的網址照常去問診所，不會被擋', async ({ page }) => {
+  const calls = await openAt(
+    page,
+    'https://beauessence-clinic-stg-c1a01.web.app'
+  );
+  await expect(page.locator('#patient-booking-app')).toBeVisible();
+  await expect.poll(() => calls).toContain('GET /v1/slots');
+  await expect(page.locator('#booking-fallback')).toBeHidden();
 });
