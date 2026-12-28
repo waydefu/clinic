@@ -316,13 +316,70 @@ describe('GoogleCalendarClient', () => {
     expect(result.retryable).toBe(false);
   });
 
-  it('cancel 走 events.delete；404／410 視為成功', async () => {
-    for (const status of [204, 404, 410]) {
-      const { impl, calls } = fakeFetch([status]);
-      await client(impl).project(request({ action: 'cancel' }));
-      expect(calls[0]?.method).toBe('DELETE');
-    }
+  it.each([
+    [[204], ['DELETE']],
+    [[410], ['DELETE']],
+    [
+      [404, 200, 404],
+      ['DELETE', 'GET', 'DELETE']
+    ],
+    [
+      [404, 200, 410],
+      ['DELETE', 'GET', 'DELETE']
+    ],
+    // The event was there all the same.
+    [
+      [404, 200, 204],
+      ['DELETE', 'GET', 'DELETE']
+    ]
+  ])('cancel 走 events.delete，回 %j 都算成功', async (statuses, methods) => {
+    const { impl, calls } = fakeFetch(statuses);
+    await client(impl).project(request({ action: 'cancel' }));
+    expect(calls.map(({ method }) => method)).toEqual(methods);
   });
+
+  it.each([
+    ['cancel', [404, 404], 'Calendar list failed (404).', true, true],
+    ['cancel', [404, 200, 503], 'Calendar delete failed (503).', true, false],
+    ['cancel', [404, 200, 403], 'Calendar delete failed (403).', true, true],
+    ['cancel', [404, 200, 400], 'Calendar delete failed (400).', false, false],
+    ['upsert', [404], 'Calendar insert failed (404).', true, true],
+    // After a 409 it may be the event that is gone.
+    ['upsert', [409, 404], 'Calendar patch failed (404).', true, false]
+  ])(
+    'the %s that gets %j is not done',
+    async (action, statuses, message, retryable, calendarWide) => {
+      await expect(
+        client(fakeFetch(statuses).impl).project(
+          request({ action: action as CalendarProjectionRequest['action'] })
+        )
+      ).rejects.toMatchObject({ message, retryable, calendarWide });
+    }
+  );
+
+  it.each(['GET', 'DELETE'])(
+    'a removal whose second look, the %s, gets no answer in time is tried again',
+    async (hangs) => {
+      const methods: string[] = [];
+      const slow = new GoogleCalendarClient({
+        calendarId: 'test-calendar@group.calendar.google.com',
+        getAccessToken: () => Promise.resolve('fake-token'),
+        fetchImpl: (_url, { method }) => {
+          methods.push(method);
+          return methods.length > 1 && method === hangs
+            ? new Promise(() => undefined)
+            : Promise.resolve({
+                status: method === 'GET' ? 200 : 404,
+                text: () => Promise.resolve('{}')
+              });
+        }
+      });
+      await expect(
+        slow.project(request({ action: 'cancel' }), { timeoutMs: 20 })
+      ).rejects.toMatchObject({ retryable: true });
+      expect(methods.at(-1)).toBe(hangs);
+    }
+  );
 
   it('408／429／5xx 與 401／403 可重試；400／422 不可重試', async () => {
     const retryableOf = async (status: number, action: 'upsert' | 'cancel') =>
@@ -417,11 +474,13 @@ describe('GoogleCalendarClient', () => {
   });
 
   it('retries a takeover request with a renewed token too', async () => {
-    const { calendar, tokens } = expiringTokens([401, 404]);
+    const { calendar, tokens } = expiringTokens([401, 404, 200, 404]);
     await expect(calendar.getEvent(calendar.calendarId, KEY)).resolves.toEqual({
       kind: 'not_found'
     });
-    expect(tokens()).toEqual(['Bearer token_1', 'Bearer token_2']);
+    expect(tokens()).toEqual(
+      ['1', '2', '2', '2'].map((n) => `Bearer token_${n}`)
+    );
   });
 
   it('gives up after the second 401 as a calendar-wide, retryable fault', async () => {

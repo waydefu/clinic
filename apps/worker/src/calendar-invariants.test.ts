@@ -241,7 +241,11 @@ describe('runCalendarInvariants', () => {
   it('stops reporting a failure once a later job for the same event went through', async () => {
     const store = seeded();
     const job = (id: string, data: Data) =>
-      store.put('outbox_jobs', id, { appointmentId: 'appt_a', ...data });
+      store.put('outbox_jobs', id, {
+        appointmentId: 'appt_a',
+        settledAt: data['createdAt'],
+        ...data
+      });
     const violations = async () =>
       (
         await runCalendarInvariants({

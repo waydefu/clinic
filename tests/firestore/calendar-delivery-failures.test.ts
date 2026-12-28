@@ -62,7 +62,9 @@ const seedJob = (id: string, createdAt: string, status: string) =>
       status,
       attempts: 0,
       createdAt,
-      nextAttemptAt: createdAt
+      ...(status === 'pending'
+        ? { nextAttemptAt: createdAt }
+        : { settledAt: createdAt })
     });
 
 beforeAll(() => {
@@ -213,6 +215,75 @@ describe('calendar delivery failures against the real worker output', () => {
     await seedJob('outbox_calendar_review_c', LATER_AT, 'completed');
     expect(await reported()).toEqual({ snapshot: 0, nightly: 0, listed: 0 });
   });
+
+  it('lists an older change that failed to the end after a newer one was written, until it is sent again', async () => {
+    const jobs = db.collection(OUTBOX_COLLECTION);
+    // Google fails for hours. Both wait, and the newer one is due first.
+    await seedJob('outbox_failure_rescheduled_a', BEFORE, 'pending');
+    await jobs
+      .doc('outbox_failure_rescheduled_a')
+      .update({ attempts: 11, nextAttemptAt: LATER_AT });
+    await seedJob('outbox_failure_rescheduled_b', FAILED_AT, 'pending');
+    expect(await processor().processDue(FAILED_AT)).toMatchObject({
+      completed: 1
+    });
+    calendar.failNext(1);
+    expect(await processor().processDue(LATER_AT)).toMatchObject({
+      deadLettered: 1
+    });
+    expect(await reported()).toEqual({ snapshot: 1, nightly: 1, listed: 1 });
+
+    await processor().requeue(
+      'outbox_failure_rescheduled_a',
+      'operator_a',
+      LATER_AT
+    );
+    expect(await processor().processDue(LATER_AT)).toMatchObject({
+      completed: 1
+    });
+    expect(await reported()).toEqual({ snapshot: 0, nightly: 0, listed: 0 });
+  });
+
+  const outdated = 'Not sent: the patient was archived or restored since.';
+  it.each([
+    { retentionOperation: 'archive', archived: false, says: outdated, left: 1 },
+    { retentionOperation: 'archive', archived: true, says: undefined, left: 0 },
+    { retentionOperation: 'restore', archived: true, says: outdated, left: 1 },
+    { retentionOperation: 'restore', archived: false, says: undefined, left: 0 }
+  ])(
+    'leaves $left of an earlier failure after an $retentionOperation, the patient archived by then: $archived',
+    async ({ retentionOperation, archived, says, left }) => {
+      await seedJob('outbox_failure_confirmed_a', BEFORE, 'pending');
+      calendar.failNext(1, false);
+      await processor().processDue(FAILED_AT, 1);
+      if (archived)
+        await db
+          .collection(PATIENTS_COLLECTION)
+          .doc(PATIENT)
+          .update({ archivedAt: LATER_AT });
+      await seedJob('outbox_failure_retention_b', LATER_AT, 'pending');
+      const job = db
+        .collection(OUTBOX_COLLECTION)
+        .doc('outbox_failure_retention_b');
+      await job.update({
+        retentionOperation,
+        ...(retentionOperation === 'archive'
+          ? { retentionArchivedAt: LATER_AT }
+          : {})
+      });
+      await processor().processDue(LATER_AT);
+      const { status, lastError } = (await job.get()).data()!;
+      expect({ status, lastError }).toEqual({
+        status: 'completed',
+        lastError: says
+      });
+      expect(await reported()).toEqual({
+        snapshot: left,
+        nightly: left,
+        listed: left
+      });
+    }
+  );
 
   it('counts a failed reminder until its own event goes through, whatever its visit does', async () => {
     const reminder = {

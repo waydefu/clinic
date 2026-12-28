@@ -699,6 +699,320 @@ describe('CalendarSyncEngine', () => {
     });
   });
 
+  describe('the events that a full read did not list', () => {
+    const FAR_ON = '2026-12-02T04:00:00.000Z';
+    const event = (id: string): ExternalCalendarEvent => ({
+      id: calendarEventIdForAppointment(id),
+      etag: `etag-${id}`,
+      status: 'confirmed',
+      summary: 'synthetic',
+      start: { dateTime: FAR_ON },
+      end: { dateTime: '2026-12-02T04:30:00.000Z' }
+    });
+    const idOf = calendarEventIdForAppointment;
+    type Answer =
+      ExternalCalendarEvent | 'not_found' | 'unreadable' | Error | undefined;
+    /**
+     * Bookings whose events were read once, and the answers to reading each of
+     * them alone, in turn. The lists come from a queue: an expired token and a
+     * full read, and then nothing any more.
+     */
+    function unlisted(
+      answers: Readonly<Record<string, readonly Answer[]>>,
+      status: 'confirmed' | 'cancelled' | 'none' = 'confirmed'
+    ) {
+      const repository = new MemoryRepository();
+      repository.state = {
+        sourceId: 'source_a',
+        syncToken: 'expired',
+        lastFullSyncAt: '2026-08-28T07:00:00.000Z'
+      };
+      const ids = Object.keys(answers);
+      for (const id of ids) {
+        repository.clinicAppointments.set(id, {
+          appointmentId: id,
+          status: 'confirmed',
+          startsAt: '2026-09-02T04:00:00.000Z',
+          bookingKind: 'initial'
+        });
+        if (status !== 'none')
+          repository.mirrors.set(idOf(id), {
+            mirrorId: `mirror_${id}`,
+            sourceId: 'source_a',
+            externalEventId: idOf(id),
+            etag: 'etag-before',
+            externalStatus: status,
+            sourceVersion: 3,
+            parsed: { ok: false, errors: ['title_format_invalid'] },
+            linkId: id,
+            localDirty: false,
+            updatedAt: NOW
+          });
+      }
+      const looked: object[] = [];
+      const findUnlistedEvents: NonNullable<
+        CalendarSyncRepository['findUnlistedEvents']
+      > = ({ listed, ...days }) => {
+        looked.push({ ...days, listed: [...listed] });
+        return Promise.resolve(ids.map(idOf));
+      };
+      const asked: string[] = [];
+      const queues = new Map(ids.map((id) => [idOf(id), [...answers[id]!]]));
+      const lists: (CalendarEventPage | Error)[] = [
+        new CalendarSyncTokenExpiredError('gone'),
+        { events: [appointment('listed-1', 'etag-1')], nextPageToken: 'more' },
+        { events: [appointment('listed-2', 'etag-2')], nextSyncToken: 'fresh' }
+      ];
+      const reader: CalendarEventReader = {
+        listEvents: ({ syncToken }) => {
+          asked.push(`list ${syncToken ?? 'the days'}`);
+          const next = lists.shift() ?? { events: [], nextSyncToken: 'later' };
+          return next instanceof Error
+            ? Promise.reject(next)
+            : Promise.resolve(next);
+        },
+        readEvent: (id) => {
+          asked.push(ids.find((one) => idOf(one) === id)!);
+          const queue = queues.get(id)!;
+          const next = queue.length > 1 ? queue.shift() : queue[0];
+          return next instanceof Error
+            ? Promise.reject(next)
+            : Promise.resolve(next!);
+        }
+      };
+      Object.assign(repository, { findUnlistedEvents });
+      const run = () => new CalendarSyncEngine(reader, repository).run(NOW);
+      const kinds = () =>
+        repository.commits.flatMap(({ mutations }) =>
+          mutations.flatMap(({ candidate }) =>
+            candidate?.localRecordId === undefined
+              ? []
+              : [`${candidate.kind} ${candidate.localRecordId}`]
+          )
+        );
+      const READ_DAYS = ['list expired', 'list the days', 'list the days'];
+      return {
+        repository,
+        reader,
+        lists,
+        looked,
+        run,
+        kinds,
+        /** What was read after the whole window was. */
+        after: () => {
+          expect(asked.slice(0, READ_DAYS.length)).toEqual(READ_DAYS);
+          return asked.slice(READ_DAYS.length);
+        }
+      };
+    }
+    const outage = () => new Error('synthetic outage');
+
+    it('are looked for on the days it asked for, without those it listed', async () => {
+      const { looked, run } = unlisted({ a: [event('a')] });
+      await run();
+      expect(looked).toEqual([
+        {
+          sourceId: 'source_a',
+          from: '2026-07-29T08:00:00.000Z',
+          to: '2026-10-27T08:00:00.000Z',
+          now: NOW,
+          listed: ['listed-1', 'listed-2']
+        }
+      ]);
+    });
+
+    it('are read alone and asked about like any other', async () => {
+      const { after, kinds, run } = unlisted({ a: [event('a')] });
+      await expect(run()).resolves.toMatchObject({
+        mode: 'full',
+        seen: 3,
+        malformed: 0
+      });
+      expect(after()).toEqual(['a']);
+      expect(kinds()).toEqual(['update_appointment a']);
+    });
+
+    it('are read after the new token is kept, and end the full read', async () => {
+      const { repository, run } = unlisted({ a: [event('a')] });
+      await run();
+      expect(
+        repository.commits.map(({ nextSyncToken, completedAt, fullSync }) => ({
+          nextSyncToken,
+          isDone: fullSync && completedAt !== undefined
+        }))
+      ).toEqual([
+        { nextSyncToken: undefined, isDone: false },
+        { nextSyncToken: 'fresh', isDone: false },
+        { nextSyncToken: 'fresh', isDone: true }
+      ]);
+    });
+
+    it('are none mostly, and then the last page ends the full read', async () => {
+      const { after, repository, run } = unlisted({});
+      await run();
+      expect(after()).toEqual([]);
+      expect(repository.commits).toHaveLength(2);
+      expect(repository.commits.at(-1)).toMatchObject({
+        fullSync: true,
+        completedAt: NOW
+      });
+    });
+
+    it('are not looked for after an incremental read, or by a reader of lists only', async () => {
+      const { looked, lists, reader, repository, run } = unlisted({
+        a: [event('a')]
+      });
+      repository.state = {
+        sourceId: 'source_a',
+        syncToken: 'good',
+        lastFullSyncAt: NOW
+      };
+      lists.splice(0, lists.length, { events: [], nextSyncToken: 'next' });
+      await expect(run()).resolves.toMatchObject({ mode: 'incremental' });
+      repository.state = { sourceId: 'source_a' };
+      await new CalendarSyncEngine(
+        { listEvents: (request) => reader.listEvents(request) },
+        repository
+      ).run(NOW);
+      expect(looked).toEqual([]);
+    });
+
+    it('are deleted when Google does not find them twice, with a list in between', async () => {
+      const { after, kinds, run } = unlisted({
+        a: ['not_found'],
+        b: [event('b')]
+      });
+      await run();
+      expect(after()).toEqual(['a', 'b', 'list fresh', 'a']);
+      expect(kinds()).toEqual(['update_appointment b', 'cancel_appointment a']);
+    });
+
+    it('are not deleted when Google finds them the second time', async () => {
+      const { kinds, run } = unlisted({ a: ['not_found', event('a')] });
+      await run();
+      expect(kinds()).toEqual(['update_appointment a']);
+    });
+
+    it('are not deleted when the calendar cannot be listed any more', async () => {
+      const { kinds, lists, repository, run } = unlisted({ a: ['not_found'] });
+      lists.push(new Error('Google Calendar list failed (404).'));
+      await expect(run()).rejects.toThrow('(404)');
+      expect(kinds()).toEqual([]);
+      expect(repository.state).toEqual({
+        sourceId: 'source_a',
+        syncToken: 'fresh',
+        lastSuccessfulSyncAt: NOW
+      });
+    });
+
+    it.each([
+      ['none', 'was never read, so it may not be written yet'],
+      ['cancelled', 'was deleted when it was read last']
+    ] as const)(
+      'are no news when Google does not find one that %s: %s',
+      async (status, _why) => {
+        const { after, repository, run } = unlisted(
+          { a: ['not_found'] },
+          status
+        );
+        await run();
+        expect(after()).toEqual(['a']);
+        expect(repository.commits.at(-1)).toMatchObject({
+          mutations: [],
+          fullSync: true
+        });
+      }
+    );
+
+    it.each([
+      ['confirmed', ['cancel_appointment a']],
+      ['none', ['cancel_appointment a']],
+      ['cancelled', []]
+    ] as const)(
+      'are asked about once when deleted without a version and %s before',
+      async (status, asked) => {
+        const { kinds, run } = unlisted(
+          {
+            a: [
+              {
+                id: idOf('a'),
+                etag: `cancelled:${idOf('a')}`,
+                status: 'cancelled'
+              }
+            ]
+          },
+          status
+        );
+        await run();
+        expect(kinds()).toEqual(asked);
+      }
+    );
+
+    it('hold nothing back when Google refuses to show one', async () => {
+      const { after, kinds, repository, run } = unlisted({
+        a: ['unreadable'],
+        b: [event('b')]
+      });
+      await expect(run()).resolves.toMatchObject({ malformed: 1 });
+      expect(after()).toEqual(['a', 'b']);
+      expect(kinds()).toEqual(['update_appointment b']);
+      expect(repository.state.lastFullSyncAt).toBe(NOW);
+    });
+
+    it('are read once more after the others when one read fails', async () => {
+      const { after, kinds, run } = unlisted({
+        a: [outage(), event('a')],
+        b: [event('b')]
+      });
+      await expect(run()).resolves.toMatchObject({ malformed: 0 });
+      expect(after()).toEqual(['a', 'b', 'a']);
+      expect(kinds()).toEqual(['update_appointment b', 'update_appointment a']);
+    });
+
+    it('leave one that fails twice to the next full read', async () => {
+      const { after, kinds, repository, run } = unlisted({
+        a: [outage()],
+        b: [event('b')]
+      });
+      await expect(run()).resolves.toMatchObject({ malformed: 1 });
+      expect(after()).toEqual(['a', 'b', 'a']);
+      expect(kinds()).toEqual(['update_appointment b']);
+      expect(repository.state).toMatchObject({
+        syncToken: 'fresh',
+        lastFullSyncAt: NOW
+      });
+    });
+
+    it('end the round when another one fails too, with the new token kept', async () => {
+      const { after, kinds, repository, run } = unlisted({
+        a: [outage()],
+        b: [outage()],
+        c: [event('c')]
+      });
+      await expect(run()).rejects.toThrow('synthetic outage');
+      expect(after()).toEqual(['a', 'b']);
+      expect(kinds()).toEqual([]);
+      expect(repository.state).toEqual({
+        sourceId: 'source_a',
+        syncToken: 'fresh',
+        lastSuccessfulSyncAt: NOW
+      });
+    });
+
+    it('may have the same one fail again while a deletion is confirmed, but no other', async () => {
+      const same = unlisted({ a: [outage(), 'not_found', outage()] });
+      await expect(same.run()).resolves.toMatchObject({ malformed: 1 });
+      expect(same.after()).toEqual(['a', 'a', 'list fresh', 'a', 'a']);
+      expect(same.kinds()).toEqual([]);
+
+      const other = unlisted({
+        a: [outage(), event('a')],
+        b: ['not_found', outage()]
+      });
+      await expect(other.run()).rejects.toThrow('synthetic outage');
+    });
+  });
+
   it('does a paginated bounded full sync and creates review candidates', async () => {
     const repository = new MemoryRepository();
     const reader = new FakeReader([

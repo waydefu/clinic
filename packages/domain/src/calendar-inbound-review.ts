@@ -128,6 +128,8 @@ export function planCalendarInboundDetection(input: {
     readonly appointmentId: string;
     readonly status: string;
     readonly startsAt: string;
+    /** The patient is archived. */
+    readonly isArchived?: boolean;
   };
   readonly proposedStartsAt?: string;
 }): CalendarInboundDetection {
@@ -149,12 +151,14 @@ export function planCalendarInboundDetection(input: {
   // booking the clinic ended or removed, is the projection converging.
   // A completed visit keeps its event, but losing it never offers a cancel
   // (F-W12-03, PHASE1-AUDIT-GOVERNANCE-2026-12-07): the sync records the
-  // delete on the mirror only.
+  // delete on the mirror only. Nor does the loss of an archived patient's
+  // event, which the clinic takes away itself; one that was moved still asks.
   if (input.eventCancelled) {
     if (input.logicalKind === 'follow_up_reminder')
       return { action: 'skip_echo' };
     if (input.appointmentId !== undefined)
       return input.liveAppointment === undefined ||
+        input.liveAppointment.isArchived === true ||
         input.liveAppointment.status === 'completed' ||
         FREE_PROJECTED_STATUSES.includes(input.liveAppointment.status)
         ? { action: 'skip_echo' }
