@@ -101,12 +101,12 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
             .where('startsAt', '>=', window.startsAtFrom)
             .where('startsAt', '<', window.startsAtBefore);
     const documents = await query.get();
-    let unreadable: string | undefined;
+    const unreadable: string[] = [];
     const slots = documents.docs.map((document): SlotSnapshot => {
       try {
         return parseSlotSnapshot(document.id, document.data());
       } catch {
-        unreadable ??= document.id;
+        unreadable.push(document.id);
         // Only the id and the reservation reach the grid; the grid itself
         // supplies the kind and the time.
         return {
@@ -117,8 +117,13 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
         };
       }
     });
-    if (unreadable !== undefined)
-      emitUnreadableRow(this.logger, 'slot_list_read', unreadable);
+    if (unreadable[0] !== undefined)
+      emitUnreadableRow(
+        this.logger,
+        'slot_list_read',
+        unreadable[0],
+        unreadable.length
+      );
     return slots;
   }
 

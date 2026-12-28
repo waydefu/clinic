@@ -85,8 +85,10 @@ exact-SHA isolated 包內驗證。缺少接線、控制或證據時為 **BLOCKED
 **Diagnosis.** 看 structured log 的 `correlationId`、`errorCode`、`operation`。
 404 表示 API 未掛載，不是健康的 fail-closed。Gate 關閉應為 503。
 
-`operation=appointment_list_read` 或 `slot_list_read`、`errorCode=INTERNAL_ERROR`：清單裡有一筆存著的
-資料讀不懂，被略過了，其他照常。`correlationId` 就是那一筆的文件編號（不是客人資料）。
+`operation=appointment_list_read` 或 `slot_list_read`、`errorCode=INTERNAL_ERROR`：清單裡有存著的
+資料讀不懂，被略過了，其他照常。`rowCount` 是這一次讀到幾筆讀不懂的，`correlationId` 是其中第一筆的
+文件編號（不是客人資料）。**可能不只一筆**：處理完一筆，照同一個條件再找一次，直到沒有新的一行；
+每一位受影響的客人都要通知到。
 
 - `appointment_list_read`：`appointments` 裡那一筆。狀態、時段、病人編號或開始時間讀不懂的，
   工作臺與客人自己的清單都看不到這筆預約，客人當天仍會來；只有回診日期讀不懂的，預約還在
