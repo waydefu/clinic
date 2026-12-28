@@ -389,6 +389,14 @@ describe('同一個人 10 分鐘內接著填', () => {
     ],
     ['斷線', failure('NETWORK_ERROR'), HOLD_TEXT.offline],
     ['伺服器 503', failure('REQUEST_FAILED', { status: 503 }), HOLD_TEXT.busy],
+    [
+      '預約頁暫停中',
+      Object.assign(failure('SERVICE_UNAVAILABLE', { status: 503 }), {
+        paused: true,
+        message: '預約頁暫停中，現在不能登入。'
+      }),
+      '預約頁暫停中，現在不能登入。'
+    ],
     ['伺服器 429', failure('RATE_LIMITED', { status: 429 }), HOLD_TEXT.busy]
   ])('%s：留在卡片，期限內可以再按', async (_name, error, text) => {
     const run = hold({

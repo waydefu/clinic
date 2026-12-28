@@ -1107,7 +1107,7 @@ test.describe('打開卡片要等的時候，清單重畫了', () => {
         await way.go(page);
         await expect.poll(() => asked).toBe(true);
         const card = way.card(page);
-        const old = (await card.elementHandle())!;
+        const old = await card.elementHandle();
         await page.locator('#sync-refresh').dispatchEvent('click');
         await expect
           .poll(() => old.evaluate((node) => node.isConnected))
@@ -1134,7 +1134,7 @@ test.describe('打開卡片要等的時候，清單重畫了', () => {
     await openCard(inToday(page, 'a'));
     await inToday(page, 'a').locator('.appt-note-input').fill('要輪椅');
     const next = inToday(page, 'c');
-    const old = (await next.elementHandle())!;
+    const old = await next.elementHandle();
     await byName(next);
     await expect(page.locator('.confirm-dialog[open]')).toBeVisible();
     await held.answer();

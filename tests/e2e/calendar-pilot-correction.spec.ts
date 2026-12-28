@@ -623,7 +623,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     // A new session may only be issued after the previous teardown settled.
     await expect
       .poll(() =>
-        logoutControl!.evaluate(
+        logoutControl.evaluate(
           (node) => (node as HTMLElement).dataset.busy !== 'true'
         )
       )
@@ -2035,9 +2035,19 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     expect(state.decisions).toHaveLength(1);
     await page.locator('[data-refresh]').click();
     await expect(review.locator('.cp-head').getByRole('alert')).toHaveText(
-      '預約頁暫停中，現在只能看、不能改。'
+      '預約頁暫停中，現在讀不到日曆。'
     );
     await expect(review).not.toContainText('請來電');
+    // 暫停時才打開這一頁：整頁說同一句，不叫人等一下或去找主管；恢復後按得回清單。
+    await page.reload();
+    const whole = review.locator('[data-load-error]');
+    await expect(whole).toHaveText('預約頁暫停中，現在讀不到日曆。');
+    const again = page.getByRole('button', { name: '重新讀取' });
+    await again.click();
+    await expect(whole).toHaveText('預約頁暫停中，現在讀不到日曆。');
+    paused = false;
+    await again.click();
+    await expect(meeting).toBeVisible();
   });
 
   test('補上資料 with an unknown outcome: a refusal of another decision on that card still says so', async ({
@@ -4743,7 +4753,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       );
       await page.goto(MAINTAINER_URL);
       const form = page.locator('[data-appointment-form]');
-      const old = (await form.elementHandle())!;
+      const old = await form.elementHandle();
       await form.getByRole('button').click();
       await asked.promise;
       // 等的時候取消另一筆：整頁重畫，剛才那張表單換成新的。
@@ -7515,7 +7525,7 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
       await expect.poll(() => state.acknowledged).toEqual([mine.appointmentId]);
       await expect(one(page)).toHaveCount(0);
       // 記住畫面上這一個區塊，等它整個換掉才算重畫好。
-      const old = (await page.locator('[data-undelivered]').elementHandle())!;
+      const old = await page.locator('[data-undelivered]').elementHandle();
       released.resolve();
       await expect
         .poll(() => old.evaluate((node) => node.isConnected))
@@ -10347,7 +10357,7 @@ test.describe('CAL-PILOT nothing moves under a held button', () => {
   ) {
     const press = await pressOn(page, target, hand);
     const clicks = await watchClicks(page, target);
-    const node = (await target.elementHandle())!;
+    const node = await target.elementHandle();
     const at = () =>
       node.evaluate((element) => {
         const { x, y } = element.getBoundingClientRect();

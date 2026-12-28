@@ -47,6 +47,8 @@ const isSomeoneElse = (error) =>
 /** 期限內還能在卡片上再試的，回傳要寫的話；其他的一律清掉。 */
 function tryAgainText(error) {
   if (isOffline(error)) return HOLD_TEXT.offline;
+  // 暫停預約時登不進去，等一下再按也一樣：照實說（calendar-pilot-entry.js 寫的那一句）。
+  if (error?.paused === true) return error.message;
   if (isBusy(error)) return HOLD_TEXT.busy;
   if (isUnfinished(error)) return error.userMessage ?? HOLD_TEXT.unfinished;
   return undefined;

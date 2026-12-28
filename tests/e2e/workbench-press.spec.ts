@@ -400,7 +400,7 @@ test.describe('送出途中清單重畫', () => {
   }
   /** 別台改了別筆、這一頁超過 30 秒沒更新：回到這個分頁就重讀，等 `button` 換成新的一顆。 */
   async function redraw(page: Page, button: Locator) {
-    const old = (await button.elementHandle())!;
+    const old = await button.elementHandle();
     await page.clock.setFixedTime(new Date('2030-10-16T14:00:40+08:00'));
     await page.evaluate(() =>
       document.dispatchEvent(new Event('visibilitychange'))
