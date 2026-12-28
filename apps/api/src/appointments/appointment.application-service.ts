@@ -451,32 +451,30 @@ export class AppointmentApplicationService {
     });
   }
 
-  /** Whether this exact anonymous create was already recorded (a retry). */
+  /**
+   * Whether this exact anonymous create was already recorded (a retry). A read
+   * that fails is no answer: "no" would tell somebody who is booked that the
+   * time is gone.
+   */
   private async isRecordedCreate(
     command: CreateAppointmentRequest,
     authentication: AuthenticationContext,
     intake: { readonly patientId: string }
   ): Promise<boolean> {
-    try {
-      const { idempotency } = toBookingRequest(command, {
-        appointmentId: 'replay_probe',
-        patientId: intake.patientId,
-        requestedAt: this.nowUtc(),
-        audit: {
-          actorId: intake.patientId,
-          actorRole: authentication.actorRole,
-          correlationId: 'replay_probe',
-          source: 'api',
-          reasonCode: null,
-          policyVersion: null
-        }
-      });
-      return await this.repository.idempotencyRecordExists(
-        idempotency.recordId
-      );
-    } catch {
-      return false;
-    }
+    const { idempotency } = toBookingRequest(command, {
+      appointmentId: 'replay_probe',
+      patientId: intake.patientId,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: intake.patientId,
+        actorRole: authentication.actorRole,
+        correlationId: 'replay_probe',
+        source: 'api',
+        reasonCode: null,
+        policyVersion: null
+      }
+    });
+    return this.repository.idempotencyRecordExists(idempotency.recordId);
   }
 
   private async resolveCreateAuthentication(
@@ -558,6 +556,14 @@ export class AppointmentApplicationService {
           () => this.ids.next()
         );
       } catch (error) {
+        // An answer about the identity never replaces the one about the slot.
+        // Anything else says only that nothing could be read; this may be the
+        // retry of a booking that did succeed.
+        if (
+          refusal !== undefined &&
+          !(error instanceof DomainError || error instanceof ConflictError)
+        )
+          throw new ServiceUnavailableError(undefined, { cause: error });
         throw refusal ?? error;
       }
       if (refusal !== undefined) {
@@ -569,8 +575,16 @@ export class AppointmentApplicationService {
         // answer is always the pre-check refusal, whether or not the birthday
         // or name matched. A failed preparation (e.g. ambiguous identity)
         // above also rethrows the refusal, never the identity error.
-        if (!(await this.isRecordedCreate(command, authentication, intake)))
-          throw refusal;
+        const recorded = await this.isRecordedCreate(
+          command,
+          authentication,
+          intake
+        ).catch((error: unknown) => {
+          // A request that cannot be put together was never recorded either.
+          if (error instanceof DomainError) return false;
+          throw new ServiceUnavailableError(undefined, { cause: error });
+        });
+        if (!recorded) throw refusal;
       }
       const patientId = intake.patientId;
       return {

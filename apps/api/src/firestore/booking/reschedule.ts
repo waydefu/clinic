@@ -7,10 +7,7 @@ import {
 } from '@beauessence/domain';
 import { occupiesPhone } from '@beauessence/domain/phone-booking-guard.node';
 import { FieldValue, type Transaction } from 'firebase-admin/firestore';
-import {
-  assertPatientNotArchived,
-  PATIENT_COLLECTIONS
-} from '../../patients/patient-directory.js';
+import { PATIENT_COLLECTIONS } from '../../patients/patient-directory.js';
 import type { ReservationResult } from '../../appointments/appointment.repository-port.js';
 import { planPhoneOccupancyWithin } from '../phone-booking-guards.js';
 import { COLLECTIONS } from './collections.js';
@@ -24,7 +21,8 @@ import {
   writeSlotReservation,
   assertSlotReadable,
   releaseSlot,
-  applyPatientGuardMutation
+  applyPatientGuardMutation,
+  refuseArchived
 } from './booking-writes.js';
 
 /**
@@ -95,6 +93,16 @@ export async function rescheduleAppointment(
               .doc(appointment.patientId)
           );
 
+    // Somebody else's booking is refused by the plan as one that does not
+    // exist, and never reveals an archive. Existing legacy orphan rows keep
+    // their previous behavior here; reserve() refuses new ones.
+    if (
+      appointment !== undefined &&
+      (request.expectedPatientId ?? appointment.patientId) ===
+        appointment.patientId
+    )
+      refuseArchived(appointmentDocument, patientDocument);
+
     const existingTarget = targetDocument.exists
       ? parseSlotSnapshot(targetDocument.id, targetDocument.data())
       : undefined;
@@ -118,11 +126,6 @@ export async function rescheduleAppointment(
         ),
       request.audit.actorRole
     );
-    // After the plan, so an ownership mismatch is still the same
-    // `APPOINTMENT_NOT_FOUND` as a missing row and never reveals an archive.
-    // Existing legacy orphan rows keep their previous behavior here. New
-    // orphan reservations are refused by reserve().
-    assertPatientNotArchived(patientDocument?.data());
     assertSlotReadable(previousDocument);
     // Moving an appointment that already takes the phone changes no count.
     // A past one stopped counting (O8), so it must take the phone again.

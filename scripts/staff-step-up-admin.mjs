@@ -192,6 +192,29 @@ export async function endSessions(db, { actor, operator, now, apply }) {
 }
 
 /**
+ * Then ends the account's Google sign-in as well, so that no session from
+ * before can be used again once the account is enabled. The database part is
+ * already stored and cannot be undone from here, so a failure says exactly
+ * what is left to do.
+ */
+export async function revokeSignIn(auth, result, { actor }, retry) {
+  const plan = `${result.plan}, and revoke its Google sign-in`;
+  if (!result.applied) return { applied: false, plan };
+  // The message may name the account; the code never does.
+  const failed = await auth.revokeRefreshTokens(actor).then(
+    () => undefined,
+    (error) => String(error?.code ?? 'unknown')
+  );
+  if (failed !== undefined)
+    throw new Error(
+      failed === 'auth/user-not-found'
+        ? `Stored in the database (${result.plan}), but Firebase has no such account. If it was deleted there, nothing is left to do. If --actor was wrong, run the command for the right id; do not repeat it for this one.`
+        : `Stored in the database (${result.plan}), but the Google sign-in is not revoked (${failed}). ${retry}`
+    );
+  return { applied: true, plan };
+}
+
+/**
  * Removes every Firebase second factor in the project, so that signing in asks
  * for the Google account only. Prints how many accounts, never which.
  */
@@ -233,14 +256,26 @@ export function describeResult(projectId, { applied, plan }) {
 }
 
 /** What each command does, given what it was called with. */
-const COMMANDS = {
+export const COMMANDS = {
   permit: ({ db, input }) =>
     createPermit(db(), {
       ...input,
       permit: process.env['STAFF_STEP_UP_PERMIT']
     }),
-  reset: ({ db, input }) => resetFactor(db(), input),
-  'end-sessions': ({ db, input }) => endSessions(db(), input),
+  reset: async ({ db, auth, input }) =>
+    revokeSignIn(
+      auth(),
+      await resetFactor(db(), input),
+      input,
+      'Do not run reset again; run end-sessions for this account.'
+    ),
+  'end-sessions': async ({ db, auth, input }) =>
+    revokeSignIn(
+      auth(),
+      await endSessions(db(), input),
+      input,
+      'Run end-sessions again.'
+    ),
   'retire-login-factor': ({ auth, input }) => retireLoginFactor(auth(), input)
 };
 

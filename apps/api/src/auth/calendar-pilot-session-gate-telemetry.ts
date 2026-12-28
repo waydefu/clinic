@@ -43,6 +43,7 @@ export const CALENDAR_SESSION_GATE_OPERATION = {
   cookieCreate: 'calendar_session_cookie_create',
   firestoreCreate: 'calendar_session_firestore_create',
   create: 'calendar_session_create',
+  endAll: 'calendar_session_end_all',
   revokeVerifyCookie: 'calendar_session_revoke_verify_cookie',
   revokeFirestore: 'calendar_session_revoke_firestore',
   revokeFirebaseTokens: 'calendar_session_revoke_firebase_tokens'
@@ -56,6 +57,7 @@ export const CALENDAR_SESSION_GATE_ERROR = {
   accountDisabled: 'AUTH_GATE_ACCOUNT_DISABLED',
   cookieCreate: 'AUTH_SESSION_COOKIE_CREATE_FAILED',
   firestoreCreate: 'AUTH_SESSION_FIRESTORE_CREATE_FAILED',
+  endAll: 'AUTH_SESSION_END_ALL_FAILED',
   revokeCookieInvalid: 'AUTH_SESSION_REVOKE_COOKIE_INVALID',
   revokeCookieExpired: 'AUTH_SESSION_REVOKE_COOKIE_EXPIRED',
   revokeCookieRevoked: 'AUTH_SESSION_REVOKE_COOKIE_REVOKED',

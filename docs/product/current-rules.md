@@ -480,6 +480,7 @@
 
 - **登入方式**：已決定改成只用 Google 登入，不再輸入 6 位數驗證碼，從切換到新模式那一步起生效（切換日期待定）。切換之前，照舊用 Google 加 6 位數驗證碼。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[PERF-STAFF-STEP-UP-2026-12-21](phase-1-decision-register.md#perf-staff-step-up-2026-12-21員工驗證碼的對話框與設定區塊另立一桶)）
 - **登入有效期**：登入後最長 7 天，不因閒置登出。期限從該次 Google 登入驗證的時間起算，沒有重新驗證就不延長。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[2026-11-09 員工登入與七天 session 決定](phase-1-decision-register.md#2026-11-09-員工登入與七天-session-決定)）
+- **同一台電腦開兩個工作臺分頁**：兩個分頁都能照常操作（還沒做）。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **閒置自動登出**：排在 2026-12-25 之後（延後）。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **帳號名單**：只有列在名單上的帳號能登入，一個帳號只能列在一份名單，重複列名只擋那一位，上線檢查同時亮紅燈。離職的信箱轉給新人之前，先從名單拿掉。實際名單逐次窗口核准。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[所選選項及其範圍](phase-1-decision-register.md#所選選項及其範圍)）
 - **停用帳號**：停用後，該帳號的登入全部撤銷，下一個需要登入的請求就會被拒絕。手機遺失或人員離職時，由主管通知維護者，照手冊停用；工作臺不另外做停用按鈕。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[D-006 identity, security and aud…](phase-1-decision-register.md#d-006-identity-security-and-audit-boundary-approved---2026-07-28)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[SIGNOUT-CLEAR-ON-FAILURE-2026-12-21](phase-1-decision-register.md#signout-clear-on-failure-2026-12-21伺服器結束登入失敗時照樣清掉這台的登入)）
@@ -500,7 +501,7 @@
 - **驗證後的有效時間**：新模式從輸入驗證碼起固定 10 分鐘，不延長。登出、撤銷、重設或按「立即結束」就失效；畫面會顯示已驗證到幾點幾分。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **誰要綁驗證器**：主管要綁，櫃台不用。維護者也要綁（待確認）。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **怎麼綁定**：綁定功能平時關閉。由負責人當面開放一次，本人在自己的裝置上完成；已有使用中的驗證器時，不能直接覆蓋。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
-- **輸入錯誤**：以帳號計算，連錯 5 次鎖 15 分鐘，之後逐次加倍，最長 4 小時。同一次登入累計錯 5 次，就要重新登入。兩種次數都在距上次錯誤滿 24 小時後重新算。同一組驗證碼不能用兩次。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)；[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
+- **輸入錯誤**：以帳號計算，連錯 5 次鎖 15 分鐘，之後逐次加倍，最長 4 小時。同一次登入累計錯 5 次，就要重新選一次 Google 帳號才能再登入（還沒做，切換到新模式之前做完）。兩種次數都在距上次錯誤滿 24 小時後重新算。同一組驗證碼不能用兩次。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)；[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)；[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **主管的驗證器遺失**：由負責人當面重設並留下稽核紀錄，不提供線上重設。有第二位主管後，改由第二位主管當面重綁。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **維護者的驗證器遺失**：由執行重設程式的人自行重設，紀錄如實寫明是自行重設（待確認）。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
 - **重設程式**：直接寫入資料庫，是「只有後端 API 能寫入」的例外，只限負責人執行。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
@@ -542,10 +543,11 @@
 
 - **查回診**：客人按「回診」後，用電話加出生月日確認身分。是否加簡訊、LINE 或 email 驗證，正式公開上線後再評估（延後）。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **查回診的失敗次數**：同一支電話 30 分鐘內最多失敗 3 次，換生日或換網路也一起算；查詢成功不計。同一組身分資料在同一個網路，15 分鐘內失敗 5 次就鎖 15 分鐘。（[WP-B2B lookup identity bucket ke…](phase-1-decision-register.md#wp-b2b-lookup-identity-bucket-keyed-by-phone-only--2026-12-08)、[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
+- **員工登入失敗**：5 次鎖 15 分鐘。登入有效、但送出的憑證是舊分頁的，和登入、憑證都沒有帶的，不算失敗；假的、過期的照樣算、照樣鎖（還沒做）。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **查回診的紀錄**：每次查詢都記下結果是成功、查無、超過次數或錯誤，但不記電話、生日或病人編號。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **身分不能混用**：初診、回診與員工的身分各自分開；同一個請求同時帶員工與回診憑證就拒絕，系統不猜。重新開始預約時，清掉先前的回診資料。（[2026-10-05 AUD-01 預約身分上下文隔離](phase-1-decision-register.md#2026-10-05-aud-01-預約身分上下文隔離)）
 - **一般次數限制**：客人與未登入的讀取，每個網路位址每分鐘 60 次。已登入員工的讀取改算個人額度，每人每分鐘 60 次；已辨識身分的寫入每人每分鐘 30 次。超過時會告知多久後再試。（[STAFF-READ-QUOTA-2026-11-30](phase-1-decision-register.md#staff-read-quota-2026-11-30-已登入員工讀取改用自己的額度)、[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
-- **次數用完寫什麼**：寫「請 N 分鐘後再試」，照系統實際剩下的時間，不滿 1 分鐘寫 1 分鐘。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **次數用完寫什麼**：寫「請 N 分鐘後再試」，照系統實際剩下的時間，不滿 1 分鐘寫 1 分鐘。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **線上預約的總量**：數字由負責人看過實際量再定（待定）。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **網路位址不能當身分**：網路位址只用來計次數，不能證明是誰；安全檢查不依賴網路位址或入口。IPv6 用完整位址計算，不合併成網段。（[2026-11-02 Sol：INGRESS 方案 A 的來源驗…](phase-1-decision-register.md#2026-11-02-solingress-方案-a-的來源驗收單更正)、[2026-11-04：INGRESS K6 與 LIST 清單契約](phase-1-decision-register.md#2026-11-04ingress-k6-與-list-清單契約)）
 
@@ -634,7 +636,7 @@
 - **誰執行**：部署由負責人執行。正式專案建立後，AI 只拿唯讀身分，寫入由負責人在窗口執行。C1 測試環境維持現狀。（[LAUNCH-SIMPLIFY-2026-12-08](phase-1-decision-register.md#launch-simplify-2026-12-08法律審查網域委託契約與簽核方式)、[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
 - **預覽網址**：每次重新部署都要對該次的版本、專案、頻道與到期日重新核准，舊的核准不能沿用，也不能拿來發正式（live）頻道。（[Synthetic online preview authori…](phase-1-decision-register.md#synthetic-online-preview-authority---2026-07-21-deployment-status-updated-2026-07-27)）
 - **清理權限**：只撤回這次確認由我們加上的權限；原本就有的保留，狀況不明的先隔離，不盲目刪除。實際操作仍要另外核准。（[2026-10-31 Sol：四項來源決定及剩餘等待邊界](phase-1-decision-register.md#2026-10-31-sol四項來源決定及剩餘等待邊界)、[2026-11-06：合併授權與逐批核准邊界](phase-1-decision-register.md#2026-11-06合併授權與逐批核准邊界)）
-- **移除不再使用的舊東西**：同一次開窗分兩步：先查最近有沒有人用並停用，確認現在的服務正常，再刪。要刪的清單逐項寫出名稱、刪了能不能救回、裡面有沒有資料，由負責人當場看過才刪。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **移除不再使用的舊東西**：同一次開窗分兩步：先查最近有沒有人用並停用，確認現在的服務正常，再刪。要刪的清單逐項寫出名稱、刪了能不能救回、裡面有沒有資料，由負責人當場看過才刪。舊的日曆試行環境整個關掉，以前的預覽網址不留，都寫進同一份清單。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 
 ### 雲端環境
 
@@ -667,8 +669,8 @@
 - **切到還原的資料庫**：用設定切換，不必改程式；開窗時用合成資料演練一次。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
 - **停止寫入怎樣算停好**：預約頁暫停、三個排程暫停，等 5 分鐘，確認沒有還在送的。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **還原後核對什麼**：預約、客人、營業時間的筆數，抽 10 筆預約對紀錄，日曆核對沒有不明的差異。筆數每天自動記一次（還沒做）。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
-- **還原後補不回來的回診**：還原的時間點之後才約、又已經看完診的客人，當場約的回診用「以前來過、系統沒有資料」登記補建，並在還原紀錄寫下是哪幾筆、為什麼。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
-- **系統停擺時的紙本**：寫日期時間、姓名、電話、生日月日、初診或回診、看什麼、誰接的；恢復後櫃台照時間補登，主管核對，隔天碎掉。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **還原後補不回來的回診**：還原的時間點之後才約、又已經看完診的客人，當場約的回診用「以前來過、系統沒有資料」登記補建，並在還原紀錄寫下是哪幾筆、為什麼。還原前就有預約、後來改到當天看完又約了回診的，系統裡從來沒有看診紀錄才可以這樣補；有看診紀錄的系統會擋，改成打電話，由決策者簽收。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **系統停擺時的紙本**：寫日期時間、姓名、電話、生日月日、國籍（本國／外國）、初診或回診、看什麼、誰接的；恢復後櫃台照時間補登，主管核對，隔天碎掉。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 
 ### 告警、日誌與費用
 
@@ -736,13 +738,14 @@
 - **交付前的安全檢查**：交付前從攻擊者的角度檢查一輪對外入口。只讀程式，並在本機模擬器與 CI 用合成資料重現；對 C1 只做唯讀查詢、不送大量請求；不碰正式環境、試營運專案、真實資料與第三方系統，也不產出可以直接攻擊正式系統的工具。發現分為「交付前必修」與「之後修」。（[SCOPE-GOVERNANCE-2026-12-15](phase-1-decision-register.md#scope-governance-2026-12-15衝突時的先後範圍加減同一本帳交付前的攻擊者檢查)）
 - **程式碼安全掃描**：用固定版本的 Semgrep CE 掃描，沒過就不能合併，掃描的 commit 要和候選 commit 相同。正式上線評估前，或程式庫符合上傳掃描結果的資格時，重新評估掃描工具，以先到者為準。（[D-013 Branch protection: require…](phase-1-decision-register.md#d-013-branch-protection-required-check-plus-an-admin-bypass---2026-07-26)）
 - **安全掃描的例外**：只認核准清單 `security/sast-approved-suppressions.json` 上的條目，一筆只對一個結果。新增條目要先在登記簿記下負責人的核准；登記簿目前核准的是 `step-up.node.ts` 產生驗證碼那一行。（[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
+- **推送前金鑰掃描的例外**：寫在 `.f8-prepush-allow`，每一個檔都要負責人核准。CI 的金鑰掃描沒有這些例外，照舊全部掃。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **Safari（WebKit）測試偶發卡住**：第一次開頁逾時、重試後通過的，CI 可以放行，每個測試工作最多 3 個；其他失敗照舊擋下。到 2027-01-31 為止（暫行）：找到根因就修好並撤銷，要再延長得另立條目。（[E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08](phase-1-decision-register.md#e2e-webkit-goto-allowance-2026-12-08webkit-首次導覽逾時重試通過時不擋-ci)、[E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27](phase-1-decision-register.md#e2e-webkit-goto-allowance-ext-2026-12-27-webkit-首次導覽逾時的放行延到-2027-01-31)）
 - **已知限制的台帳（shortcut）**：最晚 2026-12-30 全部處理完，不延期。能升級的升級並附測試；改寫 `guard-commands.mjs` 與 `check-structure.mjs` 要先寫計畫；升級前提不在 AI 手上的兩筆，寫明升級條件並由負責人接受。（[SHORTCUT-LEDGER-2026-12-13](phase-1-decision-register.md#shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清)）
 - **網頁速度量測改用標準算法**：`lab-vitals.mjs` 要改用 web-vitals 套件，得先另經套件政策核准（待定）。（[SHORTCUT-LEDGER-2026-12-13](phase-1-decision-register.md#shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清)）
 
 ### 網頁下載量上限
 
-- **預約頁**（`/patient.html`，壓縮後）：總量 84.5 KiB；其中文件 7.5、程式 56、樣式 13.5、圖片 12 KiB。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)、[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-budget-2026-12-03e3-預約頁收尾後重評-patienthtml-stylesheettotal-與-indexhtml-scripttotal)、[2026-10-20 追記：診所資訊卡改放標題帶，只在第一步，卡…](phase-1-decision-register.md#2026-10-20-追記診所資訊卡改放標題帶只在第一步卡片內沒有文字連結)、[實作結果](phase-1-decision-register.md#實作結果2026-10-19gzip-實測)）
+- **預約頁**（`/patient.html`，壓縮後）：總量 86.5 KiB；其中文件 7.5、程式 56、樣式 13.5、圖片 12 KiB。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)、[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-budget-2026-12-03e3-預約頁收尾後重評-patienthtml-stylesheettotal-與-indexhtml-scripttotal)、[2026-10-20 追記：診所資訊卡改放標題帶，只在第一步，卡…](phase-1-decision-register.md#2026-10-20-追記診所資訊卡改放標題帶只在第一步卡片內沒有文字連結)、[實作結果](phase-1-decision-register.md#實作結果2026-10-19gzip-實測)）
 - **工作臺**（`/index.html`，壓縮後）：總量 114 KiB；其中文件 10、程式 80、樣式 18.5 KiB。登入後才載入的 517 B，12/3 的條目都算進程式與總量；12/14 把程式上限定為 72 KiB 時的實測沒有加上它，所以要不要照算（待確認）；現在的 80 KiB 加上它也沒超過。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)、[PERF-W12-FIXES-BUDGET-2026-12-14](phase-1-decision-register.md#perf-w12-fixes-budget-2026-12-14w12-修復合併後-indexhtml-的-script-預算)、[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-W2-MERGE-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-w2-merge-budget-2026-12-03e3-合併-w2-之後重評-indexhtml-scripttotal)、[PERF-E2B-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e2b-budget-2026-12-03e2b-後重評-indexhtml-scripttotal-與-patienthtml-stylesheet)）
 - **隱私頁**（`/privacy.html`，壓縮後）：總量 9.25 KiB，其中文件 5 KiB。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)、[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
 - **日曆連線部分**（工作臺開機就載入）：73,728 B。（[PERF-BUDGET-RELAX-2026-12-27](phase-1-decision-register.md#perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
@@ -969,7 +972,7 @@ a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診�
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
 9b50915acdd2 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
-3455da916c47 owner-answers-2026-12-28-預約客人資料與上線前的題目
+a6e166830aae owner-answers-2026-12-28-預約客人資料與上線前的題目
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
@@ -979,7 +982,7 @@ d2c7617bbde7 owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13
 0874f75efcf1 patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短
 8a96bc6b0592 patient-identity-fields-in-the-preview---2026-07-21--historical-superseded
 23e4617a289d patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示
-fe88bbede269 perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄
+2b17e57cfe4c perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄
 0e79184c600d perf-business-tab-2026-12-23商務桶放寬到-15-kib
 db891907afcf perf-business-tab-2026-12-27商務桶放寬到-16-kib
 70026a43d0ad perf-calendar-notices-2026-12-18日曆審核頁的通知區另立一桶
