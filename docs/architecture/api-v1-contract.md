@@ -60,9 +60,9 @@ Routes being mounted is not production, real-data or deployment authority.
 - `POST /v1/business-delivery/exports/:exportId/revoke`
 - `POST /v1/business-delivery/retention/archive`
 - `POST /v1/business-delivery/retention/restore`
-- `GET /v1/business-delivery/retention/identity-candidates`
-- `GET /v1/business-delivery/retention/identity-reviews` (newest 20; `hasMore` says whether others are not listed)
-- `POST /v1/business-delivery/retention/patient-search` (manager or system_admin session + CSRF; strict JSON body `{ q: string }`, never a URL query parameter; newest 20, `hasMore` as above)
+- `GET /v1/business-delivery/retention/identity-candidates` (`label` on the record and on each candidate: name, last 3 phone digits, birth month and day; absent when the name cannot be read)
+- `GET /v1/business-delivery/retention/identity-reviews` (newest 20, each with the same `label`; `hasMore` says whether others are not listed)
+- `POST /v1/business-delivery/retention/patient-search` (manager or system_admin session + CSRF; strict JSON body `{ q: string }`, never a URL query parameter; newest 20, `label` and `hasMore` as above)
 - `POST /v1/business-delivery/retention/confirm-identity`
 - `POST /v1/business-delivery/retention/permanent-delete`
 - `POST /v1/business-delivery/retention/legal-hold`

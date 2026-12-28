@@ -50,21 +50,38 @@ describe('privacy notice version manifest (P5)', () => {
     );
   });
 
-  // OWNER-ANSWERS-2026-12-27：線上預約不收需求標籤，第 3 版起告知不再提。
-  it('the current notice is privacy-v3 and never mentions the request tag', () => {
-    expect(CURRENT_PRIVACY_NOTICE_VERSION).toBe('privacy-v3');
+  // OWNER-ANSWERS-2026-12-28：第 4 版照系統真的存的資料重寫，還是草稿。
+  it('the current notice is privacy-v4 and still says it is a draft', () => {
+    expect(CURRENT_PRIVACY_NOTICE_VERSION).toBe('privacy-v4');
     const page = readFileSync(pageUrl, 'utf8');
-    expect(page).not.toMatch(/需求標籤|本次門診需求/);
-    // 舊版本照原文留著。
+    // 登記全名與信箱還是空格：空格沒填完，頁面就一定是草稿。
+    expect(page.match(/＿{6}/g)).toHaveLength(2);
+    expect(page).toContain('<dd>草稿，尚未生效</dd>');
+    expect(page).toContain('content="noindex, nofollow"');
+  });
+
+  // OWNER-ANSWERS-2026-12-27：線上預約不收需求標籤，第 3 版起告知不再提。
+  it('never mentions the request tag, and keeps the old texts as they were', () => {
+    expect(readFileSync(pageUrl, 'utf8')).not.toMatch(/需求標籤|本次門診需求/);
     expect(readFileSync(frozenUrl('privacy-v2'), 'utf8')).toContain(
       '本次門診需求標籤'
     );
   });
 
+  it('shows readers no internal code or drafting id', () => {
+    const text = readFileSync(pageUrl, 'utf8')
+      .replace(new RegExp('<!--[\\s\\S]*?-->', 'g'), '')
+      .replace(/<[^>]+>/g, '');
+    expect(text).not.toMatch(/D-0\d\d|asia-east1|-draft|privacy-v\d/);
+  });
+
   it('the displayed version string matches the manifest', () => {
-    const page = readFileSync(pageUrl, 'utf8');
-    expect(page).toContain(
-      `<dd>${PRIVACY_NOTICE_VERSIONS[CURRENT_PRIVACY_NOTICE_VERSION].displayVersion}</dd>`
+    // 只比讀者看到的字：日期另外包一塊，免得在窄螢幕拆成兩行。
+    const shown = readFileSync(pageUrl, 'utf8').match(
+      /<dt>版本<\/dt>\s*<dd>(.*?)<\/dd>/
+    )?.[1];
+    expect(shown?.replace(/<[^>]+>/g, '')).toBe(
+      PRIVACY_NOTICE_VERSIONS[CURRENT_PRIVACY_NOTICE_VERSION].displayVersion
     );
   });
 });

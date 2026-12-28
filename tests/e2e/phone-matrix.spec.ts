@@ -51,6 +51,7 @@ import {
   waitForScrollIdle
 } from './support/workbench';
 import { CALENDAR_NOTICE_LISTS } from './support/calendar-review.js';
+import { doubleText, strays } from './support/text-size';
 
 // PHONE-GATE：三個介面 × 狀態清單 × 六個視窗格，Chromium 與 WebKit 各跑一次
 // （WebKit 清單在 scripts/e2e-webkit-specs.mjs）。狀態清單是
@@ -270,7 +271,7 @@ const booking: Surface = {
       anchor: (page) =>
         page
           .locator('.policy-dialog-body')
-          .getByRole('heading', { name: '一、蒐集機構' }),
+          .getByRole('heading', { name: '一、誰在收您的資料' }),
       leave: async (page) => {
         await page.keyboard.press('Escape');
         await expect(page.locator('.policy-dialog')).toBeHidden();
@@ -1557,6 +1558,40 @@ test('找預約的列、改期、刪除確認：同一天只有一種寫法', as
     `陳小安 ${when}`
   );
 });
+
+// 告知裡有「Google：」「Instagram、」這種英文字緊接標點的地方：字放大兩倍時一行放不下，
+// 就會從標點前面斷開。視窗和隱私頁用同一份字，兩邊都量。
+for (const width of [320, 375, 390])
+  test(`告知 ${width} 寬：字放大兩倍，標點也不自己掉到下一行，不用左右捲`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const tidy = async (scope: string, scroller: string) => {
+      for (const percent of [100, 200]) {
+        await doubleText(page, percent);
+        expect(
+          await strays(page, `${scope} :is(h2, p, li, dt, dd)`),
+          `${scope} ${percent}%`
+        ).toEqual([]);
+        expect(
+          await page
+            .locator(scroller)
+            .evaluate((node) => node.scrollWidth - node.clientWidth),
+          `${scope} ${percent}% 左右捲`
+        ).toBe(0);
+      }
+    };
+    await page.goto('/privacy');
+    await tidy('main', 'html');
+
+    await page.goto('/booking');
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await page.locator('#open-privacy-policy').click();
+    await expect(page.locator('.policy-dialog-body')).toContainText('Google：');
+    await tidy('.policy-dialog-body', '.policy-dialog-body');
+  });
 
 for (const [file, panel, text] of [
   ['week-page', 'week-section', '本週頁目前無法載入，請檢查網路後再試一次。'],
