@@ -967,6 +967,25 @@ describe('patient self-service cancel window in a Firestore transaction', () => 
     );
   });
 
+  // 人已經在診所：客人頁上的取消不做，櫃台的照做；爽約誰都不能標。
+  it('leaves an arrived visit alone unless staff cancel it', async () => {
+    const row = db.collection(COLLECTIONS.appointments).doc(APPOINTMENT);
+    await row.update({ status: 'arrived' });
+    await expect(
+      cancelAs('patient', 'idem_arrived_patient_01', BEFORE_CUTOFF_AT)
+    ).rejects.toMatchObject({ code: 'TRANSITION_NOT_ALLOWED' });
+    await expect(
+      cancelAs('staff', 'idem_arrived_no_show_1', AFTER_CUTOFF_AT, 'no_show')
+    ).rejects.toMatchObject({ code: 'TRANSITION_NOT_ALLOWED' });
+    expect((await appointmentState())?.['status']).toBe('arrived');
+    expect((await slotState(SLOT_A))?.['reservationId']).toBe(APPOINTMENT);
+    expect((await db.collection(COLLECTIONS.auditEvents).get()).size).toBe(0);
+
+    await cancelAs('staff', 'idem_arrived_staff_001', AFTER_CUTOFF_AT);
+    expect((await appointmentState())?.['status']).toBe('cancelled');
+    expect((await slotState(SLOT_A))?.['reservationId']).toBeUndefined();
+  });
+
   it('refuses a new key once the cutoff has passed, although the appointment is already cancelled', async () => {
     await cancelAs('patient', 'idem_cancel_window_first', BEFORE_CUTOFF_AT);
 

@@ -162,6 +162,9 @@ export function planTransition(request, appointment, patientBookingGuard) {
     }
     if (request.expectedPatientId !== undefined) {
         assertWithinSelfCancelWindow(appointment.startsAt, request.requestedAt);
+        // Only staff may record that somebody came and left again.
+        if (appointment.status === 'arrived')
+            throw new DomainError('TRANSITION_NOT_ALLOWED', 'A patient cannot change a visit that has arrived.');
     }
     if (request.nhiCardMissing === true && request.transition !== 'complete') {
         throw new DomainError('INVALID_VALUE', 'Only a completion can record a missing NHI card.');
