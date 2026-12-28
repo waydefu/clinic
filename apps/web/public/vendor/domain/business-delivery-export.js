@@ -100,8 +100,10 @@ function safeCellText(value) {
     // Spreadsheet viewers may calculate a cell that begins with one of these
     // characters. An apostrophe in front keeps the value as it is and makes it
     // plain text. Whitespace and invisible characters before it do not count,
-    // and the full-width forms are the same characters.
-    return /^[\s\p{Cf}\p{DI}]*[=+\-@＝＋－＠]/u.test(text) ? `'${text}` : text;
+    // and the full-width, small and minus-sign forms are the same characters.
+    return /^[\s\p{Cf}\p{DI}]*[=+\-@＝＋－＠﹦﹢﹣﹫−]/u.test(text)
+        ? `'${text}`
+        : text;
 }
 function csvCell(value) {
     const text = safeCellText(value);
