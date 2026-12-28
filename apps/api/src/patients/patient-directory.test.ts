@@ -655,8 +655,10 @@ describe('phone + month-day identity (BOOKING-MINIMIZATION-2026-09-22)', () => {
     const directory = new InMemoryPatientDirectory();
     const key = opaqueLookupIdentity(INTAKE.phone, INTAKE.birthDate);
     directory.lookup.set(key, ['patient_001', 'patient_002']);
-    directory.followUp.set('patient_001', { required: true });
-    directory.followUp.set('patient_002', { required: true });
+    for (const id of ['patient_001', 'patient_002']) {
+      directory.patients.set(id, { name: INTAKE.name });
+      directory.followUp.set(id, { required: true });
+    }
     await expect(
       directory.lookupReturn('0900000001', '--01-15', NOW, () => 'session')
     ).resolves.toBeUndefined();
