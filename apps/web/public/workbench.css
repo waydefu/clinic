@@ -840,7 +840,6 @@ a.button {
 /* 全域狀態列：sticky 讓它在整頁任何捲動位置都看得到。長頁面上只放頂端
    等於沒有回饋——操作者在表單位置看不到成功或失敗。top 需讓出上方導覽列。 */
 .status-banner {
-  align-items: center;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -850,7 +849,12 @@ a.button {
   font-size: var(--text-body);
   font-weight: var(--weight-bold);
   margin: var(--space-xs) 0 var(--space-sm);
+  /* 放大文字時，長句比整個畫面還高，會把下面全部蓋住：最高四成，其餘在裡面捲。用網址列還在時的
+     畫面高度（svh），網址列收放時不跟著變，頁面不會跳。 */
+  max-height: 40vh;
+  max-height: 40svh;
   min-height: 2.9rem;
+  overflow-y: auto;
   padding: var(--space-xs) var(--space-sm);
   position: sticky;
   top: var(--space-2xs);
@@ -875,6 +879,11 @@ a.button {
 }
 .status-banner:empty::before {
   display: none;
+}
+/* 上下置中；比框還高時從第一行開始（align-items: center 會把上半截切掉，捲不到）。 */
+.status-banner::before,
+.status-banner > * {
+  margin-block: auto;
 }
 .status-banner::before {
   background: var(--forest);
@@ -908,6 +917,29 @@ a.button {
 }
 .status-banner[data-state='error']::before {
   background: var(--danger);
+}
+/* 下面還有字：用同一個底色把最後一行蓋淡，才看得出沒有講完；捲到底就沒有（標記由
+   admin-bootstrap.js 加上）。 */
+.status-banner[data-more] > span,
+.status-banner[data-more] > span::after {
+  background: inherit;
+}
+.status-banner[data-more] > span::after {
+  bottom: calc(var(--space-xs) * -1);
+  content: '';
+  display: block;
+  height: var(--space-xl);
+  margin-top: calc(var(--space-xl) * -1);
+  -webkit-mask-image: linear-gradient(transparent, var(--ink));
+  mask-image: linear-gradient(transparent, var(--ink));
+  pointer-events: none;
+  position: sticky;
+}
+/* 手機橫放時畫面很矮：焦點移到欄位時，也讓開黏著的訊息（直放的在下面 48rem 那一段）。 */
+@media (max-height: 34rem) {
+  html {
+    scroll-padding-top: calc(var(--status-height, 0px) + var(--space-xs));
+  }
 }
 /* 成功的訊息看過了：回到原來的位置，捲動時不再黏著。 */
 .status-banner[data-state][data-settled] {
@@ -1304,7 +1336,12 @@ a.button {
   /* 成功或錯誤的結果訊息要留在視窗內（建立預約後表單收起、頁面停在頁尾，
      static 的訊息會在畫面外）；info 狀態維持 static。 */
   .status-banner {
+    /* 只放大文字時，左右的空白不跟著放大，一行才放得下字；一般字級就是原本的大小。 */
+    padding-inline: min(var(--space-sm), 5vw);
     position: static;
+  }
+  .status-banner::before {
+    margin-right: min(var(--space-xs), 4vw);
   }
   .status-banner[data-state='success'],
   .status-banner[data-state='error'] {
@@ -1463,6 +1500,11 @@ a.button {
 .phrase::after {
   content: '\200b';
   content: '\200b' / '';
+}
+/* 月日、星期、時間黏成一塊；整塊比一行還寬（放大文字）才從這裡換行。 */
+.glue::before {
+  content: '\2060';
+  content: '\2060' / '';
 }
 /* styles.css 讓下拉可以比選項文字窄（min-width: 0）；WebKit 不會自己裁掉放不下的
    選項文字，它會撐出頁面的水平捲動（320 寬、文字 200% 時多出 34px，E2b 第四輪 #1）。 */

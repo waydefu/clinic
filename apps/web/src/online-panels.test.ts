@@ -325,8 +325,9 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     ]);
     const filters = { status: 'all', kind: 'all', query: '' };
     const html = renderAppointments(state, filters);
-    expect(html).toContain('2031年1月8日（三）10:00');
-    expect(html).toContain('>10月15日（二）10:00');
+    expect(words(html)).toContain('2031年1月8日（三）10:00');
+    expect(words(html)).toContain('10月15日（二）10:00');
+    expect(words(html)).not.toContain('2030年');
     expect(
       notRequiredPrompt(
         {

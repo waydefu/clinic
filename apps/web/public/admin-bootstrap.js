@@ -851,12 +851,26 @@ function setText(node, text) {
 
 // 手機上成功、錯誤訊息黏在頂端；長句或放大文字時比預留的 8rem 高，捲動與焦點
 // 定位要讓出它的實際高度，否則蓋住下方欄位（E2b 第三輪 #2，見 workbench.css）。
-new ResizeObserver(() =>
+function fitStatus() {
+  const { status } = elements;
   document.documentElement.style.setProperty(
     '--status-height',
-    `${elements.status.offsetHeight}px`
-  )
-).observe(elements.status);
+    `${status.offsetHeight}px`
+  );
+  const { overflowY, paddingBottom } = getComputedStyle(status);
+  const more = status.scrollHeight - status.clientHeight;
+  // 長到要在裡面捲、又沒有按鈕可以停：Tab 停得到，用鍵盤也捲得到底。只給報讀的（縮成 1px、
+  // overflow: hidden）不算，不然會停在看不見的地方。
+  const long = more > 0 && overflowY === 'auto';
+  status.tabIndex = long && !status.querySelector('button') ? 0 : -1;
+  // 下面還有字（只剩底部的空白不算）：最後一行淡掉，才看得出沒有講完（workbench.css）。
+  status.toggleAttribute(
+    'data-more',
+    long && more - status.scrollTop > Number.parseFloat(paddingBottom)
+  );
+}
+new ResizeObserver(fitStatus).observe(elements.status);
+elements.status.addEventListener('scroll', fitStatus, { passive: true });
 
 // 手機底部選單也一樣：只放大文字時它會變高，頁尾的留白跟著實際高度走。鍵盤叫出來、選單
 // 收起時（高度 0）維持原本的留白，頁面不會跳。電腦的側欄不算。
@@ -911,6 +925,7 @@ function writeMessage(text, tone = 'info', anchorId, retry) {
     target.hidden = false;
   }
   const retryTarget = target ?? elements.status;
+  elements.status.scrollTop = 0; // 新的一句從頭看
   if (retry !== undefined) {
     const retryButton = document.createElement('button');
     retryButton.className = 'button button-tertiary inline-retry';
@@ -921,6 +936,8 @@ function writeMessage(text, tone = 'info', anchorId, retry) {
     });
     retryTarget.append(' ', retryButton);
   }
+  // 框一樣高、只有字換了，量高度的那個不會通知。
+  fitStatus();
 }
 
 /**
@@ -960,7 +977,6 @@ async function runUiAction({
   const restoreFocus = (preferred) => {
     if (control === undefined || document.activeElement !== document.body)
       return;
-    elements.status.tabIndex = -1;
     // 依序試，focus() 沒成功（隱藏、停用）就換下一個。
     for (const target of [
       preferred,
@@ -2080,6 +2096,15 @@ async function startOnline() {
     }
   });
 }
+// 從日曆審核帶過來的那一筆：要排在下面等下載的那一行之前開始聽。審核頁可能先畫好，人已經按了，
+// 晚一步聽就漏掉，畫面上什麼都沒有。
+window.addEventListener('beauessence:calendar-booking-suggestion', (event) => {
+  setBookingSuggestion(event.detail);
+});
+window.addEventListener('beauessence:calendar-booking-takeover', (event) => {
+  setBookingTakeover(event.detail);
+});
+
 // 下載失敗的模組在同一頁不能再載一次，只能重新載入；不接著開機，免得少了
 // 更新與諮詢師還像正常的樣子。
 let onlineFailure;
@@ -2351,10 +2376,6 @@ async function setBookingSuggestion(detail) {
     await page.openSuggestion(bookingContext, detail);
 }
 
-window.addEventListener('beauessence:calendar-booking-suggestion', (event) => {
-  setBookingSuggestion(event.detail);
-});
-
 // 日曆審核按「新增這筆預約」：候選編號、事件的時間與伺服器讀出來的標題資料。
 // 只經過這個事件（記憶體）；不放進網址、瀏覽器儲存或 console。
 const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -2381,10 +2402,6 @@ async function setBookingTakeover(detail) {
   if (page !== undefined && state?.workspace?.authenticated === true)
     await page.openTakeover(bookingContext, detail);
 }
-
-window.addEventListener('beauessence:calendar-booking-takeover', (event) => {
-  setBookingTakeover(event.detail);
-});
 
 for (const shortcut of document.querySelectorAll('[data-booking-shortcut]')) {
   shortcut.addEventListener('click', () => openOrdinaryBookingWorkflow());
@@ -2452,6 +2469,8 @@ function focusRow(id, headingId) {
   });
 }
 
+/** 第幾次按名字要打開卡片：第一次要等下載，等的時候又按了一次，只有最後那一次算數。 */
+let cardPress = 0;
 // 按週格上的名字：在原地展開那一筆（再按一次收起）；週格上沒有的才去找預約頁。
 elements['week-view'].addEventListener('click', async (event) => {
   if (event.target.closest('[data-week-retry]') !== null) {
@@ -2462,8 +2481,18 @@ elements['week-view'].addEventListener('click', async (event) => {
   const button = event.target.closest('[data-week-event]');
   if (button === null) return;
   const id = button.dataset.weekEvent;
+  const press = ++cardPress;
   const module = await loadCard();
-  if (module === undefined) return;
+  // 等下載的時候換到別頁或別週、又按了別的：不打開，也不留一個空的框。
+  if (
+    module === undefined ||
+    press !== cardPress ||
+    activePanel !== 'week-section' ||
+    elements['week-view'].querySelector(
+      `[data-week-event="${CSS.escape(id)}"]`
+    ) === null
+  )
+    return;
   // 同一筆可能開在別頁（例如剛按過「看這一筆」）：在這一頁開著才是要收起。
   if (weekOpenId === id && module.openCardId() === id) {
     await module.closeAppointmentCard();
@@ -2477,8 +2506,10 @@ elements['week-view'].addEventListener('click', async (event) => {
   setWeekOpenId(id);
   renderWeek();
   // 展開的過程中週格若被別處重畫，卡片會接到已經換掉的那一列：再接一次。
-  let opened = await openCardFor(id);
-  if (opened && module.openCardId() !== id) opened = await openCardFor(id);
+  let opened = await openCardFor(id, press);
+  if (press !== cardPress) return;
+  if (opened && module.openCardId() !== id)
+    opened = await openCardFor(id, press);
   if (opened) {
     // 載得慢時，人可能已經按到別處：焦點還在剛按的那一格才移過去。
     const now = document.activeElement;
@@ -2620,12 +2651,13 @@ function cardRow(id) {
 }
 
 /** 把那一筆預約的列展開成卡片；那一列不在畫面上（被篩掉、在別頁）就回 false。 */
-async function openCardFor(id) {
+async function openCardFor(id, press = ++cardPress) {
   // 每次等完才找那一列：等的時候清單可能重畫，先找到的那一列就不在畫面上了。
   const from = activePanel;
   const module = await loadCard();
-  // 下載時換到別頁了：不在新的一頁自己打開。
-  if (module === undefined || activePanel !== from) return false;
+  // 下載時換到別頁、又按了別的：不打開。
+  if (module === undefined || press !== cardPress || activePanel !== from)
+    return false;
   const shown = cardRow(id);
   if (shown === undefined) return false;
   // 開著別張、有沒存的內容會先問。
@@ -2652,10 +2684,14 @@ onRows('click', async (event) => {
   const trigger = event.target.closest('[data-appointment-open]');
   if (trigger === null) return;
   const id = trigger.dataset.appointmentOpen;
+  const from = activePanel;
+  const press = ++cardPress;
   const module = await loadCard();
-  if (module === undefined) return;
+  // 下載時換到別頁、又按了別的：不打開。
+  if (module === undefined || press !== cardPress || activePanel !== from)
+    return;
   if (trigger.closest('.is-open') !== null) await module.closeAppointmentCard();
-  else await openCardFor(id);
+  else await openCardFor(id, press);
 });
 onRows('click', async (event) => {
   const button = event.target.closest('[data-card-reschedule]');
