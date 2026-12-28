@@ -1977,8 +1977,8 @@ test.describe('設定頁既有操作都還在', () => {
         await expect(send(page)).toBeEnabled();
       });
 
-      const PUBLISHING = '正在發布營業時間，請稍候。';
-      const DISCARDING = '正在捨棄還沒發布的修改，請稍候。';
+      const PUBLISHING = '還沒加入：正在發布營業時間，請稍候。';
+      const DISCARDING = '還沒加入：正在捨棄還沒發布的修改，請稍候。';
       const day = (page: Page) =>
         page.locator('#date-exception-form button[type="submit"]');
       /** 沒有收下，也說了為什麼：頂端和按的那個地方都看得到，填的還在，焦點不動。 */

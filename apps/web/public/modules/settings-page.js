@@ -3,6 +3,7 @@ import {
   readAnnouncementDraft,
   saveAnnouncement
 } from './announcement-transport.js';
+import { STILL_RUNNING } from './async-action.js';
 import {
   chineseDate,
   exceptionText,
@@ -88,8 +89,8 @@ let replaced = false;
 let told; // 別人發布的這一版已經說過了：底部不再提。
 let busy = 0; // 存草稿、發布、捨棄還沒有結果的有幾筆：有就都不能按「發布」「放棄」。
 let doing = ''; // 發布或捨棄還沒有結果：說明是哪一種。這時不收「加入」「刪除」。
+const refused = new Set(); // 這段時間按了、沒有收的：「還沒加入」「未刪除」…
 let queue = Promise.resolve(); // 存草稿排隊做。
-let lost = 0; // 沒存成的有幾次
 const forgetBlock = () => {
   publishBlock = '';
   replaced = false;
@@ -302,6 +303,8 @@ function showTheirs(ctx, draft, title = '別人剛存的公告') {
   );
   box.hidden = false;
 }
+const NOTICE_TAKEN =
+  '公告沒有存到：別人剛改過公告。你寫的還在；要用你的，再按一次儲存。';
 // 衝突後：欄位留著，只把版本號換成最新並顯示別人那一版；讀不到就維持原樣並說明。
 async function keepMineShowTheirs(ctx, latest) {
   try {
@@ -310,7 +313,7 @@ async function keepMineShowTheirs(ctx, latest) {
     showTheirs(ctx, theirs);
   } catch {
     ctx.message(
-      '別人剛改過公告，現在讀不到最新內容，請稍後再存。',
+      '公告沒有存到：別人剛改過公告，現在讀不到最新內容，請稍後再存。',
       'error',
       'announcement-form-status'
     );
@@ -500,11 +503,57 @@ export function bindSettingsPages(ctx) {
    * 發布或捨棄：送出去就不收別的修改，不然會根據舊的版本、或和它互相蓋掉。說完結果才算有結果
    * （onSuccess、failureMessage 清掉），中間正好按下的也不收。
    */
+  let since; // 開始發布或捨棄時，頂端是哪一句
   const alone = (text, send) => {
     const run = whileBusy(send);
     return () => {
       doing = text;
+      refused.clear();
+      since = elements.status.firstChild;
       return run();
+    };
+  };
+  // 按了、沒做到，那一句就要一直看得到：後來才有結果的別筆不能把它蓋掉，兩件一起說。
+  /** `was`（那時頂端的那一句）以後多出來的「沒做到」；沒有就是空字串。 */
+  const undoneSince = (was) => {
+    const { firstChild, dataset } = elements.status;
+    const text = firstChild?.textContent ?? '';
+    // 「仍在處理中」說的是還沒有結果的那一筆自己。
+    return firstChild === was ||
+      dataset.state !== 'error' ||
+      text.endsWith(STILL_RUNNING)
+      ? ''
+      : text;
+  };
+  const withUndone = (undone, text) =>
+    undone === '' ? text : `${undone} ${text}`;
+  const sayDone = (undone, text, anchorId) =>
+    undone === ''
+      ? message(text, 'success', anchorId)
+      : message(
+          withUndone(undone, text),
+          'error',
+          document.querySelector(
+            '.form-status[data-state="error"]:not([hidden])'
+          )?.id
+        );
+  const notTaken = () => `${[...refused].join('、')}：${doing}`;
+  /** 發布或捨棄有結果了，又可以按了：回傳這段時間沒做到的。 */
+  const settled = () => {
+    const others = undoneSince(since).replace(notTaken(), '').trim();
+    const again =
+      refused.size > 0 ? `${[...refused].join('、')}：請再按一次。` : '';
+    doing = '';
+    return again !== '' && others !== ''
+      ? `${again} ${others}`
+      : again + others;
+  };
+  /** 按「重試」又一樣沒做到：說是第幾次，才看得出剛才那一下有做。 */
+  const countTries = () => {
+    let tries = 0;
+    return ({ retryable }) => {
+      tries += 1;
+      return retryable && tries > 1 ? `（試了 ${tries} 次）` : '';
     };
   };
   async function updateDraft(
@@ -516,7 +565,8 @@ export function bindSettingsPages(ctx) {
   ) {
     // 填的都留著，有結果以後再按一次。
     if (doing !== '') {
-      message(doing, 'info', anchorId);
+      refused.add(failurePrefix);
+      message(notTaken(), 'error', anchorId);
       return false;
     }
     // 一併送畫面草稿所根據的已發布版本：背景重讀看到的新版本可能還沒套用到
@@ -525,7 +575,8 @@ export function bindSettingsPages(ctx) {
     const { draftDirty, draftBaseVersion, publishedVersion } =
       ctx.state.scheduleMeta;
     const baseVersion = draftDirty ? draftBaseVersion : publishedVersion;
-    let before; // 按下去（或按「重試」）那時已經有幾次沒存成
+    let was; // 按下去（或按「重試」）那時頂端是哪一句
+    const tried = countTries();
     let draft;
     // 等前一筆有結果，才從那時的草稿改起：兩筆不會互相蓋掉。
     const change = async () => {
@@ -548,17 +599,21 @@ export function bindSettingsPages(ctx) {
       pendingLabel: '儲存中…',
       anchorId,
       action: () => {
-        before = lost;
+        was = elements.status.firstChild;
         return save();
       },
-      // 排在前面的沒存成：那一句和它的「重試」留著，不用這一筆的蓋掉。
+      // 排在前面的沒存成、等的時候又按了別的沒做到：那一句和它的「重試」留著，不用這一筆的蓋掉。
       onSuccess: () => {
-        if (lost === before) message(text, 'success', anchorId);
+        if (undoneSince(was) === '') message(text, 'success', anchorId);
       },
       failureMessage: (error) => {
-        const earlier = lost === before ? '' : ' 前一筆也沒存成，請再做一次。';
-        lost += 1;
-        return `${failurePrefix}：${error.message}${earlier}`;
+        const said = `${failurePrefix}：${error.message}`;
+        if (error.code === 'REQUEST_ALREADY_PENDING') return said;
+        const other = undoneSince(was);
+        // 同一個原因就不寫兩遍。
+        return other.includes(error.message)
+          ? `${said}${tried(error)} 前一筆也沒存成，請再做一次。`
+          : withUndone(other, `${said}${tried(error)}`);
       }
     });
   }
@@ -683,7 +738,7 @@ export function bindSettingsPages(ctx) {
     const stay = now.some(same);
     if (stay && badTimes('weekly', '還沒改')) return;
     const problem = !stay
-      ? '這段已經不在了，請先按「先不改」再看一次。'
+      ? '還沒改：這段已經不在了，請先按「先不改」再看一次。'
       : now.some(
             (item) =>
               !same(item) &&
@@ -791,13 +846,13 @@ export function bindSettingsPages(ctx) {
   syncExceptionHours();
 
   /** 確認框問的是 `asked`，背景已經換成別的：不動它，請人再看一次。 */
-  const dayChanged = (asked, anchorId) => {
+  const dayChanged = (asked, anchorId, prefix) => {
     const now = ctx.state.scheduleDraft.dateExceptions.find(
       (item) => item.date === asked.date
     );
     if (now !== undefined && exceptionText(now) === exceptionText(asked))
       return false;
-    message('這一天剛剛被改過，請再看一次。', 'error', anchorId);
+    message(`${prefix}：這一天剛剛被改過，請再看一次。`, 'error', anchorId);
     return true;
   };
   elements['date-exception-form'].addEventListener('submit', async (event) => {
@@ -832,7 +887,8 @@ export function bindSettingsPages(ctx) {
       ))
     )
       return;
-    if (replaced && dayChanged(old, 'date-exception-form-status')) return;
+    if (replaced && dayChanged(old, 'date-exception-form-status', '還沒加入'))
+      return;
     await updateDraft(
       (draft) => {
         draft.dateExceptions = [
@@ -966,7 +1022,8 @@ export function bindSettingsPages(ctx) {
         draftNow.dateExceptions.find(
           (item) => item.date === exception.dataset.removeException
         ),
-        'schedule-toolbar-status'
+        'schedule-toolbar-status',
+        '未刪除'
       )
     )
       return;
@@ -980,7 +1037,7 @@ export function bindSettingsPages(ctx) {
         .find(inDay)
         ?.intervals.some(sameSlot)
     )
-      return message(GONE, 'error', 'schedule-toolbar-status');
+      return message(`未刪除：${GONE}`, 'error', 'schedule-toolbar-status');
     await updateDraft(
       (draft) => {
         if (weekly !== null) {
@@ -1080,6 +1137,7 @@ export function bindSettingsPages(ctx) {
     )
       return;
     let own; // 伺服器收下的是第幾版
+    const tried = countTries();
     await runUiAction({
       control: elements['publish-schedule'],
       pendingLabel: '發布中…',
@@ -1092,20 +1150,20 @@ export function bindSettingsPages(ctx) {
         })
       ),
       onSuccess: () => {
-        doing = '';
+        const undone = settled();
         renderScheduleDock(ctx); // 沒有草稿了：按鈕照樣不能按
         // 回應沒收到、按「重試」才收到的那一次：中間可能有別人又發布了。
-        message(
+        sayDone(
+          undone,
           ctx.state.scheduleMeta.publishedVersion > own
             ? '你的營業時間已發布，之後其他主管又發布了新版，現在用的是新版。'
             : '營業時間已發布，客人預約頁的時段已跟著更新。',
-          'success',
           'schedule-toolbar-status'
         );
       },
       failureMessage: (error) => {
-        doing = '';
-        const said = `${isOrphanError(error) ? '還不能發布' : '未發布'}：${error.message}`;
+        const undone = settled();
+        const said = `${isOrphanError(error) ? '還不能發布' : '未發布'}：${error.message}${tried(error)}`;
         // 伺服器不收：原因與怎麼處理留在發布列上。斷線、逾時照平常的寫，旁邊有「重試」。
         forgetBlock();
         if (!error.retryable) {
@@ -1118,7 +1176,7 @@ export function bindSettingsPages(ctx) {
         // 訊息寫好、焦點還完以後（按「重試」的那一次也會走到這裡）。
         if (gone && sameOut(ctx.state, sent)) {
           queueMicrotask(() => {
-            message(SAME, 'success');
+            sayDone(undone, SAME);
             leaveDock(
               [document.body, elements.status].includes(document.activeElement)
             );
@@ -1129,7 +1187,14 @@ export function bindSettingsPages(ctx) {
         // 草稿在等的時候就換掉了：「發布」已經停用，焦點交給「知道了」。
         if (replaced && document.activeElement === document.body)
           elements['schedule-replaced-seen'].focus({ preventScroll: true });
-        return error.retryable || gone ? topLine(ctx, said) : topLine(ctx);
+        const line = withUndone(
+          undone,
+          error.retryable || gone ? topLine(ctx, said) : topLine(ctx)
+        );
+        // 底部那一塊只寫發布的原因：另一件沒做到的，頂端要看得到。
+        if (undone !== '' && publishBlock !== '')
+          queueMicrotask(() => message(line, 'error'));
+        return line;
       },
       // 那一塊會一直留著：同一件事只看得到一次。
       shownElsewhere: () => publishBlock !== ''
@@ -1144,6 +1209,7 @@ export function bindSettingsPages(ctx) {
       }))
     )
       return;
+    const tried = countTries();
     await runUiAction({
       control: elements['discard-schedule'],
       pendingLabel: '捨棄中…',
@@ -1154,18 +1220,16 @@ export function bindSettingsPages(ctx) {
         post('/schedule/discard', {}, forgetBlock)
       ),
       onSuccess: () => {
-        doing = '';
+        const undone = settled();
         renderScheduleDock(ctx);
-        message(
+        sayDone(
+          undone,
           '未發布營業時間變更已捨棄。',
-          'success',
           'schedule-toolbar-status'
         );
       },
-      failureMessage: (error) => {
-        doing = '';
-        return `未能捨棄：${error.message}`;
-      }
+      failureMessage: (error) =>
+        withUndone(settled(), `未能捨棄：${error.message}${tried(error)}`)
     });
   });
 
@@ -1290,7 +1354,11 @@ export function bindSettingsPages(ctx) {
     if (ctx.state.online === true) {
       const bad = unsavableText(fields);
       if (bad !== undefined)
-        return message(bad, 'error', 'announcement-form-status');
+        return message(
+          `公告沒有存到：${bad}`,
+          'error',
+          'announcement-form-status'
+        );
       // 逾時後再按一次要帶同一把鍵（內容沒變），伺服器才會當成同一次。
       const fingerprint = JSON.stringify([announcementRevision, fields]);
       if (announcementKey?.fingerprint !== fingerprint)
@@ -1298,16 +1366,20 @@ export function bindSettingsPages(ctx) {
           fingerprint,
           value: `idem_${crypto.randomUUID().replaceAll('-', '')}`
         };
+      let was;
+      const tried = countTries();
       await runUiAction({
         control: event.submitter,
         pendingLabel: '儲存中…',
         anchorId: 'announcement-form-status',
-        action: () =>
-          saveAnnouncement({
+        action: () => {
+          was = elements.status.firstChild;
+          return saveAnnouncement({
             expectedRevision: announcementRevision,
             ...fields,
             idempotencyKey: announcementKey.value
-          }),
+          });
+        },
         onSuccess: (saved) => {
           announcementKey = undefined;
           // 用同一把鍵重送時，伺服器可能回「現在的內容」（別人改過的）：不一樣就不能說已儲存。
@@ -1318,29 +1390,32 @@ export function bindSettingsPages(ctx) {
           ) {
             keepMineShowTheirs(ctx, saved);
             return message(
-              '別人剛改過公告。你寫的還在；要用你的，再按一次儲存。',
+              withUndone(undoneSince(was), NOTICE_TAKEN),
               'error',
               'announcement-form-status'
             );
           }
           announcementRevision = saved.revision;
           theirsBlock(ctx).hidden = true;
-          message(
+          sayDone(
+            undoneSince(was),
             fields.status === 'published'
               ? '公告已儲存，客人看得到了。'
               : '公告已存成草稿，客人看不到。',
-            'success',
             'announcement-form-status'
           );
         },
         failureMessage: (error) => {
-          if (error.code === 'CONFLICT') {
-            keepMineShowTheirs(ctx);
-            return '別人剛改過公告。你寫的還在；要用你的，再按一次儲存。';
-          }
-          if (error.code === 'VALIDATION_FAILED')
-            return '公告沒有存到：標題或內容有不能用的字，請拿掉特殊符號或表情符號再存。';
-          return `公告沒有存到：${error.message}`;
+          if (error.code === 'CONFLICT') keepMineShowTheirs(ctx);
+          const said =
+            error.code === 'CONFLICT'
+              ? NOTICE_TAKEN
+              : error.code === 'VALIDATION_FAILED'
+                ? '公告沒有存到：標題或內容有不能用的字，請拿掉特殊符號或表情符號再存。'
+                : `公告沒有存到：${error.message}${tried(error)}`;
+          return error.code === 'REQUEST_ALREADY_PENDING'
+            ? said
+            : withUndone(undoneSince(was), said);
         }
       });
       return;

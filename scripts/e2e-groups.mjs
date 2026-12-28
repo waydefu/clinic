@@ -34,6 +34,7 @@ export const E2E_GROUPS = {
     'business-boot-race.spec.ts',
     'business-step-up.spec.ts',
     'settings-pages.spec.ts',
+    'settings-undone.spec.ts',
     'calendar-pilot-correction.spec.ts',
     'calendar-steps.spec.ts',
     'workbench-followup.spec.ts'

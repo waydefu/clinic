@@ -14,6 +14,9 @@ export function latestTurn() {
   };
 }
 
+/** 同一顆還沒有結果又按了一次。 */
+export const STILL_RUNNING = '這項操作仍在處理中。';
+
 /**
  * Runs one UI action at a time, exposing both visual and accessibility state.
  * Retry is returned only for errors explicitly marked retryable by the client.
@@ -42,7 +45,7 @@ export async function runPendingAction({
   if (control?.dataset.busy === 'true') {
     return {
       ok: false,
-      error: new ApiClientError('這項操作仍在處理中。', {
+      error: new ApiClientError(STILL_RUNNING, {
         code: 'REQUEST_ALREADY_PENDING'
       })
     };
