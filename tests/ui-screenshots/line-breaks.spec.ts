@@ -8,7 +8,10 @@ import { expect, test } from '../e2e/support/test';
 import { serve, visit } from '../e2e/support/followup';
 import { doubleText, settle } from '../e2e/support/text-size';
 import {
+  chooseCalendarSlot,
+  chooseWho,
   login,
+  openCard,
   settingsReady,
   showAllAppointments,
   showPanel,
@@ -134,5 +137,70 @@ for (const [width, percent] of [[320, 100], [390, 100], [1024, 100], [1280, 100]
     const blocked = page.locator('#schedule-publish-blocked');
     await expect(blocked).toContainText('12/31');
     await take(page, '發布被擋', width, percent, blocked);
+  });
+}
+
+// 文字放大 200% 時，頂端的長訊息蓋住多少：停在正在填的那一格上拍。
+const TAKEN = '這個時段剛被預約走或已無法預約，請另選時段。';
+for (const width of [320, 390]) {
+  const begin = async (page, seed) => {
+    await start(page, width, 844, seed);
+    await doubleText(page, 200);
+  };
+  const onto = async (page, name, target) => {
+    await target.evaluate((node) => {
+      node.focus({ preventScroll: true });
+      node.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    });
+    await take(page, `頂端訊息蓋住多少-${name}`, width, 200);
+  };
+  test(`蓋住 回診 ${width}`, async ({ page }) => {
+    await begin(page, {
+      rows: [row('appointment_1', '林淑芬', '0912345678', TODAY, '10:00', 'completed')]
+    });
+    await refuse(page, '**/v1/bookings/appointment_1/**', LONG);
+    await showPanel(page, 'follow-up-section');
+    await page.locator('[data-followup-row="appointment_1"]').getByRole('button', { name: '登錄回診' }).click();
+    const form = page.locator('[data-follow-up-form="appointment_1"]');
+    await form.locator('select[name="status"]').selectOption('not_required');
+    await form.locator('.follow-up-submit button').last().click();
+    await expect(page.locator('#status')).toContainText('這位患者');
+    await onto(page, '回診', form.locator('.follow-up-submit button').last());
+  });
+  test(`蓋住 找預約 ${width}`, async ({ page }) => {
+    await begin(page, {
+      rows: [row('appointment_1', '林淑芬', '0912345678', TODAY, '15:00', 'confirmed')]
+    });
+    await refuse(page, '**/v1/bookings/appointment_1/**', TAKEN);
+    await showPanel(page, 'appointments-section');
+    const card = page.locator('#appointments [data-appointment-card="appointment_1"]');
+    await openCard(card);
+    await card.locator('[data-card-reschedule]').first().click();
+    const form = card.locator('form[data-reschedule-form]');
+    await chooseWho(form);
+    await chooseCalendarSlot(form);
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('未改期');
+    await onto(page, '找預約', form.locator('[data-slot-day]:not(.is-empty)').first());
+  });
+  test(`蓋住 建立預約 ${width}`, async ({ page }) => {
+    await begin(page, { rows: [] });
+    await page.route('**/v1/bookings', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 409, json: { error: { code: 'SLOT_TAKEN', message: TAKEN } } })
+        : route.fallback()
+    );
+    await showPanel(page, 'booking-section');
+    await chooseCalendarSlot(page.locator('#slots'));
+    await page.locator('#booking-name').fill('陳志豪');
+    await page.locator('#booking-phone').fill('0922187654');
+    await page.locator('#booking-birth-month').fill('5');
+    await page.locator('#booking-birth-day').fill('20');
+    await page.locator('#booking-nationality [value="domestic"]').check({ force: true });
+    await page.locator('#booking-items [data-booking-item]').first().check({ force: true });
+    await page.locator('#booking-notice-channel [value="phone"]').check({ force: true });
+    await page.locator('#booking-form button[type="submit"]').click();
+    await expect(page.locator('#booking-form-status')).toBeVisible();
+    await onto(page, '建立預約', page.locator('#booking-phone'));
   });
 }
