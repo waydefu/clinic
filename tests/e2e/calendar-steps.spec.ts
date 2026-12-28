@@ -983,9 +983,19 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
     await guest(page).getByRole('button', { name: '關閉' }).click();
     await expect(reminder(page)).toBeVisible();
+    const lead = page.locator('[data-lead]');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      '日曆的變更都處理完了'
+      '沒有要確認的變更'
     );
+    await expect(lead).toContainText('還有一格要到 Google 日曆刪掉。');
+    await expect(lead).not.toHaveAttribute('data-clear');
+    // 刪好了：兩份清單也都空了，才說一致。
+    await reminder(page).getByRole('button', { name: '刪好了' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      '日曆和診所都一致了'
+    );
+    await expect(lead).toHaveAttribute('data-clear', '');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   });
 
   test('「不採用」回 500、其實已經拿掉：重新整理後還會提醒去刪', async ({
@@ -1480,7 +1490,8 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       await guest(page).getByRole('button', { name: '知道了' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(reminder(page)).toHaveCount(0);
-      expect(await stored(page)).not.toContain(ID);
+      // 對話框先從畫面上消失，清掉紀錄的 close 事件晚一瞬間才到。
+      await expect.poll(() => stored(page)).not.toContain(ID);
     });
 
     test('步驟單開著時清單重畫，那一筆已經不在：再按「忙碌」被擋下，也不說資料沒有變', async ({
@@ -1605,7 +1616,7 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     }
   });
 
-  test('清單空了只剩提醒：標題照樣在「變更」後面換行，不拆開一個詞', async ({
+  test('清單空了只剩提醒：標題只在「變更」前面換行，不拆開一個詞', async ({
     page
   }) => {
     await open(page, { candidates: [unknown()] });
@@ -1614,9 +1625,9 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     await guest(page).getByRole('button', { name: '關閉' }).click();
     await expect(reminder(page)).toBeVisible();
     const heading = page.locator('h1[data-candidates-heading]');
-    await expect(heading).toHaveText('日曆的變更都處理完了');
+    await expect(heading).toHaveText('沒有要確認的變更');
     await expect(heading.locator('wbr')).toHaveCount(1);
-    await expect(page).toHaveTitle('日曆的變更都處理完了｜一森渼診所');
+    await expect(page).toHaveTitle('沒有要確認的變更｜一森渼診所');
   });
 
   test('登出就清掉', async ({ page }) => {
@@ -1958,7 +1969,7 @@ test.describe('沒有成功', () => {
         const button = dialog.getByRole('button', { name: send });
         await button.click();
         await expect(dialog.getByRole('alert')).toHaveText(
-          '這筆處理不了，再按也一樣。資料沒有變，請通知管理者。'
+          '這筆處理不了，再按也一樣。資料沒有變，請通知維護者。'
         );
         await button.click();
         if (later === '被別人先處理') {

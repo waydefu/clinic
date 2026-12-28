@@ -2115,7 +2115,7 @@ describe('開頁時驗證碼模組沒載到', () => {
     await settle();
     expect(view.sent).toHaveLength(1);
   };
-  const IDENTITY = '確認為同一人並復原';
+  const IDENTITY = '確認為同一人並復原封存資料';
   const pressIdentity = async (view: View) => {
     await settle();
     view.buttons('找封存的資料')[0]!.click();

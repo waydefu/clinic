@@ -20,8 +20,8 @@ import {
 import { bookingHorizonEndExclusive } from '../vendor/domain/booking-horizon.js';
 
 const MESSAGES = {
-  INVALID_VALUE: '營業時間設定無效：請確認時間為 HH:MM，且開始早於結束。',
-  SCHEDULE_INTERVALS_OVERLAP: '同一天的時段不可重疊。',
+  INVALID_VALUE: '營業時間裡有日期或時間不對，請檢查後再試一次。',
+  SCHEDULE_INTERVALS_OVERLAP: '同一天的兩段時間重疊了。',
   SCHEDULE_WEEKDAY_DUPLICATED: '星期設定重複或無效。',
   SCHEDULE_EXCEPTION_DUPLICATED: '日期例外重複或無效。',
   BLOCKED_TIME_OFF_GRID:

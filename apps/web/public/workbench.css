@@ -50,6 +50,10 @@ html:not(.calendar-pilot-active):not(.synthetic-workbench-ready) body {
 .cp-boot-status .login-mark {
   animation: backdrop-enter var(--motion-fast) var(--motion-slow) backwards;
 }
+/* 登入那一頁剛收起、或剛登入重新載入，接著等工作臺：標誌已經在畫面上，不再淡入一次。 */
+:is(.workbench-opening .cp-boot-status, [data-reopened]) .login-mark {
+  animation: none;
+}
 .cp-boot-status .button {
   display: block;
   margin: var(--space-sm) auto 0;
@@ -58,7 +62,10 @@ html:not(.calendar-pilot-active):not(.synthetic-workbench-ready) body {
 .cp-boot-status:has(#cal-pilot-boot-status[hidden]),
 body:has(.noscript-fallback) .cp-boot-status,
 html.calendar-pilot-active .cp-boot-status,
-html.synthetic-workbench-ready .cp-boot-status {
+html.synthetic-workbench-ready:not(.workbench-opening) .cp-boot-status,
+html.workbench-opening
+  body:has(> .login-view:not([hidden], .cp-boot-status))
+  .cp-boot-status {
   display: none !important;
 }
 
@@ -71,6 +78,11 @@ html.synthetic-workbench-ready .cp-boot-status {
  * 預約頁不必多下載。
  * --------------------------------------------------------------- */
 :root {
+  /* 黏在底部的條（建立預約、營業時間、批次）：外圈一道底色，捲動時下面的內容不會從圓角與空隙
+     露出半截。 */
+  --elevation-dock:
+    0 0 0 var(--space-2xs) var(--canvas),
+    0 var(--space-md) 0 var(--space-2xs) var(--canvas), var(--elevation-2);
   /* 工作臺的淡彩（早上蜜黃、下午葉綠、傍晚霧藍；紅只給過時與錯誤，灰給已結束）。
      -1 是淺端、-2 是深端，成對做 linear-gradient(112deg, -1, -2)；上面的字一律
      用 --ink，對比以深端為底量過。 */
@@ -610,7 +622,7 @@ a.button {
     --nav-width: 5.5rem;
   }
   .topbar {
-    padding-inline: 0;
+    padding-inline: var(--space-3xs);
   }
   .topbar .brand {
     justify-content: center;
@@ -646,6 +658,7 @@ a.button {
     justify-content: center;
     padding: 0;
     text-align: center;
+    word-break: keep-all;
   }
   .environment-note {
     padding: 0;
@@ -654,9 +667,14 @@ a.button {
   .topbar-actions {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* 「客人預約頁」五個字放不下一行：寫成兩行，不碰到邊。 */
   .topbar-actions .button {
+    flex-wrap: wrap;
     padding-inline: 0;
-    white-space: nowrap;
+    word-break: keep-all;
+  }
+  .topbar-actions .theme-picker-label {
+    justify-content: center;
   }
   .dashboard {
     padding-inline: var(--space-lg);
@@ -894,6 +912,21 @@ a.button {
   margin-right: var(--space-xs);
   transition: background var(--motion-fast) var(--ease-standard);
   width: 0.48rem;
+}
+/* 帶按鈕的（重試、重新載入頁面）：字太大、一行放不下時，按鈕換到下一行，不左右捲。 */
+.status-banner:has(> .inline-retry) {
+  flex-wrap: wrap;
+}
+.status-banner:has(> .inline-retry) > span {
+  flex: 1 1 6em;
+  max-width: max-content;
+}
+.status-banner > .inline-retry {
+  flex: 0 1 auto;
+  /* 訊息要在裡面捲時，焦點停在按鈕上，不貼著框的邊。 */
+  scroll-margin-block: var(--space-xs);
+  white-space: normal;
+  word-break: keep-all;
 }
 /* 只給報讀的訊息（登入成功）：側欄已經寫著是誰，畫面不再占一條。 */
 .status-banner[data-state='quiet'] {
@@ -1559,6 +1592,23 @@ select {
 [data-step-up-panel] .field-error {
   color: var(--danger);
 }
+/* 按鈕、欄位旁的說明和頂端的訊息同一種排法：記號自己一欄，折行時每一行都對齊第一行的字。 */
+.form-status:is([data-state='error'], [data-state='success']) {
+  padding-inline-start: calc(var(--space-xs) + 1.25em);
+}
+.field-error {
+  padding-inline-start: 1.25em;
+}
+/* 驚嘆號放大 1.25 倍，所以這裡的 1em 就是外面的 1.25em；它自己寬 0.14em，左邊也讓 0.14em。 */
+.form-status[data-state='error']::before,
+.field-error::before {
+  font-size: 1.25em;
+  margin-inline: calc(0.14em - 1em) calc(1em - 2 * 0.14em);
+  vertical-align: -0.03em;
+}
+.form-status[data-state='success']::before {
+  margin-inline: calc(-1.25em + var(--space-3xs)) calc(0.9em - var(--space-3xs));
+}
 /* 說明在欄位容器裡、欄位正下方，左緣和欄位對齊；間距大於聚焦框的外擴（3px＋3px）。
    建立預約的同一套在 workbench-booking.css。 */
 .follow-up-field > .field-error {
@@ -1571,6 +1621,7 @@ select {
   margin: var(--space-2xs) 0 var(--space-md);
 }
 #follow-up-list [aria-invalid='true'],
+#schedule-section [aria-invalid='true'],
 #booking-form [aria-invalid='true'],
 .confirm-dialog-reason [aria-invalid='true'] {
   border: 2px solid var(--danger);
@@ -2307,7 +2358,9 @@ select {
   .sc-grid {
     gap: var(--space-2xs);
     grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
-    min-height: 8rem;
+    /* 剛好兩排：只有一排日期時不拉高，翻到兩排的月份下面也不會跳。 */
+    align-content: start;
+    min-height: calc(var(--control-height-md) * 2 + var(--space-2xs));
   }
   .sc-weekday,
   .sc-blank,
@@ -2316,5 +2369,8 @@ select {
   }
   .sc-listed {
     display: inline;
+  }
+  .sc-tinted {
+    display: none;
   }
 }

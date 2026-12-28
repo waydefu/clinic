@@ -15,13 +15,14 @@ import { ownFace } from './support/ink';
 import { paintedContrast } from './support/painted-contrast';
 import { expect, test } from './support/test';
 import { linesOf as phraseLines } from './support/line-breaks';
-import { cutOptions, doubleText } from './support/text-size';
+import { cutOptions, doubleText, settle } from './support/text-size';
 import {
   chooseCalendarSlot,
   login,
   openCard,
   openCardMore,
   openEnded,
+  panelStyled,
   settingsReady,
   showPanel,
   suppressDailyNotice,
@@ -87,6 +88,7 @@ async function openStaff(
     path: '/staff?internalTestBooking=1'
   });
   await expect(page.locator('#sync-text')).toContainText(time);
+  await panelStyled(page, 'overview');
   return server;
 }
 
@@ -1454,6 +1456,42 @@ test.describe('預約卡片', () => {
     await expect(hint).toHaveText('還沒選日期，還沒選是誰要改的');
   });
 
+  for (const [width, zoom] of [
+    [320, false],
+    [390, true],
+    [320, true]
+  ] as const)
+    test(`「改回還沒到診」：按鈕整顆看得到，「還沒到診」不從中間斷行（${width}px，文字 ${zoom ? 200 : 100}%）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { role: 'admin', width });
+      await showPanel(page, 'appointments-section');
+      if (zoom) await doubleText(page);
+      const card = row(page, '蔡雅婷', '#appointments');
+      await openCard(card);
+      const whole = async (...parts: Locator[]) => {
+        for (const part of parts) {
+          await part.scrollIntoViewIfNeeded();
+          const lines = await linesOf(part);
+          expect(lines.some((text) => text.includes('還沒到診'))).toBe(true);
+          const { x, right } = await box(part);
+          expect(x).toBeGreaterThanOrEqual(0);
+          expect(right).toBeLessThanOrEqual(width);
+          expect(
+            await part.evaluate((node) => node.scrollWidth - node.clientWidth)
+          ).toBeLessThanOrEqual(0);
+        }
+      };
+      const open = card.locator('[data-appointment-action="revert_arrival"]');
+      await expect(open).toHaveText('改回還沒到診');
+      await whole(open);
+      await open.click();
+      const panel = card.locator('[data-appointment-form="revert"]');
+      const send = panel.locator('button[type="submit"]');
+      await expect(send).toHaveText('改回還沒到診');
+      await whole(panel.locator('label'), send);
+    });
+
   for (const [name, open, form, close] of [
     [
       '取消',
@@ -1468,7 +1506,7 @@ test.describe('預約卡片', () => {
       '先不加'
     ],
     [
-      '改回已約',
+      '改回還沒到診',
       '[data-appointment-action="revert_arrival"]',
       '[data-appointment-form="revert"]',
       '不改回'
@@ -1481,7 +1519,7 @@ test.describe('預約卡片', () => {
       await showPanel(page, 'appointments-section');
       const card = row(
         page,
-        name === '改回已約' ? '蔡雅婷' : '陳小安',
+        name === '改回還沒到診' ? '蔡雅婷' : '陳小安',
         '#appointments'
       );
       await openCard(card);
@@ -2275,6 +2313,56 @@ test.describe('手機第一屏與找預約', () => {
       );
     });
 
+  // 只放大文字時，批次的條有大半個畫面高：不能蓋住要勾的下一筆，也不能蓋住「重試」。
+  for (const width of [320, 390])
+    test(`找預約：文字放大兩倍，勾了一筆還勾得到下一筆，也按得到「重試」（${width}px）`, async ({
+      page
+    }) => {
+      const rows = ['15:00', '15:30', '16:00'].map((time, index) =>
+        booking(`appointment_${index}`, '王美玲', time, 'confirmed')
+      );
+      await openStaff(page, { rows }, { width });
+      await showPanel(page, 'appointments-section');
+      await doubleText(page);
+      const picks = page.locator('[data-appointment-select]');
+      /** 用真的座標按：被別的東西蓋住就按不到。 */
+      const press = async (target: Locator) => {
+        await target.evaluate((node) =>
+          node.scrollIntoView({ block: 'center', behavior: 'instant' })
+        );
+        await settle(page);
+        const at = await box(target);
+        await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      };
+      await press(picks.nth(0));
+      await press(picks.nth(1));
+      await expect(picks.nth(0)).toBeChecked();
+      await expect(picks.nth(1)).toBeChecked();
+      await page.route('**/v1/bookings/*/cancel', (route) => route.abort());
+      const cancel = page.locator('#appointment-batch-cancel');
+      await press(cancel);
+      await press(page.locator('#appointment-batch-who input').first());
+      await press(cancel);
+      await page.locator('.confirm-dialog[open] .button-danger').click();
+      const again = page.locator('#status').getByRole('button');
+      await expect(again).toBeVisible();
+      await again.focus();
+      await settle(page);
+      const reached = await again.evaluate((node) => {
+        const { x, y, width, height, bottom } = node.getBoundingClientRect();
+        const frame = document.querySelector('#status')!;
+        return {
+          hit: [y + 4, y + height / 2, bottom - 4].map((at) =>
+            node.contains(document.elementFromPoint(x + width / 2, at))
+          ),
+          // 按鈕的下緣和紅框的底留有空間。
+          room: frame.getBoundingClientRect().bottom - bottom
+        };
+      });
+      expect(reached.hit).toEqual([true, true, true]);
+      expect(reached.room).toBeGreaterThanOrEqual(8);
+    });
+
   test('找預約：沒讀到的提醒不收起來，手機上整段看得到', async ({ page }) => {
     await openStaff(
       page,
@@ -2957,7 +3045,9 @@ test.describe('手機版面', () => {
       ).toBeLessThanOrEqual(0);
     });
 
-    test(`諮詢師名單的「停用」和名字同一行（${width}px）`, async ({ page }) => {
+    test(`諮詢師名單的「停用」和名字${width < 360 ? '緊接著上下兩行' : '同一行'}（${width}px）`, async ({
+      page
+    }) => {
       await openStaff(page, {}, { width, role: 'admin' });
       await showPanel(page, 'accounts-section');
       await settingsReady(page);
@@ -2965,7 +3055,11 @@ test.describe('手機版面', () => {
       const name = person.getByLabel('諮詢師姓名');
       await expect(name).toHaveValue('合成諮詢師甲');
       const stop = person.getByRole('button', { name: '停用' });
-      expect(await sameLine(name, stop)).toBe(true);
+      if (width >= 360) return expect(await sameLine(name, stop)).toBe(true);
+      // 320 寬放不下六個字：名字自己一行，按鈕緊接在下面，下一位在線的另一邊。
+      const [text, button] = [await box(name), await box(stop)];
+      expect(button.y - text.bottom).toBeGreaterThanOrEqual(0);
+      expect(button.y - text.bottom).toBeLessThanOrEqual(12);
     });
   }
 

@@ -1500,19 +1500,22 @@ export function initializeBusinessView({
       'archive',
       () => ({}),
       (result, who) =>
-        `已封存：${who}。資料不會自動刪除，管理者可復原；${dateLabel(result.restorableUntil)} 起列入人工審理清單。`,
+        `已封存：${who}。資料不會自動刪除，主管或維護者可以復原；${dateLabel(result.restorableUntil)} 起列入人工審理清單。`,
       { reauthenticate: true }
     );
   });
 
   const restoreSubmit = submitButton('復原封存患者', 'secondary');
-  const restoreForm = formOf(element('h4', '', '復原'), restoreSubmit);
+  const restoreForm = formOf(
+    element('h4', '', '復原（清單上又看得到）'),
+    restoreSubmit
+  );
   onSubmit(restoreForm, async () => {
     await writePatient(
       restoreSubmit,
       'restore',
       () => ({}),
-      (_, who) => `封存資料已復原：${who}。`
+      (_, who) => `封存資料已復原：${who}。清單上又看得到了。`
     );
   });
 
@@ -1578,7 +1581,10 @@ export function initializeBusinessView({
   const identityTarget = element('p', 'result-summary', NO_PROVISIONAL);
   const identityCandidate = element('p', 'result-summary', '');
   const identityReason = reasonSelect('reasonCode', ['retention_expired']);
-  const identitySubmit = submitButton('確認為同一人並復原', 'secondary');
+  const identitySubmit = submitButton(
+    '確認為同一人並復原封存資料',
+    'secondary'
+  );
   const identityOutput = element('div', 'card-list');
   const reviewsSummary = element('p', 'result-summary');
   const reviewsOutput = element('div', 'card-list');

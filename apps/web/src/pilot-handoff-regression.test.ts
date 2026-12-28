@@ -81,6 +81,7 @@ describe('pilot handoff regressions', () => {
     );
     vi.stubGlobal('document', {
       addEventListener() {},
+      querySelector: () => null,
       head: { append() {} },
       documentElement: { classList: { add() {} } },
       createElement: () => root,

@@ -11,7 +11,9 @@ import {
   suppressDailyNotice
 } from './support/workbench.js';
 import { visit } from './support/followup.js';
+import { swapSignIn } from './support/google-sign-in.js';
 import {
+  CALENDAR_NOTICE_LISTS,
   openCorrection,
   openSteps,
   reviewCard as card
@@ -195,6 +197,10 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
         await route.fulfill({
           json: { candidate: {}, projection: { projectionId: 'opaque_001' } }
         });
+        return;
+      }
+      if (CALENDAR_NOTICE_LISTS.test(path)) {
+        await route.fulfill({ json: { items: [], truncated: false } });
         return;
       }
       await route.fulfill({ status: 404, json: {} });
@@ -440,6 +446,10 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
         handledCandidate = request.postDataJSON() as Record<string, unknown>;
         candidatePending = false;
         await route.fulfill({ json: { candidate: {}, projection: null } });
+        return;
+      }
+      if (CALENDAR_NOTICE_LISTS.test(path)) {
+        await route.fulfill({ json: { items: [], truncated: false } });
         return;
       }
       await route.fulfill({ status: 404, json: {} });
@@ -1719,7 +1729,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       .click();
     await expect.poll(() => state.decisions.length).toBe(1);
     const alert = card(page, '測試患者 20 回診 止鼾').getByRole('alert');
-    await expect(alert).toContainText('通知管理者');
+    await expect(alert).toContainText('通知維護者');
     await expect(alert).not.toContainText('其他人');
   });
 
@@ -2696,7 +2706,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await useGoogleTime(page);
     const alert = card(page, '測試患者 17 初診 止鼾').getByRole('alert');
     await expect(alert).toContainText('這個時段已過');
-    await expect(alert).not.toContainText('通知管理者');
+    await expect(alert).not.toContainText('通知維護者');
   });
 
   test('a list read failure keeps the session and offers to read again', async ({
@@ -2802,10 +2812,10 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     // failed retry leaves the status text unchanged and a screen reader may
     // not read it again.
     await expect(
-      page.getByRole('status').filter({ hasText: '主管停用帳號' })
+      page.getByRole('status').filter({ hasText: '主管會請維護者停用帳號' })
     ).toBeVisible();
     await expect(retry).toHaveAccessibleDescription(
-      '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職請主管停用帳號。'
+      '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職，請通知主管，主管會請維護者停用帳號。'
     );
     await retry.click();
     await expect.poll(() => state.deletes).toBe(2);
@@ -3068,7 +3078,11 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    await page.addInitScript(() =>
+      sessionStorage.setItem('calPilotRole', 'manager')
+    );
     const state = await mockReview(page, {
+      role: 'manager',
       candidatesGet: async (count, route) => {
         if (count === 1) return false;
         await held;
@@ -3108,7 +3122,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     );
     await expect(clear).toBeVisible();
     // 最大的那一句就是結論，全頁只有這一個標題；接下來會怎樣是下面的小字。
-    await expect(clear.locator('h1')).toHaveText('日曆的變更都處理完了');
+    await expect(clear.locator('h1')).toHaveText('日曆和診所都一致了');
     await expect(clear.locator('> span')).toHaveText([
       '有新的變更會列在這裡',
       /^上次同步 .*09:00$/
@@ -3135,19 +3149,20 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         .toEqual(CLEAR_LOOK);
       expect(await gap()).toBeGreaterThanOrEqual(8);
     }
-    // One heading, and it says the result instead of 「不一樣的」. The front desk
-    // cannot read the unsent bookings, so it does not say everything matches.
-    await expect(page.getByRole('heading')).toHaveText([
-      '日曆的變更都處理完了'
-    ]);
+    // One heading, and it says the result instead of 「不一樣的」.
+    await expect(page.getByRole('heading')).toHaveText(['日曆和診所都一致了']);
     await expect(page.getByRole('heading')).toBeFocused();
-    await expect(page).toHaveTitle('日曆的變更都處理完了｜一森渼診所');
+    await expect(page).toHaveTitle('日曆和診所都一致了｜一森渼診所');
   });
 
   test('都處理完時，樹與字緊接在標題與更新時間下面，中間不空一行', async ({
     page
   }) => {
+    await page.addInitScript(() =>
+      sessionStorage.setItem('calPilotRole', 'manager')
+    );
     await mockReview(page, {
+      role: 'manager',
       candidatesGet: async (_count, route) => {
         await route.fulfill({ json: [] });
         return true;
@@ -3187,20 +3202,29 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect.poll(() => clearLook(clear), '200%').toEqual(CLEAR_LOOK);
   });
 
-  for (const [unsent, title] of [
-    ['none', '日曆和診所都一致了'],
-    ['unreadable', '日曆的變更都處理完了'],
+  const ABOVE = '沒有要確認的變更上面還有要處理的。';
+  for (const [unsent, title, below] of [
+    ['none', '日曆和診所都一致了', /有新的變更會列在這裡/],
+    // 讀不到、這個角色不能讀：上面沒有東西，不說上面還有。
+    ['unreadable', '沒有要確認的變更', /^沒有要確認的變更$/],
+    ['front desk', '沒有要確認的變更', /^沒有要確認的變更$/],
     // No successful read on record: an empty list proves nothing about Google.
-    ['never read', '日曆的變更都處理完了']
+    ['never read', '沒有要確認的變更', /^沒有要確認的變更$/],
+    // 只讀到一部分、讀到的剛好沒有東西：其他的可能就有。
+    ['unsent cut short', '沒有要確認的變更', ABOVE],
+    ['notices cut short', '沒有要確認的變更', ABOVE],
+    ['one unsent', '沒有要確認的變更', ABOVE]
   ] as const)
     test(`an empty list says everything matches only when nothing is unsent (${unsent})`, async ({
       page
     }) => {
-      await page.addInitScript(() =>
-        sessionStorage.setItem('calPilotRole', 'manager')
+      const role = unsent === 'front desk' ? 'front_desk' : 'manager';
+      await page.addInitScript(
+        (value) => sessionStorage.setItem('calPilotRole', value),
+        role
       );
       await mockReview(page, {
-        role: 'manager',
+        role,
         candidatesGet: async (_count, route) => {
           await route.fulfill({ json: [] });
           return true;
@@ -3221,15 +3245,105 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
           return true;
         },
         deliveryFailures: async (_count, route) => {
-          if (unsent !== 'unreadable') return false;
-          await route.fulfill({ status: 503, json: {} });
+          if (unsent === 'unsent cut short')
+            await route.fulfill({ json: { items: [], truncated: true } });
+          else if (unsent === 'one unsent')
+            await route.fulfill({
+              json: { items: UNSENT.items.slice(0, 1), truncated: false }
+            });
+          else if (unsent === 'unreadable')
+            await route.fulfill({ status: 503, json: {} });
+          else return false;
           return true;
         }
       });
+      if (unsent === 'notices cut short')
+        await page.route(
+          '**/v1/appointments/calendar-takeover-notices',
+          (route) => route.fulfill({ json: { items: [], truncated: true } })
+        );
       await page.goto('/staff?calendarPilot=1');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
       await expect(page).toHaveTitle(`${title}｜一森渼診所`);
+      // 樹和大字只給「都一致了」；其他的一句大小和一般標題一樣。
+      const lead = page.locator('[data-lead]');
+      await expect(lead).toHaveText(below);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+      if (unsent === 'none')
+        await expect(lead).toHaveAttribute('data-clear', '');
+      else await expect(lead).not.toHaveAttribute('data-clear');
+      const cut = unsent.endsWith('cut short');
+      const area = page.locator('[data-undelivered]');
+      await expect(area).toBeVisible({
+        visible: cut || unsent === 'unreadable' || unsent === 'one unsent'
+      });
+      if (!cut) return;
+      await expect(area).toContainText('還有其他筆沒有列出來，請通知維護者。');
+      await expect(area.locator('h2')).toHaveCount(1);
+      await expect(area.locator('ul')).toHaveCount(0);
+      // 窄的手機、放大文字：「請通知維護者」整組換行。
+      for (const [width, percent] of [
+        [320, 100],
+        [390, 200]
+      ] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await doubleText(page, percent);
+        expect(
+          await linesOf(page, 'p:has-text("還有其他筆")', '請通知維護者'),
+          `${width} ${percent}%`
+        ).toBe(1);
+      }
     });
+
+  test('上面最後一筆按「知道了」、讀不到的再試一次讀到了：標題跟著改成都一致了', async ({
+    page
+  }) => {
+    await page.addInitScript(() =>
+      sessionStorage.setItem('calPilotRole', 'manager')
+    );
+    await mockReview(page, {
+      role: 'manager',
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({ json: [] });
+        return true;
+      },
+      statusGet: async (_count, route) => {
+        await route.fulfill({
+          json: {
+            health: 'healthy',
+            activeSource: null,
+            lastSuccessfulSyncAt: '2030-09-04T01:00:00.000Z',
+            nextScheduledSyncAt: '2030-09-04T01:05:00.000Z',
+            pendingCandidateCount: 0,
+            conflictCount: 0,
+            expiresAt: '2030-09-30T00:00:00.000Z'
+          }
+        });
+        return true;
+      },
+      deliveryFailures: async (count, route) => {
+        if (count > 1) return false;
+        await route.fulfill({ status: 503, json: {} });
+        return true;
+      }
+    });
+    await page.route('**/v1/appointments/calendar-takeover-notices', (route) =>
+      route.fulfill({
+        json: { items: NOTICES.items.slice(0, 1), truncated: false }
+      })
+    );
+    await page.goto('/staff?calendarPilot=1');
+    const heading = page.getByRole('heading', { level: 1 });
+    const lead = page.locator('[data-lead]');
+    await expect(lead).toHaveText(ABOVE);
+    await page.getByRole('button', { name: '知道了' }).click();
+    await expect(lead).toHaveText('沒有要確認的變更');
+    await page.getByRole('button', { name: '再試一次' }).click();
+    await expect(heading).toHaveText('日曆和診所都一致了');
+    await expect(heading).toBeFocused();
+    await expect(lead).toHaveAttribute('data-clear', '');
+    await expect(page).toHaveTitle('日曆和診所都一致了｜一森渼診所');
+  });
 
   test('sending the next decision takes the last result off the page', async ({
     page
@@ -5246,6 +5360,47 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
     });
   });
 
+  // 角色的名字不從中間拆成兩行，看得出是找誰。
+  for (const [width, percent] of [
+    [320, 100],
+    [390, 100],
+    [320, 200],
+    [390, 200]
+  ] as const)
+    test(`「維護者」不拆成兩行（${width}px，文字 ${percent}%）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await mockReview(page, {
+        role: 'manager',
+        // 同步停了、清單又沒列完：兩句都會請人找維護者。
+        statusGet: async (_count, route) => {
+          await route.fulfill({
+            json: {
+              health: 'healthy',
+              activeSource: null,
+              lastSuccessfulSyncAt: '2020-01-01T00:00:00.000Z',
+              nextScheduledSyncAt: null,
+              pendingCandidateCount: 11,
+              conflictCount: 0,
+              expiresAt: '2030-09-30T00:00:00.000Z'
+            }
+          });
+          return true;
+        },
+        deliveryFailures: async (_count, route) => {
+          await route.fulfill({ json: UNSENT });
+          return true;
+        }
+      });
+      await page.goto('/staff?calendarPilot=1');
+      await expect(page.locator('[data-undelivered]')).toBeVisible();
+      if (percent > 100) await doubleText(page, percent);
+      const said = page.locator('.cp-shell p').filter({ hasText: '維護者' });
+      await expect(said).toHaveCount(4);
+      expect(await splitWords(said, ['維護者', '主管'])).toEqual([]);
+    });
+
   test('a manager sees who, when, what and the last try, without any button', async ({
     page
   }) => {
@@ -5265,13 +5420,13 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       section.getByRole('heading', { name: '還沒送到 Google 日曆的預約' })
     ).toBeVisible();
     await expect(section).toContainText(
-      '診所的預約是對的，日曆上還是舊的。一直都在的話，請通知管理者。'
+      '診所的預約是對的，日曆上的不一樣。一直都在的話，請通知維護者。'
     );
     await expect(section.locator('li')).toHaveText([
       '林小安・9月4日（三）09:00要更新，最後一次試是 9月1日（日）10:05',
       '已刪除或封存的客人・時間已經查不到要移除，最後一次試是 9月1日（日）11:10'
     ]);
-    await expect(section).toContainText('還有其他筆沒有列出來。');
+    await expect(section).toContainText('還有其他筆沒有列出來，請通知維護者。');
     expect(await loosePieces(section)).toEqual([]);
     await expect(section.getByRole('button')).toHaveCount(0);
     // It sits above the list (the chosen sample), and is drawn together with it,
@@ -6432,6 +6587,139 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     );
     await expect(page.locator('#booking-slot-hint')).toContainText('14:00');
   });
+
+  /** 帶過來的兩條路：讀得出客人資料的、建議了是哪一位的。 */
+  const CARRIED = [
+    ['新增這筆預約', {}, '#booking-name'],
+    [
+      `為${TAKE_NAME}建立預約`,
+      {
+        suggestedPatientId: 'patient_opaque_001',
+        suggestedPatientName: TAKE_NAME
+      },
+      '#booking-suggestion-label'
+    ]
+  ] as const;
+  /** 那一筆填好了：客人看得到，送出時帶著是日曆上的哪一筆。 */
+  async function expectCarried(
+    page: import('@playwright/test').Page,
+    state: TakeoverMock,
+    filled: string
+  ) {
+    const field = page.locator(filled);
+    if (filled === '#booking-name') await expect(field).toHaveValue(TAKE_NAME);
+    else await expect(field).toContainText(TAKE_NAME);
+    if (filled === '#booking-name')
+      await page.locator('#booking-nationality [value="domestic"]').check();
+    else
+      await page.locator('#booking-items [data-booking-item]').first().check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
+    await page.locator('#booking-form button[type="submit"]').click();
+    await expect.poll(() => state.bookings.length).toBe(1);
+    expect(state.bookings[0]).toMatchObject({
+      slotId: 'slot_take_001',
+      calendarCandidateId: 'cand_take_001'
+    });
+  }
+  /** 扣住工作臺第一次讀的資料，直到 `release`。 */
+  async function holdWorkbench(page: import('@playwright/test').Page) {
+    const held = Promise.withResolvers<void>();
+    await page.route('**/v1/slots*', async (route) => {
+      await held.promise;
+      await route.fallback();
+    });
+    return held.resolve;
+  }
+
+  for (const [button, extra, filled] of CARRIED) {
+    test(`工作臺讀了超過 10 秒才好，按「${button}」帶過來的那一筆照樣打開`, async ({
+      page
+    }) => {
+      await page.clock.install({ time: new Date('2030-09-01T01:00:00.000Z') });
+      const state = await mockTakeover(page, {
+        candidates: [takeCandidate(extra)]
+      });
+      const release = await holdWorkbench(page);
+      await page.goto(TAKE_REVIEW);
+      await takeCard(page).getByRole('button', { name: button }).click();
+      await expect(page.locator('.calendar-pilot-root')).toHaveCount(0);
+      // 程式都好了，只是還在讀：不說打不開，也不叫人重新整理（帶過來的那一筆會不見）。
+      const status = page.locator('#cal-pilot-boot-status');
+      for (const [ms, text] of [
+        [9_000, '正在讀取工作臺資料…'],
+        [2_000, '還在讀取，請再等一下。'],
+        [4_000, '還在讀取，請再等一下。']
+      ] as const) {
+        await page.clock.runFor(ms);
+        await expect(status).toHaveText(text);
+        await expect(status).toBeVisible();
+      }
+      release();
+      await page.clock.resume();
+      await expectCarried(page, state, filled);
+    });
+
+    test(`建立預約的樣式第一次抓不到，按「重試」後，「${button}」帶過來的那一筆照樣填好`, async ({
+      page
+    }) => {
+      const state = await mockTakeover(page, {
+        candidates: [takeCandidate(extra)]
+      });
+      await page.route('**/workbench-booking*.css', (route) => route.abort(), {
+        times: 1
+      });
+      await page.goto(TAKE_REVIEW);
+      await takeCard(page).getByRole('button', { name: button }).click();
+      const note = page.locator('#booking-loading');
+      await expect(note).toContainText('建立預約目前無法載入');
+      await note.getByRole('button', { name: '重試' }).click();
+      await expectCarried(page, state, filled);
+    });
+
+    test(`建立預約的樣式第一次抓不到，還沒按「重試」就重新整理資料：「${button}」帶過來的那一筆照樣填好`, async ({
+      page
+    }) => {
+      const state = await mockTakeover(page, {
+        candidates: [takeCandidate(extra)]
+      });
+      await page.route('**/workbench-booking*.css', (route) => route.abort(), {
+        times: 1
+      });
+      await page.goto(TAKE_REVIEW);
+      await takeCard(page).getByRole('button', { name: button }).click();
+      await expect(page.locator('#booking-loading')).toContainText(
+        '建立預約目前無法載入'
+      );
+      await page.locator('#sync-refresh').click();
+      await expectCarried(page, state, filled);
+    });
+
+    test(`按了「${button}」，樣式還在下載時登入換成別人：那一筆不帶過去`, async ({
+      page
+    }) => {
+      await mockTakeover(page, { candidates: [takeCandidate(extra)] });
+      const asked = Promise.withResolvers<void>();
+      const held = Promise.withResolvers<void>();
+      await page.route('**/workbench-booking*.css', async (route) => {
+        asked.resolve();
+        await held.promise;
+        await route.continue();
+      });
+      await page.goto(TAKE_REVIEW);
+      await takeCard(page).getByRole('button', { name: button }).click();
+      await asked.promise;
+      // 沒有重新載入就換了一次登入：和另一個分頁登出、換人登入一樣。
+      await swapSignIn(page);
+      await page.evaluate(() => (location.hash = '#booking-section'));
+      await expect(page.locator('#booking-section')).toBeVisible();
+      held.resolve();
+      await expect(page.locator('#booking-loading')).toBeEmpty();
+      await settle(page);
+      await expect(page.locator('#booking-name')).toHaveValue('');
+      await expect(page.locator('#booking-suggestion-label')).toBeHidden();
+      expect(await page.content()).not.toContain(TAKE_NAME);
+    });
+  }
 
   test('a slot taken while the form is open says so and points back to the review page', async ({
     page

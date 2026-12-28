@@ -1,6 +1,7 @@
-import { expect, test, type Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './support/test';
 
-import { serve } from './support/followup.js';
+import { serve, visit } from './support/followup.js';
 import { ownFace } from './support/ink.js';
 import {
   STORAGE_KEY,
@@ -9,7 +10,7 @@ import {
   showPanel
 } from './support/workbench.js';
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
-import { doubleText } from './support/text-size.js';
+import { doubleText, settle } from './support/text-size.js';
 
 // 設定各頁的新版面：膠囊新增與刪除、390 與 320×200% 文字不跑出自己的框。
 
@@ -597,7 +598,7 @@ test.describe('設定頁既有操作都還在', () => {
     await page.locator('#exception-end').fill('14:00');
     await add.click();
     await expect(page.locator('#date-exception-form-status')).toContainText(
-      '未加入草稿'
+      '還沒加入：結束時間要晚於開始時間。'
     );
     // 換頁再回來會重畫。
     await showPanel(page, 'overview');
@@ -611,6 +612,730 @@ test.describe('設定頁既有操作都還在', () => {
     );
     await expect(blocked).toBeHidden();
   });
+
+  // 同一件事只看得到一次、只唸一次；藏起來的是頂端的那一句，不是「還被擋著的這段時間」。
+  test.describe('發布被擋的那一句', () => {
+    const SERVER =
+      '有 1 筆預約落在要關閉的時段（12/31 14:00），已到診的請先按完成，其他請先改期或取消。';
+    const SAID = `還不能發布：${SERVER}`;
+    const spaced = (text: string) => text.replaceAll('\u00a0', ' ').trim();
+    async function open(page: Page, width: number, percent = 100) {
+      await page.setViewportSize({ width, height: 844 });
+      const answers = { offline: false };
+      await serve(page, {
+        rows: [
+          visit('appointment_a', {
+            status: 'confirmed',
+            startsAt: '2030-10-16T06:00:00.000Z',
+            endsAt: '2030-10-16T06:30:00.000Z'
+          })
+        ]
+      });
+      await page.route('**/v1/schedule/publish', (route) =>
+        answers.offline
+          ? route.abort()
+          : route.fulfill({
+              status: 409,
+              json: {
+                error: {
+                  code: 'CONFLICT',
+                  reason: 'SCHEDULE_ORPHANS_APPOINTMENTS',
+                  message: SERVER
+                }
+              }
+            })
+      );
+      await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
+      await login(page, 'admin', {
+        fresh: true,
+        path: '/staff?internalTestBooking=1'
+      });
+      await showPanel(page, 'schedule-section');
+      await settingsReady(page);
+      await page.locator('#exception-date').fill('2030-12-31');
+      await page.locator('#exception-kind').selectOption('closed');
+      await page.locator('#date-exception-form button[type="submit"]').click();
+      await expect(page.locator('#publish-schedule')).toBeEnabled();
+      if (percent > 100) await doubleText(page, percent);
+      await settle(page);
+      return answers;
+    }
+    /** 用真的滑鼠座標按：locator.click() 會自己先捲，看不出是不是頁面在跳。 */
+    const publishAt = async (page: Page) => {
+      const box = (await page.locator('#publish-schedule').boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await page.getByRole('button', { name: '發布營業時間' }).click();
+    };
+    const publish = async (page: Page) => {
+      await publishAt(page);
+      await expect(page.locator('#publish-schedule')).toBeEnabled();
+    };
+    const blocked = (page: Page) => page.locator('#schedule-publish-blocked');
+    const beside = (page: Page) => page.locator('#schedule-toolbar-status');
+    const top = (page: Page) => page.locator('#status');
+    /** 頂端的訊息看得到（不是縮成只給報讀的 1px）。 */
+    const topShown = async (page: Page) =>
+      ((await top(page).boundingBox())?.height ?? 0) > 1;
+
+    for (const [width, percent] of [
+      [1280, 100],
+      [390, 100],
+      [1280, 200],
+      [390, 200]
+    ] as const)
+      for (const place of ['在中間', '捲到底'] as const)
+        test(`只看得到一次、只唸一次，「發布」不離開原來的位置（${width}px，文字 ${percent}%，${place}）`, async ({
+          page
+        }) => {
+          await open(page, width, percent);
+          await page.evaluate(
+            (down) => window.scrollTo(0, down),
+            place === '捲到底' ? 1e6 : 300
+          );
+          await settle(page);
+          const button = page.locator('#publish-schedule');
+          const seen = page.locator('#weekly-form');
+          const before = [await button.boundingBox(), await seen.boundingBox()];
+          await publish(page);
+          await expect(blocked(page)).toBeVisible();
+          await settle(page);
+          expect(spaced(await blocked(page).innerText())).toBe(SAID);
+          await expect(beside(page)).toBeHidden();
+          expect(await topShown(page)).toBe(false);
+          // 唸得到的地方只有一個有這句話。
+          const live = page
+            .locator('[aria-live], [role="alert"], [role="status"]')
+            .filter({ hasText: '已到診的請先按完成' });
+          await expect(live).toHaveCount(1);
+          await expect(top(page)).toContainText('已到診的請先按完成');
+          await expect(button).toBeFocused();
+          const after = [await button.boundingBox(), await seen.boundingBox()];
+          expect(Math.abs(after[0]!.x - before[0]!.x)).toBeLessThanOrEqual(1);
+          expect(
+            Math.abs(
+              after[0]!.y + after[0]!.height - before[0]!.y - before[0]!.height
+            )
+          ).toBeLessThanOrEqual(1);
+          if (place === '在中間')
+            expect(Math.abs(after[1]!.y - before[1]!.y)).toBeLessThanOrEqual(1);
+        });
+
+    for (const width of [320, 390])
+      test(`文字放大兩倍，條要在裡面捲：看得出還有字，兩顆按鈕一直按得到（${width}px）`, async ({
+        page
+      }) => {
+        await open(page, width, 200);
+        await publish(page);
+        await expect(blocked(page)).toBeVisible();
+        await settle(page);
+        const dock = page.locator('#schedule-dock');
+        const more = () =>
+          dock
+            .locator('.st-dock-actions')
+            .evaluate(
+              (node) => getComputedStyle(node, '::before').content !== 'none'
+            );
+        /** 中間真的按得到，沒有被別的東西（底部選單、黏著的按鈕）蓋住。 */
+        const hit = (target: Locator) =>
+          target.evaluate((node) => {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            const at = document.elementFromPoint(x + width / 2, y + height / 2);
+            return at !== null && node.contains(at);
+          });
+        const discard = page.locator('#discard-schedule');
+        const send = page.locator('#publish-schedule');
+        const difference = dock.locator('#schedule-diff > summary');
+        // 原因從第一個字開始看；下面還有，最後一行淡掉。
+        expect(await dock.evaluate((node) => node.scrollTop)).toBe(0);
+        expect(await more()).toBe(true);
+        expect([await hit(discard), await hit(send)]).toEqual([true, true]);
+        // 手指在條裡面往下捲：看得到「看差異」，淡掉的那一段收起來。
+        const area = (await dock.boundingBox())!;
+        await page.mouse.move(area.x + area.width / 2, area.y + 60);
+        await page.mouse.wheel(0, 2000);
+        await expect.poll(more).toBe(false);
+        expect(await hit(difference)).toBe(true);
+        expect([await hit(discard), await hit(send)]).toEqual([true, true]);
+        // 鍵盤：從頭走一次，三顆都停得到，停到的那一顆不被蓋住。
+        await dock.evaluate((node) => (node.scrollTop = 0));
+        await difference.focus();
+        await expect.poll(() => hit(difference)).toBe(true);
+        await page.keyboard.press('Tab');
+        await expect(discard).toBeFocused();
+        expect(await hit(discard)).toBe(true);
+        await page.keyboard.press('Tab');
+        await expect(send).toBeFocused();
+        expect(await hit(send)).toBe(true);
+      });
+
+    test('一般字級：條放得下，沒有淡掉的那一段', async ({ page }) => {
+      await open(page, 320);
+      await publish(page);
+      await expect(blocked(page)).toBeVisible();
+      await settle(page);
+      await expect(page.locator('#schedule-dock')).not.toHaveAttribute(
+        'data-more'
+      );
+    });
+
+    /** 記號自己一欄：每一行的左緣都一樣，記號那一欄至少一個字寬。 */
+    const aligned = async (box: Locator) => {
+      const { lines, edge, size } = await box.evaluate((node) => {
+        const range = document.createRange();
+        const left = new Map<number, number>();
+        const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) {
+          const text = walk.currentNode as Text;
+          if (text.parentElement!.closest('button')) continue;
+          for (let at = 0; at < text.length; at += 1) {
+            range.setStart(text, at);
+            range.setEnd(text, at + 1);
+            for (const one of range.getClientRects()) {
+              if (!one.width) continue;
+              const line = Math.round(one.bottom / 8);
+              left.set(line, Math.min(left.get(line) ?? 1e9, one.left));
+            }
+          }
+        }
+        return {
+          lines: [...left.values()],
+          edge: node.getBoundingClientRect().left,
+          size: Number.parseFloat(getComputedStyle(node).fontSize)
+        };
+      });
+      expect(lines.length).toBeGreaterThan(1);
+      for (const left of lines)
+        expect(Math.abs(left - lines[0]!)).toBeLessThanOrEqual(1);
+      // 記號那一欄至少一個字寬。
+      expect(lines[0]! - edge).toBeGreaterThan(size);
+    };
+
+    for (const [width, percent] of [
+      [320, 100],
+      [390, 200],
+      [1280, 200]
+    ] as const)
+      test(`「還沒加入」、公告讀不到：驚嘆號自己一欄，每一行都對齊（${width}px，文字 ${percent}%）`, async ({
+        page
+      }) => {
+        await open(page, width, percent);
+        const wrong = page.locator('#date-exception-form-status');
+        await page.locator('#exception-kind').selectOption('extra_open');
+        await page.locator('#exception-start').fill('15:00');
+        await page.locator('#exception-end').fill('14:00');
+        await page
+          .locator('#date-exception-form button[type="submit"]')
+          .click();
+        await expect(wrong).toContainText('還沒加入');
+        // 寬的時候一行放得下：把那一格收窄，才看得到第二行。
+        await wrong.evaluate((node) => (node.style.width = '9em'));
+        await aligned(wrong);
+        await page.route('**/v1/announcement**', (route) =>
+          route.fulfill({ status: 503, json: {} })
+        );
+        await showPanel(page, 'communications-section');
+        const unread = page.locator('#announcement-form-status');
+        await expect(unread).toContainText('公告暫時讀不到');
+        await unread.evaluate((node) => (node.style.width = '9em'));
+        await aligned(unread);
+      });
+
+    // 伺服器因為別的原因不收（例如另一位主管剛發布過）：和被預約擋住同一種做法。
+    const TAKEN = '營業時間剛被別人更新，請重新整理後再發布。';
+    const refuse = (page: Page) =>
+      page.route('**/v1/schedule/publish', (route) =>
+        route.fulfill({
+          status: 409,
+          json: { error: { code: 'CONFLICT', message: TAKEN } }
+        })
+      );
+    for (const [width, percent] of [
+      [320, 100],
+      [390, 100],
+      [390, 200],
+      [1280, 100]
+    ] as const)
+      test(`別的原因沒發布：只看得到底部那一塊，頂端只給報讀（${width}px，文字 ${percent}%）`, async ({
+        page
+      }) => {
+        await open(page, width, percent);
+        await refuse(page);
+        await publish(page);
+        await expect(blocked(page)).toBeVisible();
+        expect(spaced(await blocked(page).innerText())).toBe(
+          `未發布：${TAKEN}`
+        );
+        await expect(beside(page)).toBeHidden();
+        expect(await topShown(page)).toBe(false);
+        await expect(top(page)).toContainText(TAKEN);
+        await expect(
+          page
+            .locator('[aria-live], [role="alert"], [role="status"]')
+            .filter({ hasText: TAKEN })
+        ).toHaveCount(1);
+        await expect(page.locator('#publish-schedule')).toBeFocused();
+      });
+
+    test('別的原因沒發布：換頁再回來還看得到；改了內容才收掉，再按照常寫；下一句照常看得到', async ({
+      page
+    }) => {
+      await open(page, 390);
+      await refuse(page);
+      await publish(page);
+      await showPanel(page, 'overview');
+      await showPanel(page, 'schedule-section');
+      await expect(blocked(page)).toContainText(TAKEN);
+      await expect(blocked(page)).toBeVisible();
+      await page.locator('#exception-date').fill('2030-12-30');
+      await page.locator('#date-exception-form button[type="submit"]').click();
+      const added = page.locator('#date-exception-form-status');
+      await expect(added).toContainText('這一天加好了');
+      await expect(blocked(page)).toBeHidden();
+      await expect(top(page)).toContainText('這一天加好了');
+      expect(await topShown(page)).toBe(true);
+      await publish(page);
+      await expect(blocked(page)).toContainText(TAKEN);
+      await expect(blocked(page)).toBeVisible();
+      expect(await topShown(page)).toBe(false);
+    });
+
+    /** 按「發布」以後，讀到的都是別人發布的新版；以前還是原本那一版，草稿才不會先被換掉。 */
+    const takenByOthers = async (page: Page) => {
+      const schedule = structuredClone(initialState().schedule);
+      let taken = false;
+      page.on('request', (request) => {
+        if (request.url().endsWith('/v1/schedule/publish')) taken = true;
+      });
+      await page.route('**/v1/schedule', (route) =>
+        !taken
+          ? route.fallback()
+          : route.fulfill({
+              json: {
+                publishedVersion: 99,
+                publishedAt: '2030-10-16T05:00:00.000Z',
+                schedule
+              }
+            })
+      );
+    };
+    const REPLACED = '別人先發布了新版，你剛才改的沒有留下，請重新修改。';
+    for (const [width, percent] of [
+      [390, 100],
+      [320, 200],
+      [1280, 100]
+    ] as const)
+      test(`別人先發布了新版，草稿換掉了：說剛才改的沒有留下，按「知道了」就收掉（${width}px，文字 ${percent}%）`, async ({
+        page
+      }) => {
+        await open(page, width, percent);
+        await refuse(page);
+        await takenByOthers(page);
+        await publishAt(page);
+        await expect(blocked(page)).toContainText(REPLACED);
+        await expect(blocked(page)).not.toContainText('重新整理');
+        // 沒有東西可以放棄或發布：只剩「知道了」，焦點停在上面，不用捲就按得到。
+        const seen = page
+          .locator('#schedule-dock')
+          .getByRole('button', { name: '知道了' });
+        await expect(page.locator('#schedule-dock button:visible')).toHaveCount(
+          1
+        );
+        await expect(seen).toBeFocused();
+        await expect(seen).toBeInViewport({ ratio: 1 });
+        // 唸出來的也是這一句，看得到的只有一處。
+        await expect(top(page)).toHaveText(REPLACED);
+        expect(await topShown(page)).toBe(false);
+        // 換頁、重新整理都還在，按了才收掉，之後不再出現。
+        await showPanel(page, 'overview');
+        await showPanel(page, 'schedule-section');
+        await page.locator('#sync-refresh').press('Enter');
+        await settle(page);
+        await expect(blocked(page)).toContainText(REPLACED);
+        await seen.click();
+        await expect(page.locator('#schedule-dock')).toBeHidden();
+        await expect(page.locator('#schedule-heading')).toBeFocused();
+        await expect(top(page)).toBeEmpty();
+        await page.locator('#sync-refresh').click();
+        await settle(page);
+        await expect(page.locator('#schedule-dock')).toBeHidden();
+      });
+
+    test('等「發布」的回答時，背景先讀到別人的新版：照樣說剛才改的沒有留下', async ({
+      page
+    }) => {
+      await open(page, 390);
+      await refuse(page);
+      await takenByOthers(page);
+      const held = Promise.withResolvers<void>();
+      const asked = Promise.withResolvers<void>();
+      await page.route('**/v1/schedule/publish', async (route) => {
+        asked.resolve();
+        await held.promise;
+        await route.fallback();
+      });
+      await publishAt(page);
+      await asked.promise;
+      const read = page.waitForResponse('**/v1/consultants');
+      await page.locator('#sync-refresh').press('Enter');
+      await read;
+      await settle(page);
+      held.resolve();
+      await expect(blocked(page)).toContainText(REPLACED);
+      await expect(top(page)).toHaveText(REPLACED);
+    });
+
+    test('按了發布就換到別頁，才收到不能發布：那一頁看得到原因；回營業時間只看得到一次', async ({
+      page
+    }) => {
+      await open(page, 390);
+      const held = Promise.withResolvers<void>();
+      const asked = Promise.withResolvers<void>();
+      await page.route('**/v1/schedule/publish', async (route) => {
+        asked.resolve();
+        await held.promise;
+        await route.fallback();
+      });
+      await publishAt(page);
+      await asked.promise;
+      await showPanel(page, 'overview');
+      held.resolve();
+      await expect(top(page)).toContainText('12/31 14:00');
+      expect(await topShown(page)).toBe(true);
+      await showPanel(page, 'schedule-section');
+      await expect(blocked(page)).toBeVisible();
+      await expect(beside(page)).toBeHidden();
+      expect(await topShown(page)).toBe(false);
+    });
+
+    test('按了發布就換到別頁，才斷線：那一頁看得到原因，回營業時間按得到「重試」', async ({
+      page
+    }) => {
+      const answers = await open(page, 390);
+      answers.offline = true;
+      const held = Promise.withResolvers<void>();
+      const asked = Promise.withResolvers<void>();
+      await page.route('**/v1/schedule/publish', async (route) => {
+        asked.resolve();
+        await held.promise;
+        await route.fallback();
+      });
+      await publishAt(page);
+      await asked.promise;
+      await showPanel(page, 'overview');
+      held.resolve();
+      await expect(top(page)).toContainText('未發布：');
+      expect(await topShown(page)).toBe(true);
+      answers.offline = false;
+      await showPanel(page, 'schedule-section');
+      await beside(page).getByRole('button', { name: '重試' }).click();
+      await expect(blocked(page)).toContainText('12/31 14:00');
+      await expect(beside(page)).toBeHidden();
+      expect(await topShown(page)).toBe(false);
+    });
+
+    for (const next of ['發布成功', '捨棄'] as const)
+      test(`被擋之後${next}：底部的「還不能發布」跟著收掉`, async ({
+        page
+      }) => {
+        await open(page, 390);
+        await publish(page);
+        await expect(blocked(page)).toBeVisible();
+        // 頂端寫出「已…」的那一刻底部就要收好；之後的背景重讀也會重畫，不能靠它收掉。
+        const left = page.evaluate(
+          () =>
+            new Promise<boolean>((resolve) => {
+              const said = document.querySelector('#status')!;
+              const why = document.querySelector('#schedule-publish-blocked')!;
+              new MutationObserver(() => {
+                if (/已(發布|捨棄)/.test(said.textContent))
+                  resolve(why.checkVisibility());
+              }).observe(said, { childList: true });
+            })
+        );
+        if (next === '捨棄') {
+          await page.locator('#discard-schedule').click();
+          await page.getByRole('button', { name: '捨棄草稿' }).click();
+          await expect(top(page)).toContainText('已捨棄');
+        } else {
+          await page.route('**/v1/schedule/publish', (route) =>
+            route.fulfill({
+              json: {
+                publishedVersion: 2,
+                publishedAt: '2030-10-16T06:00:00.000Z'
+              }
+            })
+          );
+          await publishAt(page);
+          await expect(top(page)).toContainText('營業時間已發布');
+        }
+        expect(await left).toBe(false);
+        await expect(page.locator('#schedule-dock')).toBeHidden();
+      });
+
+    test('還被擋著：別的動作寫的話照常看得到', async ({ page }) => {
+      await open(page, 390);
+      await publish(page);
+      await expect(blocked(page)).toBeVisible();
+      expect(await topShown(page)).toBe(false);
+      // 又加一段，沒存成：頂端和那個按鈕旁邊都寫。
+      await page.locator('#exception-date').fill('2030-12-30');
+      await page.locator('#exception-kind').selectOption('extra_open');
+      await page.locator('#exception-start').fill('15:00');
+      await page.locator('#exception-end').fill('14:00');
+      await page.locator('#date-exception-form button[type="submit"]').click();
+      const wrong = '還沒加入：結束時間要晚於開始時間。';
+      await expect(page.locator('#date-exception-form-status')).toHaveText(
+        wrong
+      );
+      await expect(top(page)).toHaveText(wrong);
+      expect(await topShown(page)).toBe(true);
+      await expect(blocked(page)).toBeVisible();
+      // 只寫頂端的動作，在別頁。
+      await publish(page);
+      expect(await topShown(page)).toBe(false);
+      await showPanel(page, 'overview');
+      await page
+        .locator('#today-list [data-appointment-action="arrive"]')
+        .click();
+      await page.locator('.confirm-dialog[open] button').last().click();
+      await expect(top(page)).toContainText('已記錄到診');
+      expect(await topShown(page)).toBe(true);
+    });
+
+    test('再按一次發布：又被擋就再唸一次；斷線就收掉，照平常的寫', async ({
+      page
+    }) => {
+      const answers = await open(page, 1280);
+      const said: string[] = [];
+      await page.exposeFunction('heard', (text: string) => said.push(text));
+      await top(page).evaluate((node) =>
+        new MutationObserver(() =>
+          (window as unknown as { heard(text: string): void }).heard(
+            node.textContent
+          )
+        ).observe(node, { childList: true })
+      );
+      await publish(page);
+      await publish(page);
+      await expect(blocked(page)).toBeVisible();
+      expect(said.filter((text) => text !== '').map(spaced)).toEqual([
+        '正在發布營業時間，請稍候。',
+        SAID,
+        '正在發布營業時間，請稍候。',
+        SAID
+      ]);
+      answers.offline = true;
+      await publish(page);
+      await expect(blocked(page)).toBeHidden();
+      await expect(top(page)).toContainText('未發布：');
+      await expect(beside(page)).toContainText('未發布：');
+      expect(await topShown(page)).toBe(true);
+    });
+  });
+
+  for (const [name, form] of [
+    ['weekly', '#weekly-form'],
+    ['exception', '#date-exception-form'],
+    ['closure', '#closure-form']
+  ] as const)
+    test(`結束沒有晚於開始：兩格都畫紅框、連到說明；改對就拿掉（${name}）`, async ({
+      page
+    }) => {
+      await login(page);
+      await showPanel(page, 'schedule-section');
+      await settingsReady(page);
+      if (name === 'weekly')
+        await page.locator('.weekday-picker input').first().check();
+      else await page.locator(`#${name}-date`).fill('2030-12-30');
+      if (name === 'exception')
+        await page.locator('#exception-kind').selectOption('extra_open');
+      const start = page.locator(`#${name}-start`);
+      const end = page.locator(`#${name}-end`);
+      const plain = await end.evaluate(
+        (node) => getComputedStyle(node).borderColor
+      );
+      await start.fill('15:00');
+      await end.fill('14:00');
+      const height = (await end.boundingBox())!.height;
+      await page.locator(`${form} button[type="submit"]`).click();
+      for (const field of [start, end]) {
+        await expect(field).toHaveAttribute('aria-invalid', 'true');
+        await expect(field).toHaveAccessibleDescription(
+          /結束時間要晚於開始時間/
+        );
+      }
+      expect(
+        await end.evaluate((node) => getComputedStyle(node).borderColor)
+      ).not.toBe(plain);
+      expect((await end.boundingBox())!.height).toBe(height);
+      // 還是不對：留著；改對了兩格一起拿掉。
+      await end.fill('14:30');
+      await expect(start).toHaveAttribute('aria-invalid', 'true');
+      await end.fill('16:00');
+      for (const field of [start, end])
+        await expect(field).not.toHaveAttribute('aria-invalid');
+    });
+
+  for (const [name, start, end, empty] of [
+    ['開始', '', '12:00', ['start']],
+    ['結束', '09:00', '', ['end']],
+    ['兩格都', '', '', ['start', 'end']]
+  ] as const)
+    test(`加開${name}沒填：請人填，只標沒填的那一格；填好就拿掉`, async ({
+      page
+    }) => {
+      await login(page);
+      await showPanel(page, 'schedule-section');
+      await settingsReady(page);
+      await page.locator('#exception-date').fill('2030-12-30');
+      await page.locator('#exception-kind').selectOption('extra_open');
+      await page.locator('#exception-start').fill(start);
+      await page.locator('#exception-end').fill(end);
+      const add = page.locator('#date-exception-form button[type="submit"]');
+      const note = page.locator('#date-exception-form-status');
+      await add.click();
+      await expect(note).toHaveText('還沒加入：請填開始和結束時間。');
+      const red = page.locator('#date-exception-form [aria-invalid="true"]');
+      expect(
+        await red.evaluateAll((nodes) => nodes.map(({ id }) => id.slice(10)))
+      ).toEqual(empty);
+      await expect(red.first()).toHaveAccessibleDescription(
+        /請填開始和結束時間/
+      );
+      await page.locator('#exception-start').fill('09:00');
+      await page.locator('#exception-end').fill('12:00');
+      await expect(red).toHaveCount(0);
+      await add.click();
+      await expect(note).toContainText('這一天加好了');
+    });
+
+  test('加開填錯後改選「休診」：紅框和那一句都收掉，改回加開也不再出現', async ({
+    page
+  }) => {
+    await login(page);
+    await showPanel(page, 'schedule-section');
+    await settingsReady(page);
+    const kind = page.locator('#exception-kind');
+    const add = page.locator('#date-exception-form button[type="submit"]');
+    const note = page.locator('#date-exception-form-status');
+    const red = page.locator('#date-exception-form [aria-invalid="true"]');
+    await page.locator('#exception-date').fill('2030-12-30');
+    await kind.selectOption('extra_open');
+    await page.locator('#exception-start').fill('15:00');
+    await page.locator('#exception-end').fill('14:00');
+    await add.click();
+    await expect(red).toHaveCount(2);
+    await kind.selectOption('closed');
+    await expect(note).toBeHidden();
+    await add.click();
+    await expect(note).toContainText('這一天加好了');
+    await kind.selectOption('extra_open');
+    await expect(red).toHaveCount(0);
+    // 剛才加好的那一句是別件事，留著。
+    await expect(note).toContainText('這一天加好了');
+  });
+
+  test('公告讀不到：換到別頁就收掉，回來再讀一次；別的錯誤照舊留著', async ({
+    page
+  }) => {
+    await serve(page);
+    let reads = 0;
+    await page.route('**/v1/announcement**', (route) => {
+      reads += 1;
+      return route.fulfill({ status: 503, json: {} });
+    });
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    const top = page.locator('#status');
+    await showPanel(page, 'communications-section');
+    await expect(top).toContainText('公告暫時讀不到');
+    const before = reads;
+    await showPanel(page, 'audit-section');
+    await expect(top).toBeEmpty();
+    await showPanel(page, 'communications-section');
+    await expect(top).toContainText('公告暫時讀不到');
+    expect(reads).toBeGreaterThan(before);
+    await showPanel(page, 'schedule-section');
+    await settingsReady(page);
+    await page.locator('#weekly-form button[type="submit"]').click();
+    await expect(top).toContainText('先選要加到週幾');
+    await showPanel(page, 'audit-section');
+    await expect(top).toContainText('先選要加到週幾');
+  });
+
+  for (const [width, percent] of [
+    [320, 100],
+    [390, 200],
+    [390, 100],
+    [1280, 100]
+  ] as const)
+    test(`諮詢師名單：再長的名字也看得到全部，停用的確認框寫出是哪一位（${width}px，文字 ${percent}%）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const served = await serve(page);
+      const LONG = '歐陽合成諮詢師很長的名字一共二十個字甲乙';
+      served.roster[0]!.displayName = LONG;
+      await login(page, 'admin', {
+        fresh: true,
+        path: '/staff?internalTestBooking=1'
+      });
+      await showPanel(page, 'accounts-section');
+      await settingsReady(page);
+      if (percent > 100) await doubleText(page, percent);
+      const row = page.locator('#accounts-section .consultant-row').first();
+      const name = row.locator('.roster-name');
+      const field = row.getByLabel('諮詢師姓名');
+      await expect(name).toHaveText(LONG);
+      await expect(field).toHaveValue(LONG);
+      // 每一個字都在那一格裡面，沒有切掉，也沒有伸到按鈕上。
+      const seen = await row.evaluate((node) => {
+        const text = node.querySelector('.roster-name')!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const box = (one: Element) => one.getBoundingClientRect();
+        const buttons = [...node.querySelectorAll('button')].map(box);
+        const lines = [...range.getClientRects()];
+        return {
+          inside: lines.every(
+            (line) =>
+              line.left >= box(node).left - 1 &&
+              line.right <= box(node).right + 1 &&
+              buttons.every(
+                (button) =>
+                  line.right <= button.left ||
+                  line.bottom <= button.top ||
+                  line.top >= button.bottom
+              )
+          ),
+          own: buttons.every(
+            (button) => button.top >= Math.max(...lines.map((l) => l.bottom))
+          ),
+          wide: document.documentElement.scrollWidth - innerWidth,
+          mark: getComputedStyle(text).textOverflow
+        };
+      });
+      expect(seen).toEqual({
+        inside: true,
+        own: width === 320 || percent > 100,
+        wide: 0,
+        mark: 'clip'
+      });
+      // 點名字就是改名字；打的字跟著換，離開也看得到。
+      await name.scrollIntoViewIfNeeded();
+      const at = (await name.boundingBox())!;
+      await page.mouse.click(at.x + 10, at.y + at.height / 2);
+      await expect(field).toBeFocused();
+      await expect(name).toBeHidden();
+      await field.fill('許小雯');
+      await field.blur();
+      await expect(name).toHaveText('許小雯');
+      await expect(name).toBeVisible();
+      await row.getByRole('button', { name: '停用' }).click();
+      await expect(page.locator('.confirm-dialog')).toContainText(LONG);
+    });
 
   test('確認刪除時那一段已經被換掉：不會刪到別段，也說出來', async ({
     page
