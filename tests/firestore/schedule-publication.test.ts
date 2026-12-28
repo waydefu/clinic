@@ -11,7 +11,10 @@ import {
   FirestoreBookingRepository
 } from '../../apps/api/src/firestore/booking.repository.js';
 import { FirestoreScheduleRepository } from '../../apps/api/src/firestore/schedule.repository.js';
-import { createAppointmentIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
+import {
+  createAppointmentIdempotency,
+  rescheduleAppointmentIdempotency
+} from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import { publishScheduleIdempotency } from '../../apps/api/src/idempotency/schedule-idempotency.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
@@ -586,6 +589,53 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
         })
       )
     ).resolves.toMatchObject({ publishedVersion: 3 });
+  });
+
+  it('refuses to move a booking onto a closed time, and moves nothing', async () => {
+    const move = (targetSlotId: string, key: string) =>
+      bookings.reschedule({
+        appointmentId: bookingRequest().appointmentId,
+        targetSlotId,
+        audit,
+        requestedAt: REQUESTED_AT,
+        idempotency: rescheduleAppointmentIdempotency({
+          key,
+          actorId: audit.actorId,
+          appointmentId: bookingRequest().appointmentId,
+          targetSlotId
+        })
+      });
+    await publishFirstSchedule();
+    await bookings.reserve(bookingRequest());
+    await move('slot_20300102_1400', 'move_off_closed_time');
+    await schedules.publish(
+      publishRequest({
+        draft: CLOSED_SLOT_SCHEDULE,
+        expectedVersion: 1,
+        key: 'schedule_publish_closure_move'
+      })
+    );
+    const row = db
+      .collection(COLLECTIONS.appointments)
+      .doc(bookingRequest().appointmentId);
+    const before = (await row.get()).data();
+    await expect(move(SLOT_ID, 'move_onto_closed_time')).rejects.toMatchObject({
+      code: 'SLOT_UNAVAILABLE'
+    });
+    expect((await row.get()).data()).toEqual(before);
+  });
+
+  it('refuses the same key with other hours', async () => {
+    await publishFirstSchedule();
+    const send = (draft: Schedule) =>
+      schedules.publish(
+        publishRequest({ draft, expectedVersion: 1, key: 'publish_same_key' })
+      );
+    await send({ ...schedule, closures: [] });
+    await expect(send(CLOSED_SLOT_SCHEDULE)).rejects.toMatchObject({
+      code: 'IDEMPOTENCY_KEY_REUSED'
+    });
+    expect(await publishedVersion()).toBe(2);
   });
 
   it('blocks orphaning publication for every domain OPEN_STATUSES value (D-07)', async () => {

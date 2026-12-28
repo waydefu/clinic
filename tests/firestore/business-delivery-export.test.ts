@@ -406,6 +406,21 @@ describe('download limits', () => {
     expect((await repository.get(job.exportId, NOW))?.status).toBe('exhausted');
   });
 
+  it('hands out no file that differs from the recorded hash, and counts nothing', async () => {
+    const job = await repository.create(command());
+    const chunk = (await db.collection(EXPORT_COLLECTIONS.chunks).get())
+      .docs[0]!;
+    const content = chunk.data()['content'] as string;
+    // As long as before: only the hash can tell.
+    await chunk.ref.update({ content: content.replace('甲', '乙') });
+    await expect(
+      repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK)
+    ).rejects.toThrow();
+    expect(await repository.get(job.exportId, NOW)).toMatchObject({
+      downloadsRemaining: 3
+    });
+  });
+
   it('lets only one of two parallel requests take the last download', async () => {
     const job = await repository.create(command());
     await repository.download(job.exportId, ACTOR, NOW, PASSED_CHECK);

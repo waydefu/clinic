@@ -1046,6 +1046,81 @@ describe('the person on Calendar review cards', () => {
 });
 
 describe('idempotency and transaction bounds', () => {
+  const reused = async (
+    first: () => Promise<unknown>,
+    second: () => Promise<unknown>
+  ) => {
+    await first();
+    const everything = async () =>
+      JSON.stringify(
+        await Promise.all(
+          [PATIENT_COLLECTIONS.patients, RETENTION_COLLECTIONS.log].map(
+            async (collection) =>
+              (await db.collection(collection).get()).docs.map((item) => [
+                item.id,
+                item.data()
+              ])
+          )
+        )
+      );
+    const before = await everything();
+    await expect(second()).rejects.toBeInstanceOf(ConflictError);
+    expect(await everything()).toBe(before);
+  };
+
+  it('refuses a restore sent again for another patient', async () => {
+    await seedPatient({ archived: true });
+    await db.collection(PATIENT_COLLECTIONS.patients).doc('patient_ret_2').set({
+      patientId: 'patient_ret_2',
+      phoneDigits: '0900000002',
+      birthMonthDay: '--05-21',
+      archivedAt: ARCHIVE_NOW,
+      restorableUntil: RESTORABLE_UNTIL
+    });
+    const restore = (patientId: string) => () =>
+      repository.restore(baseCommand({ patientId }));
+    await reused(restore(PATIENT_ID), restore('patient_ret_2'));
+  });
+
+  it('refuses a legal hold sent again with another answer or reason', async () => {
+    await seedPatient();
+    const hold =
+      (value: boolean, reasonCode: 'other' | 'patient_request') => () =>
+        repository.setLegalHold({
+          ...baseCommand(),
+          hold: value,
+          reasonCode
+        });
+    await reused(hold(true, 'other'), hold(false, 'other'));
+    await expect(hold(true, 'patient_request')()).rejects.toBeInstanceOf(
+      ConflictError
+    );
+  });
+
+  it('refuses a deletion sent again with another reason', async () => {
+    await seedPatient({ archived: true });
+    const remove =
+      (reasonCode: PermanentlyDeletePatientCommand['reasonCode']) => () =>
+        repository.permanentlyDelete({
+          ...baseCommand({ now: RESTORABLE_UNTIL }),
+          reasonCode
+        });
+    await reused(remove('patient_request'), remove('duplicate_record'));
+  });
+
+  it('keeps the other person findable when one of two on a phone and birthday is deleted', async () => {
+    await seedPatient({ archived: true });
+    const index = db.collection(PATIENT_COLLECTIONS.lookupIndex).doc(INDEX_ID);
+    await index.update({ patientIds: [PATIENT_ID, 'patient_ret_twin'] });
+    await repository.permanentlyDelete({
+      ...baseCommand({ now: RESTORABLE_UNTIL }),
+      reasonCode: 'patient_request'
+    });
+    expect((await index.get()).data()).toMatchObject({
+      patientIds: ['patient_ret_twin']
+    });
+  });
+
   it('replays the same request and rejects a reused key with different content', async () => {
     await seedPatient();
     const first = await repository.archive(baseCommand());
