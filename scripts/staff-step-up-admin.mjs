@@ -208,7 +208,7 @@ export async function revokeSignIn(auth, result, { actor }, retry) {
   if (failed !== undefined)
     throw new Error(
       failed === 'auth/user-not-found'
-        ? `Stored in the database (${result.plan}), but Firebase has no such account. Check --actor.`
+        ? `Stored in the database (${result.plan}), but Firebase has no such account. If it was deleted there, nothing is left to do. If --actor was wrong, run the command for the right id; do not repeat it for this one.`
         : `Stored in the database (${result.plan}), but the Google sign-in is not revoked (${failed}). ${retry}`
     );
   return { applied: true, plan };

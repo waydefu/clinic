@@ -594,11 +594,14 @@ describe('the Google sign-in of the account', () => {
     expect(endedAt(db)).not.toBeNull();
   });
 
-  it('says when there is no such account', async () => {
-    await expect(
-      run('end-sessions', sessions(), failing('auth/user-not-found'), {
+  it.each(['end-sessions', 'reset'])(
+    '%s says what to do when Firebase has no such account',
+    async (command) => {
+      const attempt = run(command, sessions(), failing('auth/user-not-found'), {
         apply: true
-      })
-    ).rejects.toThrow('Check --actor');
-  });
+      });
+      await expect(attempt).rejects.toThrow('nothing is left to do');
+      await expect(attempt).rejects.toThrow('do not repeat it for this one');
+    }
+  );
 });
