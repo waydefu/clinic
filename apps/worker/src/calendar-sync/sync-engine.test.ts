@@ -52,6 +52,11 @@ class FakeReader implements CalendarEventReader {
   }
 }
 
+/** The links a commit expects on the mirrors of the event, as it read them. */
+const linksOf = (
+  mutation: CalendarSyncCommit['mutations'][number] | undefined
+) => [...(mutation?.mirrorLinks?.values() ?? [])];
+
 class MemoryRepository implements CalendarSyncRepository {
   public configuration: CalendarSyncConfiguration = {
     activeSourceId: 'source_a',
@@ -100,6 +105,17 @@ class MemoryRepository implements CalendarSyncRepository {
       [...this.mirrors.values()].some(
         (mirror) => mirror.linkId === linkId && mirror.mirrorId !== mirrorId
       )
+    );
+  }
+  public isLinkOfAnotherEvent(
+    linkId: string,
+    externalEventId: string
+  ): Promise<boolean> {
+    const events = [...this.mirrors].flatMap(([id, mirror]) =>
+      mirror.linkId === linkId ? [id] : []
+    );
+    return Promise.resolve(
+      events.length > 0 && !events.includes(externalEventId)
     );
   }
   /** The cards staff decided; any other is open until a commit replaces it. */
@@ -162,6 +178,13 @@ class MemoryRepository implements CalendarSyncRepository {
   >();
   public loadAdoptedBusy(linkId: string) {
     return Promise.resolve(this.adoptedBusy.get(linkId));
+  }
+  public isReleasedLink(linkId: string): Promise<boolean> {
+    return Promise.resolve(
+      this.adoptedBusy.get(linkId) === 'absent' &&
+        !this.projectionVersions.has(linkId) &&
+        !this.clinicAppointments.has(linkId)
+    );
   }
   public loadAuthoritativeAppointment(appointmentId: string): Promise<
     | {
@@ -237,6 +260,37 @@ describe('CalendarSyncEngine', () => {
       expect(repository.commits).toEqual([]);
     }
   );
+
+  it('lets the first day of a series go on as the event even when both have one version', async () => {
+    const repository = new MemoryRepository();
+    const busy = {
+      ...appointment('event-series', 'etag-same'),
+      summary: '[忙碌] 會議',
+      extendedProperties: { private: { beauessenceLinkId: 'block_1' } }
+    };
+    const run = (event: ExternalCalendarEvent) =>
+      new CalendarSyncEngine(
+        new FakeReader([{ events: [event], nextSyncToken: 'next' }]),
+        repository
+      ).run(NOW);
+    await run(busy);
+    const series = repository.mirrors.get('event-series')!;
+    repository.mirrors.set('event-series', { ...series, linkId: 'block_1' });
+    repository.adoptedBusy.set('block_1', series.parsed);
+    await run({
+      ...busy,
+      id: 'event-day',
+      recurringEventId: 'event-series',
+      originalStartTime: busy.start
+    });
+    expect(repository.commits.at(-1)?.mutations).toMatchObject([
+      {
+        mirror: { linkId: 'block_1', continuesEventId: 'event-series' },
+        replacesMirrorIds: [series.mirrorId]
+      }
+    ]);
+    expect(repository.commits.at(-1)?.mutations[0]?.candidate).toBeUndefined();
+  });
 
   it('keeps a real leap day with fractional UTC precision', async () => {
     const repository = new MemoryRepository();
@@ -424,10 +478,8 @@ describe('CalendarSyncEngine', () => {
       const { repository, run, lastCard } = await adopted();
       repository.managedLinks.clear();
       await run({ ...typed, id: 'event-copied', etag: 'etag-2' });
-      expect(lastCard()).toMatchObject({
-        kind: 'create_appointment',
-        localRecordId: 'appointment_001'
-      });
+      expect(lastCard()).toMatchObject({ kind: 'create_appointment' });
+      expect(lastCard()).not.toHaveProperty('localRecordId');
       expect(lastCard()).not.toHaveProperty('previousParsed');
     });
 
@@ -622,6 +674,21 @@ describe('CalendarSyncEngine', () => {
       syncToken: 'nightly-token',
       lastFullSyncAt: NOW
     });
+  });
+
+  // Google ignores the milliseconds of these bounds, so ours say none:
+  // https://developers.google.com/workspace/calendar/api/v3/reference/events/list
+  it('asks a full read for whole seconds', async () => {
+    const reader = new FakeReader([{ events: [], nextSyncToken: 'sync-1' }]);
+    await new CalendarSyncEngine(reader, new MemoryRepository()).run(
+      NOW.replace('.000Z', '.999Z')
+    );
+    expect(reader.requests).toEqual([
+      {
+        timeMin: '2026-07-29T08:00:00.000Z',
+        timeMax: '2026-10-27T08:00:00.000Z'
+      }
+    ]);
   });
 
   describe('the daily full read, with a change beyond its window', () => {
@@ -1064,6 +1131,9 @@ describe('CalendarSyncEngine', () => {
       { events: [appointment('event-1', 'etag-1')], nextSyncToken: 'sync-1' }
     ]);
     await new CalendarSyncEngine(firstReader, repository).run(NOW);
+    // Staff adopted it: of any other event a deletion takes nothing back.
+    const stored = repository.mirrors.get('event-1')!;
+    repository.mirrors.set('event-1', { ...stored, linkId: 'booking_1' });
 
     const incremental = new FakeReader([
       {
@@ -1130,7 +1200,7 @@ describe('CalendarSyncEngine', () => {
       await run({ id: 'event-busy', etag: 'etag-3', status: 'cancelled' });
 
       const mutation = repository.commits.at(-1)?.mutations[0];
-      expect(mutation?.mirrorGuard).toEqual({ linkId: 'block_1' });
+      expect(linksOf(mutation)).toEqual(['block_1']);
       const adopted = {
         ok: true,
         kind: 'busy',
@@ -1261,9 +1331,9 @@ describe('CalendarSyncEngine', () => {
             expect(mirror).not.toHaveProperty('linkId');
             expect(candidate).not.toHaveProperty('localRecordId');
           }
-          expect(first.mirrorGuard).toEqual({ linkId: LINK });
+          expect(linksOf(first)).toEqual([LINK]);
           expect(first.releasedLinkIds).toEqual([LINK]);
-          expect(second.mirrorGuard).toEqual({});
+          expect(linksOf(second)).toEqual([undefined]);
         }
       );
 
@@ -1486,28 +1556,35 @@ describe('CalendarSyncEngine', () => {
     });
   });
 
-  it('does not guard a mirror kept under an earlier pseudonym key', async () => {
+  it('guards every mirror of an event under its own id, whatever key made it', async () => {
     const repository = new MemoryRepository();
-    const run = (etag: string) =>
-      new CalendarSyncEngine(
+    const run = async (etag: string) => {
+      await new CalendarSyncEngine(
         new FakeReader([
           { events: [appointment('event-1', etag)], nextSyncToken: etag }
         ]),
         repository
       ).run(NOW);
-    await run('etag-1');
-    expect(repository.commits.at(-1)?.mutations[0]?.mirrorGuard).toEqual({});
-    await run('etag-2');
-    expect(repository.commits.at(-1)?.mutations[0]?.mirrorGuard).toEqual({});
+      return repository.commits.at(-1)!.mutations[0]!;
+    };
+    const { mirror, ...first } = await run('etag-1');
+    expect(first.mirrorLinks).toEqual(new Map([[mirror.mirrorId, undefined]]));
+    repository.mirrors.set('event-1', { ...mirror, linkId: 'booking_1' });
+    expect((await run('etag-2')).mirrorLinks).toEqual(
+      new Map([[mirror.mirrorId, 'booking_1']])
+    );
 
-    // Its document has another id, so a guard would never match again.
     repository.configuration = {
       ...repository.configuration,
       pseudonymKey: 'another-synthetic-pseudonym-key'
     };
-    await run('etag-3');
-    expect(repository.commits.at(-1)?.mutations[0]).not.toHaveProperty(
-      'mirrorGuard'
+    const another = await run('etag-3');
+    expect(another.mirror.mirrorId).not.toBe(mirror.mirrorId);
+    expect(another.mirrorLinks).toEqual(
+      new Map([
+        [another.mirror.mirrorId, undefined],
+        [mirror.mirrorId, 'booking_1']
+      ])
     );
   });
 
@@ -3004,6 +3081,47 @@ describe('an event this code cannot read, or a link it must not trust', () => {
     expect(mutation?.mirror.linkId).toBeUndefined();
   });
 
+  it.each([
+    ['says the same', '[預約] A17｜初診｜止鼾'],
+    ['was given the title of a busy time', '[忙碌] 會議'],
+    ['has a title nobody can read', 'lunch']
+  ])(
+    'leaves a copy of the event of a clinic booking unmatched when it %s',
+    async (_name, summary) => {
+      const repository = new MemoryRepository();
+      const own = calendarEventIdForAppointment('appointment_001');
+      repository.clinicAppointments.set('appointment_001', {
+        appointmentId: 'appointment_001',
+        status: 'confirmed',
+        startsAt: '2030-01-02T04:00:00.000Z',
+        bookingKind: 'initial'
+      });
+      const marked = { private: { beauessenceLinkId: 'appointment_001' } };
+      await run(repository, [manual(own, { extendedProperties: marked })]);
+      expect(repository.mirrors.get(own)?.linkId).toBe('appointment_001');
+
+      await run(repository, [
+        {
+          ...appointment('opaque-copy', 'etag-copy'),
+          summary,
+          extendedProperties: marked
+        }
+      ]);
+      const copied = repository.commits.at(-1)?.mutations[0];
+      expect(copied?.candidate?.kind).toBe('unmatched');
+      expect(copied?.candidate?.localRecordId).toBeUndefined();
+      expect(copied?.mirror.linkId).toBeUndefined();
+
+      repository.unadopted.add(String(copied?.mirror.mirrorId));
+      await run(repository, [
+        { id: 'opaque-copy', etag: 'etag-gone', status: 'cancelled' }
+      ]);
+      expect(
+        repository.commits.at(-1)?.mutations[0]?.candidate
+      ).toBeUndefined();
+    }
+  );
+
   it('trusts the event id over a private link that names another appointment', async () => {
     const repository = new MemoryRepository();
     repository.clinicAppointments.set('appointment_001', {
@@ -3043,6 +3161,7 @@ describe('an event this code cannot read, or a link it must not trust', () => {
       etag: 'old',
       externalStatus: 'confirmed',
       sourceVersion: 3,
+      linkId: 'block_1',
       localDirty: false,
       updatedAt: NOW
     } as unknown as CalendarMirrorRecord);
@@ -3175,5 +3294,29 @@ describe('an event this code cannot read, or a link it must not trust', () => {
       'storage unavailable'
     );
     expect(repository.commits).toEqual([]);
+  });
+
+  it('stores nothing when it cannot find out whether the marker is of another event', async () => {
+    const repository = new MemoryRepository();
+    repository.adoptedBusy.set('block_1', {
+      ok: true,
+      kind: 'busy',
+      busyReason: 'meeting',
+      displayLabel: '忙碌：會議',
+      startsAt: '2026-09-02T04:00:00.000Z',
+      endsAt: '2026-09-02T04:30:00.000Z'
+    });
+    vi.spyOn(repository, 'isLinkOfAnotherEvent').mockRejectedValue(
+      new Error('storage unavailable')
+    );
+    await expect(
+      run(repository, [
+        manual('manual-copy', {
+          extendedProperties: { private: { beauessenceLinkId: 'block_1' } }
+        })
+      ])
+    ).rejects.toThrow('storage unavailable');
+    expect(repository.commits).toEqual([]);
+    expect(repository.state.syncToken).toBeUndefined();
   });
 });

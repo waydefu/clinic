@@ -190,7 +190,8 @@ export async function applyCandidate(
       endsAt: parsed.endsAt,
       bookingKind: parsed.kind === 'appointment' ? parsed.bookingKind : null
     },
-    candidate.localRecordId
+    candidate.localRecordId,
+    '這段時間已經有預約，或已經設成不開放。'
   );
   const projectionId = candidate.localRecordId ?? randomUUID();
   const appointmentRef = context.db

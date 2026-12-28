@@ -639,7 +639,37 @@ describe('candidate headline: one sentence for every kind', () => {
 
   it('says why a busy block matters to customers, and reads the reason', () => {
     expect(candidateDetail({ ...busy, kind: 'create_block' })).toBe(
-      '原因：會議。新增後，客人約不到這段時間。'
+      '原因：會議。新增後，客人約不到這一天的這段時間。'
+    );
+    // Each day of a series is an event of its own.
+    expect(candidateDetail({ ...busy, kind: 'update_block' })).toBe(
+      '原因：會議。採用後，客人約不到的時間只改這一天；每週重複的話，其他天各有一張卡片。'
+    );
+    // A leave of three days closes all three, however Google writes it.
+    const leave = {
+      ...busy,
+      startsAt: '2030-09-01T16:00:00.000Z',
+      endsAt: '2030-09-04T16:00:00.000Z'
+    };
+    const adding = '原因：會議。新增後，客人約不到這幾天的這段時間。';
+    expect(candidateDetail({ ...leave, kind: 'create_block' })).toBe(adding);
+    const untimed = { ...leave, startsAt: null, endsAt: null };
+    const allDay = { startDate: '2030-09-02', endDate: '2030-09-05' };
+    expect(candidateDetail({ ...untimed, allDay, kind: 'create_block' })).toBe(
+      adding
+    );
+    // One whole day ends at midnight, which is not a second day.
+    const oneDay = { ...leave, endsAt: '2030-09-02T16:00:00.000Z' };
+    expect(candidateDetail({ ...oneDay, kind: 'create_block' })).toContain(
+      '約不到這一天的這段時間'
+    );
+    const changing =
+      '原因：會議。採用後，客人約不到的時間只改這幾天；每週重複的話，其他週各有一張卡片。';
+    const edited = { ...leave, before: oneDay, kind: 'update_block' };
+    expect(candidateDetail(edited)).toBe(changing);
+    // Shortened to one day: the others open again.
+    expect(candidateDetail({ ...edited, ...oneDay, before: leave })).toBe(
+      changing
     );
     const released = { ...busy, kind: 'release_block' };
     expect(
