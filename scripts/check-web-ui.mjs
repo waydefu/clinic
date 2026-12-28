@@ -1033,62 +1033,165 @@ requireText(
   "import { openPolicyDialog } from './modules/policy-dialog.js'",
   'The booking form can no longer open the full policy in place, so reading it means abandoning a half-filled form.'
 );
-const privacyCategories = files.privacyHtml.match(
-  /<section\b[^>]*aria-labelledby="s3"[^>]*>([\s\S]*?)<\/section>/i
-);
-if (privacyCategories === null) {
-  failures.push(
-    'The privacy draft has no dedicated personal-data categories section.'
+// 告知全文（OWNER-ANSWERS-2026-12-28）：十一節都要在，而且說的是系統真的在做的事。
+// 只看讀者看到的字，標記與換行不算。換新的一版時，這些事實一件都不能漏。
+const privacyText = files.privacyHtml
+  .replace(/<!--[\s\S]*?-->/g, '')
+  .replace(/<[^>]+>/g, '');
+for (const [id, heading, facts] of [
+  [
+    's1',
+    '一、誰在收您的資料',
+    [
+      '一森渼診所（登記全名：',
+      '臺北市松山區光復北路 112 號 2 樓',
+      '02-2577-1314',
+      '0800-000-913',
+      '門診時間看預約頁最下面'
+    ]
+  ],
+  [
+    's2',
+    '二、為什麼要收',
+    [
+      '安排、更改和取消您的預約',
+      '個人資料保護法第 19 條第 1 項第 2 款',
+      '不會拿來發廣告',
+      '〇六四',
+      '〇六九',
+      '〇九〇',
+      '一三六'
+    ]
+  ],
+  [
+    's3',
+    '三、我們會存哪些資料',
+    [
+      // 客人在預約頁填的（BOOKING-MINIMIZATION-2026-09-22）。
+      '姓名、電話、出生月日（不收年份）',
+      '國籍（本國或外國）',
+      '選填，最多 120 字，請不要寫病情',
+      // 系統與診所人員留下的。
+      '初診或回診、看診項目，還有改期、取消、到診、沒來',
+      '有沒有帶健保卡',
+      '負責的諮詢師',
+      '寫的備註和提醒',
+      '打電話給您的結果',
+      '誰在什麼時候改了哪一項',
+      '適用哪一版告知、什麼時間、用什麼方式告知',
+      '哪一位員工在什麼時候做了什麼',
+      '用電話和生日算出來的編號',
+      '連線紀錄：時間、網路位址、瀏覽器種類',
+      '我們不收身分證字號、居留證號、護照號碼、健保卡號、電子郵件和付款資料'
+    ]
+  ],
+  [
+    's4',
+    '四、存多久',
+    [
+      '從最後一次預約的日期起 2 年',
+      '封存的不會自動刪除',
+      '從建立那天起 2 年，之後封存',
+      '誰做了什麼的紀錄：3 年',
+      '15 分鐘失效，再過 24 小時刪除',
+      '連線紀錄：30 天',
+      '7 天後從系統刪除',
+      '每天的留 30 天，每週的留 14 週，每月的留 2 年',
+      '會照刪除紀錄再刪一次'
+    ]
+  ],
+  [
+    's5',
+    '五、放在哪裡',
+    [
+      '資料庫和備份放在臺灣',
+      '由 Google 處理，可能經過或存放在臺灣以外的地方',
+      '訊息留在那個平台'
+    ]
+  ],
+  [
+    's6',
+    '六、誰看得到',
+    [
+      '診所的醫療和行政人員，依工作分權限',
+      '診所委託、維護這套系統的人員',
+      '只能照診所的指示處理',
+      '標題有姓名、電話、出生月日、初診或回診、看診項目，和您寫的備註',
+      '只有診所授權的人看得到'
+    ]
+  ],
+  [
+    's7',
+    '七、您可以要求什麼',
+    [
+      '查詢或看自己的資料',
+      '要一份副本',
+      '補充或更正',
+      '停止使用',
+      '查詢和副本 1 週內回覆；更正、停止使用、刪除 30 天內回覆'
+    ]
+  ],
+  [
+    's8',
+    '八、不提供會怎樣',
+    ['就不能在網路上預約，但是可以打電話或到櫃台預約']
+  ],
+  [
+    's9',
+    '九、您的瀏覽器裡會留什麼',
+    [
+      '選到一半的看診項目和時段、避免重複送出的編號、查詢回診用的通行碼',
+      '姓名、電話、生日和備註不會留在瀏覽器裡',
+      '沒有廣告或追蹤用的 Cookie'
+    ]
+  ],
+  ['s10', '十、怎麼保護', ['萬一資料外洩，會依法通知您']],
+  ['s11', '十一、這一頁改了會怎樣', ['每一版都留著全文，上面寫版本和日期']]
+]) {
+  const section = files.privacyHtml.match(
+    new RegExp(
+      `<section\\b[^>]*aria-labelledby="${id}"[^>]*>([\\s\\S]*?)</section>`,
+      'i'
+    )
+  )?.[1];
+  if (section === undefined) {
+    failures.push(`The privacy notice has no section ${id} (${heading}).`);
+    continue;
+  }
+  requireText(
+    section,
+    `<h2 id="${id}">${heading}</h2>`,
+    `The privacy notice section ${id} is no longer titled ${heading}.`
   );
-} else {
-  for (const marker of [
-    '<li>姓名</li>',
-    '<li>聯絡電話</li>',
-    // BOOKING-MINIMIZATION-2026-09-22：與表單同步只剩月日生日與國籍，並明說
-    // 哪些資料不再蒐集。
-    '出生月、日（不收年份）',
-    '國籍（本國或外國）',
-    '線上預約不蒐集身分證統一編號、居留證號、護照號碼',
-    '簡短備註',
-    '預約與到診紀錄',
-    '時段',
-    '看診類型',
-    '看診項目',
-    '狀態異動',
-    'D-002',
-    'D-006'
-  ])
+  const text = section.replace(/<[^>]+>/g, '');
+  for (const fact of facts)
     requireText(
-      privacyCategories[1],
-      marker,
-      `The privacy categories section no longer discloses: ${marker}.`
+      text,
+      fact,
+      `The privacy notice section ${id} (${heading}) no longer says: ${fact}.`
     );
 }
+// 負責人正式發布之前都是草稿：空格沒填、還沒公告，頁面要一直這樣說。
+for (const marker of [
+  '草稿，尚未生效',
+  '本文為草稿',
+  '不得作為診所的正式聲明引用'
+])
+  requireText(
+    privacyText,
+    marker,
+    `The privacy page no longer says it is a draft: ${marker}.`
+  );
 // OWNER-ANSWERS-2026-12-27：線上預約不收需求標籤，告知不能再寫會收。
 if (/需求標籤|本次門診需求/.test(files.privacyHtml))
   failures.push(
     'The privacy page lists a request tag that online booking never collects.'
   );
-const privacyUseDraft = files.privacyHtml.match(
-  /<section\b[^>]*aria-labelledby="s4"[^>]*>([\s\S]*?)<\/section>/i
-);
-if (privacyUseDraft === null) {
-  failures.push(
-    'The privacy draft has no dedicated period/region/recipient section.'
-  );
-} else {
-  for (const marker of [
-    '以下「兩年」、「asia-east1」與「Google」均為待核准草案',
-    '草案：自蒐集之日起至該次看診後<strong>兩年</strong>',
-    '草案：中華民國（臺灣）；雲端服務預計設定在臺灣（asia-east1）',
-    '草案：本診所的醫療與行政人員；以及預計提供雲端與行事曆服務的 Google'
-  ])
-    requireText(
-      privacyUseDraft[1],
-      marker,
-      `The privacy use section no longer keeps this proposal explicitly draft: ${marker}`
-    );
-}
+// 客人讀的字裡不放我們內部的代號。
+for (const [code] of privacyText.matchAll(
+  /\bD-\d{3}\b|asia-east1|\d-draft\b|privacy-v\d+/g
+))
+  failures.push(`The privacy page shows an internal code to readers: ${code}.`);
 const patientInputPayload = files.patientClient.match(
   /function patientInput\(\)\s*\{([\s\S]*?)\n\}/
 );

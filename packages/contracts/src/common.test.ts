@@ -61,11 +61,11 @@ describe('UtcIsoTimestampSchema', () => {
 });
 
 describe('INTERNAL_TEST_PRIVACY_POLICY_VERSION', () => {
-  it('is the IP-001 privacy-v1 identifier', () => {
-    expect(INTERNAL_TEST_PRIVACY_POLICY_VERSION).toBe('privacy-v3');
+  it('is the IP-001 identifier of the current notice', () => {
+    expect(INTERNAL_TEST_PRIVACY_POLICY_VERSION).toBe('privacy-v4');
     expect(
       PolicyVersionSchema.parse(INTERNAL_TEST_PRIVACY_POLICY_VERSION)
-    ).toBe('privacy-v3');
+    ).toBe('privacy-v4');
   });
 });
 

@@ -57,20 +57,53 @@ describe('check-web-ui gate', () => {
     }
   });
 
-  it('fails when the privacy page says it collects the request tag again', () => {
+  // 告知少說一件、說錯一件、少一節、不再說是草稿，或露出內部代號，都要紅。
+  it.each([
+    [
+      '又說會收需求標籤',
+      '國籍（本國或外國）',
+      '國籍（本國或外國）、需求標籤',
+      'lists a request tag'
+    ],
+    [
+      '年限改了',
+      '<span>3 年</span>',
+      '<span>5 年</span>',
+      'no longer says: 誰做了什麼的紀錄：3 年.'
+    ],
+    [
+      '少一節',
+      'aria-labelledby="s9"',
+      'aria-labelledby="removed"',
+      'has no section s9'
+    ],
+    [
+      '標題換了',
+      '四、存多久',
+      '四、保存期間',
+      'section s4 is no longer titled 四、存多久'
+    ],
+    [
+      '不說是草稿了',
+      '草稿，尚未生效',
+      '已生效',
+      'no longer says it is a draft'
+    ],
+    [
+      '露出內部代號',
+      '資料庫和備份放在臺灣。',
+      '資料庫和備份放在臺灣（asia-east1）。',
+      'shows an internal code to readers: asia-east1'
+    ]
+  ])('fails when the privacy page changes: %s', (_label, from, to, finding) => {
     const page = join(sandbox, 'apps/web/public/privacy.html');
     const original = readFileSync(page, 'utf8');
-    writeFileSync(
-      page,
-      original.replace(
-        '<li>聯絡電話</li>',
-        '<li>聯絡電話</li><li>需求標籤</li>'
-      )
-    );
+    expect(original).toContain(from);
+    writeFileSync(page, original.replace(from, to));
     try {
       const result = run(sandbox);
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain('lists a request tag');
+      expect(result.stderr).toContain(finding);
     } finally {
       writeFileSync(page, original);
     }
