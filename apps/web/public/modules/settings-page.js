@@ -879,6 +879,7 @@ export function bindSettingsPages(ctx) {
       message('');
       elements.status.replaceChildren();
     }
+    /** @type {HTMLElement} */
     const title = document.querySelector('#schedule-heading');
     title.setAttribute('tabindex', '-1');
     title.focus();
