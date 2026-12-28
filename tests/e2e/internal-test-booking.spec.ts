@@ -1157,8 +1157,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('[data-managed-cancel]').click();
     await page.getByRole('button', { name: '確認取消' }).click();
 
+    // 503 分不出伺服器有沒有做到一半，和建立預約一樣當成不知道結果
+    //（OWNER-ANSWERS-2026-12-28），不能說成取消成功，也不能說成沒取消。
     await expect(page.locator('#booking-lookup-status')).toContainText(
-      '服務暫時無法使用，請稍後再試。'
+      '還不確定有沒有取消成。請按「重試」，不會重複；離開了請來電 02-2577-1314。'
     );
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已建立'
@@ -5943,8 +5945,8 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('.booking-lookup-card')).toBeFocused();
   });
 
-  // web-booking-1-4：暫時性錯誤與名額被搶不再說「請來電」。
-  test('reschedule and cancel failures show the server reason, not a blanket call-us message', async ({
+  // 結果不明時說不確定，不說成被拒絕（OWNER-ANSWERS-2026-12-28）。
+  test('reschedule and cancel say it is not certain when no answer came back', async ({
     page
   }) => {
     await openOnlineCard(page, { reschedule: 'closed', cancel: 'closed' });
@@ -5954,8 +5956,10 @@ test.describe('patient booking page failure and result states', () => {
       .locator('.confirm-dialog')
       .getByRole('button', { name: '確認改期' })
       .click();
-    await expect(status).toContainText('服務暫時無法使用', { timeout: 20_000 });
-    await expect(status).not.toContainText('請來電');
+    await expect(status).toContainText('還不確定有沒有改成。', {
+      timeout: 20_000
+    });
+    await expect(status).not.toContainText('無法線上');
     await expect(page.locator('.booking-lookup-card')).toBeFocused();
 
     // 月曆還開著可以改挑別的時段；要取消先按「返回」。
@@ -5965,8 +5969,10 @@ test.describe('patient booking page failure and result states', () => {
       .locator('.confirm-dialog')
       .getByRole('button', { name: '確認取消' })
       .click();
-    await expect(status).toContainText('服務暫時無法使用', { timeout: 20_000 });
-    await expect(status).not.toContainText('請來電');
+    await expect(status).toContainText('還不確定有沒有取消成。', {
+      timeout: 20_000
+    });
+    await expect(status).not.toContainText('無法線上');
   });
 
   test('a slot taken during reschedule is reported and removed from the selector', async ({
@@ -6045,7 +6051,7 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status.locator('.inline-retry')).toBeVisible();
   });
 
-  test('a connection reset on cancel does not tell the patient to call', async ({
+  test('a connection reset on cancel is not reported as a refusal', async ({
     page
   }) => {
     await openOnlineCard(page, { cancel: 'closed' });
@@ -6058,8 +6064,8 @@ test.describe('patient booking page failure and result states', () => {
       .getByRole('button', { name: '確認取消' })
       .click();
     const status = page.locator('#booking-lookup-status');
-    await expect(status).toContainText('目前無法連線');
-    await expect(status).not.toContainText('請來電');
+    await expect(status).toContainText('還不確定有沒有取消成。');
+    await expect(status).not.toContainText('無法線上');
   });
 
   // S1：回診可以走查詢路徑。
@@ -6296,8 +6302,8 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).toHaveText('找到您的回診資料。');
   });
 
-  // OWNER-ANSWERS-2026-12-27：手機自動填入的 +886 先換成 09 查；預約時就留 +886
-  // 的外國籍客人，換掉會查不到，要再用他打的號碼查一次。
+  // 照客人打的寫法只送一次：伺服器 09 和帶國碼的都會查，先認他打的那一種
+  //（OWNER-ANSWERS-2026-12-28），查錯的次數也只算一次。
   // 他打的寫法伺服器不一定收，所以先整理過才送；欄位照他打的留著。
   for (const {
     name,
@@ -6316,38 +6322,24 @@ test.describe('patient booking page failure and result states', () => {
       says: '找到您的回診資料'
     },
     {
-      name: '存 09',
-      stored: '0912000001',
-      limited: false,
-      asked: ['0912000001'],
-      says: '找到您的回診資料'
-    },
-    {
-      name: '存 +886',
+      name: '打 +886，照樣送出去',
       stored: '+886912000001',
       limited: false,
-      asked: ['0912000001', '+886912000001'],
+      asked: ['+886912000001'],
       says: '找到您的回診資料'
     },
     {
-      name: '存 +886，09 已經查太多次',
-      stored: '+886912000001',
-      limited: true,
-      asked: ['0912000001', '+886912000001'],
-      says: '找到您的回診資料'
-    },
-    {
-      name: '兩個都沒有',
+      name: '沒有這位',
       stored: undefined,
       limited: false,
-      asked: ['0912000001', '+886912000001'],
+      asked: ['+886912000001'],
       says: '找不到'
     },
     {
-      name: '兩個都沒有，09 已經查太多次',
+      name: '已經查太多次',
       stored: undefined,
       limited: true,
-      asked: ['0912000001', '+886912000001'],
+      asked: ['+886912000001'],
       says: '操作過於頻繁'
     }
   ])
@@ -6366,7 +6358,7 @@ test.describe('patient booking page failure and result states', () => {
                 expiresAt: upcomingIso(0.25)
               }
             })
-          : limited && phone === '0912000001'
+          : limited && phone === '+886912000001'
             ? route.fulfill({
                 status: 429,
                 json: {
@@ -6403,48 +6395,6 @@ test.describe('patient booking page failure and result states', () => {
       await page.getByRole('button', { name: '預約回診時段' }).click();
       await expect(page.locator('#patient-phone')).toHaveValue(stored);
     });
-
-  // 第二次查詢遇到服務問題，不能說成找不到；「重試」從頭再查，帶出的是這次查到的寫法。
-  test('查詢回診填 +886 的手機：第二次查詢遇到服務問題，重試後改由 09 查到', async ({
-    page
-  }) => {
-    await stubV1(page, bothKinds);
-    const phones: string[] = [];
-    const answers: [number, string, string][] = [
-      [429, 'RATE_LIMITED', '操作過於頻繁，請稍後再試。'],
-      [503, 'SERVICE_UNAVAILABLE', '服務暫時無法使用，請稍後再試。']
-    ];
-    await page.route('**/v1/return-lookup', (route) => {
-      phones.push((route.request().postDataJSON() as { phone: string }).phone);
-      const answer = answers.shift();
-      return answer === undefined
-        ? route.fulfill({
-            json: {
-              outcome: 'schedule',
-              sessionId: 'return_session_886',
-              maskedName: '測○甲',
-              expiresAt: upcomingIso(0.25)
-            }
-          })
-        : route.fulfill({
-            status: answer[0],
-            json: { error: { code: answer[1], message: answer[2] } }
-          });
-    });
-    await page.goto('/booking?internalTestBooking=1');
-    await page.locator('#booking-management-open').click();
-    await page.locator('#booking-lookup-phone').fill('+886 912 000 001');
-    await page.locator('#booking-lookup-birth-month').fill('01');
-    await page.locator('#booking-lookup-birth-day').fill('15');
-    await page.locator('#booking-lookup-form button[type="submit"]').click();
-    const status = page.locator('#booking-lookup-status');
-    await expect(status).toContainText('服務暫時無法使用');
-    await status.getByRole('button', { name: '重試' }).click();
-    await expect(status).toContainText('找到您的回診資料');
-    expect(phones).toEqual(['0912000001', '+886912000001', '0912000001']);
-    await page.getByRole('button', { name: '預約回診時段' }).click();
-    await expect(page.locator('#patient-phone')).toHaveValue('0912000001');
-  });
 
   // 卡片的程式檔在沒有網路時抓失敗，瀏覽器會一直記得，之後查得到也畫不出來。
   test('沒有網路時按查詢，連上後按重試，卡片畫得出來', async ({

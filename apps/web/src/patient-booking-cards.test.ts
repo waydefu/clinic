@@ -6,7 +6,7 @@ import {
   returnInviteHtml
 } from '../public/modules/patient-booking-cards.js';
 import { patientRescheduleTargets } from '../public/modules/patient-booking-management.js';
-import { lookupPhones } from '../public/modules/patient-app/lookup-phone.js';
+import { lookupPhone } from '../public/modules/patient-app/lookup-phone.js';
 // @ts-expect-error — the repository gate is plain ESM with no type declarations.
 import { sourceWithParts } from '../../../scripts/web-merge.mjs';
 
@@ -26,13 +26,13 @@ const options = {
   nowMs: NOW
 };
 
-// OWNER-ANSWERS-2026-12-27：手機自動填入的 886 本國手機先換成 09 開頭查，再用他打的查。
+// 只整理伺服器不收的字元，不換寫法：伺服器兩種都查，先認客人打的那一種。
 describe('return lookup phone', () => {
   it.each([
-    ['+886912345678', '0912345678', '+886912345678'],
-    ['886 912-345-678', '0912345678', '+886912345678'],
-    ['(+886) 912.345.678', '0912345678', '+886912345678'],
-    ['＋８８６９１２３４５６７８', '0912345678', '+886912345678'],
+    ['+886912345678', '+886912345678'],
+    ['886 912-345-678', '886 912-345-678'],
+    ['(+886) 912.345.678', '(+886) 912345678'],
+    ['＋８８６９１２３４５６７８', '+886912345678'],
     ['0912345678', '0912345678'],
     // 外國號碼、市話、少一碼、多一碼、夾了文字的都原樣送出，只查一次。
     ['+1 415-555-0100', '+1 415-555-0100'],
@@ -46,11 +46,11 @@ describe('return lookup phone', () => {
     ['\u202a0912\u200b345678\u202c', '0912345678'],
     ['０９１２－３４５－６７８', '0912-345-678'],
     ['+1.415.555.0100', '+14155550100']
-  ])('%j → %j %j', (typed, ...asked) => {
-    expect(lookupPhones(typed)).toEqual(asked);
+  ])('%j → %j', (typed, asked) => {
+    expect(lookupPhone(typed)).toBe(asked);
     // 整理過的都是伺服器收的寫法。
-    for (const phone of asked.filter((sent) => sent !== '' && sent !== typed))
-      expect(PhoneSchema.safeParse(phone).success).toBe(true);
+    if (asked !== typed)
+      expect(PhoneSchema.safeParse(asked).success).toBe(true);
   });
 });
 

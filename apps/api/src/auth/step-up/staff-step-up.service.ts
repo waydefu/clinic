@@ -135,11 +135,11 @@ export class StaffStepUpService {
       if (error instanceof PlatformError || error instanceof HttpException)
         throw error;
       // Key service or store trouble: nothing passes, nothing is counted.
-      throw this.unavailable(
-        error instanceof StepUpKeyUnavailableError
-          ? 'STEP_UP_KEY_UNAVAILABLE'
-          : 'STEP_UP_STORE_ERROR'
-      );
+      if (error instanceof StepUpKeyUnavailableError)
+        throw this.unavailable('STEP_UP_KEY_UNAVAILABLE');
+      // With its cause, as everywhere else the database fails: the request is
+      // logged as a system failure, which the 5xx alert counts.
+      throw this.unavailable('STEP_UP_STORE_ERROR', error);
     }
   }
 
@@ -147,7 +147,10 @@ export class StaffStepUpService {
    * The 503 to throw, logged with a fixed reason code only: never a code,
    * secret, ciphertext or key name.
    */
-  private unavailable(errorCode: string): ServiceUnavailableError {
+  private unavailable(
+    errorCode: string,
+    cause?: unknown
+  ): ServiceUnavailableError {
     try {
       this.deps.logger.emit({
         timestamp: this.deps.nowUtc(),
@@ -163,7 +166,7 @@ export class StaffStepUpService {
     } catch {
       // Logging must never change the answer.
     }
-    return new ServiceUnavailableError();
+    return new ServiceUnavailableError(undefined, { cause });
   }
 
   private audit(
