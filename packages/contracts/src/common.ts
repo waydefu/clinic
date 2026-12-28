@@ -110,7 +110,7 @@ export const PRIVACY_NOTICE_VERSIONS = {
   // 照系統真的存的資料、存多久與誰看得到，用白話重寫（OWNER-ANSWERS-2026-12-28）。
   'privacy-v4': {
     displayVersion: '第 4 版（草稿）2026年12月28日',
-    sha256: '7b1b8d874c1a936772b94d9a0e6f73913e2e9818b51b041d9385a31b6d8c669d'
+    sha256: 'e988c9df39682086163d0fb24a7dea5e700000429c1e42602f877dab1689b1c5'
   }
 } as const;
 

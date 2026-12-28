@@ -72,6 +72,18 @@ describe('check-web-ui gate', () => {
       'no longer says: 誰做了什麼的紀錄：3 年.'
     ],
     [
+      '少寫一種看得到的人',
+      '<li>診所委託、幫忙約診的人員。</li>',
+      '',
+      'no longer says: 診所委託、幫忙約診的人員.'
+    ],
+    [
+      '日曆標題的字少寫一種',
+      '「取消」或「爽約」',
+      '或「取消」',
+      'no longer says: 標題會加上「已到診」「改期」「取消」或「爽約」.'
+    ],
+    [
       '少一節',
       'aria-labelledby="s9"',
       'aria-labelledby="removed"',

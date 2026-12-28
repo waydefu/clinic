@@ -1304,6 +1304,14 @@
 
 > 「都照建議」
 
+## OWNER-ANSWERS-2026-12-29
+
+登記簿：[OWNER-ANSWERS-2026-12-29 隱私頁的告知文字改六處](phase-1-decision-register.md#owner-answers-2026-12-29-隱私頁的告知文字改六處)
+
+**2026-12-29 凌晨（台北時間）**｜題目：主聊天挑出隱私頁和現行規則不一致的六處、逐處附建議的文字；「當」是「照」的意思
+
+> 「可以，都當建議」
+
 ## E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27
 
 登記簿：[E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27 WebKit 首次導覽逾時的放行延到 2027-01-31](phase-1-decision-register.md#e2e-webkit-goto-allowance-ext-2026-12-27-webkit-首次導覽逾時的放行延到-2027-01-31)

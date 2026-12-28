@@ -244,7 +244,10 @@ export const partedNames = (page: Page, scope: string) =>
     return [...found];
   }, scope);
 
-/** 自己掉到行首的標點：每一段文字逐字看，換行後第一個字是標點就記下那一段。 */
+/**
+ * 放錯位置的標點：每一段文字逐字看，換行後第一個字是逗號、句號或右括號、右引號，或上一行最後
+ * 一個字是左括號、左引號，就記下那一段。
+ */
 export const strays = (page: Page, scope: string) =>
   page.evaluate((root) => {
     const found = new Set<string>();
@@ -252,6 +255,7 @@ export const strays = (page: Page, scope: string) =>
     for (const block of document.querySelectorAll(root)) {
       const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
       let last: DOMRect | undefined;
+      let before = '';
       while (walk.nextNode()) {
         const text = walk.currentNode as Text;
         for (let index = 0; index < text.length; index += 1) {
@@ -261,14 +265,16 @@ export const strays = (page: Page, scope: string) =>
           const box = [...range.getClientRects()].find(
             ({ width }) => width > 1
           );
-          if (!box || text.data[index]!.trim() === '') continue;
+          const letter = text.data[index]!;
+          if (!box || letter.trim() === '') continue;
           if (
             last !== undefined &&
             box.top + box.height / 2 > last.bottom &&
-            /[，。、；：）]/.test(text.data[index])
+            (/[，。、；：）」]/.test(letter) || /[（「]/.test(before))
           )
             found.add(block.textContent.trim());
           last = box;
+          before = letter;
         }
       }
     }

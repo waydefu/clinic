@@ -62,7 +62,7 @@
 
 - **三項預約功能**：「某天某段不開放預約」「要聯絡的客人清單」都要在正式上線前完成；沒趕上不影響 12/25 交付，但不能正式上線（待確認）。「客人自己約最遠 3 個月、櫃台不限」也列為正式上線前必須完成，是不是同樣會擋上線（待確認）。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)、[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)、[BOOKING-HORIZON-2026-12-17](phase-1-decision-register.md#booking-horizon-2026-12-17客人自己約最遠-3-個月櫃台不限)）
 - **其他前置項目**：`D-08`、`B-22`、`B-03`、`B-08`；診所登記全名、公用信箱與 Google 資料處理附約（`D-001`／`D-002`）；發布隱私政策；對外 API 入口與來源位址的條件（見原條目）。（[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)、[APPROVAL-RC-2026-11-15](phase-1-decision-register.md#approval-rc-2026-11-15rc-第二批1119-前已決部分)、[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)、[WP-B2A lookup limiter under a by…](phase-1-decision-register.md#wp-b2a-lookup-limiter-under-a-bypassable-proxy-chain--2026-09-26)）
-- **獨立備份**：正式上線前要在另一家雲端（AWS）有一份獨立的加密備份，並完成一次還原（`GATE-03`）。第一期測試環境不需要。（[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)、[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)）
+- **獨立備份**：正式上線前要在另一家雲端（AWS）有一份獨立的加密備份，並完成一次還原（`GATE-03`）。第一期測試環境不需要。正式發布隱私頁之前，要在第五、六節補上這份備份和存放的地點，文字先給負責人看；現在不寫進頁面。（[OWNER-ANSWERS-2026-12-29](phase-1-decision-register.md#owner-answers-2026-12-29-隱私頁的告知文字改六處)、[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)、[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)）
 - **測試環境的答案不等於正式核准**：C1 測試環境用的規則不會自動變成正式環境的核准。`D-001`～`D-005`、`D-009`、`D-011`、`D-016` 在正式環境都還沒核准（待定）。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)）
 - **自動封存的排程**：隱私政策寫看診後滿兩年會封存，上線前要把自動封存的排程接好。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
 
@@ -568,19 +568,20 @@
 - **法律問題怎麼判斷**：由 AI 查官方條文原文並附出處，不另請律師，經負責人與業主確認後採用。這不是律師意見，診所作為蒐集者的法律責任不會因此轉移。（[LAUNCH-SIMPLIFY-2026-12-08](phase-1-decision-register.md#launch-simplify-2026-12-08法律審查網域委託契約與簽核方式)、[LEGAL-BASIS-2026-12-08](phase-1-decision-register.md#legal-basis-2026-12-08預約資料定性與蒐集依據依法規原文)）
 - **個資法修正**：114-11-11 的修正條文施行時，要重新檢查第 12 條（事故通報）與第 21 條（國際傳輸）；施行前不當成現行義務。（[LEGAL-BASIS-2026-12-08](phase-1-decision-register.md#legal-basis-2026-12-08預約資料定性與蒐集依據依法規原文)、[法條自行查核取代舊法律審閱關卡](phase-1-decision-register.md#法條自行查核取代舊法律審閱關卡單一取代條目)）
 - **受託處理的對象**：雲端與系統服務的第三方目前只有 Google（日曆與雲端）；外包的約診小編也是受託處理個資的人，見下一條。Google 資料處理附約要由負責人確認已接受，並留下版本與證明，證明存在程式庫外（待確認）。（[Owner answers to the 2026-07-27…](phase-1-decision-register.md#owner-answers-to-the-2026-07-27-requirements-questionnaire)、[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)、[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)、[PHASE1-BOOKING-ASSISTANT-2026-12-01](phase-1-decision-register.md#phase1-booking-assistant-2026-12-01-約診小編角色與主畫面捷徑)）
-- **委外人員**：外包的約診小編屬於委外處理個資，隱私政策要寫明，診所要適當監督。委託與保密約定由診所自己處理，不列入本專案交付。（[PHASE1-BOOKING-ASSISTANT-2026-12-01](phase-1-decision-register.md#phase1-booking-assistant-2026-12-01-約診小編角色與主畫面捷徑)、[LAUNCH-SIMPLIFY-2026-12-08](phase-1-decision-register.md#launch-simplify-2026-12-08法律審查網域委託契約與簽核方式)）
+- **委外人員**：外包的約診小編屬於委外處理個資，隱私頁寫「診所委託、幫忙約診的人員」，診所要適當監督。委託與保密約定由診所自己處理，不列入本專案交付。（[OWNER-ANSWERS-2026-12-29](phase-1-decision-register.md#owner-answers-2026-12-29-隱私頁的告知文字改六處)、[PHASE1-BOOKING-ASSISTANT-2026-12-01](phase-1-decision-register.md#phase1-booking-assistant-2026-12-01-約診小編角色與主畫面捷徑)、[LAUNCH-SIMPLIFY-2026-12-08](phase-1-decision-register.md#launch-simplify-2026-12-08法律審查網域委託契約與簽核方式)）
 
 ### 告知與隱私政策
 
 - **不顯示全文**：送出前不顯示隱私政策全文，也不另寫摘要，由客人自己點連結看。（[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)）
-- **告知版本**：目前的告知是 `privacy-v4`（第 4 版，2026-12-28 草稿，尚未生效），`privacy-v1`～`privacy-v3` 全文照留。版本與時間由伺服器決定並記錄，不採網頁回報。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)）
+- **告知版本**：目前的告知是 `privacy-v4`（第 4 版，2026-12-28 草稿，尚未生效；2026-12-29 改了六處，還沒發布過，所以還是這一版），`privacy-v1`～`privacy-v3` 全文照留。版本與時間由伺服器決定並記錄，不採網頁回報。（[OWNER-ANSWERS-2026-12-29](phase-1-decision-register.md#owner-answers-2026-12-29-隱私頁的告知文字改六處)、[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)）
 - **員工代約的告知**：畫面提醒員工口頭告知客人，並提供隱私政策網址。系統記下告知版本、時間、管道與代建者，不記成客人同意；私訊的管道名稱寫「私訊（LINE 等）」。（[LEGAL-BASIS-2026-12-08](phase-1-decision-register.md#legal-basis-2026-12-08預約資料定性與蒐集依據依法規原文)、[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)）
 - **隱私窗口**：先用診所電話 02-2577-1314／0800-000-913，不用私人信箱。請求由負責人受理並留紀錄；公用角色信箱（待定）。（[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)、[APPROVAL-RC-2026-11-15](phase-1-decision-register.md#approval-rc-2026-11-15rc-第二批1119-前已決部分)）
 - **政策怎麼發布**：文字由 Claude 定稿，診所負責人正式簽核，生效日是正式上線日。蒐集者要寫診所登記全名，除非確認登記名稱就是負責醫師，否則不能用醫師姓名代替。登記全名與公用信箱補齊前不得發布（待定）。（[APPROVAL-RC-2026-11-15](phase-1-decision-register.md#approval-rc-2026-11-15rc-第二批1119-前已決部分)、[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)、[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)、[D-001 - 2026-07-20 — historical…](phase-1-decision-register.md#d-001---2026-07-20--historical-input-superseded-in-part)）
 - **政策要寫的保存說明**：最後一次預約滿 2 年後封存並停止一般使用，再次預約且經核對與主管或維護者確認才取回；客人可隨時請求閱覽、更正或刪除。不得寫「兩年後刪除」。（[法條自行查核取代舊法律審閱關卡](phase-1-decision-register.md#法條自行查核取代舊法律審閱關卡單一取代條目)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
 - **上線前要寫進政策的用途**：專用日曆標題含姓名、電話、生日月日與客人自填的備註（備註可能含症狀），看得到日曆的人都看得到；另外還有病人紀錄保存的電話與生日月日，以及預約上保存的客人自填備註。三項都要先寫進隱私政策，才能用在正式環境。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)）
 - **隱私頁的聯絡資訊**：`/privacy.html` 保留 0800 電話，作為查詢與刪除個資的聯絡管道；門診時間不寫死，寫「門診時間看預約頁最下面」。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
-- **隱私頁寫的資料**：照系統實際會存的資料補寫；文字先給負責人看過，才放上去，正式發布前再看一次畫面。維護系統的人寫「診所委託、維護這套系統的人員」。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **隱私頁寫的資料**：照系統實際會存的資料補寫；文字先給負責人看過，才放上去，正式發布前再看一次畫面。維護系統的人寫「診所委託、維護這套系統的人員」。（[OWNER-ANSWERS-2026-12-29](phase-1-decision-register.md#owner-answers-2026-12-29-隱私頁的告知文字改六處)、[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **隱私頁一定要寫到的**：打電話給客人的結果有四種（有接到、沒接到、要再打、不要再聯絡）；法律上要保留的，客人要求也不刪；日曆標題會加上「已到診」「改期」「取消」或「爽約」，需要回診但還沒約的另外放一格「待約」；姓名、電話、出生月日和國籍，網路、電話、到櫃台預約都一定要。（[OWNER-ANSWERS-2026-12-29](phase-1-decision-register.md#owner-answers-2026-12-29-隱私頁的告知文字改六處)）
 - **測試網址的說明**：隱私頁最前面的測試版說明寫明：用診所給的測試網址時，填寫的測試資料會送到診所的測試伺服器保存；只供測試，請勿填真實資料。這只說明測試網址，不是正式環境的告知。（[PRIVACY-TEST-URL-WORDING-2026-12-23](phase-1-decision-register.md#privacy-test-url-wording-2026-12-23測試網址的例外句改成白話)、[2026-10-04 內部測試路由的隱私告知例外](phase-1-decision-register.md#2026-10-04-內部測試路由的隱私告知例外)）
 
 ### 保存、封存與刪除
@@ -600,7 +601,7 @@
 - **商務里程碑的確認紀錄**：當成可識別的個資處理，歸稽核紀錄保存 3 年（暫行）。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[SOL-PRIVACY（9 findings）](phase-1-decision-register.md#sol-privacy9-findings僅工程準備)）
 - **刪除與備份**：永久刪除是從主要資料庫移除，不得宣稱所有副本立即刪除；每月備份用的匯出檔保留 2 年，裡面的資料最多約 2 年才消失（和員工下載、7 天後清除的匯出檔不同）。從備份或匯出還原時，必須重新套用刪除紀錄。（[BACKUP-B-2026-11-15](phase-1-decision-register.md#backup-b-2026-11-15備份保留層級)、[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **還原後再刪一次**：照原本的刪除紀錄重做，主管單筆刪除過的預約也一起，不用再等 30 天；由負責人或主管授權，維護者執行，法律保全照舊擋。刪除紀錄每天另存一份在資料庫外面，只有編號、動作、時間。平常的永久刪除照舊只有主管能做。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
-- **病人要查詢或要副本**：都在 1 週內回覆；副本的交付格式（待定）。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[Owner answers to the 39-question…](phase-1-decision-register.md#owner-answers-to-the-39-question-decision-list---2026-08-16)）
+- **病人要查詢或要副本**：都在 1 週內回覆；副本的交付格式（待定）。更正、停止使用和刪除在 30 天內回覆。需要更久時，用書面告訴客人原因，到時請客人留下收信方式。（[OWNER-ANSWERS-2026-12-29](phase-1-decision-register.md#owner-answers-2026-12-29-隱私頁的告知文字改六處)、[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[Owner answers to the 39-question…](phase-1-decision-register.md#owner-answers-to-the-39-question-decision-list---2026-08-16)）
 - **怎麼確認是本人**：問姓名、電話、出生月日，再打系統裡存的那支電話回去確認。那支電話不用了，才請本人帶證件到櫃台，看一次、不影印。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 
 ### 畫面遮罩與不能寫的內容
@@ -973,6 +974,7 @@ c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
 9b50915acdd2 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
 a6e166830aae owner-answers-2026-12-28-預約客人資料與上線前的題目
+7db6548dea42 owner-answers-2026-12-29-隱私頁的告知文字改六處
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
@@ -982,7 +984,7 @@ d2c7617bbde7 owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13
 0874f75efcf1 patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短
 8a96bc6b0592 patient-identity-fields-in-the-preview---2026-07-21--historical-superseded
 23e4617a289d patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示
-2b17e57cfe4c perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄
+b3620fb324d3 perf-budget-relax-2026-12-27-下載量上限可以放寬每次都要留紀錄
 0e79184c600d perf-business-tab-2026-12-23商務桶放寬到-15-kib
 db891907afcf perf-business-tab-2026-12-27商務桶放寬到-16-kib
 70026a43d0ad perf-calendar-notices-2026-12-18日曆審核頁的通知區另立一桶
