@@ -281,22 +281,13 @@ html {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
+  box-shadow: var(--elevation-1);
   display: grid;
   gap: var(--space-sm) var(--space-lg);
   grid-template-columns: repeat(2, minmax(0, 1fr));
   list-style: none;
   margin: var(--space-lg) 0 0;
   padding: var(--space-md) var(--space-lg);
-  position: relative;
-}
-/* 陰影交給裡面的一塊畫：WebKit 27.2 只重畫旁邊時，會漏掉「有設欄寬的 grid」畫在外面的部分。 */
-.booking-facts::before {
-  border-radius: var(--radius-md);
-  box-shadow: var(--elevation-1);
-  content: '';
-  inset: -1px;
-  pointer-events: none;
-  position: absolute;
 }
 
 .booking-facts li {

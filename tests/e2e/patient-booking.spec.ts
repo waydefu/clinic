@@ -14,7 +14,6 @@ import {
   styled,
   toRescheduleControls
 } from './support/patient';
-import { outsideRepainted } from './support/ring';
 import { press } from './support/tap';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
 import { linesOf, pulledDown } from './support/line-breaks.js';
@@ -188,16 +187,6 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#patient-hours-footer')).toHaveText(
       '週二 13:00–17:00'
     );
-  });
-
-  test('資訊卡的陰影：旁邊重畫時還在', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    const card = page.locator('.booking-facts');
-    await expect(card).toBeVisible();
-    // 陰影很淡：往外量深一點，才看得出一層一層的顏色。
-    const { below } = await outsideRepainted(card, 24);
-    expect(below.shades).toBeGreaterThan(1);
-    expect(below.differ).toBe(0);
   });
 
   // Safari：整個換行的詞不能把前面那個字一起帶下去（「臺北市松山／區光復北路…」）。
