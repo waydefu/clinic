@@ -6,6 +6,7 @@
 // 清單的列由 admin-view.js 畫；這裡只提供「諮詢師」那一格的內容（consultantCell，純字串，
 // 可在沒有瀏覽器的測試裡直接驗），以及選單與解除注意標記的事件。
 
+import { appointmentTarget } from './admin-view.js';
 import { auditLabels } from './settings-view.js';
 import { PERMISSIONS } from './constants.js';
 import { isNotHere } from './contact-view-model.js';
@@ -244,11 +245,13 @@ export function mount(ctx) {
     const id = select.dataset.consultantSelect;
     const wanted = select.value === '' ? null : select.value;
     const who = patientName(ctx.state, id);
+    const about = appointmentTarget(ctx.state, id);
     const chosen = select.selectedOptions[0].textContent;
     const status = select.nextElementSibling;
     select.disabled = true;
     status.textContent = '儲存中…';
     const saved = await runUiAction({
+      about,
       pendingMessage: '正在儲存諮詢師，請稍候。',
       action: () =>
         post(`/bookings/${id}/consultant`, { consultantId: wanted }),
@@ -335,6 +338,7 @@ export function mount(ctx) {
       if (!confirmed) return;
       await runUiAction({
         control: button,
+        about: who,
         pendingLabel: '處理中…',
         action: () =>
           post(`/bookings/${button.dataset.appointmentId}/patient-flag`, {

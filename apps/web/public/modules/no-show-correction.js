@@ -16,6 +16,7 @@ const REASONS = [
 export async function correctNoShow({
   id,
   button,
+  who,
   post,
   runUiAction,
   message
@@ -39,6 +40,7 @@ export async function correctNoShow({
   if (answer === undefined) return;
   await runUiAction({
     control: button,
+    about: who,
     pendingLabel: '處理中…',
     pendingMessage: '正在更正爽約，請稍候。',
     action: () =>
@@ -46,7 +48,7 @@ export async function correctNoShow({
         restoreTo: target.reasonCode,
         reasonCode: answer.reasonCode
       }),
-    onSuccess: () => message('已更正爽約，稽核已留存。', 'success'),
+    onSuccess: () => message(`${who} 已更正爽約，稽核已留存。`, 'success'),
     failureMessage: (error) => `未更正：${error.message}`
   });
 }

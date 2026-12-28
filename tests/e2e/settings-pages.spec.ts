@@ -559,6 +559,59 @@ test.describe('設定頁既有操作都還在', () => {
     });
 
   // #864 r1-web-8
+  test('發布被擋之後又改一段、但沒存成：擋下發布的原因還在；存成了才拿掉', async ({
+    page
+  }) => {
+    await serve(page);
+    await page.route('**/v1/schedule/publish', (route) =>
+      route.fulfill({
+        status: 409,
+        json: {
+          error: {
+            code: 'CONFLICT',
+            reason: 'SCHEDULE_ORPHANS_APPOINTMENTS',
+            message: '有 1 筆預約落在要關閉的時段（12/31 14:00）。'
+          }
+        }
+      })
+    );
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'schedule-section');
+    await settingsReady(page);
+    const add = page.locator('#date-exception-form button[type="submit"]');
+    await page.locator('#exception-date').fill('2030-12-31');
+    await page.locator('#exception-kind').selectOption('closed');
+    await add.click();
+    await page.locator('#publish-schedule').click();
+    await page.getByRole('button', { name: '發布營業時間' }).click();
+    const blocked = page.locator('#schedule-publish-blocked');
+    await expect(blocked).toContainText('12/31 14:00');
+
+    // 時間填反，存不進去。
+    await page.locator('#exception-date').fill('2030-12-30');
+    await page.locator('#exception-kind').selectOption('extra_open');
+    await page.locator('#exception-start').fill('15:00');
+    await page.locator('#exception-end').fill('14:00');
+    await add.click();
+    await expect(page.locator('#date-exception-form-status')).toContainText(
+      '未加入草稿'
+    );
+    // 換頁再回來會重畫。
+    await showPanel(page, 'overview');
+    await showPanel(page, 'schedule-section');
+    await expect(blocked).toContainText('12/31 14:00');
+
+    await page.locator('#exception-end').fill('16:00');
+    await add.click();
+    await expect(page.locator('#date-exception-form-status')).toContainText(
+      '這一天加好了'
+    );
+    await expect(blocked).toBeHidden();
+  });
+
   test('確認刪除時那一段已經被換掉：不會刪到別段，也說出來', async ({
     page
   }) => {

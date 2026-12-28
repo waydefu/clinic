@@ -1,10 +1,15 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './support/test';
-import { hours, serve, visit, type Seed } from './support/followup';
+import { hours, said, serve, visit, type Seed } from './support/followup';
 import { ownFace } from './support/ink';
 import { doubleText } from './support/text-size';
-import { chooseCalendarSlot, login, showPanel } from './support/workbench';
+import {
+  chooseCalendarSlot,
+  login,
+  setWorkbenchTime,
+  showPanel
+} from './support/workbench';
 
 // 建立預約頁：打開到送出的每一步，以及伺服器拒絕時話寫在哪裡、焦點去哪裡。
 
@@ -13,8 +18,12 @@ const submit = (page: Page) =>
 const chip = (page: Page, group: string, value: string) =>
   page.locator(`#booking-${group} [value="${value}"]`);
 
-async function openOnline(page: Page, seed: Seed = {}) {
+async function openOnline(page: Page, seed: Seed = {}, slots?: object[]) {
   const server = await serve(page, seed);
+  if (slots !== undefined)
+    await page.route('**/v1/slots', (route) =>
+      route.fulfill({ json: { slots } })
+    );
   await login(page, 'front', {
     fresh: true,
     path: '/staff?internalTestBooking=1'
@@ -391,6 +400,59 @@ test.describe('底部的條寫出還缺什麼', () => {
       // 改掉一欄又缺了，馬上寫回來。
       await page.locator('#booking-phone').fill('');
       await expect(hint).toHaveText(/\d\d:\d\d，還缺電話$/);
+    });
+
+  for (const width of [320, 375, 1280])
+    test(`時段在隔年：條只寫月日、不變高，結果訊息寫出年份（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 812 });
+      // 時段先算好、固定住：假伺服器每讀一次就用當下的時間重算，跨過整分鐘會差一分。
+      const startsAt = hours(48);
+      await openOnline(page, {}, [
+        {
+          slotId: 'slot_initial_open_first',
+          kind: 'initial',
+          startsAt,
+          available: true
+        }
+      ]);
+      // 不管哪一天跑，都當成今天是時段前一年的最後一天。
+      const year = new Date(
+        Date.parse(startsAt) + 8 * 3_600_000
+      ).getUTCFullYear();
+      await setWorkbenchTime(
+        page,
+        Date.parse(`${year - 1}-12-31T10:00:00+08:00`)
+      );
+      const hint = page.locator('#booking-slot-hint');
+      const dock = page.locator('#booking-dock');
+      const low = async () => {
+        const text = (await hint.boundingBox())!.height;
+        const act = (await submit(page).boundingBox())!.height;
+        expect(text).toBeLessThanOrEqual(act);
+        expect((await dock.boundingBox())!.height).toBeLessThan(72);
+      };
+      const when = said(startsAt).replace(/^\d{4}年/, '');
+      await chooseCalendarSlot(
+        page.locator('#slots'),
+        'slot_initial_open_first'
+      );
+      await expect(page.locator('#slots')).toContainText(
+        `已選：${year}年${when}`
+      );
+      await expect(hint).toHaveText(`${when}，還缺 6\u00a0項資料`);
+      await low();
+      await fillIdentity(page);
+      await expect(hint).toHaveText(`${when}，還缺看什麼、告知方式`);
+      await low();
+      await fillVisit(page);
+      await expect(hint).toHaveText(`${when} 初診`);
+      await low();
+      await submit(page).click();
+      await expect(page.locator('#booking-done')).toContainText(
+        `約好了，${year}年${when.slice(0, -5)}`
+      );
     });
 
   test('漏填按了建立：逐項列出缺什麼，變紅字也唸得到，補上跟著減少', async ({

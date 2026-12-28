@@ -35,6 +35,7 @@ import {
   bellGroups,
   TASK_KIND
 } from './modules/admin-bootstrap/bell.js';
+import { keepBusy } from './modules/admin-bootstrap/keep-busy.js';
 // Trusted Types default policy 必須先於其他模組註冊。
 import { assertRenderable } from './modules/trusted-html.js';
 import { activateFormPlaceholders } from './modules/form-placeholders.js';
@@ -922,20 +923,25 @@ function writeMessage(text, tone = 'info', anchorId, retry) {
   }
 }
 
+/**
+ * 送出一個動作：按鈕停用、寫結果、沒做成時附「重試」。`about` 是對誰做的（「林淑芬
+ * 12月28日（一）10:00」，或只有名字）：沒做成的那一句前面加上它，同時在做兩位時才分得出來。
+ * 按下去的時候就要算好；等的時候可能改了時間或被刪掉。
+ */
 async function runUiAction({
   control,
+  about,
   pendingLabel,
   pendingMessage,
   anchorId,
   action,
   onSuccess,
-  failureMessage = (error) => error.message
+  failureMessage
 }) {
   if (pendingMessage !== undefined) message(pendingMessage, 'info', anchorId);
-  const row = control?.closest(
-    '[data-appointment-card], [data-appointment-forms]'
-  );
-  const id = row?.dataset.appointmentCard ?? row?.dataset.appointmentForms;
+  const id = control?.closest('[data-appointment-card]')?.dataset
+    .appointmentCard;
+  const settleBusy = keepBusy(control, pendingLabel);
   const outcome = await runPendingAction({
     control,
     pendingLabel,
@@ -948,6 +954,7 @@ async function runUiAction({
       }
     }
   });
+  const redrawn = settleBusy();
   // 按鈕停用或整列重畫後焦點掉到 body（workbench-3、N1、WS-2）：還給原按鈕；它被重畫
   // 掉了就給同一筆那一列，該列被篩掉時給結果訊息。onSuccess 自己移過焦點就不動。
   const restoreFocus = (preferred) => {
@@ -958,6 +965,7 @@ async function runUiAction({
     for (const target of [
       preferred,
       control,
+      ...redrawn,
       id &&
         rowControl(
           document.querySelector(`[data-appointment-card="${CSS.escape(id)}"]`)
@@ -979,6 +987,7 @@ async function runUiAction({
       : () =>
           runUiAction({
             control,
+            about,
             pendingLabel,
             pendingMessage,
             anchorId,
@@ -986,16 +995,28 @@ async function runUiAction({
             onSuccess,
             failureMessage
           });
-  message(failureMessage(outcome.error), 'error', anchorId, retry);
+  const { error } = outcome;
+  message(
+    failureMessage === undefined
+      ? named(about, error.message, '：')
+      : named(about, failureMessage(error)),
+    'error',
+    anchorId,
+    retry
+  );
   // 可以重試時焦點給「重試」：先前從 body 要按 33 次 Tab 才到（WS-2）。
   restoreFocus(
     retry &&
       (elements[anchorId] ?? elements.status).querySelector('.inline-retry')
   );
   // 409：別台已改過資料，立刻重讀，畫面才不會停在舊狀態。
-  void sync?.afterFailure(outcome.error);
+  void sync?.afterFailure(error);
   return false;
 }
+
+/** 前面加上對誰做的。`text` 自己有開頭（「未改期：…」）就空一格，只有原因的用冒號。 */
+const named = (about, text, joint = ' ') =>
+  about === undefined ? text : `${about}${joint}${text}`;
 
 // 那一列的主要動作，沒有就第一個控制項（workbench-3、6）。
 const rowControl = (row) =>
@@ -2532,6 +2553,7 @@ function runCardAction(kind, id, payload, control) {
   const who = appointmentTarget(state, id);
   return runUiAction({
     control,
+    about: who,
     pendingLabel: plan.pending,
     pendingMessage: plan.working,
     action: async () => {
@@ -2583,24 +2605,40 @@ const cardDeps = {
 // 先收著的卡片（還沒存）：打開那一筆就接回去了。
 const keptCards = new Set();
 
-/** 把那一筆預約的列展開成卡片；那一列不在畫面上（被篩掉、在別頁）就回 false。 */
-async function openCardFor(id) {
+/** 現在畫面上那一筆的列；被篩掉、在別頁就是 undefined。 */
+function cardRow(id) {
   // 在本週頁按的，找本週頁上的那一列（同一筆在別的清單也可能有一列）。
   const lists =
     activePanel === 'week-section'
       ? [elements['week-view'], ...rowLists]
       : rowLists;
-  const row = lists
+  return lists
     .map((list) =>
       list.querySelector(`[data-appointment-card="${CSS.escape(id)}"]`)
     )
     .find((item) => item != null);
+}
+
+/** 把那一筆預約的列展開成卡片；那一列不在畫面上（被篩掉、在別頁）就回 false。 */
+async function openCardFor(id) {
+  // 每次等完才找那一列：等的時候清單可能重畫，先找到的那一列就不在畫面上了。
+  const from = activePanel;
+  const module = await loadCard();
+  // 下載時換到別頁了：不在新的一頁自己打開。
+  if (module === undefined || activePanel !== from) return false;
+  const shown = cardRow(id);
+  if (shown === undefined) return false;
+  // 開著別張、有沒存的內容會先問。
+  if (
+    !shown.classList.contains('is-open') &&
+    !(await module.closeAppointmentCard())
+  )
+    return false;
+  const row = cardRow(id);
   const appointment = state.appointments.find((item) => item.id === id);
   if (row === undefined || appointment === undefined) return false;
   row.closest('details')?.setAttribute('open', '');
   if (row.closest('[data-ended]') !== null) endedOpen = true;
-  const module = await loadCard();
-  if (module === undefined) return false;
   const opened = await module.openAppointmentCard(row, appointment, cardDeps);
   if (opened) {
     keptCards.delete(id);
@@ -2934,8 +2972,10 @@ onFollowUpClick(async (event) => {
   );
   if (!confirmed) return;
   const decision = state.followUps.find((item) => item.appointmentId === id);
+  const who = appointmentTarget(state, id);
   await runUiAction({
     control: button,
+    about: who,
     pendingLabel: '更新中…',
     pendingMessage: '正在改為不用回診，請稍候。',
     action: () =>
@@ -2948,7 +2988,10 @@ onFollowUpClick(async (event) => {
       }),
     onSuccess: () =>
       message(
-        online ? '已改為不用回診。' : '已改為不用回診，日曆提醒已移除。',
+        named(
+          who,
+          online ? '已改為不用回診。' : '已改為不用回診，日曆提醒已移除。'
+        ),
         'success'
       ),
     failureMessage: (error) => `沒有改成：${error.message}`
@@ -3043,7 +3086,14 @@ onRows('click', async (event) => {
       moduleFailed('更正功能');
       return;
     }
-    await correctNoShow({ id, button, post, runUiAction, message });
+    await correctNoShow({
+      id,
+      button,
+      who: appointmentTarget(state, id),
+      post,
+      runUiAction,
+      message
+    });
     return;
   }
 
@@ -3076,8 +3126,9 @@ onRows('click', async (event) => {
       loading.catch(() => {});
       proveIdentity = async (remove, say) => (await loading)(remove, say);
     }
+    const who = appointmentTarget(state, id);
     const answer = await confirmWithReason(
-      `刪了就不能復原。要刪除的是 ${appointmentTarget(state, id)} 的預約紀錄：時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（操作紀錄仍會留下這次刪除）。${round ? `\n這筆記著「要回診」，刪除後回診資格會一起取消${round.scheduledAppointmentId ? '，已約好的回診會保留' : ''}。還要回診的話，請在留下的那筆重新登錄。` : ''}`,
+      `刪了就不能復原。要刪除的是 ${who} 的預約紀錄：時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（操作紀錄仍會留下這次刪除）。${round ? `\n這筆記著「要回診」，刪除後回診資格會一起取消${round.scheduledAppointmentId ? '，已約好的回診會保留' : ''}。還要回診的話，請在留下的那筆重新登錄。` : ''}`,
       {
         reasons: DELETE_APPOINTMENT_REASONS,
         label: '刪除理由',
@@ -3094,6 +3145,7 @@ onRows('click', async (event) => {
     const pendingMessage = '正在刪除預約紀錄，請稍候。';
     await runUiAction({
       control: button,
+      about: who,
       pendingLabel: '刪除中…',
       pendingMessage,
       action: () => {
@@ -3129,7 +3181,7 @@ onRows('click', async (event) => {
       },
       onSuccess: () =>
         message(
-          `已刪除這筆預約紀錄，時段空出來了${round ? '，回診資格也一起取消了' : ''}。`,
+          `已刪除${who} 的預約紀錄，時段空出來了${round ? '，回診資格也一起取消了' : ''}。`,
           'success'
         ),
       failureMessage: (error) => `未刪除：${error.message}`
@@ -3139,7 +3191,13 @@ onRows('click', async (event) => {
 
   if (action === 'arrive' || action === 'no_show') {
     const notDue = await visitNotDueReason(action, [id]);
-    if (notDue !== undefined) return message(notDue, 'error');
+    if (notDue !== undefined)
+      return message(
+        notDue === VISIT_NOT_DUE[action]
+          ? named(appointmentTarget(state, id), notDue, '：')
+          : notDue,
+        'error'
+      );
   }
   const completing =
     action === 'complete' || action === 'complete_without_card';
@@ -3176,6 +3234,7 @@ onRows('click', async (event) => {
   const from = activePanel;
   await runUiAction({
     control: button,
+    about: who,
     pendingLabel: '處理中…',
     pendingMessage: '正在更新預約狀態，請稍候。',
     action: () => post(`/bookings/${id}/${paths[action]}`),
@@ -3193,9 +3252,12 @@ onRows('click', async (event) => {
         !isEditableShortcutTarget(document.activeElement);
       if (follow) openPanel('follow-up-section');
       message(
-        completing && !follow
-          ? `${done[action]}回診還沒登錄，請到「回診」頁登錄。`
-          : done[action],
+        named(
+          who,
+          completing && !follow
+            ? `${done[action]}回診還沒登錄，請到「回診」頁登錄。`
+            : done[action]
+        ),
         'success'
       );
       if (follow) await revealFollowUpForm(id);
@@ -3215,6 +3277,7 @@ onRows('submit', async (event) => {
       noteText: data.get('noteText')
     };
     const seenNotes = cardModule.notesSeen(notesForm);
+    const who = appointmentTarget(state, appointmentId);
     let said;
     const save = async (basis, again = false) => {
       try {
@@ -3273,11 +3336,15 @@ onRows('submit', async (event) => {
         return save(seenNotes);
       },
       onSuccess: () => {
-        message('備註已更新。', 'success');
+        message(named(who, '備註已更新。'), 'success');
         flashRows([appointmentId]);
         keepNoteFocus();
       },
-      failureMessage: (error) => said ?? `未更新備註：${error.message}`
+      // `said` 是整句說明，沒有「未更新備註」這種開頭。
+      failureMessage: (error) =>
+        said === undefined
+          ? named(who, `未更新備註：${error.message}`)
+          : named(who, said, '：')
     });
     return;
   }
@@ -3292,6 +3359,7 @@ onRows('submit', async (event) => {
   const id = form.dataset.rescheduleForm;
   const done = await runUiAction({
     control: event.submitter,
+    about: appointmentTarget(state, id),
     pendingLabel: '改期中…',
     pendingMessage: '正在改期，請稍候。',
     action: async () => {
@@ -3377,14 +3445,14 @@ elements['follow-up-list'].addEventListener('submit', async (event) => {
   // 大概多久以後換成的目標日期；有問題時已在畫面上說明，不送出。
   const extras = followupPage.decisionExtras(followUpContext, form);
   if (extras === undefined) return;
+  const who = appointmentTarget(state, appointmentId);
   await runUiAction({
     control: event.submitter,
+    about: who,
     pendingLabel: '儲存中…',
     pendingMessage: '正在儲存回診指示，請稍候。',
-    action: () => {
-      // 決定存檔後即從逐筆回診確認消失（需要回診→清單回診版、不需要→移除）。
-      editingFollowUps.delete(appointmentId);
-      return post(
+    action: () =>
+      post(
         `/follow-ups/${appointmentId}`,
         state.online
           ? { status: data.get('status'), ...extras }
@@ -3396,19 +3464,18 @@ elements['follow-up-list'].addEventListener('submit', async (event) => {
               certificateCopies: Number(data.get('certificateCopies') ?? 0),
               medicalRecordNumber: data.get('medicalRecordNumber') ?? '',
               managerId
-            }
-      );
-    },
+            },
+        // 伺服器收下、重畫之前才收起表單；沒收下就一直留著，等的時候重畫也不會丟掉填好的。
+        () => editingFollowUps.delete(appointmentId)
+      ),
     onSuccess: () => {
       message(
-        managerId ? '回診指示與個管指派已登錄。' : '回診指示已登錄。',
+        named(
+          who,
+          managerId ? '回診指示與個管指派已登錄。' : '回診指示已登錄。'
+        ),
         'success'
       );
-    },
-    failureMessage: (error) => {
-      // 沒存成：表單留著，下一次重畫不會把填好的收掉。
-      editingFollowUps.add(appointmentId);
-      return error.message;
     }
   });
 });
@@ -3418,8 +3485,10 @@ elements['case-assignment-list'].addEventListener('submit', async (event) => {
   if (form === null) return;
   event.preventDefault();
   const data = new FormData(form);
+  const who = appointmentTarget(state, form.dataset.caseForm);
   await runUiAction({
     control: event.submitter,
+    about: who,
     pendingLabel: '更新中…',
     pendingMessage: '正在更新個管指派，請稍候。',
     action: () =>
@@ -3427,7 +3496,7 @@ elements['case-assignment-list'].addEventListener('submit', async (event) => {
         appointmentId: form.dataset.caseForm,
         managerId: data.get('managerId')
       }),
-    onSuccess: () => message('個管指派已更新。', 'success')
+    onSuccess: () => message(named(who, '個管指派已更新。'), 'success')
   });
 });
 

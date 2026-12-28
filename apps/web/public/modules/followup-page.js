@@ -590,6 +590,19 @@ export function drawSummary(ctx) {
 
 /** 畫回診頁；回傳前 DOM 已更新，表單的占位與月曆由呼叫端接手。 */
 export function renderFollowUpPage(ctx) {
+  const field = document.activeElement;
+  const form = field?.closest('#follow-up-list [data-follow-up-form]');
+  // 正在填一位時，前一位剛存好、表單收起來：正在填的那一格留在原來的位置，焦點也還在。
+  // 這次要收起來的就是那一張時（「先不登錄」、剛存好）不用留。
+  if (!ctx.editingFollowUps.has(form?.getAttribute('data-follow-up-form')))
+    return drawFollowUpPage(ctx);
+  keepPlace(
+    () => field.getBoundingClientRect().top,
+    () => drawFollowUpPage(ctx)
+  );
+  /** @type {HTMLElement} */ (field).focus({ preventScroll: true });
+}
+function drawFollowUpPage(ctx) {
   const { state, elements, editingFollowUps } = ctx;
   const today = taipeiTodayDate();
   drawContacts(ctx);
@@ -746,6 +759,7 @@ export function bindFollowUpPage(ctx) {
     // 「重試」只重跑 action 與 onSuccess：開始與收尾都放在這兩個裡面。
     await ctx.runUiAction({
       control,
+      about: row.patient?.name ?? '這位客人',
       pendingLabel: '處理中…',
       pendingMessage: '正在記下，請稍候。',
       action: async () => {
@@ -950,6 +964,7 @@ export function bindFollowUpPage(ctx) {
     select.disabled = true;
     note.textContent = '儲存中…';
     const saved = await ctx.runUiAction({
+      about: row.patient?.name ?? '這位客人',
       pendingMessage: '正在記下是誰在追，請稍候。',
       action: guarded(() => reassignContact(ctx.request, row, owner)),
       onSuccess: async () => {

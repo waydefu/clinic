@@ -7981,8 +7981,11 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
   await expect(month).toBeFocused();
   await slots.locator('[data-slot-day="2031-04-08"]').click();
   await slots.locator('[data-select-slot="slot_20310408_1230"]').click();
+  // 年份寫在月曆的「已選：」；底部的條只寫月日。
   const hint = page.locator('#booking-slot-hint');
-  await expect(hint).toContainText('2031年4月8日');
+  const picked = slots.locator('.sc-picked');
+  await expect(picked).toHaveText('已選：2031年4月8日（二）12:30');
+  await expect(hint).toContainText(/^4月8日（二）12:30/);
 
   // 背景更新把翻過的月份一起讀回來：月份、選取與提示都還在。
   reads.length = 0;
@@ -7995,7 +7998,8 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
   await expect(
     slots.locator('[data-select-slot="slot_20310408_1230"]')
   ).toHaveAttribute('aria-pressed', 'true');
-  await expect(hint).toContainText('2031年4月8日');
+  await expect(picked).toHaveText('已選：2031年4月8日（二）12:30');
+  await expect(hint).toContainText(/^4月8日（二）12:30/);
   expect(await month.locator('option').last().textContent()).toBe('2032年4月');
 
   // 選好之後再往後翻很多個月，更新也不能把選好的時段弄丟。
@@ -8014,8 +8018,8 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
   await expect
     .poll(() => reads)
     .toEqual(['near', '2031-07', '2031-04', '2031-08']);
-  await expect(slots.locator('.sc-picked')).toContainText('2031年4月8日');
-  await expect(hint).toContainText('2031年4月8日');
+  await expect(picked).toHaveText('已選：2031年4月8日（二）12:30');
+  await expect(hint).toContainText(/^4月8日（二）12:30/);
 
   // 從日曆帶入的事件在還沒讀到的月份：讀回來再說能不能約。
   await page.evaluate(() =>
@@ -8038,5 +8042,6 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
     '來自 Google 日曆：合成客人甲 2032年3月8日（一）12:30'
   );
   await expect(month).toHaveValue('2032-03');
-  await expect(hint).toContainText('2032年3月8日');
+  await expect(picked).toHaveText('已選：2032年3月8日（一）12:30');
+  await expect(hint).toContainText(/^3月8日（一）12:30/);
 });
