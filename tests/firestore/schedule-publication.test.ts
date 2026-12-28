@@ -798,6 +798,7 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
         at('2029-12-15T15:59:59.000Z', 'publish_before_midnight')
       ).resolves.toMatchObject({ publishedVersion: 2 });
     });
+  });
 
   it('refuses to move a booking onto a closed time, and moves nothing', async () => {
     const move = (targetSlotId: string, key: string) =>
