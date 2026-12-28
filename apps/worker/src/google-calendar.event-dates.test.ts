@@ -166,7 +166,16 @@ describe('GoogleCalendarClient event dates', () => {
       expect(methods(calls)).toEqual(['POST', 'PATCH', 'GET']);
     });
 
-    it('再讀時已經被刪掉，不把它寫回來', async () => {
+    it('再讀時已經被刪掉，本來還在重複，也不再寫', async () => {
+      const { calls, done } = patchOver(
+        { body },
+        { body: { id: KEY, status: 'cancelled', ...RULE } }
+      );
+      await expect(done).resolves.toBeUndefined();
+      expect(methods(calls)).toEqual(['POST', 'PATCH', 'GET']);
+    });
+
+    it('再讀時 Google 已經查不到，不把它寫回來', async () => {
       const gone = { status: 404, body: {} };
       const { calls, done } = patchOver(
         { body },

@@ -807,8 +807,8 @@ export class GoogleCalendarClient
           return response;
         // Google took it, but nothing says whether the event repeats. It is read
         // first: staff may have changed it since, and writing the same again
-        // would undo that before anybody is asked. One that is gone by now does
-        // not repeat.
+        // would undo that before anybody is asked. One that they deleted needs
+        // no second write.
         const event = await this.findEvent(
           this.calendarId,
           request.idempotencyKey,
@@ -824,7 +824,10 @@ export class GoogleCalendarClient
           ...response,
           eventStatus: {
             present: false,
-            repeats: event !== undefined && hasRecurrence(event)
+            repeats:
+              event !== undefined &&
+              event['status'] !== 'cancelled' &&
+              hasRecurrence(event)
           }
         };
       };
