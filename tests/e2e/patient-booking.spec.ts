@@ -18,6 +18,24 @@ import { press } from './support/tap';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
 import { linesOf, pulledDown } from './support/line-breaks.js';
 import { doubleText } from './support/text-size.js';
+import { FAILURES, failing } from './support/failing-file.js';
+
+for (const how of FAILURES)
+  test(`預約頁的程式沒有下載到（${how}）：網路好了，客人重新整理就打得開`, async ({
+    page
+  }) => {
+    const site = await failing(page, how, /\/patient-app[^/]*\.js/);
+    await page.goto(`${site.origin}/booking`);
+    await expect(
+      page.getByRole('heading', { name: '線上預約暫時無法顯示' })
+    ).toBeVisible();
+    // 沒下載到的那一份馬上又讀了一次：Safari 重新整理才不會又拿失敗的那一份。
+    await expect.poll(site.asked).toContain('fetch');
+    site.repair();
+    await page.reload();
+    await expect(page.locator('#patient-title')).toBeVisible();
+    await expect(page.locator('#booking-fallback')).toBeHidden();
+  });
 
 /** 讀出瀏覽器裡的合成狀態。斷言「送出去的東西真的存下來了」時用。 */
 async function syntheticState(page: import('@playwright/test').Page) {

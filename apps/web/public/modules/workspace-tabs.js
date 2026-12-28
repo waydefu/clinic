@@ -12,7 +12,11 @@
 // 本模組把「可見 = 是目前分頁 且 未被權限擋下」集中在一處判斷，避免兩套
 // 邏輯搶同一個 hidden 屬性（櫃台帳號切過去會被導回今天）。
 
-import { isSessionHeld } from './calendar-pilot-authority.js';
+import {
+  calendarPilotVerifiedActor,
+  isSessionHeld,
+  subscribeCalendarPilotClientAuthority
+} from './calendar-pilot-authority.js';
 import { resolveScopedWorkbenchPanel } from './workbench-scope-policy.js';
 import { scrollBehavior, scrollToElement } from './scroll-motion.js';
 
@@ -203,10 +207,26 @@ export function initWorkspaceTabs({ onDenied, onPanel } = {}) {
     );
 }
 
+/** 登入成立、而且不是 `actor` 那一次時叫 `next`，只叫一次；現在就已經是了也算。 */
+function onceSignedIn(actor, next) {
+  const signedIn = () => {
+    const now = calendarPilotVerifiedActor();
+    if (now === undefined || now === actor) return;
+    stop();
+    next();
+  };
+  const stop = subscribeCalendarPilotClientAuthority(signedIn);
+  signedIn();
+}
+
 /**
  * 工作臺開機。伺服器身分邊界啟用時（有 C1 CSRF，或頁面已切到 server 模式），先載入
  * 伺服器權威並綁定，再讀 /state，並在渲染前用權威過濾 /state；/me 比 /state 晚完成時，
  * 綁定會再把結果補進 state。快取的 storage 只是提示，不是身分權威。
+ *
+ * 第一次讀取可能比登入早送：在日曆審核頁當場登入不會重新載入，所以因為還沒登入被拒的，
+ * 登入成立後在這裡再讀一次，一次登入只重讀一次。去工作臺的登入會重新載入，不公布登入，
+ * 不會走到這裡。
  *
  * 工作臺的狀態仍由 admin-bootstrap 持有，這裡透過 workbench 的存取函式讀寫：
  * getState()／setState(next)／setClient(client)／setServerAuthority(authority)，
@@ -215,6 +235,14 @@ export function initWorkspaceTabs({ onDenied, onPanel } = {}) {
  * activateBusinessView、onBootFailed。
  */
 export async function bootStaffWorkbench(workbench) {
+  const failed = (error) => {
+    workbench.message(
+      error instanceof Error ? error.message : '無法載入工作臺。',
+      'error'
+    );
+    // 工作臺還沒打開時，上面那則訊息跟著外框一起藏著，看不到。
+    workbench.onBootFailed?.(error);
+  };
   try {
     // Local prototype transport opt-in is not a Firebase identity mode.
     let authorityBoundaryActive =
@@ -276,30 +304,38 @@ export async function bootStaffWorkbench(workbench) {
     if (authorityBoundaryActive) await enableServerAuthority();
     const client = await workbench.resolveApiClient();
     workbench.setClient(client);
-    let state = await client.request('/state');
-    if (authorityBoundaryActive)
-      state = serverAuthority.applyCalendarPilotWorkbenchAuthority(state);
-    workbench.setState(state);
-    workbench.enforceRoleDomBoundary();
-    workbench.initWorkspaceTabs({
-      onDenied: () => {
-        accessDenied = true;
-        workbench.message(
-          '你目前沒有權限開啟這個主管工作區，已返回營運首頁。',
-          'error'
-        );
-        workbench.elements.status.focus({ preventScroll: true });
+    const open = async () => {
+      let state = await client.request('/state');
+      if (authorityBoundaryActive)
+        state = serverAuthority.applyCalendarPilotWorkbenchAuthority(state);
+      workbench.setState(state);
+      workbench.enforceRoleDomBoundary();
+      workbench.initWorkspaceTabs({
+        onDenied: () => {
+          accessDenied = true;
+          workbench.message(
+            '你目前沒有權限開啟這個主管工作區，已返回營運首頁。',
+            'error'
+          );
+          workbench.elements.status.focus({ preventScroll: true });
+        }
+      });
+      workbench.render();
+      finishBoot();
+      booted = true;
+    };
+    const start = async () => {
+      const actor = calendarPilotVerifiedActor();
+      try {
+        await open();
+      } catch (error) {
+        failed(error);
+        if (error?.code === 'AUTHENTICATION_REQUIRED')
+          onceSignedIn(actor, start);
       }
-    });
-    workbench.render();
-    finishBoot();
-    booted = true;
+    };
+    await start();
   } catch (error) {
-    workbench.message(
-      error instanceof Error ? error.message : '無法載入工作臺。',
-      'error'
-    );
-    // 工作臺還沒打開時，上面那則訊息跟著外框一起藏著，看不到。
-    workbench.onBootFailed?.(error);
+    failed(error);
   }
 }

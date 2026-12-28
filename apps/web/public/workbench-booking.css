@@ -267,7 +267,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   bottom: var(--space-sm);
-  box-shadow: var(--elevation-2);
+  box-shadow: var(--elevation-dock);
   gap: var(--space-2xs) var(--space-sm);
   grid-template-columns: minmax(0, 1fr) auto;
   padding: var(--space-xs) var(--space-sm);
@@ -353,11 +353,6 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
 @media (max-width: 48rem) {
   .booking-form > .booking-dock {
     bottom: calc(var(--tabs-space) + var(--space-2xs));
-    /* 外圈一道底色：捲動時下面的欄位不會從圓角與空隙露出半截。 */
-    box-shadow:
-      0 0 0 var(--space-2xs) var(--canvas),
-      0 var(--space-md) 0 var(--space-2xs) var(--canvas),
-      var(--elevation-2);
   }
   html:has(#booking-dock):has(#booking-section:not([hidden])) {
     scroll-padding-bottom: min(var(--space-3xl) * 4, 40vh);

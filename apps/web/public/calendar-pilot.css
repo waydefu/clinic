@@ -358,6 +358,16 @@
   font-family: var(--font-serif-tc);
   font-size: var(--text-2xl);
 }
+/* 清單空了、但還有別的要處理：一般大小的標題，下面一句。沒有那一句就只有標題。 */
+.cp-lead[data-empty]:not([data-clear]) h1 {
+  font-family: var(--font-serif-tc);
+  font-size: var(--text-xl);
+  margin: 0;
+}
+.cp-lead[data-empty]:not([data-clear]) span {
+  color: var(--ink-muted);
+  display: block;
+}
 .cp-head .cp-row {
   gap: var(--space-2xs);
 }
@@ -543,12 +553,12 @@
 }
 /* 放大字時結果比說明句多一兩行：說明句先留好位置，清單才不會被往下推。320 寬、一般字級是 18.5em，不算。 */
 @container (width < 17em) {
-  .cp-lead:not([data-clear]) {
+  .cp-lead:not([data-empty]) {
     min-height: calc(4lh + 2 * var(--space-3xs) + 2px);
   }
 }
 @container (width < 10em) {
-  .cp-lead:not([data-clear]) {
+  .cp-lead:not([data-empty]) {
     min-height: calc(6lh + 2 * var(--space-3xs) + 2px);
   }
 }
@@ -862,7 +872,7 @@ button.cp-side > :last-child {
 /* 狀態列疊在說明句的位置，不佔高度：清單的位置只看說明句，換成結果不會推動下面的卡。
  * 結果多折一行只蓋到第一張卡的上內距；再更長清單才往下排，不蓋到字。
  * shape-outside：說明句不繞著它排。 */
-.cp-status-line:has(+ .cp-lead:not([data-clear])) {
+.cp-status-line:has(+ .cp-lead:not([data-empty])) {
   float: left;
   width: 100%;
   margin-bottom: calc(-1 * var(--space-xs));
@@ -875,7 +885,7 @@ button.cp-side > :last-child {
 .cp-lead ~ * {
   clear: left;
 }
-[data-tone] + .cp-lead:not([data-clear]) {
+[data-tone] + .cp-lead:not([data-empty]) {
   visibility: hidden;
 }
 .cp-status-line {
@@ -1010,7 +1020,7 @@ button.cp-side > :last-child {
 @media (max-width: 30rem) {
   /* 說明那句在手機上是兩行：結果訊息撐滿同樣高度，下面不留一行空白。處理完最後一筆
      時也一樣高。 */
-  .cp-status-line:is([data-tone], :has(+ .cp-lead:not([data-clear]))) {
+  .cp-status-line:is([data-tone], :has(+ .cp-lead:not([data-empty]))) {
     min-height: calc(2lh + 2 * var(--space-3xs) + 2px);
   }
   .confirm-dialog:has(.cp-otp-input) .confirm-dialog-actions .button {

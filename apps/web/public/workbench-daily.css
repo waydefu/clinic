@@ -1056,7 +1056,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   bottom: var(--space-sm);
-  box-shadow: var(--elevation-2);
+  box-shadow: var(--elevation-dock);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs) var(--space-xs);
@@ -1369,6 +1369,13 @@
 /* 橫放時畫面太矮：批次列跟著清單走，不蓋住半個畫面。 */
 @media (max-height: 34rem) {
   .batch-bar {
+    position: static;
+  }
+}
+/* 只放大文字時條太高，會蓋住要勾的下一筆和訊息的「重試」：也跟著清單走。 */
+@container (max-width: 15rem) {
+  .batch-bar {
+    max-block-size: none;
     position: static;
   }
 }
@@ -2023,6 +2030,13 @@
     }
     .appt-phone {
       grid-area: phone;
+    }
+    /* 找預約：旁邊有沒有諮詢師選單，姓名和電話都一樣靠近。 */
+    #appointments .appt-line > .appt-name-text {
+      align-self: end;
+    }
+    #appointments .appt-phone {
+      align-self: start;
     }
     .appt-what {
       grid-area: what;

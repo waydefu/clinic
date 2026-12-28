@@ -4581,6 +4581,7 @@ clinic's own site. The owner selected the repository schedule later on
 | 2026-12-27 | 預約頁程式（`/patient.html` script），第二次 | 54,272 B（53 KiB） | 57,344 B（56 KiB） | 54,486 B | 同上 |
 | 2026-12-28 | 工作臺總量（`/index.html` total），第二次 | 110,592 B（108 KiB） | 116,736 B（114 KiB） | 110,650 B | 手機放大文字時，頂端的長訊息不蓋滿畫面、下面還有字就淡出；日期、數字單位和常用的詞不從中間斷行 |
 | 2026-12-28 | 日曆審核最上面的通知區（`calendarNotices`） | 2,048 B（2 KiB） | 2,304 B（2.25 KiB） | 2,130 B | 按了「知道了」又剛好重新整理時，那一筆不會留著或又跑回來 |
+| 2026-12-28 | 日曆 session（`calendarSession`），第二次 | 71,680 B（70 KiB） | 73,728 B（72 KiB） | 71,770 B | 登入後不再閃一下工作臺；重新載入沒有成時，10 秒後說明並可以再試 |
 
 - Status: approved
 
