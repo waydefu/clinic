@@ -29,6 +29,11 @@ import type {
 } from '../schedule/schedule.repository-port.js';
 import { explainScheduleOrphans } from '../schedule/schedule-orphan-error.js';
 import { explainScheduleOverlap } from '../schedule/schedule-overlap-error.js';
+import {
+  emitUnreadableRow,
+  NOOP_STRUCTURED_LOGGER,
+  type StructuredLogger
+} from '../platform/runtime/structured-logger.js';
 import { COLLECTIONS } from './booking/collections.js';
 
 export const SCHEDULE_DOCUMENT_ID = 'current';
@@ -60,7 +65,10 @@ function slotGenerationWindow(
  * transaction (Firestore's 500-write cap).
  */
 export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
-  public constructor(private readonly db: Firestore) {}
+  public constructor(
+    private readonly db: Firestore,
+    private readonly logger: StructuredLogger = NOOP_STRUCTURED_LOGGER
+  ) {}
 
   public async readPublished(
     within?: Transaction
@@ -69,8 +77,19 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
       ? this.scheduleRef().get()
       : within.get(this.scheduleRef()));
     if (!snapshot.exists) return UNPUBLISHED_SCHEDULE;
-    return parsePublishedScheduleSnapshot(snapshot.data());
+    try {
+      return parsePublishedScheduleSnapshot(snapshot.data());
+    } catch {
+      // The stored timetable is at fault, not the request: as bad input (400)
+      // nobody would be told that booking has stopped for everyone.
+      throw new Error('The published schedule is unreadable.');
+    }
   }
+
+  /**
+   * A row that cannot be read counts as taken. Read as free, two people could
+   * be given the same time; refusing the whole list would stop every booking.
+   */
 
   public async listOccupiedSlots(
     window?: SlotQueryWindow
@@ -83,9 +102,25 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
             .where('startsAt', '>=', window.startsAtFrom)
             .where('startsAt', '<', window.startsAtBefore);
     const documents = await query.get();
-    return documents.docs.map((document) =>
-      parseSlotSnapshot(document.id, document.data())
-    );
+    let unreadable: string | undefined;
+    const slots = documents.docs.map((document): SlotSnapshot => {
+      try {
+        return parseSlotSnapshot(document.id, document.data());
+      } catch {
+        unreadable ??= document.id;
+        // Only the id and the reservation reach the grid; the grid itself
+        // supplies the kind and the time.
+        return {
+          id: document.id,
+          kind: 'initial',
+          startsAt: window?.startsAtFrom ?? '',
+          reservationId: 'unreadable'
+        };
+      }
+    });
+    if (unreadable !== undefined)
+      emitUnreadableRow(this.logger, 'slot_list_read', unreadable);
+    return slots;
   }
 
   public async publish(

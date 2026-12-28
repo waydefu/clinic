@@ -180,7 +180,9 @@ export class InternalTestBookingModule {
         },
         {
           provide: 'PatientDirectory',
-          useFactory: () => new FirestorePatientDirectory(openFirestore())
+          inject: [STRUCTURED_LOGGER],
+          useFactory: (logger: StructuredLogger) =>
+            new FirestorePatientDirectory(openFirestore(), logger)
         },
         {
           provide: APPOINTMENT_AUTHORIZATION,
@@ -351,15 +353,20 @@ export class InternalTestBookingModule {
         },
         {
           provide: SCHEDULE_APPLICATION,
-          inject: [SCHEDULE_AUTHORIZATION, INTERNAL_TEST_BOOKING_CLOCK],
+          inject: [
+            SCHEDULE_AUTHORIZATION,
+            INTERNAL_TEST_BOOKING_CLOCK,
+            STRUCTURED_LOGGER
+          ],
           useFactory: (
             authorization: ScheduleAuthorizationPolicy,
-            clock: InternalTestBookingClock
+            clock: InternalTestBookingClock,
+            logger: StructuredLogger
           ) =>
             new ScheduleApplicationService(
               vitestWithoutFirestoreEmulator()
                 ? unpublishedMemorySchedule()
-                : new FirestoreScheduleRepository(openFirestore()),
+                : new FirestoreScheduleRepository(openFirestore(), logger),
               authorization,
               clock,
               { next: opaqueBookingId }
