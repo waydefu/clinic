@@ -7,6 +7,7 @@ import {
   type NestFastifyApplication
 } from '@nestjs/platform-fastify';
 import { DomainError, OPERATIONAL_ROLES } from '@beauessence/domain';
+import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 import { afterEach, describe, expect, it } from 'vitest';
 
 // prettier-ignore
@@ -24,11 +25,16 @@ import {
   INTERNAL_TEST_BOOKING_CLOCK,
   INTERNAL_TEST_BOOKING_SETTINGS
 } from '../../internal-test-booking/internal-test-booking.tokens.js';
+import type { DurableRateLimitStore } from '../runtime/durable-rate-limit-store.js';
+import { ControlledMaintenanceGate } from '../runtime/maintenance-gate.js';
 import {
   STRUCTURED_LOGGER,
   StdoutStructuredLogger
 } from '../runtime/structured-logger.js';
-import { WP_B2_RATE_LIMITER } from '../runtime/wp-b2-rate-limiter.js';
+import {
+  WP_B2_RATE_LIMITER,
+  WpB2RateLimiter
+} from '../runtime/wp-b2-rate-limiter.js';
 import { ServiceUnavailableError } from './api-error.js';
 import { ApiExceptionFilter } from './api-exception.filter.js';
 
@@ -254,6 +260,106 @@ describe('API lines and the WP-B4 alert conditions', () => {
       request(firestoreError(code), 'POST', url, payload)
     ).resolves.toMatchObject({
       counted: ['wp-b4-booking-write-failure', 'wp-b4-http-5xx']
+    });
+  });
+
+  /** What the code in front of every route throws, from the real thing. */
+  const thrownBy = (work: () => Promise<unknown>): Promise<Error> =>
+    work().then(
+      () => Promise.reject(new Error('Expected a refusal.')),
+      (error: unknown) => error as Error
+    );
+  const gate = (read: () => Promise<unknown>) =>
+    new ControlledMaintenanceGate(new SharedMaintenanceControl(read));
+  const refused = () => Promise.reject(firestoreError(7));
+  /** A store whose reads pass (`open`) or fail like its writes. */
+  const limiter = (consume = refused, open = false) =>
+    new WpB2RateLimiter({
+      check: open
+        ? () => Promise.resolve({ allowed: true, windowStartMs: 0 })
+        : refused,
+      consume,
+      release: refused
+    } satisfies DurableRateLimitStore);
+  const UNREADABLE: [string, () => Promise<unknown>][] = [
+    ['the pause switch', () => gate(refused).assertAvailable()],
+    ['the pause switch, before a staff read', () => gate(refused).readState()],
+    ['a request limit', () => limiter().assertUnauthenticatedIp('192.0.2.1')],
+    [
+      'a sign-in limit',
+      () =>
+        limiter().authenticateAttempt(
+          { ip: '192.0.2.1', identity: 'synthetic' },
+          () => Promise.resolve()
+        )
+    ],
+    [
+      'a lookup limit',
+      () => limiter().assertLookupAllowed('lookup', '192.0.2.1', 'phone')
+    ],
+    [
+      'a lookup count',
+      () =>
+        limiter(refused, true).assertLookupAllowed(
+          'lookup',
+          '192.0.2.1',
+          'phone'
+        )
+    ],
+    [
+      'an online booking limit',
+      () => limiter().assertAnonymousIntakeAllowed('phone')
+    ]
+  ];
+
+  it.each(UNREADABLE)(
+    'counts a database that cannot be read for %s, and still answers 503',
+    async (_name, work) => {
+      const error = await thrownBy(work);
+      const [, url, payload] = WRITES[0];
+      const write = await request(error, 'POST', url, payload);
+      expect(write).toMatchObject({
+        status: 503,
+        counted: [
+          'wp-b4-booking-transaction-failure',
+          'wp-b4-booking-write-failure',
+          'wp-b4-http-5xx'
+        ]
+      });
+      await app?.close();
+      await expect(
+        request(error, 'GET', '/v1/bookings/appointment_synthetic')
+      ).resolves.toMatchObject({ status: 503, counted: ['wp-b4-http-5xx'] });
+    }
+  );
+
+  it('counts nothing when requests only crowd one counter', async () => {
+    const error = await thrownBy(() =>
+      limiter(() =>
+        Promise.reject(firestoreError(10))
+      ).assertAnonymousIntakeAllowed('phone')
+    );
+    const [, url, payload] = WRITES[0];
+    await expect(request(error, 'POST', url, payload)).resolves.toMatchObject({
+      status: 503,
+      counted: []
+    });
+  });
+
+  it.each<[string, unknown]>([
+    [
+      'a pause',
+      { underMaintenance: true, expiresAtUtc: '2099-01-01T00:00:00.000Z' }
+    ],
+    ['a switch nobody has set', undefined]
+  ])('counts nothing for %s', async (_name, control) => {
+    const error = await thrownBy(() =>
+      gate(() => Promise.resolve(control)).assertAvailable()
+    );
+    const [, url, payload] = WRITES[0];
+    await expect(request(error, 'POST', url, payload)).resolves.toMatchObject({
+      status: 503,
+      counted: []
     });
   });
 });

@@ -7,6 +7,7 @@ import {
   type NestFastifyApplication
 } from '@nestjs/platform-fastify';
 import type { OperationalHealthInput } from '@beauessence/domain';
+import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 
 import {
   APPOINTMENT_AUTHENTICATOR,
@@ -14,6 +15,7 @@ import {
 } from './appointments/appointment.controller.js';
 import { CALENDAR_PILOT_COOKIE } from './auth/calendar-pilot-session.js';
 import {
+  DATABASE_CHECK_TIMEOUT_MS,
   HealthController,
   STAFF_CHECK_TIMEOUT_MS
 } from './health.controller.js';
@@ -24,6 +26,12 @@ import {
   ServiceUnavailableError
 } from './platform/errors/api-error.js';
 import { ApiExceptionFilter } from './platform/errors/api-exception.filter.js';
+import { API_CLOUD_ALWAYS_REQUIRED_ENV } from './platform/runtime/c1-required-config.js';
+import {
+  ControlledMaintenanceGate,
+  MAINTENANCE_GATE,
+  type MaintenanceGate
+} from './platform/runtime/maintenance-gate.js';
 import { InMemoryDurableRateLimitStore } from './platform/runtime/durable-rate-limit-store.js';
 import {
   WP_B2_RATE_LIMITER,
@@ -60,7 +68,8 @@ const staffAuthenticator: AppointmentAuthenticator = {
 
 async function boot(
   input?: OperationalHealthInput,
-  authenticator: AppointmentAuthenticator | null = staffAuthenticator
+  authenticator: AppointmentAuthenticator | null = staffAuthenticator,
+  gate?: MaintenanceGate
 ): Promise<NestFastifyApplication> {
   // Nothing is exported, as in the booking module that provides these.
   @Module({
@@ -89,6 +98,9 @@ async function boot(
               useValue: new StaticOperationalHealthProbe(input)
             }
           ]),
+      ...(gate === undefined
+        ? []
+        : [{ provide: MAINTENANCE_GATE, useValue: gate }]),
       { provide: APP_FILTER, useClass: ApiExceptionFilter }
     ]
   })
@@ -220,6 +232,120 @@ describe('liveness, readiness and operational health', () => {
         .checks.find((check: { id: string }) => check.id === 'booking_gate')
         ?.status
     ).toBe('disabled');
+  });
+});
+
+describe('readiness asks the database', () => {
+  let app: NestFastifyApplication | undefined;
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    await app?.close();
+    app = undefined;
+  });
+
+  /** The application as it is served, over a synthetic pause switch. */
+  const answers = async (read: () => Promise<unknown>) => {
+    app = await createApplication(new SharedMaintenanceControl(read));
+    await app.init();
+    const get = async (path: string) =>
+      (await app!.inject({ method: 'GET', url: `/v1/health${path}` }))
+        .statusCode;
+    return { get };
+  };
+  const control = (underMaintenance: boolean) => () =>
+    Promise.resolve({
+      underMaintenance,
+      expiresAtUtc: '2099-01-01T00:00:00.000Z'
+    });
+
+  it('is not ready while the database refuses to be read', async () => {
+    const { get } = await answers(() =>
+      Promise.reject(
+        Object.assign(new Error('7 PERMISSION_DENIED'), { code: 7 })
+      )
+    );
+    expect(await get('/ready')).toBe(503);
+    // Cloud Run restarts on these two: they must not follow the database.
+    expect(await get('/live')).toBe(200);
+    expect(await get('')).toBe(200);
+    const operational = await app!.inject({
+      method: 'GET',
+      url: '/v1/health/operational'
+    });
+    expect(operational.json()).toMatchObject({
+      status: 'unhealthy',
+      readiness: 'not_ready'
+    });
+  });
+
+  it('is not ready when the database does not answer in time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { get } = await answers(() => new Promise(() => undefined));
+    const answer = get('/ready');
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+    await vi.advanceTimersByTimeAsync(DATABASE_CHECK_TIMEOUT_MS);
+    expect(await answer).toBe(503);
+  });
+
+  it('does not blame the database for a switch whose window has ended', async () => {
+    const { get } = await answers(() =>
+      Promise.resolve({
+        underMaintenance: false,
+        expiresAtUtc: '2020-01-01T00:00:00.000Z'
+      })
+    );
+    // Every other route refuses, so this one may not say it is ready.
+    expect(await get('/ready')).toBe(503);
+    const input = await boot(
+      undefined,
+      staffAuthenticator,
+      new ControlledMaintenanceGate(
+        new SharedMaintenanceControl(() => Promise.resolve(undefined))
+      )
+    );
+    const { checks } = (
+      await input.inject({
+        method: 'GET',
+        url: '/v1/health/operational',
+        headers: STAFF
+      })
+    ).json<{ checks: { id: string; status: string }[] }>();
+    await input.close();
+    expect(checks).toContainEqual({ id: 'firestore', status: 'ok' });
+    expect(checks).toContainEqual({
+      id: 'required_config',
+      status: 'unhealthy'
+    });
+  });
+
+  it('is not ready once the end date of booking has passed', async () => {
+    for (const [name, value] of Object.entries({
+      ...Object.fromEntries(
+        API_CLOUD_ALWAYS_REQUIRED_ENV.map((name) => [name, 'set'])
+      ),
+      GOOGLE_CLOUD_PROJECT: 'beauessence-clinic-stg-c1a01',
+      CALENDAR_PILOT_FIREBASE_AUTH_DOMAIN:
+        'beauessence-clinic-stg-c1a01.web.app',
+      INTERNAL_TEST_BOOKING_ENABLED: 'true',
+      INTERNAL_TEST_BOOKING_EXPIRES_AT_UTC: '2020-01-01T00:00:00Z',
+      FIRESTORE_EMULATOR_HOST: '',
+      TRUSTED_PROXY_HOPS: '2'
+    }))
+      vi.stubEnv(name, value);
+    const { get } = await answers(control(false));
+    expect(await get('/ready')).toBe(503);
+    vi.stubEnv('INTERNAL_TEST_BOOKING_EXPIRES_AT_UTC', '2099-01-01T00:00:00Z');
+    expect(await get('/ready')).toBe(200);
+  });
+
+  it.each([
+    ['open', false],
+    ['paused on purpose', true]
+  ])('is ready while booking is %s', async (_name, paused) => {
+    const { get } = await answers(control(paused));
+    expect(await get('/ready')).toBe(200);
   });
 });
 

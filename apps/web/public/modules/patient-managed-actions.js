@@ -326,8 +326,13 @@ export async function createManagedCards(app) {
           });
           drawUnsure(page);
         }
-      } else if (same && error.code !== 'AUTHENTICATION_REQUIRED') {
-        // 重送的是同一個請求，得到明確的拒絕：那一次就是沒有改成。
+      } else if (
+        same &&
+        error.code !== 'AUTHENTICATION_REQUIRED' &&
+        !(error.code === 'CONFLICT' && error.reason === undefined)
+      ) {
+        // 重送的是同一個請求，得到明確的拒絕：那一次就是沒有改成。沒有說原因的 CONFLICT
+        // 不算：那一次可能改成了，之後又被診所改過，完成頁的時間仍然不確定。
         page.unsure.delete(key);
         drawUnsure(page);
       }

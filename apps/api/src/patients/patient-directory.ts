@@ -31,6 +31,8 @@ import {
 
 import {
   AppointmentNoteTagSchema,
+  AppointmentStatusSchema,
+  OpaqueIdentifierSchema,
   PatientFlagReasonSchema,
   PatientLookupRecordSchema,
   PatientRecordSchema,
@@ -40,6 +42,11 @@ import {
 } from '@beauessence/contracts';
 import type { AppointmentRecord } from '../appointments/appointment.repository-port.js';
 import { ConflictError } from '../platform/errors/api-error.js';
+import {
+  emitUnreadableRow,
+  NOOP_STRUCTURED_LOGGER,
+  type StructuredLogger
+} from '../platform/runtime/structured-logger.js';
 import { maskPatientName } from './mask-patient-name.js';
 
 export { opaqueLookupIdentity, opaqueLookupPhoneIdentity };
@@ -353,10 +360,15 @@ export function patientContactOf(identity: {
 
 function stringField(
   data: Record<string, unknown> | undefined,
-  key: string
+  key: string,
+  /** With a bound, an empty or longer value is unreadable too. */
+  maxLength?: number
 ): string | undefined {
   const value = data?.[key];
-  return typeof value === 'string' ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  return maxLength !== undefined && (value === '' || value.length > maxLength)
+    ? undefined
+    : value;
 }
 
 export function stringArrayField(
@@ -575,7 +587,8 @@ export function followUpFieldsOf(
   return {
     followUp: {
       decision,
-      dueAt: typeof dueAt === 'string' ? dueAt : null,
+      dueAt:
+        typeof dueAt === 'string' && isUtcIsoTimestamp(dueAt) ? dueAt : null,
       ...(typeof role === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(role)
         ? { recordedByRole: role }
         : {})
@@ -598,6 +611,22 @@ function itemFieldsOf(
     ...(ids.length > 1 ? { itemIds: ids } : {}),
     ...(ok(consultantId) ? { consultantId } : {})
   };
+}
+
+/**
+ * Whether a staff or patient list can show the row at all. A list is one
+ * answer: a single row the contract refuses would take every other booking
+ * down with it.
+ */
+function isListable(record: AppointmentRecord): boolean {
+  return (
+    [record.appointmentId, record.patientId, record.slotId].every(
+      (id) => OpaqueIdentifierSchema.safeParse(id).success
+    ) &&
+    AppointmentStatusSchema.safeParse(record.status).success &&
+    record.startsAt !== undefined &&
+    isUtcIsoTimestamp(record.startsAt)
+  );
 }
 
 /** Maps a stored appointment row to the list record. Exported for tests. */
@@ -652,7 +681,10 @@ export function toListRecord(
 }
 
 export class FirestorePatientDirectory implements PatientDirectoryPort {
-  public constructor(private readonly db: Firestore) {}
+  public constructor(
+    private readonly db: Firestore,
+    private readonly logger: StructuredLogger = NOOP_STRUCTURED_LOGGER
+  ) {}
 
   public async resolveFromIntake(
     intake: PatientIntake,
@@ -1035,8 +1067,9 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       )
     );
     for (const snap of snaps) {
-      const name = stringField(snap.data(), 'name');
-      const phone = stringField(snap.data(), 'phoneDigits');
+      // Out of the contract's bounds is unreadable: the booking stays listed.
+      const name = stringField(snap.data(), 'name', 30);
+      const phone = stringField(snap.data(), 'phoneDigits', 20);
       const flagged = patientFlaggedAtOf(snap.data()) !== undefined;
       const flagReason = patientFlagReasonOf(snap.data());
       if (name !== undefined || phone !== undefined || flagged)
@@ -1184,6 +1217,8 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     const records: AppointmentRecord[] = [];
     let scanned = 0;
     let cursor: QueryDocumentSnapshot | undefined;
+    let resumeAfter: AppointmentListPosition | undefined;
+    let unreadable: string | undefined;
     let ranOut = false;
     // The order is (`startsAt`, document ID), so a position is the pair.
     const first =
@@ -1198,10 +1233,23 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
         .get();
       const active = page.docs.flatMap((doc) => {
         const data = doc.data() as Record<string, unknown>;
-        return data['patientArchived'] === true
-          ? []
-          : [toListRecord(doc.id, data)];
+        if (data['patientArchived'] === true) return [];
+        const record = toListRecord(doc.id, data);
+        const listable = isListable(record);
+        // A lost return date keeps the booking listed, but somebody has to know.
+        if (
+          !listable ||
+          (typeof data['followUpDueAt'] === 'string' &&
+            !isUtcIsoTimestamp(data['followUpDueAt']))
+        )
+          unreadable ??= doc.id;
+        return listable ? [record] : [];
       });
+      for (const doc of page.docs) {
+        const startsAt = stringField(doc.data(), 'startsAt');
+        if (startsAt !== undefined && isUtcIsoTimestamp(startsAt))
+          resumeAfter = { startsAt, appointmentId: doc.id };
+      }
       records.push(
         ...(filter === undefined ? active : await filter.keep(active)).slice(
           0,
@@ -1215,15 +1263,10 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       }
       cursor = page.docs[page.docs.length - 1];
     }
-    const lastStartsAt: unknown = cursor?.data()['startsAt'];
-    return !ranOut &&
-      records.length < limit &&
-      cursor !== undefined &&
-      typeof lastStartsAt === 'string'
-      ? {
-          records,
-          resumeAfter: { startsAt: lastStartsAt, appointmentId: cursor.id }
-        }
+    if (unreadable !== undefined)
+      emitUnreadableRow(this.logger, 'appointment_list_read', unreadable);
+    return !ranOut && records.length < limit && resumeAfter !== undefined
+      ? { records, resumeAfter }
       : { records };
   }
 }

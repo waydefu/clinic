@@ -45,7 +45,7 @@ import {
  * | action | Google 呼叫 | 已存在／已刪除 |
  * | --- | --- | --- |
  * | `upsert` | `events.insert`（帶自訂 ID）；回 409 改 `events.patch` | 409＝已存在 → 冪等成功 |
- * | `cancel` | `events.delete`（永久刪除、封存、回診提醒） | 404／410＝早就沒了 → 成功 |
+ * | `cancel` | `events.delete`（永久刪除、封存、回診提醒） | 410＝早就沒了 → 成功；404 要先列得到日曆，再刪一次還是 404 才算 |
  *
  * 預約取消與未到不是 `cancel`：事件留著，改成 `upsert`（標題開頭寫狀態、
  * `transparency: 'transparent'`）。
@@ -95,6 +95,11 @@ export const CALENDAR_AUTH_CLOUD_ADC = 'CLOUD_ADC';
 export const CALENDAR_AUTH_SERVICE_ACCOUNT_JSON = 'SERVICE_ACCOUNT_JSON';
 export const METADATA_TOKEN_URL =
   'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
+/** A list of this day asks about the calendar only: it has no event of ours. */
+const EMPTY_DAY = {
+  timeMin: '2000-01-01T00:00:00.000Z',
+  timeMax: '2000-01-02T00:00:00.000Z'
+} as const;
 const ETAG_PATTERN = /^"[\x21\x23-\x7e]*"$/u;
 const API_BASE = 'https://www.googleapis.com/calendar/v3';
 const DEFAULT_GOOGLE_HTTP_TIMEOUT_MS = 30_000;
@@ -289,6 +294,8 @@ export function isCalendarUsageLimitBody(raw: string): boolean {
 interface CalendarEventStatus {
   readonly present: boolean;
   readonly status?: string;
+  /** Absent when the answer could not be read. */
+  readonly repeats?: boolean;
 }
 
 function calendarResponseEventStatus(raw: string): CalendarEventStatus {
@@ -305,12 +312,14 @@ function calendarResponseEventStatus(raw: string): CalendarEventStatus {
     return { present: false };
   }
   const record = parsed as Record<string, unknown>;
+  const rules = record['recurrence'];
+  const repeats = Array.isArray(rules) && rules.length > 0;
   if (!Object.hasOwn(record, 'status')) {
-    return { present: false };
+    return { present: false, repeats };
   }
   return typeof record['status'] === 'string'
-    ? { present: true, status: record['status'] }
-    : { present: true };
+    ? { present: true, status: record['status'], repeats }
+    : { present: true, repeats };
 }
 
 function parseServiceAccount(serviceAccountJson: string): ServiceAccount {
@@ -783,16 +792,27 @@ export class GoogleCalendarClient
           false
         );
       }
-      const patch = await this.call(
-        this.writeUrl(request.idempotencyKey),
-        {
-          method: 'PATCH',
-          headers,
-          body: this.eventBody(request, true)
-        },
-        deadlineSignal,
-        true
-      );
+      const update = async (body: string) => {
+        const response = await this.call(
+          this.writeUrl(request.idempotencyKey),
+          { method: 'PATCH', headers, body },
+          deadlineSignal,
+          true
+        );
+        // Google took it, but nothing says whether the event repeats. Writing
+        // the same again does no harm, and its answer may be read.
+        if (response.ok && response.eventStatus?.repeats === undefined)
+          throw new CalendarError(
+            'Calendar patch response could not be read.',
+            true
+          );
+        return response;
+      };
+      let patch = await update(this.eventBody(request, true));
+      // It leaves the rule of an event that staff made repeat. Google does not
+      // say what null does to one without a rule, so only such an event gets it.
+      if (patch.ok && patch.eventStatus?.repeats === true)
+        patch = await update(JSON.stringify({ recurrence: null }));
       if (patch.ok) {
         if (
           patch.eventStatus?.present &&
@@ -803,6 +823,11 @@ export class GoogleCalendarClient
             false
           );
         }
+        if (patch.eventStatus?.repeats === true)
+          throw new CalendarError(
+            'Calendar patch left the event repeating.',
+            false
+          );
         return;
       }
       throw this.toError('patch', patch.status, patch.reason);
@@ -815,28 +840,56 @@ export class GoogleCalendarClient
     token: string,
     deadlineSignal: AbortSignal
   ): Promise<void> {
-    const response = await this.call(
-      this.writeUrl(request.idempotencyKey),
-      {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
-      },
-      deadlineSignal
-    );
-    // 404／410＝事件早就不在：目標狀態（該時段清空）已達成，視為成功。
+    const remove = () =>
+      this.call(
+        this.writeUrl(request.idempotencyKey),
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        },
+        deadlineSignal
+      );
+    let response = await remove();
+    // A removal that counts as done is never tried again, so one 404 is not enough.
+    if (response.status === 404) {
+      await this.assertCalendarFound({ signal: deadlineSignal });
+      response = await remove();
+    }
+    // 410，或列得到日曆之後仍是 404＝事件早就不在：目標狀態（該時段清空）已達成，視為成功。
     if (response.ok || response.status === 404 || response.status === 410)
       return;
     throw this.toError('delete', response.status, response.reason);
   }
 
+  /**
+   * A 404 names an event that is gone and a calendar that Google does not show
+   * us alike (https://developers.google.com/workspace/calendar/api/guides/errors).
+   * Throws while it is the calendar: the job is tried again and the batch stops.
+   */
+  private async assertCalendarFound(
+    options: CalendarProjectionOptions
+  ): Promise<void> {
+    await this.listOurEvents({ ...EMPTY_DAY, maxResults: 1 }, options);
+  }
+
   // --- Takeover of a hand-made event (see calendar-takeover.ts) ---
 
+  /**
+   * On `not_found` the booking gives the event up for good, so one 404 is not
+   * enough. Only when Google finds the calendar at that moment, and then still
+   * not the event, is that one gone. An event deleted lately is read as
+   * `cancelled` and costs no further read.
+   */
   public async getEvent(
     calendarId: string,
     eventId: string,
     options: CalendarProjectionOptions = {}
   ): Promise<TakeoverGetResult> {
-    const event = await this.fetchEvent(calendarId, eventId, options);
+    let event = await this.fetchEvent(calendarId, eventId, options);
+    if (event === undefined) {
+      await this.assertCalendarFound(options);
+      event = await this.fetchEvent(calendarId, eventId, options);
+    }
     if (event === undefined || event['status'] === 'cancelled')
       return { kind: 'not_found' };
     const etag = event['etag'];
@@ -927,16 +980,30 @@ export class GoogleCalendarClient
     ) as Record<string, unknown>;
   }
 
+  /** For a write that got a 404: throws when the event is there all the same. */
+  private async assertEventGone(
+    calendarId: string,
+    eventId: string,
+    options: CalendarProjectionOptions
+  ): Promise<void> {
+    const { kind } = await this.getEvent(calendarId, eventId, options);
+    if (kind === 'found')
+      throw new CalendarError('Calendar did not find an event it has.', true);
+  }
+
   /**
    * One page of the events that carry our source marker, read only. Titles and
    * guests are not asked for: only the time, the free flag and our markers.
    */
-  public async listOurEvents(input: {
-    readonly timeMin: string;
-    readonly timeMax: string;
-    readonly pageToken?: string;
-    readonly maxResults: number;
-  }): Promise<CalendarEventPage> {
+  public async listOurEvents(
+    input: {
+      readonly timeMin: string;
+      readonly timeMax: string;
+      readonly pageToken?: string;
+      readonly maxResults: number;
+    },
+    options: CalendarProjectionOptions = {}
+  ): Promise<CalendarEventPage> {
     const query = new URLSearchParams({
       singleEvents: 'true',
       showDeleted: 'false',
@@ -950,7 +1017,8 @@ export class GoogleCalendarClient
     if (input.pageToken !== undefined) query.set('pageToken', input.pageToken);
     const response = await this.request(
       `${API_BASE}/calendars/${encodeURIComponent(this.calendarId)}/events?${query.toString()}`,
-      { method: 'GET' }
+      { method: 'GET' },
+      options
     );
     if (response.status < 200 || response.status >= 300)
       throw this.toError('list', response.status, response.reason);
@@ -987,6 +1055,8 @@ export class GoogleCalendarClient
       options
     );
     if (response.status === 412) return { kind: 'precondition_failed' };
+    if (response.status === 404)
+      await this.assertEventGone(calendarId, eventId, options);
     if (response.status === 404 || response.status === 410)
       return { kind: 'not_found' };
     if (response.status === 403 && !this.isRetryable403(response.reason))
@@ -1018,6 +1088,8 @@ export class GoogleCalendarClient
       options
     );
     if (response.status === 412) return { kind: 'precondition_failed' };
+    if (response.status === 404)
+      await this.assertEventGone(calendarId, eventId, options);
     if (response.status === 404 || response.status === 410)
       return { kind: 'gone' };
     if (response.status === 403 && !this.isRetryable403(response.reason))
@@ -1183,7 +1255,8 @@ export class GoogleCalendarClient
    *
    * 可重試：408／429、5xx，以及 Google 在 403 本文中明確標成
    * userRateLimitExceeded／rateLimitExceeded／quotaExceeded 的配額錯誤。
-   * 401 與一般 403（登入或權限）也可重試，並標為整本日曆的問題。
+   * 401 與一般 403（登入或權限）、新增與列表的 404（找不到整本日曆）也可重試，並標為
+   * 整本日曆的問題。409 之後更新的 404 只算可重試：不知道不見的是事件還是日曆。
    * 不可重試：400／422（請求本身有問題）與其餘 4xx。逾時與連線錯誤在
    * `call` 已歸為可重試。
    */
@@ -1194,8 +1267,15 @@ export class GoogleCalendarClient
   ): CalendarError {
     const transient =
       isRetryableHttpStatus(status) ||
-      (status === 403 && this.isRetryable403(reason));
-    const accessFault = !transient && (status === 401 || status === 403);
+      (status === 403 && this.isRetryable403(reason)) ||
+      // Something is gone since the 409; the next attempt starts with the insert.
+      (status === 404 && operation === 'patch');
+    const accessFault =
+      !transient &&
+      (status === 401 ||
+        status === 403 ||
+        // An insert and a list name nothing but the calendar.
+        (status === 404 && ['insert', 'list'].includes(operation)));
     return new CalendarError(
       `Calendar ${operation} failed (${status}).`,
       transient || accessFault,

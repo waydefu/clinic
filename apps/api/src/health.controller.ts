@@ -9,7 +9,8 @@ import {
 import {
   evaluateOperationalHealth,
   normaliseRole,
-  PAUSED_READ_ROLES
+  PAUSED_READ_ROLES,
+  type OperationalHealthInput
 } from '@beauessence/domain';
 
 import type {
@@ -20,7 +21,12 @@ import type {
 import { authenticateRequest } from './auth/authentication-rate-limit.js';
 import { readCalendarPilotSessionCookie } from './auth/calendar-pilot-session.js';
 import { ServiceUnavailableError } from './platform/errors/api-error.js';
+import { firestoreFailure } from './platform/errors/firestore-failure.js';
 import { admitResponse } from './platform/contracts/response-contract.js';
+import {
+  MAINTENANCE_GATE,
+  type MaintenanceGate
+} from './platform/runtime/maintenance-gate.js';
 import {
   OPERATIONAL_HEALTH_PROBE,
   ProcessOnlyOperationalHealthProbe,
@@ -40,6 +46,9 @@ const AUTHENTICATOR: typeof APPOINTMENT_AUTHENTICATOR =
 /** A hung session store must not hang the health answer. */
 export const STAFF_CHECK_TIMEOUT_MS = 5_000;
 
+/** A database that takes longer than this is not one anybody can work with. */
+export const DATABASE_CHECK_TIMEOUT_MS = 2_000;
+
 @Controller('health')
 export class HealthController {
   public constructor(
@@ -47,7 +56,10 @@ export class HealthController {
     @Inject(OPERATIONAL_HEALTH_PROBE)
     private readonly probe?: OperationalHealthProbe,
     @Inject(ModuleRef)
-    private readonly modules?: ModuleRef
+    private readonly modules?: ModuleRef,
+    @Optional()
+    @Inject(MAINTENANCE_GATE)
+    private readonly gate?: MaintenanceGate
   ) {}
 
   @Get()
@@ -67,8 +79,8 @@ export class HealthController {
   }
 
   @Get('ready')
-  public getReady(): HealthResponse {
-    const evaluation = evaluateOperationalHealth(this.snapshot());
+  public async getReady(): Promise<HealthResponse> {
+    const evaluation = evaluateOperationalHealth(await this.snapshot());
     if (evaluation.readiness === 'not_ready') {
       throw new ServiceUnavailableError();
     }
@@ -82,7 +94,7 @@ export class HealthController {
   public async getOperational(
     @Req() request: AuthenticatableRequest
   ): Promise<OperationalHealthResponse> {
-    const evaluation = evaluateOperationalHealth(this.snapshot());
+    const evaluation = evaluateOperationalHealth(await this.snapshot());
     const staff = await this.hasStaffSession(request);
     return admitResponse(OperationalHealthResponseSchema, {
       service: 'api',
@@ -154,7 +166,36 @@ export class HealthController {
     }
   }
 
-  private snapshot() {
-    return (this.probe ?? new ProcessOnlyOperationalHealthProbe()).snapshot();
+  private async snapshot(): Promise<OperationalHealthInput> {
+    return {
+      ...(this.probe ?? new ProcessOnlyOperationalHealthProbe()).snapshot(),
+      ...(await this.admission())
+    };
+  }
+
+  /**
+   * Reads the pause switch the way every other route does before it does
+   * anything. Open or paused on purpose, the database answered. Unreadable, it
+   * did not. A switch that is missing, or whose window has ended, is a setting
+   * nobody made: the database is fine and every route still refuses.
+   */
+  private async admission(): Promise<Partial<OperationalHealthInput>> {
+    if (this.gate?.readState === undefined) return {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const answered = await Promise.race([
+        this.gate.readState().then(() => true),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(resolve, DATABASE_CHECK_TIMEOUT_MS, false);
+        })
+      ]);
+      return { firestore: answered ? 'ok' : 'unavailable' };
+    } catch (error) {
+      return firestoreFailure(error) === undefined
+        ? { firestore: 'ok', requiredConfigPresent: false }
+        : { firestore: 'unavailable' };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
