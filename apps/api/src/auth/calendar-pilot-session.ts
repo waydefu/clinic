@@ -581,7 +581,10 @@ export class CalendarPilotSessionService {
     // from here on finds it among the ones to end.
     const stored = await this.auth.getUser(decoded.uid).catch(() => undefined);
     if (stored?.disabled !== false) {
-      if (stored === undefined) await sessionRef.update({ revokedAt: now });
+      if (stored === undefined)
+        await sessionRef
+          .update({ revokedAt: now })
+          .catch(() => this.emitEndFailed());
       else await this.endSessionsOfDisabledAccount(() => decoded, now);
       this.emitGate({
         correlationId,
@@ -752,13 +755,18 @@ export class CalendarPilotSessionService {
           transaction.update(session.ref, { revokedAt: now });
       });
     } catch {
-      this.emitGate({
-        correlationId: randomUUID(),
-        operation: CALENDAR_SESSION_GATE_OPERATION.endAll,
-        result: 'error',
-        errorCode: CALENDAR_SESSION_GATE_ERROR.endAll
-      });
+      this.emitEndFailed();
     }
+  }
+
+  /** A sign-in that could not be ended is still refused; this line says so. */
+  private emitEndFailed(): void {
+    this.emitGate({
+      correlationId: randomUUID(),
+      operation: CALENDAR_SESSION_GATE_OPERATION.endAll,
+      result: 'error',
+      errorCode: CALENDAR_SESSION_GATE_ERROR.endAll
+    });
   }
 
   public async assertCsrf(sessionId: string, csrfToken: string): Promise<void> {

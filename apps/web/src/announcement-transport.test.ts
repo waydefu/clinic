@@ -4,6 +4,7 @@ import {
   readAnnouncementDraft,
   saveAnnouncement
 } from '../public/modules/announcement-transport.js';
+import { requestBusinessApi } from '../public/modules/business-view.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -104,6 +105,40 @@ describe('saveAnnouncement', () => {
           fetchImpl: reply(409, { error: { code } }) as never
         })
       ).rejects.toMatchObject({ code });
+  });
+
+  // 伺服器那一句是給客人看的，叫人打給診所；員工看工作臺自己的那一句。
+  it('says that the page is paused in the words for staff, only when it is', async () => {
+    const customers = '目前暫停線上預約，請來電 02-2577-1314。';
+    const answer = (headers: Record<string, string>) =>
+      vi.fn(() =>
+        Promise.resolve({
+          ok: false,
+          status: 503,
+          headers: new Headers(headers),
+          json: () =>
+            Promise.resolve({
+              error: { code: 'SERVICE_UNAVAILABLE', message: customers }
+            })
+        })
+      ) as never;
+    const storage = { getItem: () => 'csrf_token_a' } as never;
+    const sends = [
+      (fetchImpl: never) => saveAnnouncement(FIELDS, { fetchImpl }),
+      (fetchImpl: never) =>
+        requestBusinessApi('/v1/business-delivery/retention/archive', {
+          method: 'POST',
+          body: {},
+          storage,
+          fetchImpl
+        })
+    ];
+    for (const send of sends) {
+      await expect(
+        send(answer({ 'X-Clinic-Maintenance': 'on' }))
+      ).rejects.toThrow('預約頁暫停中，現在只能看、不能改。');
+      await expect(send(answer({}))).rejects.toThrow(customers);
+    }
   });
 
   it('refuses to send without a whole-number revision', () => {
