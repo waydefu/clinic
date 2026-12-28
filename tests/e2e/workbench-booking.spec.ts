@@ -18,8 +18,12 @@ const submit = (page: Page) =>
 const chip = (page: Page, group: string, value: string) =>
   page.locator(`#booking-${group} [value="${value}"]`);
 
-async function openOnline(page: Page, seed: Seed = {}) {
+async function openOnline(page: Page, seed: Seed = {}, slots?: object[]) {
   const server = await serve(page, seed);
+  if (slots !== undefined)
+    await page.route('**/v1/slots', (route) =>
+      route.fulfill({ json: { slots } })
+    );
   await login(page, 'front', {
     fresh: true,
     path: '/staff?internalTestBooking=1'
@@ -403,9 +407,17 @@ test.describe('底部的條寫出還缺什麼', () => {
       page
     }) => {
       await page.setViewportSize({ width, height: 812 });
-      await openOnline(page);
-      // 不管哪一天跑，都當成今天是時段前一年的最後一天。
+      // 時段先算好、固定住：假伺服器每讀一次就用當下的時間重算，跨過整分鐘會差一分。
       const startsAt = hours(48);
+      await openOnline(page, {}, [
+        {
+          slotId: 'slot_initial_open_first',
+          kind: 'initial',
+          startsAt,
+          available: true
+        }
+      ]);
+      // 不管哪一天跑，都當成今天是時段前一年的最後一天。
       const year = new Date(
         Date.parse(startsAt) + 8 * 3_600_000
       ).getUTCFullYear();
