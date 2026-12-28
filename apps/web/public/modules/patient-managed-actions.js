@@ -124,15 +124,18 @@ export async function createManagedCards(app) {
     });
     const view = picking;
     const appointment = app.managed.find((item) => item.id === view.id);
-    const targets = patientRescheduleTargets(
-      app.state,
-      appointment,
-      Date.now()
-    );
-    // 按下去時以畫面上這一份為準：背景重讀不會重畫這裡。
-    view.targets = targets;
     const [{ key: day }] = groupSlotsByDate([appointment]);
+    // 每次都從現在的時段表算：背景重讀過，點別的日期或月份就是新的清單。按下時段時
+    // 以畫面上這一份為準。
     const draw = () => {
+      const targets = patientRescheduleTargets(
+        app.state,
+        appointment,
+        Date.now()
+      );
+      // 一格都不剩：整張卡片重畫，說沒有別的時段可改。
+      if (targets.length === 0) return pick();
+      view.targets = targets;
       app.drawCalendar(view, targets);
       // 原本那天還有別的時段可選時，格子上標出來。
       const cell = dates.querySelector(`[data-slot-date="${day}"]`);
@@ -146,8 +149,10 @@ export async function createManagedCards(app) {
       );
     };
     draw();
+    view.draw = draw;
     app.bindCalendar(view, () => {
       draw();
+      if (!host.isConnected) return;
       // 小螢幕上時段在月曆下面：換一天就把它帶進畫面，不用自己往下捲。
       showNow(host.lastElementChild);
     });
@@ -562,5 +567,17 @@ export async function createManagedCards(app) {
   });
 
   // 查詢送出時記一次先後，讀到的那一筆再交回來對完成頁。
-  return Object.assign(render, { asked: () => ++clock, show });
+  return Object.assign(render, {
+    asked: () => ++clock,
+    // 時段表在背後重讀回來。正在確認或送出的那一次照畫面上看到的做完，不換。
+    refreshPicker: () => {
+      if (
+        picking?.list?.isConnected &&
+        !confirming &&
+        !app.managedOperationPending(picking.id)
+      )
+        app.redrawInPlace(picking, picking.draw);
+    },
+    show
+  });
 }

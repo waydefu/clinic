@@ -1,6 +1,7 @@
 // 主管存公告用的傳輸（OWNER-ANSWERS-2026-12-17）。這一包不接到任何畫面；
 // 設定頁的公告表單用這兩個函式讀草稿、存公告。
 import { ApiClientError, httpTransportError } from './api-client.js';
+import { isPausedResponse, PAUSED_FOR_STAFF } from './paused-response.js';
 
 const REVISION_FIELD = 'expectedRevision';
 
@@ -57,7 +58,7 @@ async function call(
     status: response.status,
     code: typeof error?.code === 'string' ? error.code : undefined,
     correlationId: error?.correlationId,
-    message: error?.message,
+    message: isPausedResponse(response) ? PAUSED_FOR_STAFF : error?.message,
     reason: error?.reason
   });
 }
