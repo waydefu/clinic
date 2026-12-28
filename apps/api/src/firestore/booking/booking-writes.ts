@@ -3,6 +3,7 @@ import {
   ServiceUnavailableError
 } from '../../platform/errors/api-error.js';
 import {
+  OPEN_STATUSES,
   planAuditEvent,
   resolveEffectiveFollowUpState,
   parseAppointmentSnapshot,
@@ -41,6 +42,19 @@ export function replayOf(
   };
 }
 
+/** Statuses in which a visit still has the time it was given. */
+const KEEPS_ITS_TIME: ReadonlySet<unknown> = new Set([
+  ...OPEN_STATUSES,
+  'completed'
+]);
+
+/**
+ * The answer to a create or a move sent again. It names a time, so it is only
+ * given while the appointment still has that time. When somebody else has
+ * cancelled, deleted or moved it since, repeating the first answer would send
+ * the patient to the clinic for nothing: the retry is refused instead, without
+ * saying why.
+ */
 export async function reservationFromReplay(
   booking: BookingContext,
   transaction: Transaction,
@@ -50,17 +64,19 @@ export async function reservationFromReplay(
 ): Promise<ReservationResult | undefined> {
   const replay = replayOf(snapshot, context);
   if (replay === undefined) return undefined;
-  // The validated command fingerprint includes the original target slot.
-  // Slot timestamps are immutable; the appointment's startsAt is not.
-  const slot = await transaction.get(
-    booking.db.collection(COLLECTIONS.slots).doc(originalSlotId)
-  );
-  return {
-    ...replay,
-    ...(slot.exists
-      ? { startsAt: parseSlotSnapshot(slot.id, slot.data()).startsAt }
-      : {})
-  };
+  const appointment = (
+    await transaction.get(
+      booking.db.collection(COLLECTIONS.appointments).doc(replay.appointmentId)
+    )
+  ).data();
+  const startsAt: unknown = appointment?.['startsAt'];
+  if (
+    appointment?.['slotId'] !== originalSlotId ||
+    !KEEPS_ITS_TIME.has(appointment['status']) ||
+    typeof startsAt !== 'string'
+  )
+    throw new ConflictError();
+  return { ...replay, startsAt };
 }
 
 export function writeFollowUpProjection(
