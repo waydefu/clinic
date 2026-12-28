@@ -241,7 +241,10 @@ production `/v1/bookings` stays unauthorised. CAL-PILOT does not mount
 The application service maps create and reschedule onto
 `CreateAppointmentResponseSchema` / `RescheduleAppointmentResponseSchema`
 (`appointmentId`, `status: 'confirmed'`, `startsAt`, `endsAt`). Idempotent
-replay is an internal repository flag and is **not** returned on the wire.
+replay is an internal repository flag and is **not** returned on the wire. Both
+answers name a time, so a replay is only given while the appointment still has
+that time. If it was cancelled, marked as a no-show, deleted or moved since, the
+retry is refused with a `CONFLICT` without a reason.
 
 `GET /v1/bookings` (the list, `ListAppointmentsQuerySchema` /
 `ListAppointmentsResponseSchema`) returns at most 50 rows per call (`limit`
