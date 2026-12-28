@@ -566,6 +566,7 @@ firebase projects:list
       還原時間點的舊時間蓋掉日曆上較新的；蓋掉之後兩邊一樣，V6 就看不出來了。（未演練）
       1. 到主控台的 Firestore 選新資料庫，查 `outbox_jobs`：`status` 等於 `pending` 查一次，等於 `in_progress` 再查一次。
          **全部都要看**，不管什麼時候建立的：重做合併、封存也會產生新的工作。只有兩種不用對：V5 的合成預約、開放之後客人自己新約的。
+         還在等員工按卡片的日曆工作，也是還沒送的，一起列、一起看（已經結案的不會出現在這裡，不用找）。
       2. 每一筆用 `appointmentId` 到 `appointments` 看現在的 `status` 與 `startsAt`（UTC，台北要加 8 小時），再和
          Google 日曆上那一格的時間、標題狀態比。有 `followUpSourceId` 的是回診提醒，對那筆回診決定的日期。
          剛補建的預約，日曆上還沒有新的一格，對清單上的時間就好。
@@ -590,15 +591,17 @@ firebase projects:list
       - `pending` 與 `in_progress` 都是 0 筆；
       - `dead_letter` 沒有比執行之前多。
 
-      **連續兩次沒有減少就停**，看那幾筆的 `lastError`，交工程師照[日曆同步失敗](calendar-sync-failure.md)處理。只有一種可以留著往下做：編號
-      `outbox_calendar_review_` 開頭、`lastError` 是 `Calendar change is not read yet.` 的，它在等日曆同步；記下來，恢復同步後再看。
+      **連續兩次沒有減少就停**，看那幾筆的 `lastError`，交工程師照[日曆同步失敗](calendar-sync-failure.md)處理。只有兩種可以留著往下做，先記下來，
+      恢復同步後再看：編號 `outbox_calendar_review_` 開頭、`lastError` 是 `Calendar change is not read yet.` 的，它在等日曆同步；
+      工程師確認是在等員工按卡片的。
 
       官方文件沒有寫暫停中的排程能不能手動執行；指令被拒絕時，先 `resume` 這一支，看到一行紀錄就馬上 `pause`。
    9. V4～V6 都過、§4.5.1 的「怎樣算過」也成立，才照 §4.5 第 3 項起正式恢復。
 
    **5 到 8 任何一步沒過，立刻改回停寫**（`close --apply`）。修不好、要換一份還原重來時，**先救開放期間的客人**：停寫之後，從失敗的
    這一份再列一次清單，查法同 §4.5.1 第一步，`<開始時間>` 用 7.4 記下的開放時間往前 5 分鐘。V5 的合成預約不列；照清單重做、
-   補建的，原本的清單已經有，不要列兩次。剩下的（客人自己約的、取消的、改期的）併進原本的清單，才可以回 §4.3。
+   補建的，原本的清單已經有，不要列兩次。剩下的（客人自己約的、取消的、改期的）併進原本的清單。
+   失敗那一份 `outbox_jobs` 裡還沒送的也一起列；還在等員工按卡片的日曆工作，也是還沒送的，一起列、一起看。列完才可以回 §4.3。
 
 **切換以後不可以退到切換前的版本。** 資料庫的設定跟著每一次部署的版本走，切換前部署的
 Cloud Run 版本（映像相同也一樣）開的是舊 database，Hosting 的上一版也指向它。
@@ -817,7 +820,8 @@ node scripts/recovery-clone-verify.mjs \
      或舊的設定後來到期了。先查清楚；是人工停用的，不要恢復 `internal-test-calendar-sync` 排程，照續期手冊第 5 節經負責人核准再停用一次。
    - **日曆同步自己的佇列也退回去了。** 到主控台查新資料庫的 `calendar_pilot_outbox`，`status` 是 `pending` 或 `processing`、`kind` 是
      `calendar_projection_upsert` 或 `calendar_projection_restore` 的，一恢復同步就會寫日曆。每一筆拿 `calendar_pilot_appointments`
-     的時間和 Google 日曆比；不一樣的先不要恢復同步，交工程師。
+     的時間和 Google 日曆比；不一樣的先不要恢復同步，交工程師。還原後，等待中的工作（包括 `outbox_jobs` 裡的）可能指向已經不在的卡片；
+     先照這個規則列出來看，不要直接放行。
    - **§4.5.1 的預約與改期都補完了，才恢復同步。** 同步不會刪掉「日曆上有、資料庫沒有」的那幾格
      （`tests/firestore/calendar-restored-database.test.ts`），只會各開一張卡片；先恢復的話，已經在補的客人也會變成一堆卡片。
 
