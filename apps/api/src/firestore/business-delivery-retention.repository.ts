@@ -612,15 +612,17 @@ export class FirestoreBusinessRetentionRepository {
         ))
       });
       // Merged records are the same person, whose cards may name either.
-      const { retired } = await readJoinedPatientRecords(
+      const { retired, joined } = await readJoinedPatientRecords(
         transaction,
         this.db,
         patientSnapshot
       );
+      // A legal hold keeps what is stored, the cards too; the permanent
+      // deletion after it is lifted clears them all.
       const reviewCards = await planReviewCardCleanupWithin(
         transaction,
         this.db,
-        [patientSnapshot, ...retired],
+        isAnyRecordHeld(joined) ? [] : [patientSnapshot, ...retired],
         'open'
       );
       assertWriteLimit(
