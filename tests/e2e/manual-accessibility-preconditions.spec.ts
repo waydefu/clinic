@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 
 import { createBooking, login, showPanel } from './support/workbench.js';
 

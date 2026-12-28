@@ -1,4 +1,5 @@
 import { appointmentTarget, bookableSlots, patientName } from './admin-view.js';
+import { isSlotTaken } from './api-client.js';
 import { noticeMemory } from './contact-view-model.js';
 import { decisionExtras } from './followup-page.js';
 import { whenFree } from './press.js';
@@ -261,12 +262,15 @@ async function saveAndBook(ctx, form, slotId, extras) {
     });
   } catch (error) {
     const reason = error.message.replace(/[。.]$/, '');
+    const wanted = ctx.state.slots.find(({ id }) => id === slotId)?.startsAt;
     // 連線中斷或服務忙線時，伺服器可能已經約成；不能說「沒有約成」。留著同一個
     // 時段，重試會沿用同一把冪等鍵，不會多一筆。
     const unsure = error.retryable === true;
     const note = unsure
       ? `已記錄需要回診，但還不確定時段有沒有約成：${reason}。請按「重試」確認，不會重複預約。`
-      : `已記錄需要回診，但時段沒有約成：${reason}。時段被約走時請重選一個，再按「儲存回診指示」；其他原因請先處理。`;
+      : wanted && isSlotTaken(error)
+        ? `已記錄需要回診，但 ${slotWhen(wanted)} 剛被約走了。請改選別的時段，再按「儲存回診指示」。`
+        : `已記錄需要回診，但時段沒有約成：${reason}。請先處理，再按「儲存回診指示」。`;
     picks.set(id, unsure ? { slotId, note } : { note });
     if (!unsure) await dropTaken(ctx, slotId, error.code);
     ctx.render();

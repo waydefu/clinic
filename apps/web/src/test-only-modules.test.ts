@@ -1665,16 +1665,19 @@ describe('C-03 更正爽約入口', () => {
     ).not.toContain(action);
   });
 
-  it('稽核標籤認得 appointment_no_show_corrected', () => {
+  it.each([
+    ['appointment_no_show_corrected', '更正爽約'],
+    ['appointment_arrival_corrected', '改回還沒到診']
+  ])('稽核標籤認得 %s：和按鈕同一個名字', (action, label) => {
     const state: any = initialState();
     state.auditEvents = [
       {
-        action: 'appointment_no_show_corrected',
+        action,
         appointmentId: 'appointment_x',
         occurredAt: new Date().toISOString()
       }
     ];
-    expect(renderAudit(state, 'appointment')).toContain('更正爽約');
+    expect(renderAudit(state, 'appointment')).toContain(label);
   });
 });
 

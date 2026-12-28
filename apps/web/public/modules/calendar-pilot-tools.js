@@ -598,8 +598,7 @@ export function createTools(k) {
     sources.forEach((source, index) =>
       sourceList.append(sourceItem(source, labels[index]))
     );
-    if (sources.length === 0)
-      empty(sourceList, '還沒有設定日曆來源，請通知管理者。');
+    if (sources.length === 0) empty(sourceList, '還沒有設定日曆來源。');
     const appointmentList = shell.querySelector('[data-appointments]');
     for (const appointment of appointments)
       appointmentList.append(

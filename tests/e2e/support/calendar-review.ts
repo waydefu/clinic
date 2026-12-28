@@ -1,5 +1,9 @@
 import type { Locator, Page } from '@playwright/test';
 
+/** 審核頁另外讀的兩份清單：「沒送到 Google 日曆」和「日曆改了要看一下」。 */
+export const CALENDAR_NOTICE_LISTS =
+  /^\/v1\/appointments\/calendar-(delivery-failures|takeover-notices)$/;
+
 /**
  * 日曆審核頁的一張卡，用測試資料的標題找。卡片標題寫的是「發生什麼事」，不是事件
  * 標題，所以換成卡片上真的看得到的字；姓名與標題不放進 DOM 屬性。

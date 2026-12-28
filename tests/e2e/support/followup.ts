@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 
 import { initialState } from '../../../apps/web/public/modules/state-schema.js';
 import { login, showPanel } from './workbench';
+import { CALENDAR_NOTICE_LISTS } from './calendar-review.js';
 
 // 回診頁測試與截圖共用的假伺服器與資料。
 
@@ -72,7 +73,7 @@ export type Seed = {
   contacts?: Contact[];
   rows?: Contact[];
   truncated?: boolean;
-  /** 到診改回的回應多帶的欄位；不給就是舊版伺服器。 */
+  /** 改回還沒到診的回應多帶的欄位；不給就是舊版伺服器。 */
   contactReopened?: boolean | undefined;
   /** 讀清單時的失敗：網路中斷，或這個角色不給看。 */
   contactsFail?: 'network' | 'denied';
@@ -315,6 +316,8 @@ export async function serve(page: Page, seed: Seed = {}) {
         201
       );
     }
+    if (CALENDAR_NOTICE_LISTS.test(path))
+      return json({ items: [], truncated: false });
     return route.fulfill({
       status: 404,
       json: { error: { code: 'NOT_FOUND' } }

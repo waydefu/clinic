@@ -20,6 +20,7 @@ import {
   suppressDailyNotice,
   waitForScrollIdle
 } from '../e2e/support/workbench.js';
+import { CALENDAR_NOTICE_LISTS } from '../e2e/support/calendar-review.js';
 
 const BASE_URL = 'http://127.0.0.1:3211';
 const FIXED_TIME = '2026-07-29T01:00:00.000Z';
@@ -182,6 +183,8 @@ const MANY = [
 ];
 
 type Review = {
+  /** 用哪個角色開審核頁；沒寫就是能建立預約、權限最少的那一個。 */
+  role?: string;
   candidates: unknown[];
   decisionFails: boolean;
 };
@@ -254,7 +257,10 @@ async function mockReview(
     const path = new URL(request.url()).pathname;
     const json = (body: unknown) => route.fulfill({ json: body });
     if (path === '/v1/calendar-session/me')
-      return json({ actorId: 'opaque_server_staff', actorRole: sessionRole });
+      return json({
+        actorId: 'opaque_server_staff',
+        actorRole: review.role ?? sessionRole
+      });
     if (path === '/v1/calendar-session/client-config')
       return json({
         apiKey: 'test-api-key',
@@ -300,8 +306,8 @@ async function mockReview(
       });
     if (path === '/v1/calendar/synthetic-patients')
       return json([{ patientCode: 'A17' }]);
-    // 還沒送到 Google 日曆的預約：這些畫面沒有未送達的資料。
-    if (path === '/v1/appointments/calendar-delivery-failures')
+    // 還沒送到 Google 日曆的、日曆改了要看一下的：這些畫面都沒有。
+    if (CALENDAR_NOTICE_LISTS.test(path))
       return json({ items: [], truncated: false });
     // 只有維護者讀得到日曆來源與合成預約；審核頁不會要，要了就讓截圖測試失敗。
     if (
@@ -340,7 +346,17 @@ type State = {
   leave?: (page: Page) => Promise<void>;
 };
 
-const show = async (page: Page, review: Review, candidates: unknown[]) => {
+const show = async (
+  page: Page,
+  review: Review,
+  candidates: unknown[],
+  role = reviewRole as string
+) => {
+  review.role = role;
+  await page.addInitScript(
+    (value) => sessionStorage.setItem('calPilotRole', value),
+    role
+  );
   review.candidates = [...candidates];
   review.decisionFails = false;
   await page.goto(REVIEW_URL);
@@ -355,7 +371,8 @@ const STATES: State[] = [
     id: 'list-zero',
     fullPage: true,
     enter: async (page, review) => {
-      await show(page, review, []);
+      // 「沒送到」那份清單只有主管和維護者讀得到，兩份都讀完才有這個畫面。
+      await show(page, review, [], 'manager');
       await expect(page.getByText('有新的變更會列在這裡')).toBeVisible();
     }
   },

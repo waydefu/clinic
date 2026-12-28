@@ -47,6 +47,14 @@ describe('短詞整組換行的標記', () => {
     ],
     ['請按「發布」。', `請按${blocks('[「發][布」。]')}`],
     [
+      '要停用請找維護者，或主管。',
+      '要停用請找<span class="nowrap">維護者</span>，或<span class="nowrap">主管</span>。'
+    ],
+    ...['更新', '標記', '指示', '處理', '發布', '關閉', '改期'].map((word) => [
+      `先${word}再說`,
+      `先<span class="nowrap">${word}</span>再說`
+    ]),
+    [
       '2026年12月3日',
       '<span class="nowrap">2026年</span><span class="cut"></span><span class="nowrap">12月3日</span>'
     ],
@@ -72,8 +80,12 @@ describe('短詞整組換行的標記', () => {
       '這位患者還不能取消。',
       '這位<span class="nowrap">患者</span>還<span class="nowrap">不能</span><span class="cut"></span><span class="nowrap">取消</span>。'
     ],
+    ['已改回還沒到診。', '已改回<span class="nowrap">還沒到診</span>。'],
     ['還可以寫 40 個字', '還可以寫 <span class="nowrap">40 個字</span>'],
-    ['一週前的只列還沒處理完的', '一週前的只列還沒處理完的'],
+    [
+      '一週前的只列還沒處理完的',
+      '一週前的只列還沒<span class="nowrap">處理</span>完的'
+    ],
     // 別人打的字也走這裡：要跳脫。
     ['改成「<b>」&', `改成${blocks('[「&lt;]b[&gt;」]')}&amp;`],
     [undefined, '']

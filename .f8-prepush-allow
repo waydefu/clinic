@@ -6,3 +6,8 @@
 # PEM header text inside a format-validation regex, not key material. The
 # required CI Gitleaks job (gitleaks.toml) still scans this file.
 SECRET apps/worker/src/google-calendar.ts
+
+# Owner approved 2026-12-28: this test feeds a made-up OAuth token, spelled out
+# in the string itself as a fixture and not real, to prove tokens never reach
+# the logs. The required CI Gitleaks job (gitleaks.toml) still scans this file.
+SECRET apps/api/src/auth/calendar-pilot-session-gate-telemetry.test.ts
