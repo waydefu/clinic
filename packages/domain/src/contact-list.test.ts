@@ -490,6 +490,22 @@ describe('carryCallToFollowUp', () => {
       lastOutcome: 'no_answer'
     });
   });
+  // 「不要再聯絡」不只結束那一筆預約：同一輪的回診也不再請員工打。
+  it('ends the round when the patient asked not to be called', () => {
+    const ended = (lastOutcome: 'do_not_contact' | 'reached') =>
+      carryCallToFollowUp({
+        target: ROUND,
+        existing: undefined,
+        call: { ...CALL, lastOutcome, settledAt: NOW }
+      });
+    expect(ended('do_not_contact')).toMatchObject({
+      sourceAppointmentId: 'appt_src',
+      lastOutcome: 'do_not_contact',
+      settledAt: NOW
+    });
+    // Reached about the cancelled visit: the return visit is still to book.
+    expect(ended('reached')).not.toHaveProperty('settledAt');
+  });
   it('leaves a follow-up that is already finished alone', () => {
     expect(
       carryCallToFollowUp({

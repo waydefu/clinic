@@ -8,7 +8,7 @@
 
 import { appointmentTarget, patientName } from './admin-view.js';
 import { auditLabels } from './settings-view.js';
-import { PERMISSIONS } from './constants.js';
+import { ACTIVE_BOOKING_STATUSES, PERMISSIONS } from './constants.js';
 import { isNotHere } from './contact-view-model.js';
 import { readContacts, reassignContact } from './contact-transport.js';
 import { styleWhenFree } from './press.js';
@@ -58,10 +58,10 @@ export function consultantCell(state, appointment) {
   const name = current?.displayName ?? known?.displayName;
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
   const cell = (inner) => inner;
-  // 後端規則：看診完成前（已約、已到診）都能指派或改派。
+  // 後端規則：看診完成前（還沒結束的）都能指派或改派。
   if (
     roster === undefined ||
-    !['confirmed', 'arrived'].includes(appointment.status) ||
+    !ACTIVE_BOOKING_STATUSES.includes(appointment.status) ||
     !mayAssign(state)
   )
     return cell(
