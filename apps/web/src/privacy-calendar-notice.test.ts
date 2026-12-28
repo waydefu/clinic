@@ -23,11 +23,14 @@ import { describe, expect, it } from 'vitest';
 //
 // 直接拿程式或設定檔比的，那邊改了這裡會紅：日曆標題的欄位和狀態字、打電話的四種結果、
 // 滿兩年封存、法律上要保留的刪不掉、通行碼、匯出檔 7 天、每天和每週的備份、預約一定要的
-// 四樣、備註 120 字。
+// 四樣、備註 120 字。第四節寫著會刪的四項和每月的備份，比雲端設定檔有沒有自動刪除；還沒做
+// 的，比登記簿有沒有記著。
 //
 // 只看頁面自己的，那邊改了這裡**不會**紅，要記得回來改告知：操作紀錄 3 年（還沒有做到期
-// 清除，沒有設定值）、連線紀錄 30 天（用 Google 的預設，不寫在程式庫）、每月的備份留 2 年
-// （還沒做成設定）。沒有列在上面的句子由 scripts/check-web-ui.mjs 守住字面，也只看頁面自己。
+// 清除，沒有設定值）、連線紀錄 30 天（用 Google 的預設，不寫在程式庫）。
+//
+// 其他句子：scripts/check-web-ui.mjs 釘住每一節的標題，和它清單裡的那幾句，也只看頁面自己。
+// 兩邊都沒有寫到的句子，只有 privacy-notice-version.test.ts 拿整份文字和存檔比。
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), 'utf8');
 const notice = read('../public/privacy.html')
@@ -191,11 +194,52 @@ describe('privacy notice retention sentences match the program', () => {
     says(`每天的留${days('daily')}天，每週的留${days('weekly') / 7}週`);
   });
 
-  // 沒有設定值可以比的三個年限：只守住頁面寫的（見檔頭）。
+  // 沒有設定值可以比的三個年限：這裡只守住頁面寫的（見檔頭）。
   it('keeps the periods only the decision register sets', () => {
     says('誰做了什麼的紀錄：3年');
     says('連線紀錄：30天');
     says('每月的留2年');
+  });
+
+  // 寫著會刪的，要有東西真的去刪：雲端設定檔有那一種資料的自動刪除，或是登記簿記著還沒做。
+  // 兩邊都沒有的，照現在的清單上線就會漏掉。
+  it('what it says goes away has a cloud setting, or is registered as not done', () => {
+    const register = read('../../../docs/product/phase-1-decision-register.md');
+    const part = (from: string, to: string) =>
+      register.split(from)[1]?.split(to)[0] ?? '';
+    const notDone =
+      part('**第五次：雲端設定與規則的其餘三題**（還沒做', '\n- **手冊') +
+      part('**正式發布隱私頁之前還要補的**', '\n- Status:');
+    const deletedByCloud = [
+      ...read('../../../infra/terraform/c5-firestore/main.tf').matchAll(
+        /resource "google_firestore_field" "\w+" \{[^}]*?collection = "(\w+)"[^}]*?ttl_config \{\}/g
+      )
+    ].map(([, collection]) => collection);
+    // 左邊是頁面上的名字。右邊是資料庫裡的那一種；一項裡有好幾種的，寫登記簿上的那一句。
+    const deletes: Record<string, string> = {
+      '系統處理用的編號（不含姓名、電話）':
+        '日曆工作做完 90 天、防重複的編號 30 天、登入紀錄失效後 30 天就清',
+      查詢回診用的通行碼: 'return_sessions',
+      擋掉亂試的次數: 'rate_limit_state',
+      診所匯出的名單檔: 'bd_export_chunks'
+    };
+    const kept = [
+      ...read('../public/privacy.html').matchAll(
+        /<strong\s*>([^<]+)：<\/strong\s*><span\s*>([^<]+)<\/span/g
+      )
+    ];
+    expect(
+      kept
+        .filter(([, , how]) => /(?<!不會自動)刪/.test(how ?? ''))
+        .map(([, name]) => name)
+    ).toEqual(Object.keys(deletes));
+    for (const [name, what] of Object.entries(deletes))
+      expect(
+        deletedByCloud.includes(what) || notDone.includes(what),
+        `${name}：${what}`
+      ).toBe(true);
+    // 備份那一項沒有寫「刪」。每天和每週的在上面比設定；每月的還沒做，靠登記簿記著。
+    expect(notDone).toContain('每月抄一份、留 2 年');
   });
 
   it('no longer claims data is deleted when the period ends', () => {

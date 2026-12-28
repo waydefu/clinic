@@ -595,7 +595,7 @@
 - **永久刪除完成後**：畫面提醒到匯出頁撤銷先前匯出的名單；名單不自動撤銷。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **法律保全（暫停刪除）**：只限主管（即診所負責人）設定或解除，維護者不行；要填理由並留紀錄。員工驗證切換到新模式後，設定與解除都要輸入驗證碼；切換前要不要重新驗證，登記簿兩處寫法不同（待確認）。（[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)、[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **稽核與安全紀錄**：保存 3 年，任何角色都不能刪除。先不做到期自動清除；2029 年 6 月前由負責人決定到期怎麼清（待定）。病人被永久刪除後仍保留，只有代號，不含個資。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
-- **內部紀錄多久清一次**：日曆工作做完 90 天、防重複的編號 30 天、登入紀錄失效後 30 天就清；其餘只有代號的跟著系統保存。操作紀錄另外抄一份到雲端日誌，不含姓名、電話、生日。還沒做。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **內部紀錄多久清一次**：日曆工作做完 90 天、防重複的編號 30 天、登入紀錄失效後 30 天就清；其餘只有代號的跟著系統保存。操作紀錄另外抄一份到雲端日誌，不含姓名、電話、生日。還沒做。擋掉亂試的次數，過期後自動刪除；還沒做，正式發布隱私頁之前要做好。（[OWNER-ANSWERS-2026-12-29](phase-1-decision-register.md#owner-answers-2026-12-29-隱私頁的告知文字改六處)、[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **告知紀錄**：客人的告知紀錄（版本與時間）和預約資料同樣保存 2 年，預約資料刪除時一併刪除。被取代的舊告知版本也保存 2 年。（[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
 - **回診查詢的暫時憑證**：有效 15 分鐘，過期就拒絕；資料庫裡的紀錄再留 24 小時後刪除。（[2026-10-10～11 Sol 開工前問答的其餘業主決定](phase-1-decision-register.md#2026-10-1011-sol-開工前問答的其餘業主決定2026-10-14-補登)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
 - **商務里程碑的確認紀錄**：當成可識別的個資處理，歸稽核紀錄保存 3 年（暫行）。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[SOL-PRIVACY（9 findings）](phase-1-decision-register.md#sol-privacy9-findings僅工程準備)）
@@ -661,8 +661,8 @@
 ### 備份與還原
 
 - **每日與每週備份**：每日備份留 30 天，每週備份留 14 週。（[BACKUP-B-2026-11-15](phase-1-decision-register.md#backup-b-2026-11-15備份保留層級)）
-- **每月匯出**：匯出到專案外的雲端儲存空間，保留 2 年，不自動刪除，只有負責人可讀。清除舊檔前，要先把較新的匯出還原到測試資料庫，確認可用並留紀錄。（[BACKUP-B-2026-11-15](phase-1-decision-register.md#backup-b-2026-11-15備份保留層級)、[APPROVAL-RC-2026-11-15](phase-1-decision-register.md#approval-rc-2026-11-15rc-第二批1119-前已決部分)）
-- **另一份備份**：診所名下另開一個雲端專案，放在台灣；每小時抄一次核心資料（預約、客人、營業時間），每月抄一份完整的。整個台灣機房出事是已接受的風險。和正式上線前「另一家雲端的獨立備份」是兩件事。還沒做。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **每月匯出**：匯出到專案外的雲端儲存空間，保留 2 年，不自動刪除，只有負責人可讀。清除舊檔前，要先把較新的匯出還原到測試資料庫，確認可用並留紀錄。還沒做，正式發布隱私頁之前要做好。（[OWNER-ANSWERS-2026-12-29](phase-1-decision-register.md#owner-answers-2026-12-29-隱私頁的告知文字改六處)、[BACKUP-B-2026-11-15](phase-1-decision-register.md#backup-b-2026-11-15備份保留層級)、[APPROVAL-RC-2026-11-15](phase-1-decision-register.md#approval-rc-2026-11-15rc-第二批1119-前已決部分)）
+- **另一份備份**：診所名下另開一個雲端專案，放在台灣；每小時抄一次核心資料（預約、客人、營業時間），每月抄一份完整的。整個台灣機房出事是已接受的風險。和正式上線前「另一家雲端的獨立備份」是兩件事。還沒做。每小時的那一份要先決定留多久才做，並補進隱私頁第四節，文字先給負責人看。（[OWNER-ANSWERS-2026-12-29](phase-1-decision-register.md#owner-answers-2026-12-29-隱私頁的告知文字改六處)、[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **多久內算有效**：備份在 48 小時內算有效，超過就提醒重新備份。（[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **時間點還原**：可回復到約 7 天內的任一時間點，這是設計目標（待確認）。（[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)）
 - **復原目標**：最多損失 1 小時的資料，4 小時內恢復，適用於資料庫、整個專案與區域故障。（[D-010 infrastructure and resilie…](phase-1-decision-register.md#d-010-infrastructure-and-resilience-target-approved---2026-07-28)）
@@ -974,7 +974,7 @@ c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
 9b50915acdd2 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
 a6e166830aae owner-answers-2026-12-28-預約客人資料與上線前的題目
-7db6548dea42 owner-answers-2026-12-29-隱私頁的告知文字改六處
+dc2071d8f135 owner-answers-2026-12-29-隱私頁的告知文字改六處
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
