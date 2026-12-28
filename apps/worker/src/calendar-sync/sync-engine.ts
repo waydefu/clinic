@@ -78,6 +78,15 @@ export interface CalendarEventReader {
    * event leaves it out.
    */
   getDeletedEventVersion?(eventId: string): Promise<string | undefined>;
+  /**
+   * One event that a list left out, deleted or not. `not_found`: Google does
+   * not know it, or lets nobody see the calendar. `unreadable`: Google refuses
+   * to show this one, or shows it without what a list has to say. Any other
+   * failure is thrown. A reader that cannot read one event leaves it out.
+   */
+  readEvent?(
+    eventId: string
+  ): Promise<ExternalCalendarEvent | 'not_found' | 'unreadable'>;
 }
 
 export class CalendarSyncTokenExpiredError extends Error {
@@ -355,7 +364,22 @@ export interface CalendarSyncRepository {
    * anything from it. Without any card nothing is known, so it is not.
    */
   isUnadoptedAddition(mirrorIds: readonly string[]): Promise<boolean>;
+  /**
+   * The events of what the clinic keeps between two times, and of any booking
+   * with a refusal that waits, that are not in `listed`. Nearly always there is
+   * none. One batch at most, because each is read on its own while the lease
+   * lasts: those that staff most likely have to be asked about. An event may
+   * never have been written. A repository without it leaves it out.
+   */
+  findUnlistedEvents?(input: {
+    readonly sourceId: string;
+    readonly from: string;
+    readonly to: string;
+    readonly now: string;
+    readonly listed: ReadonlySet<string>;
+  }): Promise<readonly string[]>;
   commitSync(commit: CalendarSyncCommit): Promise<void>;
+  /** Also forgets the last full read, so that one follows until it is done. */
   clearSyncToken(
     sourceId: string,
     expectedSourceVersion: number,
@@ -566,6 +590,70 @@ export class CalendarSyncEngine {
     return unread;
   }
 
+  /**
+   * The events that a full read did not list, one by one, as one more page.
+   *
+   * The calendar was listed just before, so Google mostly knows them. Those it
+   * does not are read again after one more list, because an event it did not
+   * find once and a calendar we may not see any more get the same answer.
+   *
+   * One failure may be about that event: it is read once more after the others,
+   * and then left to the next full read. When another event fails too it is
+   * Google, and the round ends.
+   */
+  private async readUnlisted(
+    sourceId: string,
+    eventIds: readonly string[],
+    syncToken: string
+  ): Promise<CalendarEventPage> {
+    const events: ExternalCalendarEvent[] = [];
+    const missing: string[] = [];
+    let malformedEvents = 0;
+    let failed: string | undefined;
+    const read = async (id: string) =>
+      [id, (await this.reader.readEvent?.(id)) ?? 'unreadable'] as const;
+    const readEach = async (ids: readonly string[]) => {
+      const found: Awaited<ReturnType<typeof read>>[] = [];
+      let again: string | undefined;
+      for (const id of ids)
+        try {
+          found.push(await read(id));
+        } catch (error) {
+          if (failed !== undefined && failed !== id) throw error;
+          failed = again = id;
+        }
+      if (again !== undefined)
+        found.push(
+          await read(again).catch(() => [again, 'unreadable'] as const)
+        );
+      return found;
+    };
+    for (const [id, found] of await readEach(eventIds)) {
+      if (found === 'unreadable') malformedEvents += 1;
+      else if (found !== 'not_found' && found.etag !== deletionEtag(id))
+        events.push(found);
+      else {
+        // Without a version a deletion that was read before would count as a
+        // new one on every day. One never read may just not be written yet.
+        const known = await this.repository.findMirror(sourceId, id);
+        if (known?.externalStatus === 'cancelled') continue;
+        if (found !== 'not_found') events.push(found);
+        else if (known !== undefined) missing.push(id);
+      }
+    }
+    if (missing.length > 0) await this.reader.listEvents({ syncToken });
+    for (const [id, found] of await readEach(missing)) {
+      if (found === 'unreadable') malformedEvents += 1;
+      else
+        events.push(
+          found === 'not_found'
+            ? { id, etag: deletionEtag(id), status: 'cancelled' }
+            : found
+        );
+    }
+    return { events, malformedEvents, nextSyncToken: syncToken };
+  }
+
   private async runOnce(
     now: string,
     forceFull: boolean,
@@ -583,16 +671,18 @@ export class CalendarSyncEngine {
     const syncToken = forceFull ? undefined : state.syncToken;
     const fullSync = syncToken === undefined;
     const nowMs = Date.parse(now);
-    const baseRequest: CalendarListRequest = fullSync
-      ? {
-          timeMin: new Date(
-            nowMs - PAST_WINDOW_DAYS * 24 * 60 * 60 * 1000
-          ).toISOString(),
-          timeMax: new Date(
-            nowMs + FUTURE_WINDOW_DAYS * 24 * 60 * 60 * 1000
-          ).toISOString()
-        }
-      : { syncToken };
+    const window = {
+      timeMin: new Date(
+        nowMs - PAST_WINDOW_DAYS * 24 * 60 * 60 * 1000
+      ).toISOString(),
+      timeMax: new Date(
+        nowMs + FUTURE_WINDOW_DAYS * 24 * 60 * 60 * 1000
+      ).toISOString()
+    };
+    const baseRequest: CalendarListRequest = fullSync ? window : { syncToken };
+    const listedIds = new Set<string>();
+    // What a full read left out, while that is read after its last page.
+    let unlisted: readonly string[] = [];
 
     let pageToken: string | undefined;
     const pageTokens = new Set<string>();
@@ -607,10 +697,17 @@ export class CalendarSyncEngine {
     do {
       let page: CalendarEventPage;
       try {
-        page = await this.reader.listEvents({
-          ...baseRequest,
-          ...(pageToken === undefined ? {} : { pageToken })
-        });
+        page =
+          unlisted.length > 0 && finalSyncToken !== undefined
+            ? await this.readUnlisted(
+                configuration.activeSourceId,
+                unlisted,
+                finalSyncToken
+              )
+            : await this.reader.listEvents({
+                ...baseRequest,
+                ...(pageToken === undefined ? {} : { pageToken })
+              });
       } catch (error) {
         if (
           error instanceof CalendarSyncTokenExpiredError &&
@@ -652,6 +749,7 @@ export class CalendarSyncEngine {
       }
       let mutations: CalendarMirrorMutation[] = [];
       for (const listed of page.events) {
+        listedIds.add(listed.id);
         if (mutations.length === MAX_CALENDAR_SYNC_MUTATIONS) {
           await this.repository.commitSync({
             sourceId: configuration.activeSourceId,
@@ -1253,17 +1351,32 @@ export class CalendarSyncEngine {
       }
 
       finalSyncToken = page.nextSyncToken ?? finalSyncToken;
+      unlisted =
+        fullSync &&
+        unlisted.length === 0 &&
+        page.nextPageToken === undefined &&
+        this.reader.readEvent !== undefined
+          ? ((await this.repository.findUnlistedEvents?.({
+              sourceId: configuration.activeSourceId,
+              from: window.timeMin,
+              to: window.timeMax,
+              now,
+              listed: listedIds
+            })) ?? [])
+          : [];
+      // The new token is kept before anything is read alone, so that nothing
+      // there holds the next rounds back. The full read is done after that.
       await this.repository.commitSync({
         sourceId: configuration.activeSourceId,
         expectedSourceVersion: configuration.sourceVersion,
         mutations,
-        fullSync,
+        fullSync: fullSync && unlisted.length === 0,
         ...(page.nextSyncToken === undefined
           ? {}
           : { nextSyncToken: page.nextSyncToken }),
         ...(page.nextPageToken === undefined ? { completedAt: now } : {})
       });
-      pageToken = page.nextPageToken;
+      pageToken = unlisted.length > 0 ? 'unlisted' : page.nextPageToken;
     } while (pageToken !== undefined);
 
     if (finalSyncToken === undefined)

@@ -32,7 +32,7 @@ requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
  * has written that, the event is something no sync has read. The sync mostly
  * asks staff about it, but not always, so the job may not end before it did.
  *
- * The Google here also refuses a whole calendar, forgets a sync token, reads
+ * The Google here also refuses a whole calendar, forgets a sync token, lists
  * only the days that a full read asks for, and shows a series by its instances.
  */
 const SOURCE = 'calendar_source_primary';
@@ -392,14 +392,18 @@ describe('a refusal while the event is something no sync has read', () => {
     }
   );
 
-  it('is on the list when Google knows the event no more and lists nothing', async () => {
-    await refusedMove();
+  it('is settled by a card when Google knows the event no more and lists nothing', async () => {
+    const job = await refusedMove();
     google.delete(EVENT_ID);
+    await deliver();
     oldestToken = revision += 1;
     await sync();
-    await tryUntilGivenUp();
-    expect(await openCards()).toEqual([]);
-    expect(await notDelivered()).toEqual([APPOINTMENT]);
+    expect(await openCards()).toMatchObject([{ kind: 'cancel_appointment' }]);
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      lastError: NOT_SENT
+    });
+    expect(await notDelivered()).toEqual([]);
   });
 
   it('is on the list when the event is moved again and the sync has expired', async () => {
@@ -422,15 +426,21 @@ describe('a refusal while the event is something no sync has read', () => {
     expect(starts()).toBe('2030-01-02T06:00:00.000Z');
   });
 
-  it('is on the list when the event is moved to a day that a full read leaves out', async () => {
-    await refusedMove();
-    change(at('2030-03-10T05:00:00.000Z'));
+  it('is settled by a card when the event is moved to a day that a full read leaves out', async () => {
+    const job = await refusedMove();
+    const far = '2030-03-10T05:00:00.000Z';
+    change(at(far));
     await deliver();
     oldestToken = revision += 1;
     await sync();
-    expect(await openCards()).toEqual([]);
-    await tryUntilGivenUp();
-    expect(await notDelivered()).toEqual([APPOINTMENT]);
+    expect(await openCards()).toMatchObject([
+      { kind: 'update_appointment', startsAt: far }
+    ]);
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      lastError: NOT_SENT
+    });
+    expect(await notDelivered()).toEqual([]);
   });
 
   it('is written when the clinic reads another calendar before the next sync', async () => {
