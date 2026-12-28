@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   FieldValue,
+  type DocumentSnapshot,
   type Firestore,
   type Query,
   type QuerySnapshot
@@ -16,26 +17,36 @@ import {
   CalendarPilotSourceRecordSchema,
   CalendarPilotSyncStateRecordSchema,
   CalendarSourcePreflightResponseSchema,
+  CalendarTakeoverLinkRecordSchema,
   hasCalendarPilotWorkerLease,
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
 import {
   CALENDAR_INBOUND_AUDIT_ACTIONS,
+  calendarEventIdForAppointment,
   formatSyntheticAppointmentTitle,
+  FREE_PROJECTED_STATUSES,
+  isCalendarLinkId,
   isUtcIsoTimestamp,
   parseCalendarEntry,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
 import {
   CALENDAR_JOB_NOT_SENT,
-  CALENDAR_REVIEW_JOB_PREFIX
+  CALENDAR_REVIEW_JOB_PREFIX,
+  didWriteCalendarEvent
 } from '@beauessence/domain/calendar-invariants.node';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 
 import {
+  invariantStore,
+  unresolvedFailedJobs
+} from '../calendar-invariants.js';
+import {
   CALENDAR_PILOT_COLLECTIONS,
   CLINIC_COLLECTIONS
 } from '../collections.js';
+import { decideRetentionProjection } from '../retention-projection-gate.js';
 import {
   MAX_CALENDAR_SYNC_MUTATIONS,
   warnUnreadableRecord
@@ -300,6 +311,7 @@ export class FirestoreCalendarSyncRepository
     );
     return {
       sourceId,
+      readAt: document.readTime,
       ...(typeof data['syncToken'] === 'string'
         ? { syncToken: data['syncToken'] }
         : {}),
@@ -426,20 +438,39 @@ export class FirestoreCalendarSyncRepository
   }
 
   public async hasPendingClinicProjection(
-    appointmentId: string
+    appointmentId: string,
+    readAt: CalendarSyncState['readAt']
   ): Promise<boolean> {
-    // Two equality filters need no composite index. Bounded: one appointment
-    // has a handful of jobs; any in-flight one is enough.
-    const jobs = await this.db
-      .collection(CLINIC_COLLECTIONS.outboxJobs)
-      .where('appointmentId', '==', appointmentId)
-      .where('status', 'in', ['pending', 'in_progress'])
-      .limit(20)
-      .get();
-    return jobs.docs.some(
+    // One query, so that a job is not missed between two while it ends. One
+    // field needs no composite index, and one appointment has a handful of jobs.
+    const jobs = (
+      await this.db
+        .collection(CLINIC_COLLECTIONS.outboxJobs)
+        .where('appointmentId', '==', appointmentId)
+        .get()
+    ).docs.filter((job) => job.get('type') === 'calendar_projection_requested');
+    if (
+      jobs.some(
+        (job) =>
+          ['pending', 'in_progress'].includes(String(job.get('status'))) &&
+          !job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX)
+      )
+    )
+      return true;
+    // Both times are of the store, so no two clocks are compared. The reminder
+    // of the visit is another event.
+    const settled = jobs.filter(
       (job) =>
-        job.data()['type'] === 'calendar_projection_requested' &&
-        !job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX)
+        job.get('idempotencyKey') ===
+          calendarEventIdForAppointment(appointmentId) &&
+        readAt !== undefined &&
+        (job.updateTime.seconds - readAt.seconds ||
+          job.updateTime.nanoseconds - readAt.nanoseconds) > 0
+    );
+    return (
+      settled.some((job) => didWriteCalendarEvent(job.data())) &&
+      // Nobody writes what came after the one that was given up.
+      !settled.some((job) => job.get('status') === 'dead_letter')
     );
   }
 
@@ -523,7 +554,8 @@ export class FirestoreCalendarSyncRepository
       .doc(appointmentId)
       .get();
     if (!document.exists) return undefined;
-    const fields = authoritativeFields(document.data());
+    const appointment = document.data();
+    const fields = authoritativeFields(appointment);
     const version = document.updateTime;
     if (version === undefined)
       throw new Error('Calendar appointment read version is missing.');
@@ -531,9 +563,26 @@ export class FirestoreCalendarSyncRepository
       seconds: version.seconds,
       nanoseconds: version.nanoseconds
     };
-    return fields === undefined
-      ? { unreadable: true, readVersion }
-      : { appointmentId, ...fields, readVersion };
+    if (fields === undefined) return { unreadable: true, readVersion };
+    // An id that names no document would fail the read, and the whole sync.
+    const patientId: unknown = appointment?.['patientId'];
+    const [patient] = isCalendarLinkId(patientId)
+      ? await this.db.getAll(
+          this.db.collection(CLINIC_COLLECTIONS.patients).doc(patientId),
+          { fieldMask: ['archivedAt'] }
+        )
+      : [];
+    const isArchived =
+      decideRetentionProjection(
+        {},
+        { appointment, patient: patient?.data() }
+      ) === 'remove';
+    return {
+      appointmentId,
+      ...fields,
+      ...(isArchived ? { isArchived } : {}),
+      readVersion
+    };
   }
 
   public loadTakeover(
@@ -541,6 +590,216 @@ export class FirestoreCalendarSyncRepository
     externalEventId: string
   ): Promise<{ readonly appointmentId: string } | undefined> {
     return findTakeover(this.db, sourceId, externalEventId);
+  }
+
+  /** Some documents of one collection, by id; an id that is none is left out. */
+  private async documents(
+    collection: 'appointments' | 'patients' | 'calendar_event_takeovers',
+    ids: readonly unknown[],
+    fieldMask?: string[]
+  ): Promise<ReadonlyMap<string, DocumentSnapshot>> {
+    const references = [...new Set(ids)]
+      .filter(isCalendarLinkId)
+      .map((id) => this.db.collection(collection).doc(id));
+    const found =
+      references.length === 0
+        ? []
+        : await this.db.getAll(
+            ...references,
+            fieldMask === undefined ? {} : { fieldMask }
+          );
+    return new Map(found.map((document) => [document.id, document]));
+  }
+
+  /** Those of the events whose deletion the sync has read before. */
+  private async deletedBefore(
+    sourceId: string,
+    eventIds: readonly string[]
+  ): Promise<ReadonlySet<string>> {
+    // One field needs no composite index, and takes 30 values at most.
+    const chunks = Array.from(
+      { length: Math.ceil(eventIds.length / 30) },
+      (_, nth) => eventIds.slice(nth * 30, (nth + 1) * 30)
+    );
+    const found = await Promise.all(
+      chunks.map((ids) =>
+        this.db
+          .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+          .where('externalEventId', 'in', ids)
+          .get()
+      )
+    );
+    return new Set(
+      found
+        .flatMap(({ docs }) => docs)
+        .filter(
+          (mirror) =>
+            mirror.get('sourceId') === sourceId &&
+            mirror.get('externalStatus') === 'cancelled'
+        )
+        .map((mirror) => String(mirror.get('externalEventId')))
+    );
+  }
+
+  /**
+   * The bookings with a refusal that is not done, whatever its last attempt
+   * said: the change it waits for may be one that no sync has read. A dead
+   * letter stays one for good, so it counts until a later job made it good.
+   */
+  private async awaitedBookings(): Promise<readonly unknown[]> {
+    const refusals = (
+      await this.db
+        .collection(CLINIC_COLLECTIONS.outboxJobs)
+        .where('status', 'in', ['pending', 'in_progress', 'dead_letter'])
+        .get()
+    ).docs.filter(({ id }) => id.startsWith(CALENDAR_REVIEW_JOB_PREFIX));
+    const isGivenUp = (job: DocumentSnapshot) =>
+      job.get('status') === 'dead_letter';
+    return [
+      ...refusals.filter((job) => !isGivenUp(job)),
+      ...(await unresolvedFailedJobs(
+        invariantStore(this.db),
+        refusals.filter(isGivenUp)
+      ))
+    ].map((job): unknown => job.get('appointmentId'));
+  }
+
+  public async findUnlistedEvents({
+    sourceId,
+    from,
+    to,
+    now,
+    listed
+  }: Parameters<
+    NonNullable<CalendarSyncRepository['findUnlistedEvents']>
+  >[0]): Promise<readonly string[]> {
+    const bookingFields = [
+      'status',
+      'startsAt',
+      'patientId',
+      'patientArchived'
+    ];
+    // A clinic event says its time in no mirror, so the booking tells. Ranges
+    // over one field need no composite index.
+    const [inWindow, awaited, adopted] = await Promise.all([
+      this.db
+        .collection(CLINIC_COLLECTIONS.appointments)
+        .where('startsAt', '>=', from)
+        .where('startsAt', '<', to)
+        .select(...bookingFields)
+        .get(),
+      this.awaitedBookings().then((ids) =>
+        this.documents(CLINIC_COLLECTIONS.appointments, ids, bookingFields)
+      ),
+      this.db.collection(PROJECTIONS).where('endsAt', '>', from).get()
+    ]);
+    // Its own event is listed for nearly every booking. The others may have one
+    // that staff typed by hand, or none: an archived patient keeps no event.
+    const bookings = [
+      ...new Map([
+        ...awaited,
+        ...inWindow.docs.map((booking) => [booking.id, booking] as const)
+      ]).values()
+    ].filter(
+      (booking) =>
+        booking.exists &&
+        !FREE_PROJECTED_STATUSES.includes(String(booking.get('status'))) &&
+        !listed.has(calendarEventIdForAppointment(booking.id))
+    );
+    const [patients, takeovers] = await Promise.all([
+      this.documents(
+        CLINIC_COLLECTIONS.patients,
+        bookings.map((booking): unknown => booking.get('patientId')),
+        ['archivedAt']
+      ),
+      this.documents(
+        CLINIC_COLLECTIONS.calendarTakeovers,
+        bookings.map((booking) => booking.id)
+      )
+    ]);
+    const clinicEvents = bookings.flatMap((booking) => {
+      const patient = patients.get(String(booking.get('patientId')))?.data();
+      if (
+        decideRetentionProjection(
+          {},
+          { appointment: booking.data(), patient }
+        ) === 'remove'
+      )
+        return [];
+      const { data } = CalendarTakeoverLinkRecordSchema.safeParse(
+        takeovers.get(booking.id)?.data()
+      );
+      const isTakenOver =
+        data?.sourceId === sourceId &&
+        (data.state === 'pending' || data.state === 'taken_over');
+      return [
+        {
+          eventId: isTakenOver
+            ? data.externalEventId
+            : calendarEventIdForAppointment(booking.id),
+          startsAt: String(booking.get('startsAt')),
+          isAwaited: awaited.has(booking.id)
+        }
+      ];
+    });
+    // A busy time was adopted from Google and has the event its mirror names.
+    const busyEvents = await Promise.all(
+      adopted.docs
+        .filter(
+          (busy) =>
+            busy.get('kind') === 'busy' && String(busy.get('startsAt')) < to
+        )
+        .map(async (busy) => {
+          const mirrors = await this.db
+            .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+            .where('linkId', '==', busy.id)
+            .get();
+          return mirrors.docs
+            .filter((mirror) => mirror.get('sourceId') === sourceId)
+            .map((mirror) => ({
+              eventId: String(mirror.get('externalEventId')),
+              startsAt: String(busy.get('startsAt')),
+              isAwaited: false
+            }));
+        })
+    );
+    const candidates = [...clinicEvents, ...busyEvents.flat()].filter(
+      ({ eventId }) => !listed.has(eventId)
+    );
+    // Only some are read on one day, those of visits that are over after the
+    // others. Staff are asked about a deletion once, so an event that was read
+    // as deleted never takes the place of one that was not. It is still read
+    // when there is room: somebody may have put it back on a day far on.
+    const deleted =
+      candidates.length > MAX_CALENDAR_SYNC_MUTATIONS
+        ? await this.deletedBefore(
+            sourceId,
+            candidates.map(({ eventId }) => eventId)
+          )
+        : new Set<string>();
+    const unlisted = candidates
+      .map((event) => ({
+        ...event,
+        rank: event.isAwaited
+          ? 0
+          : (event.startsAt >= now ? 1 : 2) +
+            (deleted.has(event.eventId) ? 2 : 0)
+      }))
+      .sort(
+        (one, other) =>
+          one.rank - other.rank ||
+          Date.parse(one.startsAt) - Date.parse(other.startsAt)
+      );
+    const left = unlisted
+      .slice(MAX_CALENDAR_SYNC_MUTATIONS)
+      .filter(({ rank }) => rank < 3).length;
+    if (left > 0)
+      warnUnreadableRecord('calendar_sync_unlisted_events_left', {
+        count: left
+      });
+    return unlisted
+      .slice(0, MAX_CALENDAR_SYNC_MUTATIONS)
+      .map(({ eventId }) => eventId);
   }
 
   public commitSync(commit: CalendarSyncCommit): Promise<void> {
@@ -1034,6 +1293,7 @@ export class FirestoreCalendarSyncRepository
         );
       transaction.update(this.db.collection(SOURCES).doc(sourceId), {
         syncToken: null,
+        lastFullSyncAt: null,
         lastErrorCode: 'sync_token_expired'
       });
       transaction.create(this.db.collection(AUDITS).doc(randomUUID()), {

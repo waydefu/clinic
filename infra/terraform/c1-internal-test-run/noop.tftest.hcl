@@ -593,6 +593,21 @@ run "calendar_sync_is_opt_in_keyless_and_paused" {
   }
 
   assert {
+    condition     = google_cloud_run_v2_service.api[0].template[0].containers[0].resources[0].cpu_idle == true
+    error_message = "The API must get CPU only while it handles a request."
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_service.worker[0].template[0].containers[0].resources[0].cpu_idle == true
+    error_message = "The outbox worker must get CPU only while it handles a request."
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_service.calendar_sync["enabled"].template[0].containers[0].resources[0].cpu_idle == true
+    error_message = "C1 inbound sync must get CPU only while it handles a request."
+  }
+
+  assert {
     condition     = google_cloud_scheduler_job.calendar_sync["enabled"].paused == true
     error_message = "C1 inbound sync scheduler must remain paused by default."
   }

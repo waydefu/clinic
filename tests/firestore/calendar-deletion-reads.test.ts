@@ -16,7 +16,10 @@ import {
 import { FirestoreClinicCalendarCandidateStore } from '../../apps/api/src/firestore/clinic-calendar-review.repository.js';
 import { FirestoreCalendarSyncRepository } from '../../apps/worker/src/calendar-sync/firestore-calendar-sync.repository.js';
 import { GoogleCalendarEventReader } from '../../apps/worker/src/calendar-sync/google-sync-client.js';
-import { CalendarSyncEngine } from '../../apps/worker/src/calendar-sync/sync-engine.js';
+import {
+  CalendarSyncEngine,
+  MAX_CALENDAR_SYNC_MUTATIONS
+} from '../../apps/worker/src/calendar-sync/sync-engine.js';
 import {
   invariantStore,
   unresolvedFailedJobs
@@ -52,7 +55,7 @@ requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
  * token lists only what changed since, a deletion is listed without its
  * version, and reading it may give the version, none, or a refusal. It may also
  * hide what is there: an event or a whole calendar is not found for a while, and
- * after a token expired the sync reads some days only and no old deletions.
+ * after a token expired the sync lists some days only and no old deletions.
  */
 const SOURCE = 'calendar_source_primary';
 const STARTS_AT = Date.parse('2030-01-02T04:00:00.000Z');
@@ -161,6 +164,12 @@ let oldestToken: number;
 let bookings: Map<string, Booking>;
 let revision: number;
 let listedUpTo: number;
+/** The outbox lists as well, to see whether the calendar is there. */
+let syncing: boolean;
+/** What a full read that runs listed; nothing while none runs. */
+let listedNow: ReadonlySet<string> | undefined;
+/** What the last full read got for each event that it read and did not list. */
+let readAlone: Map<string, number>;
 let failedReads: string[];
 let now: number;
 let syncs: number;
@@ -215,10 +224,13 @@ function request(url: string, method = 'GET', body = '{}', expected?: string) {
         (token > 0 ||
           (stored.forgotten !== true && isAskedFor(stored, searchParams)))
     );
-    if (token === 0 && from === 0)
+    if (syncing && token === 0 && from === 0) {
       for (const stored of google.values())
         if (stored.revision > listedUpTo && !listed.includes(stored))
           stored.unlisted = true;
+      listedNow = new Set(listed.map(({ event }) => String(event['id'])));
+      readAlone = new Map();
+    }
     return reply(200, {
       items: listed.slice(from, next).map(({ event }) => {
         const { id, etag, status } = event;
@@ -277,12 +289,17 @@ const calendar = () =>
 async function syncOnce(): Promise<void> {
   now += 5 * MINUTE;
   failedReads = [];
+  listedNow = undefined;
+  syncing = true;
   await new CalendarSyncEngine(
     new GoogleCalendarEventReader(
       'synthetic-calendar',
       () => Promise.resolve('synthetic-token'),
       (url) => {
         const { status, text } = request(url as string);
+        const id = new URL(url as string).pathname.split('/events/')[1];
+        if (id !== undefined && listedNow?.has(id) === false)
+          readAlone.set(id, status);
         return Promise.resolve(new Response(text, { status }));
       }
     ),
@@ -290,7 +307,11 @@ async function syncOnce(): Promise<void> {
       db,
       'synthetic-pseudonym-key-32-characters-min'
     )
-  ).run(iso(now));
+  )
+    .run(iso(now))
+    .finally(() => {
+      syncing = false;
+    });
   listedUpTo = revision;
   // One that failed half way may have read it with the token it still had.
   const read = (await documents('calendar_pilot_mirrors')).map((mirror) =>
@@ -609,11 +630,6 @@ async function check(at: string, wrong: string[] = []): Promise<Checked> {
       await jobsThat((status) => status === 'dead_letter')
     )
   );
-  const failed = bookingsOf(
-    await jobsThat(
-      (status, id) => status === 'dead_letter' && !id.includes('review')
-    )
-  );
   const open = new Map<string, Booking>();
   for (const entry of all()) {
     const { appointmentId, eventId, status } = entry;
@@ -648,23 +664,28 @@ async function check(at: string, wrong: string[] = []): Promise<Checked> {
       !entry.owed &&
       (status === 'cancelled' ||
         (status === 'completed' && stored?.event.status === 'cancelled'));
-    // No sync looks for a change that it did not read, so staff are not asked
-    // about one that came after all they decided was written, unless a refusal
-    // was still tried after that and given up.
+    // Staff are not asked yet about what the last full read did not list and
+    // had no room to read alone, or did not get to see. Nor are they when
+    // Google has forgotten the event: nothing tells that from the deletion
+    // that was read before, or from an event that was never made. A refusal
+    // that was still tried after the change and given up has to be listed.
+    const got = readAlone.get(eventId);
+    const known = [...mirrors.values()].find(
+      (mirror) => mirror['externalEventId'] === eventId
+    );
     const unseen =
-      stored?.unlisted === true && !entry.owed && entry.givenUp !== stored;
-    // Known, and in docs/architecture/calendar-invariants.md: a job of the
-    // clinic's own gave the typed event up and then failed, but a newer one had
-    // written that event before, so the list leaves it out.
-    const isLeftOut =
-      stored === undefined &&
-      entry.typedId !== undefined &&
-      failed.has(appointmentId);
+      stored?.unlisted === true &&
+      !entry.owed &&
+      entry.givenUp !== stored &&
+      (got === undefined
+        ? readAlone.size >= MAX_CALENDAR_SYNC_MUTATIONS
+        : got === 404
+          ? known?.['externalStatus'] !== 'confirmed'
+          : got !== 200);
     if (
       !shows(entry) &&
       !over &&
       !unseen &&
-      !isLeftOut &&
       !waiting.has(appointmentId) &&
       !listed.has(appointmentId) &&
       (stored === undefined || stored.revision <= listedUpTo)
@@ -748,19 +769,29 @@ async function decide(
  * booking whatever is still open, and nothing is left to do.
  */
 async function settle(wrong: string[]): Promise<void> {
-  for (const at of ['read once more', 'in the end']) {
+  const round = async (at: string) => {
     await requeue();
     wrong.push(...(await deliver()));
     await sync(() => 'version');
     await decide(await check(at, wrong), () => 'reject');
+  };
+  await round('read once more');
+  // A full read has room for some that it did not list, and may not get to see
+  // one. The others are read by the next, a day later.
+  const hasMore = () =>
+    readAlone.size >= MAX_CALENDAR_SYNC_MUTATIONS ||
+    [...readAlone.values()].some((got) => got !== 200 && got !== 404);
+  for (let day = 1; hasMore() && day <= bookings.size; day += 1) {
+    now += DAY;
+    await round(`read ${day} days later`);
   }
+  await round('in the end');
   await deliver();
   for (const { story } of (await check('at rest', wrong)).open.values())
     wrong.push(`${story.join(' → ')}: still open`);
-  // Only what no sync ever reads still waits, for an operator in the end.
   const waiting = await unfinished();
-  for (const { appointmentId, eventId, story } of all())
-    if (waiting.has(appointmentId) && google.get(eventId)?.unlisted !== true)
+  for (const { appointmentId, story } of all())
+    if (waiting.has(appointmentId))
       wrong.push(`${story.join(' → ')}: still waits`);
 }
 
@@ -880,6 +911,8 @@ beforeEach(async () => {
   bookings = new Map();
   revision = 0;
   listedUpTo = 0;
+  syncing = false;
+  readAlone = new Map();
   syncs = 0;
   now = FIRST_SYNC;
   calendarMissing = false;
@@ -887,7 +920,7 @@ beforeEach(async () => {
   await db.collection('calendar_pilot_configuration').doc('active').set({
     activeSourceId: SOURCE,
     version: 1,
-    expiresAt: '2030-01-01T04:51:37Z',
+    expiresAt: '2030-12-31T04:51:37Z',
     health: 'healthy',
     inboundEnabled: true,
     outboundEnabled: true

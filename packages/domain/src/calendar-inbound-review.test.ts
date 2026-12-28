@@ -213,6 +213,32 @@ describe('calendar inbound detection', () => {
     }
   );
 
+  // The clinic takes the events of an archived patient away itself. One that
+  // somebody moved is a question all the same: refusing it removes the event.
+  it.each(['confirmed', 'arrived', 'cancellation_requested'] as const)(
+    'asks about a moved event of the %s booking of an archived patient, and about no deleted one',
+    (status) => {
+      const detect = (event: {
+        readonly eventCancelled: boolean;
+        readonly proposedStartsAt?: string;
+      }) =>
+        planCalendarInboundDetection({
+          selfProjectedEcho: false,
+          appointmentId: 'appointment_001',
+          logicalKind: 'appointment',
+          liveAppointment: { ...APPOINTMENT, status, isArchived: true },
+          ...event
+        });
+      expect(detect({ eventCancelled: true })).toEqual({ action: 'skip_echo' });
+      expect(
+        detect({
+          eventCancelled: false,
+          proposedStartsAt: '2030-01-02T09:00:00.000Z'
+        })
+      ).toMatchObject({ action: 'candidate', changeType: 'reschedule' });
+    }
+  );
+
   // domain-calendar-auth-2: reminders have no reviewable action, and the
   // worker deletes them itself when the follow-up is booked or dropped.
   it('does not open a candidate for a self-projected or deleted follow-up reminder', () => {
