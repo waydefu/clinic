@@ -193,6 +193,34 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
     expect((await repository.list()).items).toEqual([]);
   });
 
+  it('keeps a refusal listed until a later job wrote after it', async () => {
+    job('outbox_calendar_review_card_a', 'appt_a', {});
+    job('outbox_appt_a_rescheduled_r2', 'appt_a', {
+      status: 'completed',
+      createdAt: AT(5),
+      settledAt: AT(6)
+    });
+    expect((await repository.list()).items).toMatchObject([
+      { appointmentId: 'appt_a', action: 'update', lastAttemptAt: AT(30) }
+    ]);
+    job('outbox_appt_a_arrived_r3', 'appt_a', {
+      status: 'completed',
+      createdAt: AT(9),
+      settledAt: AT(31)
+    });
+    expect((await repository.list()).items).toEqual([]);
+  });
+
+  it.each([undefined, 'not-a-time'])(
+    'lists a refusal that was tried last at %s, by the time it was made',
+    async (settledAt) => {
+      job('outbox_calendar_review_card_a', 'appt_a', { settledAt });
+      expect((await repository.list()).items).toMatchObject([
+        { appointmentId: 'appt_a', lastAttemptAt: AT(1) }
+      ]);
+    }
+  );
+
   it('keeps a failed move listed until a later move goes through', async () => {
     const moved = { historyStartsAt: ['2026-12-21T02:00:00.000Z'] };
     job('outbox_appt_a_rescheduled_r1', 'appt_a', moved);

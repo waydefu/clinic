@@ -153,6 +153,26 @@ function writesMovedEvents(job: StoredCalendarJob): boolean {
   return Array.isArray(starts) && starts.length > 0;
 }
 
+function settledAt(job: StoredCalendarJob): number {
+  const at = job['settledAt'];
+  return typeof at === 'string' && isUtcIsoTimestamp(at) ? Date.parse(at) : NaN;
+}
+
+/**
+ * Whether this completed job surely wrote the event after the refusal was tried
+ * last. A job of an archive or a restore may end without a write, and does not
+ * say so. False when either time cannot be read.
+ */
+function wroteAfter(
+  job: StoredCalendarJob,
+  refusal: StoredCalendarJob
+): boolean {
+  return (
+    job['retentionOperation'] === undefined &&
+    settledAt(job) > settledAt(refusal)
+  );
+}
+
 /**
  * The failures that still need a person. The worker's queue snapshot, the
  * nightly check and the manager's list all ask this one question.
@@ -164,12 +184,18 @@ function writesMovedEvents(job: StoredCalendarJob): boolean {
  * job writes the main event alone. A failure
  * whose key or creation time cannot be read stays unresolved.
  *
- * `completedAfter` returns every completed job of `idempotencyKey` created
- * after `createdAt`; it is asked once per key.
+ * A refusal (`CALENDAR_REVIEW_JOB_PREFIX`) is about what somebody did in Google,
+ * and that may have come after the later job wrote. So it is resolved only by
+ * one that also wrote after its last attempt: rather one too many than a change
+ * that nobody has.
+ *
+ * `jobOf` gives the stored job with the id of its document. `completedAfter`
+ * returns every completed job of `idempotencyKey` created after `createdAt`; it
+ * is asked once per key.
  */
 export async function unresolvedCalendarFailures<T>(
   failures: readonly T[],
-  jobOf: (failure: T) => StoredCalendarJob,
+  jobOf: (failure: T) => StoredCalendarJob & { readonly id: string },
   completedAfter: (
     idempotencyKey: string,
     createdAt: string
@@ -182,6 +208,7 @@ export async function unresolvedCalendarFailures<T>(
     return {
       failure,
       moved: writesMovedEvents(job),
+      refusal: job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX) ? job : undefined,
       ...(typeof key === 'string' &&
       key !== '' &&
       typeof createdAt === 'string' &&
@@ -205,7 +232,7 @@ export async function unresolvedCalendarFailures<T>(
       )
     )
   );
-  return identified.flatMap(({ failure, event, moved }) => {
+  return identified.flatMap(({ failure, event, moved, refusal }) => {
     const resolved =
       event !== undefined &&
       (completed.get(event.key) ?? []).some((job) => {
@@ -214,7 +241,8 @@ export async function unresolvedCalendarFailures<T>(
           typeof createdAt === 'string' &&
           createdAt > event.createdAt &&
           job['lastError'] !== CALENDAR_JOB_NOT_SENT &&
-          (!moved || writesMovedEvents(job))
+          (!moved || writesMovedEvents(job)) &&
+          (refusal === undefined || wroteAfter(job, refusal))
         );
       });
     return resolved ? [] : [failure];

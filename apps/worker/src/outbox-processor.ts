@@ -531,13 +531,17 @@ export class OutboxProcessor {
           ).data()
         )
     );
-    const settled = laterJobs.flatMap((later) =>
-      later === undefined ? [] : [later['status'] === 'completed']
+    const later = laterJobs.flatMap((stored): unknown[] =>
+      stored === undefined ? [] : [stored['status']]
     );
-    if (settled.includes(false)) return 'leave';
+    if (
+      later.some((status) => status === 'pending' || status === 'in_progress')
+    )
+      return 'leave';
     // That job is over. Either it wrote, and this is one more change since that
-    // only looks like the one it was about, or it left the event to nobody.
-    return settled.length > 0 ? 'wait' : 'write';
+    // only looks like the one it was about, or it left the event to nobody. One
+    // that was given up goes on for nobody either, and may be on no list any more.
+    return later.length > 0 ? 'wait' : 'write';
   }
 
   /**

@@ -14,6 +14,7 @@ import { FirestoreCalendarSyncRepository } from '../../apps/worker/src/calendar-
 import { GoogleCalendarEventReader } from '../../apps/worker/src/calendar-sync/google-sync-client.js';
 import { CalendarSyncEngine } from '../../apps/worker/src/calendar-sync/sync-engine.js';
 import { GoogleCalendarClient } from '../../apps/worker/src/google-calendar.js';
+import { readOutboxQueueSnapshot } from '../../apps/worker/src/internal-test-outbox-runtime.js';
 import {
   OUTBOX_COLLECTION,
   OutboxProcessor
@@ -233,9 +234,41 @@ const notDelivered = async () =>
   (await new FirestoreCalendarDeliveryRepository(db).list()).items.map(
     ({ appointmentId }) => appointmentId
   );
+/** What the alert about given up jobs looks at. */
+const givenUp = async () =>
+  (await readOutboxQueueSnapshot(db, iso(now))).deadLettered;
 /** The outbox tries for as long as it does. */
 async function tryUntilGivenUp(): Promise<void> {
   for (let attempt = 0; attempt < 12; attempt += 1) await deliver();
+}
+
+const stopSync = () =>
+  active().update({
+    expiresAt: iso(now),
+    health: 'expired',
+    inboundEnabled: false,
+    outboundEnabled: false
+  });
+/** What every change of the booking by the clinic queues. */
+async function queueForClinic(id: string, more: object = {}) {
+  const job = db.collection(OUTBOX_COLLECTION).doc(id);
+  await job.set({
+    appointmentId: APPOINTMENT,
+    correlationId: `corr_${id}`,
+    causationId: `audit_${id}`,
+    idempotencyKey: EVENT_ID,
+    type: 'calendar_projection_requested',
+    status: 'pending',
+    attempts: 0,
+    createdAt: iso(now),
+    nextAttemptAt: iso(now),
+    ...more
+  });
+  return job;
+}
+async function clinicMoves(startsAt: string) {
+  await booking().update({ startsAt });
+  return queueForClinic(`outbox_moved_${Date.parse(startsAt)}`);
 }
 
 beforeAll(() => {
@@ -372,12 +405,7 @@ describe('a refusal while the event is something no sync has read', () => {
   it('is on the list when the event is moved again and the sync has expired', async () => {
     const job = await refusedMove();
     change(at('2030-01-02T06:00:00.000Z'));
-    await active().update({
-      expiresAt: iso(now),
-      health: 'expired',
-      inboundEnabled: false,
-      outboundEnabled: false
-    });
+    await stopSync();
     await expect(sync()).rejects.toThrow('has expired');
     // It counts as an attempt of the job, though as none that failed.
     for (let attempts = 1; attempts <= 12; attempts += 1) {
@@ -480,13 +508,13 @@ describe('a refusal while the event is something no sync has read', () => {
    * Two refusals: of a move, whose job is being sent while a sync asks about a
    * deletion and so is kept, and of that deletion.
    */
-  async function refusedTwice() {
+  async function refusedTwice(lease = 90 * MINUTE) {
     const job = await refusedMove();
     await job.update({
       status: 'in_progress',
       leaseOwner: 'stopped_worker',
       generation: 1,
-      leaseExpiresAt: iso(now + 90 * MINUTE)
+      leaseExpiresAt: iso(now + lease)
     });
     save(EVENT_ID, { status: 'cancelled' });
     await sync();
@@ -565,6 +593,156 @@ describe('a refusal while the event is something no sync has read', () => {
     });
     await tryUntilGivenUp();
     expect(await notDelivered()).toEqual([APPOINTMENT]);
+  });
+
+  it('is left to a later refusal that is being sent', async () => {
+    const { job, later } = await refusedTwice();
+    await later.update({
+      status: 'in_progress',
+      leaseOwner: 'another_stopped_worker',
+      generation: 1,
+      leaseExpiresAt: iso(now + 5 * HOUR)
+    });
+    await deliver();
+    await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      lastError: NOT_SENT
+    });
+    for (let hour = 0; hour < 5; hour += 1) await deliver();
+    expect(starts()).toBe(BOOKED);
+  });
+
+  it('is not left to a later refusal that was given up', async () => {
+    const { job, later } = await refusedTwice(13 * HOUR);
+    calendarAnswer = 503;
+    await tryUntilGivenUp();
+    calendarAnswer = undefined;
+    expect(await read(later)).toMatchObject({ status: 'dead_letter' });
+    expect(await notDelivered()).toEqual([APPOINTMENT]);
+    await deliver();
+    await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'pending',
+      lastError: NOT_READ
+    });
+    // An operator sends the later one again, and that is all it takes.
+    await later.update({
+      status: 'pending',
+      attempts: 0,
+      nextAttemptAt: iso(now)
+    });
+    await deliver();
+    await deliver();
+    expect(starts()).toBe(BOOKED);
+    expect(await read(job)).toMatchObject({ status: 'completed' });
+    expect(await notDelivered()).toEqual([]);
+    expect(await givenUp()).toBe(0);
+  });
+
+  /** On the list and in the alert, with nobody else who has it. */
+  async function expectOnlyOnTheList(event: string | undefined) {
+    expect(google.get(EVENT_ID)!.event.status === 'cancelled').toBe(
+      event === undefined
+    );
+    if (event !== undefined) expect(starts()).toBe(event);
+    expect(await openCards()).toEqual([]);
+    expect(await notDelivered()).toEqual([APPOINTMENT]);
+    expect(await givenUp()).toBe(1);
+  }
+
+  it('is on the list although a later refusal was written before the last change', async () => {
+    await refusedTwice();
+    await deliver();
+    expect(starts()).toBe(BOOKED);
+    save(EVENT_ID, { status: 'cancelled' });
+    await stopSync();
+    for (let attempt = 0; attempt < 14; attempt += 1) await deliver();
+    await expectOnlyOnTheList(undefined);
+  });
+
+  /** It waits, the clinic moves the booking, and the event is moved after that. */
+  async function movedByClinicWhileItWaits() {
+    const job = await refusedMove();
+    change(at('2030-01-02T06:00:00.000Z'));
+    await stopSync();
+    await deliver();
+    await clinicMoves('2030-01-02T07:00:00.000Z');
+    await job.update({ nextAttemptAt: iso(now + 2 * HOUR) });
+    await deliver();
+    expect(starts()).toBe('2030-01-02T07:00:00.000Z');
+    change(at('2030-01-02T08:00:00.000Z'));
+    return job;
+  }
+
+  it('is on the list although the clinic had moved the booking before the last change', async () => {
+    const job = await movedByClinicWhileItWaits();
+    await tryUntilGivenUp();
+    expect(await read(job)).toMatchObject({ lastError: NOT_READ });
+    await expectOnlyOnTheList('2030-01-02T08:00:00.000Z');
+
+    // What is written from now on makes it good.
+    await clinicMoves('2030-01-02T09:00:00.000Z');
+    await deliver();
+    expect(starts()).toBe('2030-01-02T09:00:00.000Z');
+    expect(await notDelivered()).toEqual([]);
+    expect(await givenUp()).toBe(0);
+  });
+
+  it('is on the list just as well when its last attempt fails for another reason', async () => {
+    const job = await movedByClinicWhileItWaits();
+    for (let attempt = 2; attempt < 12; attempt += 1) await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'pending',
+      attempts: 11,
+      lastError: NOT_READ
+    });
+    calendarAnswer = 503;
+    await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'dead_letter',
+      lastError: 'Calendar get failed (503).'
+    });
+    await expectOnlyOnTheList('2030-01-02T08:00:00.000Z');
+  });
+
+  it('is on the list although an older archive ended after it, which wrote nothing', async () => {
+    await refusedMove();
+    change(at('2030-01-02T06:00:00.000Z'));
+    await stopSync();
+    await tryUntilGivenUp();
+    await expectOnlyOnTheList('2030-01-02T06:00:00.000Z');
+    // The patient was restored before the worker came to it.
+    const archive = await queueForClinic('outbox_archived', {
+      retentionOperation: 'archive',
+      retentionArchivedAt: iso(now)
+    });
+    await deliver();
+    expect(await read(archive)).toMatchObject({ status: 'completed' });
+    await expectOnlyOnTheList('2030-01-02T06:00:00.000Z');
+  });
+
+  it('is on the list when the later refusal that was given up is on it no more', async () => {
+    const { job, later } = await refusedTwice(30 * HOUR);
+    calendarAnswer = 503;
+    await tryUntilGivenUp();
+    calendarAnswer = undefined;
+    expect(await read(later)).toMatchObject({ status: 'dead_letter' });
+    expect(await notDelivered()).toEqual([APPOINTMENT]);
+    await clinicMoves('2030-01-02T07:00:00.000Z');
+    await deliver();
+    expect(starts()).toBe('2030-01-02T07:00:00.000Z');
+    expect(await notDelivered()).toEqual([]);
+
+    // Deleted, and the token that would list that is lost.
+    google.set(EVENT_ID, {
+      event: { ...google.get(EVENT_ID)!.event, status: 'cancelled' },
+      revision: 0
+    });
+    oldestToken = revision += 1;
+    for (let attempt = 0; attempt < 32; attempt += 1) await deliver();
+    expect(await read(job)).toMatchObject({ status: 'dead_letter' });
+    await expectOnlyOnTheList(undefined);
   });
 
   it.each([404, 410])(
