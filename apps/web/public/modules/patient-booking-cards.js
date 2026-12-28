@@ -37,7 +37,16 @@ export function returnInviteHtml({ maskedName = '已確認身分', followUpDueAt
 // `when` 是和第三步、完成頁同一種寫法的日期時間（已轉義的 HTML），`shortWhen` 是一行的文字。
 export function managedCardHtml(
   appointment,
-  { when, shortWhen, state, canManage, busy, picking = false, nowMs }
+  {
+    when,
+    shortWhen,
+    state,
+    unread = false,
+    canManage,
+    busy,
+    picking = false,
+    nowMs
+  }
 ) {
   const id = escapeHtml(appointment.id);
   const eligibility = patientCancellationEligibility(appointment, nowMs);
@@ -65,8 +74,8 @@ export function managedCardHtml(
       ? `<button class="button button-secondary" type="button" data-managed-reschedule="${id}" ${pending}>改期</button>`
       : // 先說清楚，免得想改期的人先取消而失去名額。時段讀取失敗時清單是空的，
         // 不能說「沒有時段」；真的額滿時清單裡仍有已占用的時段。
-        eligibility.allowed && canManage && state?.slots.length > 0
-        ? `<p>沒有別的時段可改。先別取消，<a href="${escapeHtml(CLINIC.phoneHref)}">請來電 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
+        eligibility.allowed && canManage && (state?.slots.length > 0 || unread)
+        ? `<p>${state?.slots.length > 0 ? '沒有別的時段可改' : '現在讀不到時段'}。先別取消，<a href="${escapeHtml(CLINIC.phoneHref)}">請來電 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
         : '';
   const who = appointment.maskedName
     ? `<span>${escapeHtml(appointment.maskedName)}</span>`

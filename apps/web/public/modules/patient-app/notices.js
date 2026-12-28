@@ -7,12 +7,13 @@ import { PATIENT_LOOKUP_ERROR } from '../api-client.js';
 
 // 主流程 status 唯一播報；modal 內改由 lookup status 播報。
 let inlineStatus;
-// 成功與進度只給報讀器；只有第一步的錯誤才佔版面。
+// 成功與進度只給報讀器；只有第一步的錯誤，和旁邊有「重試」的，才佔版面。
 function syncStatusVisibility() {
   const status = elements['patient-status'];
   const hidden =
     status.dataset.state !== 'error' ||
-    document.body.dataset.bookingFlowStep !== '1';
+    (document.body.dataset.bookingFlowStep !== '1' &&
+      !status.hasAttribute('data-retry'));
   status.classList.toggle('visually-hidden', hidden);
   // 手機版 .status-message 的 position: static 會蓋掉 .visually-hidden 的 absolute，
   // 隱藏區就佔回 54px；用 CSSOM（CSP 允許）直接指定。
@@ -51,10 +52,16 @@ const phrases = (element, text) => {
 
 function message(text, tone = 'info', anchorId, retry) {
   const dialog = elements['booking-management-dialog'];
+  const status = elements['patient-status'];
   const inLookup = dialog.open && anchorId === 'booking-lookup-status';
+  // 視窗關掉以後才失敗的：句子在頁面上，「重試」也要在旁邊。
+  const outside =
+    !inLookup && retry !== undefined && anchorId === 'booking-lookup-status';
   if (!inLookup) {
-    setText(elements['patient-status'], text);
-    elements['patient-status'].dataset.state = tone;
+    setText(status, text);
+    status.dataset.state = tone;
+    status.toggleAttribute('data-retry', outside);
+    if (outside) addRetry(status, retry);
     syncStatusVisibility();
   }
   const target = anchorId === undefined ? undefined : elements[anchorId];
@@ -71,10 +78,10 @@ function message(text, tone = 'info', anchorId, retry) {
         sentence(text) + callButton('secondary')
       );
     target.dataset.state = tone;
+    target.removeAttribute('data-unsure');
     target.hidden = false;
   }
-  if (retry !== undefined)
-    addRetry(target ?? elements['patient-status'], retry);
+  if (retry !== undefined) addRetry(target ?? status, retry);
 }
 
 // 問題處理好了，就把說明收掉；看不到的主狀態留著同一句，回到第一步會再出現。

@@ -24,8 +24,10 @@ const formFields = /* @__PURE__ */ (() => [
 // 讓 domain 報 `required`——使用者沒有填錯，是還沒填完。
 function monthDayValue(monthId, dayId) {
   const pad = (value) => (value.length === 1 ? `0${value}` : value);
-  const month = elements[monthId].value.trim();
-  const day = elements[dayId].value.trim();
+  // 手機的注音鍵盤會打出全形數字。
+  const read = (id) => elements[id].value.normalize('NFKC').trim();
+  const month = read(monthId);
+  const day = read(dayId);
   if (month === '' || day === '') return '';
   return `--${pad(month)}-${pad(day)}`;
 }

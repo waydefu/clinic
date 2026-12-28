@@ -165,6 +165,7 @@ export async function createManagedCards(app) {
                 when: app.whenHtml(appointment.startsAt),
                 shortWhen: app.shortWhen(appointment.startsAt),
                 state: app.dataReady ? app.state : undefined,
+                unread: app.slotsUnread,
                 canManage: !app.apiMode || Boolean(app.currentReturnSession()),
                 busy: app.managedOperationPending(appointment.id),
                 picking: picking?.id === appointment.id,

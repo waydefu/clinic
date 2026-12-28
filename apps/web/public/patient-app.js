@@ -228,6 +228,8 @@ async function refreshPublishedGrid(context) {
   );
   // Refresh public occupancy only, never the captured patient state.
   if (
+    // 第一次整份都還沒讀到：只有時段的那一份別處不能用，等「重試」讀整份。
+    state !== undefined &&
     currentPatientContext(context) &&
     readGeneration === stateReadGeneration &&
     generation === gridRefreshGeneration &&
@@ -239,6 +241,7 @@ async function refreshPublishedGrid(context) {
 
 // 這一格剛約成或剛被約走：不等重讀，先從清單拿掉。
 function dropSlot(slotId) {
+  if (state === undefined) return;
   state = { ...state, slots: state.slots.filter(({ id }) => id !== slotId) };
 }
 
@@ -342,8 +345,14 @@ async function runUiAction({
     const retry =
       outcome.retry === undefined
         ? undefined
-        : () =>
-            runUiAction({
+        : () => {
+            // 視窗已經關掉：打開它，進度和結果都在裡面。
+            if (
+              anchorId === 'booking-lookup-status' &&
+              !document.querySelector('#booking-management-dialog[open]')
+            )
+              openBookingManagement(elements['booking-management-open']);
+            return runUiAction({
               control,
               pendingLabel,
               pendingMessage,
@@ -356,6 +365,7 @@ async function runUiAction({
               context,
               managedId
             });
+          };
     const failure = failureMessage(outcome.error);
     const onSubmit = anchorId === 'patient-submit-status';
     // shortcut: 無 reason 時（本機 staging transport）退回以訊息「另選時段／改選對應」認出時段被搶。
@@ -383,6 +393,12 @@ async function runUiAction({
     if (slotLost) showStep(2);
     const anchor = slotLost ? 'patient-read-status' : anchorId;
     message(text, 'error', anchor, retry);
+    // 改期或取消還不知道結果：關掉視窗也留著，重開還看得到。
+    elements[anchor]?.toggleAttribute(
+      'data-unsure',
+      Boolean(managedId && retry) &&
+        !notReached(/** @type {any} */ (outcome).error)
+    );
     if (callUs)
       elements[anchor].insertAdjacentHTML(
         'beforeend',
@@ -436,13 +452,16 @@ const RETURN_EXPIRED = '過太久了，請重新查詢。';
 function recoverExpiredReturnSession(anchorId) {
   const inLookup = elements['booking-management-dialog'].open;
   if (inLookup || !bookingResultPanel.hidden) {
-    verifiedReturnBooking = false;
-    selectedBookingType = 'initial';
-    selectedSlotId = undefined;
-    clearReturnContact();
+    // 只收掉回診帶進來的；正在約初診的，自己打的資料和時段都留著。
+    if (carriedReturnContact || selectedBookingType === 'follow_up') {
+      verifiedReturnBooking = false;
+      selectedBookingType = 'initial';
+      selectedSlotId = undefined;
+      clearReturnContact();
+      if (bookingResultPanel.hidden)
+        showStep(1, { focusHeading: false, scroll: false });
+    }
     resetManagedContext();
-    if (bookingResultPanel.hidden)
-      showStep(1, { focusHeading: false, scroll: false });
     if (state !== undefined) renderAll();
     message(
       RETURN_EXPIRED,
@@ -1169,11 +1188,12 @@ document.querySelectorAll('[data-booking-type]').forEach((button) =>
     if (type === 'follow_up') {
       if (isInternalTestBookingEnabled()) {
         openBookingManagement(button, '確認回診身分');
-        message(
-          '請輸入電話與生日，確認回診身分。',
-          'info',
-          'booking-lookup-status'
-        );
+        if (!elements['booking-lookup-status'].hasAttribute('data-unsure'))
+          message(
+            '請輸入電話與生日，確認回診身分。',
+            'info',
+            'booking-lookup-status'
+          );
         return;
       }
       if (latestFollowUp() === undefined) {
@@ -1852,6 +1872,9 @@ async function loadBookingCards() {
     set managed(next) {
       managedAppointments = next;
     },
+    get slotsUnread() {
+      return readFailure !== undefined || state?.slotsUnread === true;
+    },
     get state() {
       return state;
     },
@@ -1925,6 +1948,8 @@ function openBookingManagement(trigger, title = '查詢／取消回診') {
     trigger.dataset.bookingType !== undefined
   );
   bookingManagementReturnFocus = trigger;
+  // 視窗裡也有同一句，頁面上的就收掉。
+  if (elements['patient-status'].hasAttribute('data-retry')) message('');
   elements['booking-management-dialog'].showModal();
   elements['booking-management-heading'].setAttribute('tabindex', '-1');
   elements['booking-management-heading'].focus();
@@ -1942,8 +1967,9 @@ elements['booking-management-close'].addEventListener('click', () => {
 elements['booking-management-dialog'].addEventListener('close', () => {
   elements['booking-lookup-form'].reset();
   // 錯誤屬於剛才那次查詢，表單清空了就不留；查到的結果還在，訊息也留著。
+  // 改期或取消還不知道結果的也留著。
   const status = /** @type {HTMLElement} */ (elements['booking-lookup-status']);
-  if (status.dataset.state === 'error') {
+  if (status.dataset.state === 'error' && !status.hasAttribute('data-unsure')) {
     status.hidden = true;
     status.textContent = '';
   }
@@ -2089,10 +2115,30 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
         returnInvite = { typedContact, result };
         renderManagedAppointments();
         message('找到您的回診資料。', 'success', 'booking-lookup-status');
+        // 可以再約，表示先前那一筆已經不算數：完成頁還寫著它的話，看它現在的樣子。
+        const id = completedAppointmentId;
+        if (id !== undefined)
+          client
+            .request(`/bookings/${id}`)
+            .then(async (now) => {
+              if (now?.status !== 'cancelled') return;
+              await loadBookingCards();
+              if (currentPatientContext(context))
+                await renderCards.show(id, asked, {
+                  startsAt: now.startsAt,
+                  cancelled: true
+                });
+            })
+            .catch(() => {});
         return;
       }
       if (isContractBooking(result)) {
         lastLookupVerification = {};
+        // 查到回診了：先前送出回診、結果不明的，答案就是這一筆。初診的不動。
+        if (result.bookingKind === 'follow_up')
+          for (const key of unsureSends.keys())
+            if (key.includes('bookingKind\\":\\"follow_up'))
+              unsureSends.delete(key);
         rememberManagedAppointment(managedFromContract(result));
         message('找到 1 筆預約。', 'found', 'booking-lookup-status');
         followCompleted();
