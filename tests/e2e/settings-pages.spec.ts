@@ -899,6 +899,25 @@ test.describe('設定頁既有操作都還在', () => {
       expect(await topShown(page)).toBe(false);
     });
 
+    /** 按「發布」以後，讀到的都是別人發布的新版；以前還是原本那一版，草稿才不會先被換掉。 */
+    const takenByOthers = async (page: Page) => {
+      const schedule = structuredClone(initialState().schedule);
+      let taken = false;
+      page.on('request', (request) => {
+        if (request.url().endsWith('/v1/schedule/publish')) taken = true;
+      });
+      await page.route('**/v1/schedule', (route) =>
+        !taken
+          ? route.fallback()
+          : route.fulfill({
+              json: {
+                publishedVersion: 99,
+                publishedAt: '2030-10-16T05:00:00.000Z',
+                schedule
+              }
+            })
+      );
+    };
     const REPLACED = '別人先發布了新版，你剛才改的沒有留下，請重新修改。';
     for (const [width, percent] of [
       [390, 100],
@@ -910,23 +929,7 @@ test.describe('設定頁既有操作都還在', () => {
       }) => {
         await open(page, width, percent);
         await refuse(page);
-        const schedule = structuredClone(initialState().schedule);
-        // 按「發布」以前背景重讀到的還是原本那一版，草稿才不會先被換掉。
-        let taken = false;
-        page.on('request', (request) => {
-          if (request.url().endsWith('/v1/schedule/publish')) taken = true;
-        });
-        await page.route('**/v1/schedule', (route) =>
-          !taken
-            ? route.fallback()
-            : route.fulfill({
-                json: {
-                  publishedVersion: 99,
-                  publishedAt: '2030-10-16T05:00:00.000Z',
-                  schedule
-                }
-              })
-        );
+        await takenByOthers(page);
         await publishAt(page);
         await expect(blocked(page)).toContainText(REPLACED);
         await expect(blocked(page)).not.toContainText('重新整理');
@@ -956,6 +959,30 @@ test.describe('設定頁既有操作都還在', () => {
         await settle(page);
         await expect(page.locator('#schedule-dock')).toBeHidden();
       });
+
+    test('等「發布」的回答時，背景先讀到別人的新版：照樣說剛才改的沒有留下', async ({
+      page
+    }) => {
+      await open(page, 390);
+      await refuse(page);
+      await takenByOthers(page);
+      const held = Promise.withResolvers<void>();
+      const asked = Promise.withResolvers<void>();
+      await page.route('**/v1/schedule/publish', async (route) => {
+        asked.resolve();
+        await held.promise;
+        await route.fallback();
+      });
+      await publishAt(page);
+      await asked.promise;
+      const read = page.waitForResponse('**/v1/consultants');
+      await page.locator('#sync-refresh').press('Enter');
+      await read;
+      await settle(page);
+      held.resolve();
+      await expect(blocked(page)).toContainText(REPLACED);
+      await expect(top(page)).toHaveText(REPLACED);
+    });
 
     test('按了發布就換到別頁，才收到不能發布：那一頁看得到原因；回營業時間只看得到一次', async ({
       page

@@ -121,6 +121,9 @@ function isOrphanError(error) {
 
 function renderScheduleDock(ctx) {
   const { elements, state } = ctx;
+  // 先記焦點在不在這兩顆上：舊一點的 Chrome 一停用按鈕就把焦點拿走。
+  const old = [elements['discard-schedule'], elements['publish-schedule']];
+  const stood = old.includes(document.activeElement);
   noteReplaced(ctx);
   const meta = state.scheduleMeta;
   const dirty = meta.draftDirty === true;
@@ -149,8 +152,6 @@ function renderScheduleDock(ctx) {
   );
   // 剛才改的已經換掉，沒有東西可以放棄或發布：只留「知道了」；本來停在「發布」的焦點跟過來。
   const seen = elements['schedule-replaced-seen'];
-  const old = [elements['discard-schedule'], elements['publish-schedule']];
-  const stood = old.includes(document.activeElement);
   seen.hidden = !replaced;
   for (const button of old) button.hidden = replaced;
   elements['schedule-draft-status'].hidden = replaced;
