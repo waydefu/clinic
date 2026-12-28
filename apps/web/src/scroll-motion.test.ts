@@ -938,3 +938,37 @@ describe('只有 scroll-motion.js 能自己捲整頁', () => {
     expect(linesWith(ANCHOR, /./)).toEqual([]);
   });
 });
+
+describe('留在原來的位置', () => {
+  // 每次少捲不到 1px，看不出來；連著改好幾次就會一路往下掉。
+  it.each([
+    ['直接捨去小數（Safari）', Math.trunc],
+    ['四捨五入（Chromium）', Math.round]
+  ])('捲動%s：連著改好幾次，看著的地方都不超過半格', (_name, whole) => {
+    let y = 1000;
+    let above = 1400;
+    vi.stubGlobal('window', {
+      scrollBy: ({ top }: { top: number }) => {
+        y = whole(y + top);
+      }
+    });
+    vi.stubGlobal('document', {
+      documentElement: { style: { setProperty() {}, removeProperty() {} } },
+      body: { style: { setProperty() {}, removeProperty() {} } }
+    });
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const start = above - y;
+    for (const more of [-833.1875, 43.921875, 21.96875, 43.921875]) {
+      const was = above - y;
+      keepPlace(
+        () => above - y,
+        () => {
+          above += more;
+        }
+      );
+      expect(Math.abs(above - y - was)).toBeLessThanOrEqual(0.5);
+    }
+    expect(Math.abs(above - y - start)).toBeLessThan(1);
+  });
+});
