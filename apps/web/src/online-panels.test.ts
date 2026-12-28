@@ -172,7 +172,9 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     expect(day('2030-10-11').replace(/<[^>]+>/g, '')).not.toContain('營業時間');
     // 十天前。
     expect(day('2030-10-06')).toContain('一週前的預約只列還沒處理完的');
-    expect(day('2030-10-06')).toContain('這一天沒有還沒處理完的');
+    expect(day('2030-10-06').replace(/<[^>]+>/g, '')).toContain(
+      '這一天沒有還沒處理完的'
+    );
     for (const [overdue, said] of [
       ['more', '過了時間還沒處理的太多，沒有列完。'],
       ['unread', '這次沒有讀到，請按「重新整理資料」。']
@@ -216,9 +218,9 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
   it('線上找不到時說清楚一週前的只列還沒處理完的；本機沒有這個限制', () => {
     freeze();
     const filters = { status: 'all', kind: 'all', query: '李' };
-    expect(renderAppointments(online(), filters)).toContain(
-      '一週前的只列還沒處理完的。'
-    );
+    expect(
+      renderAppointments(online(), filters).replace(/<[^>]+>/g, '')
+    ).toContain('一週前的只列還沒處理完的。');
     const limit = (
       appointmentsBacklog: Record<string, string>,
       status = 'all'
