@@ -974,7 +974,7 @@ c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
 9b50915acdd2 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
 a6e166830aae owner-answers-2026-12-28-預約客人資料與上線前的題目
-dc2071d8f135 owner-answers-2026-12-29-隱私頁的告知文字改六處
+ebee4c80e8c6 owner-answers-2026-12-29-隱私頁的告知文字改六處
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24

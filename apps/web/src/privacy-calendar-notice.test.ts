@@ -23,8 +23,8 @@ import { describe, expect, it } from 'vitest';
 //
 // 直接拿程式或設定檔比的，那邊改了這裡會紅：日曆標題的欄位和狀態字、打電話的四種結果、
 // 滿兩年封存、法律上要保留的刪不掉、通行碼、匯出檔 7 天、每天和每週的備份、預約一定要的
-// 四樣、備註 120 字。第四節寫著會刪的四項和每月的備份，比雲端設定檔有沒有自動刪除；還沒做
-// 的，比登記簿有沒有記著。
+// 四樣、備註 120 字。第四節寫著會刪、會封存的，比雲端設定檔有沒有自動刪除；還沒做的，比
+// 登記簿「正式發布隱私頁之前還要補的」有沒有記著。
 //
 // 只看頁面自己的，那邊改了這裡**不會**紅，要記得回來改告知：操作紀錄 3 年（還沒有做到期
 // 清除，沒有設定值）、連線紀錄 30 天（用 Google 的預設，不寫在程式庫）。
@@ -194,33 +194,32 @@ describe('privacy notice retention sentences match the program', () => {
     says(`每天的留${days('daily')}天，每週的留${days('weekly') / 7}週`);
   });
 
-  // 沒有設定值可以比的三個年限：這裡只守住頁面寫的（見檔頭）。
+  // 沒有設定值可以比的兩個年限：這裡只守住頁面寫的（見檔頭）。
   it('keeps the periods only the decision register sets', () => {
     says('誰做了什麼的紀錄：3年');
     says('連線紀錄：30天');
-    says('每月的留2年');
   });
 
-  // 寫著會刪的，要有東西真的去刪：雲端設定檔有那一種資料的自動刪除，或是登記簿記著還沒做。
-  // 兩邊都沒有的，照現在的清單上線就會漏掉。
-  it('what it says goes away has a cloud setting, or is registered as not done', () => {
-    const register = read('../../../docs/product/phase-1-decision-register.md');
-    const part = (from: string, to: string) =>
-      register.split(from)[1]?.split(to)[0] ?? '';
+  // 第四節寫的，要有東西真的去做：雲端設定檔有那一種資料的自動刪除，或是登記簿「正式發布
+  // 隱私頁之前還要補的」記著還沒做。兩邊都沒有的，照那份清單上線就會漏掉。
+  it('what it promises has a cloud setting, or is listed as not done yet', () => {
     const notDone =
-      part('**第五次：雲端設定與規則的其餘三題**（還沒做', '\n- **手冊') +
-      part('**正式發布隱私頁之前還要補的**', '\n- Status:');
+      read('../../../docs/product/phase-1-decision-register.md')
+        .split('**正式發布隱私頁之前還要補的**')[1]
+        ?.split('\n- Status:')[0] ?? '';
     const deletedByCloud = [
       ...read('../../../infra/terraform/c5-firestore/main.tf').matchAll(
         /resource "google_firestore_field" "\w+" \{[^}]*?collection = "(\w+)"[^}]*?ttl_config \{\}/g
       )
     ].map(([, collection]) => collection);
-    // 左邊是頁面上的名字。右邊是資料庫裡的那一種；一項裡有好幾種的，寫登記簿上的那一句。
-    const deletes: Record<string, string> = {
-      '系統處理用的編號（不含姓名、電話）':
-        '日曆工作做完 90 天、防重複的編號 30 天、登入紀錄失效後 30 天就清',
+    // 左邊是頁面上的名字。右邊是資料庫裡的那一種，或是清單上那一條的開頭。
+    const doneBy: Record<string, string> = {
+      '您的資料和預約紀錄（包括上面看診前後記下的、告知紀錄）':
+        '\n- 自動封存的排程：',
+      '建了資料，但沒有任何預約': '\n- 沒有任何預約的客人：',
+      '系統處理用的編號（不含姓名、電話）': '\n- 內部紀錄多久清一次：',
       查詢回診用的通行碼: 'return_sessions',
-      擋掉亂試的次數: 'rate_limit_state',
+      擋掉亂試的次數: '（`rate_limit_state`）：',
       診所匯出的名單檔: 'bd_export_chunks'
     };
     const kept = [
@@ -229,17 +228,18 @@ describe('privacy notice retention sentences match the program', () => {
       )
     ];
     expect(
-      kept
-        .filter(([, , how]) => /(?<!不會自動)刪/.test(how ?? ''))
-        .map(([, name]) => name)
-    ).toEqual(Object.keys(deletes));
-    for (const [name, what] of Object.entries(deletes))
+      kept.filter(([, , how]) => /刪|封存/.test(how ?? '')).map(([, n]) => n)
+    ).toEqual(Object.keys(doneBy));
+    for (const [name, by] of Object.entries(doneBy))
       expect(
-        deletedByCloud.includes(what) || notDone.includes(what),
-        `${name}：${what}`
+        deletedByCloud.includes(by) || notDone.includes(by),
+        `${name}：${by}`
       ).toBe(true);
-    // 備份那一項沒有寫「刪」。每天和每週的在上面比設定；每月的還沒做，靠登記簿記著。
-    expect(notDone).toContain('每月抄一份、留 2 年');
+    // 沒有寫「刪」或「封存」的兩句。每天和每週的備份在上面比設定；每月的和還原以後的還沒做。
+    says('每月的留2年');
+    expect(notDone).toContain('\n- 每月抄一份、留 2 年的備份');
+    says('如果用備份還原，會照刪除紀錄再刪一次');
+    expect(notDone).toContain('\n- 還原後再刪一次：');
   });
 
   it('no longer claims data is deleted when the period ends', () => {
