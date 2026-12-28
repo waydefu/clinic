@@ -201,6 +201,19 @@ describe('calendar delivery failures against the real worker output', () => {
     expect(await reported()).toEqual({ snapshot: 1, nightly: 1, listed: 1 });
   });
 
+  it('keeps a failure counted when the later job was settled without being sent', async () => {
+    const jobs = db.collection(OUTBOX_COLLECTION);
+    await seedJob('outbox_failure_confirmed_a', BEFORE, 'dead_letter');
+    await seedJob('outbox_calendar_review_b', FAILED_AT, 'completed');
+    await jobs.doc('outbox_calendar_review_b').update({
+      lastError: 'Not sent: staff have a newer Google change to decide.'
+    });
+    expect(await reported()).toEqual({ snapshot: 1, nightly: 1, listed: 1 });
+
+    await seedJob('outbox_calendar_review_c', LATER_AT, 'completed');
+    expect(await reported()).toEqual({ snapshot: 0, nightly: 0, listed: 0 });
+  });
+
   it('counts a failed reminder until its own event goes through, whatever its visit does', async () => {
     const reminder = {
       followUpSourceId: APPOINTMENT,

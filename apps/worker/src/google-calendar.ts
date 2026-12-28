@@ -8,7 +8,8 @@ import {
   CALENDAR_PROJECTION_SOURCE,
   CALENDAR_ROLE_PROPERTY,
   CALENDAR_SOURCE_PROPERTY,
-  CALENDAR_STATUS_PROPERTY
+  CALENDAR_STATUS_PROPERTY,
+  type ExternalCalendarProjectionEvent
 } from '@beauessence/domain';
 import type { InvariantEvent } from '@beauessence/domain/calendar-invariants.node';
 
@@ -835,26 +836,9 @@ export class GoogleCalendarClient
     eventId: string,
     options: CalendarProjectionOptions = {}
   ): Promise<TakeoverGetResult> {
-    const response = await this.takeoverRequest(
-      calendarId,
-      eventId,
-      { method: 'GET' },
-      options
-    );
-    if (response.status === 404 || response.status === 410)
+    const event = await this.fetchEvent(calendarId, eventId, options);
+    if (event === undefined || event['status'] === 'cancelled')
       return { kind: 'not_found' };
-    if (response.status < 200 || response.status >= 300)
-      throw this.toError('get', response.status, response.reason);
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(response.text);
-    } catch {
-      throw new CalendarError('Calendar get returned unreadable body.', false);
-    }
-    const event = (
-      typeof parsed === 'object' && parsed !== null ? parsed : {}
-    ) as Record<string, unknown>;
-    if (event['status'] === 'cancelled') return { kind: 'not_found' };
     const etag = event['etag'];
     if (typeof etag !== 'string' || !ETAG_PATTERN.test(etag))
       throw new CalendarError('Calendar get returned no usable etag.', false);
@@ -875,6 +859,72 @@ export class GoogleCalendarClient
       allDay: start?.date !== undefined,
       privateMarkers
     };
+  }
+
+  /**
+   * One event as Google has it now, read only. A deleted event may come without
+   * a version, and one that Google does not know counts as deleted. An answer
+   * that says neither is worth another attempt, like any other failure.
+   */
+  public async readEventState(
+    eventId: string,
+    options: CalendarProjectionOptions = {}
+  ): Promise<ExternalCalendarProjectionEvent & { readonly etag?: string }> {
+    const event = await this.fetchEvent(
+      this.calendarId,
+      eventId,
+      options,
+      true
+    );
+    if (event === undefined) return { id: eventId, status: 'cancelled' };
+    const { id, status, etag, start, end, extendedProperties } = event;
+    const version =
+      typeof etag === 'string' && etag.trim() !== '' ? etag : undefined;
+    if (
+      id !== eventId ||
+      typeof status !== 'string' ||
+      (version === undefined && status !== 'cancelled')
+    )
+      throw new CalendarError('Calendar get returned unreadable body.', true);
+    return {
+      id,
+      status,
+      ...(version === undefined ? {} : { etag: version }),
+      ...({ start, end, extendedProperties } as Pick<
+        ExternalCalendarProjectionEvent,
+        'start' | 'end' | 'extendedProperties'
+      >)
+    };
+  }
+
+  /** The body of one event; undefined when Google does not know the event. */
+  private async fetchEvent(
+    calendarId: string,
+    eventId: string,
+    options: CalendarProjectionOptions,
+    retryUnreadable = false
+  ): Promise<Readonly<Record<string, unknown>> | undefined> {
+    const response = await this.takeoverRequest(
+      calendarId,
+      eventId,
+      { method: 'GET' },
+      options
+    );
+    if (response.status === 404 || response.status === 410) return undefined;
+    if (response.status < 200 || response.status >= 300)
+      throw this.toError('get', response.status, response.reason);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(response.text);
+    } catch {
+      throw new CalendarError(
+        'Calendar get returned unreadable body.',
+        retryUnreadable
+      );
+    }
+    return (
+      typeof parsed === 'object' && parsed !== null ? parsed : {}
+    ) as Record<string, unknown>;
   }
 
   /**

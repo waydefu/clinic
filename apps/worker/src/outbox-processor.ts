@@ -7,18 +7,26 @@ import {
   FREE_PROJECTED_STATUSES,
   fullJitterBackoffMilliseconds,
   followUpActivePointerId,
+  extractCalendarEventRange,
   isDue,
+  isSelfProjectedCalendarEcho,
   isUtcIsoTimestamp,
   OUTBOX_MAX_ATTEMPTS,
   parseAppointmentSnapshot,
+  planCalendarInboundDetection,
   parseOutboxSnapshot,
   planOutboxAttempt,
   resolveEffectiveFollowUpState,
   DomainError,
   type AttemptOutcome,
   type EffectiveFollowUpState,
+  type ExternalCalendarProjectionEvent,
   type OutboxJob
 } from '@beauessence/domain';
+import {
+  CALENDAR_JOB_NOT_SENT,
+  CALENDAR_REVIEW_JOB_PREFIX
+} from '@beauessence/domain/calendar-invariants.node';
 import {
   FieldValue,
   type DocumentSnapshot,
@@ -37,13 +45,22 @@ import {
   type CalendarPort,
   type CalendarTakeoverBinding
 } from './calendar-port.js';
+import {
+  currentCandidates,
+  isOpenCandidate
+} from './calendar-sync/calendar-pilot-reconcile-store.js';
+import { isDeletionEtag } from './calendar-sync/deletion-etag.js';
+import { findTakeover } from './calendar-sync/takeover-link.js';
 import { CalendarTakeoverProjector } from './calendar-takeover.js';
 import {
   CalendarTitleReadError,
   NO_CALENDAR_TITLE,
   type CalendarTitleSource
 } from './calendar-title-source.js';
-import { CLINIC_COLLECTIONS } from './collections.js';
+import {
+  CALENDAR_PILOT_COLLECTIONS,
+  CLINIC_COLLECTIONS
+} from './collections.js';
 import { decideRetentionProjection } from './retention-projection-gate.js';
 import {
   NOOP_WORKER_METRICS,
@@ -284,6 +301,26 @@ function warnTitleUnavailable(appointmentId: string): void {
   );
 }
 
+/**
+ * A calendar that can say what one event is now. Without it a refusal is
+ * written as staff decided it, whatever happened in Google since.
+ */
+export interface CalendarEventStateReader {
+  /** `status` is `cancelled` for a deleted event and for an unknown one. */
+  readEventState?(
+    eventId: string,
+    options?: CalendarProjectionOptions
+  ): Promise<ExternalCalendarProjectionEvent & { readonly etag?: string }>;
+}
+
+const storedText = (
+  stored: Readonly<Record<string, unknown>> | undefined,
+  field: string
+): string => {
+  const value = stored?.[field];
+  return typeof value === 'string' ? value : '';
+};
+
 export interface ProcessSummary {
   readonly claimed: number;
   readonly completed: number;
@@ -317,7 +354,7 @@ interface ClaimedOutboxJob extends OutboxJob {
 export class OutboxProcessor {
   public constructor(
     private readonly db: Firestore,
-    private readonly calendar: CalendarPort,
+    private readonly calendar: CalendarPort & CalendarEventStateReader,
     private readonly metrics: WorkerMetricsPort = NOOP_WORKER_METRICS,
     private readonly random: () => number = Math.random,
     private readonly monotonicNow: () => number = () => performance.now(),
@@ -361,6 +398,150 @@ export class OutboxProcessor {
     }
     await this.calendar.project(request, options);
     return failure;
+  }
+
+  /**
+   * What this job of a decision staff made does about what Google has now. It
+   * writes, unless somebody else goes on from there: a card that staff can
+   * decide or the job of a later decision. Ending unsent for any other reason
+   * would lose what they decided, so it waits while no sync has read what Google
+   * has. What the clinic changes itself is no such job and always goes out.
+   */
+  private async planReview(
+    job: ClaimedOutboxJob,
+    recorded: unknown,
+    live: { readonly status: string; readonly startsAt: string },
+    options: CalendarProjectionOptions
+  ): Promise<'write' | 'wait' | 'leave'> {
+    if (
+      this.calendar.readEventState === undefined ||
+      !job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX)
+    )
+      return 'write';
+    // Staff cannot be asked about a booking that nobody can read, so the job is
+    // given up here, where an operator sees it.
+    parseAppointmentSnapshot(job.appointmentId, recorded);
+    const card = (
+      await this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.candidates)
+        .doc(job.id.slice(CALENDAR_REVIEW_JOB_PREFIX.length))
+        .get()
+    ).data();
+    let reviewed: string | undefined = storedText(card, 'expectedEtag');
+    const mirrorId = storedText(card, 'mirrorId');
+    if (reviewed === '' || mirrorId === '') return 'write';
+    // Before the event, so that it never knows a later version than the event.
+    let mirror: DocumentSnapshot | undefined = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .doc(mirrorId)
+      .get();
+    const sourceId = storedText(mirror.data(), 'sourceId');
+    let eventId = storedText(mirror.data(), 'externalEventId');
+    if (eventId === '') return 'write';
+    if (
+      eventId !== job.idempotencyKey &&
+      (await findTakeover(this.db, sourceId, eventId))?.appointmentId !==
+        job.appointmentId
+    ) {
+      // The booking gave up the typed event that staff decided about, so nobody
+      // is asked about that one any more. What counts is the event of our own
+      // that this job writes instead, which staff may have changed since.
+      eventId = job.idempotencyKey;
+      reviewed = undefined;
+      const mirrors = await this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+        .where('sourceId', '==', sourceId)
+        .where('externalEventId', '==', eventId)
+        .limit(1)
+        .get();
+      mirror = mirrors.docs[0];
+    }
+    const event = await this.calendar.readEventState(eventId, options);
+    if (reviewed !== undefined && event.etag === reviewed) return 'write';
+    // Never made, as far as anybody can tell.
+    if (mirror === undefined && event.etag === undefined) return 'write';
+    // The sync asks nothing about an event that already shows the booking (an
+    // earlier attempt got through, or somebody put it back), nor about most
+    // changes to the event of a booking that is over.
+    const range = extractCalendarEventRange(event);
+    const { appointmentId } = job;
+    const detection = planCalendarInboundDetection({
+      selfProjectedEcho: isSelfProjectedCalendarEcho({
+        event,
+        appointmentId,
+        appointmentStatus: live.status,
+        startsAt: live.startsAt
+      }),
+      appointmentId,
+      logicalKind: 'appointment',
+      eventCancelled: event.status === 'cancelled',
+      liveAppointment: { appointmentId, ...live },
+      ...(range === undefined ? {} : { proposedStartsAt: range.startsAt })
+    });
+    if (detection.action === 'skip_echo') return 'write';
+    // What the sync read last. A deletion without a version, there or here,
+    // cannot be told from another, and Google may never list it again.
+    const read = storedText(mirror?.data(), 'etag');
+    const isRead =
+      event.etag === read ||
+      (event.status === 'cancelled' &&
+        storedText(mirror?.data(), 'externalStatus') === 'cancelled' &&
+        (event.etag === undefined || isDeletionEtag(read, eventId)));
+    const configuration = (
+      await this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
+        .doc('active')
+        .get()
+    ).data();
+    if (mirror === undefined || !isRead) {
+      if (storedText(configuration, 'activeSourceId') !== sourceId)
+        return 'write';
+      // The next sync may ask about it, and settles this job when it does. It
+      // may as well never see it: Google can fail to find an event or a calendar
+      // that is there, and a full read leaves most days out. So the job stays,
+      // and is given up to an operator when no sync ever reads it.
+      return 'wait';
+    }
+    // Nobody is asked about this state again: whoever was asked goes on, or the
+    // job of what they decided. If that was this card, or nobody, it is this job.
+    if (read === reviewed) return 'write';
+    const generation: unknown = configuration?.['version'];
+    // One of these writes nothing, whatever they decide.
+    const asked = (await currentCandidates(this.db, [mirror])).filter(
+      ({ kind }) => kind !== 'unmatched'
+    );
+    if (
+      asked.some(
+        (candidate) =>
+          candidate.status === 'accepted' ||
+          (typeof generation === 'number' &&
+            isOpenCandidate(candidate, generation))
+      )
+    )
+      return 'leave';
+    const laterJobs = await Promise.all(
+      asked
+        .filter(({ status }) => status === 'rejected')
+        .map(async ({ candidateId }) =>
+          (
+            await this.db
+              .collection(OUTBOX_COLLECTION)
+              .doc(`${CALENDAR_REVIEW_JOB_PREFIX}${candidateId}`)
+              .get()
+          ).data()
+        )
+    );
+    const later = laterJobs.flatMap((stored): unknown[] =>
+      stored === undefined ? [] : [stored['status']]
+    );
+    if (
+      later.some((status) => status === 'pending' || status === 'in_progress')
+    )
+      return 'leave';
+    // That job is over. Either it wrote, and this is one more change since that
+    // only looks like the one it was about, or it left the event to nobody. One
+    // that was given up goes on for nobody either, and may be on no list any more.
+    return later.length > 0 ? 'wait' : 'write';
   }
 
   /**
@@ -527,7 +708,8 @@ export class OutboxProcessor {
     outcome: AttemptOutcome,
     now: string,
     removal: boolean,
-    outlastsTheLimit: boolean
+    outlastsTheLimit: boolean,
+    notSent: boolean
   ): Promise<'completed' | 'retried' | 'deadLettered' | 'superseded'> {
     // 結算時把 status 還原成領取前的樣子再交給純決策，避免 in_progress
     // 這個純技術狀態洩漏進領域規則。
@@ -543,6 +725,7 @@ export class OutboxProcessor {
       now,
       { removal: removal && outlastsTheLimit }
     );
+    const lastError = notSent ? CALENDAR_JOB_NOT_SENT : decision.lastError;
     const jitteredNextAttemptAt =
       decision.status === 'pending' && decision.nextAttemptAt !== undefined
         ? new Date(
@@ -582,9 +765,7 @@ export class OutboxProcessor {
         ...(jitteredNextAttemptAt === undefined
           ? {}
           : { nextAttemptAt: jitteredNextAttemptAt }),
-        ...(decision.lastError === undefined
-          ? {}
-          : { lastError: decision.lastError }),
+        ...(lastError === undefined ? {} : { lastError }),
         settledAt: now
       });
       return true;
@@ -695,6 +876,7 @@ export class OutboxProcessor {
       let action: CalendarAction | undefined;
       let calendarWide = false;
       let outlastsTheLimit = false;
+      let notSent = false;
       // Until the action is known, only the stored job says if this removes.
       let removal =
         job.retentionOperation === undefined
@@ -801,6 +983,19 @@ export class OutboxProcessor {
           timeoutMs: projectionTimeoutMs,
           signal: projectionSignal
         };
+        if (action === 'upsert') {
+          const plan = await this.planReview(
+            job,
+            recorded,
+            { status: projectionStatus, startsAt },
+            projectionOptions
+          );
+          // Without a write this is no Calendar attempt, and none that failed.
+          if (plan !== 'write') action = undefined;
+          if (plan === 'wait')
+            throw new CalendarError('Calendar change is not read yet.', true);
+          notSent = plan === 'leave';
+        }
         // Only the dedicated C1 appointment calendar receives the approved
         // title fields.
         if (
@@ -1048,7 +1243,8 @@ export class OutboxProcessor {
         outcome,
         at(),
         removal,
-        outlastsTheLimit
+        outlastsTheLimit,
+        notSent
       );
       if (action !== undefined) {
         this.recordMetric(() =>
