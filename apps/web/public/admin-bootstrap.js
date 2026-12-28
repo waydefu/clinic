@@ -978,6 +978,7 @@ function writeMessage(text, tone = 'info', anchorId, retry, aside = false) {
  * 按下去的時候就要算好；等的時候可能改了時間或被刪掉。`shownElsewhere()`：沒做成的原因
  * 已經寫在別處，按鈕旁邊不再寫，頂端只留給報讀。
  */
+let latestControl; // 最後按的那一顆
 async function runUiAction({
   control,
   about,
@@ -1001,6 +1002,7 @@ async function runUiAction({
     steady(() => message(named(about, pendingMessage, '：'), 'info', anchorId));
   const id = control?.closest('[data-appointment-card]')?.dataset
     .appointmentCard;
+  latestControl = control;
   const settleBusy = keepBusy(control, pendingLabel);
   const outcome = await runPendingAction({
     control,
@@ -1020,6 +1022,8 @@ async function runUiAction({
   const restoreFocus = (preferred) => {
     if (control === undefined || document.activeElement !== document.body)
       return;
+    // 等的時候又按了別的：焦點是那一顆的，不搶過來。
+    if (control !== latestControl && latestControl?.dataset.busy) return;
     // 依序試，focus() 沒成功（隱藏、停用）就換下一個。
     for (const target of [
       preferred,

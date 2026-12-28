@@ -1825,6 +1825,193 @@ test.describe('設定頁既有操作都還在', () => {
       await expect(page.locator('#schedule-diff-list')).toBeVisible();
     });
 
+    test.describe('存草稿還沒有結果時', () => {
+      /** 存草稿、捨棄都要重讀時段才算完：先扣住，`lost` 是第幾次讀要斷線。 */
+      const holdSaves = async (page: Page, lost: number[] = []) => {
+        const gate = Promise.withResolvers<void>();
+        let reads = 0;
+        await page.route('**/v1/slots*', async (route) => {
+          reads += 1;
+          const fails = lost.includes(reads);
+          await gate.promise;
+          return fails ? route.abort() : route.fallback();
+        });
+        return gate;
+      };
+      const addDay = async (page: Page) => {
+        await page.locator('#exception-date').fill('2030-12-30');
+        await page
+          .locator('#date-exception-form button[type="submit"]')
+          .click();
+      };
+      const addTime = async (page: Page) => {
+        await page.locator('#blocked-initial').fill('14:00');
+        await page
+          .locator('[data-blocked-kind="initial"] button[type="submit"]')
+          .click();
+      };
+      const removeSlot = async (page: Page) => {
+        await page
+          .locator('#schedule-weekly [data-remove-weekly]')
+          .first()
+          .click();
+        await dialog(page).getByRole('button', { name: '刪除' }).click();
+      };
+      const days = (page: Page) => page.locator('#schedule-exceptions');
+      const times = (page: Page) => page.locator('#blocked-initial-list');
+      const week = (page: Page) =>
+        page.locator('#schedule-weekly [data-remove-weekly]');
+      const dialog = (page: Page) => page.locator('.confirm-dialog');
+      const send = (page: Page) => page.locator('#publish-schedule');
+      const confirmed = (page: Page) =>
+        page.getByRole('button', { name: '發布營業時間' }).click();
+      /** 已經排上隊的都做完了。 */
+      const saved = (page: Page) =>
+        expect(page.getByText('儲存中…')).toHaveCount(0);
+
+      for (const what of ['加入', '刪除'] as const)
+        test(`按「${what}」還沒存完就按「發布」：發布的一定包含它`, async ({
+          page
+        }) => {
+          await open(page, 390);
+          const { sent } = await others(page);
+          const slots = await week(page).count();
+          const gate = await holdSaves(page);
+          await (what === '加入' ? addDay(page) : removeSlot(page));
+          await expect(page.getByText('儲存中…')).toBeVisible();
+          const box = (await send(page).boundingBox())!;
+          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+          await settle(page);
+          const asked = await dialog(page).isVisible();
+          gate.resolve();
+          await (what === '加入'
+            ? expect(days(page)).toContainText('12月30日')
+            : expect(week(page)).toHaveCount(slots - 1));
+          await saved(page);
+          if (!asked) await send(page).click();
+          await confirmed(page);
+          await expect(top(page)).toContainText('營業時間已發布');
+          expect(sent).toHaveLength(1);
+          const { dateExceptions, weeklyAvailability } = sent[0]!
+            .schedule as ReturnType<typeof initialState>['schedule'];
+          expect(dateExceptions.map(({ date }) => date)).toEqual(
+            what === '加入' ? ['2030-12-30', '2030-12-31'] : ['2030-12-31']
+          );
+          expect(
+            weeklyAvailability.flatMap(({ intervals }) => intervals)
+          ).toHaveLength(what === '加入' ? slots : slots - 1);
+        });
+
+      for (const second of ['加入', '刪除'] as const)
+        test(`連著做兩筆（第二筆是「${second}」）：兩筆都在，焦點在後按的那一顆`, async ({
+          page
+        }) => {
+          await open(page, 390);
+          await others(page);
+          const slots = await week(page).count();
+          const gate = await holdSaves(page);
+          await addDay(page);
+          await (second === '加入' ? addTime(page) : removeSlot(page));
+          gate.resolve();
+          await expect(days(page)).toContainText('12月30日');
+          await (second === '加入'
+            ? expect(times(page)).toContainText('14:00')
+            : expect(week(page)).toHaveCount(slots - 1));
+          await saved(page);
+          await settle(page);
+          await expect(days(page)).toContainText('12月30日');
+          await expect(days(page)).toContainText('12月31日');
+          await expect(send(page)).toBeEnabled();
+          if (second === '加入')
+            await expect(
+              page.locator(
+                '[data-blocked-kind="initial"] button[type="submit"]'
+              )
+            ).toBeFocused();
+        });
+
+      test('第一筆沒存成、第二筆存好了：照樣說第一筆沒存成，發布的沒有它；按「重試」就兩筆都在', async ({
+        page
+      }) => {
+        await open(page, 390);
+        const { sent } = await others(page);
+        const gate = await holdSaves(page, [1]);
+        await addDay(page);
+        await addTime(page);
+        gate.resolve();
+        await expect(times(page)).toContainText('14:00');
+        await saved(page);
+        await settle(page);
+        const note = page.locator('#date-exception-form-status');
+        await expect(note).toContainText('還沒加入：');
+        await expect(top(page)).toContainText('還沒加入：');
+        expect(await topShown(page)).toBe(true);
+        await expect(days(page)).not.toContainText('12月30日');
+        await note.getByRole('button', { name: '重試' }).click();
+        await expect(note).toHaveText('這一天加好了，還沒發布。');
+        await expect(top(page)).toHaveText('這一天加好了，還沒發布。');
+        await expect(days(page)).toContainText('12月30日');
+        await expect(times(page)).toContainText('14:00');
+        await saved(page);
+        await send(page).click();
+        await confirmed(page);
+        await expect(top(page)).toContainText('營業時間已發布');
+        const said = JSON.stringify(sent[0]!.schedule);
+        expect(said).toContain('2030-12-30');
+        expect(said).toContain('14:00');
+      });
+
+      test('兩筆都沒存成：看得出是兩筆', async ({ page }) => {
+        await open(page, 390);
+        await others(page);
+        const gate = await holdSaves(page, [1, 2]);
+        await addDay(page);
+        await addTime(page);
+        gate.resolve();
+        await expect(top(page)).toContainText('前一筆也沒存成');
+        await expect(page.locator('#blocked-times-form-status')).toContainText(
+          '還沒加入：'
+        );
+        await expect(days(page)).not.toContainText('12月30日');
+        await expect(times(page)).not.toContainText('14:00');
+        await expect(send(page)).toBeEnabled();
+      });
+
+      test('捨棄還沒做完就按「加入」：捨棄的不會跟著回來', async ({ page }) => {
+        await open(page, 390);
+        await others(page);
+        const gate = await holdSaves(page);
+        await page.locator('#discard-schedule').click();
+        await page.getByRole('button', { name: '捨棄草稿' }).click();
+        await expect(send(page)).toBeDisabled();
+        await addDay(page);
+        gate.resolve();
+        await expect(days(page)).toContainText('12月30日');
+        await saved(page);
+        await settle(page);
+        await expect(days(page)).not.toContainText('12月31日');
+        await expect(send(page)).toBeEnabled();
+      });
+
+      test('發布斷線後改別的、還沒存完：「重試」不能按，不會發布少一筆的', async ({
+        page
+      }) => {
+        const answers = await open(page, 390);
+        answers.offline = true;
+        await publish(page);
+        const retry = beside(page).getByRole('button', { name: '重試' });
+        await expect(retry).toBeEnabled();
+        const gate = await holdSaves(page);
+        await addDay(page);
+        await expect(retry).toBeDisabled();
+        await expect(send(page)).toBeDisabled();
+        await expect(send(page)).toHaveText('發布');
+        gate.resolve();
+        await expect(days(page)).toContainText('12月30日');
+        await expect(retry).toHaveCount(0);
+      });
+    });
+
     test('存草稿時斷線、別人先發布了，再按「重試」：不會拿新的版本號存舊的內容', async ({
       page
     }) => {

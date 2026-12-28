@@ -86,11 +86,14 @@ let publishBlock = '';
 let blocked;
 let replaced = false;
 let told; // 別人發布的這一版已經說過了：底部不再提。
-let sending = false; // 發布或捨棄還沒做完：兩顆都不能按。
+let busy = 0; // 存草稿、發布、捨棄還沒有結果的有幾筆：有就都不能按「發布」「放棄」。
+let queue = Promise.resolve(); // 存草稿與捨棄排隊做。
+let lost = 0; // 沒存成的有幾次
 const forgetBlock = () => {
   publishBlock = '';
   replaced = false;
 };
+const GONE = '這段已經不在了，請再看一次。';
 const REPLACED = '別人先發布了新版，你剛才改的沒有留下，請重新修改。';
 // 也可能就是自己那一次：回應沒收到，又按了一次。
 const SAME = '已經有一樣的營業時間發布了，不用再發布。';
@@ -178,7 +181,11 @@ function renderScheduleDock(ctx) {
     conflict ?? (dirty ? '有還沒發布的修改' : '草稿與發布版本一致');
   elements['schedule-draft-status'].className =
     `status-chip ${conflict ? 'status-cancellation_requested' : dirty ? 'is-reserved' : 'is-available'}`;
-  for (const button of old) button.disabled = !dirty || sending;
+  for (const button of old) button.disabled = !dirty || busy > 0;
+  // 發布斷線留下的「重試」送的是那時候的內容：也一起等。
+  const retry =
+    elements['schedule-toolbar-status'].querySelector('.inline-retry');
+  if (retry) retry.disabled = busy > 0;
   elements['schedule-diff'].hidden = !dirty;
   paint(
     elements['schedule-diff-list'],
@@ -475,6 +482,24 @@ export function bindSettingsPages(ctx) {
   const sizes = new ResizeObserver(fitDock);
   for (const node of [dock, ...dock.children]) sizes.observe(node);
   dock.addEventListener('scroll', fitDock, { passive: true });
+  /** 還沒有結果以前，「發布」「放棄」都不能按（按「重試」的那一次也一樣）。 */
+  const whileBusy = (send) => async () => {
+    busy += 1;
+    renderScheduleDock(ctx);
+    try {
+      return await send();
+    } finally {
+      busy -= 1;
+      renderScheduleDock(ctx);
+    }
+  };
+  /** 等前一筆有結果，才從那時的草稿改起：兩筆不會互相蓋掉，捨棄的也不會跟著回來。 */
+  const inTurn = (send) =>
+    whileBusy(() => {
+      const turn = queue.then(send);
+      queue = turn.catch(() => {});
+      return turn;
+    });
   async function updateDraft(
     mutator,
     text,
@@ -482,27 +507,41 @@ export function bindSettingsPages(ctx) {
     control,
     failurePrefix = '還沒加入'
   ) {
-    const draft = structuredClone(ctx.state.scheduleDraft);
-    mutator(draft);
     // 一併送畫面草稿所根據的已發布版本：背景重讀看到的新版本可能還沒套用到
     // 畫面（N-d）。有未發布變更時沿用草稿原本的根據，否則就是畫面上的已發布版本。
-    // 和草稿同一刻記下：按「重試」時背景可能已經換成別人的新版。
+    // 按下去就記下：排隊或按「重試」時背景可能已經換成別人的新版，那時要擋下來。
     const { draftDirty, draftBaseVersion, publishedVersion } =
       ctx.state.scheduleMeta;
     const baseVersion = draftDirty ? draftBaseVersion : publishedVersion;
+    let before; // 按下去（或按「重試」）那時已經有幾次沒存成
+    let draft;
+    const save = inTurn(async () => {
+      const now = ctx.state.scheduleDraft;
+      // 上次其實存好了、只是沒讀到：不要再加一次。
+      if (draft === undefined || !schedulesEqual(now, draft)) {
+        draft = structuredClone(now);
+        mutator(draft);
+      }
+      // 改好了，之前擋下發布的原因才不算數；沒存成就照樣留著。
+      return post('/schedule/draft', { draft, baseVersion }, forgetBlock);
+    });
     return runUiAction({
       control,
       pendingLabel: '儲存中…',
       anchorId,
-      action: () =>
-        post(
-          '/schedule/draft',
-          { draft, baseVersion },
-          // 改好了，之前擋下發布的原因才不算數；沒存成就照樣留著。
-          forgetBlock
-        ),
-      onSuccess: () => message(text, 'success', anchorId),
-      failureMessage: (error) => `${failurePrefix}：${error.message}`
+      action: () => {
+        before = lost;
+        return save();
+      },
+      // 排在前面的沒存成：那一句和它的「重試」留著，不用這一筆的蓋掉。
+      onSuccess: () => {
+        if (lost === before) message(text, 'success', anchorId);
+      },
+      failureMessage: (error) => {
+        const earlier = lost === before ? '' : ' 前一筆也沒存成，請再做一次。';
+        lost += 1;
+        return `${failurePrefix}：${error.message}${earlier}`;
+      }
     });
   }
 
@@ -640,6 +679,8 @@ export function bindSettingsPages(ctx) {
     const saved = await updateDraft(
       (draft) => {
         const entry = draft.weeklyAvailability.find(inDay);
+        // 排在前面的那一筆剛把它刪掉。
+        if (!entry?.intervals.some(same)) throw new Error(GONE);
         entry.intervals = entry.intervals
           .map((item) => (same(item) ? span : item))
           .sort((a, b) => a.startLocalTime.localeCompare(b.startLocalTime));
@@ -921,15 +962,12 @@ export function bindSettingsPages(ctx) {
         .find(inDay)
         ?.intervals.some(sameSlot)
     )
-      return message(
-        '這段已經不在了，請再看一次。',
-        'error',
-        'schedule-toolbar-status'
-      );
+      return message(GONE, 'error', 'schedule-toolbar-status');
     await updateDraft(
       (draft) => {
         if (weekly !== null) {
           const entry = draft.weeklyAvailability.find(inDay);
+          if (!entry?.intervals.some(sameSlot)) throw new Error(GONE);
           entry.intervals = entry.intervals.filter((item) => !sameSlot(item));
           draft.weeklyAvailability = draft.weeklyAvailability.filter(
             (item) => item.intervals.length > 0
@@ -1004,17 +1042,6 @@ export function bindSettingsPages(ctx) {
     (seen.offsetHeight ? seen : elements.status).focus({ preventScroll: true });
     return true;
   };
-  /** 發布與捨棄一次只做一件：等回應時另一顆也不能按（按「重試」的那一次也一樣）。 */
-  const oneAtATime = (send) => async () => {
-    sending = true;
-    renderScheduleDock(ctx);
-    try {
-      return await send();
-    } finally {
-      sending = false;
-      renderScheduleDock(ctx);
-    }
-  };
   elements['publish-schedule'].addEventListener('click', async () => {
     // 送出的就是按下去這一刻畫面上的，和它根據的版本；問的時候、等的時候，背景更新可能換成
     // 別人的新版。若另一分頁已發布，伺服器會擋下而不靜默覆蓋。
@@ -1040,7 +1067,7 @@ export function bindSettingsPages(ctx) {
       pendingLabel: '發布中…',
       pendingMessage: '正在發布營業時間，請稍候。',
       anchorId: 'schedule-toolbar-status',
-      action: oneAtATime(() =>
+      action: whileBusy(() =>
         post('/schedule/publish', sent, (result) => {
           own = result?.publishedVersion;
           forgetBlock();
@@ -1103,7 +1130,7 @@ export function bindSettingsPages(ctx) {
       // 發布斷線留下的「重試」一起換掉：等的時候也不能再按。
       pendingMessage: '正在捨棄還沒發布的修改，請稍候。',
       anchorId: 'schedule-toolbar-status',
-      action: oneAtATime(() => post('/schedule/discard', {}, forgetBlock)),
+      action: inTurn(() => post('/schedule/discard', {}, forgetBlock)),
       onSuccess: () => {
         renderScheduleDock(ctx);
         message(
@@ -1112,7 +1139,10 @@ export function bindSettingsPages(ctx) {
           'schedule-toolbar-status'
         );
       },
-      failureMessage: (error) => `未能捨棄：${error.message}`
+      failureMessage: (error) => {
+        lost += 1;
+        return `未能捨棄：${error.message}`;
+      }
     });
   });
 
