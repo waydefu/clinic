@@ -289,6 +289,7 @@ export function isCalendarUsageLimitBody(raw: string): boolean {
 interface CalendarEventStatus {
   readonly present: boolean;
   readonly status?: string;
+  readonly repeats?: boolean;
 }
 
 function calendarResponseEventStatus(raw: string): CalendarEventStatus {
@@ -305,12 +306,14 @@ function calendarResponseEventStatus(raw: string): CalendarEventStatus {
     return { present: false };
   }
   const record = parsed as Record<string, unknown>;
+  const rules = record['recurrence'];
+  const repeats = Array.isArray(rules) && rules.length > 0;
   if (!Object.hasOwn(record, 'status')) {
-    return { present: false };
+    return { present: false, repeats };
   }
   return typeof record['status'] === 'string'
-    ? { present: true, status: record['status'] }
-    : { present: true };
+    ? { present: true, status: record['status'], repeats }
+    : { present: true, repeats };
 }
 
 function parseServiceAccount(serviceAccountJson: string): ServiceAccount {
@@ -783,16 +786,18 @@ export class GoogleCalendarClient
           false
         );
       }
-      const patch = await this.call(
-        this.writeUrl(request.idempotencyKey),
-        {
-          method: 'PATCH',
-          headers,
-          body: this.eventBody(request, true)
-        },
-        deadlineSignal,
-        true
-      );
+      const update = (body: string) =>
+        this.call(
+          this.writeUrl(request.idempotencyKey),
+          { method: 'PATCH', headers, body },
+          deadlineSignal,
+          true
+        );
+      let patch = await update(this.eventBody(request, true));
+      // It leaves the rule of an event that staff made repeat. Google does not
+      // say what null does to one without a rule, so only such an event gets it.
+      if (patch.ok && patch.eventStatus?.repeats === true)
+        patch = await update(JSON.stringify({ recurrence: null }));
       if (patch.ok) {
         if (
           patch.eventStatus?.present &&
@@ -803,6 +808,11 @@ export class GoogleCalendarClient
             false
           );
         }
+        if (patch.eventStatus?.repeats === true)
+          throw new CalendarError(
+            'Calendar patch left the event repeating.',
+            false
+          );
         return;
       }
       throw this.toError('patch', patch.status, patch.reason);
