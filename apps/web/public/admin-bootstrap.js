@@ -478,7 +478,7 @@ function leaveBusinessView() {
 function panelChanged() {
   if (held) return;
   if (statusHash !== window.location.hash) {
-    if ('pageOnly' in elements.status.dataset) wipeStatus();
+    if (elements.status.matches('[data-page-only]')) wipeStatus();
     else clearStatus();
   }
   if (window.location.hash === '#business-section') {
