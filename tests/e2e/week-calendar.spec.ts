@@ -8,7 +8,8 @@ import {
   createBooking,
   login,
   showPanel,
-  seedAppointmentCopies
+  seedAppointmentCopies,
+  showAllAppointments
 } from './support/workbench.js';
 
 // 桌機（寬於 64rem）每天一欄、分初診與回診；手機與平板是一天一段的清單。兩種
@@ -464,9 +465,9 @@ test.describe('桌機日期欄事件', () => {
 
 // 每次打開工作臺，第一次按名字要等卡片的程式下載。等的時候人已經走開：不在別頁打開卡片，
 // 回到本週也不留一個收不掉的空框。
-test.describe('第一次打開卡片，還在下載時離開', () => {
-  const event = (page: Page) =>
-    page.locator('#week-view [data-week-event="appointment_a"]');
+test.describe('第一次打開卡片，還在下載的時候', () => {
+  const event = (page: Page, id = 'appointment_a') =>
+    page.locator(`#week-view [data-week-event="${id}"]`);
   /** 展開的框，和裡面真的有卡片內容的。空的框兩個數字會不一樣。 */
   const opened = async (page: Page) => {
     const host = page.locator('#week-view [data-appointment-card]');
@@ -495,6 +496,11 @@ test.describe('第一次打開卡片，還在下載時離開', () => {
           startsAt: '2030-10-16T06:00:00.000Z',
           endsAt: '2030-10-16T06:30:00.000Z',
           patient: { name: '王美玲', phone: '0912345678' }
+        }),
+        visit('appointment_b', {
+          startsAt: '2030-10-16T07:00:00.000Z',
+          endsAt: '2030-10-16T07:30:00.000Z',
+          patient: { name: '李俊傑', phone: '0912000222' }
         })
       ]
     });
@@ -555,4 +561,96 @@ test.describe('第一次打開卡片，還在下載時離開', () => {
       .poll(() => opened(page))
       .toEqual({ frames: 1, cards: 1, elsewhere: 0 });
   });
+
+  // 兩次點擊都在等同一次下載：只有最後按的那一位打開。
+  for (const width of [1280, 390])
+    for (const [name, keys, last] of [
+      ['先按甲再按乙：打開乙', ['appointment_b'], '李俊傑'],
+      ['連按甲兩下：打開一張甲', ['appointment_a'], '王美玲'],
+      ['甲、乙、甲：打開甲', ['appointment_b', 'appointment_a'], '王美玲']
+    ] as const)
+      test(`${name}（${width}px）`, async ({ page }) => {
+        const arrive = await press(page, width);
+        for (const id of keys) await event(page, id).click();
+        await arrive();
+        await expect
+          .poll(() => opened(page))
+          .toEqual({ frames: 1, cards: 1, elsewhere: 0 });
+        await expect(
+          page.locator('#week-view [data-appointment-card]')
+        ).toContainText(last);
+      });
+
+  for (const width of [1280, 390])
+    for (const when of ['打開了', '同一瞬間', '框剛出現'] as const)
+      test(`下載好以後先按甲，${when}再按乙：換成乙（${width}px）`, async ({
+        page
+      }) => {
+        const arrive = await press(page, width);
+        await arrive();
+        const card = page.locator('#week-view [data-appointment-card]');
+        await expect(card).toContainText('王美玲');
+        if (when !== '打開了') {
+          // 先收起來。第一位還在打開，第二位就按了。
+          await page.keyboard.press('Escape');
+          await expect(card).toHaveCount(0);
+          await page.locator('#week-view').evaluate((view, now) => {
+            const tap = (id: string) =>
+              view
+                .querySelector<HTMLElement>(`[data-week-event="${id}"]`)
+                ?.click();
+            if (!now)
+              new MutationObserver((_, watching) => {
+                if (view.querySelector('[data-appointment-card]') === null)
+                  return;
+                watching.disconnect();
+                tap('appointment_b');
+              }).observe(view, { childList: true, subtree: true });
+            tap('appointment_a');
+            if (now) tap('appointment_b');
+          }, when === '同一瞬間');
+        } else await event(page, 'appointment_b').click();
+        await expect(card).toContainText('李俊傑');
+        await expect
+          .poll(() => opened(page))
+          .toEqual({ frames: 1, cards: 1, elsewhere: 0 });
+      });
+
+  // 今天、找預約的清單也是：兩位在同一瞬間按，或都在等同一次下載，只打開後按的那一張。
+  for (const panel of ['overview', 'appointments-section'] as const)
+    for (const [when, last] of [
+      ['還在下載', 'appointment_b'],
+      ['還在下載', 'appointment_a'],
+      ['下載好以後同一瞬間', 'appointment_b']
+    ] as const)
+      test(`${panel === 'overview' ? '今天' : '找預約'}，${when}按甲再按${last === 'appointment_b' ? '乙' : '甲'}：只打開後按的`, async ({
+        page
+      }) => {
+        const arrive = await press(page, 1280);
+        const list = page.locator(
+          panel === 'overview' ? '#today-list' : '#appointments'
+        );
+        const tapBoth = () =>
+          list.evaluate((node, second) => {
+            for (const id of ['appointment_a', second])
+              node
+                .querySelector<HTMLElement>(
+                  `[data-appointment-card="${id}"] [data-appointment-open]`
+                )
+                ?.click();
+          }, last);
+        await showPanel(page, panel);
+        if (panel === 'appointments-section') await showAllAppointments(page);
+        await expect(list.locator('[data-appointment-card]')).toHaveCount(2);
+        await settle(page);
+        if (when === '還在下載') await tapBoth();
+        await arrive();
+        if (when !== '還在下載') await tapBoth();
+        await expect(
+          list.locator(`[data-appointment-card="${last}"] .appt-detail`)
+        ).toBeVisible();
+        await settle(page);
+        await expect(page.locator('.appt-detail')).toHaveCount(1);
+        await expect(page.locator('.is-open')).toHaveCount(1);
+      });
 });

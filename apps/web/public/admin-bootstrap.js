@@ -2468,6 +2468,8 @@ function focusRow(id, headingId) {
   });
 }
 
+/** 第幾次按名字要打開卡片：第一次要等下載，等的時候又按了一次，只有最後那一次算數。 */
+let cardPress = 0;
 // 按週格上的名字：在原地展開那一筆（再按一次收起）；週格上沒有的才去找預約頁。
 elements['week-view'].addEventListener('click', async (event) => {
   if (event.target.closest('[data-week-retry]') !== null) {
@@ -2478,10 +2480,12 @@ elements['week-view'].addEventListener('click', async (event) => {
   const button = event.target.closest('[data-week-event]');
   if (button === null) return;
   const id = button.dataset.weekEvent;
+  const press = ++cardPress;
   const module = await loadCard();
-  // 等下載的時候換到別頁或別週了：不打開，也不留一個空的框。
+  // 等下載的時候換到別頁或別週、又按了別的：不打開，也不留一個空的框。
   if (
     module === undefined ||
+    press !== cardPress ||
     activePanel !== 'week-section' ||
     elements['week-view'].querySelector(
       `[data-week-event="${CSS.escape(id)}"]`
@@ -2502,6 +2506,7 @@ elements['week-view'].addEventListener('click', async (event) => {
   renderWeek();
   // 展開的過程中週格若被別處重畫，卡片會接到已經換掉的那一列：再接一次。
   let opened = await openCardFor(id);
+  if (press !== cardPress) return;
   if (opened && module.openCardId() !== id) opened = await openCardFor(id);
   if (opened) {
     // 載得慢時，人可能已經按到別處：焦點還在剛按的那一格才移過去。
@@ -2676,8 +2681,9 @@ onRows('click', async (event) => {
   const trigger = event.target.closest('[data-appointment-open]');
   if (trigger === null) return;
   const id = trigger.dataset.appointmentOpen;
+  const press = ++cardPress;
   const module = await loadCard();
-  if (module === undefined) return;
+  if (module === undefined || press !== cardPress) return;
   if (trigger.closest('.is-open') !== null) await module.closeAppointmentCard();
   else await openCardFor(id);
 });
