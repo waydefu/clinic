@@ -642,16 +642,20 @@ function showLoginMark() {
     .catch(() => {});
 }
 
-function bootStatusView(message) {
+/** `silent`：接著開機畫面的同一句，只給人看、不報讀；標誌沿用已經載好的那一張。 */
+function bootStatusView(message, { silent = false } = {}) {
   root.innerHTML = assertRenderable(`
     <main class="login-view" aria-labelledby="cp-boot-heading">
       <section class="login-card">
         ${LOGIN_MARK}
         <h1 id="cp-boot-heading" class="visually-hidden">診所工作臺</h1>
-        <p data-login-status role="status" aria-live="polite">${escapeHtml(message)}</p>
+        <p data-login-status${silent ? '' : ' role="status" aria-live="polite"'}>${escapeHtml(message)}</p>
         <div data-otp-region hidden></div>
       </section>
     </main>`);
+  const still = silent && document.querySelector('.cp-boot-status img[src]');
+  if (still)
+    root.querySelector('img').setAttribute('src', still.getAttribute('src'));
   showLoginMark();
 }
 
@@ -2166,6 +2170,9 @@ async function handoffToStaffWorkbench() {
   }
   document.documentElement.classList.remove('calendar-pilot-active');
   document.documentElement.classList.add('synthetic-workbench-ready');
+  // 工作臺還在讀第一次的資料：留著「正在讀取工作臺資料…」，不露出空白（renderGate 收掉）。
+  if (document.querySelector('.app-shell[hidden]'))
+    document.documentElement.classList.add('workbench-opening');
   if (workbenchTitle !== undefined) document.title = workbenchTitle;
   root?.remove();
 }

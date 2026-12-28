@@ -626,6 +626,13 @@ test.describe('一律清掉，回到登入畫面', () => {
     await signInButton(page).click();
     await finishGoogle(page);
     await expectCleared(page, signIn.sessions);
+
+    // 同一個分頁接著給下一個人登入：前一個人填的、開著的都沒有。
+    await loginPage(page).click();
+    await expect(page.locator('.app-shell')).toBeVisible();
+    expect(await page.content()).not.toContain(NAME);
+    await expect(page.locator('#booking-name')).toHaveValue('');
+    await expect(page.locator('#booking-phone')).toHaveValue('');
   });
 
   test('重新登入後變成櫃台', async ({ page }) => {
