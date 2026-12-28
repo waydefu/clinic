@@ -29,7 +29,8 @@ export function lockButton(
 ) {
   const card = button.closest('li') ?? button.closest('.cp-actions');
   if (isLocked(button)) return undefined;
-  const text = label.textContent;
+  // 節點原樣留著再放回：字裡可以換行的地方（<wbr>）是另一個元素。
+  const parts = [...label.childNodes];
   const others = [...(card?.querySelectorAll('button') ?? [])].filter(
     (other) =>
       other !== button && other.getAttribute('aria-disabled') !== 'true'
@@ -40,7 +41,7 @@ export function lockButton(
   card?.setAttribute('aria-busy', 'true');
   return () => {
     button.removeAttribute('aria-disabled');
-    label.textContent = text;
+    label.replaceChildren(...parts);
     for (const other of others) other.removeAttribute('aria-disabled');
     card?.removeAttribute('aria-busy');
   };
