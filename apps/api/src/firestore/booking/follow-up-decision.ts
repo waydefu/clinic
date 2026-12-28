@@ -19,6 +19,7 @@ import { publishedScheduleOf } from '../published-schedule.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
 import {
+  assertBookingNotArchived,
   replayOf,
   writeFollowUpProjection,
   snapshotOf
@@ -76,6 +77,13 @@ export async function recordFollowUp(
     const appointmentDocument = await transaction.get(appointmentRef);
     const followUpDocument = await transaction.get(followUpRef);
     const appointment = snapshotOf(appointmentDocument);
+    if (appointment !== undefined)
+      await assertBookingNotArchived(
+        booking,
+        transaction,
+        appointmentDocument,
+        appointment.patientId
+      );
     const state =
       appointment === undefined
         ? undefined
@@ -159,7 +167,6 @@ export async function recordFollowUp(
       published?.schedule ?? undefined,
       followUpSnapshotOf(followUpDocument)
     );
-
     if (
       typeof currentSourceId === 'string' &&
       currentSourceId !== plan.appointmentId

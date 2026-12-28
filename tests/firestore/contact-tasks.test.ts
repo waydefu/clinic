@@ -378,23 +378,29 @@ describe('a follow-up registered for a patient from before the system', () => {
         appointmentId: APPOINTMENT
       }
     ]);
-    await contacts.recordOutcome({
-      target: { kind: 'follow_up', id: PATIENT },
-      openedAt: row?.openedAt ?? '',
-      expectedRevision: 0,
-      outcome: 'reached',
-      audit: audit(),
-      requestedAt: NOW,
-      idempotency: recordContactOutcomeIdempotency({
-        key: key(),
-        actorId: STAFF.actorId,
-        targetKind: 'follow_up',
-        targetId: PATIENT,
+    const reach = () =>
+      contacts.recordOutcome({
+        target: { kind: 'follow_up', id: PATIENT },
         openedAt: row?.openedAt ?? '',
         expectedRevision: 0,
-        outcome: 'reached'
-      })
-    });
+        outcome: 'reached',
+        audit: audit(),
+        requestedAt: NOW,
+        idempotency: recordContactOutcomeIdempotency({
+          key: key(),
+          actorId: STAFF.actorId,
+          targetKind: 'follow_up',
+          targetId: PATIENT,
+          openedAt: row?.openedAt ?? '',
+          expectedRevision: 0,
+          outcome: 'reached'
+        })
+      });
+    const person = db.collection(PATIENT_COLLECTIONS.patients).doc(PATIENT);
+    await person.update({ archivedAt: NOW });
+    await expect(reach()).rejects.toMatchObject({ reason: 'PATIENT_ARCHIVED' });
+    await person.update({ archivedAt: null });
+    await reach();
     expect(await followUpRows()).toEqual([]);
     expect(
       (await db.collection(COLLECTIONS.followUpState).doc(PATIENT).get()).data()
@@ -435,7 +441,9 @@ describe('registering a result', () => {
       .collection(PATIENT_COLLECTIONS.patients)
       .doc(PATIENT)
       .set({ name: '合成患者甲', archivedAt: NOW });
-    await expect(outcome(3, 'reached')).rejects.toBeInstanceOf(ConflictError);
+    await expect(outcome(3, 'reached')).rejects.toMatchObject({
+      reason: 'PATIENT_ARCHIVED'
+    });
     expect((await contacts.list(NOW)).contacts).toEqual([]);
   });
 });

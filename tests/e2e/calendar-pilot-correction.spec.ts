@@ -1995,6 +1995,51 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       await expect(refused).not.toContainText('不確定');
     });
 
+  // W-20261228-paused-says-so：伺服器那一句是給客人看的，會叫櫃台打給自己的診所。
+  test('while booking is paused: staff read the staff sentence, and a decision says nothing changed', async ({
+    page
+  }) => {
+    const pausedAnswer = {
+      status: 503,
+      headers: { 'X-Clinic-Maintenance': 'on' },
+      json: {
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: '目前暫停線上預約，請來電 02-2577-1314。'
+        }
+      }
+    };
+    let paused = false;
+    const state = await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        if (paused) await route.fulfill(pausedAnswer);
+        return paused;
+      },
+      decide: async (_decision, route) => {
+        await route.fulfill(pausedAnswer);
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const review = page.locator('.calendar-pilot-root');
+    const meeting = card(page, '忙碌：會議');
+    await expect(meeting).toBeVisible();
+    paused = true;
+    await meeting
+      .getByRole('button', { name: '新增忙碌時段', exact: true })
+      .click();
+    await confirmBusy(page);
+    await expect(meeting.getByRole('alert')).toHaveText(
+      '「新增忙碌時段」沒有完成，資料沒有變。預約頁暫停中，現在只能看、不能改。'
+    );
+    expect(state.decisions).toHaveLength(1);
+    await page.locator('[data-refresh]').click();
+    await expect(review.locator('.cp-head').getByRole('alert')).toHaveText(
+      '預約頁暫停中，現在只能看、不能改。'
+    );
+    await expect(review).not.toContainText('請來電');
+  });
+
   test('補上資料 with an unknown outcome: a refusal of another decision on that card still says so', async ({
     page
   }) => {

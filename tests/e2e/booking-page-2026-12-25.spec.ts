@@ -6,6 +6,7 @@ import { linesOf } from './support/line-breaks';
 import {
   fillLookup,
   openBooking,
+  PAUSED,
   openSlots,
   toReturnForm
 } from './support/online-booking';
@@ -337,6 +338,56 @@ test.describe('送出沒有成功', () => {
     await expect(page.locator(status)).toContainText('請稍後再試');
     await expect(page.locator(status)).toContainText('未送出預約');
     await expect(page.locator(status)).not.toContainText('不確定');
+  });
+
+  test('次數用完：說要等幾分鐘，急的話可以打電話', async ({ page }) => {
+    await openBooking(page, {
+      posts: [
+        {
+          status: 429,
+          code: 'RATE_LIMITED',
+          message: '操作過於頻繁，請 28 分鐘後再試。'
+        }
+      ]
+    });
+    await send(page);
+    await expect(page.locator(status)).toContainText(
+      '未送出預約：操作過於頻繁，請 28 分鐘後再試，或來電 02-2577-1314。'
+    );
+  });
+
+  test('診所暫停線上預約：說暫停和電話，不說不確定；選好的還在', async ({
+    page
+  }) => {
+    await openBooking(page, { posts: [PAUSED] });
+    await send(page);
+    await expect(page.locator(status)).toContainText(
+      '目前暫停線上預約，請來電 02-2577-1314。'
+    );
+    await expect(page.locator('main')).not.toContainText('不確定');
+    await page.reload();
+    await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('不確定');
+  });
+
+  test('前一次結果不明，再試才遇到暫停：前一次的照樣要說', async ({ page }) => {
+    await openBooking(page, {
+      posts: [{ status: 503, code: 'SERVICE_UNAVAILABLE' }, PAUSED]
+    });
+    await send(page);
+    await expect(page.locator(status)).toContainText('還不確定有沒有約成');
+    await page
+      .locator(status)
+      .getByRole('button', { name: '重試', exact: true })
+      .click();
+    await expect(page.locator(status)).toContainText(/不確定/);
+  });
+
+  // 新網頁配舊伺服器：沒有標頭就不知道是暫停，照舊當成結果不明。
+  test('503 沒有暫停的標頭：照舊說還不確定', async ({ page }) => {
+    await openBooking(page, { posts: [{ ...PAUSED, paused: false }] });
+    await send(page);
+    await expect(page.locator(status)).toContainText('還不確定有沒有約成');
   });
 
   test('被限速後重新整理，選好的時段還在', async ({ page }) => {

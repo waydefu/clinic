@@ -15,7 +15,20 @@ export type Slot = {
   startsAt: string;
   available: boolean;
 };
-export type Answer = { status: number; code: string };
+export type Answer = {
+  status: number;
+  code: string;
+  /** 伺服器自己寫的句子；沒有就只有代碼。 */
+  message?: string;
+  /** 診所暫停線上預約：多帶一個標頭。 */
+  paused?: boolean;
+};
+export const PAUSED: Answer = {
+  status: 503,
+  code: 'SERVICE_UNAVAILABLE',
+  message: '目前暫停線上預約，請來電 02-2577-1314。',
+  paused: true
+};
 
 /** 開診日（週三到週六）每天各一批時段；`skip` 可以拿掉某一天。 */
 export function openSlots(
@@ -109,7 +122,14 @@ export async function openBooking(
     if (pathname === '/v1/bookings' && post) {
       sent.push(route.request().postDataJSON());
       const answer = pending.shift();
-      if (answer !== undefined) return error(answer.status, answer.code);
+      if (answer !== undefined)
+        return route.fulfill({
+          status: answer.status,
+          ...(answer.paused
+            ? { headers: { 'X-Clinic-Maintenance': 'on' } }
+            : {}),
+          json: { error: { code: answer.code, message: answer.message } }
+        });
       const { slotId } = route.request().postDataJSON() as { slotId: string };
       const startsAt = slots.find((slot) => slot.slotId === slotId)!.startsAt;
       return route.fulfill({

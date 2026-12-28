@@ -115,6 +115,9 @@ export class ServiceUnavailableError extends PlatformError {
   }
 }
 
+/** The booking page was paused on purpose: nothing was done. */
+export class BookingPausedError extends ServiceUnavailableError {}
+
 export class ConflictError extends PlatformError {
   public readonly apiCode = 'CONFLICT' as const;
   public constructor(
@@ -199,6 +202,7 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   PATIENT_RETENTION_PERIOD_ACTIVE:
     '封存後的保留期還沒過，現在不能永久刪除。期滿後這位患者會出現在「待永久刪除清單」。',
   PATIENT_ALREADY_ARCHIVED: '這位患者已經封存了，不需要再封存一次。',
+  PATIENT_ARCHIVED: '這位客人已封存，請主管先復原。',
   SYNTHETIC_PATIENT_ALREADY_BOOKED:
     '這位測試患者已經有一筆有效預約，同時只能有一筆。請先取消那一筆，或改選其他測試患者。',
   CONSULTANT_UNAVAILABLE: '這位諮詢師已停用或不在名單上，請重新選擇。',
@@ -282,6 +286,7 @@ const STAFF_ONLY_REASONS: ReadonlySet<ApiErrorReason> = new Set([
   'PATIENT_NOT_ARCHIVED',
   'PATIENT_RETENTION_PERIOD_ACTIVE',
   'PATIENT_ALREADY_ARCHIVED',
+  'PATIENT_ARCHIVED',
   'SYNTHETIC_PATIENT_ALREADY_BOOKED',
   'CALENDAR_TAKEOVER_TIME_DIFFERS',
   'CALENDAR_TAKEOVER_EVENT_CHANGED',
@@ -437,6 +442,22 @@ function retryAfterHeader(error: unknown): Record<string, string> {
   return { 'Retry-After': String(Math.max(1, Math.ceil(seconds))) };
 }
 
+const BOOKING_PAUSED_MESSAGE = '目前暫停線上預約，請來電 02-2577-1314。';
+
+/**
+ * What the caller can do about it (OWNER-ANSWERS-2026-12-28): the clinic's
+ * number during a pause, and the time really left once a limit is used up.
+ * `undefined` keeps the fixed sentence of the code.
+ */
+function nextStepOf(error: unknown): string | undefined {
+  if (error instanceof BookingPausedError) return BOOKING_PAUSED_MESSAGE;
+  if (!(error instanceof RateLimitedError)) return undefined;
+  const seconds = error.retryAfterSeconds;
+  return seconds === undefined || !Number.isFinite(seconds)
+    ? undefined
+    : `操作過於頻繁，請 ${Math.max(1, Math.ceil(seconds / 60))} 分鐘後再試。`;
+}
+
 function classify(error: unknown): ApiErrorCode {
   if (error instanceof ZodError) return 'VALIDATION_FAILED';
   if (error instanceof PlatformError) return error.apiCode;
@@ -500,7 +521,8 @@ export function mapErrorToApiResponse(
     reason !== undefined
       ? (detail ?? MESSAGE_BY_REASON[reason])
       : missingSteps === undefined || missingSteps.length === 0
-        ? (SAFE_MESSAGE_BY_API_CODE[code] ??
+        ? (nextStepOf(error) ??
+          SAFE_MESSAGE_BY_API_CODE[code] ??
           SAFE_MESSAGE_BY_API_CODE.INTERNAL_ERROR)
         : `結案條件尚未完成：${missingSteps
             .map((step) => BUSINESS_TERMINATION_MISSING_STEP_LABELS[step])

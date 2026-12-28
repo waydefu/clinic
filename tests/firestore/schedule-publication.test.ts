@@ -6,6 +6,7 @@ import {
 } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { toFollowUpRequest } from '../../apps/api/src/appointments/appointment.application-service.js';
 import {
   COLLECTIONS,
   FirestoreBookingRepository
@@ -596,8 +597,32 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
       .collection(COLLECTIONS.schedules)
       .doc('current')
       .update({ publishedVersion: 'x' });
+    // A finished visit, whose follow-up is checked against the timetable.
+    const visit = db
+      .collection(COLLECTIONS.appointments)
+      .doc('appointment_visit_done');
+    await visit.set({
+      patientId: 'patient_schedule_001',
+      slotId: 'slot_visit_done',
+      startsAt: '2029-12-12T04:00:00.000Z',
+      bookingKind: 'initial',
+      status: 'completed'
+    });
     for (const write of [
       () => bookings.reserve(bookingRequest()),
+      () =>
+        bookings.recordFollowUp(
+          toFollowUpRequest(
+            visit.id,
+            {
+              idempotencyKey: 'follow_up_unreadable_01',
+              decision: 'required',
+              dueDate: '2030-01-02',
+              dueTime: '12:15'
+            },
+            { requestedAt: REQUESTED_AT, audit }
+          )
+        ),
       () =>
         schedules.publish(
           publishRequest({
@@ -613,7 +638,8 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
         body: { error: { code: 'INTERNAL_ERROR' } }
       });
     }
-    expect(await appointmentCount()).toBe(0);
+    expect((await visit.get()).data()).not.toHaveProperty('followUpDecision');
+    expect(await appointmentCount()).toBe(1);
   });
 
   it('blocks orphaning publication for every domain OPEN_STATUSES value (D-07)', async () => {

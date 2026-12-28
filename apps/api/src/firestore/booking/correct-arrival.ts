@@ -8,15 +8,12 @@ import {
 } from '@beauessence/domain';
 import type { Transaction } from 'firebase-admin/firestore';
 import { occupiesPhone } from '@beauessence/domain/phone-booking-guard.node';
-import {
-  assertPatientNotArchived,
-  PATIENT_COLLECTIONS
-} from '../../patients/patient-directory.js';
+import { PATIENT_COLLECTIONS } from '../../patients/patient-directory.js';
 import type { TransitionResult } from '../../appointments/appointment.repository-port.js';
 import { planPhoneOccupancyWithin } from '../phone-booking-guards.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
-import { replayOf, snapshotOf } from './booking-writes.js';
+import { replayOf, snapshotOf, refuseArchived } from './booking-writes.js';
 
 /**
  * OWNER-ANSWERS-2026-12-17: a manager takes a wrongly marked arrival back to
@@ -69,6 +66,8 @@ export async function correctArrival(
               .doc(appointment.patientId)
           );
 
+    refuseArchived(appointmentDocument, patientDocument);
+
     const contact = parseContactRecord(appointmentDocument.data()?.['contact']);
     const arrivedAt =
       contact?.settledAt === undefined
@@ -77,7 +76,6 @@ export async function correctArrival(
 
     // --- decision (pure) ---------------------------------------------
     const plan = planArrivalCorrection(request, appointment);
-    assertPatientNotArchived(patientDocument?.data());
     const occupyPhone =
       appointment !== undefined &&
       occupiesPhone(

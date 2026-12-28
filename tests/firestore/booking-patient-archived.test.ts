@@ -10,6 +10,7 @@ import {
   COLLECTIONS,
   FirestoreBookingRepository
 } from '../../apps/api/src/firestore/booking.repository.js';
+import { FirestoreContactRepository } from '../../apps/api/src/firestore/contact.repository.js';
 import {
   FirestoreBusinessRetentionRepository,
   RETENTION_COLLECTIONS,
@@ -17,7 +18,16 @@ import {
   type RestorePatientCommand
 } from '../../apps/api/src/firestore/business-delivery-retention.repository.js';
 import {
+  toFollowUpRequest,
+  toTransitionRequest
+} from '../../apps/api/src/appointments/appointment.application-service.js';
+import {
+  assignConsultantIdempotency,
+  correctArrivalIdempotency,
+  correctNoShowIdempotency,
   createAppointmentIdempotency,
+  nhiCardAppointmentIdempotency,
+  notesAppointmentIdempotency,
   rescheduleAppointmentIdempotency
 } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import {
@@ -853,5 +863,312 @@ describe('reschedule of an archived patient’s appointment (ADR-0010 item 7)', 
         })
       )
     ).resolves.toMatchObject({ replayed: false });
+  });
+});
+
+// 封存後停止所有日常使用：到診、取消、爽約、回診指示、備註、未帶健保卡、諮詢師都要先復原才能做。
+describe('daily work on an archived patient’s bookings (ADR-0010 item 7)', () => {
+  const PATIENT = 'patient_arch_daily';
+  const VISIT = 'appointment_arch_daily';
+  const actorId = 'actor_front_desk_001';
+  const context = (key: string) => ({
+    requestedAt: REQUESTED_AT,
+    audit: {
+      actorId,
+      actorRole: 'front_desk' as const,
+      correlationId: `corr_${key}`,
+      source: 'api' as const,
+      reasonCode: null,
+      policyVersion: null
+    }
+  });
+  // Later on the day of the visit: only then can a mark be corrected.
+  const sameDay = (key: string) => ({
+    ...context(key),
+    requestedAt: '2029-12-14T09:00:00.000Z'
+  });
+  const because = <T extends ReturnType<typeof context>>(
+    reasonCode: string,
+    when: T
+  ) => ({ ...when, audit: { ...when.audit, reasonCode } });
+  const move = (step: 'arrive' | 'cancel' | 'no_show' | 'complete') => () =>
+    toTransitionRequest(
+      VISIT,
+      { idempotencyKey: `daily-${step}-0001` },
+      step,
+      context(`daily-${step}-0001`)
+    );
+  const note = { noteTags: [], noteText: '合成備註' };
+  const COMMANDS: ReadonlyArray<
+    [string, string, () => Promise<{ readonly replayed: boolean }>]
+  > = [
+    ['arrival', 'confirmed', () => bookings.transition(move('arrive')())],
+    ['cancellation', 'confirmed', () => bookings.transition(move('cancel')())],
+    ['no-show', 'confirmed', () => bookings.transition(move('no_show')())],
+    ['completion', 'arrived', () => bookings.transition(move('complete')())],
+    [
+      'move to another time',
+      'confirmed',
+      () =>
+        bookings.reschedule({
+          appointmentId: VISIT,
+          targetSlotId: OTHER_SLOT_ID,
+          ...context('daily-move-0001'),
+          idempotency: rescheduleAppointmentIdempotency({
+            key: 'daily-move-0001',
+            actorId,
+            appointmentId: VISIT,
+            targetSlotId: OTHER_SLOT_ID
+          })
+        })
+    ],
+    [
+      'correction of an arrival',
+      'arrived',
+      () =>
+        bookings.correctArrival({
+          appointmentId: VISIT,
+          ...because('arrival_wrong_patient', sameDay('daily-fix-00001')),
+          idempotency: correctArrivalIdempotency({
+            key: 'daily-fix-00001',
+            actorId,
+            appointmentId: VISIT,
+            reasonCode: 'arrival_wrong_patient'
+          })
+        })
+    ],
+    [
+      'correction of a no-show',
+      'no_show',
+      () =>
+        bookings.correctNoShow({
+          appointmentId: VISIT,
+          restoreTo: 'arrived',
+          ...because('no_show_staff_error', sameDay('daily-fix-00002')),
+          idempotency: correctNoShowIdempotency({
+            key: 'daily-fix-00002',
+            actorId,
+            appointmentId: VISIT,
+            restoreTo: 'arrived',
+            reasonCode: 'no_show_staff_error'
+          })
+        })
+    ],
+    [
+      'follow-up instruction',
+      'completed',
+      () =>
+        bookings.recordFollowUp(
+          toFollowUpRequest(
+            VISIT,
+            { idempotencyKey: 'daily-follow-0001', decision: 'required' },
+            context('daily-follow-0001')
+          )
+        )
+    ],
+    [
+      'note',
+      'confirmed',
+      () =>
+        bookings.updateNotes({
+          appointmentId: VISIT,
+          ...note,
+          ...context('daily-note-0001'),
+          idempotency: notesAppointmentIdempotency({
+            key: 'daily-note-0001',
+            actorId,
+            appointmentId: VISIT,
+            ...note
+          })
+        })
+    ],
+    [
+      'missing card mark',
+      'completed',
+      () =>
+        bookings.setNhiCardMissing({
+          appointmentId: VISIT,
+          nhiCardMissing: true,
+          ...context('daily-card-0001'),
+          idempotency: nhiCardAppointmentIdempotency({
+            key: 'daily-card-0001',
+            actorId,
+            appointmentId: VISIT,
+            nhiCardMissing: true
+          })
+        })
+    ],
+    [
+      'consultant',
+      'confirmed',
+      () =>
+        bookings.assignConsultant({
+          appointmentId: VISIT,
+          consultantId: null,
+          ...context('daily-consultant-0001'),
+          idempotency: assignConsultantIdempotency({
+            key: 'daily-consultant-0001',
+            actorId,
+            appointmentId: VISIT,
+            consultantId: null
+          })
+        })
+    ]
+  ];
+  const patientRef = () =>
+    db.collection(PATIENT_COLLECTIONS.patients).doc(PATIENT);
+  const visitRef = () => db.collection(COLLECTIONS.appointments).doc(VISIT);
+  async function seedVisit(status: string): Promise<void> {
+    await patientRef().set({
+      patientId: PATIENT,
+      name: '合成患者甲',
+      phoneDigits: '0900000410'
+    });
+    await visitRef().set({
+      patientId: PATIENT,
+      slotId: SLOT_ID,
+      bookingKind: 'initial',
+      status,
+      startsAt: '2029-12-14T04:00:00.000Z',
+      consultantId: 'consultant_lin'
+    });
+    await db
+      .collection(COLLECTIONS.slots)
+      .doc(SLOT_ID)
+      .update({ reservationId: VISIT });
+    if (status === 'confirmed' || status === 'arrived')
+      await db
+        .collection(COLLECTIONS.patientBookingGuards)
+        .doc(PATIENT)
+        .set({ activeAppointmentIds: [VISIT], updatedAt: REQUESTED_AT });
+  }
+  const mark = () => visitRef().update({ patientArchived: true });
+  const archivePatient = () => patientRef().update({ archivedAt: ARCHIVE_NOW });
+
+  it.each(COMMANDS)(
+    'refuses the %s and writes nothing',
+    async (_name, status, send) => {
+      for (const archive of [mark, archivePatient]) {
+        await wipe();
+        await seedSlots();
+        await seedVisit(status);
+        await archive();
+        const before = await snapshotBookingState();
+        await expect(send()).rejects.toMatchObject({
+          reason: 'PATIENT_ARCHIVED'
+        });
+        expect(await snapshotBookingState()).toEqual(before);
+      }
+    }
+  );
+
+  it.each(COMMANDS)(
+    'answers the %s again when it was done before the archive',
+    async (_name, status, send) => {
+      await seedVisit(status);
+      await expect(send()).resolves.toMatchObject({ replayed: false });
+      await mark();
+      await archivePatient();
+      await expect(send()).resolves.toMatchObject({ replayed: true });
+    }
+  );
+
+  // 先說「已封存」：別的原因先擋下的話，員工會白白去改日期或回診資格。
+  it.each<[string, string, Record<string, unknown>, () => Promise<unknown>]>([
+    [
+      'a return day that cannot be booked',
+      'completed',
+      { bookingKind: 'initial' },
+      () =>
+        bookings.recordFollowUp(
+          toFollowUpRequest(
+            VISIT,
+            {
+              idempotencyKey: 'daily-fix-00004',
+              decision: 'required',
+              dueDate: '2030-01-06',
+              dueTime: '12:15'
+            },
+            context('daily-fix-00004')
+          )
+        )
+    ],
+    ...[
+      [
+        'yesterday’s no-show',
+        { bookingKind: 'initial' },
+        context('daily-fix-00003')
+      ] as const,
+      [
+        'a no-show return visit without an entitlement',
+        { bookingKind: 'follow_up' },
+        sameDay('daily-fix-00003')
+      ] as const
+    ].map(
+      ([name, fields, when]) =>
+        [
+          name,
+          'no_show',
+          fields,
+          () =>
+            bookings.correctNoShow({
+              appointmentId: VISIT,
+              restoreTo: 'arrived',
+              ...because('no_show_staff_error', when),
+              idempotency: correctNoShowIdempotency({
+                key: 'daily-fix-00003',
+                actorId,
+                appointmentId: VISIT,
+                restoreTo: 'arrived',
+                reasonCode: 'no_show_staff_error'
+              })
+            })
+        ] as [string, string, Record<string, unknown>, () => Promise<unknown>]
+    )
+  ])('says so before %s', async (_name, status, fields, send) => {
+    await seedVisit(status);
+    await visitRef().update(fields);
+    await expect(send()).rejects.not.toMatchObject({
+      reason: 'PATIENT_ARCHIVED'
+    });
+    await archivePatient();
+    await expect(send()).rejects.toMatchObject({ reason: 'PATIENT_ARCHIVED' });
+  });
+
+  it('answers somebody else’s cancellation as not found, never as archived', async () => {
+    await seedVisit('confirmed');
+    await archivePatient();
+    await expect(
+      bookings.transition({
+        ...move('cancel')(),
+        expectedPatientId: 'patient_someone_else'
+      })
+    ).rejects.toMatchObject({ code: 'APPOINTMENT_NOT_FOUND' });
+  });
+
+  it('is on no staff list', async () => {
+    await seedVisit('confirmed');
+    const listed = async () => (await directory.listClinic(10)).records.length;
+    const contacts = new FirestoreContactRepository(db, {
+      readNames: () => Promise.resolve(new Map())
+    });
+    const overdue = async () =>
+      (await contacts.list('2030-01-05T00:00:00.000Z')).contacts.length;
+    expect([await listed(), await overdue()]).toEqual([1, 1]);
+    await mark();
+    await archivePatient();
+    expect([await listed(), await overdue()]).toEqual([0, 0]);
+  });
+
+  it('still lets a Calendar review settle its card with a cancellation', async () => {
+    await seedVisit('confirmed');
+    await mark();
+    await archivePatient();
+    await db.runTransaction((transaction) =>
+      bookings.transition(move('cancel')(), transaction)
+    );
+    expect((await visitRef().get()).data()).toMatchObject({
+      status: 'cancelled'
+    });
   });
 });
