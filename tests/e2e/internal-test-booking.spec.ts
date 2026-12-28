@@ -440,8 +440,6 @@ async function openPatientSlotStep(page: Page): Promise<void> {
 
 async function createOptInBooking(page: Page, slotId: string): Promise<void> {
   await page.goto('/booking?internalTestBooking=1');
-  await page.evaluate(() => window.localStorage.clear());
-  await page.reload();
   await openPatientSlotStep(page);
   await page.locator(`[data-patient-slot="${slotId}"]`).click();
   await fillPatientCreateForm(page);
@@ -549,8 +547,6 @@ test.describe('internal-test booking occupancy overlay', () => {
     });
 
     await page.goto('/booking');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
 
     await openPatientSlotStep(page);
     await expect(page.locator('[data-patient-slot]').first()).toBeVisible();
@@ -595,8 +591,6 @@ test.describe('internal-test booking occupancy overlay', () => {
   }) => {
     await stubV1(page, { slots: [] });
     await page.goto('/booking?internalTestBooking=1');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
 
     await openPatientSlotStep(page);
     const title = page.getByText('目前沒有可以約的時間，請來電');
@@ -868,8 +862,6 @@ test.describe('internal-test booking occupancy overlay', () => {
     });
 
     await page.goto('/booking?internalTestBooking=1');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
     await openPatientSlotStep(page);
 
     await expect(page.locator('[data-patient-slot]')).toHaveCount(1);
@@ -942,8 +934,6 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
 
     await page.goto('/booking?internalTestBooking=1');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
     await openPatientSlotStep(page);
     await page.locator('[data-patient-slot="slot_overlay_open"]').click();
     await fillPatientCreateForm(page);
@@ -983,8 +973,6 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
 
     await page.goto('/booking?internalTestBooking=1');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
     await openPatientSlotStep(page);
     await page.locator('[data-patient-slot="slot_overlay_open"]').click();
     await fillPatientCreateForm(page);
@@ -1769,8 +1757,6 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
 
     await page.goto('/booking?internalTestBooking=1');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
     await page.locator('#booking-management-open').click();
     await page.locator('#booking-lookup-phone').fill('appointment_api_001');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
@@ -1843,8 +1829,6 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
 
     await page.goto('/booking?internalTestBooking=1');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
     await verifyReturnPatient(page);
 
     await expect(page.locator('#booking-lookup-status')).toContainText(
@@ -1999,8 +1983,6 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
 
     await page.goto('/booking?internalTestBooking=1');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
     await openPatientSlotStep(page);
     await page.locator('[data-patient-slot="slot_overlay_open"]').click();
     await fillPatientCreateForm(page);
@@ -2101,8 +2083,6 @@ test.describe('internal-test booking occupancy overlay', () => {
       ]
     });
     await page.goto('/booking?internalTestBooking=1');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
 
     const sentToServer = '會送到診所的測試伺服器';
     const browserOnly =
@@ -4716,8 +4696,6 @@ test.describe('patient booking page failure and result states', () => {
 
   async function reachSubmit(page: Page) {
     await page.goto('/booking?internalTestBooking=1');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
     await openPatientSlotStep(page);
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
     await fillPatientCreateForm(page);

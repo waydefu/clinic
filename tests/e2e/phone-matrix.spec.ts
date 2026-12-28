@@ -221,8 +221,6 @@ async function storeState(
 
 const freshBooking = async (page: Page) => {
   await page.goto('/booking');
-  await page.evaluate(() => window.localStorage.clear());
-  await page.reload();
   await styled(page, 'patient-brand');
 };
 

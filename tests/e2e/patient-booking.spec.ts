@@ -128,10 +128,7 @@ async function wrappedButtons(page: import('@playwright/test').Page) {
 test.describe('患者線上預約', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/booking');
-    // 每個測試各自的 context 已是乾淨的 localStorage；仍明確清一次並重載，
-    // 讓合成資料回到出廠狀態，測試互不影響。
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
+    // 每條測試的瀏覽器一開始就是空的，不用清空再重新載入（webkit-leave-page.test.mjs）。
     await styled(page, 'patient-brand');
   });
 
@@ -2385,8 +2382,6 @@ test.describe('患者線上預約', () => {
 test.describe('身分欄位', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/booking');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
     await page.locator('[data-patient-slot]').first().click();
@@ -2575,8 +2570,6 @@ test.describe('身分欄位', () => {
 test.describe('已確認回診時的掛號別', () => {
   test('初診鍵停用，並在按鈕外說明為什麼', async ({ page }) => {
     await page.goto('/booking');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
 
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();

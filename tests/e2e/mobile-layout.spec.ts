@@ -1061,8 +1061,6 @@ test.describe('internal-test booking on a phone', () => {
   }) => {
     await failClosedV1(page);
     await page.goto('/booking?internalTestBooking=1');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
 
     await expect(
       page.locator('.patient-notice .environment-badge')
