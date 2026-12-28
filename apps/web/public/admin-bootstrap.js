@@ -2096,6 +2096,15 @@ async function startOnline() {
     }
   });
 }
+// 從日曆審核帶過來的那一筆：要排在下面等下載的那一行之前開始聽。審核頁可能先畫好，人已經按了，
+// 晚一步聽就漏掉，畫面上什麼都沒有。
+window.addEventListener('beauessence:calendar-booking-suggestion', (event) => {
+  setBookingSuggestion(event.detail);
+});
+window.addEventListener('beauessence:calendar-booking-takeover', (event) => {
+  setBookingTakeover(event.detail);
+});
+
 // 下載失敗的模組在同一頁不能再載一次，只能重新載入；不接著開機，免得少了
 // 更新與諮詢師還像正常的樣子。
 let onlineFailure;
@@ -2367,10 +2376,6 @@ async function setBookingSuggestion(detail) {
     await page.openSuggestion(bookingContext, detail);
 }
 
-window.addEventListener('beauessence:calendar-booking-suggestion', (event) => {
-  setBookingSuggestion(event.detail);
-});
-
 // 日曆審核按「新增這筆預約」：候選編號、事件的時間與伺服器讀出來的標題資料。
 // 只經過這個事件（記憶體）；不放進網址、瀏覽器儲存或 console。
 const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -2397,10 +2402,6 @@ async function setBookingTakeover(detail) {
   if (page !== undefined && state?.workspace?.authenticated === true)
     await page.openTakeover(bookingContext, detail);
 }
-
-window.addEventListener('beauessence:calendar-booking-takeover', (event) => {
-  setBookingTakeover(event.detail);
-});
 
 for (const shortcut of document.querySelectorAll('[data-booking-shortcut]')) {
   shortcut.addEventListener('click', () => openOrdinaryBookingWorkflow());
