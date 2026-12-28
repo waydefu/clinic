@@ -641,8 +641,8 @@ test.describe('頂端的訊息很長', () => {
       const faded = () =>
         status.evaluate(
           (node) =>
-            getComputedStyle(node.querySelector('span')!, '::after')
-              .backgroundImage !== 'none'
+            getComputedStyle(node.querySelector('span')!, '::after').content !==
+            'none'
         );
       expect(await faded()).toBe(true);
       const { violations } = await new AxeBuilder({ page })

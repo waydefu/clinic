@@ -840,8 +840,7 @@ a.button {
 /* 全域狀態列：sticky 讓它在整頁任何捲動位置都看得到。長頁面上只放頂端
    等於沒有回饋——操作者在表單位置看不到成功或失敗。top 需讓出上方導覽列。 */
 .status-banner {
-  --status-surface: var(--surface);
-  background: var(--status-surface);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   box-shadow: none;
@@ -908,25 +907,31 @@ a.button {
   width: 1px;
 }
 .status-banner[data-state='success'] {
-  --status-surface: var(--success-soft);
+  background: var(--success-soft);
   color: var(--forest-dark);
 }
 .status-banner[data-state='error'] {
-  --status-surface: var(--danger-light);
+  background: var(--danger-light);
   border-color: var(--danger-line);
   color: var(--danger);
 }
 .status-banner[data-state='error']::before {
   background: var(--danger);
 }
-/* 下面還有字：最後一行淡掉，才看得出沒有講完；捲到底就沒有（admin-bootstrap.js 加上標記）。 */
+/* 下面還有字：用同一個底色把最後一行蓋淡，才看得出沒有講完；捲到底就沒有（標記由
+   admin-bootstrap.js 加上）。 */
+.status-banner[data-more] > span,
 .status-banner[data-more] > span::after {
-  background: linear-gradient(to top, var(--status-surface), transparent);
+  background: inherit;
+}
+.status-banner[data-more] > span::after {
   bottom: calc(var(--space-xs) * -1);
   content: '';
   display: block;
   height: var(--space-xl);
   margin-top: calc(var(--space-xl) * -1);
+  -webkit-mask-image: linear-gradient(transparent, var(--ink));
+  mask-image: linear-gradient(transparent, var(--ink));
   pointer-events: none;
   position: sticky;
 }
