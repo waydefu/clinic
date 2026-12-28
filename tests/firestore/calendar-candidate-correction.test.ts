@@ -26,8 +26,10 @@ const COLLECTIONS = [
   'calendar_pilot_idempotency',
   'calendar_pilot_audit_events',
   'calendar_pilot_outbox',
-  // Adopting a busy event publishes closures into the clinic schedule.
+  // Adopting a busy event publishes closures into the clinic schedule, which is
+  // refused while a booking, also one that another file left, has no slot in it.
   'schedules',
+  'appointments',
   'audit_events',
   'idempotency_keys'
 ] as const;
