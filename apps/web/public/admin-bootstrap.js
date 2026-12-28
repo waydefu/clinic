@@ -65,6 +65,7 @@ import { apiClient } from './modules/api-client.js';
 import {
   loadStaffServerAuthority,
   isInternalTestBookingEnabled,
+  isSlotTaken,
   resolveApiClient
 } from './modules/api-client.js';
 import { upsertPatient } from './modules/patient-registry.js';
@@ -113,7 +114,12 @@ import {
   styleWhenFree,
   whenFree
 } from './modules/press.js';
-import { escapeHtml, phraseBreaks, phraseHtml } from './modules/ui-format.js';
+import {
+  escapeHtml,
+  formatTime,
+  phraseBreaks,
+  phraseHtml
+} from './modules/ui-format.js';
 import { isPatientBirthMonthDay } from './vendor/domain/patient-identity.js';
 
 // 確認框只在按下動作之後才需要；延後載入，不佔工作臺首次傳輸量。
@@ -980,7 +986,7 @@ async function runUiAction({
         )
       : change();
   if (pendingMessage !== undefined)
-    steady(() => message(pendingMessage, 'info', anchorId));
+    steady(() => message(named(about, pendingMessage, '：'), 'info', anchorId));
   const id = control?.closest('[data-appointment-card]')?.dataset
     .appointmentCard;
   const settleBusy = keepBusy(control, pendingLabel);
@@ -3425,6 +3431,8 @@ onRows('submit', async (event) => {
   const slotId = data.get('slotId');
   const changeRequestedBy = data.get('changeRequestedBy');
   const id = form.dataset.rescheduleForm;
+  // 沒約成會重讀時段，選的那一格可能就不在了：先記下是幾點。
+  const wanted = state.slots.find((slot) => slot.id === slotId)?.startsAt;
   const done = await runUiAction({
     control: event.submitter,
     about: appointmentTarget(state, id),
@@ -3448,7 +3456,9 @@ onRows('submit', async (event) => {
     // 寫出是誰、改到哪個時段：這一列會因時間排序移位，員工要能核對（N2）。
     onSuccess: () =>
       message(`預約已改期：${appointmentTarget(state, id)}。`, 'success'),
-    failureMessage: (error) => `未改期：${error.message}`
+    // 前面寫的是原本的時段：被約走的是新選的那一個，要寫出來。
+    failureMessage: (error) =>
+      `未改期：${wanted && isSlotTaken(error) ? `${datedLabel(wanted)}${formatTime(wanted)} 剛被約走了，請改選別的時段。` : error.message}`
   });
   if (!done) return;
   await cardModule?.closeAppointmentCard({ force: true, only: id });

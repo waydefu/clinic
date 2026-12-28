@@ -173,6 +173,11 @@
   min-width: 0;
 }
 
+/* 「加開」才有的開始、結束：和日期排在同一排，不自成一塊。 */
+.st-fields > .st-fields:not([hidden]) {
+  display: contents;
+}
+
 /* 加一段時間：寬螢幕和開始、結束排在同一列。 */
 #weekly-form {
   align-items: end;
@@ -548,7 +553,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   bottom: var(--space-sm);
-  box-shadow: var(--elevation-2);
+  box-shadow: var(--elevation-dock);
   display: grid;
   gap: var(--space-2xs) var(--space-sm);
   grid-template-columns: minmax(0, 1fr) auto;

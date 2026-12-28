@@ -1056,7 +1056,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   bottom: var(--space-sm);
-  box-shadow: var(--elevation-2);
+  box-shadow: var(--elevation-dock);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs) var(--space-xs);
@@ -2023,6 +2023,13 @@
     }
     .appt-phone {
       grid-area: phone;
+    }
+    /* 找預約：旁邊有沒有諮詢師選單，姓名和電話都一樣靠近。 */
+    #appointments .appt-line > .appt-name-text {
+      align-self: end;
+    }
+    #appointments .appt-phone {
+      align-self: start;
     }
     .appt-what {
       grid-area: what;

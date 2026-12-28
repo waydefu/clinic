@@ -2855,9 +2855,11 @@ test.describe('followup page: register a follow-up and book it', () => {
     await chooseCalendarSlot(calendar, 'slot_followup_open');
     await form.locator('select[name="noticeChannel"]').selectOption('phone');
     await form.getByRole('button', { name: '儲存回診指示' }).click();
-    await expect(form.locator('[data-follow-up-slot-note]')).toContainText(
-      '時段沒有約成'
-    );
+    // 前面寫的是看診那一天，被約走的是新選的時段：寫出是哪一個。
+    const taken =
+      /已記錄需要回診，但 \d+月\d+日（.）\d\d:\d\d 剛被約走了。請改選別的時段，再按「儲存回診指示」。$/;
+    await expect(form.locator('[data-follow-up-slot-note]')).toHaveText(taken);
+    await expect(page.locator('#status')).toHaveText(taken);
     await expect(form.locator('[name="followUpSlotId"]')).toHaveValue('');
     await expect(calendar.locator('.sc-picked')).toHaveText('');
     await expect(
@@ -2870,6 +2872,37 @@ test.describe('followup page: register a follow-up and book it', () => {
     const sent = server.posted.map((item) => item.path.split('/').pop());
     // 回診指示一次、約兩次（第一次被拒絕）。
     expect(sent).toEqual(['follow-up', 'bookings', 'bookings']);
+  });
+
+  test('登錄回診順便約，不是被約走的原因：照伺服器的話寫，下一步不混在一起', async ({
+    page
+  }) => {
+    await serve(page, {
+      rows: [visit('appointment_visit_one')],
+      bookingFails: [
+        {
+          status: 409,
+          error: {
+            code: 'CONFLICT',
+            message: '這個時段太近了，不能再約。',
+            reason: 'SLOT_TOO_SOON'
+          }
+        }
+      ]
+    });
+    await open(page);
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    await chooseCalendarSlot(
+      form.locator('[data-slot-host]'),
+      'slot_followup_open'
+    );
+    await form.locator('select[name="noticeChannel"]').selectOption('phone');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(form.locator('[data-follow-up-slot-note]')).toHaveText(
+      '已記錄需要回診，但時段沒有約成：這個時段太近了，不能再約。請先處理，再按「儲存回診指示」。'
+    );
   });
 
   // #864 r1-web-5：改期面板同樣不能留著被約走的那一格。
@@ -2907,7 +2940,10 @@ test.describe('followup page: register a follow-up and book it', () => {
     await chooseWho(form, 'clinic');
     await chooseCalendarSlot(form, 'slot_followup_open');
     await form.locator('button[type="submit"]').click();
-    await expect(page.locator('#status')).toContainText('未改期');
+    // 前面是原本的時段，被約走的是新選的那一個。
+    await expect(page.locator('#status')).toHaveText(
+      /^合成客人看診 .+ 未改期：\d+月\d+日（.）\d\d:\d\d 剛被約走了，請改選別的時段。$/
+    );
     await expect(form.locator('[name="slotId"]')).toHaveValue('');
     await expect(
       form.locator('[data-select-slot="slot_followup_open"]')

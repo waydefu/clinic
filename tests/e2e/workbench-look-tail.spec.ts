@@ -1031,3 +1031,251 @@ for (const width of [320, 390])
     expect(lines.join('')).toBe('約時間、改期或取消');
     if (lines.length > 1) expect(lines).toEqual(['約時間、', '改期或取消']);
   });
+
+// ---- 盲測找到的小瑕疵（W-20261228-blind-test-tail） ----
+
+for (const width of [1280, 390])
+  test(`營業時間「加開」：四格和「加入」排得和「某天某段不開放」一樣（${width}px）`, async ({
+    page
+  }) => {
+    await openStaff(page, { width, role: 'admin' });
+    await showPanel(page, 'schedule-section');
+    await settingsReady(page);
+    await page.locator('#exception-kind').selectOption('extra_open');
+    const at = async (ids: string[]) => {
+      const form = await box(
+        page.locator(ids[0]!).locator('xpath=ancestor::form')
+      );
+      const cells = [];
+      for (const id of ids) {
+        const { x, y, width: wide } = await box(page.locator(id));
+        cells.push([x - form.x, y - form.y, wide].map(Math.round));
+      }
+      return cells;
+    };
+    const add = (form: string) => `${form} button[type="submit"]`;
+    // 兩張表單都是「四個欄位加一顆加入」，只差欄名。
+    expect(
+      await at([
+        '#exception-date',
+        '#exception-kind',
+        '#exception-start',
+        '#exception-end',
+        add('#date-exception-form')
+      ])
+    ).toEqual(
+      await at([
+        '#closure-date',
+        '#closure-start',
+        '#closure-end',
+        '#closure-reason',
+        add('#closure-form')
+      ])
+    );
+    await page.locator('#exception-kind').selectOption('closed');
+    await expect(page.locator('#exception-start')).toBeHidden();
+  });
+
+test('營業時間有還沒發布的修改：標題旁不再寫「已發布」，放棄後寫回來', async ({
+  page
+}) => {
+  await openStaff(page, { width: 1280, role: 'admin' });
+  await showPanel(page, 'schedule-section');
+  await settingsReady(page);
+  const chip = page.locator('#schedule-version-chip');
+  await expect(chip).toHaveText('已發布');
+  await page.locator('#blocked-initial').fill('10:30');
+  await page
+    .locator(
+      '#blocked-times-form [data-blocked-kind="initial"] button[type="submit"]'
+    )
+    .click();
+  await expect(page.locator('#schedule-draft-status')).toHaveText(
+    '有還沒發布的修改'
+  );
+  await expect(chip).toBeHidden();
+  await page.locator('#discard-schedule').click();
+  await page.locator('.confirm-dialog[open] button').last().click();
+  await expect(page.locator('#schedule-dock')).toBeHidden();
+  await expect(chip).toBeVisible();
+});
+
+/** 黏在底部的條外面一圈是什麼顏色：和頁面的底色一樣，才擋得住後面的字。 */
+for (const width of [390, 1280])
+  for (const theme of ['light', 'warm', 'dark'])
+    test(`底部的條和選單之間不露出後面的字（${width}px，${theme}）`, async ({
+      page
+    }) => {
+      await openStaff(page, { width, role: 'admin' });
+      await page.evaluate((name) => {
+        document.documentElement.dataset['theme'] = name;
+      }, theme);
+      const bars = {
+        營業時間: async () => {
+          await showPanel(page, 'schedule-section');
+          await settingsReady(page);
+          await page.locator('#blocked-initial').fill('10:30');
+          await page
+            .locator(
+              '#blocked-times-form [data-blocked-kind="initial"] button[type="submit"]'
+            )
+            .click();
+          return page.locator('#schedule-dock');
+        },
+        建立預約: async () => {
+          await showPanel(page, 'booking-section');
+          return page.locator('#booking-dock');
+        },
+        批次: async () => {
+          await showPanel(page, 'appointments-section');
+          await page
+            .locator('#appointments [data-appointment-select]')
+            .first()
+            .check();
+          return page.locator('#appointment-batch-bar');
+        }
+      };
+      for (const [name, open] of Object.entries(bars)) {
+        const bar = await open();
+        await expect(bar, name).toBeVisible();
+        // 在頁面最上層鋪一片洋紅，條的外圈蓋得住就看不到它。
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await settle(page);
+        const gap = await bar.evaluate((node) => {
+          const below = document.createElement('i');
+          below.id = 'below';
+          below.style.cssText =
+            'position:absolute;inset:0;height:9999px;background:magenta';
+          node.parentElement!.style.position = 'relative';
+          node.before(below);
+          const box = node.getBoundingClientRect();
+          const tabs = document
+            .querySelector('#workspace-navigation')!
+            .getBoundingClientRect();
+          const end =
+            innerWidth <= 768 ? Math.min(tabs.top, innerHeight) : innerHeight;
+          return {
+            x: box.left + 40,
+            y: box.bottom + 1,
+            width: 60,
+            // 清單短的時候條沒有黏到底，下面是一般的頁面：只看緊貼著條的那一道。
+            height: Math.min(end - box.bottom - 2, 10)
+          };
+        });
+        expect(gap.height, name).toBeGreaterThan(4);
+        const shot = await page.screenshot({ clip: gap });
+        const magenta = await page.evaluate(async (data) => {
+          // 從位元組讀，不經過網址，不受這個網站的 CSP 限制。
+          const bytes = Uint8Array.from(atob(data), (one) => one.charCodeAt(0));
+          const image = await createImageBitmap(
+            new Blob([bytes], { type: 'image/png' })
+          );
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const pen = canvas.getContext('2d')!;
+          pen.drawImage(image, 0, 0);
+          const { data: px } = pen.getImageData(
+            0,
+            0,
+            image.width,
+            image.height
+          );
+          let found = 0;
+          for (let i = 0; i < px.length; i += 4)
+            // 深色主題的陰影會把洋紅壓暗：看紅、藍是不是都比綠多很多。
+            if (px[i]! - px[i + 1]! > 40 && px[i + 2]! - px[i + 1]! > 40)
+              found += 1;
+          return found;
+        }, shot.toString('base64'));
+        expect(magenta, name).toBe(0);
+        await page.evaluate(() => document.querySelector('#below')?.remove());
+      }
+    });
+
+// 主管的選單項目最多：窄選單裡每一格離邊至少 4px，最下面的「登出」捲得到、按得到。
+for (const [height, percent] of [
+  [768, 100],
+  [600, 100],
+  [768, 200]
+] as const)
+  test(`1024 寬的窄選單：不貼邊，「登出」按得到（高 ${height}，文字 ${percent}%）`, async ({
+    page
+  }) => {
+    await openStaff(page, { width: 1024, height, role: 'admin' });
+    if (percent > 100) await doubleText(page, percent);
+    const menu = page.locator('.topbar');
+    const frame = await box(menu);
+    expect(Math.round(frame.width)).toBe(88 * (percent / 100));
+    for (const part of await menu
+      .locator('.workspace-nav a, .nav-bell, select, .topbar-actions .button')
+      .all()) {
+      if (!(await part.isVisible())) continue;
+      const { x, right } = await box(part);
+      expect(x - frame.x).toBeGreaterThanOrEqual(3.9);
+      expect(frame.right - right).toBeGreaterThanOrEqual(3.9);
+      // 字也不超出自己的框。
+      expect(
+        await part.evaluate((node) => node.scrollWidth - node.clientWidth),
+        (await part.textContent()) ?? ''
+      ).toBeLessThanOrEqual(0);
+    }
+    // 「主題」和其他字一樣置中。
+    const word = await page.locator('.theme-picker-label').evaluate((node) => {
+      const range = document.createRange();
+      range.selectNode(node.firstChild!);
+      const { left, right } = range.getBoundingClientRect();
+      return (left + right) / 2;
+    });
+    expect(Math.abs(word - frame.x - frame.width / 2)).toBeLessThanOrEqual(1);
+    const out = page.locator('#logout');
+    await out.scrollIntoViewIfNeeded();
+    await expect(out).toBeInViewport({ ratio: 1 });
+    await out.click({ trial: true });
+  });
+
+test('320 寬的月曆：一格日期 44px 高，不會被拉長；載好以前佔的位子一樣高', async ({
+  page
+}) => {
+  await openStaff(page, { width: 320 });
+  await showPanel(page, 'booking-section');
+  const day = page.locator('#slots [data-slot-day]:visible').first();
+  await expect(day).toBeVisible();
+  expect((await box(day)).height).toBeCloseTo(44, 0);
+  const grid = page.locator('#slots .sc-grid');
+  // 剛好兩排：兩個 44px 加一個間距。
+  expect((await box(grid)).height).toBeLessThanOrEqual(44 * 2 + 9);
+});
+
+test('找預約 1024 寬：有沒有諮詢師選單，姓名和電話都一樣靠近', async ({
+  page
+}) => {
+  await openStaff(page, {
+    width: 1024,
+    seed: {
+      rows: [
+        ...DAY(),
+        booking('appointment_5', '黃怡君', '10:00', {
+          status: 'completed',
+          followUp: { decision: 'required', dueAt: null, current: true }
+        })
+      ]
+    }
+  });
+  await showPanel(page, 'appointments-section');
+  await expect(row(page, '黃怡君', '#appointments')).toBeVisible();
+  const gaps = await page
+    .locator('#appointments [data-appointment-card]')
+    .evaluateAll((rows) =>
+      rows.map((node) => {
+        const name = node
+          .querySelector('.appt-name-text')!
+          .getBoundingClientRect();
+        const phone = node
+          .querySelector('.appt-phone')!
+          .getBoundingClientRect();
+        return Math.round(phone.top - name.bottom);
+      })
+    );
+  expect(gaps.length).toBeGreaterThan(3);
+  expect(new Set(gaps).size).toBe(1);
+  expect(gaps[0]).toBeLessThan(10);
+});

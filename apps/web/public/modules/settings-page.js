@@ -93,6 +93,8 @@ function renderScheduleDock({ elements, state }) {
   const dirty = meta.draftDirty === true;
   const conflict = meta.draftConflict;
   elements['schedule-dock'].hidden = !dirty && !conflict;
+  // 底部已經說有還沒發布的修改：標題旁不再說「已發布」。
+  elements['schedule-version-chip'].hidden = dirty || Boolean(conflict);
   // 另一位主管發布了新版：草稿已改為新版，用既有的琥珀提示色，不新增色碼。
   elements['schedule-draft-status'].textContent =
     conflict ?? (dirty ? '有還沒發布的修改' : '草稿與發布版本一致');
