@@ -1205,12 +1205,12 @@ export class OutboxProcessor {
           : appointmentStatus;
         // Dated follow-up reminders use the stored due date (below). Required-but-
         // unscheduled must not inherit the completed visit's time as a fake
-        // appointment.
+        // appointment. A booking is written where it is now, whatever its job
+        // was queued with.
         let startsAt = isFollowUpProjection
           ? (job.startsAt ?? '')
-          : (job.startsAt ??
-            (appointment.data()?.['startsAt'] as string) ??
-            '');
+          : (((appointment.exists ? recorded?.['startsAt'] : job.startsAt) as
+              string | undefined) ?? '');
         // An archived patient is "no longer used": re-read the latest archive
         // state and delete (never upsert) their events, and let a job from a
         // finished archive episode do nothing. Read inside the try so a
@@ -1299,7 +1299,7 @@ export class OutboxProcessor {
           // Without a write this is no Calendar attempt, and none that failed.
           if (plan !== 'write') action = undefined;
           if (plan === 'wait')
-            throw new CalendarError('Calendar change is not read yet.', true);
+            throw new CalendarError(CALENDAR_CHANGE_UNREAD, true);
           if (plan === 'leave') notSent = CALENDAR_JOB_NOT_SENT;
           if (plan === 'write' && !isFollowUpProjection) {
             const isReview = seen !== undefined;
@@ -1448,6 +1448,7 @@ export class OutboxProcessor {
             // earlier failed job never wrote or never took away.
             if (action === 'upsert') {
               // They do not wait, and are written once while the event does.
+              // `unresolvedCalendarFailures` counts on that.
               if (
                 job.historyStartsAt !== undefined &&
                 !(waiting !== undefined && isWaitReason(job.lastError))

@@ -53,7 +53,7 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
   （`CALENDAR_JOB_NOT_SENT`）；封存或復原的工作輪到它時，客人的封存狀態已經又變了（`CALENDAR_JOB_OUTDATED`）。
 
 帶「改期」清單（`historyStartsAt`）的失敗，要由同樣帶清單的完成工作才算解決，因為其他工作只寫本體事件，不補「改期」
-事件。讀不出 `idempotencyKey`、`createdAt` 或任一邊 `settledAt` 的，一律算未解決。
+事件。例外是等同步等到滿 48 小時才失敗的（`CALENDAR_CHANGE_UNREAD`）：它開始等的時候已經寫好「改期」事件，只差本體。讀不出 `idempotencyKey`、`createdAt` 或任一邊 `settledAt` 的，一律算未解決。
 
 為什麼要看最後一次試：後來那個工作寫成功的時候是對的，不代表之後還是對的。員工可能又在 Google 動過事件，失敗的那一筆也可能
 在最後一次試時才放棄接手的手打事件。所以寧可多一列：日曆其實已經對了，那一列還在，重送就會消失。
