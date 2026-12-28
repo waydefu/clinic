@@ -4543,6 +4543,63 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     ).toBeDisabled();
   });
 
+  for (const width of [1280, 390])
+    test(`維護者頁：等建立的結果時整頁重畫過，沒成功的原因寫在現在看得到的表單下面（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await asMaintainer(page);
+      const state = await mockReview(page, {
+        role: 'system_admin',
+        appointments: [
+          {
+            appointmentId: 'apt_synthetic_020',
+            patientCode: 'A17',
+            bookingKind: 'initial',
+            serviceId: 'service_snoring',
+            ...slot(20, 2),
+            status: 'confirmed',
+            version: 0
+          }
+        ]
+      });
+      const asked = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      await page.route(
+        '**/v1/calendar/synthetic-appointments',
+        async (route) => {
+          if (route.request().method() !== 'POST') return route.fallback();
+          asked.resolve();
+          await released.promise;
+          return route.fulfill({
+            status: 409,
+            json: {
+              error: {
+                code: 'CONFLICT',
+                message: '這個時段剛被約走了，請選別的時段。'
+              }
+            }
+          });
+        }
+      );
+      await page.goto(MAINTAINER_URL);
+      const form = page.locator('[data-appointment-form]');
+      const old = (await form.elementHandle())!;
+      await form.getByRole('button').click();
+      await asked.promise;
+      // 等的時候取消另一筆：整頁重畫，剛才那張表單換成新的。
+      await page.getByRole('button', { name: '取消預約' }).click();
+      await page.getByRole('button', { name: '確認取消預約' }).click();
+      await expect.poll(() => state.decisions).toHaveLength(1);
+      await expect
+        .poll(() => old.evaluate((node) => node.isConnected))
+        .toBe(false);
+      await expect(form).toBeVisible();
+      released.resolve();
+      await expect(form.getByRole('alert')).toContainText('剛被約走');
+      await expect(form.getByRole('button')).toBeEnabled();
+    });
+
   test('on the maintainer page, rescheduling picks a day, then a listed time; a booking and a busy block differ in colour', async ({
     page
   }) => {
