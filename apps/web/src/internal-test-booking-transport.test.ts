@@ -4541,7 +4541,7 @@ describe('idempotency key reuse after an unknown outcome', () => {
     }
   );
 
-  // 暫停的 503 多帶一個標頭；別的地方（工作臺、自動重試）看到的錯誤和以前一樣。
+  // 暫停的 503 多帶一個標頭；自動重試照舊，工作臺只有那一句話換成給員工看的。
   describe('a 503 while the booking page is paused', () => {
     const refused = async (
       paused: boolean,
@@ -4601,7 +4601,14 @@ describe('idempotency key reuse after an unknown outcome', () => {
       const marked = await refused(true, pathname, method);
       const plain = await refused(false, pathname, method);
       expect([marked.paused, plain.paused]).toEqual([true, undefined]);
-      expect(marked.same).toEqual(plain.same);
+      // 員工看到的是工作臺自己的那一句，不叫他打給自己的診所；其他欄位都一樣。
+      expect(marked.same).toEqual({
+        ...plain.same,
+        message:
+          pathname === '/booking'
+            ? '目前暫停線上預約，請來電 02-2577-1314。'
+            : '預約頁暫停中，現在只能看、不能改。'
+      });
       expect(marked.same).toMatchObject({
         code: 'SERVICE_UNAVAILABLE',
         retryable: true
