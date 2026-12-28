@@ -15,7 +15,6 @@ import {
   setExtras,
   setCardModule
 } from './modules/admin-bootstrap/shared.js';
-import { keepBusy } from './modules/admin-bootstrap/keep-busy.js';
 import {
   compactWeek,
   weekStart,
@@ -36,6 +35,7 @@ import {
   bellGroups,
   TASK_KIND
 } from './modules/admin-bootstrap/bell.js';
+import { keepBusy } from './modules/admin-bootstrap/keep-busy.js';
 // Trusted Types default policy 必須先於其他模組註冊。
 import { assertRenderable } from './modules/trusted-html.js';
 import { activateFormPlaceholders } from './modules/form-placeholders.js';
