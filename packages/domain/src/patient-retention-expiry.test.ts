@@ -13,6 +13,7 @@ const baseInput = {
   state: 'active' as const,
   nowAt: '2030-01-01T00:00:00.000Z',
   appointmentStartsAt: ['2028-01-01T00:00:00.000Z'],
+  patientCreatedAt: undefined as unknown,
   legalHold: false,
   policy: { recoverableDays: 30 }
 };
@@ -43,6 +44,24 @@ describe('planExpiredPatientArchive', () => {
     expect(result.operation).toBe('archive');
     expect(result).not.toHaveProperty('proof');
     expect(result).not.toHaveProperty('reauthenticationReference');
+  });
+
+  it('counts from the record only for a patient without any appointment', () => {
+    const made = '2028-01-01T00:00:00.000Z';
+    const none = { appointmentStartsAt: [], patientCreatedAt: made };
+    expect(planExpiry(none).resultingState).toBe('archived');
+    expect(() =>
+      planExpiry({ ...none, nowAt: '2029-12-31T23:59:59.999Z' })
+    ).toThrow();
+    expect(() =>
+      planExpiry({ ...none, patientCreatedAt: 'not-a-time' })
+    ).toThrow();
+    expect(() =>
+      planExpiry({
+        appointmentStartsAt: ['2029-01-01T00:00:00.000Z'],
+        patientCreatedAt: made
+      })
+    ).toThrow();
   });
 
   it('rejects before the exact two-year UTC anniversary', () => {

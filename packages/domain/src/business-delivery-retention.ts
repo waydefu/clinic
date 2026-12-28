@@ -203,12 +203,16 @@ export const RETENTION_EXPIRY_REASON_CODE = 'retention_expired';
  * all appointment dates, the patient state and legal hold in the same write
  * transaction. There is no human proof, re-authentication or delete operation.
  * UTC calendar anniversaries are used; leap day advances conservatively to
- * March 1 when the target year has no February 29.
+ * March 1 when the target year has no February 29. A patient without any
+ * appointment counts from the day the record was made
+ * (OWNER-ANSWERS-2026-12-28).
  */
 export function planExpiredPatientArchive(
   input: ArchiveStateInput & {
     readonly scopeId: string;
     readonly appointmentStartsAt: readonly unknown[];
+    /** When the patient record was made; counts only without any appointment. */
+    readonly patientCreatedAt: unknown;
     readonly legalHold: boolean;
   }
 ): ArchivePlan & {
@@ -233,32 +237,30 @@ export function planExpiredPatientArchive(
         'legal hold blocks automatic archive.'
       );
     }
-    if (
-      !Array.isArray(input.appointmentStartsAt) ||
-      input.appointmentStartsAt.length === 0
-    ) {
+    if (!Array.isArray(input.appointmentStartsAt)) {
       throw new DomainError(
         'INVALID_VALUE',
-        'automatic archive requires appointment history.'
+        'automatic archive requires the appointment dates.'
       );
     }
+    const dates: readonly unknown[] =
+      input.appointmentStartsAt.length === 0
+        ? [input.patientCreatedAt]
+        : input.appointmentStartsAt;
     let latest = Number.NEGATIVE_INFINITY;
-    for (const startsAt of input.appointmentStartsAt) {
-      if (typeof startsAt !== 'string') {
-        throw new DomainError(
-          'INVALID_VALUE',
-          'appointment startsAt must be UTC.'
-        );
+    for (const at of dates) {
+      if (typeof at !== 'string') {
+        throw new DomainError('INVALID_VALUE', 'the date must be UTC.');
       }
-      assertUtcTimestamp(startsAt, 'appointment.startsAt');
-      latest = Math.max(latest, Date.parse(startsAt));
+      assertUtcTimestamp(at, 'retention date');
+      latest = Math.max(latest, Date.parse(at));
     }
     const expiresAt = new Date(latest);
     expiresAt.setUTCFullYear(expiresAt.getUTCFullYear() + 2);
     if (Date.parse(input.nowAt) < expiresAt.getTime()) {
       throw new DomainError(
         'INVALID_VALUE',
-        'the latest appointment has not reached two years.'
+        'the retention period has not reached two years.'
       );
     }
   }

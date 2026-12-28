@@ -347,8 +347,42 @@ describe('synthetic automatic patient-retention expiry', () => {
     expect(await ownOutboxJobs()).toHaveLength(1);
   });
 
-  it('rejects an active patient with no appointment history without writes', async () => {
-    await seedPatient();
+  // OWNER-ANSWERS-2026-12-28：沒有任何預約的客人，從建檔那天起算滿 2 年。
+  it('counts from the day the record was made when there is no appointment', async () => {
+    const twoYears = new Date(NOW);
+    twoYears.setUTCFullYear(twoYears.getUTCFullYear() - 2);
+    // No date, an unreadable one, and one second too early.
+    for (const createdAt of [
+      undefined,
+      'not-a-date',
+      new Date(twoYears.getTime() + 1000).toISOString()
+    ]) {
+      await cleanupOwnedFixtures();
+      await seedPatient(createdAt === undefined ? {} : { createdAt });
+      await expectConflictWithoutWrites();
+    }
+
+    await cleanupOwnedFixtures();
+    await seedPatient({ createdAt: twoYears.toISOString() });
+    await expect(
+      retentionService().archiveIfExpired({
+        patientId: PATIENT_ID,
+        idempotencyKey: 'auto-expiry-no-visit-1'
+      })
+    ).resolves.toMatchObject({ state: 'archived' });
+    expect(await patientState()).toMatchObject({ archivedAt: NOW });
+    expect(await ownLogs()).toMatchObject([
+      { reasonCode: 'retention_expired' }
+    ]);
+  });
+
+  it('does not count from the record when there is an appointment', async () => {
+    await seedPatient({ createdAt: '2020-01-01T00:00:00.000Z' });
+    await seedAppointment(`${APPOINTMENT_PREFIX}recent`, {
+      patientId: PATIENT_ID,
+      status: 'cancelled',
+      startsAt: '2029-10-20T00:00:00.000Z'
+    });
     await expectConflictWithoutWrites();
   });
 

@@ -570,6 +570,7 @@ export class FirestoreBusinessRetentionRepository {
                 const data: Record<string, unknown> = appointment.data();
                 return data['startsAt'];
               }),
+              patientCreatedAt: patient['createdAt'],
               legalHold: (patient['legalHold'] === undefined
                 ? false
                 : patient['legalHold']) as boolean,
