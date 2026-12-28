@@ -216,8 +216,14 @@ export function planFollowUpDecision(request, appointment, schedule, existing) {
  */
 export function followUpSourceRefusal(visit, state, currentSource) {
     const sourceId = state?.sourceAppointmentId;
-    if (sourceId === undefined || sourceId === visit.id)
+    if (sourceId === visit.id)
         return undefined;
+    const active = state?.activeFollowUpAppointmentId;
+    const open = active !== undefined && active !== visit.id;
+    // A follow-up from before the system names no visit; while it is open, its
+    // completion would use up what this visit is told (OWNER-ANSWERS-2026-12-28).
+    if (sourceId === undefined)
+        return open ? 'open_follow_up' : undefined;
     if (visit.startsAt === undefined)
         return 'unreadable';
     if (currentSource !== undefined) {
@@ -230,10 +236,7 @@ export function followUpSourceRefusal(visit, state, currentSource) {
         if (later <= 0)
             return 'newer_visit';
     }
-    const active = state?.activeFollowUpAppointmentId;
-    return active !== undefined && active !== visit.id
-        ? 'open_follow_up'
-        : undefined;
+    return open ? 'open_follow_up' : undefined;
 }
 /** `followUpSourceRefusal` as a yes or no. */
 export function mayBecomeFollowUpSource(...facts) {

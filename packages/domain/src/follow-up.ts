@@ -400,7 +400,12 @@ export function followUpSourceRefusal(
   currentSource: FollowUpVisitFacts | undefined
 ): FollowUpSourceRefusal | undefined {
   const sourceId = state?.sourceAppointmentId;
-  if (sourceId === undefined || sourceId === visit.id) return undefined;
+  if (sourceId === visit.id) return undefined;
+  const active = state?.activeFollowUpAppointmentId;
+  const open = active !== undefined && active !== visit.id;
+  // A follow-up from before the system names no visit; while it is open, its
+  // completion would use up what this visit is told (OWNER-ANSWERS-2026-12-28).
+  if (sourceId === undefined) return open ? 'open_follow_up' : undefined;
   if (visit.startsAt === undefined) return 'unreadable';
   if (currentSource !== undefined) {
     if (
@@ -413,10 +418,7 @@ export function followUpSourceRefusal(
     if (Number.isNaN(later)) return 'unreadable';
     if (later <= 0) return 'newer_visit';
   }
-  const active = state?.activeFollowUpAppointmentId;
-  return active !== undefined && active !== visit.id
-    ? 'open_follow_up'
-    : undefined;
+  return open ? 'open_follow_up' : undefined;
 }
 
 /** `followUpSourceRefusal` as a yes or no. */

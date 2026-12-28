@@ -3,6 +3,10 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  toFollowUpRequest,
+  toTransitionRequest
+} from '../../apps/api/src/appointments/appointment.application-service.js';
+import {
   COLLECTIONS,
   FirestoreBookingRepository
 } from '../../apps/api/src/firestore/booking.repository.js';
@@ -139,6 +143,59 @@ describe('pre-launch follow-up', () => {
     expect(
       (await db.collection(COLLECTIONS.slots).doc(SLOT).get()).data()
     ).not.toHaveProperty('reservationId');
+  });
+
+  // 那一筆還開著時，另一次看診的指示會被它用掉：先處理它，再登錄。
+  it('keeps the instruction of another visit until it is settled', async () => {
+    await register(true, 'follow_up_before_system');
+    const patientId = 'patient_pre_launch';
+    const appointments = db.collection('appointments');
+    await appointments.doc('visit_done').set({
+      patientId,
+      slotId: 'slot_20300103_1200',
+      bookingKind: 'initial',
+      status: 'completed',
+      startsAt: '2030-01-03T04:00:00.000Z'
+    });
+    const after = '2030-01-03T06:00:00.000Z';
+    const audit = {
+      actorId: 'actor_front_desk',
+      actorRole: 'front_desk',
+      correlationId: 'corr_002',
+      source: 'api' as const,
+      reasonCode: null,
+      policyVersion: null
+    };
+    const decide = (key: string) =>
+      bookings.recordFollowUp(
+        toFollowUpRequest(
+          'visit_done',
+          { idempotencyKey: key, decision: 'required' },
+          { requestedAt: after, audit }
+        )
+      );
+    const state = async () =>
+      (await db.collection(STATE).doc(patientId).get()).data();
+    const before = await state();
+    await expect(decide('decide_too_early_1')).rejects.toMatchObject({
+      reason: 'FOLLOW_UP_ALREADY_SCHEDULED'
+    });
+    expect(await state()).toEqual(before);
+
+    for (const transition of ['arrive', 'complete'] as const)
+      await bookings.transition(
+        toTransitionRequest(
+          'follow_up_before_system',
+          { idempotencyKey: `settle_old_${transition}` },
+          transition,
+          { requestedAt: after, audit }
+        )
+      );
+    await decide('decide_afterwards_1');
+    expect(await state()).toMatchObject({
+      required: true,
+      sourceAppointmentId: 'visit_done'
+    });
   });
 
   it('does not book a second open follow-up for the same person', async () => {

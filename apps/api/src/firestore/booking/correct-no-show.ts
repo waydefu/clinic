@@ -193,7 +193,13 @@ export async function correctNoShow(
     }
     // After the planner so a wrong status or day is reported before entitlement.
     if (followUpStateRef !== undefined) {
-      assertFollowUpBookable(followUpState, 'follow_up');
+      // Only another open follow-up stands in the way: this one was booked when
+      // it was wanted, also when the doctor has said since that none is needed.
+      assertFollowUpBookable(
+        followUpState,
+        'follow_up',
+        followUpState !== undefined
+      );
     }
     const occupyPhone =
       appointment !== undefined &&
@@ -251,7 +257,6 @@ export async function correctNoShow(
       transaction.set(
         followUpStateRef,
         {
-          required: true,
           activeFollowUpAppointmentId: plan.appointmentId,
           updatedAt: plan.updatedAt
         },

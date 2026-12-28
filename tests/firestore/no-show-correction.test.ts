@@ -2,6 +2,7 @@ import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { toTransitionRequest } from '../../apps/api/src/appointments/appointment.application-service.js';
 import {
   COLLECTIONS,
   FirestoreBookingRepository
@@ -394,31 +395,98 @@ describe('FirestoreBookingRepository.correctNoShow (C-03)', () => {
     }
   );
 
-  it('refuses a follow-up when another follow-up is already active', async () => {
-    await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).update({
+  // 醫師後來改成不需回診：已經約好的那一筆還是同一次約定，誤標爽約要改得回來。
+  it('puts a booked follow-up back after the doctor said none is needed', async () => {
+    const appointments = db.collection(COLLECTIONS.appointments);
+    const source = {
+      sourceAppointmentId: 'visit_source',
+      sourceFollowUpId: 'visit_source'
+    };
+    await appointments.doc('visit_source').set({
+      patientId: PATIENT,
+      bookingKind: 'initial',
+      status: 'completed',
+      startsAt: '2029-12-01T04:00:00.000Z'
+    });
+    await appointments.doc(APPOINTMENT).update({
       bookingKind: 'follow_up',
       slotId: 'slot_20300102_1215',
-      startsAt: '2030-01-02T04:15:00.000Z'
-    });
-    await db.collection(COLLECTIONS.followUpState).doc(PATIENT).set({
-      required: true,
-      activeFollowUpAppointmentId: 'appointment_follow_up_other'
+      startsAt: '2030-01-02T04:15:00.000Z',
+      ...source
     });
     await db
-      .collection(COLLECTIONS.appointments)
-      .doc('appointment_follow_up_other')
-      .set({
-        patientId: PATIENT,
-        bookingKind: 'follow_up',
-        status: 'confirmed'
-      });
-    await expect(correct()).rejects.toMatchObject({
-      code: 'FOLLOW_UP_ALREADY_SCHEDULED'
+      .collection(COLLECTIONS.followUpState)
+      .doc(PATIENT)
+      .set({ required: false, ...source });
+
+    await correct({ restoreTo: 'confirmed' });
+
+    expect(await get(COLLECTIONS.appointments, APPOINTMENT)).toMatchObject({
+      status: 'confirmed',
+      ...source
     });
-    expect((await get(COLLECTIONS.appointments, APPOINTMENT))?.['status']).toBe(
-      'no_show'
-    );
+    expect(await get(COLLECTIONS.followUpState, PATIENT)).toMatchObject({
+      required: false,
+      ...source,
+      activeFollowUpAppointmentId: APPOINTMENT
+    });
+    // And the visit goes on as usual.
+    for (const transition of ['arrive', 'complete'] as const)
+      await repository.transition(
+        toTransitionRequest(
+          APPOINTMENT,
+          { idempotencyKey: `visit_goes_on_${transition}` },
+          transition,
+          {
+            requestedAt: NOW,
+            audit: {
+              actorId: 'actor_front_desk',
+              actorRole: 'front_desk',
+              correlationId: 'corr_visit_goes_on',
+              source: 'api',
+              reasonCode: null,
+              policyVersion: null
+            }
+          }
+        )
+      );
+    expect(
+      resolveEffectiveFollowUpState(
+        await get(COLLECTIONS.followUpState, PATIENT),
+        PATIENT,
+        await get(COLLECTIONS.appointments, APPOINTMENT)
+      )
+    ).toMatchObject({ kind: 'resolved', state: { required: false } });
   });
+
+  it.each([true, false])(
+    'refuses a follow-up when another follow-up is already active (required: %s)',
+    async (required) => {
+      await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).update({
+        bookingKind: 'follow_up',
+        slotId: 'slot_20300102_1215',
+        startsAt: '2030-01-02T04:15:00.000Z'
+      });
+      await db.collection(COLLECTIONS.followUpState).doc(PATIENT).set({
+        required,
+        activeFollowUpAppointmentId: 'appointment_follow_up_other'
+      });
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc('appointment_follow_up_other')
+        .set({
+          patientId: PATIENT,
+          bookingKind: 'follow_up',
+          status: 'confirmed'
+        });
+      await expect(correct()).rejects.toMatchObject({
+        code: 'FOLLOW_UP_ALREADY_SCHEDULED'
+      });
+      expect(
+        (await get(COLLECTIONS.appointments, APPOINTMENT))?.['status']
+      ).toBe('no_show');
+    }
+  );
 
   it('reports a confirmed follow-up as not a no-show, not as already scheduled', async () => {
     await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).update({

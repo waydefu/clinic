@@ -122,15 +122,17 @@ export async function recordFollowUp(
       effective?.kind === 'resolved' ? effective.state : undefined;
     const currentSourceId = effectiveState?.sourceAppointmentId;
     if (appointment !== undefined) {
-      if (
-        typeof currentSourceId === 'string' &&
-        currentSourceId !== appointment.id
-      ) {
-        const current = snapshotOf(
-          await transaction.get(
-            booking.db.collection(COLLECTIONS.appointments).doc(currentSourceId)
-          )
-        );
+      if (currentSourceId !== appointment.id) {
+        const current =
+          currentSourceId === undefined
+            ? undefined
+            : snapshotOf(
+                await transaction.get(
+                  booking.db
+                    .collection(COLLECTIONS.appointments)
+                    .doc(currentSourceId)
+                )
+              );
         const refusal = followUpSourceRefusal(
           appointment,
           effectiveState,

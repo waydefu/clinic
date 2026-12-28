@@ -488,6 +488,37 @@ describe('mayBecomeFollowUpSource', () => {
   });
 });
 
+// OWNER-ANSWERS-2026-12-28：上線前的老客人，回診沒有來源。
+describe('followUpSourceRefusal for a follow-up without a source', () => {
+  const visit = {
+    id: 'visit_done',
+    patientId: 'patient_001',
+    startsAt: '2030-01-02T04:00:00.000Z'
+  };
+  it.each([
+    [true, 'follow_up_open', 'open_follow_up'],
+    [false, 'follow_up_open', 'open_follow_up'],
+    [true, undefined, undefined],
+    [true, 'visit_done', undefined]
+  ])(
+    'required %s, booked %s: %s',
+    (required, activeFollowUpAppointmentId, refusal) => {
+      expect(
+        followUpSourceRefusal(
+          visit,
+          {
+            required,
+            ...(activeFollowUpAppointmentId === undefined
+              ? {}
+              : { activeFollowUpAppointmentId })
+          },
+          undefined
+        )
+      ).toBe(refusal);
+    }
+  );
+});
+
 describe('followUpSourceRefusal', () => {
   const visit = {
     id: 'visit_later',
