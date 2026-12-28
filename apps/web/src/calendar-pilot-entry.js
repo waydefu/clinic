@@ -150,6 +150,13 @@ const escapeHtml = (value) =>
   String(value).replace(/[&<>"']/g, (mark) => `&#${mark.charCodeAt(0)};`);
 
 const NETWORK_ERROR_MESSAGE = '網路連線中斷，請確認網路後再試一次。';
+/** 暫停時登不進去，這一頁也讀不到；已經在畫面上的還看得到，只是不能改。 */
+const pausedText = (path, method) =>
+  method === 'GET'
+    ? '預約頁暫停中，現在讀不到日曆。'
+    : path === '/calendar-session'
+      ? '預約頁暫停中，現在不能登入。'
+      : PAUSED_FOR_STAFF;
 const GENERIC_ERROR_MESSAGE = '目前無法完成操作，請稍後再試。';
 
 /**
@@ -184,7 +191,7 @@ async function read(path, options = {}) {
     // 暫停預約也是還沒開始做；伺服器那一句是給客人看的，會叫人打給自己的診所。
     const paused = isPausedResponse(response);
     const message = paused
-      ? PAUSED_FOR_STAFF
+      ? pausedText(path, options.method ?? 'GET')
       : code === 'RATE_LIMITED'
         ? '操作太快了，請等一分鐘再按。'
         : (refusal.message ?? '');
@@ -721,8 +728,9 @@ function showLoadError(
       </section>
     </main>`);
   showLoginMark();
-  root.querySelector('[data-load-error]').textContent =
-    `${lead}${error?.code === 'NETWORK_ERROR' ? NETWORK_ERROR_MESSAGE : '請稍後再試一次；一直不行請找主管。'}`;
+  root.querySelector('[data-load-error]').textContent = error?.paused
+    ? error.message
+    : `${lead}${error?.code === 'NETWORK_ERROR' ? NETWORK_ERROR_MESSAGE : '請稍後再試一次；一直不行請找主管。'}`;
   const button = root.querySelector('[data-reload]');
   button.addEventListener('click', async () => {
     const release = lockButton(button, '正在讀取…');

@@ -1582,6 +1582,16 @@ test.describe('時段重讀卡住時，先說結果', () => {
     );
   });
 
+  test('取消成了、時段重讀不回：查詢視窗馬上說已取消', async ({ page }) => {
+    const { take } = await complete(page);
+    await openCard(page);
+    await slotsStuck(page, '不回');
+    await cancel(page);
+    await (await take(1)).answer();
+    await expect(lookupStatus(page)).toHaveText('預約已取消。', SOON);
+    await expect(page.locator('.booking-lookup-card')).toContainText('已取消');
+  });
+
   test('改期的時段被約走、時段重讀不回：查詢視窗馬上說', async ({ page }) => {
     const { take } = await complete(page);
     await openCard(page);

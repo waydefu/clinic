@@ -2035,9 +2035,19 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     expect(state.decisions).toHaveLength(1);
     await page.locator('[data-refresh]').click();
     await expect(review.locator('.cp-head').getByRole('alert')).toHaveText(
-      '預約頁暫停中，現在只能看、不能改。'
+      '預約頁暫停中，現在讀不到日曆。'
     );
     await expect(review).not.toContainText('請來電');
+    // 暫停時才打開這一頁：整頁說同一句，不叫人等一下或去找主管；恢復後按得回清單。
+    await page.reload();
+    const whole = review.locator('[data-load-error]');
+    await expect(whole).toHaveText('預約頁暫停中，現在讀不到日曆。');
+    const again = page.getByRole('button', { name: '重新讀取' });
+    await again.click();
+    await expect(whole).toHaveText('預約頁暫停中，現在讀不到日曆。');
+    paused = false;
+    await again.click();
+    await expect(meeting).toBeVisible();
   });
 
   test('補上資料 with an unknown outcome: a refusal of another decision on that card still says so', async ({
