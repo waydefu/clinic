@@ -9,6 +9,8 @@ export default defineConfig({
       // CP-06-S named-database verifier integration (self-cleaning synthetic DB).
       'scripts/recovery-clone-verify.test.mjs'
     ],
+    // Reads and writes that go around a running transaction throw.
+    setupFiles: ['tests/helpers/strict-transactions.ts'],
     testTimeout: 30_000,
     hookTimeout: 30_000,
     // 這些套件共用同一個 Emulator 資料庫，並在 beforeEach 清空 collection。

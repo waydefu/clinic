@@ -242,6 +242,34 @@ afterAll(async () => {
 beforeEach(wipe);
 
 describe('business termination notice and receipts', () => {
+  // Two at the same moment read no case yet; only these documents, which both
+  // must write, make one of them start over.
+  it('writes the documents that keep one notice per scope and one case per export', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const { exportId } = await downloadedExport();
+    await terminations.acknowledge(
+      acknowledgement(
+        terminationId,
+        {
+          idempotencyKey: 'termination-ack-claims-001',
+          receiptKind: 'data_return',
+          exportId
+        },
+        NOTICE_DUE
+      )
+    );
+    const claims = async (collection: string) =>
+      (await db.collection(collection).get()).docs.map((item) => item.data());
+    expect(await claims(TERMINATION_COLLECTIONS.guards)).toEqual([
+      expect.objectContaining({ scope: 'internal_synthetic', terminationId })
+    ]);
+    expect(await claims(TERMINATION_COLLECTIONS.exportReceipts)).toEqual([
+      expect.objectContaining({ exportId, terminationId })
+    ]);
+  });
+
   it('records a manager-started notice, preserves idempotency, and rejects key reuse', async () => {
     const command = createTerminationCommand();
     const created = await terminations.create(command);

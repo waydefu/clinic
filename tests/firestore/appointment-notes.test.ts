@@ -254,3 +254,20 @@ describe('what does not refuse a note', () => {
     expect(await savedNote()).toEqual(note('會晚到'));
   });
 });
+
+describe('a booking that is over', () => {
+  it.each(['cancelled', 'no_show'])(
+    'takes no note once it is %s, and nothing is written',
+    async (status) => {
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc(APPOINTMENT)
+        .update({ status, noteText: '原本的備註', noteTags: [] });
+      const before = await stored();
+      await expect(
+        save('front_a', 'too_late', note('結束後才寫的'))
+      ).rejects.toMatchObject({ code: 'TRANSITION_NOT_ALLOWED' });
+      expect(await stored()).toEqual(before);
+    }
+  );
+});
