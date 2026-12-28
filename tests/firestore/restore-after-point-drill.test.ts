@@ -20,10 +20,13 @@ import { AppointmentApplicationService } from '../../apps/api/src/appointments/a
 import { BusinessRetentionApplicationService } from '../../apps/api/src/business-delivery/business-retention.application-service.js';
 import { CalendarPilotApplicationService } from '../../apps/api/src/calendar/calendar-pilot.application-service.js';
 import { ClinicCalendarReviewApplicationService } from '../../apps/api/src/calendar/clinic-calendar-review.application-service.js';
+import { ContactApplicationService } from '../../apps/api/src/contacts/contact.application-service.js';
 import { FirestoreBookingRepository } from '../../apps/api/src/firestore/booking.repository.js';
 import { FirestoreBusinessRetentionRepository } from '../../apps/api/src/firestore/business-delivery-retention.repository.js';
 import { FirestoreCalendarPilotRepository } from '../../apps/api/src/firestore/calendar-pilot.repository.js';
 import { FirestoreClinicCalendarCandidateStore } from '../../apps/api/src/firestore/clinic-calendar-review.repository.js';
+import { FirestoreConsultantRepository } from '../../apps/api/src/firestore/consultant.repository.js';
+import { FirestoreContactRepository } from '../../apps/api/src/firestore/contact.repository.js';
 import { FirestoreScheduleRepository } from '../../apps/api/src/firestore/schedule.repository.js';
 import { publishScheduleIdempotency } from '../../apps/api/src/idempotency/schedule-idempotency.js';
 import { FirestorePatientDirectory } from '../../apps/api/src/patients/patient-directory.js';
@@ -42,7 +45,8 @@ import {
 } from '../../packages/config/src/index.js';
 import {
   CreateAppointmentRequestSchema,
-  DeleteAppointmentRequestSchema
+  DeleteAppointmentRequestSchema,
+  type ContactRow
 } from '../../packages/contracts/src/index.js';
 import { runMaintenanceControl } from '../../scripts/maintenance-control.mjs';
 import { verifyRecoveryClone } from '../../scripts/recovery-clone-verify.mjs';
@@ -263,6 +267,14 @@ async function publish(db: Firestore, draft: Schedule) {
   });
 }
 
+type Requester = 'patient' | 'clinic';
+interface PageRow {
+  readonly name: string;
+  readonly reason: string;
+  readonly startsAt: string;
+  readonly row?: ContactRow;
+}
+
 function clinic(db: Firestore, name: string) {
   const ids = {
     next: () => `appointment_${name}_${String((serial += 1)).padStart(3, '0')}`
@@ -289,6 +301,12 @@ function clinic(db: Firestore, name: string) {
     new FirestorePatientDirectory(db),
     undefined,
     gate
+  );
+  const contacts = new ContactApplicationService(
+    new FirestoreContactRepository(db, new FirestoreConsultantRepository(db)),
+    { assertCanManage: () => Promise.resolve() },
+    { nowUtc: now },
+    ids
   );
   const outbox = createInternalTestOutboxRuntime({
     db,
@@ -410,10 +428,85 @@ function clinic(db: Firestore, name: string) {
       );
       return appointmentId;
     },
-    async comeBack(appointmentId: string, dueAt: string) {
+    /** What the doctor said: to come back on this day, or not at all. */
+    async decide(appointmentId: string, dueAt?: string) {
       await appointments.recordFollowUp(
         appointmentId,
-        { idempotencyKey: key(), decision: 'required', ...dueOf(dueAt) },
+        dueAt === undefined
+          ? { idempotencyKey: key(), decision: 'not_required' }
+          : { idempotencyKey: key(), decision: 'required', ...dueOf(dueAt) },
+        FRONT_DESK
+      );
+    },
+    async cancel(appointmentId: string, changeRequestedBy: Requester) {
+      await appointments.cancel(
+        appointmentId,
+        { idempotencyKey: key(), changeRequestedBy },
+        FRONT_DESK
+      );
+    },
+    async move(
+      appointmentId: string,
+      targetSlotId: string,
+      changeRequestedBy: Requester
+    ) {
+      await appointments.reschedule(
+        appointmentId,
+        { idempotencyKey: key(), targetSlotId, changeRequestedBy },
+        FRONT_DESK
+      );
+    },
+    /** The follow-up page: whom to call, and who has no instruction yet. */
+    async page(): Promise<readonly PageRow[]> {
+      const { contacts: listed, truncated } = await contacts.list(FRONT_DESK);
+      expect(truncated).toBe(false);
+      const undecided = (
+        await rows(
+          db.collection('appointments').where('status', '==', 'completed')
+        )
+      ).filter(
+        ({ data }) =>
+          data['followUpDecision'] === undefined &&
+          data['patientArchived'] !== true
+      );
+      return Promise.all([
+        ...listed.map(async (row) => ({
+          name: row.patient!.name!,
+          reason: row.reason,
+          startsAt: text(
+            await read(db, `appointments/${row.appointmentId}`),
+            'startsAt'
+          ),
+          row
+        })),
+        ...undecided.map(async ({ data }) => ({
+          name: text(
+            await read(db, `patients/${text(data, 'patientId')}`),
+            'name'
+          ),
+          reason: 'undecided',
+          startsAt: text(data, 'startsAt')
+        }))
+      ]);
+    },
+    /** The result of a call, on the row of this person. */
+    async called(
+      { row }: PageRow,
+      outcome: ContactRow['lastOutcome'] & string,
+      nextCallOn?: string
+    ) {
+      await contacts.recordOutcome(
+        {
+          idempotencyKey: key(),
+          target: row!.target,
+          expectedRevision: row!.revision,
+          // Only a follow-up is told apart by the time its round opened.
+          ...(row!.target.kind === 'follow_up'
+            ? { openedAt: row!.openedAt }
+            : {}),
+          outcome,
+          ...(nextCallOn === undefined ? {} : { nextCallOn })
+        },
         FRONT_DESK
       );
     },
@@ -468,6 +561,11 @@ interface Listed {
   readonly nationality: 'domestic' | 'foreign';
   readonly hasOldEvent: boolean;
 }
+interface ToCall extends Listed {
+  readonly why: string;
+  readonly dueAt?: string;
+  readonly nextCallOn?: string;
+}
 interface Lists {
   readonly deleted: readonly string[];
   readonly actions: readonly {
@@ -477,7 +575,22 @@ interface Lists {
     readonly data: DocumentData;
   }[];
   /** Bookings that moved, as the old database has them now. */
-  readonly moved: readonly { readonly id: string; readonly startsAt: string }[];
+  readonly moved: readonly {
+    readonly id: string;
+    readonly startsAt: string;
+    readonly requestedBy: Requester;
+  }[];
+  /** 「取消舊時間」: bookings the point had, moved to a time that is over. */
+  readonly overtaken: readonly Listed[];
+  /** 「改醫師指示」: what the doctor said at a follow-up this one never saw. */
+  readonly instructed: readonly (Listed & {
+    readonly decision: DocumentData | undefined;
+  })[];
+  /** The results of calls, by the appointment of the row they were put on. */
+  readonly outcomes: readonly {
+    readonly appointmentId: string;
+    readonly contact: DocumentData;
+  }[];
   /** Visits that took place, and what the doctor then said, if anything. */
   readonly visited: readonly {
     readonly id: string;
@@ -488,10 +601,69 @@ interface Lists {
   readonly past: readonly Listed[];
   /** New bookings that were cancelled: nothing to redo, one event to delete. */
   readonly cancelled: readonly Listed[];
-  /** Of these two, the people the front desk has to telephone, and when to come. */
-  readonly toCall: readonly (Listed & { readonly dueAt?: string })[];
+  /** The people the front desk has to telephone, why, and when to come. */
+  readonly toCall: readonly ToCall[];
   /** Whether the opening hours were published again. */
   readonly schedule: Schedule | undefined;
+}
+
+/** The people to telephone, by the four rules of the tenth point. */
+async function listCalls(
+  from: Firestore,
+  start: string,
+  over: readonly Listed[],
+  list: (id: string, data: DocumentData) => Promise<Listed>
+): Promise<ToCall[]> {
+  const calls: ToCall[] = [];
+  // The clinic moved or cancelled it, and nobody has told the patient yet.
+  for (const { id, data } of await rows(
+    from.collection('appointments').where('updatedAt', '>=', start)
+  )) {
+    const contact = data['contact'] as DocumentData | undefined;
+    if (
+      ['rescheduled', 'cancelled'].includes(text(contact, 'reason')) &&
+      text(contact, 'openedAt') >= start &&
+      contact!['settledAt'] === undefined
+    )
+      calls.push({ ...(await list(id, data)), why: text(contact, 'reason') });
+  }
+  // The doctor wants him back, and he has not booked it.
+  for (const { id: patientId, data } of await rows(
+    from.collection('patient_follow_up_states').where('updatedAt', '>=', start)
+  )) {
+    const contact = data['contact'] as DocumentData | undefined;
+    if (
+      data['required'] !== true ||
+      data['activeFollowUpAppointmentId'] !== undefined ||
+      (contact?.['settledAt'] !== undefined &&
+        contact['openedAt'] === data['updatedAt'])
+    )
+      continue;
+    const source = data['sourceAppointmentId'] as string | undefined;
+    const [any] = await rows(
+      from.collection('appointments').where('patientId', '==', patientId)
+    );
+    const decision =
+      source === undefined
+        ? undefined
+        : await read(from, `follow_ups/${source}`);
+    calls.push({
+      ...(await list(any!.id, any!.data)),
+      why: 'follow_up_unbooked',
+      ...(decision?.['dueAt'] ? { dueAt: text(decision, 'dueAt') } : {}),
+      ...(contact?.['nextCallOn'] === undefined
+        ? {}
+        : { nextCallOn: text(contact, 'nextCallOn') })
+    });
+  }
+  // Seen without an instruction, or a time nobody finished.
+  for (const listed of over)
+    if (listed.booking['status'] !== 'completed')
+      calls.push({ ...listed, why: text(listed.booking, 'status') });
+    else if ((await read(from, `follow_ups/${listed.id}`)) === undefined)
+      calls.push({ ...listed, why: 'undecided' });
+  // Nobody is called once archived: the old page has not listed him either.
+  return calls.filter(({ patient }) => patient['archivedAt'] === undefined);
 }
 
 async function listChanges(from: Firestore, to: Firestore): Promise<Lists> {
@@ -527,11 +699,7 @@ async function listChanges(from: Firestore, to: Firestore): Promise<Lists> {
       }
 
   const booked = await missing('appointments', 'createdAt');
-  const added: Listed[] = [];
-  const past: Listed[] = [];
-  const cancelled: Listed[] = [];
-  const toCall: (Listed & { dueAt?: string })[] = [];
-  for (const { id, data } of booked) {
+  const list = async (id: string, data: DocumentData): Promise<Listed> => {
     const jobs = await rows(
       from.collection('outbox_jobs').where('appointmentId', '==', id)
     );
@@ -545,36 +713,27 @@ async function listChanges(from: Firestore, to: Firestore): Promise<Lists> {
         )
       ).map((row) => row.data)
     ].find((row) => row['intakeNationality'] !== undefined);
-    const listed: Listed = {
+    return {
       id,
       booking: data,
       patient: (await read(from, `patients/${patientId}`))!,
       nationality: text(nationality, 'intakeNationality') as 'domestic',
       hasOldEvent: jobs.some((job) => job.data['status'] === 'completed')
     };
-    if (
-      ['confirmed', 'cancellation_requested', 'arrived'].includes(
-        text(data, 'status')
-      )
-    ) {
-      added.push(listed);
-      continue;
-    }
-    if (data['status'] === 'completed') {
-      past.push(listed);
-      const decision = await read(from, `follow_ups/${id}`);
-      const state = await read(from, `patient_follow_up_states/${patientId}`);
-      if (
-        decision?.['decision'] === 'required' &&
-        state?.['activeFollowUpAppointmentId'] === undefined
-      )
-        toCall.push({ ...listed, dueAt: text(decision, 'dueAt') });
-    }
+  };
+  const isOver = (startsAt: string) => Date.parse(startsAt) <= clock;
+  const added: Listed[] = [];
+  const past: Listed[] = [];
+  const cancelled: Listed[] = [];
+  for (const { id, data } of booked) {
+    const listed = await list(id, data);
     if (data['status'] === 'cancelled') cancelled.push(listed);
-    // The clinic cancelled it, and nobody has told the patient yet.
-    const contact = data['contact'] as DocumentData | undefined;
-    if (contact?.['reason'] === 'cancelled' && !contact['settledAt'])
-      toCall.push(listed);
+    else if (
+      isOver(text(data, 'startsAt')) ||
+      ['completed', 'no_show'].includes(text(data, 'status'))
+    )
+      past.push(listed);
+    else added.push(listed);
   }
   const removed = audits
     .filter(({ data }) =>
@@ -592,20 +751,98 @@ async function listChanges(from: Firestore, to: Firestore): Promise<Lists> {
           .map(({ data }) => text(data, 'resourceId'))
       )
     ].filter((id) => !booked.some((booking) => booking.id === id));
+  /** By its record, whoever asked for the change made at this moment. */
+  const requestedBy = (booking: DocumentData, reason: string, at: string) => {
+    const contact = booking['contact'] as DocumentData | undefined;
+    return contact?.['reason'] === reason && contact['openedAt'] === at
+      ? 'clinic'
+      : 'patient';
+  };
+  const lastOf = (action: string, id: string) =>
+    text(
+      audits
+        .filter(
+          ({ data }) => data['action'] === action && data['resourceId'] === id
+        )
+        .sort((left, right) =>
+          text(left.data, 'occurredAt').localeCompare(
+            text(right.data, 'occurredAt')
+          )
+        )
+        .at(-1)!.data,
+      'occurredAt'
+    );
   const moved = [];
+  const overtaken: Listed[] = [];
   for (const id of changed('appointment_rescheduled')) {
     if (removed.includes(id)) continue;
-    const startsAt = text(await read(from, `appointments/${id}`), 'startsAt');
-    if (startsAt !== text(await read(to, `appointments/${id}`), 'startsAt'))
-      moved.push({ id, startsAt });
+    const booking = (await read(from, `appointments/${id}`))!;
+    const startsAt = text(booking, 'startsAt');
+    if (startsAt === text(await read(to, `appointments/${id}`), 'startsAt'))
+      continue;
+    if (isOver(startsAt)) overtaken.push(await list(id, booking));
+    else
+      moved.push({
+        id,
+        startsAt,
+        requestedBy: requestedBy(
+          booking,
+          'rescheduled',
+          lastOf('appointment_rescheduled', id)
+        )
+      } as const);
   }
   const visited = [];
   for (const id of changed('appointment_completed'))
-    visited.push({ id, decision: await read(from, `follow_ups/${id}`) });
+    if (!overtaken.some((listed) => listed.id === id))
+      visited.push({ id, decision: await read(from, `follow_ups/${id}`) });
+  const instructed = [];
+  for (const listed of [...past, ...overtaken])
+    if (
+      listed.booking['status'] === 'completed' &&
+      listed.booking['bookingKind'] === 'follow_up' &&
+      (await read(to, `patients/${text(listed.booking, 'patientId')}`)) !==
+        undefined
+    )
+      instructed.push({
+        ...listed,
+        decision: await read(from, `follow_ups/${listed.id}`)
+      });
+  const cancelledBy = new Map<string, Requester>();
+  for (const { data } of audits)
+    if (data['action'] === 'appointment_cancelled') {
+      const id = text(data, 'resourceId');
+      const booking = (await read(from, `appointments/${id}`))!;
+      cancelledBy.set(
+        id,
+        requestedBy(booking, 'cancelled', text(data, 'occurredAt'))
+      );
+    }
+  const toCall = await listCalls(from, start, [...past, ...overtaken], list);
+  const outcomes = [];
+  for (const appointmentId of new Set(
+    audits
+      .filter(({ data }) => data['action'] === 'contact_outcome_recorded')
+      .map(({ data }) => text(data, 'resourceId'))
+  )) {
+    const [state] = await rows(
+      from
+        .collection('patient_follow_up_states')
+        .where('contact.sourceAppointmentId', '==', appointmentId)
+    );
+    const booking = await read(from, `appointments/${appointmentId}`);
+    outcomes.push({
+      appointmentId,
+      contact: (state?.data['contact'] ?? booking!['contact']) as DocumentData
+    });
+  }
   return {
     deleted,
     moved,
     visited,
+    overtaken,
+    instructed,
+    outcomes,
     added,
     past,
     cancelled,
@@ -630,13 +867,72 @@ async function listChanges(from: Firestore, to: Firestore): Promise<Lists> {
           at: text(data, 'occurredAt'),
           action: text(data, 'action'),
           target: text(data, 'resourceId'),
-          data
+          data: {
+            ...data,
+            requestedBy: cancelledBy.get(text(data, 'resourceId'))
+          }
         }))
     ].sort((left, right) => left.at.localeCompare(right.at))
   };
 }
 
 // ---- §4.5.1, second step: the same things again, on the restored one -----
+
+/** First of all: what was still to come and is over by now. */
+function lookAtTheTimeAgain(lists: Lists): Lists {
+  const over = ({ startsAt }: { readonly startsAt: string }) =>
+    Date.parse(startsAt) <= clock;
+  const late = lists.added.filter(({ booking }) =>
+    over(booking as { startsAt: string })
+  );
+  // None of the moved ones is over by then in this drill.
+  expect(lists.moved.filter(over)).toEqual([]);
+  return {
+    ...lists,
+    added: lists.added.filter((listed) => !late.includes(listed)),
+    past: [...lists.past, ...late],
+    toCall: [
+      ...lists.toCall,
+      ...late.map((listed) => ({ ...listed, why: 'late' }))
+    ]
+  };
+}
+
+/** The time he left, which the restored database still keeps for him. */
+async function cancelOldTimes(to: Clinic, lists: Lists) {
+  for (const { id } of lists.overtaken) await to.cancel(id, 'patient');
+}
+
+/** What the doctor said since, put on the visit the page still shows. */
+async function redoInstructions(to: Clinic, lists: Lists) {
+  for (const { patient, decision } of lists.instructed) {
+    // Not said yet: he is on the paper, and the doctor is asked first.
+    if (decision === undefined) continue;
+    const shown = (await to.page()).find(
+      ({ name, reason }) =>
+        name === patient['name'] && reason === 'follow_up_unbooked'
+    )!;
+    await to.decide(
+      shown.row!.appointmentId!,
+      decision['decision'] === 'required' ? text(decision, 'dueAt') : undefined
+    );
+  }
+}
+
+/** The result of a call again, on the row that came back without it. */
+async function redoOutcomes(to: Clinic, lists: Lists) {
+  for (const { appointmentId, contact } of lists.outcomes) {
+    const shown = (await to.page()).find(
+      ({ row }) => row?.appointmentId === appointmentId
+    );
+    if (shown !== undefined)
+      await to.called(
+        shown,
+        text(contact, 'lastOutcome') as 'reached',
+        contact['nextCallOn'] as string | undefined
+      );
+  }
+}
 
 async function redoRemovals(to: Clinic, lists: Lists) {
   for (const { action, target, data } of lists.actions) {
@@ -659,11 +955,7 @@ async function redoRemovals(to: Clinic, lists: Lists) {
         MANAGER
       );
     else if (action === 'appointment_cancelled')
-      await to.appointments.cancel(
-        target,
-        { idempotencyKey: key() },
-        FRONT_DESK
-      );
+      await to.cancel(target, data['requestedBy'] as Requester);
     else if (action === 'archive')
       await to.retention.archive(command, RELOGIN, MANAGER);
     else if (action === 'legal_hold')
@@ -735,10 +1027,15 @@ async function redoNewHolds(to: Clinic, from: Firestore, lists: Lists) {
     if (action !== 'legal_hold' || lists.deleted.includes(target)) continue;
     if ((await read(to.db, `patients/${target}`)) !== undefined) continue;
     const patient = (await read(from, `patients/${target}`))!;
+    // Only a visit that is over: he is here once the telephone call booked him.
+    const patientId = await samePerson(to.db, patient);
+    if (patientId === undefined) continue;
+    if ((await read(to.db, `patients/${patientId}`))!['legalHold'] === true)
+      continue;
     await to.retention.setLegalHold(
       {
         idempotencyKey: key(),
-        patientId: (await samePerson(to.db, patient))!,
+        patientId,
         hold: (data['result'] as { legalHold: boolean }).legalHold,
         reasonCode: text(data, 'reasonCode')
       },
@@ -749,12 +1046,8 @@ async function redoNewHolds(to: Clinic, from: Firestore, lists: Lists) {
 }
 
 async function redoMoves(to: Clinic, lists: Lists) {
-  for (const { id, startsAt } of lists.moved)
-    await to.appointments.reschedule(
-      id,
-      { idempotencyKey: key(), targetSlotId: slotAt(startsAt) },
-      FRONT_DESK
-    );
+  for (const { id, startsAt, requestedBy } of lists.moved)
+    await to.move(id, slotAt(startsAt), requestedBy);
 }
 
 /** Finds the person by what is on the paper, as staff do from the list. */
@@ -773,14 +1066,11 @@ async function redoVisits(to: Clinic, lists: Lists) {
   for (const { id, decision } of lists.visited) {
     await to.visit(id);
     if (decision !== undefined)
-      await to.appointments.recordFollowUp(
+      await to.decide(
         id,
-        {
-          idempotencyKey: key(),
-          decision: decision['decision'] as 'required',
-          ...dueOf(text(decision, 'dueAt'))
-        },
-        FRONT_DESK
+        decision['decision'] === 'required'
+          ? text(decision, 'dueAt')
+          : undefined
       );
   }
 }
@@ -845,6 +1135,7 @@ async function unexplainedJobs(
     lists.moved
       .map(({ id }) => id)
       .concat(lists.actions.map(({ target }) => target))
+      .concat(lists.overtaken.map(({ id }) => id))
   );
   for (const status of ['pending', 'in_progress'])
     for (const { data } of await rows(
@@ -904,7 +1195,18 @@ const ids = {
   movedTwice: '',
   movedThenCancelled: '',
   movedAndBack: '',
-  closedDay: ''
+  closedDay: '',
+  closedDaySeen: '',
+  broughtForward: '',
+  followUpForward: '',
+  movedLate: '',
+  cancelledToday: '',
+  cancelledTodayByClinic: '',
+  toldOfCancel: '',
+  backByClinic: '',
+  returnedDone: '',
+  returnedAgain: '',
+  noMoreCalls: ''
 };
 const people = { deleted: '', archived: '', held: '' };
 const drill = {} as {
@@ -915,6 +1217,9 @@ const drill = {} as {
   v6: Record<string, number>;
   v6Orphans: Awaited<ReturnType<typeof orphans>>;
   extraMoves: string[];
+  oldPage: readonly PageRow[];
+  newPage: readonly PageRow[];
+  calls: readonly ToCall[];
   publishAtOnce: string;
   cards: Awaited<ReturnType<typeof openCards>>;
   final: Record<string, number>;
@@ -924,6 +1229,8 @@ const drill = {} as {
 const DUE_AT = '2030-01-16T07:15:00.000Z';
 const MOVED_TO = '2030-01-10T06:00:00.000Z';
 const SEEN_DUE_AT = '2030-01-17T07:15:00.000Z';
+const AGAIN_DUE_AT = '2030-01-21T07:15:00.000Z';
+const FORWARD_DUE_AT = '2030-01-22T07:15:00.000Z';
 const BOOKED_DUE_AT = '2030-01-18T07:15:00.000Z';
 /** Saturday 2030-01-12 closes; Sunday morning opens for the people of it. */
 const CLOSED_DAY = 10;
@@ -1012,6 +1319,64 @@ async function beforeThePoint(from: Clinic) {
     '合成褚休診',
     '0912000011'
   );
+  ids.closedDaySeen = await from.book(
+    slot(CLOSED_DAY, '1230'),
+    '合成衛休診提前',
+    '0912000012'
+  );
+  ids.broughtForward = await from.book(
+    slot(7, '1400'),
+    '合成蔡提前看完',
+    '0912000013'
+  );
+  ids.movedLate = await from.book(
+    slot(0, '1330'),
+    '合成蔣今天改期',
+    '0912000014'
+  );
+  ids.cancelledToday = await from.book(
+    slot(0, '1500'),
+    '合成沈今天取消',
+    '0912000015'
+  );
+  ids.cancelledTodayByClinic = await from.book(
+    slot(0, '1530'),
+    '合成韓診所取消',
+    '0912000016'
+  );
+  ids.toldOfCancel = await from.book(
+    slot(5, '1400'),
+    '合成楊已告知',
+    '0912000017'
+  );
+  ids.backByClinic = await from.book(
+    slot(6, '1400'),
+    '合成何診所改回',
+    '0912000018'
+  );
+  // Nobody finished this one: on the page before the point, and after it.
+  await from.book(slot(-1, '1200'), '合成朱沒處理', '0912000019');
+  const seenBefore = (time: string, name: string, phone: string) =>
+    from.book(slot(-2, time), name, phone);
+  ids.returnedDone = await seenBefore('1200', '合成秦不用再回', '0912000020');
+  ids.returnedAgain = await seenBefore('1230', '合成尤還要再回', '0912000021');
+  ids.noMoreCalls = await seenBefore('1300', '合成施不要聯絡', '0912000022');
+  const early = await seenBefore('1330', '合成孔回診提前', '0912000023');
+  const undecided = await seenBefore('1400', '合成呂沒登錄', '0912000024');
+  clock = T - 2 * DAY + 240 * MINUTE;
+  await from.visit(undecided);
+  for (const id of [
+    ids.returnedDone,
+    ids.returnedAgain,
+    ids.noMoreCalls,
+    early
+  ]) {
+    await from.visit(id);
+    await from.decide(id, '2030-01-08T04:15:00.000Z');
+  }
+  ids.followUpForward = await from.followUp('2030-01-08T04:15:00.000Z', {
+    onBehalfPatientId: await patientOf(from.db, early)
+  });
   await from.drain();
   await from.syncCalendar();
 
@@ -1065,14 +1430,24 @@ async function afterThePoint(from: Clinic) {
     { idempotencyKey: key(), targetSlotId: slotAt(MOVED_TO) },
     FRONT_DESK
   );
-  const move = async (id: string, targetSlotId: string) => {
-    await from.appointments.reschedule(
-      id,
-      { idempotencyKey: key(), targetSlotId },
-      FRONT_DESK
-    );
+  const move = async (
+    id: string,
+    targetSlotId: string,
+    requestedBy: Requester = 'clinic'
+  ) => {
+    await from.move(id, targetSlotId, requestedBy);
     await from.drain();
   };
+  const callResult = async (
+    name: string,
+    outcome: 'reached' | 'do_not_contact' | 'call_later',
+    nextCallOn?: string
+  ) =>
+    from.called(
+      (await from.page()).find((row) => row.name === name)!,
+      outcome,
+      nextCallOn
+    );
   await move(ids.movedTwice, slot(2, '1500'));
   await move(ids.movedTwice, slot(2, '1600'));
   await move(ids.movedThenCancelled, slot(3, '1500'));
@@ -1085,26 +1460,67 @@ async function afterThePoint(from: Clinic) {
   await move(ids.movedAndBack, slot(4, '1400'));
   // A day closes, and its booking goes to a morning opened for it.
   await publish(from.db, OPENED);
+  await move(ids.closedDaySeen, slot(0, '1430'), 'patient');
   await move(ids.closedDay, slotAt(OPENED_AT));
   await publish(from.db, CLOSED);
 
+  // Today's: one to next week, one to a time that comes, two cancelled.
+  await move(ids.movedLate, slot(7, '1500'), 'patient');
+  await move(ids.broughtForward, slot(0, '1400'), 'patient');
+  await move(ids.followUpForward, slot(0, '1315'), 'patient');
+  await from.cancel(ids.cancelledToday, 'patient');
+  await from.cancel(ids.cancelledTodayByClinic, 'clinic');
+  await from.cancel(ids.toldOfCancel, 'clinic');
+  await callResult('合成楊已告知', 'reached');
+  // The patient knows the other time; the clinic moved it back.
+  await move(ids.backByClinic, slot(6, '1500'), 'patient');
+  await move(ids.backByClinic, slot(6, '1400'), 'clinic');
+  await callResult('合成施不要聯絡', 'do_not_contact');
+  // Waiting for a follow-up at the point; booked, and seen today.
+  const comesToday = async (source: string, minutes: number) => {
+    const at = new Date(T + (120 + minutes) * MINUTE).toISOString();
+    const id = await from.followUp(at, {
+      onBehalfPatientId: await patientOf(old, source)
+    });
+    await from.visit(id);
+    return id;
+  };
+  await from.decide(await comesToday(ids.returnedDone, 15));
+  await from.decide(await comesToday(ids.returnedAgain, 45), AGAIN_DUE_AT);
+  await from.visit(ids.followUpForward);
+  await from.decide(ids.followUpForward, AGAIN_DUE_AT);
+  await from.visit(ids.broughtForward);
+  await from.decide(ids.broughtForward, FORWARD_DUE_AT);
+  await from.visit(ids.closedDaySeen);
+  await from.decide(ids.closedDaySeen);
+
   // Seen today, told to come back, and booked again on the spot.
   await from.visit(ids.visited);
-  await from.comeBack(ids.visited, DUE_AT);
+  await from.decide(ids.visited, DUE_AT);
   await from.followUp(DUE_AT, {
     onBehalfPatientId: await patientOf(old, ids.visited)
   });
   // The same for somebody new today, and for one who has not booked it yet.
   const seen = await from.book(slot(0, '1230'), '合成新客要回診', '0912000204');
   await from.visit(seen);
-  await from.comeBack(seen, SEEN_DUE_AT);
+  await from.decide(seen, SEEN_DUE_AT);
+  await from.retention.setLegalHold(
+    {
+      idempotencyKey: key(),
+      patientId: await patientOf(old, seen),
+      hold: true,
+      reasonCode: 'other'
+    },
+    RELOGIN,
+    MANAGER
+  );
   const again = await from.book(
     slot(0, '1300'),
     '合成新客已約回診',
     '0912000205'
   );
   await from.visit(again);
-  await from.comeBack(again, BOOKED_DUE_AT);
+  await from.decide(again, BOOKED_DUE_AT);
   await from.followUp(BOOKED_DUE_AT, {
     onBehalfPatientId: await patientOf(old, again)
   });
@@ -1134,9 +1550,54 @@ async function afterThePoint(from: Clinic) {
     await from.book(slot(9, '1430'), '合成新客改期', '0912000208'),
     slot(9, '1500')
   );
+  // New: seen, and to be called no more or another day; not finished; coming
+  // this afternoon; from before the system, and cancelled by himself.
+  for (const [time, name, phone, dueAt] of [
+    ['1600', '合成新客不要聯絡', '0912000209', '2030-01-23T07:15:00.000Z'],
+    ['1630', '合成新客再打', '0912000210', '2030-01-24T07:15:00.000Z']
+  ] as const) {
+    const id = await from.book(slot(0, time), name, phone);
+    await from.visit(id);
+    await from.decide(id, dueAt);
+  }
+  // Told to come back, and archived since.
+  const gone = await from.book(slot(0, '1800'), '合成新客封存', '0912000215');
+  await from.visit(gone);
+  await from.decide(gone, '2030-01-25T07:15:00.000Z');
+  await from.drain();
+  await from.retention.archive(
+    { idempotencyKey: key(), patientId: await patientOf(old, gone) },
+    RELOGIN,
+    MANAGER
+  );
+  await callResult('合成新客不要聯絡', 'do_not_contact');
+  await callResult('合成新客再打', 'call_later', '2030-01-04');
+  await from.appointments.arrive(
+    await from.book(slot(0, '1330'), '合成新客沒按完成', '0912000211'),
+    { idempotencyKey: key() },
+    FRONT_DESK
+  );
+  await from.visit(
+    await from.book(slot(0, '1730'), '合成新客沒登錄', '0912000214')
+  );
+  await from.book(slot(0, '1500'), '合成新客下午', '0912000212');
+  await from.cancel(
+    await from.followUp('2030-01-11T04:15:00.000Z', {
+      preLaunchPatient: true,
+      intake: {
+        name: '合成新客上線前',
+        phone: '0912000213',
+        birthDate: '--05-20',
+        nationality: 'domestic'
+      }
+    }),
+    'patient'
+  );
   wait(1);
   await from.book(slot(9, '1200'), '合成新客甲', '0912000201');
   await from.book(slot(9, '1230'), '合成新客乙', '0912000202');
+  // Ten to three in the afternoon, when the writes stop.
+  clock = T + 290 * MINUTE;
   await from.drain();
   await from.syncCalendar();
   // The last one: written, but its job never went out.
@@ -1187,20 +1648,27 @@ async function runDrill() {
 
   // §4.3.1 step 7.3: the lists, before anything opens.
   drill.lists = await listChanges(old, restored);
+  // §4.3.1 step 2: the page of the old system, copied before the switch.
+  drill.oldPage = await from.page();
 
   // Steps 7.4 and 7.5: open for a short while and redo it all.
+  clock = T + 390 * MINUTE;
   await to.maintenance('open', new Date(clock + 120 * MINUTE).toISOString());
+  drill.lists = lookAtTheTimeAgain(drill.lists);
   // The final hours at once are refused: a booking is still on the closed day.
   drill.publishAtOnce = await publish(restored, drill.lists.schedule!).then(
     () => 'published',
     (error: unknown) => (error as { code: string }).code
   );
+  await cancelOldTimes(to, drill.lists);
   await publishOpenings(to, drill.lists);
   await redoMoves(to, drill.lists);
   await redoRemovals(to, drill.lists);
   await publish(restored, drill.lists.schedule!);
   await redoPermanentDeletions(to, old, drill.lists);
   await redoVisits(to, drill.lists);
+  await redoInstructions(to, drill.lists);
+  await redoOutcomes(to, drill.lists);
   // Marked first: a rebuilt booking gets an event that looks the same.
   for (const { id } of drill.lists.added.filter((row) => row.hasOldEvent)) {
     const eventId = calendarEventIdForAppointment(id);
@@ -1213,13 +1681,18 @@ async function runDrill() {
   }
   await redoBookings(to, drill.lists);
   await redoNewHolds(to, old, drill.lists);
-  // The front desk telephones, and books whoever has to come back.
-  for (const listed of drill.lists.toCall)
-    if (listed.dueAt !== undefined)
+  // The front desk telephones. Whoever the page has by now is crossed out.
+  drill.newPage = await to.page();
+  drill.calls = drill.lists.toCall.filter(
+    ({ patient }) => !drill.newPage.some(({ name }) => name === patient['name'])
+  );
+  for (const listed of drill.calls)
+    if (listed.dueAt !== undefined && listed.nextCallOn === undefined)
       await to.followUp(listed.dueAt, {
         preLaunchPatient: true,
         intake: intakeOf(listed)
       });
+  await redoNewHolds(to, old, drill.lists);
 
   // Step 7.6, V5: one synthetic visit today, one booked and cancelled.
   const today = await to.book(slot(0, '1700'), '合成驗證甲', '0912000301');
@@ -1277,6 +1750,8 @@ async function runDrill() {
   // Not to be redone: settle the card. The event of a cancelled booking goes,
   // the one of a visit that is over stays.
   for (const listed of [...drill.lists.past, ...drill.lists.cancelled]) {
+    // Archiving him took his event off the calendar: nothing to settle.
+    if (onCalendar(listed.id) === undefined) continue;
     const card = drill.cards.find(
       ({ appointmentId }) => appointmentId === listed.id
     )!;
@@ -1298,7 +1773,10 @@ async function runDrill() {
       drill.extraMoves.push(event.title.slice(0, 2));
       await deleteByHand(event.id);
     }
-    if (event.kind === 'followup' && owner === undefined)
+    if (
+      event.kind === 'followup' &&
+      (owner === undefined || owner['status'] === 'cancelled')
+    )
       await deleteByHand(event.id);
   }
   wait(15);
@@ -1335,8 +1813,8 @@ describe('the restore runbook, followed once from stop to calendar', () => {
   it('passes V1 to V3 on the copy and lists everything after the point', () => {
     expect(drill.report.overall).toBe('PASS');
     expect(drill.report.checks.V1.collections['appointments']).toEqual({
-      expected: 18,
-      actual: 18
+      expected: 32,
+      actual: 32
     });
     expect(drill.lists.deleted).toEqual([people.deleted]);
     expect(drill.lists.actions.map(({ action }) => action)).toEqual([
@@ -1344,14 +1822,25 @@ describe('the restore runbook, followed once from stop to calendar', () => {
       'archive',
       'legal_hold',
       'appointment_deleted',
-      'appointment_cancelled',
+      // Moved then cancelled; two of today; and the one told of it.
+      ...Array<string>(4).fill('appointment_cancelled'),
       'legal_hold',
+      'legal_hold',
+      // New: cancelled by the clinic, archived, and cancelled by himself.
+      'appointment_cancelled',
+      'archive',
       'appointment_cancelled'
     ]);
     expect(
       drill.lists.moved.map(({ id }) => id).sort(),
       'moved and back is where it was'
-    ).toEqual([ids.moved, ids.movedTwice, ids.closedDay].sort());
+    ).toEqual([ids.moved, ids.movedTwice, ids.closedDay, ids.movedLate].sort());
+    expect(
+      drill.lists.overtaken.map(({ id }) => id).sort(),
+      'moved to a time that is over'
+    ).toEqual(
+      [ids.closedDaySeen, ids.broughtForward, ids.followUpForward].sort()
+    );
     expect(
       drill.lists.added.map(({ patient, hasOldEvent }) => [
         patient['name'],
@@ -1407,10 +1896,101 @@ describe('the restore runbook, followed once from stop to calendar', () => {
       expect(onCalendar(id)).toBeUndefined();
   });
 
+  it('loses nobody the old follow-up page asked to call', () => {
+    const named = ({ name, reason }: PageRow) => `${name} ${reason}`;
+    const shown = drill.newPage.map(named);
+    const onPaper = drill.calls.map(
+      ({ patient, why }) => `${text(patient, 'name')} ${why}`
+    );
+    expect(drill.oldPage).toHaveLength(17);
+    expect(
+      drill.oldPage
+        .map(named)
+        .filter((row) => !shown.includes(row) && !onPaper.includes(row))
+    ).toEqual([]);
+    // And nobody is called who should not be.
+    const before = drill.oldPage.map(named);
+    expect(shown.filter((row) => !before.includes(row))).toEqual([]);
+    expect(
+      onPaper.filter((row) => !before.includes(row)),
+      'came and was not finished; his time passed during the restore'
+    ).toEqual(['合成新客沒按完成 arrived', '合成新客下午 late']);
+  });
+
+  it('cancels the time a booking left when the new one is over', async () => {
+    for (const { id } of drill.lists.overtaken) {
+      expect(await read(restored, `appointments/${id}`)).toMatchObject({
+        status: 'cancelled'
+      });
+      expect(
+        drill.cards.map(({ appointmentId }) => appointmentId)
+      ).not.toContain(id);
+    }
+    const [booking] = await rows(
+      restored
+        .collection('appointments')
+        .where('startsAt', '==', FORWARD_DUE_AT)
+    );
+    expect(booking?.data).toMatchObject({
+      bookingKind: 'follow_up',
+      status: 'confirmed'
+    });
+  });
+
+  it('puts what the doctor said since on the visit that came back', async () => {
+    const state = async (name: string) => {
+      const [patient] = await rows(
+        restored.collection('patients').where('name', '==', name)
+      );
+      const data = await read(
+        restored,
+        `patient_follow_up_states/${patient!.id}`
+      );
+      return [
+        data?.['required'],
+        (
+          await read(
+            restored,
+            `follow_ups/${text(data, 'sourceAppointmentId')}`
+          )
+        )?.['dueAt']
+      ];
+    };
+    expect(await state('合成秦不用再回')).toEqual([false, null]);
+    expect(await state('合成尤還要再回')).toEqual([true, AGAIN_DUE_AT]);
+    expect(await state('合成孔回診提前')).toEqual([true, AGAIN_DUE_AT]);
+  });
+
+  it('moves and cancels the bookings of today after their time', async () => {
+    expect(await read(restored, `appointments/${ids.movedLate}`)).toMatchObject(
+      {
+        status: 'confirmed',
+        startsAt: (await read(old, `appointments/${ids.movedLate}`))![
+          'startsAt'
+        ] as string
+      }
+    );
+    for (const id of [ids.cancelledToday, ids.cancelledTodayByClinic])
+      expect(await read(restored, `appointments/${id}`)).toMatchObject({
+        status: 'cancelled'
+      });
+  });
+
   it('telephones the new client who was told to come back', async () => {
-    expect(drill.lists.toCall.map(({ patient }) => patient['name'])).toEqual([
-      '合成新客要回診',
-      '合成新客被取消'
+    expect(
+      drill.calls.map(({ patient, why }) => [patient['name'], why])
+    ).toEqual([
+      ['合成韓診所取消', 'cancelled'],
+      ['合成何診所改回', 'rescheduled'],
+      ['合成新客被取消', 'cancelled'],
+      ['合成新客改期', 'rescheduled'],
+      ['合成蔡提前看完', 'follow_up_unbooked'],
+      ['合成新客要回診', 'follow_up_unbooked'],
+      ['合成新客再打', 'follow_up_unbooked'],
+      ['合成新客上線前', 'follow_up_unbooked'],
+      ['合成新客沒按完成', 'arrived'],
+      ['合成新客沒登錄', 'undecided'],
+      ['合成新客下午', 'late']
     ]);
     const booking = (
       await rows(
@@ -1436,10 +2016,13 @@ describe('the restore runbook, followed once from stop to calendar', () => {
   });
 
   it('holds the new client again', async () => {
-    const [patient] = await rows(
-      restored.collection('patients').where('name', '==', '合成新客保全')
-    );
-    expect(patient?.data).toMatchObject({ legalHold: true });
+    // The second one is back only once the telephone call booked him.
+    for (const name of ['合成新客保全', '合成新客要回診']) {
+      const [patient] = await rows(
+        restored.collection('patients').where('name', '==', name)
+      );
+      expect(patient?.data, name).toMatchObject({ legalHold: true });
+    }
   });
 
   it('closes the day after its booking moved to the morning opened for it', async () => {
@@ -1457,25 +2040,32 @@ describe('the restore runbook, followed once from stop to calendar', () => {
     expect(
       await read(restored, `appointments/${ids.movedThenCancelled}`)
     ).toMatchObject({ status: 'cancelled' });
-    // Twice, cancelled, there and back, and the new booking that moved.
-    expect(drill.extraMoves).toEqual(Array(4).fill('改期'));
+    // Twice, cancelled, there and back twice, the new booking that moved, and
+    // the three whose old time was cancelled.
+    expect(drill.extraMoves).toEqual(Array(8).fill('改期'));
   });
 
   it('explains every difference of V6, and has none left but the past', async () => {
     const replaced = drill.lists.added.filter((row) => row.hasOldEvent);
-    const { past, cancelled } = drill.lists;
+    const { cancelled } = drill.lists;
+    // Archiving took the event of one of them off the calendar.
+    const past = drill.lists.past.filter(
+      ({ patient }) => patient['archivedAt'] === undefined
+    );
+    expect(past).toHaveLength(drill.lists.past.length - 1);
     expect(
       drill.v6Orphans
         .filter(({ kind }) => kind === 'main')
         .map(({ owner }) => owner)
         .sort()
     ).toEqual([...replaced, ...past, ...cancelled].map(({ id }) => id).sort());
-    // Plus the "moved" event of the new booking, and the reminder of the visit
-    // of today; the three moved bookings of before have one each too many.
+    // Plus the "moved" event of the new booking. The bookings of before have
+    // one of those too many each; the reminders are of the six visits of today
+    // whose patient has to come back.
     expect(drill.v6).toEqual({
       no_orphan_events: replaced.length + past.length + cancelled.length + 1,
-      reschedule_events: 3,
-      follow_up_events: 1
+      reschedule_events: 7,
+      follow_up_events: 6
     });
     expect(
       drill.cards
