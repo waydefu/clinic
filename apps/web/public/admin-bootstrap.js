@@ -976,7 +976,7 @@ function writeMessage(text, tone = 'info', anchorId, retry, aside = false) {
  * 送出一個動作：按鈕停用、寫結果、沒做成時附「重試」。`about` 是對誰做的（「林淑芬
  * 12月28日（一）10:00」，或只有名字）：沒做成的那一句前面加上它，同時在做兩位時才分得出來。
  * 按下去的時候就要算好；等的時候可能改了時間或被刪掉。`shownElsewhere(error)`：沒做成的原因
- * 已經寫在別處，按鈕旁邊不再寫，頂端只留給報讀。
+ * 已經寫在別處，按鈕旁邊不再寫，頂端只留給報讀。`besideOnly`：只寫在按鈕旁邊，頂端只留給報讀。
  */
 async function runUiAction({
   control,
@@ -987,7 +987,8 @@ async function runUiAction({
   action,
   onSuccess,
   failureMessage,
-  shownElsewhere
+  shownElsewhere,
+  besideOnly
 }) {
   // 底部的條和頂端的訊息會因為多一句、少一句變高變矮：眼前的內容不動，按鈕留在手指底下。
   const steady = (change) =>
@@ -1057,23 +1058,21 @@ async function runUiAction({
             action,
             onSuccess,
             failureMessage,
-            shownElsewhere
+            shownElsewhere,
+            besideOnly
           });
   const { error } = outcome;
-  const elsewhere = shownElsewhere?.(error) === true;
-  // 等的時候換到別頁：寫著原因的地方看不到，頂端照常寫。
-  const aside = elsewhere && elements[activePanel]?.contains(control);
-  steady(() =>
-    message(
+  steady(() => {
+    const said =
       failureMessage === undefined
         ? named(about, error.message, '：')
-        : named(about, failureMessage(error)),
-      'error',
-      elsewhere ? undefined : anchorId,
-      retry,
-      aside
-    )
-  );
+        : named(about, failureMessage(error));
+    const elsewhere = shownElsewhere?.(error) === true;
+    // 等的時候換到別頁：寫著原因的地方看不到，頂端照常寫。
+    const aside =
+      (elsewhere || besideOnly) && elements[activePanel]?.contains(control);
+    message(said, 'error', elsewhere ? undefined : anchorId, retry, aside);
+  });
   // 可以重試時焦點給「重試」：先前從 body 要按 33 次 Tab 才到（WS-2）。
   restoreFocus(
     retry &&
@@ -2651,7 +2650,7 @@ const CARD_ACTIONS = {
     path: 'cancel',
     pending: '取消中…',
     working: '正在取消預約，請稍候。',
-    done: (who) => `${who}的預約已取消並釋放時段。`,
+    done: (who) => `${who} 的預約已取消並釋放時段。`,
     failed: '未取消',
     body: ({ changeRequestedBy }) => ({ changeRequestedBy })
   },
@@ -2659,7 +2658,7 @@ const CARD_ACTIONS = {
     path: 'patient-flag',
     pending: '處理中…',
     working: '正在加上注意標記，請稍候。',
-    done: (who) => `已在${who}加上注意標記，櫃台會看到提醒。`,
+    done: (who) => `已在${who} 加上注意標記，櫃台會看到提醒。`,
     failed: '未加上注意標記',
     body: ({ reason }) => ({ flagged: true, reason })
   },
@@ -2669,7 +2668,7 @@ const CARD_ACTIONS = {
     working: '正在改回還沒到診，請稍候。',
     // 到診會把「要打電話」那一件結掉；舊版伺服器不回這一欄，也不會放回，照舊提醒。
     done: (who) =>
-      `${who}已改回還沒到診。` +
+      `${who} 已改回還沒到診。` +
       (contactReopened === true
         ? '要打電話通知客人的那一件已回到「要聯絡的客人」。'
         : contactReopened === false
@@ -2717,7 +2716,7 @@ function runCardAction(kind, id, payload, control) {
   });
 }
 const keptMessage = (id) =>
-  `${appointmentTarget(state, id)}還有沒存的內容，先幫你留著；再打開這一筆就會接回來。`;
+  `${appointmentTarget(state, id)} 還有沒存的內容，先幫你留著；再打開這一筆就會接回來。`;
 const cardDeps = {
   getState: () => state,
   confirm: (text, options) => confirmDialog(text, options),

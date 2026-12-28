@@ -102,9 +102,13 @@ export function createWorkbenchSync({
         if (pending !== undefined && writing === 0) report(true);
       };
     },
-    // 409：別台已改過資料，立刻重讀。
+    // 409：別台已改過資料，立刻重讀。正在讀的那一次是送出途中讀的，不知道沒有收下，讀完再讀。
     afterFailure: (error) =>
-      error?.code === 'CONFLICT' ? refresh() : undefined,
+      error?.code !== 'CONFLICT'
+        ? undefined
+        : inflight === undefined
+          ? refresh()
+          : inflight.then(refresh),
     refreshIfStale: (ms) => (now() - lastAt > ms ? refresh() : undefined),
     // 本機剛寫入成功並自行套用：先前暫存的資料已過時。
     discard: () => {

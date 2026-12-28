@@ -588,6 +588,7 @@
 .st-dock-main > .status-chip {
   color: var(--ink);
   font-size: var(--text-body);
+  line-height: var(--leading-body);
 }
 
 /* 條太高、要在裡面捲時（放大文字），兩顆按鈕黏在條的底部，一直按得到。 */
@@ -617,6 +618,14 @@
   position: absolute;
 }
 
+.st-dock[data-more] > .st-dock-actions::after {
+  bottom: calc(100% + var(--space-2xs));
+  content: '';
+  inset-inline-start: calc(50% - var(--space-2xs));
+  pointer-events: none;
+  position: absolute;
+}
+
 /* 說明排在最上面：多一句時往上長，「放棄」「發布」留在原來的位置。 */
 .st-dock > .form-status,
 .st-dock > .st-blocked {
@@ -636,6 +645,12 @@
   position: absolute;
   white-space: nowrap;
   width: 1px;
+}
+
+/* 公告沒讀到：空的表單看起來像真的沒有公告，只留那一句。 */
+#announcement-form[data-unread] > :not(.form-status),
+#announcement-form[data-unread] + .st-preview {
+  display: none;
 }
 
 .st-blocked {
@@ -1094,6 +1109,11 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 
   .st-dock-actions > .button {
     flex: 1 1 0;
+  }
+
+  /* 沒發布成的那一句已經說了還沒發布：不再寫一次，留位置給原因和「看差異」。 */
+  .st-dock:has(> .st-blocked:not([hidden])) .status-chip {
+    display: none;
   }
 
   html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {

@@ -102,10 +102,10 @@ const nhiCardAction = (nhiCardMissing, done) => ({
 /** 只有卡片裡按得到的動作怎麼送出：放在這裡，工作臺第一次打開不用下載。 */
 export const CARD_PLANS = Object.freeze({
   ...IDENTITY_ACTIONS,
-  nhi_card_set: nhiCardAction(true, (who) => `已補記${who}本次未帶健保卡。`),
+  nhi_card_set: nhiCardAction(true, (who) => `已補記${who} 本次未帶健保卡。`),
   nhi_card_clear: nhiCardAction(
     false,
-    (who) => `已拿掉${who}的未帶健保卡註記。`
+    (who) => `已拿掉${who} 的未帶健保卡註記。`
   )
 });
 
@@ -157,7 +157,11 @@ export function cardActions(
   if (find && unstarted) add('arrive', '到診', 'check');
   if (find && status === 'arrived') add('complete', '完成看診', 'check');
   if (status === 'arrived')
-    add('complete_without_card', '完成看診（未帶卡）', 'check');
+    add(
+      'complete_without_card',
+      `<span>${phraseBreaks('完成看診（未帶卡）')}</span>`,
+      'check'
+    );
   if (find && status === 'completed' && decision === undefined && canFollowUp)
     add('follow_up_confirm', '登錄回診', 'refresh');
   if (waiting && canFollowUp) {
@@ -378,7 +382,7 @@ const panelsHtml = (appointment) => {
       ([kind, { hint, ask, reasons, submit }]) =>
         `<div data-client-form class="appt-panel" data-appointment-form="${kind}" hidden><p class="appt-hint">${hint}</p><label class="appt-revert-field">${ask}${reasonSelect(reasons)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('先不處理')}<button class="button button-primary" type="submit">${submit}</button></div></div>`
     ),
-    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field"><span>${phraseBreaks('為什麼要<wbr>改回<wbr>還沒到診？')}</span>${reasonSelect(REVERT_REASONS)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('不改回')}<button class="button button-primary" type="submit">${NOT_YET}</button></div></div>`
+    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><p class="appt-hint">${phraseHtml('這一筆會變回還沒到診，預約時間不變；客人到了再按一次「到診」。')}</p><label class="appt-revert-field"><span>${phraseBreaks('為什麼要<wbr>改回<wbr>還沒到診？')}</span>${reasonSelect(REVERT_REASONS)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('不改回')}<button class="button button-primary" type="submit">${NOT_YET}</button></div></div>`
   ].join('');
 };
 

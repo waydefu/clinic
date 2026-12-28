@@ -1492,6 +1492,43 @@ test.describe('預約卡片', () => {
       await whole(panel.locator('label'), send);
     });
 
+  for (const [width, zoom] of [
+    [320, false],
+    [390, true],
+    [320, true]
+  ] as const)
+    test(`「完成看診（未帶卡）」：括號整段一起換行，確認框也是（${width}px，文字 ${zoom ? 200 : 100}%）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { role: 'admin', width });
+      await showPanel(page, 'appointments-section');
+      if (zoom) await doubleText(page);
+      const card = row(page, '蔡雅婷', '#appointments');
+      await openCard(card);
+      const whole = async (part: Locator) => {
+        await part.scrollIntoViewIfNeeded();
+        const lines = await linesOf(part);
+        expect(lines.some((text) => text.includes('（未帶卡）'))).toBe(true);
+        const { x, right } = await box(part);
+        expect(x).toBeGreaterThanOrEqual(0);
+        expect(right).toBeLessThanOrEqual(width);
+      };
+      const button = card.locator(
+        '[data-appointment-action="complete_without_card"]'
+      );
+      await expect(button).toHaveAccessibleName('完成看診（未帶卡）');
+      await whole(button);
+      await button.click();
+      const dialog = page.locator('.confirm-dialog');
+      await expect(dialog).toBeVisible();
+      const title = dialog.locator('.confirm-dialog-title');
+      // 最窄又放大時標題整段比一行還寬：可以在裡面斷，但問號不會自己掉到下一行。
+      if (width === 320 && zoom)
+        expect((await linesOf(title)).at(-1)).toMatch(/）？$/);
+      else await whole(title);
+      await whole(dialog.locator('.button-primary'));
+    });
+
   for (const [name, open, form, close] of [
     [
       '取消',

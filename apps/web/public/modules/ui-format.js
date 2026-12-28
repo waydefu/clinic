@@ -14,7 +14,7 @@ export function escapeHtml(value) {
  * 斷開，靠 `.phrase` 和 `.cut` 後面那個不會唸出來的換行點（workbench.css）。`html` 已經跳脫過。
  */
 const LETTER = '(?:&[^;\\s]+;|\\d+|[^<>&\\s])';
-const GAP = '[ –—／/·:：（）「」『』，、；。]';
+const GAP = '[ –—／/·:：（）「」『』，、；。？]';
 const GLUED = new RegExp(
   `((?:${LETTER})?(?:${GAP}+${LETTER})+${GAP}*|${LETTER}${GAP}+)`,
   'g'
@@ -41,7 +41,7 @@ export const phraseBreaks = (html) => {
   let piece = '';
   for (const part of html
     .replace(
-      /<wbr>|年(?=\d)|[，、；：。]|）(?=[^\s，、；：。）<])|過了時間(?=還沒)|(?=（)|:\d\d (?=[^\s\d])/g,
+      /<wbr>|年(?=\d)|[，、；：。]|）(?=[^\s，、；：。？）<])|過了時間(?=還沒)|(?=（)|:\d\d (?=[^\s\d])/g,
       (match) => (match === '<wbr>' ? CUT : `${match}${CUT}`)
     )
     .split(CUT)) {

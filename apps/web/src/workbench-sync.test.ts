@@ -115,6 +115,14 @@ describe('workbench sync', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it('409 的時候正在讀：讀完再讀一次，那一次才知道沒有收下', async () => {
+    const { read, apply, sync } = setup();
+    const first = sync.refresh();
+    await Promise.all([first, sync.afterFailure({ code: 'CONFLICT' })]);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(apply).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the screen and says so when the read fails', async () => {
     const apply = vi.fn();
     const onStatus = vi.fn();
