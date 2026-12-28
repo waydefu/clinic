@@ -2517,9 +2517,10 @@ elements['week-view'].addEventListener('click', async (event) => {
   setWeekOpenId(id);
   renderWeek();
   // 展開的過程中週格若被別處重畫，卡片會接到已經換掉的那一列：再接一次。
-  let opened = await openCardFor(id);
+  let opened = await openCardFor(id, press);
   if (press !== cardPress) return;
-  if (opened && module.openCardId() !== id) opened = await openCardFor(id);
+  if (opened && module.openCardId() !== id)
+    opened = await openCardFor(id, press);
   if (opened) {
     // 載得慢時，人可能已經按到別處：焦點還在剛按的那一格才移過去。
     const now = document.activeElement;
@@ -2661,12 +2662,13 @@ function cardRow(id) {
 }
 
 /** 把那一筆預約的列展開成卡片；那一列不在畫面上（被篩掉、在別頁）就回 false。 */
-async function openCardFor(id) {
+async function openCardFor(id, press = ++cardPress) {
   // 每次等完才找那一列：等的時候清單可能重畫，先找到的那一列就不在畫面上了。
   const from = activePanel;
   const module = await loadCard();
-  // 下載時換到別頁了：不在新的一頁自己打開。
-  if (module === undefined || activePanel !== from) return false;
+  // 下載時換到別頁、又按了別的：不打開。
+  if (module === undefined || press !== cardPress || activePanel !== from)
+    return false;
   const shown = cardRow(id);
   if (shown === undefined) return false;
   // 開著別張、有沒存的內容會先問。
@@ -2693,11 +2695,14 @@ onRows('click', async (event) => {
   const trigger = event.target.closest('[data-appointment-open]');
   if (trigger === null) return;
   const id = trigger.dataset.appointmentOpen;
+  const from = activePanel;
   const press = ++cardPress;
   const module = await loadCard();
-  if (module === undefined || press !== cardPress) return;
+  // 下載時換到別頁、又按了別的：不打開。
+  if (module === undefined || press !== cardPress || activePanel !== from)
+    return;
   if (trigger.closest('.is-open') !== null) await module.closeAppointmentCard();
-  else await openCardFor(id);
+  else await openCardFor(id, press);
 });
 onRows('click', async (event) => {
   const button = event.target.closest('[data-card-reschedule]');
