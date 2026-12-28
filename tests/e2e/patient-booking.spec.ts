@@ -19,6 +19,7 @@ import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
 import { linesOf, pulledDown } from './support/line-breaks.js';
 import { doubleText } from './support/text-size.js';
 import { FAILURES, failing } from './support/failing-file.js';
+import { probe } from './support/zz-probe';
 
 for (const how of FAILURES)
   test(`預約頁的程式沒有下載到（${how}）：網路好了，客人重新整理就打得開`, async ({
@@ -2892,3 +2893,15 @@ test.describe('瀏覽器的返回', () => {
     await expect(step(page, 2)).toBeVisible();
   });
 });
+
+/* 暫時的實驗，查完就刪。 */
+for (const [name, options] of Object.entries({
+  'destroy-asked': {},
+  'destroy-ended': { wait: 'ended' },
+  'destroy-close-asked': { close: true },
+  'destroy-none': { theme: 'none' },
+  'rst-asked': { how: 'rst' },
+  '503-asked': { how: '503' },
+  'destroy-twice-asked': { theme: 'twice' }
+}))
+  test(`實驗 ${name}`, async () => probe(name, options));
