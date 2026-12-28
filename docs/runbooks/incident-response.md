@@ -62,7 +62,7 @@ production 權限與告警仍未演練。上線前必須做一次完整 tabletop
 先讓患者與診所能運作，再找原因。下列是需要各自授權與驗證的處置選項，
 不是本 source 已提供的操作開關：
 
-- 需要停寫時，使用已部署、經核准且有 runtime 證據的維護控制；
+- 需要停寫時，照[備份與還原 runbook 的「停止寫入的步驟」](backup-and-restore.md#停止寫入的步驟)做，指令與怎樣算停好都在那裡；
 - 回滾到前一個 revision（照 [Stage E 營運 runbook 的 Rollback](stage-e-operational.md#rollback)，切流量前要先處理不開放的時段）；
 - 暫停 worker 排程，避免錯誤狀態被投影到日曆；
 - 櫃台改用紙本，事後補登。

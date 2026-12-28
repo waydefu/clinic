@@ -35,9 +35,9 @@ readable、pending outbox resumes safely。本輪不 apply。
 | Secret Manager | 版本保留 | 服務無法連外部系統 |
 | Terraform state | GCS bucket 版本控管 | 基礎設施無法安全變更 |
 | Hosting 產物 | Hosting 版本保留 | 可由 repository 重建，影響最小 |
-| Google 日曆 | **不備份** | 日曆是投影，可由 Firestore 重建（見 §6） |
+| Google 日曆 | **不備份** | 日曆是投影，內容都來自 Firestore；還原後要人工對齊（見 §6） |
 
-最後一列是刻意的設計：日曆不是真相來源，備份它沒有意義，重建它才有意義。
+最後一列是刻意的設計：日曆不是真相來源，備份它沒有意義。但在有重建工具之前，還原後要照 §6 逐筆處理。
 
 ## 2. RTO / RPO 目標
 
@@ -68,20 +68,61 @@ whole-project 與 regional failure。** 目前仍沒有 cloud 演練證明可達
 | 備份位置 | 與 database 同區（跨境屬 D-001～D-003） |
 | 刪除保護 | database 開啟 |
 
-檢查指令（只列出排程與已經存在的備份，不做任何變更）：
+### 確認備份還在（只讀，不做任何變更）
 
-```bash
-gcloud firestore backups schedules list --database='(default)' --project=<isolated C1 project id> --format=json
-gcloud firestore backups list --location=asia-east1 --project=<isolated C1 project id> --format=json
-```
+在倉庫根目錄做。輸出放在倉庫外的私有資料夾，不要 commit。（未演練）
 
-`pnpm inspect:internal-test-backup` 除了資料庫設定與每日排程，也要求真的有備份。快照檔的 `backups`
-放第二個指令的輸出；沒放就不通過。裡面要有這個專案 `(default)` 資料庫、狀態 `READY`、備份時間
-（`snapshotTime`）在 48 小時內的備份。48 小時的由來：備份每日一次、每天時間不同，相鄰兩份最多可能
-差將近兩天，再久就是漏了一天。每週排程要在上面的輸出裡自己確認。
+1. 印出三個查詢指令：
 
-指令與欄位依官方文件（2026-12-23 查）：
-[gcloud firestore backups list](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/backups/list)、
+   ```bash
+   corepack pnpm inspect:internal-test-backup -- commands <C1 專案編號>
+   ```
+
+   **算過：** 印出三行 `gcloud firestore …`，依序是資料庫、備份排程、備份清單。印 `Usage` 就是少打專案編號。
+
+2. 一行一行貼上執行，每一行後面加上輸出檔：第一行 `> <私有資料夾>/databases.json`、第二行
+   `> <私有資料夾>/schedules.json`、第三行 `> <私有資料夾>/backups.json`。
+
+   **算過：** 三個指令都沒有錯誤訊息。出現 `PERMISSION_DENIED` 就先補讀取權限，不要往下。
+
+3. 把三個檔合成一個：
+
+   ```bash
+   FOLDER=<私有資料夾> PROJECT=<C1 專案編號> node -e '
+   const { readFileSync, writeFileSync } = require("node:fs");
+   const { FOLDER, PROJECT } = process.env;
+   const read = (name) => JSON.parse(readFileSync(`${FOLDER}/${name}.json`, "utf8"));
+   writeFileSync(`${FOLDER}/snapshot.json`, JSON.stringify({
+     projectId: PROJECT,
+     databases: read("databases"),
+     backupSchedules: read("schedules"),
+     backups: read("backups")
+   }));'
+   ```
+
+   **算過：** 沒有錯誤訊息，資料夾裡多了 `snapshot.json`。
+
+4. 檢查：
+
+   ```bash
+   corepack pnpm inspect:internal-test-backup -- inspect <私有資料夾>/snapshot.json
+   ```
+
+   **算過：** `result.ok` 是 `true`。是 `false` 就看 `issues`：
+
+   - `found no READY backup` 或 `older than 48 hours`：現在沒有可用的新備份，照
+     [stage-e-operational.md](stage-e-operational.md)「Backup restore」處理。
+   - `requires PITR`、`delete protection`、`daily schedule`：設定不見了，請負責人補回來。
+   - `found no (default) database`：多半是第 2 步的檔放錯或專案打錯，重做一次。
+
+檢查要求這個專案 `(default)` 資料庫有狀態 `READY`、備份時間（`snapshotTime`）在 48 小時內的備份。
+48 小時的由來：備份每日一次、每天時間不同，相鄰兩份最多可能差將近兩天，再久就是漏了一天。每週排程
+不在檢查內，要自己看 `schedules.json` 裡有沒有 `weeklyRecurrence`。
+
+指令與欄位依官方文件（2026-12-28 查）：
+[databases list](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/databases/list)、
+[backups schedules list](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/backups/schedules/list)、
+[backups list](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/backups/list)、
 [Backup 資源](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.locations.backups)。
 
 官方限制與 Terraform schedule shape 見
@@ -108,38 +149,179 @@ gcloud firestore backups list --location=asia-east1 --project=<isolated C1 proje
 MAINTENANCE_WRITE_QUIESCENCE = RUNTIME_PROOF_REQUIRED
 ```
 
-`ControlledMaintenanceGate` 已取代 AppModule 的 `StaticMaintenanceGate(false)`；
-沒有接 reader 的預設是 unknown／503。共用到期控制與 API／worker 的來源准入、
-callback 計數只證明可測邊界，不是已部署的全域維護旗標。合成 HTTP 測試中的
-`SERVICE_UNAVAILABLE`、前端維護畫面或 IP-001 gate 關閉，都不能當作所有寫入已停止的證據。
-預約頁暫停（`platform_controls/maintenance`）也不是停寫：已登入的員工仍可讀名單（會更新登入的
-`lastSeenAt`）與登出（寫 `revokedAt` 並撤銷該帳號的登入）。
+停止寫入靠資料庫裡的一份文件 `platform_controls/maintenance`。API 與兩支背景程式（outbox worker、
+日曆同步 worker）啟動時都接上它，每次要做事之前重讀一次；不是明確開放就不做。舊的
+`StaticMaintenanceGate` 只留給測試相容，不能拿來操作。
 
-只在另行核准的 exact-SHA isolated 操作包內，確認已部署的共用控制、所有
-相關 API instance／寫入路徑與 worker 的停寫／排空證據，再繼續 §4.3。
-必須暫停 worker 排程，並確認已執行的工作不再寫入或投影舊狀態；單純停止
-新觸發不等於排空。若旗標未接線、控制不可操作或證據不足，狀態是
-**BLOCKED**：不得跳過停寫前置，也不得開始 restore、切換連線或宣稱已止血。
-本 source／單元測試不提供這份 runtime 證據，亦不授予任何 cloud 操作權限。
+#### 停止寫入的步驟
 
-既有 `MaintenanceControlPort`／`setMaintenanceControl` 保留布林來源相容，不是新到期
-快照的 operational write API，也不能重新開啟預設 gate。
-[共用停寫來源候選](../plans/2026-11-02-sol-maintenance-source-control.md) 的 reader 尚未接實際 store；
-單一 process 的 callback 計數、API hooks 與合成排空測試不是分散式鎖、取消證明或全域零寫入。
-store 權限、並行寫入控制、所有 writer／instance 的接線與外部效果排空仍須另核；
-控制讀回成功或 callback 數歸零都不得解鎖 §4.3。
+> **未演練。** 由負責人在核准的窗口執行；本文件不授權執行。`<…>` 自己填，不要寫進倉庫。
+
+**準備**（在核准的 commit、倉庫根目錄，同一個終端機做到底）：
+
+```bash
+gcloud auth application-default login
+corepack pnpm install --frozen-lockfile
+corepack pnpm --filter @beauessence/contracts --filter @beauessence/domain run build
+export GOOGLE_CLOUD_PROJECT=<C1 專案編號>
+unset FIRESTORE_DATABASE_ID
+```
+
+最後一行表示操作 `(default)`。以前已經切換過資料庫的，改成 `export FIRESTORE_DATABASE_ID=<現在用的資料庫>`。
+
+1. **先看現在的狀態**（只讀）：
+
+   ```bash
+   node scripts/maintenance-control.mjs status
+   ```
+
+   **算過：** 印出一行 JSON，`database` 是現在用的資料庫。`state` 有三種：`open` 開放中、`paused` 已暫停、
+   `blocked` 文件不見、過期或格式不對（這時連員工讀名單都會被擋）。
+
+2. **暫停預約頁。** 先試跑，看清楚會寫什麼，再加 `--apply`：
+
+   ```bash
+   node scripts/maintenance-control.mjs close
+   node scripts/maintenance-control.mjs close --apply
+   ```
+
+   **算過：** 第二個指令的 `state` 是 `paused`，而且 `verified` 是 `true`。`verified` 是 `false` 或只有錯誤訊息，
+   就跑一次 `status` 看現在是什麼，再重做；一直不行就是 **BLOCKED**。
+
+3. **暫停三支排程。** 先照 [stage-e-operational.md](stage-e-operational.md#刻意停掉排程之前) 建好告警的 snooze：
+
+   ```bash
+   gcloud scheduler jobs pause internal-test-outbox-drain --location=asia-east1 --project=<C1 專案編號>
+   gcloud scheduler jobs pause internal-test-calendar-sync --location=asia-east1 --project=<C1 專案編號>
+   gcloud scheduler jobs pause internal-test-calendar-invariants --location=asia-east1 --project=<C1 專案編號>
+   gcloud scheduler jobs list --location=asia-east1 --project=<C1 專案編號> --format='table(name,state)'
+   ```
+
+   **算過：** 清單裡這三支都是 `PAUSED`。本來就暫停的，`pause` 會回錯誤，以清單為準。沒有啟用日曆同步的環境，
+   清單裡不會有 `internal-test-calendar-sync`，不用管它。
+
+4. **等 5 分鐘。** API 一個請求最久 60 秒，兩支背景程式一次最久 240 秒
+   （`infra/terraform/c1-internal-test-run/main.tf` 的 `timeout`）。
+
+5. **看還有沒有進行中的工作：** 再跑一次第 1 步的 `status`，看 `activity`：
+   `outboxSending` 是還在送日曆的工作數，`calendarSyncHeld` 是日曆同步有沒有人占著。
+
+**怎樣算停好（待確認）：** 下面全部成立，才可以往 §4.3 走。
+
+- `state` 是 `paused`；
+- 三支排程都是 `PAUSED`；
+- 上面兩件事都做完之後，已經等了 5 分鐘；
+- `outboxSending` 是 `0`，而且 `calendarSyncHeld` 是 `false`。
+
+不成立時：
+
+- `outboxSending` 不是 0：再等 5 分鐘重看。
+- `calendarSyncHeld` 一直是 `true`：排程暫停時它不會自己解開，照
+  [日曆同步失敗](calendar-sync-failure.md)「CAL-PILOT worker lease 與 `/health` 告警」交人工處理。
+- 做不到、看不到，或不確定：狀態就是 **BLOCKED**。不可以開始還原、切換，也不能說已經止血。
+
+**這樣還是有少量寫入，屬正常：** 暫停期間，已登入的員工仍可讀名單（會更新登入的 `lastSeenAt`）與登出（寫
+`revokedAt` 並撤銷該帳號的登入）。這些不動預約、客人與日曆。前端維護畫面、`SERVICE_UNAVAILABLE` 或 IP-001 gate
+關閉，都不能代替上面的條件。
+
+**恢復寫入：** 不是現在做，時機見 §4.3.1 步驟 7 與 §4.5。指令是（時間寫 UTC，最長 90 天，到了會自動關）：
+
+```bash
+node scripts/maintenance-control.mjs open --until <例如 2030-01-02T04:00:00Z>
+node scripts/maintenance-control.mjs open --until <同一個時間> --apply
+gcloud scheduler jobs resume <排程名稱> --location=asia-east1 --project=<C1 專案編號>
+```
+
+**算過：** `state` 是 `open`、`verified` 是 `true`；`gcloud scheduler jobs list` 看到那支排程是 `ENABLED`。
+
+官方文件（2026-12-28 查）：
+[scheduler jobs pause](https://docs.cloud.google.com/sdk/gcloud/reference/scheduler/jobs/pause)、
+[resume](https://docs.cloud.google.com/sdk/gcloud/reference/scheduler/jobs/resume)、
+[list](https://docs.cloud.google.com/sdk/gcloud/reference/scheduler/jobs/list)。
 
 ### 4.3 還原
 
 **一律還原到新的 database，不要覆蓋現有的。** 覆蓋會把「事故現場」也一起銷毀，
 而事故現場是事後檢討與（若涉及個資）通報判斷的依據。
 
-1. 由備份或 PITR 時間點建立**新的 database**（例如 `restore-<日期時間>`）。
-2. 在新 database 上驗證（見 4.4）。
+1. 照下面的「甲」或「乙」建立**新的 database**。名稱用小寫英文、數字與連字號，例如 `restore-20300102`。
+2. 做比對清單，並在新 database 上驗證（見 §4.4）。**事故後盡早做比對清單**：它要讀原本的資料庫過去的樣子，
+   只能讀七天內的。
 3. 驗證通過後才切換應用連線；不通過就換一個還原時間點重來。
 4. 原 database 保留至少 7 天，供調查使用。
 
 切換連線的做法在下一節。
+
+#### 甲、七天內：用時間點複製（優先用這個）
+
+（未演練）選事故**之前**最後一個整分鐘，寫成 UTC。
+
+1. 先看最早可以選到什麼時候：
+
+   ```bash
+   gcloud firestore databases describe --database='(default)' --project=<C1 專案編號> \
+     --format='value(pointInTimeRecoveryEnablement,earliestVersionTime)'
+   ```
+
+   **算過：** 是 `POINT_IN_TIME_RECOVERY_ENABLED`，而且最早時間早於你要的時間。不是就改用乙。
+
+2. 印出複製指令。工具只印，不執行：
+
+   ```bash
+   export INTERNAL_TEST_RESTORE_SHA=$(git rev-parse HEAD)
+   export INTERNAL_TEST_RESTORE_PROJECT=<C1 專案編號>
+   export INTERNAL_TEST_RESTORE_DESTINATION_DATABASE=<新資料庫>
+   export INTERNAL_TEST_RESTORE_SNAPSHOT_TIME=<整分鐘 UTC，例如 2030-01-02T04:00:00Z>
+   export INTERNAL_TEST_RESTORE_OPERATOR=<操作者代號>
+   export INTERNAL_TEST_RESTORE_APPROVER=<核准者代號>
+   corepack pnpm inspect:internal-test-backup -- plan $(git rev-parse HEAD)
+   ```
+
+   **算過：** 印出 `cloneCommand`。出現錯誤訊息就照訊息改：時間不是整分鐘、超過七天，或名稱不合規定。
+
+3. 核對專案、時間、新名稱，再把 `cloneCommand` 那一行貼上執行。
+4. 等它完成，看法在「乙」下面。
+
+#### 乙、更早的時間：用備份還原
+
+（未演練）
+
+1. 列出備份，選事故**之前**最近的一份：
+
+   ```bash
+   gcloud firestore backups list --location=asia-east1 --project=<C1 專案編號> \
+     --format='table(name,database,state,snapshotTime,expireTime)'
+   ```
+
+   **算過：** 找得到一份 `state` 是 `READY`、`database` 是原本的資料庫、`snapshotTime` 早於事故的。
+   `name` 最後一段就是備份編號。
+
+2. 還原成新的資料庫。`--destination-database` 不可以寫 `(default)`：
+
+   ```bash
+   gcloud firestore databases restore \
+     --source-backup=projects/<C1 專案編號>/locations/asia-east1/backups/<備份編號> \
+     --destination-database=<新資料庫> \
+     --project=<C1 專案編號>
+   ```
+
+#### 看甲或乙做完了沒有
+
+```bash
+gcloud firestore operations list --database=<新資料庫> --project=<C1 專案編號>
+gcloud firestore databases describe --database=<新資料庫> --project=<C1 專案編號>
+```
+
+**算過：** 第一個指令那筆工作是 `done: true` 而且沒有 `error`；第二個指令的 `locationId` 是 `asia-east1`、
+`type` 是 `FIRESTORE_NATIVE`。還在 `PROCESSING` 就等，做完之前不能讀。有 `error` 就換一個名稱重做，
+原本的資料庫不會受影響。
+
+官方文件（2026-12-28 查）：
+[Back up and restore data](https://docs.cloud.google.com/firestore/native/docs/backups)、
+[Work with point-in-time recovery](https://docs.cloud.google.com/firestore/native/docs/use-pitr)、
+[databases clone](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/databases/clone)、
+[databases restore](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/databases/restore)、
+[operations list](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/operations/list)。
 
 #### 4.3.1 切換連線（改設定，不改程式）
 
@@ -157,11 +339,89 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 | 項目 | 會不會跟著還原 | 要做的事 |
 | --- | --- | --- |
 | 三個服務現在的映像 | 不適用 | 要認得 `FIRESTORE_DATABASE_ID`：啟動時有寫 `firestore_database_opened`（步驟 6 的查法）。沒有這一行就是映像太舊，設定會被默默忽略；先更新映像再切 |
-| 索引 | 會 | 確認都是可用狀態，並和 `firestore.indexes.json` 相符；少了就先部署到這個 database |
-| 安全規則 | 不會；沒部署前瀏覽器端一律拒絕 | 把 `firestore.rules` 部署到這個 database。`firebase.json` 現在沒有指定 database，只會部署到 `(default)`；要指定別的 database，做法見官方文件 |
-| 自動刪除（TTL） | 不會 | 照 `infra/terraform/c5-firestore/main.tf` 重建三條，否則到期資料不會自動清除 |
-| 刪除保護、PITR、備份排程 | 官方文件沒寫會跟著來 | 逐項查；沒有就補。`c5-firestore` 只管 `(default)`，不會替新的補 |
-| 維護控制 `platform_controls/maintenance` | 會，但內容是**備份當時**的狀態 | 切換前先在新 database 寫成停寫；備份當時若是開放又還沒到期，一切過去就會開始收單 |
+| 索引 | 會 | 確認都是可用狀態，並和 `firestore.indexes.json` 相符；少了就先部署到這個 database（下面 B、C） |
+| 安全規則 | 不會；沒部署前瀏覽器端一律拒絕 | 把 `firestore.rules` 部署到這個 database（下面 B） |
+| 自動刪除（TTL） | 不會 | 照 `infra/terraform/c5-firestore/main.tf` 重建三條，否則到期資料不會自動清除（下面 D） |
+| 刪除保護、PITR、備份排程 | 官方文件沒寫會跟著來 | 逐項查；沒有就補。`c5-firestore` 只管 `(default)`，不會替新的補（下面 E） |
+| 維護控制 `platform_controls/maintenance` | 會，但內容是**備份當時**的狀態 | 切換前先在新 database 寫成停寫；備份當時若是開放又還沒到期，一切過去就會開始收單（下面 A，**第一個做**） |
+
+每一項的指令（未演練；都對新資料庫下，不要漏掉 `--database`）：
+
+- **A. 先把新資料庫寫成停寫：**
+
+  ```bash
+  FIRESTORE_DATABASE_ID=<新資料庫> node scripts/maintenance-control.mjs close
+  FIRESTORE_DATABASE_ID=<新資料庫> node scripts/maintenance-control.mjs close --apply
+  ```
+
+  **算過：** `database` 是新資料庫的名稱、`state` 是 `paused`、`verified` 是 `true`。
+
+- **B. 規則與索引。** `firebase.json` 沒有指定資料庫，只會部署到 `(default)`。在倉庫根目錄另外建一個
+  `firebase.restore.json`（要放在根目錄，規則與索引的路徑才對得到；不要 commit，用完刪掉）：
+
+  ```json
+  {
+    "firestore": [
+      {
+        "database": "<新資料庫>",
+        "rules": "firestore.rules",
+        "indexes": "firestore.indexes.json"
+      }
+    ]
+  }
+  ```
+
+  ```bash
+  firebase deploy --only firestore --config firebase.restore.json --project=<C1 專案編號>
+  ```
+
+  問要不要刪掉檔案裡沒有的索引時，回答不要。**算過：** 最後是 `Deploy complete!`；到 Firebase 主控台選新的資料庫，
+  「規則」頁的內容和 `firestore.rules` 相同。
+
+- **C. 索引是不是都好了：**
+
+  ```bash
+  gcloud firestore indexes composite list --database=<新資料庫> --project=<C1 專案編號> --format=json
+  ```
+
+  **算過：** `firestore.indexes.json` 裡的每一條都有，而且 `state` 都是 `READY`。是 `CREATING` 就等。
+
+- **D. 三條自動刪除：**
+
+  ```bash
+  gcloud firestore fields ttls update purgeAt --collection-group=bd_export_chunks --enable-ttl --database=<新資料庫> --project=<C1 專案編號>
+  gcloud firestore fields ttls update purgeAt --collection-group=calendar_invariant_runs --enable-ttl --database=<新資料庫> --project=<C1 專案編號>
+  gcloud firestore fields ttls update purgeAt --collection-group=return_sessions --enable-ttl --database=<新資料庫> --project=<C1 專案編號>
+  gcloud firestore fields ttls list --database=<新資料庫> --project=<C1 專案編號>
+  ```
+
+  **算過：** 最後一個指令列出這三條，狀態都是 `ACTIVE`。官方說一條至少要十分鐘，等的時候可以先做 E。
+
+- **E. 刪除保護、時間點還原、備份排程：**
+
+  ```bash
+  gcloud firestore databases update --database=<新資料庫> --delete-protection --enable-pitr --project=<C1 專案編號>
+  gcloud firestore databases describe --database=<新資料庫> --project=<C1 專案編號>
+  gcloud firestore backups schedules list --database=<新資料庫> --project=<C1 專案編號>
+  ```
+
+  **算過：** `deleteProtectionState` 是 `DELETE_PROTECTION_ENABLED`、`pointInTimeRecoveryEnablement` 是
+  `POINT_IN_TIME_RECOVERY_ENABLED`。排程清單缺哪一種就補哪一種，補完再列一次，每日（30 天）與每週日（14 週）都要在：
+
+  ```bash
+  gcloud firestore backups schedules create --database=<新資料庫> --recurrence=daily --retention=30d --project=<C1 專案編號>
+  gcloud firestore backups schedules create --database=<新資料庫> --recurrence=weekly --day-of-week=SUN --retention=14w --project=<C1 專案編號>
+  ```
+
+任何一項不過，就停在這裡，不要切換；舊資料庫還是停寫，兩邊都不會變。
+
+官方文件（2026-12-28 查）：
+[規則與索引指定資料庫](https://firebase.google.com/docs/cli)（Configuration for multiple Cloud Firestore databases）、
+[indexes composite list](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/indexes/composite/list)、
+[fields ttls update](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/fields/ttls/update)、
+[TTL 要多久](https://docs.cloud.google.com/firestore/native/docs/ttl)、
+[databases update](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/databases/update)、
+[backups schedules create](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/backups/schedules/create)。
 
 **切換步驟（指令由取得授權的人執行）：**
 
@@ -187,9 +447,32 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
    - 映像與其他環境變數有沒有跟著變：看 `terraform show <計畫檔>`。
    - 排程本來就沒有暫停、計畫又沒有要改它：看 `terraform show -json <計畫檔>` 裡三個排程的 `paused`。
 
-4. 套用。三個服務要在同一次套用裡一起換，不要分兩次。
+4. 套用步驟 3 存下來、檢查過的那一份計畫。三個服務要在同一次套用裡一起換，不要分兩次：
+
+   ```bash
+   terraform -chdir=infra/terraform/c1-internal-test-run apply -input=false <計畫檔>
+   ```
+
+   **算過：** `Apply complete!`，而且 `destroyed` 是 0。失敗就不要往下，也不要開放寫入；先看哪幾個服務換了，
+   重新產生計畫、檢查，再套用一次。
 5. **重新部署 Hosting。** `/v1/**` 固定指向 Hosting 部署當下的 API 版本；不重新
-   部署，客人與員工的操作仍會進舊版本，也就是寫進舊 database。
+   部署，客人與員工的操作仍會進舊版本，也就是寫進舊 database。設定檔用
+   `firebase.isolated-api-preview.json`，不是 `firebase.json`。頻道與期限照核准的操作包，現在用的寫在
+   [C1 部署批次](../plans/2026-10-01-c1-batch-deployment-packet.md) §E（未演練）：
+
+   ```bash
+   firebase hosting:channel:deploy internal-preproduction \
+     --config=firebase.isolated-api-preview.json \
+     --expires <核准的期限，例如 7d> \
+     --project=<C1 專案編號>
+   gcloud run services describe internal-test-api --region=asia-east1 --project=<C1 專案編號> \
+     --format='yaml(status.latestReadyRevisionName,status.traffic)'
+   ```
+
+   **算過：** 第一個指令印出頻道網址與到期時間；第二個指令裡，最新的 `fh-` 開頭標籤指向的版本，就是
+   `latestReadyRevisionName`，而且它接 100% 流量。不是的話 `/v1/**` 還在舊版本，不可以開放寫入。
+   指令依官方文件（2026-12-28 查）：
+   [Hosting 頻道](https://firebase.google.com/docs/hosting/manage-hosting-resources)。
 6. **確認兩邊是同一個。** API 與 worker 啟動時各寫一行紀錄：
 
    ```json
@@ -198,14 +481,32 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 
    對 `event="firestore_database_opened"` 查三個服務**現在接流量的版本**，每一行的
    `databaseId` 都要是新 database。服務沒有流量時不會啟動，看不到紀錄就先呼叫一次
-   再查；看不到不等於已經切過去。還要確認 Hosting 指向的 API 版本就是這一版。
+   再查；看不到不等於已經切過去。還要確認 Hosting 指向的 API 版本就是這一版。查法
+   （[gcloud logging read](https://docs.cloud.google.com/sdk/gcloud/reference/logging/read)，2026-12-28 查；未演練）：
+
+   ```bash
+   gcloud logging read 'jsonPayload.event="firestore_database_opened"' \
+     --project=<C1 專案編號> --freshness=1h \
+     --format='table(timestamp,resource.labels.service_name,resource.labels.revision_name,jsonPayload.databaseId)'
+   ```
 7. **驗證與復原，順序不能換**（新 database 還在停寫，V5 建不了預約）：
    1. 做 §4.4 的 V4，不需要開放寫入。
    2. 做 §4.5 第 1 項：清掉跟著備份回來的舊登入與驗證狀態。沒清完不得開放。
    3. 開放新 database 的寫入，到期時間設短，只夠做完 V5、V6。開放要另外核准；這段時間
-      客人的預約也會進來。
+      客人的預約也會進來。**先** `export FIRESTORE_DATABASE_ID=<新資料庫>`，再用 §4.2「恢復寫入」的
+      `open` 指令；輸出的 `database` 不是新資料庫就停。
    4. 做 V5、V6。outbox 排程還暫停著，V5 的預約不會自己寫進日曆：做 V6 之前先手動執行
-      一次 outbox，這一步也要列進核准的操作包。沒過就立刻改回停寫。
+      一次 outbox，這一步也要列進核准的操作包。沒過就立刻改回停寫（`close --apply`）。手動執行一次
+      （未演練；[scheduler jobs run](https://docs.cloud.google.com/sdk/gcloud/reference/scheduler/jobs/run)，2026-12-28 查）：
+
+      ```bash
+      gcloud scheduler jobs run internal-test-outbox-drain --location=asia-east1 --project=<C1 專案編號>
+      gcloud logging read 'jsonPayload.event="outbox_drain_answered"' --project=<C1 專案編號> --freshness=10m --limit=5 \
+        --format='table(timestamp,jsonPayload.outcome)'
+      ```
+
+      **算過：** 執行之後多了一行 `completed`。官方文件沒有寫暫停中的排程能不能這樣執行；指令被拒絕時，
+      先 `resume` 這一支，看到一行 `completed` 就馬上 `pause`。
    5. 都過了，照 §4.5 其餘各項正式恢復。
 
 **切換以後不可以退到切換前的版本。** 資料庫的設定跟著每一次部署的版本走，切換前部署的
@@ -228,10 +529,11 @@ Cloud Run 版本（映像相同也一樣）開的是舊 database，Hosting 的�
 - 本文件 §3 的備份排程檢查；
 - [日曆設定續期](c1-calendar-config-renewal.md)的設定讀回與續期稽核；
 - [C1 部署批次](../plans/2026-10-01-c1-batch-deployment-packet.md)開關維護控制的兩個
-  指令。關錯邊的話，舊的關了、新的還在收單。
+  指令。關錯邊的話，舊的關了、新的還在收單。改用 §4.2 的 `scripts/maintenance-control.mjs`，它跟著
+  `FIRESTORE_DATABASE_ID` 走，也會印出開的是哪一個。
 
 **備份檢查：** `pnpm inspect:internal-test-backup` 目前只認 `(default)`，切換後不能用它
-證明新 database 有備份，要直接看 §3 兩個指令的輸出（第一個先換成新名稱）。
+證明新 database 有備份，要直接看 §3 第 2、3 個查詢指令的輸出（第 2 個先換成新名稱）。
 `scripts/internal-test-migration-inspect.mjs` 也只認 `(default)`。
 worker 的「備份失敗」告警會跟著改看新 database。新 database 還沒有第一份 `READY` 備份就切過去，
 會一直告警到有為止；這段時間照
@@ -259,14 +561,65 @@ Admin SDK 指定 database 的 `getFirestore(app, databaseId)` 在
 
 | # | 檢查 | 通過條件 |
 | --- | --- | --- |
-| V1 | 資料筆數 | 預約、患者、排班的筆數與事故前的監控數字相符 |
-| V2 | 抽樣比對 | 隨機抽 10 筆預約，欄位與稽核紀錄一致 |
-| V3 | 稽核連續性 | 稽核事件在還原時間點前是連續的，沒有缺口 |
-| V4 | 冪等鍵 | outbox 與冪等記錄同步還原，不會重放已完成的動作 |
-| V5 | 應用可用 | 建立並完成一筆合成預約；另建立並取消一筆，全程成功。要先做 §4.5 第 1 項才能開放寫入 |
-| V6 | 日曆一致 | 執行一次對帳，漂移數在預期範圍內 |
+| V1 | 資料筆數 | 比對報告的 `checks.V1.status` 是 `PASS`：六種資料（預約、客人、時段、電話查詢索引、稽核、日曆工作）的筆數，和原本資料庫在還原時間點時相同 |
+| V2 | 抽樣比對 | `checks.V2.status` 是 `PASS`：固定挑出的 10 筆預約，編號、狀態、時間、種類都相同 |
+| V3 | 稽核沒有少 | `checks.V3.status` 是 `PASS`：還原時間點之前的每一筆稽核都在，時間相同，也沒有多出來的 |
+| V4 | 不會重做已完成的動作（待確認） | V1 報告裡 `outbox_jobs` 的 `expected` 等於 `actual`，而且新資料庫是照 §4.3 甲或乙一次整個還原的，沒有手動補過或只還原一部分 |
+| V5 | 應用可用 | 建立並完成一筆合成預約；另建立並取消一筆，全程成功。要先做 §4.5 第 1 項才能開放寫入。要完成的那一筆約**當天**的時段，不是當天不能按到診 |
+| V6 | 日曆差了哪些都說得清楚（待確認） | 手動跑一次日曆比對，`incomplete` 是 `false`，而且每一筆差異都查得出是還原時間點之後的變更造成的，列成清單交給 §6。說不出原因的一筆都不能有 |
 
-#### 4.4.1 隔離 clone 唯讀驗證器（只涵蓋 V1～V3）
+V4 為什麼這樣看：備份與時間點複製都是整個資料庫同一刻的樣子
+（[官方說明](https://docs.cloud.google.com/firestore/native/docs/backups)，2026-12-28 查），日曆工作與防重複的
+紀錄會和預約一起回到同一刻。日曆事件的編號由預約決定，重送寫的是同一格，不會多一格。
+
+V6 怎麼跑（未演練）：
+
+```bash
+gcloud scheduler jobs run internal-test-calendar-invariants --location=asia-east1 --project=<C1 專案編號>
+gcloud logging read 'jsonPayload.event="calendar_invariants_completed"' --project=<C1 專案編號> --freshness=10m --limit=1 \
+  --format='yaml(timestamp,jsonPayload)'
+```
+
+看那一行的 `incomplete` 與 `violations`（差異筆數）。還原之後 `violations` 通常不是 0，這是正常的。要知道是哪幾筆，照
+[日曆同步失敗](calendar-sync-failure.md)「夜間日曆比對」；它只看前 30 天到後 120 天。`incomplete` 是 `true` 等於沒檢查，要重跑。
+暫停中的排程被拒絕執行時，做法同 §4.3.1 步驟 7.4。
+
+#### 4.4.1 做比對清單，再比對（V1～V3）
+
+**第一步：做比對清單（manifest）。** `scripts/recovery-manifest.mjs` 讀**原本的**資料庫在過去某一分鐘的樣子，
+事故之後也做得出來。它只讀，不寫資料庫。條件是原本的資料庫還在、時間點還原有開、時間在七天內而且是整分鐘。
+（未演練）
+
+```bash
+gcloud auth application-default login
+node scripts/recovery-manifest.mjs \
+  --project <C1 專案編號> \
+  --database '(default)' \
+  --read-time <和還原用的時間相同，例如 2030-01-02T04:00:00Z> \
+  --out <私有資料夾>/manifest.json
+```
+
+`--database` 是原本的資料庫；以前切換過的，寫當時在用的那一個。**算過：** 印出一行 JSON，有六種資料的筆數與
+`manifestSha256`，把這一行存進開窗紀錄。檔案裡只有編號、狀態、時間、種類，沒有姓名、電話、生日、備註，但仍然放在
+倉庫外（工具會拒絕寫進倉庫，也不會蓋掉已經有的檔）。
+
+- 說預約不到 10 筆：這個時間點沒有足夠的資料可以抽樣，V1～V3 做不了。
+- 說 `read_time` 太舊，或時間不在七天內：看 §4.3 甲第 1 步的最早時間。
+
+`--read-time` 填什麼：
+
+| 怎麼還原的 | 填什麼 |
+| --- | --- |
+| 甲、時間點複製 | 和 `INTERNAL_TEST_RESTORE_SNAPSHOT_TIME` 同一個時間 |
+| 乙、備份，備份時間在七天內（待確認） | 備份的 `snapshotTime` 通常不是整分鐘。前一個與後一個整分鐘各做一份，用不同檔名；其中一份全部 `PASS` 就算過。兩份都 `FAIL`，代表那一分鐘內有好幾筆寫入，逐項看報告差在哪裡，由決策者判斷 |
+| 乙、備份，備份時間超過七天（待確認） | 做不出來。只能用當時留下的清單；沒有留就要記成 V1～V3「沒有驗證」，不能寫通過，由決策者決定要不要用 |
+
+資料很多時不用另外分批：工具每次讀 500 筆，每一批都指定同一個過去時間，所以合起來還是同一刻，也不會碰到
+Firestore 一次交易最長 270 秒的上限。官方文件（2026-12-28 查）：
+[讀過去的資料](https://docs.cloud.google.com/firestore/native/docs/use-pitr)、
+[交易上限](https://docs.cloud.google.com/firestore/quotas)。
+
+**第二步：比對新資料庫。** 用下面的驗證器。比對要在新資料庫**還沒開放寫入**時做，開放後筆數就會變。
 
 `scripts/recovery-clone-verify.mjs`（CP-06-S，PR #212）對一個**新建、具名**的
 clone database 做唯讀的 V1～V3：六個 collection 的筆數、manifest 列出的 10 筆
@@ -300,9 +653,10 @@ node scripts/recovery-clone-verify.mjs \
   整合測試）；CP-06-E 首次執行時一併確認。
 - **manifest 的來源驗證器不負責。** 它只檢查 manifest 的形狀，不知道 manifest
   從哪裡來、是否完整：V2 只比對 manifest 列出的欄位，V3 只比對列出的 audit 收據。
-  所以操作者必須在**事故 cutoff 之前**，用核准的程序從來源 database 產生這份
-  合成 manifest（預期筆數、恰好 10 筆預約及欄位值、audit 收據清單），保存在
-  私有證據目錄（不進 repository），並當場記下 `sha256sum <manifest 檔>`。
+  所以 manifest 一律用上面第一步的工具產生，不要自己寫，並留下它印出的
+  `manifestSha256`（和 `sha256sum <manifest 檔>` 相同）。
+- **`FAIL` 時：** 看 `V1.collections` 哪一種資料的 `expected` 和 `actual` 不同、`V2.mismatches` 差在哪些欄位。
+  先確認清單的時間和還原的時間相同；相同還是不過，就不要切換，回 §4.3 換一個時間點重做。
 - 報告含 `generatedAt`（UTC）與 `manifestSha256`（manifest **檔案位元組**的
   SHA-256，可用 `sha256sum` 重現）。把報告和操作者先前記下的雜湊對照：不一致就
   表示驗的不是原本那份 manifest，這次結果作廢。報告不含 project、database 名稱，
@@ -312,14 +666,30 @@ node scripts/recovery-clone-verify.mjs \
 
 1. 解除維護**之前**，先清掉跟著備份回來的舊登入與驗證狀態：撤銷全部 session、
    讓全部驗證記號失效、重套還原點之後的驗證器重設紀錄（見
-   [員工驗證碼 runbook](staff-step-up.md)）。做法要在核准的操作包內寫明。
+   [員工驗證碼 runbook](staff-step-up.md)）。**現在還沒有一次結束全部登入的指令**，只能一個帳號一個帳號做
+   （未演練）：
+
+   1. 到 Firebase 主控台的 Authentication 抄下每一個員工帳號的代號（uid，不是信箱），停用的也要。
+   2. 每一個帳號先試跑，再加 `--apply`：
+
+      ```bash
+      export FIRESTORE_DATABASE_ID=<新資料庫>
+      node scripts/staff-step-up-admin.mjs end-sessions --actor <帳號代號> --operator <操作者的帳號代號>
+      node scripts/staff-step-up-admin.mjs end-sessions --actor <帳號代號> --operator <操作者的帳號代號> --apply
+      ```
+
+      **算過：** 印出的 `Firestore database:` 是新資料庫，而且加 `--apply` 之後再試跑一次，寫的是
+      `end 0 session(s)`。驗證記號存在登入紀錄裡，登入結束就一起失效。
+   3. 到主控台的 Firestore 看**舊**資料庫的 `staff_step_up_audit`，找 `event` 是 `reset`、`at` 晚於還原時間點的。
+      每一筆都要對新資料庫重做一次[重設](staff-step-up.md#重設)，不然掉了的手機又能用。還原點之後才綁定的
+      人，新資料庫裡沒有他的驗證器，要重新綁定。
+   4. **怎樣算清完：** 第 1 步抄的每一個帳號，試跑都是 0；第 3 步的每一筆都重做了。少一個都不能開放。
 2. 只有上一步、停寫、還原驗證與解禁授權均已確認後，才解除實際生效且經驗證的維護
    控制，恢復 worker 排程；不要以修改本機 static gate 或切換 UI 代替驗證。唯一的例外
    是切換 database 時，§4.3.1 步驟 7.3 為了做 V5、V6 的短時間開放：那一次另外核准，沒過
    就改回停寫，也不算正式恢復。
-3. 執行一次完整對帳，把日曆拉回與 Firestore 一致（見
-   [worker 執行與對帳計畫](../architecture/worker-runtime-and-reconciliation-plan-2026-07-24.md)）。
-4. 清點**還原時間點之後遺失的操作**，交給櫃台以紙本紀錄補登。
+3. 照 §6 處理日曆和預約不一樣的地方。系統不會自己補齊。
+4. 清點**還原時間點之後遺失的操作**，交給櫃台補登：紙本紀錄，加上 §6 從日曆上找到的預約。
 5. 若涉及個資，走[事故應變 runbook](incident-response.md) 的隱私路徑。
 6. 寫事後檢討。
 
@@ -335,15 +705,42 @@ node scripts/recovery-clone-verify.mjs \
 這份例外處理必須寫進隱私政策，由法務確認（D-001～D-003）。工程端不能自行決定
 「備份可以留多久」。
 
-## 6. 日曆的重建，而不是還原
+## 6. 還原後，日曆和預約不一樣怎麼辦
 
-日曆事件由 Firestore 的預約狀態投影而來，事件 ID 由預約決定（base32hex，
-`packages/domain/src/calendar-event-id.ts`）。因此日曆的修復方式是**重跑投影**，
-不是還原日曆：
+還原只換資料庫，Google 日曆不會跟著回到過去，所以兩邊一定會有幾筆不同。
 
-1. Firestore 還原完成並驗證後，
-2. 執行完整對帳，讓缺少的事件被重建、殘留的事件被取消，
-3. 孤兒事件（診所人員自己建立的行程）**不會**被動到。
+**系統現在不會自己補齊。** 每晚的日曆比對只說有幾筆不同，不補、不刪；目前也沒有「一次重建整本日曆」的工具。
+現在做得到的是把日曆讀回同步打開，由員工一張一張處理卡片。
+
+> **先補預約，再刪日曆。** 日曆上有我們的標記、資料庫卻沒有這筆預約的那幾格，是**還原時間點之後才約的客人**。
+> 他們當天會來，診所這邊只剩日曆上這一格有他們的資料。沒有把預約補建回來之前，**不可以刪掉那一格**。
+> 還原之後，[日曆同步失敗](calendar-sync-failure.md)「診所已經沒有的預約，日曆上還有一格」那一節的刪除步驟先不要用。
+
+**步驟**（只在模擬器試過卡片會怎麼出現；在雲端未演練）：
+
+1. V6 跑完後，照 [日曆同步失敗](calendar-sync-failure.md)「夜間日曆比對」列出是哪幾筆：
+   - `one_main_event`：預約還在，日曆上少了那一格。
+   - `no_orphan_events`：日曆上有我們的一格，資料庫沒有這筆預約。
+   - `event_matches_booking`、`reschedule_events`、`follow_up_events`：時間、狀態、改期或回診提醒不同。
+2. 新資料庫開放寫入後，恢復 `internal-test-calendar-sync` 與 `internal-test-outbox-drain` 兩支排程（指令見 §4.2
+   「恢復寫入」）。等 5 到 10 分鐘，日曆審核頁會出現卡片。先告訴櫃台這是還原造成的。
+3. **先處理日曆上多出來的那幾格。** 這段時間在系統裡是空的，別人約得到，所以要最先做。它們的卡片標題是
+   「診所自己的一筆預約現在讀不到」。**平常看到這張卡片不要再新增預約，還原之後相反：要補建。** 卡片是照平常寫的，
+   不會提醒這件事，所以一定要先跟櫃台講清楚。順序不能換：
+   1. 到 Google 日曆打開那一格。到工作臺先找這位客人在這個時間有沒有預約，沒有才照那一格的時間、姓名、電話、
+      生日月日、初診或回診、服務，把預約補建回來。生日的年份日曆上沒有，要問客人。時段已經被別人約走的，先打電話
+      和客人改時間。那一格標題開頭寫著已取消或「改期」的，不用補建。
+   2. 確認工作臺找得到這筆預約，日曆上也出現新的一格，才回卡片按 **標記已處理**。
+   3. 最後才到 Google 日曆刪掉舊的那一格。
+4. **日曆上少了的那幾格：** 卡片寫預約在日曆被刪除時，先確認客人是不是在還原時間點之後取消的。還要來的，按
+   **保留診所預約**，系統會把那一格寫回去；真的取消了，按 **取消這筆預約**。
+5. **時間不同的：** 先問清楚哪一邊是最新的。還原時間點之後改過期的客人，通常日曆那邊才是對的，按
+   **採用 Google 的時間**。
+6. 沒有卡片、比對卻說不同的：讓那筆預約再變更一次，做法見 [日曆同步失敗](calendar-sync-failure.md)「操作步驟」
+   第 4 步。回診提醒要重存那筆回診決定。
+7. 再跑一次 V6 的日曆比對。**算過：** `incomplete` 是 `false`、`violations` 是 0。不是 0 就回第 1 步看剩下哪幾筆。
+
+員工自己在日曆上建立、沒有我們標記的行程，比對不會算，系統也不會動。
 
 ## 7. 演練要求
 
@@ -392,5 +789,5 @@ node scripts/recovery-clone-verify.mjs \
 
 - [事故應變 runbook](incident-response.md) — 分級、角色與通報
 - [基礎設施與維運計畫](../architecture/infrastructure-and-operations-plan-2026-07-24.md) — 備份設定與環境隔離
-- [worker 執行與對帳計畫](../architecture/worker-runtime-and-reconciliation-plan-2026-07-24.md) — 還原後的日曆重建
+- [worker 執行與對帳計畫](../architecture/worker-runtime-and-reconciliation-plan-2026-07-24.md) — 對帳的原始計畫，其中「會補、會取消」還沒有做
 - [台灣隱私法規基線](../security/taiwan-privacy-legal-baseline.md) — 保存、刪除與通報義務
