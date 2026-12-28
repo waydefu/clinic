@@ -182,7 +182,7 @@ overwrite restore。
 `beauessence-clinic-stg-c1a01`。
 
 **Recovery.** 依 [backup-and-restore.md](backup-and-restore.md) §4.3 的順序：停寫 → restore 到新 database →
-V0–V3 → 切連線 → 短暫開放 → 重新套用還原時間點之後的刪除、補回改期與新預約（§4.5.1）→ V4–V6 → 正式開放。
+V0–V3 → 切連線 → V4 → 短暫開放 → 重新套用還原時間點之後的刪除、補回改期與新預約（§4.5.1）→ V5、V6 → 正式開放。
 
 **Rollback.** 照 backup-and-restore.md §4.3.1「切回來」；已經開放過寫入的，不能只換連線。原庫保留 ≥ 7 天，
 什麼時候可以刪見 §4.6。
