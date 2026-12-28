@@ -407,7 +407,7 @@ test.describe('選好 Google 帳號之後', () => {
       )
     );
     await expect(page.locator('[data-login-status]')).toHaveText(
-      '預約頁暫停中，現在只能看、不能改。'
+      '預約頁暫停中，現在不能登入。'
     );
     await expect(
       page.getByRole('button', { name: '用 Google 帳號登入' })

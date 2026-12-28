@@ -114,8 +114,16 @@ export const CalendarTakeoverNoticesResponseSchema = z
   })
   .strict();
 
-/** "知道了": nothing to say, the staff member and the time are the server's. */
-export const AcknowledgeCalendarTakeoverRequestSchema = z.object({}).strict();
+/**
+ * "知道了": the staff member and the time are the server's. `seenRecordedAt` is
+ * the `recordedAt` of the row that was read, so that a newer notice about the
+ * same booking is not acknowledged unseen (409
+ * `CALENDAR_TAKEOVER_NOTICE_CHANGED`). Accepted now, compared once the notice
+ * store does; absent: not compared.
+ */
+export const AcknowledgeCalendarTakeoverRequestSchema = z
+  .object({ seenRecordedAt: UtcIsoTimestampSchema.optional() })
+  .strict();
 
 export const AcknowledgeCalendarTakeoverResponseSchema = z
   .object({

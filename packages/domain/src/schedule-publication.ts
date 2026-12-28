@@ -93,6 +93,43 @@ export function overlappingExtraOpenDates(
 }
 
 /**
+ * Days before `today` that the draft closes, opens or partly closes and the
+ * published schedule does not hold exactly so: almost always a wrong year
+ * (OWNER-ANSWERS-2026-12-28). Entry by entry, not by the day alone: a holiday
+ * closed last year is the likeliest wrong year of all. What was published while
+ * it was still ahead stays in the draft and must not stop anybody.
+ */
+export function newPastDates(
+  draft: Schedule,
+  published: Schedule | null,
+  today: string
+): string[] {
+  const past = (schedule: Schedule | null) => [
+    ...(schedule?.dateExceptions ?? []).map(({ date, kind, intervals }) => ({
+      date,
+      entry: [
+        kind,
+        ...(intervals ?? [])
+          .map((open) => `${open.startLocalTime}-${open.endLocalTime}`)
+          .sort()
+      ].join()
+    })),
+    // Whether it came from Google Calendar is not what somebody typed.
+    ...(schedule?.closures ?? []).map((closed) => ({
+      date: closed.date,
+      entry: `${closed.startLocalTime}-${closed.endLocalTime},${closed.reason}`
+    }))
+  ];
+  const known = new Set(
+    past(published).map(({ date, entry }) => `${date},${entry}`)
+  );
+  const added = past(draft).filter(
+    ({ date, entry }) => date < today && !known.has(`${date},${entry}`)
+  );
+  return [...new Set(added.map(({ date }) => date))].sort();
+}
+
+/**
  * Plans a schedule publication.
  *
  * Two things make this more than "regenerate the slots". First, publishing is

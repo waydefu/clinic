@@ -768,7 +768,8 @@ export class FirestoreBusinessRetentionRepository {
 
   /**
    * Manager-only candidate list for one flagged provisional record: opaque
-   * ids and archive dates, no names or contact values. Stale refs (deleted,
+   * ids, archive dates and the finder's label (name, phone last 3 digits, birth
+   * month and day). Read only: none of it is logged or audited. Stale refs (deleted,
    * restored or retired records) are dropped here and again at confirm time.
    */
   public async identityCandidates(
@@ -791,8 +792,13 @@ export class FirestoreBusinessRetentionRepository {
       ids.length === 0
         ? []
         : await this.db.getAll(...ids.map((id) => patients.doc(id)));
+    const label = (record: Record<string, unknown> | undefined) =>
+      (stringField(record, 'name') ?? '').trim() === ''
+        ? {}
+        : { label: displayLabel(record) };
     return {
       patientId: provisionalPatientId,
+      ...label(data),
       candidates: snapshots.flatMap((snapshot) => {
         const candidate = snapshot.data();
         const archivedAt = stringField(candidate, 'archivedAt');
@@ -806,6 +812,7 @@ export class FirestoreBusinessRetentionRepository {
         return [
           {
             patientId: snapshot.id,
+            ...label(candidate),
             archivedAt,
             legalHold: candidate?.['legalHold'] === true
           }

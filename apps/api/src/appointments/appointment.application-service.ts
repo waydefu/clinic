@@ -61,7 +61,8 @@ import type { AppointmentAuthorizationPolicy } from './appointment.policy.js';
 import type {
   AppointmentRepositoryPort,
   ReservationResult,
-  ReserveOptions
+  ReserveOptions,
+  StaffNote
 } from './appointment.repository-port.js';
 import {
   assignConsultantIdempotency,
@@ -190,6 +191,15 @@ function requireReservationStart(result: ReservationResult): string {
  * Maps the executable API command to the pure domain request. Server-owned
  * values are explicit arguments so they cannot drift back into the HTTP body.
  */
+/** The counter note of a staff create; undefined when it says nothing. */
+function staffNoteOf(command: CreateAppointmentRequest): StaffNote | undefined {
+  const noteTags = command.noteTags ?? [];
+  const noteText = command.noteText?.trim() ?? '';
+  return noteTags.length === 0 && noteText === ''
+    ? undefined
+    : { noteTags, noteText };
+}
+
 export function toBookingRequest(
   command: CreateAppointmentRequest,
   context: {
@@ -208,6 +218,7 @@ export function toBookingRequest(
     );
   }
   const itemIds = all.length > 1 ? all : undefined;
+  const staffNote = staffNoteOf(command);
   return {
     appointmentId: context.appointmentId,
     slotId: command.slotId,
@@ -244,7 +255,8 @@ export function toBookingRequest(
         : {}),
       ...(command.calendarCandidateId === undefined
         ? {}
-        : { calendarCandidateId: command.calendarCandidateId })
+        : { calendarCandidateId: command.calendarCandidateId }),
+      ...(staffNote === undefined ? {} : { staffNote })
     })
   };
 }
@@ -273,6 +285,7 @@ export function toRescheduleRequest(
     ...(context.changeRequestedBy === undefined
       ? {}
       : { changeRequestedBy: context.changeRequestedBy }),
+    ...(command.seen === undefined ? {} : { seen: command.seen }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: rescheduleAppointmentIdempotency({
@@ -322,6 +335,7 @@ export function toTransitionRequest(
       : { expectedPatientId: context.expectedPatientId }),
     ...flag,
     ...requestedBy,
+    ...(command.seen === undefined ? {} : { seen: command.seen }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: transitionAppointmentIdempotency({
@@ -348,6 +362,9 @@ export function toFollowUpRequest(
     decision: command.decision,
     ...(command.dueDate === undefined ? {} : { dueDate: command.dueDate }),
     ...(command.dueTime === undefined ? {} : { dueTime: command.dueTime }),
+    ...(command.seenFollowUp === undefined
+      ? {}
+      : { seenFollowUp: command.seenFollowUp }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: followUpAppointmentIdempotency({
@@ -371,6 +388,7 @@ export function toDeleteRequest(
 ): DomainDeleteAppointmentRequest {
   return {
     appointmentId,
+    ...(command.seen === undefined ? {} : { seen: command.seen }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: deleteAppointmentIdempotency({
@@ -618,6 +636,10 @@ export class AppointmentApplicationService {
       authentication.actorId !== 'anonymous';
     if (command.noticeChannel !== undefined && !isStaff)
       throw new AuthorizationDeniedError();
+    if (command.noteTags !== undefined || command.noteText !== undefined) {
+      if (!isStaff) throw new AuthorizationDeniedError();
+      await this.authorization.assertCanUpdateNotes(authentication);
+    }
     // Staff only, judged before any read: a patient or an anonymous caller may
     // not send it at all (OWNER-ANSWERS-2026-12-17).
     if (command.preLaunchPatient !== undefined && !isStaff)
@@ -752,12 +774,14 @@ export class AppointmentApplicationService {
     // The caller's own staff session class, not `resolvedAuth`: a staff
     // intake rebuilds the context without it (MAINTAINER-USAGE-2026-12-15).
     const usageClass = authentication.usageClass;
+    const staffNote = staffNoteOf(command);
     const options: ReserveOptions = {
       privacyNotice,
       ...(usageClass === undefined ? {} : { usageClass }),
       ...(command.consultantId === undefined
         ? {}
         : { consultantId: command.consultantId }),
+      ...(staffNote === undefined ? {} : { staffNote }),
       ...(command.preLaunchPatient === true
         ? { preLaunchPatient: true as const }
         : {}),
@@ -939,6 +963,14 @@ export class AppointmentApplicationService {
               after
             );
     const records = fetched.records.slice(0, limit);
+    // For staff, on the dated lists only: the work lists walk the same rows
+    // again. A row after the cut is read, and counted, with the next page.
+    const unreadableCount =
+      scope === 'clinic' && backlog === undefined
+        ? (fetched.unreadableAfter ?? []).filter(
+            (before) => fetched.records.length <= limit || before < limit
+          ).length
+        : 0;
     // Staff clinic list only (STAFF-LIST-PATIENT-DISPLAY-2026-11-23): the
     // assertCanQuery(read_appointment, any) above already refused every
     // non-staff role, and the patient's own list never reaches this branch.
@@ -976,6 +1008,7 @@ export class AppointmentApplicationService {
         : []
     );
     const response = {
+      ...(unreadableCount === 0 ? {} : { unreadableCount }),
       appointments: records.flatMap((record) =>
         this.toListItem(record, scope === 'mine', window).map((item) => {
           const { flagged, flagReason, ...contact }: StaffPatientDisplay =
@@ -1417,6 +1450,9 @@ export class AppointmentApplicationService {
     const result = await this.repository.assignConsultant({
       appointmentId,
       consultantId: command.consultantId,
+      ...(command.seenConsultantId === undefined
+        ? {}
+        : { seenConsultantId: command.seenConsultantId }),
       requestedAt: this.nowUtc(),
       audit: {
         actorId: authentication.actorId,

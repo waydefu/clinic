@@ -31,7 +31,20 @@ export const RecordFollowUpRequestSchema = z
     idempotencyKey: IdempotencyKeySchema,
     decision: FollowUpDecisionSchema,
     dueDate: LocalDateSchema.optional(),
-    dueTime: LocalTimeSchema.optional()
+    dueTime: LocalTimeSchema.optional(),
+    /**
+     * The instruction the form showed; `null` is "none recorded yet". When
+     * another one is stored, nothing is written (409 `FOLLOW_UP_CHANGED`),
+     * unless it already says what this one asks for. Absent: not compared.
+     */
+    seenFollowUp: z
+      .object({
+        decision: FollowUpDecisionSchema,
+        dueAt: UtcIsoTimestampSchema.nullable()
+      })
+      .strict()
+      .nullable()
+      .optional()
   })
   .strict()
   // 「不需要回診」卻帶著目標時間，代表呼叫端狀態不一致。在邊界就擋下，
