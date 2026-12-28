@@ -432,10 +432,12 @@ export function planContactOutcome(input: {
     lastOutcomeAt: now,
     ...(nextCallOn === undefined ? {} : { nextCallOn })
   };
-  const record = accepts
-    ? input.target.kind === 'appointment' && nextCallOn !== undefined
-      ? { ...updated, openUntil: laterOf(base.openUntil, endOfDay(nextCallOn)) }
-      : updated
+  const kept =
+    input.target.kind === 'appointment' && nextCallOn !== undefined
+      ? laterOf(base.openUntil, endOfDay(nextCallOn))
+      : undefined;
+  const record: ContactRecord = accepts
+    ? { ...updated, ...(kept === undefined ? {} : { openUntil: kept }) }
     : {
         ...(input.target.kind === 'appointment'
           ? without(updated, 'openUntil')
