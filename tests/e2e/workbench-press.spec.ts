@@ -515,6 +515,69 @@ test.describe('送出途中清單重畫', () => {
     await expect(page.locator('#status')).toContainText('已改為不用回診');
   });
 
+  // 同一位的「不用回診」在卡片和回診頁各有一顆：從哪一邊按，另一邊都不能再送一次。
+  for (const from of ['卡片', '回診頁'] as const)
+    test(`從${from}按「不用回診」還在送：另一邊的那一顆也在更新中，別的照樣可以按`, async ({
+      page
+    }) => {
+      const waiting = (id: string, name: string, time: string) =>
+        visit(id, {
+          startsAt: `2030-10-16T${time}:00.000Z`,
+          endsAt: `2030-10-16T${time}:30.000Z`,
+          patient: { name, phone: '0912345678' },
+          followUp: { decision: 'required', dueAt: null, current: true }
+        });
+      await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
+      await serve(page, {
+        rows: [
+          waiting('appointment_a', '王美玲', '02:00'),
+          waiting('appointment_b', '陳志豪', '03:00')
+        ]
+      });
+      await login(page, 'front', {
+        fresh: true,
+        path: '/staff?internalTestBooking=1'
+      });
+      const inCard = page.locator('#appointments .is-open');
+      const inQueue = (id: string) =>
+        page.locator(
+          `#follow-up-pending-list [data-followup-pending-row="appointment_${id}"]`
+        );
+      const no = (scope: Locator) => scope.locator('[data-follow-up-cancel]');
+      const rest = (scope: Locator) =>
+        scope.locator('[data-follow-up-edit], [data-follow-up-book]');
+      const openFound = async () => {
+        await showPanel(page, 'appointments-section');
+        await showAllAppointments(page);
+        await openCard(
+          page.locator('#appointments [data-appointment-card="appointment_a"]')
+        );
+      };
+      const held = await holdSend(page, '**/v1/bookings/*/follow-up');
+      const BUSY_NO = [{ text: '更新中…', disabled: true }];
+      if (from === '卡片') await openFound();
+      else await showPanel(page, 'follow-up-section');
+      await no(from === '卡片' ? inCard : inQueue('a')).click();
+      await confirm(page);
+      await held.reached();
+      if (from === '卡片') await showPanel(page, 'follow-up-section');
+      else await openFound();
+      const other = from === '卡片' ? inQueue('a') : inCard;
+      await expect(no(other)).toBeVisible();
+      expect(await look(no(other))).toEqual(BUSY_NO);
+      // 「調整」「約回診」不是同一件事；別人的更不能跟著鎖。
+      const free = [rest(other)];
+      if (from === '卡片') free.push(no(inQueue('b')), rest(inQueue('b')));
+      for (const buttons of free) {
+        await expect(buttons).not.toHaveCount(0);
+        for (const { disabled } of await look(buttons))
+          expect(disabled).toBe(false);
+      }
+      await held.answer();
+      await expect(page.locator('#status')).toContainText('已改為不用回診');
+      expect(held.sent).toBe(1);
+    });
+
   test('甲的取消還在送，打開乙的取消：乙的「確認取消」照樣可以按', async ({
     page
   }) => {

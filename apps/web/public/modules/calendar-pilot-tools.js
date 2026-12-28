@@ -659,7 +659,11 @@ export function createTools(k) {
           getRoot().querySelector('[data-appointment-form]')
         );
       } catch (error) {
-        showInlineError(appointmentForm, error);
+        // 等的時候整頁可能重畫過：寫在現在看得到的那一張表單。
+        showInlineError(
+          getRoot().querySelector('[data-appointment-form]') ?? appointmentForm,
+          error
+        );
       } finally {
         button.disabled = false;
       }

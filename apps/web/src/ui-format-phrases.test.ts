@@ -43,12 +43,34 @@ describe('短詞整組換行的標記', () => {
   it.each([
     [
       '初診是整點或 30 分，回診是 15 分',
-      '初診是整點或 <span class="nowrap">30 分</span>，回診是 <span class="nowrap">15 分</span>'
+      '初診是整點或 <span class="nowrap">30 分</span>，<span class="nowrap">回診</span>是 <span class="nowrap">15 分</span>'
     ],
     ['請按「發布」。', `請按${blocks('[「發][布」。]')}`],
     [
       '2026年12月3日',
       '<span class="nowrap">2026年</span><span class="cut"></span><span class="nowrap">12月3日</span>'
+    ],
+    // 月日、星期、時間是一塊：放不下才從這三小段之間換行（workbench.css 的 .glue）。
+    [
+      '林淑芬 12月28日（一）10:00：',
+      '林淑芬 <span class="phrase"><span class="nowrap">12月28日</span><span class="glue"></span><span class="nowrap">（一）</span><span class="glue"></span><span class="nowrap">10:00：</span></span>'
+    ],
+    [
+      '2027年1月6日（三）',
+      '<span class="nowrap">2027年</span><span class="cut"></span><span class="phrase"><span class="nowrap">1月6日</span><span class="glue"></span><span class="nowrap">（三）</span></span>'
+    ],
+    [
+      '（12/31 14:00）。',
+      '<span class="phrase"><span class="nowrap">（12/31</span>\u00a0<span class="nowrap">14:00）。</span></span>'
+    ],
+    [
+      '更新於 14:05',
+      '<span class="phrase"><span class="nowrap">更新於</span>\u00a0<span class="nowrap">14:05</span></span>'
+    ],
+    // 常用的詞不從中間斷；兩個詞連在一起，中間可以換行。
+    [
+      '這位患者還不能取消。',
+      '這位<span class="nowrap">患者</span>還<span class="nowrap">不能</span><span class="cut"></span><span class="nowrap">取消</span>。'
     ],
     ['還可以寫 40 個字', '還可以寫 <span class="nowrap">40 個字</span>'],
     ['一週前的只列還沒處理完的', '一週前的只列還沒處理完的'],

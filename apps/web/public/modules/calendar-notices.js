@@ -106,6 +106,11 @@ function drawUnsent(section, { items, truncated }, { displayTime, phrases }) {
   if (truncated) section.append(make('p', 'cp-subtle', MORE));
 }
 
+// 按過「知道了」的，和每一筆現在畫在哪裡。同一筆之後再出事，時間不同，照樣列。
+const putAway = new Set();
+const latest = new Map();
+const keyOf = (notice) => `${notice.appointmentId} ${notice.recordedAt}`;
+
 function drawTakeovers(section, { items, truncated }, k) {
   const { announce, displayTime, lockButton, phrases, showInlineError } = k;
   const block = make('div');
@@ -117,6 +122,7 @@ function drawTakeovers(section, { items, truncated }, k) {
     text.append(...item.children);
     item.append(text);
     item.dataset.takeoverNotice = notice.appointmentId;
+    latest.set(keyOf(notice), { item, block, section });
     const done = make('button', 'cp-button', '知道了');
     done.type = 'button';
     done.addEventListener('click', async () => {
@@ -131,15 +137,22 @@ function drawTakeovers(section, { items, truncated }, k) {
         done.focus();
         return;
       }
-      // 等的時候整頁已經重畫（重畫時這一筆已不在讀到的清單裡）：畫面上的不用再動。
-      if (!item.isConnected) return;
+      putAway.add(keyOf(notice));
+      // 等的時候整頁重畫過，讀到的又是收下以前的：拿掉現在畫面上的那一列。
+      const shown = latest.get(keyOf(notice));
+      if (!shown.item.isConnected) return;
+      // 重畫以後人可能已經在別的地方：焦點還在這一列才移。
+      const focused =
+        shown.item === item || shown.item.contains(document.activeElement);
       k.onAcknowledged(notice.appointmentId);
-      const next = item.nextElementSibling ?? item.previousElementSibling;
-      item.remove();
-      if (next === null) block.remove();
-      section.hidden = section.childElementCount === 0;
+      const next =
+        shown.item.nextElementSibling ?? shown.item.previousElementSibling;
+      shown.item.remove();
+      if (next === null) shown.block.remove();
+      shown.section.hidden = shown.section.childElementCount === 0;
       announce('已收起。');
-      (next?.querySelector('button') ?? k.fallbackFocus())?.focus();
+      if (focused)
+        (next?.querySelector('button') ?? k.fallbackFocus())?.focus();
     });
     const actions = make('div', 'cp-actions');
     actions.append(done);
@@ -155,5 +168,7 @@ function drawTakeovers(section, { items, truncated }, k) {
 /** 畫在 section 現有內容的後面；沒有東西就什麼都不加。 */
 export function drawNotices(section, { unsent, takeovers }, k) {
   if (unsent?.items.length > 0) drawUnsent(section, unsent, k);
-  if (takeovers?.items.length > 0) drawTakeovers(section, takeovers, k);
+  // 收下以前讀到的清單，畫的時候已經收下了：不再列出來。
+  const items = takeovers?.items.filter((item) => !putAway.has(keyOf(item)));
+  if (items?.length > 0) drawTakeovers(section, { ...takeovers, items }, k);
 }
