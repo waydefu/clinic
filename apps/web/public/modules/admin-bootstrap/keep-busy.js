@@ -1,11 +1,8 @@
 // 送出途中清單重畫，畫面上換成新的一顆：那一顆也要是「處理中」，不能再按一次。
 import { elements } from './shared.js';
+import { dataMarks } from '../press.js';
 
-const marks = (node) =>
-  [...(node?.attributes ?? [])]
-    .filter(({ name }) => name.startsWith('data-') && name !== 'data-busy')
-    .map(({ name, value }) => `[${name}="${CSS.escape(value)}"]`)
-    .join('');
+const marks = (node) => dataMarks(node, /^data-busy$/);
 
 /**
  * 畫面上做同一件事的按鈕（重畫後的、別頁同一筆的）一起停用、換成 `label`，之後每次重畫都
