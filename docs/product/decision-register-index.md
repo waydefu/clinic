@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| CALENDAR-ARCHIVED-DELETE-2026-12-28：封存客人之後，日曆上被刪掉的預約不再問員工 | 2026-12-28 | approved |
 | RETENTION-DELETE-MERGED-2026-12-27：永久刪除的範圍包含合併過的紀錄 | 2026-12-27 | approved |
 | CALENDAR-REMINDER-TITLE-2026-12-27：回診提醒標題加「待約」、設為空閒 | 2026-12-27 | approved |
 | NHI-CARD-CORRECTION-2026-12-27：完成看診之後可以補記或拿掉「未帶健保卡」 | 2026-12-27 | approved |
