@@ -1598,13 +1598,18 @@ describe('what the clinic does during a full read', () => {
     );
 
     it.each(READS)(
-      'is a question at once when nothing was written: %s',
+      'is a question at once when nothing wrote that event: %s',
       async (read) => {
         for (const ended of [
           { status: 'dead_letter', lastError: 'synthetic' },
           {
             status: 'completed',
             lastError: 'Not sent: the patient was archived or restored since.'
+          },
+          // The reminder of the visit is an event of its own.
+          {
+            status: 'completed',
+            idempotencyKey: calendarEventIdForFollowUp(APPOINTMENT)
           }
         ]) {
           await wipe();
