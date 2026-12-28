@@ -1,4 +1,4 @@
-import { bookableSlots } from './admin-view.js';
+import { appointmentTarget, bookableSlots } from './admin-view.js';
 import { noticeMemory } from './contact-view-model.js';
 import { decisionExtras } from './followup-page.js';
 import { whenFree } from './press.js';
@@ -313,12 +313,16 @@ function bindForm(ctx, form) {
       return;
     }
     ctx.editingFollowUps.add(form.dataset.followUpForm);
+    const about = appointmentTarget(ctx.state, form.dataset.followUpForm);
+    // 成功那一句有約好的日期：只寫名字，兩個日期才不會看混。
+    const name = about.replace(/ [^ ]*$/, '');
     void ctx.runUiAction({
       control: event.submitter,
+      about,
       pendingLabel: '儲存中…',
       pendingMessage: '正在儲存回診指示，請稍候。',
       action: () => saveAndBook(ctx, form, slotId, extras),
-      onSuccess: (text) => ctx.message(text, 'success')
+      onSuccess: (text) => ctx.message(`${name} ${text}`, 'success')
     });
   });
 }

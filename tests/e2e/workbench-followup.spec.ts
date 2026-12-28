@@ -2575,7 +2575,14 @@ test.describe('followup page: register a follow-up and book it', () => {
         contacts: ['a', 'b', 'c', 'd'].map((id) =>
           contact(`appointment_${id}`)
         ),
-        rows: [visit('appointment_visit_one'), visit('appointment_visit_two')]
+        rows: [
+          visit('appointment_visit_one', {
+            patient: { name: '林淑芬', phone: '0912000333' }
+          }),
+          visit('appointment_visit_two', {
+            patient: { name: '陳志豪', phone: '0912000444' }
+          })
+        ]
       });
       await page.route('**/v1/bookings/*/follow-up', async (route) => {
         keys.push(route.request().postDataJSON().idempotencyKey);
@@ -2662,6 +2669,9 @@ test.describe('followup page: register a follow-up and book it', () => {
         const day = await fillTwo(page);
         first.answer(how);
         await expect(page.locator('#status')).toContainText(said);
+        // 兩張表單都在畫面上：要說得出是哪一位。
+        await expect(page.locator('#status')).toContainText('林淑芬');
+        await expect(page.locator('#status')).not.toContainText('陳志豪');
         await expect(one(page).locator('select[name="wait"]')).toHaveValue(
           '30'
         );

@@ -759,6 +759,7 @@ export function bindFollowUpPage(ctx) {
     // 「重試」只重跑 action 與 onSuccess：開始與收尾都放在這兩個裡面。
     await ctx.runUiAction({
       control,
+      about: row.patient?.name ?? '這位客人',
       pendingLabel: '處理中…',
       pendingMessage: '正在記下，請稍候。',
       action: async () => {
@@ -963,6 +964,7 @@ export function bindFollowUpPage(ctx) {
     select.disabled = true;
     note.textContent = '儲存中…';
     const saved = await ctx.runUiAction({
+      about: row.patient?.name ?? '這位客人',
       pendingMessage: '正在記下是誰在追，請稍候。',
       action: guarded(() => reassignContact(ctx.request, row, owner)),
       onSuccess: async () => {
