@@ -341,6 +341,16 @@ export function renderSettingsPages(ctx) {
 export function bindSettingsPages(ctx) {
   const { elements, post, runUiAction, message } = ctx;
   const confirmDialog = ctx.confirm;
+  // 底部那一塊太高、要在裡面捲時：下面還有字就淡掉，看得出沒有講完（和頂端的訊息一樣）。
+  const dock = elements['schedule-dock'];
+  const fitDock = () =>
+    dock.toggleAttribute(
+      'data-more',
+      dock.scrollHeight - dock.clientHeight - dock.scrollTop > 1
+    );
+  const sizes = new ResizeObserver(fitDock);
+  for (const node of [dock, ...dock.children]) sizes.observe(node);
+  dock.addEventListener('scroll', fitDock, { passive: true });
   async function updateDraft(
     mutator,
     text,
@@ -792,6 +802,7 @@ export function bindSettingsPages(ctx) {
           ? `還不能發布：${error.message}`
           : '';
         renderScheduleDock(ctx);
+        elements['schedule-dock'].scrollTop = 0; // 原因從頭看
         return publishBlock || `未發布：${error.message}`;
       },
       // 那一塊會一直留著：同一件事只看得到一次。

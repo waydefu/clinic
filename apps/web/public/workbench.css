@@ -1577,6 +1577,23 @@ select {
 [data-step-up-panel] .field-error {
   color: var(--danger);
 }
+/* 按鈕、欄位旁的說明和頂端的訊息同一種排法：記號自己一欄，折行時每一行都對齊第一行的字。 */
+.form-status:is([data-state='error'], [data-state='success']) {
+  padding-inline-start: calc(var(--space-xs) + 1.25em);
+}
+.field-error {
+  padding-inline-start: 1.25em;
+}
+/* 驚嘆號放大 1.25 倍，所以這裡的 1em 就是外面的 1.25em；它自己寬 0.14em，左邊也讓 0.14em。 */
+.form-status[data-state='error']::before,
+.field-error::before {
+  font-size: 1.25em;
+  margin-inline: calc(0.14em - 1em) calc(1em - 2 * 0.14em);
+  vertical-align: -0.03em;
+}
+.form-status[data-state='success']::before {
+  margin-inline: calc(-1.25em + var(--space-3xs)) calc(0.9em - var(--space-3xs));
+}
 /* 說明在欄位容器裡、欄位正下方，左緣和欄位對齊；間距大於聚焦框的外擴（3px＋3px）。
    建立預約的同一套在 workbench-booking.css。 */
 .follow-up-field > .field-error {

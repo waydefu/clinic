@@ -716,6 +716,118 @@ test.describe('設定頁既有操作都還在', () => {
             expect(Math.abs(after[1]!.y - before[1]!.y)).toBeLessThanOrEqual(1);
         });
 
+    for (const width of [320, 390])
+      test(`文字放大兩倍，條要在裡面捲：看得出還有字，兩顆按鈕一直按得到（${width}px）`, async ({
+        page
+      }) => {
+        await open(page, width, 200);
+        await publish(page);
+        await expect(blocked(page)).toBeVisible();
+        await settle(page);
+        const dock = page.locator('#schedule-dock');
+        const more = () =>
+          dock
+            .locator('.st-dock-actions')
+            .evaluate(
+              (node) => getComputedStyle(node, '::before').content !== 'none'
+            );
+        /** 中間真的按得到，沒有被別的東西（底部選單、黏著的按鈕）蓋住。 */
+        const hit = (target: Locator) =>
+          target.evaluate((node) => {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            const at = document.elementFromPoint(x + width / 2, y + height / 2);
+            return at !== null && node.contains(at);
+          });
+        const discard = page.locator('#discard-schedule');
+        const send = page.locator('#publish-schedule');
+        const difference = dock.locator('#schedule-diff > summary');
+        // 原因從第一個字開始看；下面還有，最後一行淡掉。
+        expect(await dock.evaluate((node) => node.scrollTop)).toBe(0);
+        expect(await more()).toBe(true);
+        expect([await hit(discard), await hit(send)]).toEqual([true, true]);
+        // 手指在條裡面往下捲：看得到「看差異」，淡掉的那一段收起來。
+        const area = (await dock.boundingBox())!;
+        await page.mouse.move(area.x + area.width / 2, area.y + 60);
+        await page.mouse.wheel(0, 2000);
+        await expect.poll(more).toBe(false);
+        expect(await hit(difference)).toBe(true);
+        expect([await hit(discard), await hit(send)]).toEqual([true, true]);
+        // 鍵盤：從頭走一次，三顆都停得到，停到的那一顆不被蓋住。
+        await dock.evaluate((node) => (node.scrollTop = 0));
+        await difference.focus();
+        await expect.poll(() => hit(difference)).toBe(true);
+        await page.keyboard.press('Tab');
+        await expect(discard).toBeFocused();
+        expect(await hit(discard)).toBe(true);
+        await page.keyboard.press('Tab');
+        await expect(send).toBeFocused();
+        expect(await hit(send)).toBe(true);
+      });
+
+    test('一般字級：條放得下，沒有淡掉的那一段', async ({ page }) => {
+      await open(page, 320);
+      await publish(page);
+      await expect(blocked(page)).toBeVisible();
+      await settle(page);
+      await expect(page.locator('#schedule-dock')).not.toHaveAttribute(
+        'data-more'
+      );
+    });
+
+    for (const [width, percent] of [
+      [320, 100],
+      [390, 200],
+      [1280, 200]
+    ] as const)
+      test(`別的原因沒發布：驚嘆號自己一欄，每一行都對齊（${width}px，文字 ${percent}%）`, async ({
+        page
+      }) => {
+        await open(page, width, percent);
+        await page.route('**/v1/schedule/publish', (route) =>
+          route.fulfill({
+            status: 409,
+            json: {
+              error: {
+                code: 'CONFLICT',
+                message: `${'這份營業時間現在不能發布，請再看一次。'.repeat(4)}`
+              }
+            }
+          })
+        );
+        await publish(page);
+        const box = beside(page);
+        await expect(box).toContainText('未發布');
+        await settle(page);
+        const { lines, edge, size } = await box.evaluate((node) => {
+          const range = document.createRange();
+          const left = new Map<number, number>();
+          const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+          while (walk.nextNode()) {
+            const text = walk.currentNode as Text;
+            if (text.parentElement!.closest('button')) continue;
+            for (let at = 0; at < text.length; at += 1) {
+              range.setStart(text, at);
+              range.setEnd(text, at + 1);
+              for (const one of range.getClientRects()) {
+                if (!one.width) continue;
+                const line = Math.round(one.bottom / 8);
+                left.set(line, Math.min(left.get(line) ?? 1e9, one.left));
+              }
+            }
+          }
+          return {
+            lines: [...left.values()],
+            edge: node.getBoundingClientRect().left,
+            size: Number.parseFloat(getComputedStyle(node).fontSize)
+          };
+        });
+        expect(lines.length).toBeGreaterThan(1);
+        for (const left of lines)
+          expect(Math.abs(left - lines[0]!)).toBeLessThanOrEqual(1);
+        // 記號那一欄至少一個字寬。
+        expect(lines[0]! - edge).toBeGreaterThan(size);
+      });
+
     test('還被擋著：別的動作寫的話照常看得到', async ({ page }) => {
       await open(page, 390);
       await publish(page);

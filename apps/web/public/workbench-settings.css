@@ -562,6 +562,8 @@
   overflow-y: auto;
   padding: var(--space-xs) var(--space-sm);
   position: sticky;
+  /* 停到「看差異」時，不被黏在底部的按鈕蓋住（最窄時兩顆疊成兩排）。 */
+  scroll-padding-bottom: calc(var(--control-height-md) * 2 + var(--space-xl));
   z-index: 5;
 }
 
@@ -593,6 +595,17 @@
 
 .st-dock-actions .button {
   white-space: nowrap;
+}
+
+/* 下面還有字（settings-page.js 加的標記）：最後一行淡掉；捲到底就沒有。 */
+.st-dock[data-more] > .st-dock-actions::before {
+  background: linear-gradient(transparent, var(--surface));
+  bottom: 100%;
+  content: '';
+  height: var(--space-xl);
+  inset-inline: 0;
+  pointer-events: none;
+  position: absolute;
 }
 
 /* 說明排在最上面：多一句時往上長，「放棄」「發布」留在原來的位置。 */
