@@ -9,7 +9,8 @@ import {
   createBookingHandoff,
   createCandidateReview,
   createTakeoverHandoff,
-  isLocked
+  isLocked,
+  lockButton
 } from './calendar-pilot-actions.js';
 import { acknowledgeTakeoverNotice } from '../public/modules/calendar-notices.js';
 
@@ -55,6 +56,28 @@ function fakeButton(label: string, card = fakeCard()) {
   card.buttons.push(button);
   return button;
 }
+
+it('puts the text back with the places where it may break', () => {
+  // A break is a node of its own, which the text of the label does not tell.
+  const hint = ['從清單', { localName: 'wbr' }, '拿掉'];
+  let nodes: unknown[] = hint;
+  const label = {
+    get childNodes() {
+      return nodes;
+    },
+    replaceChildren: (...next: unknown[]) => void (nodes = next),
+    get textContent() {
+      return nodes.filter((node) => typeof node === 'string').join('');
+    },
+    set textContent(text: string) {
+      nodes = [text];
+    }
+  };
+  const unlock = lockButton(fakeButton('都不是'), '正在打開…', label);
+  expect(nodes).toEqual(['正在打開…']);
+  unlock!();
+  expect(nodes).toEqual(hint);
+});
 
 const candidate = { candidateId: 'cand_synthetic_001', expectedVersion: 3 };
 const wording = { pending: '正在核准…', done: '已核准。' };

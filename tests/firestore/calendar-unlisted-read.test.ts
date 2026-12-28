@@ -286,6 +286,9 @@ async function reach(moment: Moment): Promise<void> {
   await happens?.();
 }
 
+/** What the ids of the mirrors and the cards are made with. */
+let pseudonymKey: string;
+
 async function sync(later = 5 * MINUTE) {
   now += later;
   requests = [];
@@ -297,10 +300,7 @@ async function sync(later = 5 * MINUTE) {
       return Promise.resolve(new Response(text, { status }));
     }
   );
-  const repository = new FirestoreCalendarSyncRepository(
-    db,
-    'synthetic-pseudonym-key-32-characters-min'
-  );
+  const repository = new FirestoreCalendarSyncRepository(db, pseudonymKey);
   if (meanwhile.size > 0) {
     let chosen: readonly string[] = [];
     const listEvents = reader.listEvents.bind(reader);
@@ -513,6 +513,7 @@ const start = async () => {
   await source().set({ displayName: 'synthetic source' });
 };
 beforeEach(async () => {
+  pseudonymKey = 'p'.repeat(32);
   await wipe();
   await start();
 });
@@ -612,46 +613,55 @@ describe('an event changed while the sync token was lost, on no day that is list
     }
   );
 
-  it('is asked about when it is a busy time that staff typed', async () => {
-    const BUSY = 'handmade03';
-    await db
-      .collection('schedules')
-      .doc('current')
-      .set({
-        schemaVersion: 1,
-        publishedVersion: 1,
-        publishedAt: iso(now),
-        schedule: {
-          timeZone: 'Asia/Taipei',
-          weeklyAvailability: [],
-          dateExceptions: []
-        }
+  it.each(['with one key', 'after the pseudonym key was changed'])(
+    'is asked about when it is a busy time that staff typed, %s',
+    async (keys) => {
+      const BUSY = 'handmade03';
+      await db
+        .collection('schedules')
+        .doc('current')
+        .set({
+          schemaVersion: 1,
+          publishedVersion: 1,
+          publishedAt: iso(now),
+          schedule: {
+            timeZone: 'Asia/Taipei',
+            weeklyAvailability: [],
+            dateExceptions: []
+          }
+        });
+      save(BUSY, { summary: '[忙碌] 會議', ...at(BOOKED) });
+      await sync();
+      const [card] = await openCards();
+      await new FirestoreCalendarPilotRepository(db).reviewCandidate({
+        candidateId: String(card!['candidateId']),
+        action: 'accept',
+        expectedVersion: Number(card!['expectedVersion']),
+        idempotencyKey: 'booking-idempotency-0109',
+        actorId: 'manager_001',
+        actorRole: 'manager',
+        occurredAt: iso(now)
       });
-    save(BUSY, { summary: '[忙碌] 會議', ...at(BOOKED) });
-    await sync();
-    const [card] = await openCards();
-    await new FirestoreCalendarPilotRepository(db).reviewCandidate({
-      candidateId: String(card!['candidateId']),
-      action: 'accept',
-      expectedVersion: Number(card!['expectedVersion']),
-      idempotencyKey: 'accept_0001',
-      actorId: 'manager_001',
-      actorRole: 'manager',
-      occurredAt: iso(now)
-    });
-    expect(await openCards()).toEqual([]);
-    change(at(FAR), BUSY);
-    forgetToken();
-    await sync();
-    expect(await openCards()).toMatchObject([
-      { kind: 'update_block', startsAt: FAR }
-    ]);
-    expect(readAlone()).toEqual([BUSY]);
+      expect(await openCards()).toEqual([]);
+      if (keys !== 'with one key') {
+        // The event has two mirrors then, and both name the busy time.
+        pseudonymKey = 'q'.repeat(32);
+        change({ description: 'synthetic' }, BUSY);
+        await sync();
+      }
+      change(at(FAR), BUSY);
+      forgetToken();
+      await sync();
+      expect(await openCards()).toMatchObject([
+        { kind: 'update_block', startsAt: FAR }
+      ]);
+      expect(readAlone()).toEqual([BUSY]);
 
-    google.delete(BUSY);
-    await sync(DAY);
-    expect(await openCards()).toMatchObject([{ kind: 'release_block' }]);
-  });
+      google.delete(BUSY);
+      await sync(DAY);
+      expect(await openCards()).toMatchObject([{ kind: 'release_block' }]);
+    }
+  );
 
   it('settles a refusal that waits, also about a completed booking', async () => {
     await bookAndSync();
@@ -1116,6 +1126,43 @@ describe('a single read that fails', () => {
     }
   );
 
+  const health = async () => {
+    const { alerts } = await inspectCalendarPilotHealth(db, iso(now));
+    return alerts.map(({ code }) => code);
+  };
+
+  it.each([
+    ['an event is read alone', '/events/', true],
+    ['the daily full read lists them', 'timeMin=', false]
+  ])(
+    'the sync says that it did not finish when its time is up while %s',
+    async (_, slow, isForgotten) => {
+      await twoMoved();
+      if (!isForgotten) await sync();
+      let isSlow = true;
+      vi.stubGlobal('fetch', (url: string) => {
+        if (isSlow && url.includes(slow)) now += 5 * MINUTE;
+        const { status, text } = request(url);
+        return Promise.resolve(new Response(text, { status }));
+      });
+      try {
+        now += DAY;
+        const before = isForgotten ? null : await lastFullSyncAt();
+        await expect(runtime().run(iso(now))).rejects.toThrow(/lease/iu);
+        expect(await lastFullSyncAt()).toBe(before);
+        expect(await health()).toEqual(['sync_degraded']);
+
+        isSlow = false;
+        now += 5 * MINUTE;
+        await runtime().run(iso(now));
+        expect(await lastFullSyncAt()).toBe(iso(now));
+        expect(await health()).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
   it('makes a full read in every round while two events fail, and the sync goes on and says so', async () => {
     await twoMoved();
     await book('appointment_003', '2030-01-04T04:00:00.000Z');
@@ -1126,10 +1173,6 @@ describe('a single read that fails', () => {
       const { status, text } = request(url);
       return Promise.resolve(new Response(text, { status }));
     });
-    const health = async () => {
-      const { alerts } = await inspectCalendarPilotHealth(db, iso(now));
-      return alerts.map(({ code }) => code);
-    };
     try {
       for (const hour of [5, 6, 7]) {
         // Something else that staff move in Google is asked about all the same.

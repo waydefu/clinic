@@ -690,6 +690,39 @@ describe('GoogleCalendarEventReader', () => {
     });
   });
 
+  it('tells which series a day is from, and which event is a series', async () => {
+    const day = {
+      id: 'series_20260902',
+      etag: 'v1',
+      status: 'cancelled',
+      recurringEventId: 'series',
+      originalStartTime: { dateTime: '2026-09-02T04:00:00Z' }
+    };
+    const rule = ['RRULE:FREQ=WEEKLY'];
+    const plain = { id: 'plain', etag: 'v2', status: 'confirmed' };
+    const reader = new GoogleCalendarEventReader(
+      'synthetic',
+      () => Promise.resolve('synthetic-token'),
+      () =>
+        Promise.resolve(
+          response({
+            items: [
+              day,
+              { ...plain, id: 'series', recurrence: rule },
+              { ...plain, recurrence: [] },
+              // Not what Google documents: as if it had said nothing.
+              { ...plain, recurringEventId: 7, originalStartTime: 'noon' }
+            ],
+            nextSyncToken: 'next-token'
+          })
+        )
+    );
+    await expect(reader.listEvents({})).resolves.toEqual({
+      events: [day, { ...plain, id: 'series', repeats: true }, plain, plain],
+      nextSyncToken: 'next-token'
+    });
+  });
+
   it('keeps an omitted items property valid for a genuine empty final page', async () => {
     const reader = new GoogleCalendarEventReader(
       'calendar@example.invalid',

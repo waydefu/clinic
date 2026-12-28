@@ -10,12 +10,16 @@ import { CALENDAR_PILOT_COLLECTIONS } from './collections.js';
 import type { CalendarPilotContext } from './pilot-context.js';
 import { documentData } from './records.js';
 
-/** `ownId` is the record being moved: its own block never counts. */
+/**
+ * `ownId` is the record being moved: its own block never counts. `detail` says
+ * why in the words of the caller, for whom another slot may be no choice.
+ */
 export async function assertSlotFree(
   context: CalendarPilotContext,
   transaction: Transaction,
   slot: CalendarWantedSlot,
-  ownId: string | undefined
+  ownId: string | undefined,
+  detail?: string
 ): Promise<void> {
   const blocks = await transaction.get(
     context.db
@@ -38,5 +42,5 @@ export async function assertSlotFree(
       );
     })
   )
-    throw new ConflictError(undefined, 'SLOT_TAKEN');
+    throw new ConflictError(undefined, 'SLOT_TAKEN', detail);
 }

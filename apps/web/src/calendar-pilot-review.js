@@ -381,11 +381,28 @@ export function candidateHeadline(candidate, block) {
   };
 }
 
-const BUSY_EFFECT = {
-  create_block: '新增後，客人約不到這段時間',
-  update_block: '採用後，客人約不到的時間跟著改',
-  release_block: '解除後，客人約得到這段時間'
-};
+/** 跨好幾天的忙碌（例如休假三天）。結束在半夜 00:00 的，那一天不算。 */
+function isManyDays(item) {
+  const start = item && eventStart(item);
+  const end =
+    item?.endsAt || (item?.allDay?.endDate && dayStart(item.allDay.endDate));
+  return (
+    Boolean(start && end) &&
+    taipeiDay(start).key !== taipeiDay(Date.parse(end) - 1).key
+  );
+}
+
+/** 忙碌的卡片按下去，客人約得到的時間會怎麼變。 */
+function busyEffect(candidate) {
+  const many = isManyDays(candidate) || isManyDays(candidate.before);
+  return {
+    create_block: `新增後，客人約不到這${many ? '幾' : '一'}天的這段時間`,
+    update_block: many
+      ? '採用後，客人約不到的時間只改這幾天；每週重複的話，其他週各有一張卡片'
+      : '採用後，客人約不到的時間只改這一天；每週重複的話，其他天各有一張卡片',
+    release_block: '解除後，客人約得到這段時間'
+  }[candidate.kind];
+}
 
 const KIND_WORDS = { initial: '初診', follow_up: '回診' };
 
@@ -424,7 +441,7 @@ export function candidateDetail(candidate, takeable = false) {
       candidate.status !== 'conflict' &&
         (neverClosed(candidate)
           ? '診所本來就沒有這段忙碌，不會變動'
-          : BUSY_EFFECT[candidate.kind])
+          : busyEffect(candidate))
     ]);
   if (isUnreadBooking(candidate))
     return '這是診所自己的預約，現在讀不到它的資料。請先通知維護者，再按「標記已處理」。';

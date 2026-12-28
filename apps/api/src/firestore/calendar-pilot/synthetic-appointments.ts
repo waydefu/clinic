@@ -285,7 +285,6 @@ function writeSyntheticAppointment(
       context.db
         .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
         .where('linkId', '==', appointment.appointmentId)
-        .limit(1)
     );
     if (action !== 'cancel') {
       await assertSlotFree(
