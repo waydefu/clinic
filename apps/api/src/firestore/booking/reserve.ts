@@ -212,6 +212,12 @@ export async function reserveBooking(
       ...(options.consultantId === undefined
         ? {}
         : { consultantId: options.consultantId }),
+      ...(options.staffNote === undefined
+        ? {}
+        : {
+            noteTags: [...options.staffNote.noteTags],
+            noteText: options.staffNote.noteText
+          }),
       ...(options.privacyNotice === undefined
         ? {}
         : { privacyNotice: options.privacyNotice })

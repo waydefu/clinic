@@ -105,6 +105,8 @@ export interface ConsultantAssignmentRequest {
   readonly appointmentId: string;
   /** `null` clears the assignment. */
   readonly consultantId: string | null;
+  /** Who the card showed, `null` for nobody; absent: not compared. */
+  readonly seenConsultantId?: string | null;
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;
@@ -159,6 +161,11 @@ export interface IdentityReviewResult {
   readonly replayed: boolean;
 }
 
+export interface StaffNote {
+  readonly noteTags: readonly AppointmentNoteTag[];
+  readonly noteText: string;
+}
+
 export interface ReserveOptions {
   /**
    * The staff session's server-decided usage class
@@ -170,6 +177,8 @@ export interface ReserveOptions {
    * what the Calendar outbox job is planned from.
    */
   readonly consultantId?: string;
+  /** The counter note, stored with the booking. Kept off it for the same reason. */
+  readonly staffNote?: StaffNote;
   /** Stored on the appointment in the reserve transaction; never returned. */
   readonly privacyNotice?: PrivacyNoticeRecord;
   /**
