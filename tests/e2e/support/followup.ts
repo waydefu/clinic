@@ -14,6 +14,14 @@ export const taipeiDay = (offset = 0) =>
   new Date(Date.now() + offset * 86_400_000 + 8 * 3_600_000)
     .toISOString()
     .slice(0, 10);
+/** 台北 `day` 那天的 `time`（「14:05」）。 */
+export const taipeiAt = (day: string, time: string) =>
+  new Date(`${day}T${time}:00+08:00`).toISOString();
+/** 今天起的第一個看診日（週三到週六）；週五、週六就是今天。 */
+export function clinicDay(): string {
+  const open = [0, 1, 2, 3].map(taipeiDay);
+  return open.find((day) => new Date(`${day}T00:00Z`).getUTCDay() >= 3)!;
+}
 /** 畫面上的「12月18日（五）14:00」；不是今年的前面有年份，測試跨年也不會壞。 */
 export function said(iso: string): string {
   const at = new Date(Date.parse(iso) + 8 * 3_600_000).toISOString();
@@ -80,6 +88,8 @@ export type Seed = {
   writeDelay?: number;
   /** 多開幾個回診時段（幾小時後）。 */
   moreFollowUpSlots?: number[];
+  /** 再多開一個回診時段，日期與時刻都固定（用 `taipeiAt`）。 */
+  followUpSlotAt?: string;
   /** 建立預約依序先回這些失敗，用完才成功。「時段被約走」之後那一格就不再可約。 */
   bookingFails?: {
     status: number;
@@ -121,6 +131,16 @@ export async function serve(page: Page, seed: Seed = {}) {
             startsAt: hours(ahead),
             available: !taken.has(`slot_followup_${ahead}`)
           })),
+          ...(seed.followUpSlotAt === undefined
+            ? []
+            : [
+                {
+                  slotId: 'slot_followup_fixed',
+                  kind: 'follow_up',
+                  startsAt: seed.followUpSlotAt,
+                  available: !taken.has('slot_followup_fixed')
+                }
+              ]),
           ...[48, 48.5].map((ahead, index) => ({
             slotId: `slot_initial_open_${index ? 'second' : 'first'}`,
             kind: 'initial',

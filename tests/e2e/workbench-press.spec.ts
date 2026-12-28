@@ -1,10 +1,16 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 
 import { serve, visit } from './support/followup';
 import { pressOn, watchClicks } from './support/press';
 import { expect, test } from './support/test';
 import { settle } from './support/text-size';
-import { login, openCard, showPanel } from './support/workbench';
+import {
+  chooseWho,
+  login,
+  openCard,
+  showAllAppointments,
+  showPanel
+} from './support/workbench';
 
 // 手按著按鈕的時候，背景更新剛好回來：畫面不動、那一下照樣算數（modules/press.js）。
 // 姓名、電話、編號都是合成值。
@@ -349,4 +355,224 @@ test('按著成功的訊息時剛好滿六秒：放開才離開頂端', async ({
   await expect(status).not.toHaveAttribute('data-settled');
   await status.dispatchEvent('pointercancel', { pointerId: 7 });
   await expect(status).toHaveAttribute('data-settled');
+});
+
+// 送出還沒回來時清單重畫，畫面上換成新的一顆：那一顆也要是「處理中…」，不能再按一次。
+test.describe('送出途中清單重畫', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  const BUSY = [{ text: '處理中…', disabled: true }];
+  const look = (buttons: Locator) =>
+    buttons.evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        text: node.textContent?.trim(),
+        disabled: (node as HTMLButtonElement).disabled
+      }))
+    );
+  const inToday = (page: Page, id = 'a') =>
+    page.locator(`#today-list [data-appointment-card="appointment_${id}"]`);
+  const arriveOf = (page: Page) =>
+    inToday(page).locator('[data-appointment-action="arrive"]');
+  const confirm = (page: Page) =>
+    page.locator('.confirm-dialog[open] button').last().click();
+
+  /** 扣住符合的寫入；`answer` 決定怎麼回，之後的照常收下。`sent` 是送了幾次。 */
+  async function holdSend(page: Page, url: string) {
+    const answered = Promise.withResolvers<void>();
+    let reply: ((route: Route) => Promise<void>) | undefined;
+    const held = {
+      sent: 0,
+      reached: () => expect.poll(() => held.sent).toBe(1),
+      answer: async (how?: (route: Route) => Promise<void>) => {
+        reply = how;
+        answered.resolve();
+        await expect(page.locator('#status')).not.toContainText('請稍候');
+        await settle(page);
+      }
+    };
+    await page.route(url, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      held.sent += 1;
+      if (held.sent > 1) return route.fallback();
+      await answered.promise;
+      return reply === undefined ? route.fallback() : reply(route);
+    });
+    return held;
+  }
+  /** 別台改了別筆、這一頁超過 30 秒沒更新：回到這個分頁就重讀，等 `button` 換成新的一顆。 */
+  async function redraw(page: Page, button: Locator) {
+    const old = (await button.elementHandle())!;
+    await page.clock.setFixedTime(new Date('2030-10-16T14:00:40+08:00'));
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange'))
+    );
+    await expect
+      .poll(() => old.evaluate((node) => node.isConnected))
+      .toBe(false);
+    await settle(page);
+  }
+
+  test('確認框開著時背景更新，再按確認：畫面上那一顆在處理中，只送一次', async ({
+    page
+  }) => {
+    await openToday(page);
+    const held = await holdSend(page, '**/v1/bookings/*/arrive');
+    await arriveOf(page).click();
+    await expect(page.locator('.confirm-dialog[open]')).toBeVisible();
+    await redraw(page, arriveOf(page));
+    await confirm(page);
+    await held.reached();
+    expect(await look(arriveOf(page))).toEqual(BUSY);
+    await held.answer();
+    await expect(page.locator('#status')).toContainText('已記錄到診');
+    await expect(inToday(page)).toContainText('已到診');
+    expect(held.sent).toBe(1);
+  });
+
+  test('換到別頁再回來，來回兩次都還在處理中', async ({ page }) => {
+    await openToday(page);
+    const held = await holdSend(page, '**/v1/bookings/*/arrive');
+    await arriveOf(page).click();
+    await confirm(page);
+    await held.reached();
+    for (let round = 0; round < 2; round += 1) {
+      await showPanel(page, 'week-section');
+      await showPanel(page, 'overview');
+      expect(await look(arriveOf(page))).toEqual(BUSY);
+    }
+    await held.answer();
+    expect(held.sent).toBe(1);
+  });
+
+  test('沒做成後重畫，再按「重試」：看得到的那一顆在處理中；又沒做成就換回原本的字', async ({
+    page
+  }) => {
+    await openToday(page);
+    const answers: PromiseWithResolvers<void>[] = [];
+    await page.route('**/v1/bookings/*/arrive', async (route) => {
+      const answer = Promise.withResolvers<void>();
+      answers.push(answer);
+      await answer.promise;
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+      });
+    });
+    const retry = page.locator('#status .inline-retry');
+    await arriveOf(page).click();
+    await confirm(page);
+    await expect.poll(() => answers.length).toBe(1);
+    answers[0]!.resolve();
+    await expect(retry).toBeVisible();
+    await redraw(page, arriveOf(page));
+    await retry.click();
+    // 結果不明時會先查一次有沒有做成，再送：等到又送了一次。
+    await expect.poll(() => answers.length).toBeGreaterThan(1);
+    expect(await look(arriveOf(page))).toEqual(BUSY);
+    answers.at(-1)!.resolve();
+    await expect(retry).toBeVisible();
+    await settle(page);
+    expect(await look(arriveOf(page))).toEqual([
+      { text: '到診', disabled: false }
+    ]);
+    // 重試再沒做成，也說得出是哪一位。
+    await expect(page.locator('#status')).toContainText(
+      /^王美玲 10月16日（三）15:00：/
+    );
+  });
+
+  test('回診頁「不用回診」送出途中打開另一位的表單：還在更新中', async ({
+    page
+  }) => {
+    const done = (id: string, extra = {}) =>
+      visit(id, {
+        startsAt: '2030-10-16T02:00:00.000Z',
+        endsAt: '2030-10-16T02:30:00.000Z',
+        ...extra
+      });
+    await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
+    await serve(page, {
+      rows: [
+        done('appointment_c'),
+        done('appointment_d', {
+          followUp: { decision: 'required', dueAt: null, current: true }
+        })
+      ]
+    });
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'follow-up-section');
+    const no = page.locator('[data-follow-up-cancel="appointment_d"]:visible');
+    const held = await holdSend(page, '**/v1/bookings/*/follow-up');
+    await no.click();
+    await confirm(page);
+    await held.reached();
+    await page.locator('[data-followup-toggle="appointment_c"]').click();
+    await settle(page);
+    expect(await look(no)).toEqual([{ text: '更新中…', disabled: true }]);
+    await held.answer();
+    await expect(page.locator('#status')).toContainText('已改為不用回診');
+  });
+
+  test('甲的取消還在送，打開乙的取消：乙的「確認取消」照樣可以按', async ({
+    page
+  }) => {
+    await openToday(page);
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const card = (id: string) =>
+      page.locator(`#appointments [data-appointment-card="appointment_${id}"]`);
+    const send = (id: string) =>
+      card(id).locator(
+        '[data-appointment-form="cancel"] button[type="submit"]'
+      );
+    const held = await holdSend(page, '**/v1/bookings/appointment_a/cancel');
+    await openCard(card('a'));
+    await card('a').locator('[data-appointment-action="cancel"]').click();
+    await chooseWho(card('a').locator('[data-appointment-form="cancel"]'));
+    await send('a').click();
+    await held.reached();
+    expect(await look(send('a'))).toEqual([
+      { text: '取消中…', disabled: true }
+    ]);
+    await card('b').locator('[data-appointment-open]').first().click();
+    await confirm(page);
+    await expect(card('b')).toHaveClass(/is-open/);
+    await card('b').locator('[data-appointment-action="cancel"]').click();
+    expect(await look(send('b'))).toEqual([
+      { text: '確認取消', disabled: false }
+    ]);
+    await held.answer();
+    await expect(page.locator('#status')).toContainText('王美玲');
+    expect(await look(send('b'))).toEqual([
+      { text: '確認取消', disabled: false }
+    ]);
+  });
+
+  test('重畫後那一顆本來就停用：結束後字換回來，還是停用', async ({ page }) => {
+    await openToday(page);
+    const held = await holdSend(page, '**/v1/bookings/*/arrive');
+    await arriveOf(page).click();
+    await confirm(page);
+    await held.reached();
+    // 現在沒有哪一顆畫出來就是停用的：放一顆做同一件事、本來就停用的在重畫不到的地方。
+    await page.evaluate(() => {
+      const twin = document.createElement('div');
+      twin.id = 'twin';
+      twin.dataset['appointmentCard'] = 'appointment_a';
+      const button = document
+        .querySelector('#today-list [data-appointment-action="arrive"]')!
+        .cloneNode() as HTMLButtonElement;
+      button.textContent = '到診';
+      button.disabled = true;
+      delete button.dataset['busy'];
+      twin.append(button);
+      document.querySelector('#main-content')!.append(twin);
+    });
+    const twin = page.locator('#twin button');
+    await expect(twin).toHaveText('處理中…');
+    await held.answer();
+    expect(await look(twin)).toEqual([{ text: '到診', disabled: true }]);
+  });
 });

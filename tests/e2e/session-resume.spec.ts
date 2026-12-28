@@ -202,6 +202,89 @@ test('送出時才發現過期：沒有寫入，接回後說沒有送出，再�
   expect(served.posted[0]!.body.noteText).toBe('合成備註要送出');
 });
 
+test('回診指示還在存就過期，接回後才被拒絕：填的還在，說得出原因，可以再按', async ({
+  page
+}) => {
+  const { served, signIn } = await start(page, {
+    rows: [
+      visit('appointment_visit_one', {
+        startsAt: at('08:00'),
+        endsAt: at('08:30')
+      })
+    ]
+  });
+  await page.goto('/staff?internalTestBooking=1#follow-up-section');
+  await page.getByRole('button', { name: '登錄回診' }).click();
+  const form = page.locator('[data-follow-up-form="appointment_visit_one"]');
+  await form.locator('select[name="status"]').selectOption('required');
+  await form.locator('select[name="wait"]').selectOption('30');
+  const answered = Promise.withResolvers<void>();
+  let sent = 0;
+  await page.route('**/v1/bookings/*/follow-up', async (route) => {
+    sent += 1;
+    if (sent > 1) return route.fallback();
+    await answered.promise;
+    return route.fulfill({
+      status: 409,
+      json: { error: { code: 'CONFLICT', message: '這筆資料剛改過。' } }
+    });
+  });
+  const save = form.locator('.follow-up-submit button').last();
+  await save.click();
+  await expect.poll(() => sent).toBe(1);
+  await expire(page, signIn);
+  await signBackIn(page);
+  await expect(form.locator('select[name="wait"]')).toHaveValue('30');
+  answered.resolve();
+  await expect(page.locator('#status')).toContainText('這筆資料剛改過。');
+  await expect(form.locator('select[name="wait"]')).toHaveValue('30');
+  await save.click();
+  await expect(page.locator('#status')).toContainText('回診指示已登錄');
+  expect(served.posted).toHaveLength(1);
+});
+
+test('訊息上寫著客人名字時過期：說明卡找不到名字，接回來才看得到；換人登入也沒有', async ({
+  page
+}) => {
+  const { signIn } = await start(page);
+  await page.route('**/v1/bookings/*/notes', (route) =>
+    route.fulfill({
+      status: 409,
+      json: { error: { code: 'CONFLICT', message: '這筆資料剛改過。' } }
+    })
+  );
+  await page.goto('/staff?internalTestBooking=1#appointments-section');
+  await showAllAppointments(page);
+  const one = page.locator('[data-appointment-card="appointment_one"]');
+  await openCard(one);
+  await one.locator('.appt-note-input').fill('合成備註要送出');
+  await one.getByRole('button', { name: /儲存/ }).click();
+  const status = page.locator('#status');
+  const said = '合成客人卡片 10月16日（三）16:00 未更新備註：這筆資料剛改過。';
+  await expect(status).toHaveText(said);
+
+  await expire(page, signIn);
+  expect(await page.content()).not.toMatch(/合成客人|0912/);
+  expect(await page.locator('html').ariaSnapshot()).not.toMatch(
+    /合成客人|0912/
+  );
+  await signBackIn(page);
+  await expect(one.locator('.appt-note-input')).toHaveValue('合成備註要送出');
+
+  await one.getByRole('button', { name: /儲存/ }).click();
+  await expect(status).toHaveText(said);
+  await expire(page, signIn);
+  signIn.role = 'front_desk';
+  await expect(signInButton(page)).toBeEnabled();
+  await signInButton(page).click();
+  await finishGoogle(page);
+  await expect(loginPage(page)).toBeVisible();
+  expect(await page.content()).not.toMatch(/合成客人|0912/);
+  await loginPage(page).click();
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(status).not.toContainText('合成客人');
+});
+
 test('批次處理到一半過期：每一筆都說登入過期、沒有送出，接回來可以再按', async ({
   page
 }) => {
