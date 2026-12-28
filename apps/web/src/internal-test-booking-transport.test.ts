@@ -375,10 +375,6 @@ describe('isUnknownBookingAddress', () => {
     expect(at(hostname)).toBe(false);
   });
 
-  it('knows the clinic address with a trailing slash', () => {
-    expect(at(C1_LOCATION.hostname, { pathname: '/booking/' })).toBe(false);
-  });
-
   it.each([
     [
       'the other default address',

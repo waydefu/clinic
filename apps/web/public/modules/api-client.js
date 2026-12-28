@@ -348,8 +348,7 @@ export function isInternalTestBookingEnabled(location = globalThis.location) {
   if (location === undefined || location === null) return false;
   const hostname = String(location.hostname ?? '').toLowerCase();
   const protocol = String(location.protocol ?? '');
-  // 網址最後多打一個斜線也算。
-  const path = String(location.pathname ?? '').replace(/(.)\/$/, '$1');
+  const path = String(location.pathname ?? '');
   const port = String(location.port ?? '');
   if (
     !['/staff', '/booking', '/index.html', '/patient.html', '/'].includes(path)
