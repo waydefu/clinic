@@ -2,7 +2,6 @@ import {
   DomainError,
   OPEN_STATUSES,
   parseAppointmentSnapshot,
-  parsePublishedScheduleSnapshot,
   parseSlotSnapshot,
   planSchedulePublication,
   resolveIdempotencyReplay,
@@ -35,6 +34,7 @@ import {
   type StructuredLogger
 } from '../platform/runtime/structured-logger.js';
 import { COLLECTIONS } from './booking/collections.js';
+import { publishedScheduleOf } from './published-schedule.js';
 
 export const SCHEDULE_DOCUMENT_ID = 'current';
 
@@ -76,14 +76,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
     const snapshot = await (within === undefined
       ? this.scheduleRef().get()
       : within.get(this.scheduleRef()));
-    if (!snapshot.exists) return UNPUBLISHED_SCHEDULE;
-    try {
-      return parsePublishedScheduleSnapshot(snapshot.data());
-    } catch {
-      // The stored timetable is at fault, not the request: as bad input (400)
-      // nobody would be told that booking has stopped for everyone.
-      throw new Error('The published schedule is unreadable.');
-    }
+    return publishedScheduleOf(snapshot) ?? UNPUBLISHED_SCHEDULE;
   }
 
   /**
@@ -144,10 +137,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
         return this.replayOf(idempotencyDocument, request);
       }
 
-      const scheduleDocument = await transaction.get(scheduleRef);
-      const current = scheduleDocument.exists
-        ? parsePublishedScheduleSnapshot(scheduleDocument.data())
-        : UNPUBLISHED_SCHEDULE;
+      const current = await this.readPublished(transaction);
 
       // Both reads are queries made inside this transaction. Listing the open
       // appointments and the slot rows before it started left them out of what

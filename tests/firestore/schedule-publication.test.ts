@@ -13,6 +13,7 @@ import {
 import { FirestoreScheduleRepository } from '../../apps/api/src/firestore/schedule.repository.js';
 import { createAppointmentIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import { publishScheduleIdempotency } from '../../apps/api/src/idempotency/schedule-idempotency.js';
+import { mapErrorToApiResponse } from '../../apps/api/src/platform/errors/api-error.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -586,6 +587,33 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
         })
       )
     ).resolves.toMatchObject({ publishedVersion: 3 });
+  });
+
+  // 存著的班表壞了是系統的事：回「輸入內容不正確」的話沒有人會被通知。
+  it('answers an unreadable stored timetable as a system failure, for every write', async () => {
+    await publishFirstSchedule();
+    await db
+      .collection(COLLECTIONS.schedules)
+      .doc('current')
+      .update({ publishedVersion: 'x' });
+    for (const write of [
+      () => bookings.reserve(bookingRequest()),
+      () =>
+        schedules.publish(
+          publishRequest({
+            draft: schedule,
+            expectedVersion: 1,
+            key: 'publish_over_unreadable'
+          })
+        )
+    ]) {
+      const error: unknown = await write().catch((reason: unknown) => reason);
+      expect(mapErrorToApiResponse(error, 'corr_timetable')).toMatchObject({
+        status: 500,
+        body: { error: { code: 'INTERNAL_ERROR' } }
+      });
+    }
+    expect(await appointmentCount()).toBe(0);
   });
 
   it('blocks orphaning publication for every domain OPEN_STATUSES value (D-07)', async () => {
