@@ -50,6 +50,10 @@ html:not(.calendar-pilot-active):not(.synthetic-workbench-ready) body {
 .cp-boot-status .login-mark {
   animation: backdrop-enter var(--motion-fast) var(--motion-slow) backwards;
 }
+/* 登入那一頁剛收起、接著等工作臺：標誌已經在畫面上，不再淡入一次。 */
+.workbench-opening .cp-boot-status .login-mark {
+  animation: none;
+}
 .cp-boot-status .button {
   display: block;
   margin: var(--space-sm) auto 0;
@@ -58,7 +62,10 @@ html:not(.calendar-pilot-active):not(.synthetic-workbench-ready) body {
 .cp-boot-status:has(#cal-pilot-boot-status[hidden]),
 body:has(.noscript-fallback) .cp-boot-status,
 html.calendar-pilot-active .cp-boot-status,
-html.synthetic-workbench-ready .cp-boot-status {
+html.synthetic-workbench-ready:not(.workbench-opening) .cp-boot-status,
+html.workbench-opening
+  body:has(> .login-view:not([hidden], .cp-boot-status))
+  .cp-boot-status {
   display: none !important;
 }
 

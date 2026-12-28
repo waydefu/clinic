@@ -5,6 +5,10 @@ import {
   resolveBootUser
 } from '../public/modules/pilot-auth-state.js';
 import {
+  calendarPilotVerifiedActor,
+  invalidateCalendarPilotAuthority
+} from '../public/modules/calendar-pilot-authority.js';
+import {
   CALENDAR_PILOT_AUTH_OUTCOME,
   clearCalendarPilotClientAuthState
 } from '../public/modules/pilot-google-totp-session.js';
@@ -126,10 +130,11 @@ function bootHarness(options: {
       delete values[key];
     }
   };
+  const reload = vi.fn();
   vi.stubGlobal('location', {
     pathname: '/staff',
     search: options.search ?? '?calendarPilot=1',
-    reload: vi.fn()
+    reload
   });
   vi.stubGlobal('sessionStorage', storage);
   vi.stubGlobal('window', new EventTarget());
@@ -170,7 +175,7 @@ function bootHarness(options: {
           }))
     )
   };
-  return { ops, storage, boot: () => bootCalendarPilot(ops) };
+  return { ops, storage, reload, boot: () => bootCalendarPilot(ops) };
 }
 
 function httpError(status: number) {
@@ -293,11 +298,70 @@ describe('bootCalendarPilot load and sign-in failures', () => {
           });
         }
       });
+      invalidateCalendarPilotAuthority();
       await run.boot();
-      expect(run.ops.handoffToStaffWorkbench).toHaveBeenCalledOnce();
+      // 確認過是同一個人，但工作臺等重新載入以後才打開：先畫出來又被載掉，會閃一下。
+      expect(run.ops.handoffToStaffWorkbench).not.toHaveBeenCalled();
+      expect(calendarPilotVerifiedActor()).toBeUndefined();
+      expect(run.ops.setCsrfToken).not.toHaveBeenCalledWith('synthetic_csrf');
+      expect(run.reload).toHaveBeenCalledOnce();
       expect(run.storage.getItem('signinMotion')).toBe(expected);
     }
   );
+
+  it('offers a way on when the reload after signing in never happens', async () => {
+    vi.useFakeTimers();
+    try {
+      const values: Record<string, string> = {};
+      const run = bootHarness({
+        search: '',
+        values,
+        signIn: () => {
+          values.calPilotCsrf = 'synthetic_csrf';
+          values.calPilotRole = 'manager';
+          return Promise.resolve({
+            outcome: CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED,
+            csrfToken: 'synthetic_csrf'
+          });
+        }
+      });
+      await run.boot();
+      vi.advanceTimersByTime(9_999);
+      expect(run.ops.showLoadError).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(run.ops.showLoadError).toHaveBeenCalledOnce();
+      const [, { retry }] = run.ops.showLoadError.mock.calls[0] as unknown as [
+        unknown,
+        { retry: () => void }
+      ];
+      retry();
+      expect(run.reload).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('opens the calendar review straight away after signing in, without a reload', async () => {
+    const values: Record<string, string> = {};
+    const run = bootHarness({
+      values,
+      signIn: () => {
+        values.calPilotCsrf = 'synthetic_csrf';
+        values.calPilotRole = 'manager';
+        return Promise.resolve({
+          outcome: CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED,
+          csrfToken: 'synthetic_csrf'
+        });
+      }
+    });
+    await run.boot();
+    expect(run.ops.setCsrfToken).toHaveBeenLastCalledWith('synthetic_csrf');
+    expect(calendarPilotVerifiedActor()).toMatchObject({
+      actorId: 'synthetic_actor'
+    });
+    expect(run.ops.renderApplication).toHaveBeenCalledOnce();
+    expect(run.reload).not.toHaveBeenCalled();
+  });
 
   // 舊版 API 沒有這一欄：照樣是 undefined，登入模組當成 firebase。
   it.each([

@@ -198,6 +198,9 @@ export function showBootFailure() {
   status.append(button);
 }
 
+/** 登入後重新載入，這麼久還沒換頁就說明並給人重新讀取。 */
+const RELOAD_STUCK_MS = 10_000;
+
 /**
  * CAL-PILOT 開機順序：先確認伺服器設定，再由伺服器 /me 驗證身分，驗證通過才交給
  * 工作臺或 Calendar 介面；登出進行中或驗證世代改變時一律停手。
@@ -271,8 +274,11 @@ export async function bootCalendarPilot(ops) {
     ops.showLogin(SESSION_EXPIRED_MESSAGE);
     return;
   }
-  ops.bootStatusView('正在完成登入…');
   const cachedCsrf = sessionStorage.getItem('calPilotCsrf');
+  // 已經登入、要去工作臺：接著開機畫面的同一句，不再唸，也不變回「正在完成登入…」。
+  if (cachedCsrf !== null && !calendarPilotWorkbench)
+    ops.bootStatusView('正在讀取工作臺資料…', { silent: true });
+  else ops.bootStatusView('正在完成登入…');
   if (cachedCsrf !== null) {
     ops.setCsrfToken(cachedCsrf);
     try {
@@ -320,9 +326,11 @@ export async function bootCalendarPilot(ops) {
     const { loginSecondFactor } = config;
     const result = await ops.completeGoogleSignIn({ loginSecondFactor });
     if (result.outcome === CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED) {
-      ops.setCsrfToken(result.csrfToken);
+      // 去工作臺：只確認是同一個人，不告訴別的程式已經登入；工作臺等重新載入後才畫。
+      if (calendarPilotWorkbench) ops.setCsrfToken(result.csrfToken);
       const verified = await verifyCalendarPilotClientSession(
-        auth.currentUser?.uid
+        auth.currentUser?.uid,
+        { publish: calendarPilotWorkbench }
       );
       if (!verified) {
         ops.setCsrfToken(undefined);
@@ -335,11 +343,20 @@ export async function bootCalendarPilot(ops) {
         await renderOrShowLoadError(ops);
         return;
       }
-      await ops.handoffToStaffWorkbench();
       // 展開動畫只給真的登入的這一次；過期後重新登入（session-ended.js）不播。
       if (sessionStorage.getItem('signinMotion') === 'quiet')
         sessionStorage.removeItem('signinMotion');
       else sessionStorage.setItem('signinMotion', 'play');
+      // 重新載入沒有成（網路卡住、被瀏覽器擋下）：不能一直停在「正在完成登入…」。
+      setTimeout(
+        () =>
+          ops.showLoadError(undefined, {
+            heading: '工作臺沒有打開',
+            lead: '你已經登入了，但畫面沒有換過去。',
+            retry: () => location.reload()
+          }),
+        RELOAD_STUCK_MS
+      );
       location.reload();
       return;
     }

@@ -197,7 +197,8 @@ export async function verifyCalendarPilotClientSession(
   actorId,
   {
     storage = globalThis.sessionStorage,
-    fetchImpl = globalThis.fetch.bind(globalThis)
+    fetchImpl = globalThis.fetch.bind(globalThis),
+    publish = true
   } = {}
 ) {
   const generation = calendarPilotAuthenticationGeneration();
@@ -236,11 +237,10 @@ export async function verifyCalendarPilotClientSession(
     ) {
       throw new Error('Session not verified.');
     }
-    approveCalendarPilotAuthority({
-      actorId: principal.actorId,
-      actorRole: principal.actorRole,
-      csrfToken: csrf
-    });
+    const { actorId: id, actorRole } = principal;
+    // 確認過但還不公布：接著就要重新載入，不先畫出工作臺。
+    if (!publish) return { actorId: id, actorRole };
+    approveCalendarPilotAuthority({ actorId: id, actorRole, csrfToken: csrf });
     return calendarPilotVerifiedActor();
   } catch (error) {
     // 只有同一輪登入、沒有登出中，暫時性失敗才保留狀態往外丟；否則照舊視為未驗證。

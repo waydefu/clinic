@@ -401,8 +401,17 @@ const followUpContext = {
   runUiAction
 };
 
+/** 這一頁打開的時候還沒登入。 */
+const openedSignedOut = sessionStorage.getItem('calPilotCsrf') === null;
 function warmFollowUp() {
   if (state?.online !== true || followupWarm !== undefined) return;
+  // 在線上的登入畫面上不先抓：登入成立後整頁會重新載入，下載到一半就白費了。
+  if (
+    openedSignedOut &&
+    !state.session.authenticated &&
+    document.documentElement.dataset.calendarSessionMode === 'server'
+  )
+    return;
   followupWarm = whenFree(import('./modules/followup-page.js')).then(
     (page) => {
       followupPage = page;
@@ -559,6 +568,8 @@ function renderGate() {
     openingFrom = undefined;
   }
   appShell.hidden = !authenticated;
+  if (authenticated)
+    document.documentElement.classList.remove('workbench-opening');
   if (skipPending && authenticated) {
     skipPending = false;
     elements['main-content'].focus({ preventScroll: true });
