@@ -55,8 +55,8 @@ async function activeRecordsOf(
   return patients.filter(
     (patient) =>
       patient.exists &&
-      patient.get('archivedAt') == null &&
-      patient.get('retiredIntoPatientId') === undefined
+      patient.data()?.['archivedAt'] == null &&
+      patient.data()?.['retiredIntoPatientId'] === undefined
   );
 }
 
@@ -104,7 +104,7 @@ export async function planReviewCardCleanupWithin(
       (await activeRecordsOf(transaction, db, phone, birthMonthDay)).some(
         (other) =>
           !records.some(({ id }) => id === other.id) &&
-          (name === undefined || compact(other.get('name')) === name)
+          (name === undefined || compact(other.data()?.['name']) === name)
       );
 
     const suggested = await transaction.get(

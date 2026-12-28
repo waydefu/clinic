@@ -1261,7 +1261,9 @@ describe('existing generic calendar-session exception log', () => {
     );
     expect(session).toContain("firebase['sign_in_second_factor'] === 'totp'");
     expect(session).toContain('!tokenHasTotpSecondFactor(decoded)');
-    expect(session).toContain('throw new DisabledAccountError();');
+    expect(session).toContain(
+      'if (user.disabled) throw new DisabledAccountError()'
+    );
     expect(session).toContain('.verifyIdToken(idToken, true)');
     // Signing in always checks for a stopped account or a revoked token. The one
     // look without that check is given to the call that ends the sessions, and

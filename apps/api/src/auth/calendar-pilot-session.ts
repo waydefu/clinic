@@ -441,10 +441,9 @@ export class CalendarPilotSessionService {
         result: 'denied',
         errorCode: CALENDAR_SESSION_GATE_ERROR.accountDisabled
       });
-    if (user.disabled) {
+    if (user.disabled)
       await this.endSessionsOfDisabledAccount(() => decoded, now);
-      throw new DisabledAccountError();
-    }
+    if (user.disabled) throw new DisabledAccountError();
 
     if (decoded.firebase?.sign_in_provider !== 'google.com') {
       throw new AuthenticationRequiredError();
