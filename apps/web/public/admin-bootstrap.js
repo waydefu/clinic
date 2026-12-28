@@ -1092,6 +1092,7 @@ const unsureNotes = new Map();
 
 /** 登出、換帳號：各頁填到一半的內容都不留給下一個人。 */
 function forgetDrafts() {
+  carried = undefined;
   unsureNotes.clear();
   bookingModule?.forgetContact();
   booking?.resetBooking(bookingContext);
@@ -1880,6 +1881,11 @@ function tickToday() {
 let booking;
 let bookingModule; // 樣式還沒好也有；booking 要兩樣都好才有。
 let bookingLoading;
+/**
+ * 要在建立預約頁打開的那一件：用哪一個函式、帶什麼。樣式沒抓到時留著，按「重試」載好再接；
+ * 離開那一頁、登出、又按了別的就不要了。`signIn` 是按下的那一次登入，換人就不接。
+ */
+let carried;
 const bookingContext = {
   back: () => {
     const id = previousPanel ?? 'overview';
@@ -1933,7 +1939,11 @@ function loadBooking() {
         textContent: '重試'
       });
       retry.addEventListener('click', () =>
-        page === undefined ? location.reload() : drawBooking(true)
+        page === undefined
+          ? location.reload()
+          : carried === undefined
+            ? drawBooking(true)
+            : openCarried()
       );
       note.append(' ', retry);
       bookingLoading = undefined;
@@ -1999,6 +2009,7 @@ function drawPanel(id) {
     if (previousPanel === 'booking-section') {
       bookingModule?.forgetContact();
       booking?.dropTakeover(bookingContext);
+      carried = undefined;
     }
   }
   setActivePanel(id);
@@ -2384,65 +2395,77 @@ function openBookingWorkflow({ focusFirstField = false } = {}) {
   }, 0);
 }
 
-async function openOrdinaryBookingWorkflow(options) {
-  if (booking === undefined) openBookingWorkflow();
-  (await loadBooking())?.openBooking(bookingContext, options);
+function carry(open, detail) {
+  carried = { open, detail, signIn: calendarPilotAuthenticationGeneration() };
+  return carried;
 }
-
-// 審核頁開著的時候工作臺還在後面讀資料：按得比它快時等一下，不要把那一筆丟掉。
-async function workbenchReady() {
-  for (let waited = 0; waited < 10_000; waited += 50) {
-    if (state?.workspace?.authenticated === true) return true;
-    await whenFree(new Promise((resolve) => setTimeout(resolve, 50)));
-  }
-  message('工作臺還沒讀完資料，那一筆沒有打開。請回日曆再按一次。', 'error');
-  return false;
+function sameSignIn({ signIn }) {
+  return signIn === calendarPilotAuthenticationGeneration();
 }
-
-async function setBookingSuggestion(detail) {
-  if (!(await workbenchReady())) return;
-  if (
-    !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
-    // 看不懂的事件沒有客人；時段不能約時也沒有時間，都由人填。
-    !/^[A-Za-z0-9_-]{1,128}$/.test(String(detail?.patientId ?? 0)) ||
-    !/^[A-Za-z0-9_-]{1,128}$/.test(String(detail?.candidateId ?? '')) ||
-    typeof (detail?.patientName ?? '') !== 'string' ||
-    Number.isNaN(Date.parse(String(detail?.startsAt ?? 0)))
-  )
-    return;
-
+async function openCarried() {
+  const mine = carried;
   if (booking === undefined) openBookingWorkflow();
   const page = await loadBooking();
+  if (page === undefined || carried !== mine) return;
+  carried = undefined;
   // 載入期間登出了：不把客人帶給下一個人。
-  if (page !== undefined && state?.workspace?.authenticated === true)
-    await page.openSuggestion(bookingContext, detail);
+  if (sameSignIn(mine) && state?.workspace?.authenticated === true)
+    await page[mine.open](bookingContext, mine.detail);
+}
+
+function openOrdinaryBookingWorkflow(options) {
+  carry('openBooking', options);
+  return openCarried();
+}
+
+/**
+ * 日曆審核帶過來的那一筆。審核頁開著的時候工作臺還在後面讀資料，按得比它快就等它讀完再打開，
+ * 不管要多久；登出、換人、又按了另一筆就不接。
+ */
+async function openFromReview(open, detail, valid) {
+  const mine = carry(open, detail);
+  while (state?.workspace?.authenticated !== true) {
+    await whenFree(new Promise((resolve) => setTimeout(resolve, 50)));
+    if (carried !== mine) return;
+    if (!sameSignIn(mine)) break;
+  }
+  if (sameSignIn(mine) && valid()) await openCarried();
+  else carried = undefined;
+}
+
+function setBookingSuggestion(detail) {
+  return openFromReview(
+    'openSuggestion',
+    detail,
+    () =>
+      hasPermission(state, PERMISSIONS.CREATE_BOOKING) &&
+      // 看不懂的事件沒有客人；時段不能約時也沒有時間，都由人填。
+      OPAQUE_ID.test(String(detail?.patientId ?? 0)) &&
+      OPAQUE_ID.test(String(detail?.candidateId ?? '')) &&
+      typeof (detail?.patientName ?? '') === 'string' &&
+      !Number.isNaN(Date.parse(String(detail?.startsAt ?? 0)))
+  );
 }
 
 // 日曆審核按「新增這筆預約」：候選編號、事件的時間與伺服器讀出來的標題資料。
 // 只經過這個事件（記憶體）；不放進網址、瀏覽器儲存或 console。
 const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-async function setBookingTakeover(detail) {
+function setBookingTakeover(detail) {
   const prefill = detail?.prefill;
-  if (!(await workbenchReady())) return;
-  if (
-    !isInternalTestBookingEnabled() ||
-    !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
-    !OPAQUE_ID.test(String(detail?.candidateId ?? '')) ||
-    Number.isNaN(Date.parse(String(detail?.startsAt ?? ''))) ||
-    (prefill !== undefined &&
-      !(
-        ['initial', 'follow_up'].includes(prefill.bookingKind) &&
-        typeof prefill.name === 'string' &&
-        /^\d{8,20}$/.test(String(prefill.phoneDigits)) &&
-        isPatientBirthMonthDay(String(prefill.birthMonthDay))
-      ))
-  )
-    return;
-  if (booking === undefined) openBookingWorkflow();
-  const page = await loadBooking();
-  // 載入期間登出了：不把客人帶給下一個人。
-  if (page !== undefined && state?.workspace?.authenticated === true)
-    await page.openTakeover(bookingContext, detail);
+  return openFromReview(
+    'openTakeover',
+    detail,
+    () =>
+      isInternalTestBookingEnabled() &&
+      hasPermission(state, PERMISSIONS.CREATE_BOOKING) &&
+      OPAQUE_ID.test(String(detail?.candidateId ?? '')) &&
+      !Number.isNaN(Date.parse(String(detail?.startsAt ?? ''))) &&
+      (prefill === undefined ||
+        (['initial', 'follow_up'].includes(prefill.bookingKind) &&
+          typeof prefill.name === 'string' &&
+          /^\d{8,20}$/.test(String(prefill.phoneDigits)) &&
+          isPatientBirthMonthDay(String(prefill.birthMonthDay))))
+  );
 }
 
 for (const shortcut of document.querySelectorAll('[data-booking-shortcut]')) {
@@ -3015,11 +3038,8 @@ onFollowUpClick(async (event) => {
 onFollowUpClick(async (event) => {
   const book = event.target.closest('[data-follow-up-book]');
   if (book === null) return;
-  if (booking === undefined) openBookingWorkflow();
-  (await loadBooking())?.openFollowUp(
-    bookingContext,
-    book.dataset.followUpBook
-  );
+  carry('openFollowUp', book.dataset.followUpBook);
+  await openCarried();
 });
 
 /**

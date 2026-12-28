@@ -1219,6 +1219,38 @@ test.describe('工作臺預約生命週期', () => {
     await expect(page.locator('#status')).not.toContainText('回診已預約');
   });
 
+  test('約回診時樣式第一次抓不到，按「重試」後客人照樣帶好', async ({
+    page
+  }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
+    const followUpForm = page
+      .locator('#follow-up-list [data-follow-up-form]')
+      .first();
+    await followUpForm
+      .locator('select[name="status"]')
+      .selectOption('required');
+    await followUpForm.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
+    await showPanel(page, 'appointments-section');
+    // 重新載入：建立預約那一頁這次還沒打開過。
+    await page.reload();
+    await showAllAppointments(page);
+    const card = page.locator('[data-appointment-card]').first();
+    await expect(card).toBeVisible();
+    await openCard(card);
+    await page.route('**/workbench-booking*.css', (route) => route.abort(), {
+      times: 1
+    });
+    await card.locator('[data-follow-up-book]').click();
+    const note = page.locator('#booking-loading');
+    await expect(note).toContainText('建立預約目前無法載入');
+    await note.getByRole('button', { name: '重試' }).click();
+    await expect(page.locator('.booking-known')).toContainText('測試患者甲');
+  });
+
   test('回診電話遮罩與身分變更', async ({ page }) => {
     await login(page);
     await createBooking(page);

@@ -6494,6 +6494,123 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     await expect(page.locator('#booking-slot-hint')).toContainText('14:00');
   });
 
+  /** 帶過來的兩條路：讀得出客人資料的、建議了是哪一位的。 */
+  const CARRIED = [
+    ['新增這筆預約', {}, '#booking-name'],
+    [
+      `為${TAKE_NAME}建立預約`,
+      {
+        suggestedPatientId: 'patient_opaque_001',
+        suggestedPatientName: TAKE_NAME
+      },
+      '#booking-suggestion-label'
+    ]
+  ] as const;
+  /** 那一筆填好了：客人看得到，送出時帶著是日曆上的哪一筆。 */
+  async function expectCarried(
+    page: import('@playwright/test').Page,
+    state: TakeoverMock,
+    filled: string
+  ) {
+    const field = page.locator(filled);
+    if (filled === '#booking-name') await expect(field).toHaveValue(TAKE_NAME);
+    else await expect(field).toContainText(TAKE_NAME);
+    if (filled === '#booking-name')
+      await page.locator('#booking-nationality [value="domestic"]').check();
+    else
+      await page.locator('#booking-items [data-booking-item]').first().check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
+    await page.locator('#booking-form button[type="submit"]').click();
+    await expect.poll(() => state.bookings.length).toBe(1);
+    expect(state.bookings[0]).toMatchObject({
+      slotId: 'slot_take_001',
+      calendarCandidateId: 'cand_take_001'
+    });
+  }
+  /** 扣住工作臺第一次讀的資料，直到 `release`。 */
+  async function holdWorkbench(page: import('@playwright/test').Page) {
+    const held = Promise.withResolvers<void>();
+    await page.route('**/v1/slots*', async (route) => {
+      await held.promise;
+      await route.fallback();
+    });
+    return held.resolve;
+  }
+
+  for (const [button, extra, filled] of CARRIED) {
+    test(`工作臺讀了超過 10 秒才好，按「${button}」帶過來的那一筆照樣打開`, async ({
+      page
+    }) => {
+      await page.clock.install({ time: new Date('2030-09-01T01:00:00.000Z') });
+      const state = await mockTakeover(page, {
+        candidates: [takeCandidate(extra)]
+      });
+      const release = await holdWorkbench(page);
+      await page.goto(TAKE_REVIEW);
+      await takeCard(page).getByRole('button', { name: button }).click();
+      await expect(page.locator('.calendar-pilot-root')).toHaveCount(0);
+      await page.clock.runFor(15_000);
+      release();
+      await page.clock.resume();
+      await expectCarried(page, state, filled);
+    });
+
+    test(`建立預約的樣式第一次抓不到，按「重試」後，「${button}」帶過來的那一筆照樣填好`, async ({
+      page
+    }) => {
+      const state = await mockTakeover(page, {
+        candidates: [takeCandidate(extra)]
+      });
+      await page.route('**/workbench-booking*.css', (route) => route.abort(), {
+        times: 1
+      });
+      await page.goto(TAKE_REVIEW);
+      await takeCard(page).getByRole('button', { name: button }).click();
+      const note = page.locator('#booking-loading');
+      await expect(note).toContainText('建立預約目前無法載入');
+      await note.getByRole('button', { name: '重試' }).click();
+      await expectCarried(page, state, filled);
+    });
+
+    test(`按了「${button}」，樣式還在下載時登入換成別人：那一筆不帶過去`, async ({
+      page
+    }) => {
+      await mockTakeover(page, { candidates: [takeCandidate(extra)] });
+      const asked = Promise.withResolvers<void>();
+      const held = Promise.withResolvers<void>();
+      await page.route('**/workbench-booking*.css', async (route) => {
+        asked.resolve();
+        await held.promise;
+        await route.continue();
+      });
+      await page.goto(TAKE_REVIEW);
+      await takeCard(page).getByRole('button', { name: button }).click();
+      await asked.promise;
+      // 沒有重新載入就換了一次登入：和另一個分頁登出、換人登入一樣。
+      await page.evaluate(async () => {
+        const url = performance
+          .getEntriesByType('resource')
+          .find(({ name }) => /calendar-pilot-authority/.test(name))!.name;
+        const authority = await import(url);
+        const { actorRole, csrfToken } = authority.calendarPilotVerifiedActor();
+        authority.invalidateCalendarPilotAuthority();
+        authority.approveCalendarPilotAuthority({
+          actorId: 'opaque_other_staff',
+          actorRole,
+          csrfToken
+        });
+      });
+      await page.evaluate(() => (location.hash = '#booking-section'));
+      await expect(page.locator('#booking-section')).toBeVisible();
+      held.resolve();
+      await expect(page.locator('#booking-loading')).toBeEmpty();
+      await settle(page);
+      await expect(page.locator('#booking-name')).toHaveValue('');
+      await expect(page.locator('#booking-suggestion-label')).toBeHidden();
+      expect(await page.content()).not.toContain(TAKE_NAME);
+    });
+  }
+
   test('a slot taken while the form is open says so and points back to the review page', async ({
     page
   }) => {
