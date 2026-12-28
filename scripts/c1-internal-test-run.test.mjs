@@ -419,6 +419,22 @@ describe('C1 internal-test Cloud Run Terraform source', () => {
     return block;
   };
 
+  it('gives every service CPU only while it handles a request', () => {
+    // Read from the source, so a service added later is held to it as well.
+    const names = [
+      ...main.matchAll(
+        /^resource "google_cloud_run_v2_service" "([a-z_]+)" \{$/gmu
+      )
+    ].map(([, name]) => name);
+    expect(names).toEqual(['api', 'worker', 'calendar_sync']);
+    for (const name of names) {
+      const limits = resource('google_cloud_run_v2_service', name).match(
+        /^ {6}resources \{\n[\s\S]*?^ {6}\}/mu
+      )?.[0];
+      expect(limits, name).toMatch(/^ {8}cpu_idle = true$/mu);
+    }
+  });
+
   it('lets only the outbox worker read the backup list, and nothing more', () => {
     const grant = resource(
       'google_project_iam_member',
