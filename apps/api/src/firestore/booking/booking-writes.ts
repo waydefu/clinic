@@ -23,7 +23,11 @@ import {
 import { IdempotencyRecordV1Schema } from '@beauessence/contracts';
 import type { DocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 import { FieldValue } from 'firebase-admin/firestore';
-import { followUpSourceOwnerCompatible } from '../../patients/patient-directory.js';
+import {
+  followUpSourceOwnerCompatible,
+  isArchivedPatient,
+  PATIENT_COLLECTIONS
+} from '../../patients/patient-directory.js';
 import { parseStoredConsultant } from '../../consultants/consultant.repository-port.js';
 import type { ReservationResult } from '../../appointments/appointment.repository-port.js';
 import { COLLECTIONS } from './collections.js';
@@ -40,6 +44,28 @@ export function replayOf(
     appointmentId: resolveIdempotencyReplay(record, context),
     replayed: true
   };
+}
+
+/**
+ * An archived patient is out of daily work (ADR-0010 item 7): their old
+ * bookings take no arrival, note, instruction or consultant until a manager
+ * restores them. Archiving marks every booking it finds; one it missed is
+ * still caught by the patient record. A missing record refuses nothing.
+ */
+export async function assertBookingNotArchived(
+  booking: BookingContext,
+  transaction: Transaction,
+  document: DocumentSnapshot,
+  patientId: string
+): Promise<void> {
+  const patient = await transaction.get(
+    booking.db.collection(PATIENT_COLLECTIONS.patients).doc(patientId)
+  );
+  if (
+    document.data()?.['patientArchived'] === true ||
+    isArchivedPatient(patient.data())
+  )
+    throw new ConflictError();
 }
 
 /** Statuses in which a visit still has the time it was given. */

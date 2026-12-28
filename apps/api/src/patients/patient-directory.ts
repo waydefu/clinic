@@ -517,7 +517,9 @@ function hasReturnVisit(state: PatientFollowUpState | undefined): boolean {
   );
 }
 
-function isArchivedPatient(data: Record<string, unknown> | undefined): boolean {
+export function isArchivedPatient(
+  data: Record<string, unknown> | undefined
+): boolean {
   return data?.['archivedAt'] !== undefined && data['archivedAt'] !== null;
 }
 

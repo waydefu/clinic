@@ -27,6 +27,7 @@ import type { BookingContext } from './booking-context.js';
 import {
   replayOf,
   snapshotOf,
+  assertBookingNotArchived,
   assertConsultantAssignable,
   writeConsultantAudit
 } from './booking-writes.js';
@@ -92,6 +93,12 @@ export async function updateNotes(
         'The appointment can no longer take a note.'
       );
     }
+    await assertBookingNotArchived(
+      booking,
+      transaction,
+      document,
+      appointment.patientId
+    );
     if (request.seenNotes !== undefined) {
       // Read the way the staff list reads it, which is what the writer saw.
       const stored = noteKey(noteFieldsOf(document.data()));
@@ -183,6 +190,12 @@ export async function setNhiCardMissing(
         'The missing NHI card is corrected only on a completed visit.'
       );
     }
+    await assertBookingNotArchived(
+      booking,
+      transaction,
+      document,
+      appointment.patientId
+    );
     if (
       (document.data()?.['nhiCardMissing'] === true) !==
       request.nhiCardMissing
@@ -277,6 +290,12 @@ export async function assignConsultant(
         'A consultant is assigned only until the visit is completed.'
       );
     }
+    await assertBookingNotArchived(
+      booking,
+      transaction,
+      document,
+      appointment.patientId
+    );
     if (request.consultantId !== null)
       await assertConsultantAssignable(
         booking,

@@ -19,6 +19,7 @@ import { DomainReasonError } from '../../platform/errors/api-error.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
 import {
+  assertBookingNotArchived,
   replayOf,
   writeFollowUpProjection,
   snapshotOf
@@ -161,6 +162,13 @@ export async function recordFollowUp(
       published?.schedule ?? undefined,
       followUpSnapshotOf(followUpDocument)
     );
+    if (appointment !== undefined)
+      await assertBookingNotArchived(
+        booking,
+        transaction,
+        appointmentDocument,
+        appointment.patientId
+      );
 
     if (
       typeof currentSourceId === 'string' &&

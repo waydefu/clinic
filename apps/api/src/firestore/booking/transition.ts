@@ -16,6 +16,7 @@ import {
   replayOf,
   snapshotOf,
   patientGuardSnapshotOf,
+  assertBookingNotArchived,
   assertSlotReadable,
   releaseSlot,
   readReopenFollowUpSource,
@@ -121,6 +122,15 @@ export async function transitionAppointment(
       appointment,
       patientGuardSnapshotOf(patientGuardDocument)
     );
+    // Not for a Calendar review: refusing there would leave its card open for
+    // good, and the change it settles has already happened on the calendar.
+    if (within === undefined && appointment !== undefined)
+      await assertBookingNotArchived(
+        booking,
+        transaction,
+        appointmentDocument,
+        appointment.patientId
+      );
 
     const reopenSourceId =
       plan.releaseSlotId === undefined

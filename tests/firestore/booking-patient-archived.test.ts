@@ -17,7 +17,14 @@ import {
   type RestorePatientCommand
 } from '../../apps/api/src/firestore/business-delivery-retention.repository.js';
 import {
+  toFollowUpRequest,
+  toTransitionRequest
+} from '../../apps/api/src/appointments/appointment.application-service.js';
+import {
+  assignConsultantIdempotency,
   createAppointmentIdempotency,
+  nhiCardAppointmentIdempotency,
+  notesAppointmentIdempotency,
   rescheduleAppointmentIdempotency
 } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import {
@@ -853,5 +860,161 @@ describe('reschedule of an archived patient’s appointment (ADR-0010 item 7)', 
         })
       )
     ).resolves.toMatchObject({ replayed: false });
+  });
+});
+
+// 封存後停止所有日常使用：到診、取消、爽約、回診指示、備註、未帶健保卡、諮詢師都要先復原才能做。
+describe('daily work on an archived patient’s bookings (ADR-0010 item 7)', () => {
+  const PATIENT = 'patient_arch_daily';
+  const VISIT = 'appointment_arch_daily';
+  const actorId = 'actor_front_desk_001';
+  const context = (key: string) => ({
+    requestedAt: REQUESTED_AT,
+    audit: {
+      actorId,
+      actorRole: 'front_desk' as const,
+      correlationId: `corr_${key}`,
+      source: 'api' as const,
+      reasonCode: null,
+      policyVersion: null
+    }
+  });
+  const move = (step: 'arrive' | 'cancel' | 'no_show') => () =>
+    toTransitionRequest(
+      VISIT,
+      { idempotencyKey: `daily-${step}-0001` },
+      step,
+      context(`daily-${step}-0001`)
+    );
+  const note = { noteTags: [], noteText: '合成備註' };
+  const COMMANDS: ReadonlyArray<
+    [string, string, () => Promise<{ readonly replayed: boolean }>]
+  > = [
+    ['arrival', 'confirmed', () => bookings.transition(move('arrive')())],
+    ['cancellation', 'confirmed', () => bookings.transition(move('cancel')())],
+    ['no-show', 'confirmed', () => bookings.transition(move('no_show')())],
+    [
+      'follow-up instruction',
+      'completed',
+      () =>
+        bookings.recordFollowUp(
+          toFollowUpRequest(
+            VISIT,
+            { idempotencyKey: 'daily-follow-0001', decision: 'required' },
+            context('daily-follow-0001')
+          )
+        )
+    ],
+    [
+      'note',
+      'confirmed',
+      () =>
+        bookings.updateNotes({
+          appointmentId: VISIT,
+          ...note,
+          ...context('daily-note-0001'),
+          idempotency: notesAppointmentIdempotency({
+            key: 'daily-note-0001',
+            actorId,
+            appointmentId: VISIT,
+            ...note
+          })
+        })
+    ],
+    [
+      'missing card mark',
+      'completed',
+      () =>
+        bookings.setNhiCardMissing({
+          appointmentId: VISIT,
+          nhiCardMissing: true,
+          ...context('daily-card-0001'),
+          idempotency: nhiCardAppointmentIdempotency({
+            key: 'daily-card-0001',
+            actorId,
+            appointmentId: VISIT,
+            nhiCardMissing: true
+          })
+        })
+    ],
+    [
+      'consultant',
+      'confirmed',
+      () =>
+        bookings.assignConsultant({
+          appointmentId: VISIT,
+          consultantId: null,
+          ...context('daily-consultant-0001'),
+          idempotency: assignConsultantIdempotency({
+            key: 'daily-consultant-0001',
+            actorId,
+            appointmentId: VISIT,
+            consultantId: null
+          })
+        })
+    ]
+  ];
+  const patientRef = () =>
+    db.collection(PATIENT_COLLECTIONS.patients).doc(PATIENT);
+  const visitRef = () => db.collection(COLLECTIONS.appointments).doc(VISIT);
+  async function seedVisit(status: string): Promise<void> {
+    await patientRef().set({ patientId: PATIENT, name: '合成患者甲' });
+    await visitRef().set({
+      patientId: PATIENT,
+      slotId: SLOT_ID,
+      bookingKind: 'initial',
+      status,
+      startsAt: '2029-12-14T04:00:00.000Z',
+      consultantId: 'consultant_lin'
+    });
+    await db
+      .collection(COLLECTIONS.slots)
+      .doc(SLOT_ID)
+      .update({ reservationId: VISIT });
+    if (status === 'confirmed')
+      await db
+        .collection(COLLECTIONS.patientBookingGuards)
+        .doc(PATIENT)
+        .set({ activeAppointmentIds: [VISIT], updatedAt: REQUESTED_AT });
+  }
+  const mark = () => visitRef().update({ patientArchived: true });
+  const archivePatient = () => patientRef().update({ archivedAt: ARCHIVE_NOW });
+
+  it.each(COMMANDS)(
+    'refuses the %s and writes nothing',
+    async (_name, status, send) => {
+      for (const archive of [mark, archivePatient]) {
+        await wipe();
+        await seedSlots();
+        await seedVisit(status);
+        await archive();
+        const before = await snapshotBookingState();
+        await expect(send()).rejects.toBeInstanceOf(ConflictError);
+        expect(await snapshotBookingState()).toEqual(before);
+      }
+    }
+  );
+
+  it.each(COMMANDS)(
+    'answers the %s again when it was done before the archive',
+    async (_name, status, send) => {
+      await seedVisit(status);
+      await expect(send()).resolves.toMatchObject({ replayed: false });
+      await mark();
+      await archivePatient();
+      await expect(send()).resolves.toMatchObject({ replayed: true });
+    }
+  );
+
+  it('still lets a Calendar review settle its card with a cancellation', async () => {
+    await seedVisit('confirmed');
+    await mark();
+    await archivePatient();
+    await db.runTransaction((transaction) =>
+      bookings.transition(move('cancel')(), transaction)
+    );
+    expect((await visitRef().get()).data()).toMatchObject({
+      status: 'cancelled'
+    });
   });
 });
