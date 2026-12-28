@@ -357,6 +357,16 @@ describe('milestone acknowledgements', () => {
     ).rejects.toBeInstanceOf(ConflictError);
   });
 
+  it('rejects a version nobody has seen, also for the first confirmation', async () => {
+    await expect(
+      repository.acknowledge(command({ expectedVersion: 1 }))
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await repository.milestoneState()).toEqual({
+      revision: 0,
+      acknowledgements: {}
+    });
+  });
+
   it('rejects a stale version and a second launch', async () => {
     await repository.acknowledge(command());
     await expect(

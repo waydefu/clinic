@@ -170,3 +170,23 @@ describe('idempotency record read', () => {
     );
   });
 });
+
+// 三條時間規則各自要擋：之後雖然還會再查一次，先說不行才不會先透露這個人存不存在。
+describe('the time rules of the pre-check', () => {
+  const at = (requestedAt: string) =>
+    bookings.assertIntakeBookable({ ...input(SLOT_FREE), requestedAt });
+
+  it.each([
+    ['a slot already past', '2030-01-02T04:00:01.000Z'],
+    ['less than two hours ahead', '2030-01-02T02:00:01.000Z'],
+    ['more than three months ahead', '2029-09-01T04:00:00.000Z']
+  ])('refuses %s', async (_name, requestedAt) => {
+    await expect(at(requestedAt)).rejects.toMatchObject({
+      code: 'SLOT_UNAVAILABLE'
+    });
+  });
+
+  it('passes exactly two hours ahead', async () => {
+    await expect(at('2030-01-02T02:00:00.000Z')).resolves.toBeUndefined();
+  });
+});
