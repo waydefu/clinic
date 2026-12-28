@@ -287,3 +287,19 @@ export const signOutElsewhere = (page: Page) =>
         };
       })
   );
+
+/** 沒有重新載入就換了一次登入：和另一個分頁登出、換人登入一樣。 */
+export const swapSignIn = (page: Page) =>
+  page.evaluate(async () => {
+    const url = performance
+      .getEntriesByType('resource')
+      .find(({ name }) => /calendar-pilot-authority/.test(name))!.name;
+    const authority = await import(url);
+    const { actorRole, csrfToken } = authority.calendarPilotVerifiedActor();
+    authority.invalidateCalendarPilotAuthority();
+    authority.approveCalendarPilotAuthority({
+      actorId: 'opaque_other_staff',
+      actorRole,
+      csrfToken
+    });
+  });

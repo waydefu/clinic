@@ -3,7 +3,7 @@
 
 import { PERMISSIONS } from './constants.js';
 import { initialState } from './state-schema.js';
-import { dayLabel, formatTime } from './ui-format.js';
+import { appendPhrases, dayLabel, formatTime } from './ui-format.js';
 
 // 既有回診必須是伺服器指向的有效來源，不可依患者與日期推測。
 export function scheduledFollowUp(state, sourceId) {
@@ -75,28 +75,30 @@ export function limitOnlinePanels(doc = document) {
       .forEach((el) => el.setAttribute('data-online-hide', ''));
   const describe = (selector, text) => {
     const el = doc.querySelector(selector);
-    if (el !== null) el.textContent = text;
+    if (el === null) return;
+    el.textContent = '';
+    appendPhrases(el, text);
   };
   // 這句提示只適用本機測試。
   doc.querySelector('.environment-note')?.removeAttribute('title');
   hide('#accounts-section .governance-grid');
   describe(
     '#accounts-section .section-description',
-    '在這裡新增、改名或停用諮詢師。要停用員工帳號，請找系統管理者。'
+    '在這裡新增、改名或停用諮詢師。要停用員工帳號，請找維護者。'
   );
-  // 公告線上由主管自己存（announcement-transport）；維護時間線上仍由系統管理者設定。
+  // 公告線上由主管自己存（announcement-transport）；維護時間線上仍由維護者設定。
   // 更新紀錄與清除測試資料只動這台瀏覽器，線上沒有用處。
   hide(
     '#maintenance-block, [aria-labelledby="st-release-title"], #communications-section .st-danger'
   );
   describe(
     '#communications-section .section-description',
-    '維護時間由系統管理者設定，這裡不能改。'
+    '維護時間由維護者設定，這裡不能改。'
   );
   hide('#audit-filter, #audit-events');
   describe(
     '#audit-section .section-description',
-    '稽核紀錄存在伺服器，這裡不列出；要查請找系統管理者。'
+    '操作紀錄存在伺服器，這裡不列出；要查請找維護者。'
   );
   // 日曆同步由伺服器在背景處理；這裡的模擬同步與重新排入只對本機資料有用，按了只會
   // 看到失敗，讓人誤以為同步故障（WS-4）。

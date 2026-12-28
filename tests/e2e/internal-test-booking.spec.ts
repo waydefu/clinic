@@ -3422,15 +3422,13 @@ test.describe('internal-test booking occupancy overlay', () => {
       await expect(page.locator(id)).toBeHidden();
     await expect(
       page.locator('#accounts-section .section-description').first()
-    ).toHaveText(
-      '在這裡新增、改名或停用諮詢師。要停用員工帳號，請找系統管理者。'
-    );
+    ).toHaveText('在這裡新增、改名或停用諮詢師。要停用員工帳號，請找維護者。');
     await expect(
       page.locator('#communications-section .section-description').first()
-    ).toContainText('維護時間由系統管理者設定，這裡不能改。');
+    ).toContainText('維護時間由維護者設定，這裡不能改。');
     await expect(
       page.locator('#audit-section .section-description').first()
-    ).toContainText('稽核紀錄存在伺服器，這裡不列出');
+    ).toContainText('操作紀錄存在伺服器，這裡不列出');
   });
 
   // 公告表單線上打開：存草稿、發布、版本不符、離線都有訊息；櫃台看不到也不發請求。
@@ -3482,7 +3480,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.getByRole('button', { name: '發布營業時間' }).click();
     // 怎麼處理只照伺服器說的寫一次：已到診的不能改期，不能先叫人改期或取消。
     await expect(page.locator('#schedule-publish-blocked')).toHaveText(
-      '還不能發布：有客人約在要關掉的時段。有 1 筆預約落在要關閉的時段（12/31 14:00），已到診的請先按完成，其他請先改期或取消。'
+      '還不能發布：有 1 筆預約落在要關閉的時段（12/31 14:00），已到診的請先按完成，其他請先改期或取消。'
     );
     await expect(page.locator('#schedule-publish-blocked')).toContainText(
       '12/31 14:00'
@@ -3936,13 +3934,17 @@ test.describe('internal-test booking occupancy overlay', () => {
       const { dialog, corrections } = await openNoShowCorrection(page);
       await dialog.getByRole('button', { name: '下一步' }).click();
       await expect(dialog).toBeVisible();
-      await expect(dialog).toContainText('確定更正這筆爽約');
+      await expect(dialog).toContainText(
+        '確定更正這筆爽約？原本的時段還空著才能更正，更正後會重新占用。這次更正會留下操作紀錄。'
+      );
       await dialog
         .locator('select')
         .selectOption('no_show_patient_arrived_late');
       await dialog.getByRole('button', { name: '更正爽約' }).click();
 
-      await expect(page.locator('#status')).toContainText('已更正爽約');
+      await expect(page.locator('#status')).toContainText(
+        '已從爽約改成已到診，並留下操作紀錄。'
+      );
       expect(corrections).toHaveLength(1);
       expect(corrections[0]).toMatchObject({
         restoreTo: 'arrived',

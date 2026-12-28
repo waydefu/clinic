@@ -197,7 +197,8 @@ export async function verifyCalendarPilotClientSession(
   actorId,
   {
     storage = globalThis.sessionStorage,
-    fetchImpl = globalThis.fetch.bind(globalThis)
+    fetchImpl = globalThis.fetch.bind(globalThis),
+    publish = true
   } = {}
 ) {
   const generation = calendarPilotAuthenticationGeneration();
@@ -236,11 +237,10 @@ export async function verifyCalendarPilotClientSession(
     ) {
       throw new Error('Session not verified.');
     }
-    approveCalendarPilotAuthority({
-      actorId: principal.actorId,
-      actorRole: principal.actorRole,
-      csrfToken: csrf
-    });
+    const { actorId: id, actorRole } = principal;
+    // 確認過但還不公布：接著就要重新載入，不先畫出工作臺。
+    if (!publish) return { actorId: id, actorRole };
+    approveCalendarPilotAuthority({ actorId: id, actorRole, csrfToken: csrf });
     return calendarPilotVerifiedActor();
   } catch (error) {
     // 只有同一輪登入、沒有登出中，暫時性失敗才保留狀態往外丟；否則照舊視為未驗證。
@@ -265,7 +265,7 @@ export async function abandonFirebaseClientSession(ports) {
 }
 
 export const CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT =
-  '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職請主管停用帳號。';
+  '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職，請通知主管，主管會請維護者停用帳號。';
 
 function calendarPilotLogoutIncomplete(cause, evidence) {
   const error = new Error(CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT, { cause });

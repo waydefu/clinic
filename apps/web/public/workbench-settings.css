@@ -173,6 +173,11 @@
   min-width: 0;
 }
 
+/* 「加開」才有的開始、結束：和日期排在同一排，不自成一塊。 */
+.st-fields > .st-fields:not([hidden]) {
+  display: contents;
+}
+
 /* 加一段時間：寬螢幕和開始、結束排在同一列。 */
 #weekly-form {
   align-items: end;
@@ -548,7 +553,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   bottom: var(--space-sm);
-  box-shadow: var(--elevation-2);
+  box-shadow: var(--elevation-dock);
   display: grid;
   gap: var(--space-2xs) var(--space-sm);
   grid-template-columns: minmax(0, 1fr) auto;
@@ -557,6 +562,8 @@
   overflow-y: auto;
   padding: var(--space-xs) var(--space-sm);
   position: sticky;
+  /* 停到「看差異」時，不被黏在底部的按鈕蓋住（最窄時兩顆疊成兩排）。 */
+  scroll-padding-bottom: calc(var(--control-height-md) * 2 + var(--space-xl));
   z-index: 5;
 }
 
@@ -568,26 +575,67 @@
   min-width: 0;
 }
 
+/* 只剩「知道了」的時候這一列是空的：不佔位置，按鈕留在右邊。 */
+.st-dock-main:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.st-dock-actions {
+  grid-column: -2 / -1;
+}
+
 /* 還沒發布是這一頁最要緊的一句，和內文一樣大。 */
 .st-dock-main > .status-chip {
   color: var(--ink);
   font-size: var(--text-body);
 }
 
+/* 條太高、要在裡面捲時（放大文字），兩顆按鈕黏在條的底部，一直按得到。 */
 .st-dock-actions {
+  background: var(--surface);
+  bottom: calc(var(--space-xs) * -1);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs);
+  margin-bottom: calc(var(--space-xs) * -1);
+  padding-bottom: var(--space-xs);
+  position: sticky;
 }
 
 .st-dock-actions .button {
   white-space: nowrap;
 }
 
+/* 下面還有字（settings-page.js 加的標記）：最後一行淡掉；捲到底就沒有。 */
+.st-dock[data-more] > .st-dock-actions::before {
+  background: linear-gradient(transparent, var(--surface));
+  bottom: 100%;
+  content: '';
+  height: var(--space-xl);
+  inset-inline: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+/* 說明排在最上面：多一句時往上長，「放棄」「發布」留在原來的位置。 */
 .st-dock > .form-status,
 .st-dock > .st-blocked {
   grid-column: 1 / -1;
   margin: 0;
+  order: -1;
+}
+
+/* 同一句已經寫在底部那一塊：頂端這一份只留給報讀（admin-bootstrap.js 的 aside）。 */
+#status[data-aside] {
+  border: 0;
+  clip-path: inset(50%);
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
 }
 
 .st-blocked {
@@ -640,6 +688,7 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   background: none;
   border: 0;
   box-shadow: none;
+  container: roster / inline-size;
   display: block;
   margin-top: var(--space-xl);
   padding: 0;
@@ -659,7 +708,7 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   padding: var(--space-3xs) 0;
 }
 
-/* 名字、改名、狀態、停用排在同一行，320 寬的手機也放得下。 */
+/* 名字、改名、狀態、停用排在同一行。 */
 #accounts-section .consultant-row form {
   flex: 1 1 9rem;
   max-width: 24rem;
@@ -672,6 +721,47 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   font-weight: var(--weight-bold);
   /* 平常看不到框，字要和標題的左緣對齊。 */
   margin-inline-start: calc(-1px - var(--space-xs));
+}
+
+/* 輸入框只有一行，長的名字會被切掉：沒有在打字時，看到的是疊在同一格、會換行的那一份。 */
+#accounts-section .consultant-row label {
+  align-items: center;
+  display: grid;
+}
+
+#accounts-section .consultant-row :is(input, .roster-name) {
+  grid-area: 1 / 1;
+}
+
+#accounts-section .roster-name {
+  color: var(--ink);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  word-break: normal;
+}
+
+#accounts-section .consultant-row input:not(:focus) {
+  color: transparent;
+}
+
+#accounts-section .consultant-row input:focus + .roster-name {
+  visibility: hidden;
+}
+
+/* 窄的手機、放大文字：名字自己一行，按鈕都在下一行，看得出停用的是哪一位。 */
+@container roster (width < 21rem) {
+  #accounts-section .consultant-row form {
+    display: contents;
+  }
+
+  #accounts-section .consultant-row label {
+    flex: 1 0 100%;
+  }
+
+  #accounts-section .consultant-row > .st-mute {
+    margin-inline-start: auto;
+  }
 }
 
 #accounts-section .consultant-row input:hover,

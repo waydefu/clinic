@@ -450,7 +450,7 @@ function recoverExpiredReturnSession(anchorId) {
     resetManagedContext();
     if (bookingResultPanel.hidden)
       showStep(1, { focusHeading: false, scroll: false });
-    if (state !== undefined) renderAll();
+    renderAll();
     message(
       RETURN_EXPIRED,
       'error',
@@ -1411,6 +1411,8 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     return;
   }
   if (chosenSlot() === undefined) {
+    // 那一格是在別的步驟、或送出途中不見的：先把「請重選」畫出來，焦點才有地方去。
+    renderConfirmation();
     const again = /** @type {HTMLElement} */ (elements['booking-slot-again']);
     again.focus({ preventScroll: true });
     scrollToElement(again, 'center', header);
@@ -2017,7 +2019,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
       if (bookingResultPanel.hidden)
         showStep(1, { focusHeading: false, scroll: false });
     }
-    if (state !== undefined) renderAll();
+    renderAll();
   }
   // 漏填是本地可判斷的，指出哪一欄不洩漏任何身分資訊；只有伺服器回「不符」才用通用訊息。
   const missing = [
