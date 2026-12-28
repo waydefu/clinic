@@ -154,6 +154,38 @@ describe('staff reads while the booking page is paused', () => {
     expect(handlerCalls).toBe(0);
   });
 
+  // OWNER-ANSWERS-2026-12-28：說清楚是暫停、什麼都沒送出，並給診所電話。
+  it('says that the page is paused, and only for an explicit pause', async () => {
+    const send = async (read: () => Promise<unknown>) => {
+      const instance = await boot(read);
+      const { statusCode, body } = await instance.inject({
+        method: 'POST',
+        url: '/v1/fixture/write'
+      });
+      const { error } = JSON.parse(body) as {
+        error: { code: string; message: string };
+      };
+      return [statusCode, error.code, error.message];
+    };
+    expect(await send(() => Promise.resolve(PAUSED))).toEqual([
+      503,
+      'SERVICE_UNAVAILABLE',
+      '目前暫停線上預約，請來電 02-2577-1314。'
+    ]);
+    // Not known to be paused: nobody may be told that it is.
+    for (const read of [
+      () => Promise.reject(new Error('synthetic failure')),
+      () => Promise.resolve(undefined),
+      () => Promise.resolve({ underMaintenance: true })
+    ])
+      expect(await send(read)).toEqual([
+        503,
+        'SERVICE_UNAVAILABLE',
+        '服務暫時無法使用，請稍後再試。'
+      ]);
+    expect(handlerCalls).toBe(0);
+  });
+
   it('adds no header when the page is open', async () => {
     const instance = await boot(() => Promise.resolve(OPEN));
     const response = await instance.inject({
@@ -188,6 +220,7 @@ describe('staff reads while the booking page is paused', () => {
         headers: { 'x-fixture-role': role }
       });
       expect(response.statusCode).toBe(503);
+      expect(response.body).toContain('目前暫停線上預約');
     }
     expect(handlerCalls).toBe(1);
   });

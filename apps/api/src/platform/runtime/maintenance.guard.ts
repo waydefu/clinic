@@ -10,7 +10,7 @@ import { Reflector } from '@nestjs/core';
 import { normaliseRole, PAUSED_READ_ROLES } from '@beauessence/domain';
 
 import { HealthController } from '../../health.controller.js';
-import { ServiceUnavailableError } from '../errors/api-error.js';
+import { BookingPausedError } from '../errors/api-error.js';
 import { MAINTENANCE_GATE, type MaintenanceGate } from './maintenance-gate.js';
 import { NO_STORE_CACHE_CONTROL } from './no-store.interceptor.js';
 
@@ -72,7 +72,7 @@ export function assertStaffWhilePaused(
     authentication.verifiedPatientId !== undefined ||
     authentication.actorId === 'anonymous'
   )
-    throw new ServiceUnavailableError();
+    throw new BookingPausedError();
 }
 
 /** HTTP admission only; this is not a shared flag or a worker-drain control. */
@@ -124,7 +124,14 @@ export class MaintenanceGuard implements CanActivate {
       }
       return true;
     }
-    await this.gate.assertAvailable();
+    try {
+      await this.gate.assertAvailable();
+    } catch (error) {
+      // Still refused either way; only an explicit pause may say so.
+      const state = await this.gate.readState?.().catch(() => undefined);
+      if (state !== 'paused') throw error;
+      throw new BookingPausedError(undefined, { cause: error });
+    }
     return true;
   }
 }
