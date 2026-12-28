@@ -10160,3 +10160,44 @@ test.describe('CAL-PILOT nothing moves under a held button', () => {
     await expect.poll(clicks).toEqual([true]);
   });
 });
+
+// ---- 暫時截圖，不進最後的 PR ----
+test.describe('SHOT 日曆', () => {
+  test.beforeEach(async ({ page }) => {
+    await suppressDailyNotice(page);
+    await page.addInitScript((role) => {
+      sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', role);
+    }, calendarBookingRole);
+  });
+  const one = (extra: Record<string, unknown>) => ({ ...REVIEW_BASE, candidateId: 'cand_shot', kind: 'invalid_format', status: 'pending', displayLabel: '格式需修正', validationErrors: ['title_format_invalid'], before: null, ...extra });
+  for (const width of [1280, 390])
+    test(`SHOT 原因 ${width}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mockReview(page, { candidatesGet: async (_c, route) => { await route.fulfill({ json: [one(slot(19, 6))] }); return true; } });
+      await page.goto('/staff?calendarPilot=1');
+      await openSteps(page, '忙碌');
+      await page.waitForTimeout(700);
+      await info.attach(`why-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+    });
+  test('SHOT 補上資料 320', async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await mockReview(page, { candidatesGet: async (_c, route) => { await route.fulfill({ json: [one({ startsAt: null, endsAt: null })] }); return true; } });
+    await page.goto('/staff?calendarPilot=1');
+    await doubleText(page);
+    const dialog = await openCorrection(page);
+    await dialog.locator('legend').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(700);
+    await info.attach('correction-320', { body: await page.screenshot(), contentType: 'image/png' });
+  });
+  test('SHOT 整天的 320', async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await mockTakeover(page, { candidates: [takeCandidate({ candidateId: 'cand_allday', titlePrefill: undefined, startsAt: null, endsAt: null })] });
+    await page.goto(TAKE_REVIEW);
+    await expect(page.locator('[data-candidates] > .cp-event')).toHaveCount(1);
+    await doubleText(page);
+    await page.locator('.cp-lead').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(700);
+    await info.attach('allday-320', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+  });
+});
