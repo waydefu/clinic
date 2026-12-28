@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hold } from '../tests/e2e/support/hold.ts';
 import { finishDownloadsBeforeLeaving } from '../tests/e2e/support/test.ts';
@@ -253,5 +254,59 @@ describe('WebKit 新分頁第一次開頁', () => {
     await popup.goto('/staff');
     expect(blank.routesWhenLeaving).toEqual([1]);
     expect(popup.routesWhenLeaving).toEqual([0]);
+  });
+});
+
+// 每條測試的瀏覽器一開始就是空的：開頁之後「清空再重新載入」沒有用，還會在下載途中換頁，
+// WebKit 偶爾就卡住（同檔開頭的 #861）。
+const CLEAR_THEN_RELOAD =
+  /Storage\.clear\(\)[;\s})]*(?:\/\/[^\n]*\s*)*await \w+\.reload\(/g;
+
+/** 真的需要的，每一處一個理由。 */
+const NEEDED = {
+  'support/workbench.ts': ['先看有沒有殘留，真的有才清掉並重新載入'],
+  'patient-booking.spec.ts': [
+    '開頁之後才把時鐘撥到週五傍晚，要重新載入才用新的時間畫時段',
+    '開頁之後才把時鐘撥到月中，要重新載入才用新的時間畫時段',
+    '同一條測試換第二個寬度，清掉前一次填到一半的進度'
+  ],
+  'performance.spec.ts': ['量的就是第二次載入的時間']
+};
+
+describe('開頁之後不多載入一次', () => {
+  const tests = new URL('../tests/e2e/', import.meta.url);
+  const found = (source) => source.match(CLEAR_THEN_RELOAD)?.length ?? 0;
+
+  it('「清空 → 重新載入」只有名單上那幾處', () => {
+    const counted = Object.fromEntries(
+      readdirSync(tests, { recursive: true, encoding: 'utf8' })
+        .filter((file) => file.endsWith('.ts'))
+        .map((file) => [
+          file,
+          found(readFileSync(new URL(file, tests), 'utf8'))
+        ])
+        .filter(([, count]) => count > 0)
+    );
+    expect(counted).toEqual(
+      Object.fromEntries(
+        Object.entries(NEEDED).map(([file, why]) => [file, why.length])
+      )
+    );
+  });
+
+  it.each([
+    'await page.evaluate(() => window.localStorage.clear());\nawait page.reload();',
+    'await page.evaluate(() => {\n  localStorage.clear();\n});\n// 說明\nawait page.reload();',
+    'await page.evaluate(() => sessionStorage.clear());\n\nawait other.reload({ waitUntil: "load" });'
+  ])('認得出這種寫法：%s', (source) => {
+    expect(found(source)).toBe(1);
+  });
+
+  it('清空之後先做了別的才重新載入，不算', () => {
+    expect(
+      found(
+        'await page.evaluate(() => sessionStorage.clear());\nawait seed(page);\nawait page.reload();'
+      )
+    ).toBe(0);
   });
 });

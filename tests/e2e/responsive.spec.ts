@@ -58,8 +58,6 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
       await page.goto(route);
 
       if (route === WORKBENCH_ROUTE) {
-        await page.evaluate(() => window.localStorage.clear());
-        await page.reload();
         await page.locator('#login-account').fill('admin');
         await page.locator('#login-password').fill('beauessence-admin');
         await page.locator('#login-view button[type="submit"]').click();
