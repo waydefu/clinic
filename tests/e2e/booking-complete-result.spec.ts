@@ -1084,11 +1084,17 @@ test.describe('查詢視窗：取消與改期結果不明', () => {
     ['取消', cancel, '取消成', '預約已取消。']
   ] as const;
   /** 診所那邊現在的樣子；回傳被問了幾次。 */
-  async function nowAtClinic(page: Page, booking: () => object | number) {
+  async function nowAtClinic(
+    page: Page,
+    /** 數字是狀態碼；文字是回 200 時照原樣送出的內容。 */
+    booking: () => object | number | string
+  ) {
     const asked: string[] = [];
     await page.route(`**/v1/bookings/${MINE}`, (route) => {
       asked.push(route.request().url());
       const answer = booking();
+      if (typeof answer === 'string')
+        return route.fulfill({ contentType: 'application/json', body: answer });
       return typeof answer === 'number'
         ? route.fulfill({
             status: answer,
@@ -1188,6 +1194,24 @@ test.describe('查詢視窗：取消與改期結果不明', () => {
       expect(sent).toHaveLength(2);
     });
 
+    test(`${name}：診所剛改過，補讀卡住也很快就說，不用等到逾時`, async ({
+      page
+    }) => {
+      const { take } = await complete(page);
+      await openCard(page);
+      await act(page);
+      const press1 = await take(1);
+      await page.route(`**/v1/bookings/${MINE}`, () => {});
+      const text = '這筆預約剛改過，現在是 1月15日 15:00。請看過再決定。';
+      await press1.answer({
+        status: 409,
+        code: 'CONFLICT',
+        reason: 'APPOINTMENT_CHANGED',
+        message: text
+      });
+      await expect(lookupStatus(page)).toHaveText(text, { timeout: 8_000 });
+    });
+
     test(`${name}：診所已經取消，說已經取消，不能再按`, async ({ page }) => {
       const { take } = await complete(page);
       await openCard(page);
@@ -1207,8 +1231,77 @@ test.describe('查詢視窗：取消與改期結果不明', () => {
       await expect(google(page)).toBeHidden();
     });
   }
+  // 中間做過別的動作，原本那一次就換了識別碼：再送只會撞到自己。先看現在的樣子。
+  test('改期不明、改選別的也不明，五分鐘內再選回第一個：已經改成就照實說', async ({
+    page
+  }) => {
+    const { take, sent } = await complete(page);
+    await openCard(page);
+    const target = chosen(page);
+    await reschedule(page);
+    await (await take(1)).answer(LOST);
+    await expect(lookupStatus(page)).toContainText(says('改成'));
+    const slotId = await target;
+    await reschedule(page, press, 'first');
+    await (await take(2)).answer(LOST);
+    await expect(lookupStatus(page)).toContainText(says('改成'));
+    const asked = await nowAtClinic(page, () => ({ slotId, startsAt: LATER }));
+    await reschedule(page);
+    await expect(lookupStatus(page)).toHaveText(
+      '預約已改期，請以新的時間為準。'
+    );
+    expect(asked).toHaveLength(1);
+    expect(sent).toHaveLength(2);
+    await expectCalendar(page, LATER);
+  });
+
+  test('取消不明，按改期沒成功，五分鐘內再按取消：已經取消就照實說', async ({
+    page
+  }) => {
+    const { take, sent } = await complete(page);
+    await openCard(page);
+    await cancel(page);
+    await (await take(1)).answer(LOST);
+    await expect(lookupStatus(page)).toContainText(says('取消成'));
+    await reschedule(page);
+    await (await take(2)).answer(REFUSED);
+    await settled(page);
+    const asked = await nowAtClinic(page, () => ({ status: 'cancelled' }));
+    await press(dialog(page).getByRole('button', { name: '返回' }));
+    await cancel(page);
+    await expect(lookupStatus(page)).toHaveText('預約已取消。');
+    expect(asked).toHaveLength(1);
+    expect(sent).toHaveLength(2);
+    await expect(heading(page)).toHaveText('預約已取消');
+  });
 
   for (const [name, act, what, done] of ACTIONS) {
+    for (const [broken, content] of [
+      ['空的', ''],
+      ['斷在一半', `{"appointmentId":"${MINE}","status":"conf`],
+      ['沒有狀態', `{"appointmentId":"${MINE}"}`]
+    ] as const)
+      test(`${name}：隔六分鐘按「重試」，現在的樣子回了成功但內容${broken}：仍然不確定，還能再試`, async ({
+        page
+      }) => {
+        const { take, sent } = await complete(page);
+        await openCard(page);
+        await act(page);
+        await (await take(1)).answer(LOST);
+        let readable = false;
+        const asked = await nowAtClinic(page, () => (readable ? {} : content));
+        await page.clock.setFixedTime(new Date(Date.parse(NOW) + 360_000));
+        await retry(page);
+        await expect.poll(() => asked.length).toBeGreaterThan(0);
+        await settled(page);
+        await expect(lookupStatus(page)).toContainText(says(what));
+        expect(sent).toHaveLength(1);
+        readable = true;
+        await retry(page);
+        await (await take(2)).answer();
+        await expect(lookupStatus(page)).toHaveText(done);
+      });
+
     test(`${name}：說不確定，「重試」是同一個請求`, async ({ page }) => {
       const { take, sent } = await complete(page);
       await openCard(page);

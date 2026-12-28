@@ -1,7 +1,12 @@
 // 查詢視窗裡查到預約之後的事：畫卡片、改期、取消。查到或約好之後才用到，和
 // patient-booking-cards.js 一起延後載入，不進首屏。`app` 是 patient-app.js 交出來的
 // 目前狀態與共用動作；狀態仍只有那一份，這裡不另存。
-import { isSlotLost, isSlotTaken, userErrorMessage } from './api-client.js';
+import {
+  httpTransportError,
+  isSlotLost,
+  isSlotTaken,
+  userErrorMessage
+} from './api-client.js';
 import { BOOKING_KIND_LABELS, CLINIC } from './constants.js';
 import { managedCardHtml, returnInviteHtml } from './patient-booking-cards.js';
 import { patientRescheduleTargets } from './patient-booking-management.js';
@@ -317,8 +322,11 @@ export async function createManagedCards(app) {
       // 看不到現在的樣子就還是不知道；明確說查不到的，照常送出去問。
       if (error.retryable || error.code === 'AUTHENTICATION_REQUIRED')
         throw error;
-      return {};
+      return { status: '' };
     });
+    // 回了成功、內容卻是空的或斷掉：一樣看不到，還是不知道。
+    if (typeof now?.status !== 'string')
+      throw httpTransportError({ status: 503 });
     const done =
       action === 'cancel'
         ? now.status === 'cancelled'
@@ -334,11 +342,12 @@ export async function createManagedCards(app) {
       ? { seen: { slotId, status } }
       : {};
 
-  // 剛被改過：卡片與完成頁換成現在的樣子；讀不到就留著，訊息已經寫了新的時間。
+  // 剛被改過：卡片與完成頁換成現在的樣子。讀不到、或 3 秒還沒到就留著：訊息已經寫了
+  // 新的時間，不讓客人等；晚到的不用，下一次按的時候會再讀。
   async function catchUp(appointment, sent) {
-    const now = await app.client
-      .request(`/bookings/${appointment.id}`)
-      .catch(() => undefined);
+    const now = await app.atMost3s(
+      app.client.request(`/bookings/${appointment.id}`).catch(() => undefined)
+    );
     if (now?.startsAt === undefined) return;
     picking = undefined;
     const { startsAt, status, slotId = appointment.slotId } = now;
@@ -368,8 +377,9 @@ export async function createManagedCards(app) {
       id,
       body
     ]);
-    for (const [other, lost] of onPage(id)?.unsure ?? [])
-      if (other !== key) lost.at = -Infinity;
+    // 查詢視窗裡的這一筆也一樣：再按原本那個動作會換識別碼，要先看現在的樣子。
+    for (const [other, item] of [...(onPage(id)?.unsure ?? []), ...lost])
+      if (other !== key && (item.id ?? id) === id) item.at = -Infinity;
     const before = lost.get(key);
     // 這一次真的送出去的時間；只看了現在的樣子就斷線，前一次的時間不動。
     let posted = before?.at;
