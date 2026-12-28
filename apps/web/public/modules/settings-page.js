@@ -24,7 +24,7 @@ import {
 import { styleWhenFree, whenFree } from './press.js';
 import { taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
-import { phraseHtml } from './ui-format.js';
+import { phraseBreaks, phraseHtml } from './ui-format.js';
 
 // 營業時間、員工權限、公告與稽核頁的事件與重畫；admin-bootstrap 在打開這幾頁時才載入。
 // ctx 同 slot-pickers：state 是 getter，永遠讀到最新；confirm 是確認框。
@@ -78,8 +78,39 @@ function placeBars(root) {
         element.style.setProperty(`--${name}`, element.dataset[name]);
 }
 
-// 發布被擋時伺服器回的說明（例如哪幾個時間有客人）；下一次改草稿或發布成功就清掉。
+// 發布被擋時伺服器回的說明（例如哪幾個時間有客人）；伺服器一收下改好的草稿、發布或捨棄就
+// 清掉。`blockedDraft` 是被擋的那一份；`replaced`：它已經被別人發布的新版換掉了。
 let publishBlock = '';
+let blockedDraft;
+let replaced = false;
+const forgetBlock = () => {
+  publishBlock = '';
+  replaced = false;
+};
+/** 被擋的那一份不在了：原本的說明不算數，改說剛才改的沒有留下；剛好一樣就不用說。 */
+function noteReplaced({ elements, message, state }) {
+  if (publishBlock === '' || replaced || state.scheduleMeta.draftDirty === true)
+    return;
+  if (JSON.stringify(state.scheduleDraft) === blockedDraft)
+    return forgetBlock();
+  const saying = elements.status.textContent === sayBlock().textContent;
+  publishBlock = '別人先發布了新版，你剛才改的沒有留下，請重新修改。';
+  replaced = true;
+  // 頂端還是原本那一句的話一起換掉，也才唸得到。
+  if (saying)
+    message(
+      publishBlock,
+      'error',
+      undefined,
+      undefined,
+      !elements['schedule-section'].hidden
+    );
+}
+const sayBlock = () => {
+  const line = document.createElement('span');
+  line.innerHTML = assertRenderable(phraseHtml(publishBlock));
+  return line;
+};
 
 function isOrphanError(error) {
   return (
@@ -88,7 +119,9 @@ function isOrphanError(error) {
   );
 }
 
-function renderScheduleDock({ elements, state }) {
+function renderScheduleDock(ctx) {
+  const { elements, state } = ctx;
+  noteReplaced(ctx);
   const meta = state.scheduleMeta;
   const dirty = meta.draftDirty === true;
   const conflict = meta.draftConflict;
@@ -110,7 +143,25 @@ function renderScheduleDock({ elements, state }) {
   );
   const blocked = elements['schedule-publish-blocked'];
   blocked.hidden = publishBlock === '';
-  paint(blocked, phraseHtml(publishBlock));
+  paint(
+    blocked,
+    replaced ? phraseBreaks(publishBlock) : phraseHtml(publishBlock)
+  );
+  // 剛才改的已經換掉，沒有東西可以放棄或發布：只留「知道了」；本來停在「發布」的焦點跟過來。
+  const seen = elements['schedule-replaced-seen'];
+  const stood = seen.parentElement.contains(document.activeElement);
+  seen.hidden = !replaced;
+  for (const id of ['discard-schedule', 'publish-schedule'])
+    elements[id].hidden = replaced;
+  elements['schedule-draft-status'].hidden = replaced;
+  if (stood && replaced) seen.focus({ preventScroll: true });
+  // 在別頁收到的那一句還在頂端：回到這一頁，底部已經寫著，頂端只留給報讀。
+  if (
+    publishBlock !== '' &&
+    !elements['schedule-section'].hidden &&
+    elements.status.textContent === sayBlock().textContent
+  )
+    elements.status.toggleAttribute('data-aside', true);
 }
 
 // ---- 公告：線上走 announcement-transport，本機走 store ----
@@ -379,9 +430,7 @@ export function bindSettingsPages(ctx) {
               : ctx.state.scheduleMeta.publishedVersion
           },
           // 改好了，之前擋下發布的原因才不算數；沒存成就照樣留著。
-          () => {
-            publishBlock = '';
-          }
+          forgetBlock
         ),
       onSuccess: () => message(text, 'success', anchorId),
       failureMessage: (error) => `${failurePrefix}：${error.message}`
@@ -440,8 +489,8 @@ export function bindSettingsPages(ctx) {
   const editWhat = weeklyForm.querySelector('#weekly-edit-what');
   const editCancel = weeklyForm.querySelector('#weekly-edit-cancel');
   // 收掉表單下面那一句；頁面最上面是同一句的話一起清掉，別的訊息留著。
-  const dropProblem = () => {
-    const status = elements['weekly-form-status'];
+  const dropProblem = (name = 'weekly') => {
+    const status = elements[TIME_NOTES[name]];
     if (
       !status.hidden &&
       status.dataset.state === 'error' &&
@@ -603,7 +652,14 @@ export function bindSettingsPages(ctx) {
     elements['exception-hours'].hidden =
       elements['exception-kind'].value !== 'extra_open';
   };
-  elements['exception-kind'].addEventListener('change', syncExceptionHours);
+  elements['exception-kind'].addEventListener('change', () => {
+    // 剛才說的是另一種安排的時間：紅框和那一句都收掉。
+    if (marked.exception) {
+      markTimes('exception');
+      dropProblem('exception');
+    }
+    syncExceptionHours();
+  });
   syncExceptionHours();
 
   elements['date-exception-form'].addEventListener('submit', async (event) => {
@@ -814,6 +870,20 @@ export function bindSettingsPages(ctx) {
     );
   });
 
+  // 只有「別人先發布了新版」那一句要人自己收：這時已經沒有草稿可以改、可以發布。
+  elements['schedule-replaced-seen'].addEventListener('click', () => {
+    const saying = elements.status.textContent === sayBlock().textContent;
+    forgetBlock();
+    renderScheduleDock(ctx);
+    if (saying) {
+      message('');
+      elements.status.replaceChildren();
+    }
+    const title = document.querySelector('#schedule-heading');
+    title.setAttribute('tabindex', '-1');
+    title.focus();
+  });
+
   elements['publish-schedule'].addEventListener('click', async () => {
     if (
       !(await confirmDialog(
@@ -829,12 +899,15 @@ export function bindSettingsPages(ctx) {
       anchorId: 'schedule-toolbar-status',
       // 送出畫面所根據的版本；若另一分頁已發布，store 會擋下而不靜默覆蓋。
       action: () =>
-        post('/schedule/publish', {
-          expectedVersion: ctx.state.scheduleMeta.publishedVersion,
-          schedule: ctx.state.scheduleDraft
-        }),
+        post(
+          '/schedule/publish',
+          {
+            expectedVersion: ctx.state.scheduleMeta.publishedVersion,
+            schedule: ctx.state.scheduleDraft
+          },
+          forgetBlock
+        ),
       onSuccess: () => {
-        publishBlock = '';
         message(
           '營業時間已發布，客人預約頁的時段已跟著更新。',
           'success',
@@ -844,7 +917,11 @@ export function bindSettingsPages(ctx) {
       failureMessage: (error) => {
         const said = `${isOrphanError(error) ? '還不能發布' : '未發布'}：${error.message}`;
         // 伺服器不收：原因與怎麼處理留在發布列上。斷線、逾時照平常的寫，旁邊有「重試」。
-        publishBlock = error.retryable ? '' : said;
+        forgetBlock();
+        if (!error.retryable) {
+          publishBlock = said;
+          blockedDraft = JSON.stringify(ctx.state.scheduleDraft);
+        }
         renderScheduleDock(ctx);
         elements['schedule-dock'].scrollTop = 0; // 原因從頭看
         return said;
@@ -866,9 +943,8 @@ export function bindSettingsPages(ctx) {
       control: elements['discard-schedule'],
       pendingLabel: '捨棄中…',
       anchorId: 'schedule-toolbar-status',
-      action: () => post('/schedule/discard'),
+      action: () => post('/schedule/discard', {}, forgetBlock),
       onSuccess: () => {
-        publishBlock = '';
         message(
           '未發布營業時間變更已捨棄。',
           'success',

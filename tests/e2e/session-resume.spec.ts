@@ -7,11 +7,12 @@ import {
   finishGoogle,
   googleWindows,
   serveSignIn,
-  signOutElsewhere
+  signOutElsewhere,
+  swapSignIn
 } from './support/google-sign-in';
 import { hold } from './support/hold';
 import { expect, test } from './support/test';
-import { doubleText } from './support/text-size';
+import { doubleText, settle } from './support/text-size';
 import {
   chooseCalendarSlot,
   chooseWho,
@@ -825,7 +826,7 @@ test.describe('在日曆審核頁登入，接著去工作臺建立預約', () =>
       await expect(page.getByRole('button', { name: NEW })).toBeVisible();
     });
 
-  test('等的時候登入又過期：請人重新登入；換一位登入，不帶前一位要開的那一筆', async ({
+  test('等的時候登入又過期：請人重新登入；重新載入、換一位登入，不帶前一位要開的那一筆', async ({
     page
   }) => {
     const { signIn, release } = await signInOnReview(page, {
@@ -847,6 +848,21 @@ test.describe('在日曆審核頁登入，接著去工作臺建立預約', () =>
     await expect(page.locator('#overview')).toBeVisible();
     await expect(page.locator('#booking-section')).toBeHidden();
     await expect(page.locator('#booking-name')).toHaveValue('');
+  });
+
+  test('等的時候沒有重新載入就換了人：讀好了，不帶前一位要開的那一筆', async ({
+    page
+  }) => {
+    const { release } = await signInOnReview(page, { held: true });
+    await page.getByRole('button', { name: NEW }).click();
+    await expect(page.getByText(READING)).toBeVisible();
+    await swapSignIn(page);
+    release();
+    await expect(page.locator('#sync-line')).toBeVisible();
+    await settle(page);
+    await expect(page.locator('#booking-section')).toBeHidden();
+    await expect(page.locator('#booking-name')).toHaveValue('');
+    expect(await page.content()).not.toMatch(/合成客人|0912/);
   });
 
   test('等的時候按上一頁：讀好了停在那一頁，不會又跳去建立預約', async ({
@@ -878,6 +894,10 @@ for (const how of FAILURES)
     page
   }) => {
     await page.clock.install({ time: new Date('2030-10-16T09:00:00+08:00') });
+    // Safari 17.4 以前沒有這個方法。
+    await page.addInitScript(() => {
+      delete (Element.prototype as Partial<Element>).checkVisibility;
+    });
     await serve(page, {});
     await serveSignIn(page);
     const site = await failing(page, how, /\/admin-bootstrap[^/]*\.js/);

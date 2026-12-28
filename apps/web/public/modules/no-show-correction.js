@@ -29,7 +29,7 @@ export async function correctNoShow({
   });
   if (target === undefined) return;
   const answer = await confirmWithReason(
-    '確定更正這筆爽約？原本的時段如果還空著，會重新占用。這次更正會留下操作紀錄。',
+    '確定更正這筆爽約？原本的時段還空著才能更正，更正後會重新占用。這次更正會留下操作紀錄。',
     {
       reasons: REASONS,
       label: '更正理由',

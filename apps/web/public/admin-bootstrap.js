@@ -121,6 +121,9 @@ import {
 } from './modules/ui-format.js';
 import { isPatientBirthMonthDay } from './vendor/domain/patient-identity.js';
 
+// 走到這裡就是要用的程式都下載到了（calendar-pilot-entry.js 等太久時看這個）。
+document.documentElement.toggleAttribute('data-workbench-running', true);
+
 // 確認框只在按下動作之後才需要；延後載入，不佔工作臺首次傳輸量。
 // 載入失敗（診所網路不穩）時給中文提示並當作取消，不讓按鈕看起來沒反應。
 const importConfirmModule = async () =>
@@ -953,7 +956,10 @@ function writeMessage(text, tone = 'info', anchorId, retry, aside = false) {
     target.dataset.state = tone;
     target.hidden = false;
   }
-  const retryTarget = target ?? elements.status;
+  // 按鈕所在的那一頁已經換掉：「重試」放在頂端，才看得到、按得到。
+  const retryTarget = target?.getClientRects().length
+    ? target
+    : elements.status;
   elements.status.scrollTop = 0; // 新的一句從頭看
   if (retry !== undefined) {
     const retryButton = document.createElement('button');
@@ -1057,7 +1063,10 @@ async function runUiAction({
             shownElsewhere
           });
   const { error } = outcome;
-  const aside = shownElsewhere?.(error) === true;
+  // 等的時候換到別頁：寫著原因的地方看不到，頂端照常寫。
+  const aside =
+    shownElsewhere?.(error) === true &&
+    elements[activePanel]?.contains(control);
   steady(() =>
     message(
       failureMessage === undefined
@@ -1072,7 +1081,8 @@ async function runUiAction({
   // 可以重試時焦點給「重試」：先前從 body 要按 33 次 Tab 才到（WS-2）。
   restoreFocus(
     retry &&
-      (elements[anchorId] ?? elements.status).querySelector('.inline-retry')
+      (elements[anchorId]?.querySelector('.inline-retry') ??
+        elements.status.querySelector('.inline-retry'))
   );
   // 409：別台已改過資料，立刻重讀，畫面才不會停在舊狀態。
   void sync?.afterFailure(error);
@@ -1967,10 +1977,11 @@ function loadBooking() {
 function drawBooking(entered = false) {
   if (booking === undefined) {
     void loadBooking().then((page) => {
-      if (page !== undefined && activePanel === 'booking-section') {
-        page.renderBookingPage(bookingContext, true);
-        extras?.sync(state);
-      }
+      if (page === undefined || activePanel !== 'booking-section') return;
+      page.renderBookingPage(bookingContext, true);
+      extras?.sync(state);
+      // 帶過來的那一筆還沒有人接（樣式第一次沒抓到，這次是背景更新載好的）：接著帶進來。
+      if (carried !== undefined) void openCarried();
     });
     return;
   }
@@ -2407,8 +2418,14 @@ function openBookingWorkflow({ focusFirstField = false } = {}) {
   }, 0);
 }
 
-function carry(open, detail) {
-  carried = { open, detail, signIn: calendarPilotAuthenticationGeneration() };
+/** `valid`：接的時候還能不能開，沒有就是一直能。 */
+function carry(open, detail, valid = () => true) {
+  carried = {
+    open,
+    detail,
+    valid,
+    signIn: calendarPilotAuthenticationGeneration()
+  };
   return carried;
 }
 function sameSignIn({ signIn }) {
@@ -2421,7 +2438,11 @@ async function openCarried() {
   if (page === undefined || carried !== mine) return;
   carried = undefined;
   // 載入期間登出了：不把客人帶給下一個人。
-  if (sameSignIn(mine) && state?.workspace?.authenticated === true)
+  if (
+    sameSignIn(mine) &&
+    state?.workspace?.authenticated === true &&
+    mine.valid()
+  )
     await page[mine.open](bookingContext, mine.detail);
 }
 
@@ -2435,7 +2456,7 @@ function openOrdinaryBookingWorkflow(options) {
  * 不管要多久；登出、換人、又按了另一筆，或按了上一頁換去別頁就不接。
  */
 async function openFromReview(open, detail, valid) {
-  const mine = carry(open, detail);
+  const mine = carry(open, detail, valid);
   // 讀好以前還沒有人在看換頁（initWorkspaceTabs）。
   const left = () => {
     if (carried === mine) carried = undefined;

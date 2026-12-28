@@ -3934,7 +3934,9 @@ test.describe('internal-test booking occupancy overlay', () => {
       const { dialog, corrections } = await openNoShowCorrection(page);
       await dialog.getByRole('button', { name: '下一步' }).click();
       await expect(dialog).toBeVisible();
-      await expect(dialog).toContainText('確定更正這筆爽約');
+      await expect(dialog).toContainText(
+        '確定更正這筆爽約？原本的時段還空著才能更正，更正後會重新占用。這次更正會留下操作紀錄。'
+      );
       await dialog
         .locator('select')
         .selectOption('no_show_patient_arrived_late');

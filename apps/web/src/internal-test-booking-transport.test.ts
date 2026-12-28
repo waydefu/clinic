@@ -1723,7 +1723,7 @@ describe('createInternalTestBookingTransport', () => {
     const transport = createInternalTestBookingTransport(dependencies);
 
     await expect(transport('/state')).rejects.toThrow(
-      '結束時間要晚於開始時間。'
+      '營業時間裡有日期或時間不對，請檢查後再試一次。'
     );
     expect(snapshot.schedule).toEqual(initialState().schedule);
   });

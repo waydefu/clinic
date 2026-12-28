@@ -11,6 +11,7 @@ import {
   suppressDailyNotice
 } from './support/workbench.js';
 import { visit } from './support/followup.js';
+import { swapSignIn } from './support/google-sign-in.js';
 import {
   CALENDAR_NOTICE_LISTS,
   openCorrection,
@@ -6642,7 +6643,17 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
       await page.goto(TAKE_REVIEW);
       await takeCard(page).getByRole('button', { name: button }).click();
       await expect(page.locator('.calendar-pilot-root')).toHaveCount(0);
-      await page.clock.runFor(15_000);
+      // 程式都好了，只是還在讀：不說打不開，也不叫人重新整理（帶過來的那一筆會不見）。
+      const status = page.locator('#cal-pilot-boot-status');
+      for (const [ms, text] of [
+        [9_000, '正在讀取工作臺資料…'],
+        [2_000, '還在讀取，請再等一下。'],
+        [4_000, '還在讀取，請再等一下。']
+      ] as const) {
+        await page.clock.runFor(ms);
+        await expect(status).toHaveText(text);
+        await expect(status).toBeVisible();
+      }
       release();
       await page.clock.resume();
       await expectCarried(page, state, filled);
@@ -6665,6 +6676,24 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
       await expectCarried(page, state, filled);
     });
 
+    test(`建立預約的樣式第一次抓不到，還沒按「重試」就重新整理資料：「${button}」帶過來的那一筆照樣填好`, async ({
+      page
+    }) => {
+      const state = await mockTakeover(page, {
+        candidates: [takeCandidate(extra)]
+      });
+      await page.route('**/workbench-booking*.css', (route) => route.abort(), {
+        times: 1
+      });
+      await page.goto(TAKE_REVIEW);
+      await takeCard(page).getByRole('button', { name: button }).click();
+      await expect(page.locator('#booking-loading')).toContainText(
+        '建立預約目前無法載入'
+      );
+      await page.locator('#sync-refresh').click();
+      await expectCarried(page, state, filled);
+    });
+
     test(`按了「${button}」，樣式還在下載時登入換成別人：那一筆不帶過去`, async ({
       page
     }) => {
@@ -6680,19 +6709,7 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
       await takeCard(page).getByRole('button', { name: button }).click();
       await asked.promise;
       // 沒有重新載入就換了一次登入：和另一個分頁登出、換人登入一樣。
-      await page.evaluate(async () => {
-        const url = performance
-          .getEntriesByType('resource')
-          .find(({ name }) => /calendar-pilot-authority/.test(name))!.name;
-        const authority = await import(url);
-        const { actorRole, csrfToken } = authority.calendarPilotVerifiedActor();
-        authority.invalidateCalendarPilotAuthority();
-        authority.approveCalendarPilotAuthority({
-          actorId: 'opaque_other_staff',
-          actorRole,
-          csrfToken
-        });
-      });
+      await swapSignIn(page);
       await page.evaluate(() => (location.hash = '#booking-section'));
       await expect(page.locator('#booking-section')).toBeVisible();
       held.resolve();

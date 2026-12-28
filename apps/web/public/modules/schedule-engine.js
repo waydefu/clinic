@@ -20,7 +20,7 @@ import {
 import { bookingHorizonEndExclusive } from '../vendor/domain/booking-horizon.js';
 
 const MESSAGES = {
-  INVALID_VALUE: '結束時間要晚於開始時間。',
+  INVALID_VALUE: '營業時間裡有日期或時間不對，請檢查後再試一次。',
   SCHEDULE_INTERVALS_OVERLAP: '同一天的兩段時間重疊了。',
   SCHEDULE_WEEKDAY_DUPLICATED: '星期設定重複或無效。',
   SCHEDULE_EXCEPTION_DUPLICATED: '日期例外重複或無效。',

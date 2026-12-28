@@ -2220,10 +2220,14 @@ async function handoffToStaffWorkbench() {
   // 工作臺還在讀第一次的資料：留著「正在讀取工作臺資料…」，不露出空白（renderGate 收掉）。
   if (document.querySelector('.app-shell[hidden]')) {
     document.documentElement.classList.add('workbench-opening');
-    // 工作臺的程式沒有下載到就沒有人會收掉它：這麼久還在、也沒有別的說明，就請人重新整理。
+    // 這麼久還在、也沒有別的說明：工作臺的程式沒有下載到，就沒有人會收掉它，請人重新整理；
+    // 程式在跑（admin-bootstrap.js 記的），只是資料還沒讀完，就請人再等，讀不到它自己會說。
     setTimeout(() => {
-      if (document.getElementById('cal-pilot-boot-status').checkVisibility())
-        showBootFailure();
+      const status = document.getElementById('cal-pilot-boot-status');
+      if (status.getClientRects().length === 0) return;
+      if (document.documentElement.hasAttribute('data-workbench-running'))
+        status.textContent = '還在讀取，請再等一下。';
+      else showBootFailure();
     }, STUCK_MS);
   }
   if (workbenchTitle !== undefined) document.title = workbenchTitle;

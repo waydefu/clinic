@@ -3291,6 +3291,38 @@ test.describe('followup page: register a follow-up and book it', () => {
       await expect(card.locator('[data-card-updated]')).toBeHidden();
     });
 
+  test('按「約回診」，建立預約的樣式第一次抓不到，還沒按「重試」就重新整理資料：那位客人照樣帶過去', async ({
+    page
+  }) => {
+    const today = taipeiDay();
+    await serve(page, {
+      rows: [
+        visit('appointment_visit_one', {
+          startsAt: `${today}T00:00:00.000+08:00`,
+          endsAt: `${today}T00:30:00.000+08:00`,
+          patient: { name: '合成客人回診', phone: '0912000222' },
+          followUp: { decision: 'required', dueAt: null, current: true }
+        })
+      ]
+    });
+    await open(page);
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_visit_one"]'
+    );
+    await openCard(card);
+    await page.route('**/workbench-booking*.css', (route) => route.abort(), {
+      times: 1
+    });
+    await card.locator('[data-follow-up-book]').click();
+    await expect(page.locator('#booking-loading')).toContainText(
+      '建立預約目前無法載入'
+    );
+    await page.locator('#sync-refresh').click();
+    await expect(page.locator('.booking-known')).toContainText('合成客人回診');
+  });
+
   // #864 web-booking-modules-8
   test('醫師希望的日期已經過了：調整時帶出來並說明，沒改就存不會把日期清掉', async ({
     page
