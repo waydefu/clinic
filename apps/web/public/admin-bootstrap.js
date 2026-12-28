@@ -2185,8 +2185,13 @@ function showAppointmentsWithStatus(status, id) {
   // 先換到「找預約」頁（會用上面的篩選畫清單）；清單由舊到新分頁，直接跳到目標
   // 那一筆所在頁，不停在第 1 頁。
   openPanel('appointments-section');
-  if (id !== undefined) revealAppointmentCard(id);
-  focusRow(id, 'appointments-heading');
+  // 清單的樣式還沒載好時清單不會畫；載好後人還在這一頁才跳。
+  const land = () => {
+    if (activePanel !== 'appointments-section') return;
+    if (id !== undefined) revealAppointmentCard(id);
+    focusRow(id, 'appointments-heading');
+  };
+  if (dailyStylesReady(land)) land();
 }
 
 const showBellKind = (kind) =>
