@@ -12,6 +12,7 @@ import {
   transitionAppointmentIdempotency
 } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import { PATIENT_COLLECTIONS } from '../../apps/api/src/patients/patient-directory.js';
+import { opaquePhoneBookingGuardKey } from '@beauessence/domain/phone-booking-guard.node';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -192,5 +193,102 @@ describe('one unattended appointment per phone (OR-22)', () => {
     ).rejects.toMatchObject(LIMIT);
     expect(await guards()).toEqual([]);
     expect(await size(COLLECTIONS.appointments)).toBe(1);
+  });
+
+  describe('a Taiwan mobile typed with its country code', () => {
+    const typed = (patientId: string, phoneDigits: string) =>
+      db
+        .collection(PATIENT_COLLECTIONS.patients)
+        .doc(patientId)
+        .set({ patientId, phoneDigits });
+
+    it.each(['886900000001', '8860900000001', '00886900000001'])(
+      'is the same phone as 0900000001: %s',
+      async (digits) => {
+        // Whichever of the two was booked first.
+        for (const [first, second] of [
+          [SHARED_PHONE, digits],
+          [digits, SHARED_PHONE]
+        ] as const) {
+          await typed(PATIENT_A, first);
+          await typed(PATIENT_B, second);
+          await bookings.reserve(request(PATIENT_A, SLOT_A, 'appointment_a'));
+          await expect(
+            bookings.reserve(request(PATIENT_B, SLOT_B, 'appointment_b'))
+          ).rejects.toMatchObject(LIMIT);
+          await cancel('appointment_a');
+          expect(await guards()).toEqual([]);
+          await Promise.all(
+            [
+              COLLECTIONS.idempotencyKeys,
+              COLLECTIONS.auditEvents,
+              COLLECTIONS.appointments
+            ].map(async (name) =>
+              Promise.all(
+                (await db.collection(name).listDocuments()).map((document) =>
+                  document.delete()
+                )
+              )
+            )
+          );
+        }
+      }
+    );
+
+    it('lets only one of the two through at the same time', async () => {
+      await typed(PATIENT_B, '886900000001');
+      const results = await Promise.allSettled([
+        bookings.reserve(request(PATIENT_A, SLOT_A, 'appointment_a')),
+        bookings.reserve(request(PATIENT_B, SLOT_B, 'appointment_b'))
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+        reason: LIMIT
+      });
+      expect(await size(COLLECTIONS.appointments)).toBe(1);
+      expect(await guards()).toHaveLength(1);
+    });
+
+    it('still counts, and still frees, a guard stored under the other form', async () => {
+      await typed(PATIENT_A, '886900000001');
+      await db.collection(COLLECTIONS.appointments).doc('appointment_a').set({
+        slotId: SLOT_A,
+        startsAt: '2030-01-02T04:00:00.000Z',
+        patientId: PATIENT_A,
+        bookingKind: 'initial',
+        status: 'confirmed'
+      });
+      await db
+        .collection(COLLECTIONS.patientBookingGuards)
+        .doc(PATIENT_A)
+        .set({
+          activeAppointmentIds: ['appointment_a'],
+          updatedAt: NOW
+        });
+      await db
+        .collection(COLLECTIONS.phoneBookingGuards)
+        .doc(opaquePhoneBookingGuardKey('886900000001'))
+        .set({ pendingAppointmentIds: ['appointment_a'], updatedAt: NOW });
+
+      await expect(
+        bookings.reserve(request(PATIENT_B, SLOT_B, 'appointment_b'))
+      ).rejects.toMatchObject(LIMIT);
+      await cancel('appointment_a');
+      expect(await guards()).toEqual([]);
+      await expect(
+        bookings.reserve(request(PATIENT_B, SLOT_B, 'appointment_b'))
+      ).resolves.toMatchObject({ replayed: false });
+    });
+
+    it.each([
+      ['another country', '85290000001'],
+      ['nine digits that name no country', '900000001']
+    ])('does not join %s', async (_name, digits) => {
+      await typed(PATIENT_B, digits);
+      await bookings.reserve(request(PATIENT_A, SLOT_A, 'appointment_a'));
+      await expect(
+        bookings.reserve(request(PATIENT_B, SLOT_B, 'appointment_b'))
+      ).resolves.toMatchObject({ replayed: false });
+    });
   });
 });

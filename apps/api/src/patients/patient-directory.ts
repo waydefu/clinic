@@ -18,6 +18,7 @@ import {
   type PatientCandidate
 } from '@beauessence/domain';
 import {
+  opaqueLookupIdentities,
   opaqueLookupIdentity,
   opaqueLookupPhoneIdentity
 } from '@beauessence/domain/patient-lookup-identity.node';
@@ -508,6 +509,14 @@ function isAfterPosition(
   return compareListOrder(item, after) > 0;
 }
 
+/** One is booked, or may be. */
+function hasReturnVisit(state: PatientFollowUpState | undefined): boolean {
+  return (
+    state !== undefined &&
+    (state.required || state.activeFollowUpAppointmentId !== undefined)
+  );
+}
+
 function isArchivedPatient(data: Record<string, unknown> | undefined): boolean {
   return data?.['archivedAt'] !== undefined && data['archivedAt'] !== null;
 }
@@ -726,15 +735,25 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     allocateId: () => string
   ): Promise<PatientIntakePlan> {
     const identity = normalisePatientIdentity(intake);
-    const lookupKey = opaqueLookupIdentity(identity.phone, identity.birthDate);
-    const lookupRef = this.db
-      .collection(PATIENT_COLLECTIONS.lookupIndex)
-      .doc(lookupKey);
+    const lookupRefs = opaqueLookupIdentities(
+      identity.phone,
+      identity.birthDate
+    ).map((key) =>
+      this.db.collection(PATIENT_COLLECTIONS.lookupIndex).doc(key)
+    );
+    const lookupRef = lookupRefs[0]!;
     // The index read and write share one transaction, so two concurrent
     // creates for the same key retry and the second sees the first's patient.
-
-    const index = await transaction.get(lookupRef);
-    const ids = [...new Set(readLookupPatientIds(index.data()))];
+    // Every form of the number is read each time, found or not, so how long it
+    // takes says nothing about who is registered.
+    const indexes = await Promise.all(
+      lookupRefs.map((ref) => transaction.get(ref))
+    );
+    const index = indexes[0]!;
+    const typedIds = [...new Set(readLookupPatientIds(index.data()))];
+    const ids = [
+      ...new Set(indexes.flatMap((item) => readLookupPatientIds(item.data())))
+    ];
     const snapshots =
       ids.length === 0
         ? []
@@ -747,25 +766,34 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     const records = snapshots.map((snapshot) =>
       readPatientRecord(snapshot.data())
     );
+    const activeIds = ids.filter(
+      (_, i) => snapshots[i]?.exists === true && !isArchivedPatient(records[i])
+    );
+    // Somebody may already be registered once under each form. The record of
+    // the number as typed keeps answering, as it did before both were read.
+    const answering = activeIds.some((id) => typedIds.includes(id))
+      ? typedIds
+      : ids;
     // Archive candidates stay private. A new intake may raise staff attention,
     // but must not revive an archive or disclose its identity/history.
     const pendingArchivedPatientIds = snapshots
-      .filter((snapshot, i) => snapshot.exists && isArchivedPatient(records[i]))
+      .filter(
+        (snapshot, i) =>
+          snapshot.exists &&
+          isArchivedPatient(records[i]) &&
+          answering.includes(ids[i] ?? '')
+      )
       .map((snapshot) => snapshot.id);
     const pendingReview =
       pendingArchivedPatientIds.length > 0
         ? { identityReviewRequired: true as const }
         : {};
-    const candidates: PatientCandidate[] = snapshots.flatMap((snapshot, i) => {
-      const data = records[i];
-      if (!snapshot.exists || isArchivedPatient(data)) return [];
-      return [
-        {
-          patientId: ids[i] ?? '',
-          name: stringField(data, 'name') ?? ''
-        }
-      ];
-    });
+    const candidates: PatientCandidate[] = activeIds
+      .filter((id) => answering.includes(id))
+      .map((id) => ({
+        patientId: id,
+        name: stringField(records[ids.indexOf(id)], 'name') ?? ''
+      }));
     const decision = resolveIntakeCandidate(candidates, identity.name);
     const contact = patientContactOf(identity);
     if (decision.kind === 'reuse') {
@@ -819,7 +847,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       apply: () => {
         transaction.set(lookupRef, {
           ...(index.data() ?? {}),
-          patientIds: [...new Set([...ids, patientId])],
+          patientIds: [...typedIds, patientId],
           createdAt: stringField(index.data(), 'createdAt') ?? nowUtc,
           updatedAt: nowUtc
         });
@@ -851,11 +879,15 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     if (digits.length < 8 || digits.length > 20) return undefined;
     if (!isMonthDay(birthDate)) return undefined;
     assertUtcTimestamp(nowUtc, 'nowUtc');
-    const lookup = await this.db
-      .collection(PATIENT_COLLECTIONS.lookupIndex)
-      .doc(opaqueLookupIdentity(digits, birthDate))
-      .get();
-    const candidateIds = readLookupPatientIds(lookup.data());
+    const lookups = await Promise.all(
+      opaqueLookupIdentities(digits, birthDate).map((key) =>
+        this.db.collection(PATIENT_COLLECTIONS.lookupIndex).doc(key).get()
+      )
+    );
+    const typedIds = readLookupPatientIds(lookups[0]?.data());
+    const candidateIds = [
+      ...new Set(lookups.flatMap((item) => readLookupPatientIds(item.data())))
+    ];
     const candidates =
       candidateIds.length === 0
         ? []
@@ -867,16 +899,29 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     const records = candidates.map((candidate) =>
       readPatientRecord(candidate.data())
     );
-    const patientId = resolveReturnCandidate(
-      candidateIds.filter((_, index) => {
-        const candidate = candidates[index];
-        return candidate?.exists === true && !isArchivedPatient(records[index]);
-      })
-    );
-    if (patientId === undefined) return undefined;
-    const { state, activeAppointment, source } =
-      await this.effectiveFollowUp(patientId);
-    if (state === undefined) return undefined;
+    const active = candidateIds.filter((_, index) => {
+      const candidate = candidates[index];
+      return candidate?.exists === true && !isArchivedPatient(records[index]);
+    });
+    // The number as typed answers first; the other ways of writing it only
+    // when nobody under that one has a return visit.
+    const typed = active.filter((id) => typedIds.includes(id));
+    const others = active.filter((id) => !typedIds.includes(id));
+    let patientId = resolveReturnCandidate(typed);
+    let followUp =
+      patientId === undefined
+        ? undefined
+        : await this.effectiveFollowUp(patientId);
+    if (typed.length < 2 && !hasReturnVisit(followUp?.state)) {
+      patientId = resolveReturnCandidate(others);
+      followUp =
+        patientId === undefined
+          ? undefined
+          : await this.effectiveFollowUp(patientId);
+    }
+    if (patientId === undefined || followUp?.state === undefined)
+      return undefined;
+    const { state, activeAppointment, source } = followUp;
     const patientIndex = candidateIds.indexOf(patientId);
     const rawName = stringField(records[patientIndex], 'name');
     const maskedName =
