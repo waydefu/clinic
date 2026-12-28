@@ -1238,6 +1238,14 @@
 
 > 「之前有记录的小瑕疵也一起处理掉」
 
+## OWNER-ANSWERS-2026-12-28
+
+登記簿：[OWNER-ANSWERS-2026-12-28 預約與客人資料：五題的答覆](phase-1-decision-register.md#owner-answers-2026-12-28-預約與客人資料五題的答覆)
+
+**2026-12-28 15:10（台北時間）**｜題目：主代理把五題一次列出、逐題附建議
+
+> 「五題都照建议」
+
 ## E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27
 
 登記簿：[E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27 WebKit 首次導覽逾時的放行延到 2027-01-31](phase-1-decision-register.md#e2e-webkit-goto-allowance-ext-2026-12-27-webkit-首次導覽逾時的放行延到-2027-01-31)
