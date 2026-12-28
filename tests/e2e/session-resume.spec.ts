@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Response } from '@playwright/test';
 
 import { serve, visit } from './support/followup';
 import {
@@ -69,13 +69,25 @@ const signInButton = (page: Page) =>
 const loginPage = (page: Page) =>
   page.getByRole('button', { name: '用 Google 帳號登入' });
 
-/** 用到一半過期：下一次讀資料收到 401。 */
-async function expire(page: Page, signIn: { expired: boolean }) {
+/**
+ * 用到一半過期，按「重新整理」就會發現。剛好有一次在讀的話，這一按併進那一次，它可能在過期
+ * 之前就回了成功：讀完（報讀的那一句寫上了）還沒發現，就再按一次。
+ */
+async function noticeExpired(page: Page, signIn: { expired: boolean }) {
   signIn.expired = true;
-  // 背景同步可能搶先一步發現。
-  await page.evaluate(() =>
-    document.querySelector<HTMLElement>('#sync-refresh')?.click()
-  );
+  // 背景同步可能搶先一步發現，這一顆就不在了。
+  const refresh = () =>
+    page.evaluate(() =>
+      document.querySelector<HTMLElement>('#sync-refresh')?.click()
+    );
+  await refresh();
+  const noticed = card(page).or(loginPage(page));
+  const read = page.locator('#sync-said:not(:empty)');
+  await expect(noticed.or(read).first()).toBeAttached();
+  if ((await noticed.count()) === 0) await refresh();
+}
+async function expire(page: Page, signIn: { expired: boolean }) {
+  await noticeExpired(page, signIn);
   await expect(card(page)).toBeVisible();
 }
 async function signBackIn(page: Page) {
@@ -283,6 +295,63 @@ test('訊息上寫著客人名字時過期：說明卡找不到名字，接回�
   await loginPage(page).click();
   await expect(page.locator('.app-shell')).toBeVisible();
   await expect(status).not.toContainText('合成客人');
+});
+
+test('存檔被退回後自己重讀，還沒讀完就過期：按「重新整理」還是會發現', async ({
+  page
+}) => {
+  const { signIn } = await start(page);
+  // 一次重讀分幾段問；先記下每一段還沒過期時的回答。
+  const list = (url: URL) =>
+    /^\/v1\/(bookings|consultants)$/.test(url.pathname);
+  const answers = new Map<string, unknown>();
+  const keep = async (response: Response) => {
+    if (list(new URL(response.url())))
+      answers.set(response.url(), await response.json());
+  };
+  page.on('response', keep);
+  await page.locator('#sync-refresh').click();
+  await expect(page.locator('#sync-said')).not.toBeEmpty();
+  await expect.poll(() => answers.size).toBe(5);
+  page.off('response', keep);
+  await page.route('**/v1/bookings/*/notes', (route) =>
+    route.fulfill({
+      status: 409,
+      json: { error: { code: 'CONFLICT', message: '這筆資料剛改過。' } }
+    })
+  );
+  await page.goto('/staff?internalTestBooking=1#appointments-section');
+  await showAllAppointments(page);
+  const one = page.locator('[data-appointment-card="appointment_one"]');
+  await openCard(one);
+  await one.locator('.appt-note-input').fill('合成備註要送出');
+  // 那一次重讀在過期之前就有了回答，按了「重新整理」才送到。
+  const asked = Promise.withResolvers<void>();
+  const pressed = Promise.withResolvers<void>();
+  await page.exposeFunction('refreshPressed', () => pressed.resolve());
+  await page.evaluate(() =>
+    document
+      .querySelector('#sync-refresh')!
+      .addEventListener('click', () =>
+        (window as unknown as { refreshPressed(): void }).refreshPressed()
+      )
+  );
+  let reading = true;
+  await page.route(list, async (route) => {
+    const url = route.request().url();
+    if (!reading) return route.fallback();
+    if (url.includes('bookings')) asked.resolve();
+    await pressed.promise;
+    await route.fulfill({ json: answers.get(url) });
+    // 每一段只問一次：問過的就換回真的（過期了）。
+    answers.delete(url);
+    reading = answers.size > 0;
+  });
+  await one.getByRole('button', { name: /儲存/ }).click();
+  await asked.promise;
+  await expire(page, signIn);
+  await signBackIn(page);
+  await expect(one.locator('.appt-note-input')).toHaveValue('合成備註要送出');
 });
 
 test('批次處理到一半過期：每一筆都說登入過期、沒有送出，接回來可以再按', async ({
@@ -673,10 +742,7 @@ test.describe('一律清掉，回到登入畫面', () => {
       await fillBooking(page);
       signIn.refreshFails = code;
       signIn.refreshStatus = status;
-      signIn.expired = true;
-      await page.evaluate(() =>
-        document.querySelector<HTMLElement>('#sync-refresh')?.click()
-      );
+      await noticeExpired(page, signIn);
       await expectCleared(page, signIn.sessions);
     });
 });
