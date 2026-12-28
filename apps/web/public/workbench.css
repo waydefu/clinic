@@ -913,6 +913,19 @@ a.button {
   transition: background var(--motion-fast) var(--ease-standard);
   width: 0.48rem;
 }
+/* 帶按鈕的（重試、重新載入頁面）：字太大、一行放不下時，按鈕換到下一行，不左右捲。 */
+.status-banner:has(> .inline-retry) {
+  flex-wrap: wrap;
+}
+.status-banner:has(> .inline-retry) > span {
+  flex: 1 1 6em;
+  max-width: max-content;
+}
+.status-banner > .inline-retry {
+  flex: 0 1 auto;
+  white-space: normal;
+  word-break: keep-all;
+}
 /* 只給報讀的訊息（登入成功）：側欄已經寫著是誰，畫面不再占一條。 */
 .status-banner[data-state='quiet'] {
   clip-path: inset(50%);

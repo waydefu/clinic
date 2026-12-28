@@ -746,6 +746,76 @@ test.describe('頂端的訊息很長', () => {
       ).toEqual([0, 'none']);
     });
 
+  for (const [width, percent] of [
+    [320, 200],
+    [390, 200],
+    [390, 100],
+    [1280, 100]
+  ] as const)
+    for (const label of ['重試', '重新載入頁面'])
+      test(`訊息後面的「${label}」整顆在框裡，不用左右捲（${width}px，文字 ${percent}%）`, async ({
+        page
+      }) => {
+        await open(
+          page,
+          () => ({
+            rows: [booking('appointment_1', '林淑芬', '15:00', 'confirmed')]
+          }),
+          width,
+          at('14:05')
+        );
+        if (percent > 100) await doubleText(page, percent);
+        await showPanel(page, 'overview');
+        const row = page.locator(
+          '#today-list [data-appointment-card="appointment_1"]'
+        );
+        if (label === '重試') {
+          await page.route('**/v1/bookings/*/arrive', (route) =>
+            route.fulfill({
+              status: 503,
+              json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+            })
+          );
+          await row.locator('[data-appointment-action="arrive"]').click();
+          await page.locator('.confirm-dialog[open] button').last().click();
+        } else {
+          await page.route('**/appointment-card*.js', (route) => route.abort());
+          await row.locator('[data-appointment-open]').first().click();
+        }
+        const status = page.locator('#status');
+        const button = status.getByRole('button', { name: label });
+        await expect(button).toBeAttached();
+        await settle(page);
+        const shape = await button.evaluate((node) => {
+          const banner = node.closest<HTMLElement>('.status-banner')!;
+          const box = node.getBoundingClientRect();
+          const around = banner.getBoundingClientRect();
+          const words = banner.querySelector('span')!.getBoundingClientRect();
+          return {
+            sideways: banner.scrollWidth - banner.clientWidth,
+            left: box.left - around.left,
+            right: around.right - box.right,
+            // 文字和按鈕並排、或按鈕在下一行：不疊在一起。
+            apart: box.left >= words.right - 1 || box.top >= words.bottom - 1
+          };
+        });
+        expect(shape.sideways).toBe(0);
+        expect(shape.left).toBeGreaterThanOrEqual(8);
+        expect(shape.right).toBeGreaterThanOrEqual(8);
+        expect(shape.apart).toBe(true);
+        // 最窄、最大時六個字比整個框還寬，只從「頁面」前面換行。
+        expect(
+          (await textLines(button)).map((line) => line.replace('\u200b', ''))
+        ).toEqual(
+          width === 320 && label !== '重試' ? ['重新載入', '頁面'] : [label]
+        );
+        expect(await reachable(page, button)).toBe(true);
+        if (process.env['LOOK'])
+          await page.screenshot({
+            path: `${process.env['LOOK']}/${label}-${width}-${percent}.png`
+          });
+      });
+
   test('手機橫放，改期被拒絕：焦點停在被訊息蓋住的日期，會捲出來', async ({
     page
   }) => {

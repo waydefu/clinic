@@ -148,7 +148,9 @@ function moduleFailed(what) {
   message(`${what}沒有載入，請重新載入頁面。`, 'error', undefined, () =>
     location.reload()
   );
-  elements.status.querySelector('.inline-retry').textContent = '重新載入頁面';
+  // 最窄又放大文字時一行放不下：只從「頁面」前面換行。
+  elements.status.querySelector('.inline-retry').textContent =
+    '重新載入\u200b頁面';
 }
 const confirmDialog = async (...args) =>
   (await loadConfirmModule())?.confirmDialog(...args) ?? false;
@@ -2447,10 +2449,21 @@ for (const shortcut of document.querySelectorAll('[data-booking-shortcut]')) {
   shortcut.addEventListener('click', () => openOrdinaryBookingWorkflow());
 }
 
+/**
+ * 收起開著的卡片，有沒存的內容會先問。問的時候可能按了瀏覽器的上一頁、又按了別的：
+ * 收起了，而且還在剛才那一頁、還是最後那一次按的，才回 true 接著做。
+ */
+async function closedHere(press = cardPress) {
+  const from = activePanel;
+  return (
+    (cardModule === undefined || (await cardModule.closeAppointmentCard())) &&
+    activePanel === from &&
+    press === cardPress
+  );
+}
 async function shiftWeek(days) {
   // 展開的卡片有沒存的內容時先問；不收起就不換週。
-  if (cardModule !== undefined && !(await cardModule.closeAppointmentCard()))
-    return;
+  if (!(await closedHere())) return;
   setWeekAuto(false);
   setWeekStart(addDays(weekStart, days));
   renderWeek();
@@ -2458,8 +2471,7 @@ async function shiftWeek(days) {
 elements['week-prev'].addEventListener('click', () => shiftWeek(-7));
 elements['week-next'].addEventListener('click', () => shiftWeek(7));
 elements['week-today'].addEventListener('click', async () => {
-  if (cardModule !== undefined && !(await cardModule.closeAppointmentCard()))
-    return;
+  if (!(await closedHere())) return;
   setWeekAuto(true);
   setWeekStart(currentWeekStart(state, taipeiTodayDate()));
   renderWeek();
@@ -2538,11 +2550,7 @@ elements['week-view'].addEventListener('click', async (event) => {
     await module.closeAppointmentCard();
     return;
   }
-  if (
-    module.openCardId() !== undefined &&
-    !(await module.closeAppointmentCard())
-  )
-    return;
+  if (!(await closedHere(press))) return;
   setWeekOpenId(id);
   renderWeek();
   // 展開的過程中週格若被別處重畫，卡片會接到已經換掉的那一列：再接一次。
@@ -2701,10 +2709,7 @@ async function openCardFor(id, press = ++cardPress) {
   const shown = cardRow(id);
   if (shown === undefined) return false;
   // 開著別張、有沒存的內容會先問。
-  if (
-    !shown.classList.contains('is-open') &&
-    !(await module.closeAppointmentCard())
-  )
+  if (!shown.classList.contains('is-open') && !(await closedHere(press)))
     return false;
   const row = cardRow(id);
   const appointment = state.appointments.find((item) => item.id === id);
@@ -2741,9 +2746,7 @@ onRows('click', async (event) => {
 // ---- 今天頁：前一天、後一天、選日期 ----
 async function showDay(day) {
   const next = day === taipeiTodayDate() ? undefined : day;
-  if (next === viewDay) return;
-  if (cardModule !== undefined && !(await cardModule.closeAppointmentCard()))
-    return;
+  if (next === viewDay || !(await closedHere())) return;
   viewDay = next;
   endedOpen = undefined;
   renderSummary();

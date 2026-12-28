@@ -568,6 +568,66 @@ test.describe('第一次打開卡片，還在下載的時候', () => {
       .toEqual({ frames: 1, cards: 1, elsewhere: 0 });
   });
 
+  // 問「收起來嗎？」的時候按了瀏覽器的上一頁，再選「不存，收起來」：剛才按的那件事不做了。
+  for (const width of [1280, 390]) {
+    /** 甲開著、備註沒存，按 `next` 之後按上一頁，再選不存。 */
+    const leaveWhileAsked = async (page: Page, next: () => Promise<void>) => {
+      const ask = page.getByRole('dialog', { name: '收起來嗎？' });
+      await page
+        .locator('.appt-detail:visible .appt-note-input')
+        .fill('要輪椅');
+      await next();
+      await expect(ask).toBeVisible();
+      await page.goBack();
+      await expect(page.locator('#overview')).toBeVisible();
+      await ask.getByRole('button', { name: '不存，收起來' }).click();
+      await expect(ask).toBeHidden();
+      await settle(page);
+      // 那一頁沒有自己打開任何一張。
+      await expect(page.locator('.appt-detail')).toHaveCount(0);
+      await expect(page.locator('.is-open')).toHaveCount(0);
+    };
+    test(`本週：甲沒存、按了乙，問的時候回上一頁：乙不在別頁打開，本週也沒有空的框（${width}px）`, async ({
+      page
+    }) => {
+      const arrive = await press(page, width);
+      await arrive();
+      await leaveWhileAsked(page, () => event(page, 'appointment_b').click());
+      await showPanel(page, 'week-section');
+      expect(await opened(page)).toEqual({ frames: 0, cards: 0, elsewhere: 0 });
+      await event(page, 'appointment_b').click();
+      await expect
+        .poll(() => opened(page))
+        .toEqual({ frames: 1, cards: 1, elsewhere: 0 });
+    });
+    test(`本週：甲沒存、按了下一週，問的時候回上一頁：回來還是同一週（${width}px）`, async ({
+      page
+    }) => {
+      const arrive = await press(page, width);
+      await arrive();
+      await leaveWhileAsked(page, () => page.locator('#week-next').click());
+      await showPanel(page, 'week-section');
+      await expect(event(page)).toBeVisible();
+    });
+    test(`找預約：甲沒存、按了乙，問的時候回上一頁：乙不在今天打開（${width}px）`, async ({
+      page
+    }) => {
+      const arrive = await press(page, width);
+      await arrive();
+      await showPanel(page, 'overview');
+      await showPanel(page, 'appointments-section');
+      await showAllAppointments(page);
+      const open = (id: string) =>
+        page
+          .locator(`#appointments [data-appointment-card="${id}"]`)
+          .locator('[data-appointment-open]')
+          .first()
+          .click();
+      await open('appointment_a');
+      await leaveWhileAsked(page, () => open('appointment_b'));
+    });
+  }
+
   // 兩次點擊都在等同一次下載：只有最後按的那一位打開。
   for (const width of [1280, 390])
     for (const [name, keys, last] of [
