@@ -1919,18 +1919,12 @@ function drawBooking(entered = false) {
   extras?.sync(state);
 }
 
-/** 測試版那兩句在詞的前面放 <wbr>：放不下時整組換行。 */
-const noticeWords = (text) =>
-  escapeHtml(text).replace(
-    /測試(?:中|版本|伺服器)|輸入的資料|會送到|診所的/g,
-    '<wbr>$&'
-  );
 function renderCommunicationForms() {
   const a = state.workspace.announcement;
   elements['operations-announcement'].hidden = a.status !== 'published';
   elements['operations-announcement'].innerHTML = assertRenderable(
     a.status === 'published'
-      ? `<strong>${noticeWords(a.title)}</strong><span>${noticeWords(a.body)}</span>`
+      ? `<strong>${escapeHtml(a.title)}</strong><span>${escapeHtml(a.body)}</span>`
       : ''
   );
 }

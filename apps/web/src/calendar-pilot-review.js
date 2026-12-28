@@ -555,16 +555,10 @@ const WORDS =
 export const sentencesOf = (text) =>
   String(text).match(/[^。]*。|[^。]+$/g) ?? [''];
 
-/**
- * 逗號、頓號後面放 <wbr>：Safari 27.2 的 keep-all 連標點後面也不換行，句子會從詞中間拆開。
- * 「最新的清單。」也在「清單」前面放，句號才不會自己一行。
- */
-const withWbr = (words) =>
-  (words.match(/[^]*?(?:[，、]|最新的(?=清單))|[^]+$/g) ?? []).flatMap(
-    (piece) =>
-      /(?:[，、]|最新的)$/.test(piece)
-        ? [piece, document.createElement('wbr')]
-        : piece
+/** 逗號、頓號後面放 <wbr>：Safari 27.2 的 keep-all 連標點後面也不換行，句子會從詞中間拆開。 */
+const afterMarks = (words) =>
+  (words.match(/[^，、]*[，、]|[^，、]+$/g) ?? []).flatMap((piece) =>
+    /[，、]$/.test(piece) ? [piece, document.createElement('wbr')] : piece
   );
 
 export function textNode(tag, className, text) {
@@ -593,7 +587,9 @@ export function textNode(tag, className, text) {
             : part
                 .split(WORDS)
                 .flatMap((word, at) =>
-                  at % 2 ? textNode('span', 'cp-nowrap', word) : withWbr(word)
+                  at % 2
+                    ? textNode('span', 'cp-nowrap', word)
+                    : afterMarks(word)
                 )
         )
     );
