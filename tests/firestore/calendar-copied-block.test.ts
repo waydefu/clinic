@@ -553,7 +553,8 @@ describe('a copied busy time', () => {
     put(FIRST, { start: { date: '2026-09-02' }, end: { date: '2026-09-03' } });
     await sync();
     await expect(press('update_block')).rejects.toMatchObject({
-      reason: 'SLOT_TAKEN'
+      reason: 'SLOT_TAKEN',
+      detail: '這段時間已經有預約，或已經設成不開放。'
     });
     expect(await shut()).toEqual([NOON, THREE]);
     expect(await cards()).toMatchObject([{ kind: 'update_block' }]);

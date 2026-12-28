@@ -382,8 +382,9 @@ export function candidateHeadline(candidate, block) {
 }
 
 const BUSY_EFFECT = {
-  create_block: '新增後，客人約不到這段時間',
-  update_block: '採用後，客人約不到的時間跟著改',
+  create_block: '新增後，客人約不到這一天的這段時間',
+  update_block:
+    '採用後，客人約不到的時間只改這一天；每週重複的話，其他天各有一張卡片',
   release_block: '解除後，客人約得到這段時間'
 };
 

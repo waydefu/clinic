@@ -4798,7 +4798,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await page.goto('/staff?calendarPilot=1');
       const busy = card(page, '忙碌：教育訓練');
       await expect(busy).toBeVisible();
-      await expect(busy).toContainText('新增後，客人約不到這段時間。');
+      await expect(busy).toContainText('新增後，客人約不到這一天的這段時間。');
       await expect(page.locator('[data-candidates]')).not.toContainText(
         '還沒接到'
       );

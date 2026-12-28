@@ -639,7 +639,11 @@ describe('candidate headline: one sentence for every kind', () => {
 
   it('says why a busy block matters to customers, and reads the reason', () => {
     expect(candidateDetail({ ...busy, kind: 'create_block' })).toBe(
-      '原因：會議。新增後，客人約不到這段時間。'
+      '原因：會議。新增後，客人約不到這一天的這段時間。'
+    );
+    // Each day of a series is an event of its own.
+    expect(candidateDetail({ ...busy, kind: 'update_block' })).toBe(
+      '原因：會議。採用後，客人約不到的時間只改這一天；每週重複的話，其他天各有一張卡片。'
     );
     const released = { ...busy, kind: 'release_block' };
     expect(
