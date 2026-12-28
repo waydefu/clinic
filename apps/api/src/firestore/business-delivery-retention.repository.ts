@@ -54,7 +54,8 @@ import { planPhoneReleaseWithin } from './phone-booking-guards.js';
 import { parseStoredRecord } from './stored-record.js';
 import {
   isSamePhoneNumber,
-  opaqueLookupIdentities
+  opaqueLookupIdentities,
+  phoneNumberForms
 } from '@beauessence/domain/patient-lookup-identity.node';
 import {
   PATIENT_COLLECTIONS,
@@ -98,6 +99,51 @@ function displayLabel(data: Record<string, unknown> | undefined): string {
   ]
     .filter((part) => part !== '')
     .join('　');
+}
+
+/**
+ * The prefixes to look a patient up by. Records keep what was typed, so a
+ * Taiwan mobile is looked for with 09 and with the country code, a Latin name
+ * in the usual cases, and a Chinese name also without the spaces in it.
+ */
+export function searchTerms(query: string): {
+  readonly phoneLike: boolean;
+  readonly terms: readonly string[];
+} {
+  const digits = query.replace(/\D/g, '');
+  if (/^[0-9+\-() ]+$/.test(query) && digits.length >= 3) {
+    const partial = /^(?:0|886)(9\d*)$/.exec(digits)?.[1];
+    return {
+      phoneLike: true,
+      terms: [
+        ...new Set([
+          digits,
+          ...phoneNumberForms(digits),
+          ...(partial === undefined ? [] : [`0${partial}`, `886${partial}`])
+        ])
+      ]
+    };
+  }
+  return {
+    phoneLike: false,
+    terms: [
+      ...new Set([
+        query,
+        ...(/[a-z]/i.test(query)
+          ? [
+              query.toUpperCase(),
+              query.toLowerCase(),
+              query
+                .toLowerCase()
+                .replace(/(?<![a-z])[a-z]/g, (letter) => letter.toUpperCase())
+            ]
+          : []),
+        ...(/\p{Script=Han}\s+\p{Script=Han}/u.test(query)
+          ? [query.replace(/\s+/g, '')]
+          : [])
+      ])
+    ]
+  };
 }
 
 /** UTC timestamp to Taipei `YYYY-MM-DD HH:mm`. */
@@ -832,7 +878,7 @@ export class FirestoreBusinessRetentionRepository {
   /**
    * Manager-only finder for the retention forms. A phone-like query matches
    * the stored phone digits by prefix; anything else matches the name by
-   * prefix. At most MAX_PATIENT_SEARCH rows, newest record first. Every call
+   * prefix, each in every way it may have been stored (`searchTerms`). At most MAX_PATIENT_SEARCH rows, newest record first. Every call
    * writes one log entry holding the actor, the time and the number of rows,
    * never the query text, its length or a hash of it.
    */
@@ -841,53 +887,66 @@ export class FirestoreBusinessRetentionRepository {
     readonly actorRef: string;
     readonly now: string;
   }): Promise<PatientSearchResponse> {
-    const digits = input.query.replace(/\D/g, '');
-    const phoneLike = /^[0-9+\-() ]+$/.test(input.query) && digits.length >= 3;
-    const term = phoneLike ? digits : input.query;
-    const end = `${term}\uf8ff`;
+    const { phoneLike, terms } = searchTerms(input.query);
     // The bound on `createdAt` keeps every dated record; it is there because
     // the first ordering must be on a field the query filters by range.
-    const newest = await (phoneLike
-      ? this.db
-          .collection(PATIENTS)
-          .where('createdAt', '>', '')
-          .where('phoneDigits', '>=', term)
-          .where('phoneDigits', '<=', end)
-          .orderBy('createdAt', 'desc')
-          .orderBy('phoneDigits', 'desc')
-          .limit(MAX_PATIENT_SEARCH + 1)
-          .get()
-      : this.db
-          .collection(PATIENTS)
-          .where('createdAt', '>', '')
-          .where('name', '>=', term)
-          .where('name', '<=', end)
-          .orderBy('createdAt', 'desc')
-          .orderBy('name', 'desc')
-          .limit(MAX_PATIENT_SEARCH + 1)
-          .get());
-    const matches = new Map(newest.docs.map((row) => [row.id, row]));
+    const newest = (term: string) =>
+      (phoneLike
+        ? this.db
+            .collection(PATIENTS)
+            .where('createdAt', '>', '')
+            .where('phoneDigits', '>=', term)
+            .where('phoneDigits', '<=', `${term}\uf8ff`)
+            .orderBy('createdAt', 'desc')
+            .orderBy('phoneDigits', 'desc')
+        : this.db
+            .collection(PATIENTS)
+            .where('createdAt', '>', '')
+            .where('name', '>=', term)
+            .where('name', '<=', `${term}\uf8ff`)
+            .orderBy('createdAt', 'desc')
+            .orderBy('name', 'desc')
+      )
+        .limit(MAX_PATIENT_SEARCH + 1)
+        .get();
+    const undated = (term: string) =>
+      (phoneLike
+        ? this.db
+            .collection(PATIENT_COLLECTIONS.patients)
+            .where('phoneDigits', '>=', term)
+            .where('phoneDigits', '<=', `${term}\uf8ff`)
+            .orderBy('phoneDigits')
+        : this.db
+            .collection(PATIENT_COLLECTIONS.patients)
+            .where('name', '>=', term)
+            .where('name', '<=', `${term}\uf8ff`)
+            .orderBy('name')
+      )
+        .limit(MAX_PATIENT_SEARCH + 1)
+        .get();
+    const read = async (query: typeof newest) =>
+      (await Promise.all(terms.map(query))).flatMap(({ docs }) => docs);
+    const created = (row: DocumentSnapshot) =>
+      stringField(row.data(), 'createdAt') ?? '';
+    // Each way of writing it answers with its own newest rows, so the newest of
+    // them all are among these.
+    const matches = new Map(
+      (await read(newest))
+        .sort((left, right) =>
+          created(left) === created(right)
+            ? 0
+            : created(left) < created(right)
+              ? 1
+              : -1
+        )
+        .map((row) => [row.id, row])
+    );
     if (matches.size <= MAX_PATIENT_SEARCH) {
       // An ordered query leaves out records without that field, so the same
       // match is read once more without it: a record with no creation time is
       // still found, after the dated ones. One row over the limit is enough,
       // because at most `matches.size` of them are listed already.
-      const undated = await (phoneLike
-        ? this.db
-            .collection(PATIENT_COLLECTIONS.patients)
-            .where('phoneDigits', '>=', term)
-            .where('phoneDigits', '<=', end)
-            .orderBy('phoneDigits')
-            .limit(MAX_PATIENT_SEARCH + 1)
-            .get()
-        : this.db
-            .collection(PATIENT_COLLECTIONS.patients)
-            .where('name', '>=', term)
-            .where('name', '<=', end)
-            .orderBy('name')
-            .limit(MAX_PATIENT_SEARCH + 1)
-            .get());
-      for (const row of undated.docs)
+      for (const row of await read(undated))
         if (!matches.has(row.id)) matches.set(row.id, row);
     }
     const rows = await Promise.all(
@@ -913,11 +972,15 @@ export class FirestoreBusinessRetentionRepository {
           return {
             patientId: document.id,
             label: displayLabel(data),
-            detail: `最近預約：${
-              latest === undefined
-                ? '無'
-                : `${taipeiMinute(latest.startsAt)} ${APPOINTMENT_STATUS_LABELS[latest.status] ?? latest.status}`
-            }${hasArchivedAt(data) ? '（已封存）' : ''}`
+            // Its bookings went with it, so "none" would send staff looking.
+            detail:
+              data['retiredIntoPatientId'] !== undefined
+                ? '已併入同一人的另一筆資料'
+                : `最近預約：${
+                    latest === undefined
+                      ? '無'
+                      : `${taipeiMinute(latest.startsAt)} ${APPOINTMENT_STATUS_LABELS[latest.status] ?? latest.status}`
+                  }${hasArchivedAt(data) ? '（已封存）' : ''}`
           };
         })
     );

@@ -124,6 +124,96 @@ describe('FirestoreBusinessRetentionRepository.searchPatients', () => {
     expect(result.hasMore).toBe(false);
   });
 
+  // OWNER-ANSWERS-2026-12-28：電話 09 和帶國碼是同一支，英文大小寫、中文姓名中間的空格都找得到。
+  describe('in every way it may have been stored', () => {
+    const people = (rows: [string, string][]) =>
+      Object.fromEntries(
+        rows.map(([name, phoneDigits], index) => [
+          `patient_form_${index}`,
+          {
+            name,
+            phoneDigits,
+            birthMonthDay: '--01-01',
+            createdAt: new Date(Date.UTC(2030, 0, 1, 0, index)).toISOString()
+          }
+        ])
+      );
+    const found = async (
+      patients: Record<string, MemoryDocument>,
+      query: string
+    ) =>
+      (await setup(patients).search(query)).patients.map(
+        (p) => p.label.split('　')[0]
+      );
+    const PHONES = people([
+      ['甲', '0912000111'],
+      ['乙', '886912000222'],
+      ['丙', '0987000333'],
+      ['丁', '8860912000444'],
+      ['戊', '88620000000']
+    ]);
+
+    it.each([
+      ['0912', ['乙', '甲']],
+      ['8869', ['丙', '乙', '甲']],
+      ['+886 912', ['乙', '甲']],
+      ['0912000222', ['乙']],
+      ['+886-912-000-111', ['甲']],
+      ['0912000444', ['丁']],
+      ['886', ['戊', '丁', '乙']]
+    ])('phone %s', async (query, names) => {
+      expect(await found(PHONES, query)).toEqual(names);
+    });
+
+    it.each([
+      ['john', ['JOHN SMITH', 'john smith', 'John Smith']],
+      ['JOHN S', ['JOHN SMITH', 'john smith', 'John Smith']],
+      ['jOhN sMith', ['JOHN SMITH', 'john smith', 'John Smith']],
+      ['王 小明', ['王小明', '王 小明']],
+      ['王小明', ['王小明']]
+    ])('name %s', async (query, names) => {
+      const patients = people([
+        ['John Smith', '1'],
+        ['john smith', '2'],
+        ['JOHN SMITH', '3'],
+        ['王 小明', '4'],
+        ['王小明', '5']
+      ]);
+      expect(await found(patients, query)).toEqual(names);
+    });
+
+    it('lists the newest 20 over both ways, and says there are more', async () => {
+      const mixed = (count: number) =>
+        people(
+          Array.from({ length: count }, (_, index) => [
+            `客${String(index).padStart(2, '0')}`,
+            `${index % 2 === 0 ? '0' : '886'}9120000${String(index).padStart(2, '0')}`
+          ])
+        );
+      const over = await setup(mixed(25)).search('0912');
+      expect(over.patients.map((p) => p.label.slice(1, 3))).toEqual(
+        Array.from({ length: 20 }, (_, n) => String(24 - n).padStart(2, '0'))
+      );
+      expect(over.hasMore).toBe(true);
+      const exact = await setup(mixed(20)).search('0912');
+      expect(exact.patients).toHaveLength(20);
+      expect(exact.hasMore).toBe(false);
+    });
+  });
+
+  it('says that a record was joined to another one of the same person', async () => {
+    const [id] = Object.keys(PATIENTS) as [string];
+    const patients = structuredClone(PATIENTS);
+    Object.assign(patients[id]!, {
+      archivedAt: NOW,
+      retiredIntoPatientId: 'patient_survivor'
+    });
+    const result = await setup(patients).search('王小明');
+    expect(result.patients.map((p) => p.detail)).toEqual([
+      '已併入同一人的另一筆資料'
+    ]);
+  });
+
   it('treats digits as a phone prefix', async () => {
     const result = await setup().search('0911-222');
     expect(result.patients.map((p) => p.label.split('　')[0])).toEqual([
