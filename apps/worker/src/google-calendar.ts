@@ -1149,15 +1149,16 @@ export class GoogleCalendarClient
     ifMatchEtag: string,
     options: CalendarProjectionOptions = {}
   ): Promise<TakeoverPatchResult> {
-    // Taking an event over clears its guest list. That is the only thing the
-    // body may say about guests: an empty list, never a person.
-    const { attendees, ...rest } = body;
+    // Taking an event over clears its files and its video call. The body may
+    // say nothing else about them.
+    const { attachments = [], conferenceData = null, ...rest } = body;
     try {
       if (
-        attendees !== undefined &&
-        !(Array.isArray(attendees) && attendees.length === 0)
+        !Array.isArray(attachments) ||
+        attachments.length > 0 ||
+        conferenceData !== null
       )
-        throw new Error('Guests are not part of the allowlist.');
+        throw new Error('Files and calls are not part of the allowlist.');
       assertClinicCalendarPayloadAllowlist(rest);
     } catch {
       throw new CalendarError(
@@ -1232,9 +1233,13 @@ export class GoogleCalendarClient
       throw new CalendarError('Calendar event id is missing.', false);
     if (init.ifMatchEtag !== undefined && !ETAG_PATTERN.test(init.ifMatchEtag))
       throw new CalendarError('Calendar event version is unavailable.', false);
-    // Never let Google mail guests about a change we make (a write only).
+    // Never let Google mail guests about a change we make (a write only). It
+    // ignores what an update says about files and calls unless told so:
+    // https://developers.google.com/workspace/calendar/api/v3/reference/events/patch
     const url = `${API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}${
-      init.method === 'GET' ? '' : '?sendUpdates=none'
+      init.method === 'GET'
+        ? ''
+        : `?sendUpdates=none${init.method === 'PATCH' ? '&conferenceDataVersion=1&supportsAttachments=true' : ''}`
     }`;
     return this.request(url, init, options);
   }

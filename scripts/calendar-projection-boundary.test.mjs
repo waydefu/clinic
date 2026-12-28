@@ -44,10 +44,27 @@ describe('boundary (d): Calendar projects only ADR-0002 title fields', () => {
   );
 
   it('rejects a top-level key outside the event allowlist', () => {
-    const body = { ...buildClinicCalendarEventBody(baseEvent), attendees: [] };
+    const body = { ...buildClinicCalendarEventBody(baseEvent), reminders: {} };
     expect(() => assertClinicCalendarPayloadAllowlist(body)).toThrow(
       'outside the event allowlist'
     );
+  });
+
+  it('writes no guests and nothing that is public', () => {
+    const body = buildClinicCalendarEventBody(baseEvent);
+    expect(body).toMatchObject({ attendees: [], visibility: 'default' });
+    expect(() => assertClinicCalendarPayloadAllowlist(body)).not.toThrow();
+  });
+
+  it.each([
+    [{ attendees: [{ email: 'guest@example.invalid' }] }, 'guests'],
+    [{ attendees: 'guest@example.invalid' }, 'guests'],
+    [{ attendees: null }, 'guests'],
+    [{ visibility: 'public' }, 'who sees'],
+    [{ visibility: 'private' }, 'who sees']
+  ])('rejects a payload with %j', (change, message) => {
+    const body = { ...buildClinicCalendarEventBody(baseEvent), ...change };
+    expect(() => assertClinicCalendarPayloadAllowlist(body)).toThrow(message);
   });
 
   it('does not copy forbidden fields passed to the title or the body builder', () => {

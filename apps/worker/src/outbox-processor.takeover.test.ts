@@ -363,7 +363,7 @@ const methodsOn = (google: Google, id: string) =>
   google.calls.filter((call) => call.id === id).map((call) => call.method);
 
 describe('the first write takes the hand-made event over', () => {
-  it('PATCHes it with If-Match, clears description and guests, marks it ours', async () => {
+  it('PATCHes it with If-Match, clears what staff attached, marks it ours', async () => {
     const { google, links } = setup();
     const { summary } = await run(google, links, { appointment: booking() });
     expect(summary).toMatchObject({ completed: 1, deadLettered: 0 });
@@ -378,6 +378,9 @@ describe('the first write takes the hand-made event over', () => {
       summary: TITLE,
       description: '',
       attendees: [],
+      visibility: 'default',
+      attachments: [],
+      conferenceData: null,
       transparency: 'opaque',
       start: { dateTime: FIRST },
       extendedProperties: {

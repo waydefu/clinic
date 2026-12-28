@@ -5,7 +5,9 @@ import {
   type DocumentSnapshot,
   type Firestore,
   type Query,
-  type QuerySnapshot
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
+  type Transaction
 } from 'firebase-admin/firestore';
 import {
   CalendarPilotAppointmentRecordSchema,
@@ -57,6 +59,9 @@ import type {
   CalendarCardState,
   CalendarStoredMirror,
   CalendarSyncCommit,
+  CalendarMirrorMutation,
+  CalendarRemoval,
+  CalendarRemovesAgain,
   CalendarSyncConfiguration,
   CalendarSyncRepository,
   CalendarSyncState,
@@ -64,7 +69,11 @@ import type {
 } from './sync-engine.js';
 import { CALENDAR_CHANGE_UNREAD } from '../calendar-port.js';
 import { newestFirst } from './calendar-pilot-reconcile-store.js';
-import { findTakeover, mayBeTakenOver } from './takeover-link.js';
+import {
+  findReleasedTakeover,
+  findTakeover,
+  mayBeTakenOver
+} from './takeover-link.js';
 import {
   assertCalendarPilotWorkerLease,
   type CalendarPilotWorkerLease
@@ -101,6 +110,15 @@ const isAskedOnceMore = (card: Readonly<Record<string, unknown>>): boolean =>
   card['supersededReason'] === LEGACY_RESYNC_REASON &&
   (typeof card['expectedEtag'] !== 'string' ||
     card['expectedEtag'].trim() === '');
+
+/** Both times are of the store, so no two clocks are compared. */
+const isSettledSince = (
+  job: QueryDocumentSnapshot,
+  readAt: CalendarSyncState['readAt']
+): boolean =>
+  readAt !== undefined &&
+  (job.updateTime.seconds - readAt.seconds ||
+    job.updateTime.nanoseconds - readAt.nanoseconds) > 0;
 
 interface SuggestedPatient {
   readonly patientId: string;
@@ -514,14 +532,7 @@ export class FirestoreCalendarSyncRepository
     appointmentId: string,
     readAt: CalendarSyncState['readAt']
   ): Promise<boolean> {
-    // One query, so that a job is not missed between two while it ends. One
-    // field needs no composite index, and one appointment has a handful of jobs.
-    const jobs = (
-      await this.db
-        .collection(CLINIC_COLLECTIONS.outboxJobs)
-        .where('appointmentId', '==', appointmentId)
-        .get()
-    ).docs.filter((job) => job.get('type') === 'calendar_projection_requested');
+    const jobs = await this.projectionJobs(appointmentId);
     if (
       jobs.some(
         (job) =>
@@ -530,21 +541,78 @@ export class FirestoreCalendarSyncRepository
       )
     )
       return true;
-    // Both times are of the store, so no two clocks are compared. The reminder
-    // of the visit is another event.
+    // The reminder of the visit is another event.
     const settled = jobs.filter(
       (job) =>
         job.get('idempotencyKey') ===
           calendarEventIdForAppointment(appointmentId) &&
-        readAt !== undefined &&
-        (job.updateTime.seconds - readAt.seconds ||
-          job.updateTime.nanoseconds - readAt.nanoseconds) > 0
+        isSettledSince(job, readAt)
     );
     return (
       settled.some((job) => didWriteCalendarEvent(job.data())) &&
       // Nobody writes what came after the one that was given up.
       !settled.some((job) => job.get('status') === 'dead_letter')
     );
+  }
+
+  /**
+   * One query, so that a job is not missed between two while it ends. One field
+   * needs no composite index, and one appointment has a handful of jobs.
+   */
+  private async projectionJobs(
+    appointmentId: string
+  ): Promise<readonly QueryDocumentSnapshot[]> {
+    return (
+      await this.db
+        .collection(CLINIC_COLLECTIONS.outboxJobs)
+        .where('appointmentId', '==', appointmentId)
+        .get()
+    ).docs.filter((job) => job.get('type') === 'calendar_projection_requested');
+  }
+
+  public async isBeingPutBack(
+    appointmentId: string,
+    readAt: CalendarSyncState['readAt']
+  ): Promise<boolean> {
+    return (await this.projectionJobs(appointmentId)).some(
+      (job) =>
+        job.get('retentionOperation') === 'restore' &&
+        job.get('followUpSourceId') === undefined &&
+        (['pending', 'in_progress'].includes(String(job.get('status'))) ||
+          (didWriteCalendarEvent(job.data()) && isSettledSince(job, readAt)))
+    );
+  }
+
+  public async findRemoval(
+    appointmentId: string
+  ): Promise<CalendarRemoval | undefined> {
+    const appointment = await this.db
+      .collection(CLINIC_COLLECTIONS.appointments)
+      .doc(appointmentId)
+      .get();
+    if (!appointment.exists)
+      return (await this.projectionJobs(appointmentId)).some(
+        (job) =>
+          job.get('appointmentStatus') === 'deleted' &&
+          job.get('followUpSourceId') === undefined
+      )
+        ? { reason: 'deleted' }
+        : undefined;
+    const patientId: unknown = appointment.data()?.['patientId'];
+    if (!isCalendarLinkId(patientId)) return undefined;
+    const archivedAt: unknown = (
+      await this.db.collection(CLINIC_COLLECTIONS.patients).doc(patientId).get()
+    ).get('archivedAt');
+    return typeof archivedAt === 'string'
+      ? { reason: 'archived', patientId, archivedAt }
+      : undefined;
+  }
+
+  public findReleasedTakeover(
+    sourceId: string,
+    externalEventId: string
+  ): Promise<string | undefined> {
+    return findReleasedTakeover(this.db, sourceId, externalEventId);
   }
 
   public async hasOtherEvent(
@@ -1092,6 +1160,20 @@ export class FirestoreCalendarSyncRepository
       );
       if (stillTakenOver.includes(false) || takenOverSince.includes(true))
         throw new Error('Calendar takeover changed before sync commit.');
+      const removals = await Promise.all(
+        commit.mutations.flatMap((mutation) =>
+          mutation.removesAgain === undefined
+            ? []
+            : [
+                this.readRemoval(
+                  commit.sourceId,
+                  mutation,
+                  mutation.removesAgain,
+                  transaction
+                )
+              ]
+        )
+      );
       const candidateDocuments = await Promise.all(
         commit.mutations
           .filter((mutation) => mutation.candidate !== undefined)
@@ -1303,6 +1385,7 @@ export class FirestoreCalendarSyncRepository
           occurredAt
         });
       }
+      for (const write of removals) write();
       for (const { mirrorId } of replaced)
         transaction.update(
           this.db.collection(CALENDAR_PILOT_COLLECTIONS.mirrors).doc(mirrorId),
@@ -1391,6 +1474,87 @@ export class FirestoreCalendarSyncRepository
           ).toISOString()
         });
     });
+  }
+
+  /**
+   * Queues the removal of an event that was put back, as the clinic itself does
+   * when it deletes the booking or archives the patient. Reads what that rests
+   * on and gives back the writes, which come after every read.
+   */
+  private async readRemoval(
+    sourceId: string,
+    { mirror, appointmentGuard }: CalendarMirrorMutation,
+    { jobId, removal, isTyped }: CalendarRemovesAgain,
+    transaction: Transaction
+  ): Promise<() => void> {
+    const appointmentId = appointmentGuard?.appointmentId;
+    if (appointmentId === undefined)
+      throw new Error('Calendar removal names no appointment.');
+    const jobRef = this.db.collection(CLINIC_COLLECTIONS.outboxJobs).doc(jobId);
+    const isKnown = (await transaction.get(jobRef)).exists;
+    if (removal.reason === 'archived') {
+      const patient = await transaction.get(
+        this.db.collection(CLINIC_COLLECTIONS.patients).doc(removal.patientId)
+      );
+      if (patient.get('archivedAt') !== removal.archivedAt)
+        throw new Error('Calendar patient changed before sync commit.');
+    }
+    if (
+      isTyped &&
+      (await findReleasedTakeover(
+        this.db,
+        sourceId,
+        mirror.externalEventId,
+        (reference) => transaction.get(reference)
+      )) !== appointmentId
+    )
+      throw new Error('Calendar takeover changed before sync commit.');
+    return () => {
+      if (isKnown) return;
+      const occurredAt = mirror.updatedAt;
+      const auditId = randomUUID();
+      transaction.create(jobRef, {
+        type: 'calendar_projection_requested',
+        appointmentId,
+        appointmentStatus:
+          removal.reason === 'deleted'
+            ? 'deleted'
+            : appointmentGuard?.expected?.status,
+        ...(removal.reason === 'archived'
+          ? {
+              retentionOperation: 'archive',
+              retentionArchivedAt: removal.archivedAt
+            }
+          : {}),
+        correlationId: jobId,
+        causationId: auditId,
+        idempotencyKey: calendarEventIdForAppointment(appointmentId),
+        status: 'pending',
+        attempts: 0,
+        createdAt: occurredAt,
+        nextAttemptAt: occurredAt
+      });
+      // The booking has the event staff had typed once more, until the job
+      // removes it as it did before.
+      if (isTyped)
+        transaction.update(
+          this.db
+            .collection(CLINIC_COLLECTIONS.calendarTakeovers)
+            .doc(appointmentId),
+          {
+            state: 'taken_over',
+            lastEtag: mirror.etag,
+            updatedAt: occurredAt
+          }
+        );
+      transaction.create(this.db.collection(AUDITS).doc(auditId), {
+        action: CALENDAR_INBOUND_AUDIT_ACTIONS.projectionRemovedAgain,
+        actorId: SYNC_WORKER_ACTOR,
+        appointmentId,
+        reason: removal.reason,
+        occurredAt
+      });
+    };
   }
 
   public clearSyncToken(

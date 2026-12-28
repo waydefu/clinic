@@ -26,7 +26,22 @@ export async function findTakeover(
   get?: Get
 ): Promise<{ readonly appointmentId: string } | undefined> {
   const found = await readTakeover(db, sourceId, externalEventId, get);
-  return found === 'unreadable' ? undefined : found;
+  return found === 'unreadable' || found?.isReleased === true
+    ? undefined
+    : found && { appointmentId: found.appointmentId };
+}
+
+/** The booking that had the event and gave it up, or took it away itself. */
+export async function findReleasedTakeover(
+  db: Firestore,
+  sourceId: string,
+  externalEventId: string,
+  get?: Get
+): Promise<string | undefined> {
+  const found = await readTakeover(db, sourceId, externalEventId, get);
+  return found !== 'unreadable' && found?.isReleased === true
+    ? found.appointmentId
+    : undefined;
 }
 
 /** A booking has the event, or a record that cannot be read may say so. */
@@ -36,7 +51,8 @@ export async function mayBeTakenOver(
   externalEventId: string,
   get?: Get
 ): Promise<boolean> {
-  return (await readTakeover(db, sourceId, externalEventId, get)) !== undefined;
+  const found = await readTakeover(db, sourceId, externalEventId, get);
+  return found === 'unreadable' || found?.isReleased === false;
 }
 
 async function readTakeover(
@@ -44,7 +60,11 @@ async function readTakeover(
   sourceId: string,
   externalEventId: string,
   get: Get = (reference) => reference.get()
-): Promise<{ readonly appointmentId: string } | 'unreadable' | undefined> {
+): Promise<
+  | { readonly appointmentId: string; readonly isReleased: boolean }
+  | 'unreadable'
+  | undefined
+> {
   const claim = await get(
     db
       .collection(CLINIC_COLLECTIONS.calendarTakeoverClaims)
@@ -70,9 +90,12 @@ async function readTakeover(
   );
   const parsedLink = CalendarTakeoverLinkRecordSchema.safeParse(link.data());
   if (!parsedLink.success) return 'unreadable';
+  const { state } = parsedLink.data;
   return parsedLink.data.externalEventId === externalEventId &&
-    (parsedLink.data.state === 'pending' ||
-      parsedLink.data.state === 'taken_over')
-    ? { appointmentId: parsedClaim.data.appointmentId }
+    state !== 'manual_required'
+    ? {
+        appointmentId: parsedClaim.data.appointmentId,
+        isReleased: state === 'released'
+      }
     : undefined;
 }
