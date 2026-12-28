@@ -15,6 +15,7 @@ import {
   setExtras,
   setCardModule
 } from './modules/admin-bootstrap/shared.js';
+import { keepBusy } from './modules/admin-bootstrap/keep-busy.js';
 import {
   compactWeek,
   weekStart,
@@ -932,10 +933,9 @@ async function runUiAction({
   failureMessage = (error) => error.message
 }) {
   if (pendingMessage !== undefined) message(pendingMessage, 'info', anchorId);
-  const row = control?.closest(
-    '[data-appointment-card], [data-appointment-forms]'
-  );
-  const id = row?.dataset.appointmentCard ?? row?.dataset.appointmentForms;
+  const id = control?.closest('[data-appointment-card]')?.dataset
+    .appointmentCard;
+  const settleBusy = keepBusy(control, pendingLabel);
   const outcome = await runPendingAction({
     control,
     pendingLabel,
@@ -948,6 +948,7 @@ async function runUiAction({
       }
     }
   });
+  const redrawn = settleBusy();
   // 按鈕停用或整列重畫後焦點掉到 body（workbench-3、N1、WS-2）：還給原按鈕；它被重畫
   // 掉了就給同一筆那一列，該列被篩掉時給結果訊息。onSuccess 自己移過焦點就不動。
   const restoreFocus = (preferred) => {
@@ -958,6 +959,7 @@ async function runUiAction({
     for (const target of [
       preferred,
       control,
+      ...redrawn,
       id &&
         rowControl(
           document.querySelector(`[data-appointment-card="${CSS.escape(id)}"]`)

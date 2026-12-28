@@ -131,7 +131,7 @@ function focusSelector(el) {
   if (el === null || el === document.body) return undefined;
   if (el.id !== '') return `#${CSS.escape(el.id)}`;
   const scope = el.parentElement?.closest(
-    '[data-appointment-card], [data-appointment-forms], [data-contact-row], form, [id]'
+    '[data-appointment-card], [data-contact-row], form, [id]'
   );
   if (scope == null) return undefined;
   const own = `${el.localName}${marks(el)}`;

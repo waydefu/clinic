@@ -1078,4 +1078,37 @@ test.describe('打開卡片要等的時候，清單重畫了', () => {
     await expect(inList(page, 'f')).toBeVisible();
     await expect(page.locator('.appt-row.is-open')).toHaveCount(0);
   });
+
+  // 三件事同時發生：登錄回診還在存、換頁打字後問「收起來嗎」、存檔的結果剛好回來重畫清單。
+  for (const [name, phase, forms, said] of [
+    ['收下', '存檔的回應', 0, '回診指示已登錄'],
+    ['被拒絕', '伺服器拒絕的回應', 1, '這筆資料剛改過。']
+  ] as const)
+    test(`登錄回診還在存，換到今天正在問「收起來嗎」時${name}：下一位照樣打開，回診的表單${forms === 0 ? '收起來' : '和填的都還在'}`, async ({
+      page
+    }) => {
+      await start(page);
+      await showPanel(page, 'follow-up-section');
+      await page.getByRole('button', { name: '登錄回診' }).first().click();
+      const decision = followUpForm(page).locator('select[name="status"]');
+      await decision.selectOption('not_required');
+      const held = await holdWrite(page, phase);
+      await followUpForm(page)
+        .getByRole('button', { name: '儲存回診指示' })
+        .click();
+      await held.reached();
+      await showPanel(page, 'overview');
+      await openCard(inToday(page, 'a'));
+      await inToday(page, 'a').locator('.appt-note-input').fill('要輪椅');
+      await byName(inToday(page, 'b'));
+      await expect(page.locator('.confirm-dialog[open]')).toBeVisible();
+      await held.answer();
+      await confirmIn(page).click();
+      await expect(inToday(page, 'b')).toHaveClass(/is-open/);
+      await expect(page.locator('#today-list .is-open')).toHaveCount(1);
+      await expect(page.locator('#status')).toContainText(said);
+      await showPanel(page, 'follow-up-section');
+      await expect(followUpForm(page)).toHaveCount(forms);
+      if (forms === 1) await expect(decision).toHaveValue('not_required');
+    });
 });
