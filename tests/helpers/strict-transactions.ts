@@ -13,15 +13,18 @@ import {
  * result shows:
  *
  * - While the body of a Firestore transaction runs, a read or a write that goes
- *   around that transaction. Such a read is not checked again at the commit, so
- *   two people could both be told they have the same slot. Tests that send
- *   several requests at once rarely notice: the emulator usually runs the loser
- *   again, and by then it reads the winner.
+ *   around that transaction, or a second transaction. Such a read is not
+ *   checked again at the commit, so two people could both be told they have the
+ *   same slot, and such a write stays when the rest is rolled back. Tests that
+ *   send several requests at once rarely notice: the emulator usually runs the
+ *   loser again, and by then it reads the winner.
  * - A write the API makes outside any transaction, unless it is one of the
  *   single documents below. A second write on its own is one a crash can lose
  *   while the first one stays.
  */
 const body = new AsyncLocalStorage<true>();
+/** Inside a direct write that was already allowed: the SDK commits a batch. */
+const allowed = new AsyncLocalStorage<true>();
 
 /** Single documents that nothing else has to agree with: file → collection. */
 const ON_ITS_OWN: ReadonlySet<string> = new Set([
@@ -34,7 +37,11 @@ const ON_ITS_OWN: ReadonlySet<string> = new Set([
 /** The API source file that makes this call, unless a test makes it. */
 function apiCaller(): string | undefined {
   // A test may write from inside a call it made: the nearest file counts.
-  const caller = (new Error().stack ?? '')
+  const usual = Error.stackTraceLimit;
+  Error.stackTraceLimit = 50;
+  const { stack = '' } = new Error();
+  Error.stackTraceLimit = usual;
+  const caller = stack
     .split('\n')
     .slice(1)
     .find(
@@ -98,7 +105,8 @@ for (const [methods, writes] of [
               throw new Error(
                 `${call} inside a transaction does not go through it.`
               );
-            const caller = writes ? apiCaller() : undefined;
+            const caller =
+              writes && allowed.getStore() !== true ? apiCaller() : undefined;
             if (caller !== undefined) {
               const collection = !(this instanceof DocumentReference)
                 ? 'any'
@@ -110,7 +118,9 @@ for (const [methods, writes] of [
                   `${call} on ${collection} in ${caller} is outside any transaction.`
                 );
             }
-            return original.apply(this, args);
+            return writes
+              ? allowed.run(true, () => original.apply(this, args))
+              : original.apply(this, args);
           }
       );
 
@@ -119,6 +129,10 @@ wrap(
   'runTransaction',
   (original) =>
     function (work, ...rest) {
+      if (body.getStore() === true)
+        throw new Error(
+          'Firestore.runTransaction() inside a transaction: pass that one on.'
+        );
       return original.call(
         this,
         (...args: unknown[]) =>
