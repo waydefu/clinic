@@ -87,7 +87,9 @@ export const BusinessRetentionLogRecordSchema = z
     at: UtcIsoTimestampSchema,
     requestHash: sha256,
     result: z.unknown(),
-    reasonCode: RetentionReasonCodeSchema.optional()
+    reasonCode: RetentionReasonCodeSchema.optional(),
+    /** `confirm_identity`: the name was replaced; neither name is kept. */
+    nameReplaced: z.literal(true).optional()
   })
   .passthrough();
 
