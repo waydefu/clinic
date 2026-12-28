@@ -197,6 +197,36 @@ describe('patientIdentityKey', () => {
   });
 });
 
+// OWNER-ANSWERS-2026-12-28：電話和生日都一樣時，中文姓名只差空格算同一個人。
+describe('resolveIntakeCandidate 姓名的空白', () => {
+  it.each([
+    ['王小明', '王 小明', true],
+    ['王 小 明', '王小明', true],
+    ['王　小明', '王小明', true],
+    ['王\t小明', '王  小明', true],
+    ['John Smith', 'John  Smith', true],
+    ['John Smith', 'JohnSmith', false],
+    ['王 Mary', '王Mary', false],
+    ['王小明', '王小名', false],
+    ['王小明', '王 小', false]
+  ])('%s 與 %s：%s', (stored, given, same) => {
+    for (const [left, right] of [
+      [stored, given],
+      [given, stored]
+    ] as const)
+      expect(
+        resolveIntakeCandidate(
+          [{ patientId: 'patient_syn_001', name: left }],
+          right
+        )
+      ).toEqual(
+        same
+          ? { kind: 'reuse', patientId: 'patient_syn_001' }
+          : { kind: 'ambiguous' }
+      );
+  });
+});
+
 describe('resolveIntakeCandidate', () => {
   it('沒有候選時建立新病患', () => {
     expect(resolveIntakeCandidate([], '測試甲')).toEqual({ kind: 'create' });
