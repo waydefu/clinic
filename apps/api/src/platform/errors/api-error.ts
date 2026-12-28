@@ -206,6 +206,10 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   CONSULTANT_LIST_FULL: '諮詢師名單已滿（最多 100 位），不能再新增。',
   APPOINTMENT_NOTES_CHANGED:
     '備註剛被別人改過，這次的沒有存。請先看最新的備註再決定。',
+  APPOINTMENT_CHANGED: '這筆預約剛改過，請重新整理，看過再決定。',
+  FOLLOW_UP_CHANGED: '這次看診的回診指示剛被別人改過。請看過再決定要不要改。',
+  CONSULTANT_CHANGED: '諮詢師剛被別人改過。要換的話請再選一次。',
+  CALENDAR_TAKEOVER_NOTICE_CHANGED: '這一筆剛有新的情況，請看過再按。',
   CALENDAR_SCHEDULE_NOT_PUBLISHED:
     '還沒發布營業時間，先到「營業時間」發布再採用。',
   SCHEDULE_CLOSURES_FULL:
@@ -297,7 +301,10 @@ const STAFF_ONLY_REASONS: ReadonlySet<ApiErrorReason> = new Set([
   'PATIENT_RECORD_UNREADABLE',
   'IDENTITY_REVIEW_OLD_RECORD_EXISTS',
   'IDENTITY_REVIEW_RECORD_LIMIT',
-  'FOLLOW_UP_NEWER_VISIT'
+  'FOLLOW_UP_NEWER_VISIT',
+  'FOLLOW_UP_CHANGED',
+  'CONSULTANT_CHANGED',
+  'CALENDAR_TAKEOVER_NOTICE_CHANGED'
 ]);
 
 const DEFAULT_REASON_BY_DOMAIN_CODE: Partial<

@@ -455,9 +455,29 @@ Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
 `PATIENT_MERGE_BOOKING_LIMIT`, `PATIENT_MERGE_FOLLOW_UPS_CONFLICT`,
 `PATIENT_MERGE_OTHER_ACTIVE_RECORD`, `PATIENT_RECORD_MERGED`,
 `PATIENT_RECORD_UNREADABLE`, `IDENTITY_REVIEW_OLD_RECORD_EXISTS`,
-`IDENTITY_REVIEW_RECORD_LIMIT`, `FOLLOW_UP_NEWER_VISIT`) are sent only to a
+`IDENTITY_REVIEW_RECORD_LIMIT`, `FOLLOW_UP_NEWER_VISIT`, `FOLLOW_UP_CHANGED`, `CONSULTANT_CHANGED`,
+`CALENDAR_TAKEOVER_NOTICE_CHANGED`) are sent only to a
 signed-in manager, front-desk or system_admin caller; anonymous and patient callers keep the
 generic message and status. No message carries an id, name or phone.
+
+Two people change one booking (OWNER-ANSWERS-2026-12-28): the first one counts.
+A request may say what its screen showed, and is refused with nothing written
+when that is no longer so. The message says what the booking is now.
+
+| Field | Routes | Compared with | Reason (409) |
+| --- | --- | --- | --- |
+| `seen: { slotId, status }` | cancel, arrive, complete, complete-without-card, no-show, reschedule, delete | the stored time and status, never the note or the consultant | `APPOINTMENT_CHANGED` |
+| `seenFollowUp: { decision, dueAt } \| null` | follow-up | the stored instruction; asking for what is already stored passes | `FOLLOW_UP_CHANGED` |
+| `seenConsultantId: id \| null` | consultant | the stored consultant; asking for the same one passes | `CONSULTANT_CHANGED` |
+
+All three are optional and absent means not compared, so a page opened earlier
+works as before. They are not part of the idempotency hash, and a recorded key
+is answered with its first result before anything is compared: a retry of a
+request that did go through is never taken for somebody else's change.
+`APPOINTMENT_CHANGED` also reaches the patient who owns the booking, after the
+ownership check; the other two only staff. Requests are strict, so deploy the API
+before a page that sends these. `seenRecordedAt` on the Calendar takeover
+acknowledgement is accepted and not compared yet.
 
 `PHONE_ACTIVE_BOOKING_LIMIT` (409, OR-22) means the phone already has one
 unattended appointment ahead, however the same Taiwan mobile was written

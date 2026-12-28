@@ -273,6 +273,7 @@ export function toRescheduleRequest(
     ...(context.changeRequestedBy === undefined
       ? {}
       : { changeRequestedBy: context.changeRequestedBy }),
+    ...(command.seen === undefined ? {} : { seen: command.seen }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: rescheduleAppointmentIdempotency({
@@ -322,6 +323,7 @@ export function toTransitionRequest(
       : { expectedPatientId: context.expectedPatientId }),
     ...flag,
     ...requestedBy,
+    ...(command.seen === undefined ? {} : { seen: command.seen }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: transitionAppointmentIdempotency({
@@ -348,6 +350,9 @@ export function toFollowUpRequest(
     decision: command.decision,
     ...(command.dueDate === undefined ? {} : { dueDate: command.dueDate }),
     ...(command.dueTime === undefined ? {} : { dueTime: command.dueTime }),
+    ...(command.seenFollowUp === undefined
+      ? {}
+      : { seenFollowUp: command.seenFollowUp }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: followUpAppointmentIdempotency({
@@ -371,6 +376,7 @@ export function toDeleteRequest(
 ): DomainDeleteAppointmentRequest {
   return {
     appointmentId,
+    ...(command.seen === undefined ? {} : { seen: command.seen }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: deleteAppointmentIdempotency({
@@ -1403,6 +1409,9 @@ export class AppointmentApplicationService {
     const result = await this.repository.assignConsultant({
       appointmentId,
       consultantId: command.consultantId,
+      ...(command.seenConsultantId === undefined
+        ? {}
+        : { seenConsultantId: command.seenConsultantId }),
       requestedAt: this.nowUtc(),
       audit: {
         actorId: authentication.actorId,

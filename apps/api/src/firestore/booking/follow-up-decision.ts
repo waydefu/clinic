@@ -24,6 +24,7 @@ import {
   writeFollowUpProjection,
   snapshotOf
 } from './booking-writes.js';
+import { assertFollowUpAsSeen } from './seen.js';
 
 /** What staff read for each refusal: the reason, and its own words if any. */
 const SOURCE_REFUSALS: Record<
@@ -155,6 +156,8 @@ export async function recordFollowUp(
       );
     }
 
+    const existing = followUpSnapshotOf(followUpDocument);
+    assertFollowUpAsSeen(request, existing);
     const plan = planFollowUpDecision(
       request,
       appointment === undefined
@@ -165,7 +168,7 @@ export async function recordFollowUp(
             status: appointment.status
           },
       published?.schedule ?? undefined,
-      followUpSnapshotOf(followUpDocument)
+      existing
     );
     if (
       typeof currentSourceId === 'string' &&

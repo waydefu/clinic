@@ -105,6 +105,8 @@ export interface ConsultantAssignmentRequest {
   readonly appointmentId: string;
   /** `null` clears the assignment. */
   readonly consultantId: string | null;
+  /** Who the card showed, `null` for nobody; absent: not compared. */
+  readonly seenConsultantId?: string | null;
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;
