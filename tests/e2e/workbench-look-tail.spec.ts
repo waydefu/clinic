@@ -7,6 +7,7 @@ import {
   login,
   openCard,
   openRescheduleFromCard,
+  panelStyled,
   settingsReady,
   showPanel,
   waitForScrollIdle,
@@ -58,6 +59,7 @@ async function openStaff(
   if (consultant !== undefined) served.roster[0]!.displayName = consultant;
   await login(page, role, { path: '/staff?internalTestBooking=1' });
   await expect(page.locator('#sync-text')).toContainText('14:05');
+  await panelStyled(page, 'overview');
 }
 
 const row = (page: Page, name: string, list = '#today-list') =>
