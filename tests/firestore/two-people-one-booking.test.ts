@@ -19,7 +19,11 @@ import {
   FirestoreBookingRepository
 } from '../../apps/api/src/firestore/booking.repository.js';
 import { notesAppointmentIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
-import { PATIENT_COLLECTIONS } from '../../apps/api/src/patients/patient-directory.js';
+import {
+  FirestorePatientDirectory,
+  PATIENT_COLLECTIONS
+} from '../../apps/api/src/patients/patient-directory.js';
+import { createRbacAppointmentPolicy } from '../../apps/api/src/platform/authorization/rbac-appointment-policy.js';
 import { mapErrorToApiResponse } from '../../apps/api/src/platform/errors/api-error.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
@@ -457,5 +461,108 @@ describe('the consultant of a booking', () => {
     await assign('consultant_chen', 'consultant_lin');
     await assign('consultant_lin');
     expect(await stored()).toMatchObject({ consultantId: 'consultant_lin' });
+  });
+});
+
+// OWNER-ANSWERS-2026-12-28：備註和預約同時存好，不會只存一半。
+describe('the counter note of a staff booking', () => {
+  const NOTE = { noteTags: ['same_day'] as const, noteText: '合成櫃台備註' };
+  const create = (
+    who: { actorId: string; actorRole: string; verifiedPatientId?: string },
+    note: { noteTags?: readonly ['same_day']; noteText?: string },
+    key = 'booking-idempotency-0901',
+    store = new FirestoreBookingRepository(db, {
+      syntheticUnpublishedSlots: true
+    })
+  ) =>
+    new AppointmentApplicationService(
+      store,
+      createRbacAppointmentPolicy((context) => context.actorRole as never),
+      { next: () => 'appointment_with_note' },
+      { nowUtc: () => BEFORE },
+      { next: () => 'corr_note' },
+      new FirestorePatientDirectory(db)
+    ).create(
+      {
+        idempotencyKey: key,
+        slotId: LATER,
+        serviceId: 'service_snoring',
+        bookingKind: 'initial',
+        ...(who.verifiedPatientId === undefined
+          ? { onBehalfPatientId: PATIENT }
+          : {}),
+        ...(note as object)
+      },
+      who
+    );
+  const STAFF = { actorId: 'actor_front_desk_001', actorRole: 'front_desk' };
+  const booked = async () =>
+    (
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc('appointment_with_note')
+        .get()
+    ).data();
+  beforeEach(async () => {
+    await seed('completed');
+    await db.collection(COLLECTIONS.patientBookingGuards).doc(PATIENT).delete();
+  });
+
+  it('is there as soon as the booking is, and in no audit, job or key', async () => {
+    await create(STAFF, NOTE);
+    expect(await booked()).toMatchObject(NOTE);
+    for (const name of [
+      COLLECTIONS.auditEvents,
+      COLLECTIONS.outboxJobs,
+      COLLECTIONS.idempotencyKeys
+    ]) {
+      const { docs } = await db.collection(name).get();
+      expect(docs).not.toHaveLength(0);
+      expect(JSON.stringify(docs.map((item) => item.data()))).not.toContain(
+        NOTE.noteText
+      );
+    }
+  });
+
+  it('is not stored when the booking is not', async () => {
+    await db
+      .collection(COLLECTIONS.slots)
+      .doc(LATER)
+      .update({ reservationId: 'appointment_other' });
+    await expect(create(STAFF, NOTE)).rejects.toMatchObject({
+      code: 'SLOT_UNAVAILABLE'
+    });
+    expect(await booked()).toBeUndefined();
+  });
+
+  it('is part of the request: another note under the same key is refused', async () => {
+    await create(STAFF, NOTE);
+    await expect(create(STAFF, NOTE)).resolves.toMatchObject({
+      appointmentId: 'appointment_with_note'
+    });
+    await expect(
+      create(STAFF, { ...NOTE, noteText: '改過的備註' })
+    ).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+    expect(await booked()).toMatchObject(NOTE);
+  });
+
+  it('leaves no field when it says nothing', async () => {
+    await create(STAFF, { noteText: '  ' });
+    expect(await booked()).not.toHaveProperty('noteText');
+    expect(await booked()).not.toHaveProperty('noteTags');
+  });
+
+  it.each([
+    {
+      actorId: 'actor_patient',
+      actorRole: 'patient',
+      verifiedPatientId: PATIENT
+    },
+    { actorId: 'anonymous', actorRole: 'anonymous' }
+  ])('is refused from $actorRole', async (who) => {
+    await expect(create(who, { noteText: '' })).rejects.toMatchObject({
+      apiCode: 'AUTHORIZATION_DENIED'
+    });
+    expect(await booked()).toBeUndefined();
   });
 });

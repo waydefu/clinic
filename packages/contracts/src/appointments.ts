@@ -92,6 +92,27 @@ export const PrivacyNoticeRecordSchema = z
   })
   .strict();
 
+/**
+ * Counter operational note (STAFF-NOTE-2026-11-28): a closed tag set plus at
+ * most 120 characters of text. Staff-only; never an audit, log or Calendar
+ * value. The tag ids match the workbench's `BOOKING_NOTE_TAGS`.
+ */
+export const AppointmentNoteTagSchema = z.enum([
+  'same_day',
+  'overseas',
+  'long_distance'
+]);
+
+const AppointmentNotesSchema = z
+  .object({
+    noteTags: z
+      .array(AppointmentNoteTagSchema)
+      .max(3)
+      .refine((tags) => new Set(tags).size === tags.length),
+    noteText: z.string().max(120)
+  })
+  .strict();
+
 export const CreateAppointmentRequestSchema = z
   .object({
     idempotencyKey: IdempotencyKeySchema,
@@ -115,6 +136,14 @@ export const CreateAppointmentRequestSchema = z
      * refuses it from a patient (DEMO-FOLLOWUP-2026-12-15).
      */
     consultantId: OpaqueIdentifierSchema.optional(),
+    /**
+     * Staff create only: the counter note, stored in the same write as the
+     * booking (OWNER-ANSWERS-2026-12-28). The server refuses it from a patient.
+     * Part of what the idempotency key stands for: another note under the same
+     * key is refused, never answered with a booking that has the first one.
+     */
+    noteTags: AppointmentNotesSchema.shape.noteTags.optional(),
+    noteText: AppointmentNotesSchema.shape.noteText.optional(),
     /** Staff create only: how the privacy notice was presented. */
     noticeChannel: PrivacyNoticeChannelSchema.optional(),
     /**
@@ -206,27 +235,6 @@ export const CancelAppointmentResponseSchema = z
   .object({
     appointmentId: OpaqueIdentifierSchema,
     status: z.enum(['cancellation_requested', 'cancelled'])
-  })
-  .strict();
-
-/**
- * Counter operational note (STAFF-NOTE-2026-11-28): a closed tag set plus at
- * most 120 characters of text. Staff-only; never an audit, log or Calendar
- * value. The tag ids match the workbench's `BOOKING_NOTE_TAGS`.
- */
-export const AppointmentNoteTagSchema = z.enum([
-  'same_day',
-  'overseas',
-  'long_distance'
-]);
-
-const AppointmentNotesSchema = z
-  .object({
-    noteTags: z
-      .array(AppointmentNoteTagSchema)
-      .max(3)
-      .refine((tags) => new Set(tags).size === tags.length),
-    noteText: z.string().max(120)
   })
   .strict();
 
@@ -494,7 +502,14 @@ export const ListAppointmentsQuerySchema = z
 
 export const ListAppointmentsResponseSchema = z
   .object({
-    appointments: z.array(GetAppointmentResponseSchema)
+    appointments: z.array(GetAppointmentResponseSchema),
+    /**
+     * Staff clinic list only, and not with `range=overdue` or `undecided`,
+     * which walk the same rows again: how many stored bookings within this page
+     * could not be read and are left out. Absent when there are none. A caller
+     * that reads several pages adds them up.
+     */
+    unreadableCount: z.number().int().min(1).optional()
   })
   .strict();
 
