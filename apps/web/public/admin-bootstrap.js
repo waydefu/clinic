@@ -3397,10 +3397,8 @@ elements['follow-up-list'].addEventListener('submit', async (event) => {
     control: event.submitter,
     pendingLabel: '儲存中…',
     pendingMessage: '正在儲存回診指示，請稍候。',
-    action: () => {
-      // 決定存檔後即從逐筆回診確認消失（需要回診→清單回診版、不需要→移除）。
-      editingFollowUps.delete(appointmentId);
-      return post(
+    action: () =>
+      post(
         `/follow-ups/${appointmentId}`,
         state.online
           ? { status: data.get('status'), ...extras }
@@ -3412,19 +3410,15 @@ elements['follow-up-list'].addEventListener('submit', async (event) => {
               certificateCopies: Number(data.get('certificateCopies') ?? 0),
               medicalRecordNumber: data.get('medicalRecordNumber') ?? '',
               managerId
-            }
-      );
-    },
+            },
+        // 伺服器收下、重畫之前才收起表單；沒收下就一直留著，等的時候重畫也不會丟掉填好的。
+        () => editingFollowUps.delete(appointmentId)
+      ),
     onSuccess: () => {
       message(
         managerId ? '回診指示與個管指派已登錄。' : '回診指示已登錄。',
         'success'
       );
-    },
-    failureMessage: (error) => {
-      // 沒存成：表單留著，下一次重畫不會把填好的收掉。
-      editingFollowUps.add(appointmentId);
-      return error.message;
     }
   });
 });

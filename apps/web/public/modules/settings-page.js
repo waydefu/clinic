@@ -347,7 +347,6 @@ export function bindSettingsPages(ctx) {
   ) {
     const draft = structuredClone(ctx.state.scheduleDraft);
     mutator(draft);
-    publishBlock = '';
     return runUiAction({
       control,
       pendingLabel: '儲存中…',
@@ -355,12 +354,19 @@ export function bindSettingsPages(ctx) {
       // 一併送畫面草稿所根據的已發布版本：背景重讀看到的新版本可能還沒套用到
       // 畫面（N-d）。有未發布變更時沿用草稿原本的根據，否則就是畫面上的已發布版本。
       action: () =>
-        post('/schedule/draft', {
-          draft,
-          baseVersion: ctx.state.scheduleMeta.draftDirty
-            ? ctx.state.scheduleMeta.draftBaseVersion
-            : ctx.state.scheduleMeta.publishedVersion
-        }),
+        post(
+          '/schedule/draft',
+          {
+            draft,
+            baseVersion: ctx.state.scheduleMeta.draftDirty
+              ? ctx.state.scheduleMeta.draftBaseVersion
+              : ctx.state.scheduleMeta.publishedVersion
+          },
+          // 改好了，之前擋下發布的原因才不算數；沒存成就照樣留著。
+          () => {
+            publishBlock = '';
+          }
+        ),
       onSuccess: () => message(text, 'success', anchorId),
       failureMessage: (error) => `${failurePrefix}：${error.message}`
     });
