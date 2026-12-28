@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { expect, test } from './support/test';
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../../apps/api/src/platform/authorization/rbac.js';
@@ -59,7 +60,7 @@ const MILESTONE_READER_ROLE = ROLES.find(
 // Same ceilings as scripts/check-performance-budget.mjs. Playwright loads this
 // spec as CommonJS and cannot import that script (it uses import.meta), so
 // check-performance-budget.test.mjs pins these two lines to its constants.
-const CALENDAR_SESSION_GZIP_CEILING_BYTES = 75 * 1024;
+const CALENDAR_SESSION_GZIP_CEILING_BYTES = 72 * 1024;
 const BUSINESS_TAB_GZIP_CEILING_BYTES = 17 * 1024;
 
 type BusinessListenerSnapshot = Record<
@@ -1850,7 +1851,7 @@ test.describe('用量與匯出工作區', () => {
 
     await search('測試乙');
     await page.getByRole('button', { name: '重新登入並封存' }).click();
-    await expect(section).toContainText('管理者可復原');
+    await expect(section).toContainText('主管或維護者可以復原');
     await expect(section).toContainText('不會自動刪除');
     await expect(section).not.toContainText('可復原至');
     await settled('重新登入並封存');
@@ -1952,6 +1953,7 @@ test.describe('用量與匯出工作區', () => {
     await section.getByRole('button', { name: '選這位' }).click();
     await page.getByRole('button', { name: '復原封存患者' }).click();
     await expect(section).toContainText('封存資料已復原：原清單第 1 位');
+    await expect(section).toContainText('清單上又看得到了。');
     expect(writes).toHaveLength(1);
   });
 
@@ -2364,7 +2366,9 @@ test.describe('用量與匯出工作區', () => {
     await expect(
       page.getByLabel('確認原因').locator('option[value="retention_expired"]')
     ).toHaveCount(0);
-    const confirm = page.getByRole('button', { name: '確認為同一人並復原' });
+    const confirm = page.getByRole('button', {
+      name: '確認為同一人並復原封存資料'
+    });
     const size = page.viewportSize()!;
     for (const [, refusal] of refusals) {
       await confirm.click();

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 
 test.describe('public 404 recovery', () => {
   test('unknown paths stay on the branded 404 and recover to the clinic website or booking', async ({

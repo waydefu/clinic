@@ -1,10 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
 
 import {
   chooseWho,
   createBooking,
   login,
   openCard,
+  panelStyled,
   STORAGE_KEY,
   showAllAppointments,
   showPanel,
@@ -305,7 +307,11 @@ test('今日提醒彈窗：患者自己取消一列，按了換到找預約並�
 test.describe('線上資料', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  async function openToday(page: Page, role: 'admin' | 'front' = 'front') {
+  async function openToday(
+    page: Page,
+    role: 'admin' | 'front' = 'front',
+    { styled = true } = {}
+  ) {
     await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
     const row = (id: string, name: string, time: string) =>
       visit(id, {
@@ -324,7 +330,7 @@ test.describe('線上資料', () => {
       fresh: true,
       path: '/staff?internalTestBooking=1'
     });
-    await showPanel(page, 'overview');
+    if (styled) await showPanel(page, 'overview');
     return served;
   }
 
@@ -637,7 +643,9 @@ test.describe('線上資料', () => {
     await dialog.getByRole('button', { name: '下一步' }).click();
     await dialog.locator('select').selectOption('no_show_staff_error');
     await dialog.getByRole('button', { name: '更正爽約' }).click();
-    await expect(page.locator('#status')).toContainText('已更正爽約');
+    await expect(page.locator('#status')).toContainText(
+      '已從爽約改成已約，並留下操作紀錄。'
+    );
     await expect(card.locator('.appt-notes')).toHaveCount(1);
     await expect(said).toBeHidden();
   });
@@ -716,6 +724,57 @@ test.describe('線上資料', () => {
     );
     await page.locator(FIND).selectOption('all');
     await expect(summary).toHaveText('找到 2 筆。一週前的只列還沒處理完的。');
+  });
+
+  // 清單等樣式下載完才畫；剛登入就按提醒，焦點以前停在標題，不會到那一筆。
+  test('清單的樣式還沒下載完就按提醒：載好後焦點在那一筆；先換去別頁就不跳回來', async ({
+    page
+  }) => {
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/workbench-daily*.css', async (route) => {
+      await slow;
+      await route.continue();
+    });
+    const { rows } = await openToday(page, 'front', { styled: false });
+    rows[1]!.patientRescheduledAt = new Date(
+      '2030-10-16T09:00:00+08:00'
+    ).toISOString();
+    await page.locator('#sync-refresh').click();
+    await expect(page.locator('#nav-bell-dot')).toHaveText('1');
+    const press = async () => {
+      await page.locator('#nav-bell').click();
+      await page
+        .locator('#notification-list')
+        .getByRole('button', { name: '客人自己改期了' })
+        .click();
+      await expectOnlyPanel(page, 'appointments-section');
+    };
+    const cards = page.locator('#appointments [data-appointment-card]');
+    await press();
+    await expect(cards).toHaveCount(0);
+    await page.locator('[data-workspace-nav][href="#week-section"]').click();
+    release();
+    await panelStyled(page, 'appointments-section');
+    await expectOnlyPanel(page, 'week-section');
+    await expect(page.locator('#appointments-section :focus')).toHaveCount(0);
+
+    // 重新來一次，這次留在那一頁。
+    await page.unroute('**/workbench-daily*.css');
+    let again = () => {};
+    const slower = new Promise<void>((resolve) => (again = resolve));
+    await page.route('**/workbench-daily*.css', async (route) => {
+      await slower;
+      await route.continue();
+    });
+    await page.goto('/staff?internalTestBooking=1#overview');
+    await page.reload();
+    await expect(page.locator('#nav-bell-dot')).toHaveText('1');
+    await press();
+    await expect(cards).toHaveCount(0);
+    again();
+    await expect(cards).toHaveCount(1);
+    await expect(cards.locator('[data-appointment-open]:focus')).toHaveCount(1);
   });
 
   test('兩種提醒一起看之後，回到找預約看得到「清除條件」', async ({ page }) => {

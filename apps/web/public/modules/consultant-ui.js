@@ -100,7 +100,7 @@ export function rosterPanelHtml(roster) {
   const rows = roster
     .map(
       (item) =>
-        `<li class="consultant-row"><div data-client-form data-consultant-rename="${escapeHtml(item.consultantId)}"><label><span class="visually-hidden">諮詢師姓名</span><input name="displayName" maxlength="20" value="${escapeHtml(item.displayName)}" autocomplete="off" required></label><button class="button button-secondary" type="submit">改名</button></div><span class="st-mute">${item.active ? '使用中' : '已停用'}</span><button class="button button-${item.active ? 'danger-outline' : 'secondary'}" type="button" data-consultant-toggle="${escapeHtml(item.consultantId)}" data-active="${item.active}">${item.active ? '停用' : '恢復使用'}</button></li>`
+        `<li class="consultant-row"><div data-client-form data-consultant-rename="${escapeHtml(item.consultantId)}"><label><span class="visually-hidden">諮詢師姓名</span><input name="displayName" maxlength="20" value="${escapeHtml(item.displayName)}" autocomplete="off" required><span class="roster-name" aria-hidden="true">${escapeHtml(item.displayName)}</span></label><button class="button button-secondary" type="submit">改名</button></div><span class="st-mute">${item.active ? '使用中' : '已停用'}</span><button class="button button-${item.active ? 'danger-outline' : 'secondary'}" type="button" data-consultant-toggle="${escapeHtml(item.consultantId)}" data-active="${item.active}">${item.active ? '停用' : '恢復使用'}</button></li>`
     )
     .join('');
   return `<h3>諮詢師</h3><p class="st-hint">櫃台在預約上選的諮詢師由這份名單決定；客人看不到。${DEACTIVATE_NOTE}</p><ul class="consultant-list">${rows === '' ? '<li class="consultant-row is-muted">還沒有諮詢師。</li>' : rows}</ul><div data-client-form data-consultant-add class="consultant-add"><label>新的諮詢師<input name="displayName" maxlength="20" autocomplete="off" required></label><button class="button button-secondary" type="submit">新增</button></div>`;
@@ -339,6 +339,14 @@ export function mount(ctx) {
       });
     });
 
+  // 沒有在打字時看到的是會換行的那一份（輸入框只有一行，長名字會被切掉）：跟著改。
+  /** @param {any} input */
+  const showName = (input) => {
+    if (input.matches('[data-consultant-rename] input'))
+      input.nextElementSibling.textContent = input.value;
+  };
+  document.addEventListener('input', (event) => showName(event.target));
+
   // 名單維護（主管）。同名只提醒，由主管決定要不要仍然新增。
   document.addEventListener('submit', async (event) => {
     const add = event.target.closest('[data-consultant-add]');
@@ -360,7 +368,10 @@ export function mount(ctx) {
       ))
     ) {
       // 沒有改成：名字退回原本的，免得看起來像已存檔。
-      rename?.reset();
+      if (rename) {
+        rename.reset();
+        showName(rename.querySelector('input'));
+      }
       return;
     }
     await runUiAction({

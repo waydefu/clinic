@@ -29,7 +29,7 @@ export async function correctNoShow({
   });
   if (target === undefined) return;
   const answer = await confirmWithReason(
-    '確定更正這筆爽約？原時段若仍可預約會重新占用，並寫入稽核。',
+    '確定更正這筆爽約？原本的時段還空著才能更正，更正後會重新占用。這次更正會留下操作紀錄。',
     {
       reasons: REASONS,
       label: '更正理由',
@@ -38,17 +38,19 @@ export async function correctNoShow({
     }
   );
   if (answer === undefined) return;
+  const { label } = RESTORE_TARGETS.find(({ id }) => id === target.reasonCode);
   await runUiAction({
     control: button,
     about: who,
     pendingLabel: '處理中…',
-    pendingMessage: '正在更正爽約，請稍候。',
+    pendingMessage: `正在把爽約改成${label}，請稍候。`,
     action: () =>
       post(`/bookings/${id}/correct-no-show`, {
         restoreTo: target.reasonCode,
         reasonCode: answer.reasonCode
       }),
-    onSuccess: () => message(`${who} 已更正爽約，稽核已留存。`, 'success'),
-    failureMessage: (error) => `未更正：${error.message}`
+    onSuccess: () =>
+      message(`${who} 已從爽約改成${label}，並留下操作紀錄。`, 'success'),
+    failureMessage: (error) => `沒有從爽約改成${label}：${error.message}`
   });
 }

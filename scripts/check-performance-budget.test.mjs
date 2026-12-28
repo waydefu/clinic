@@ -483,7 +483,7 @@ describe('deferred business asset budget', () => {
   it('flags each bucket independently when both exceed their ceilings', () => {
     const fixture = deferredBusinessFixture();
     fixture.files.set(fixture.businessHelper, 'x'.repeat(17 * 1024 + 1));
-    fixture.files.set('built/client-dependency.js', 'x'.repeat(75 * 1024 + 1));
+    fixture.files.set('built/client-dependency.js', 'x'.repeat(72 * 1024 + 1));
     const calendar = planDeferredBusinessAssetReport(
       fixture.files,
       fixture.manifest,
@@ -500,7 +500,7 @@ describe('deferred business asset budget', () => {
     expect(calendar.violations.join('\n')).toContain(
       'Deferred calendar session transfer'
     );
-    expect(calendar.violations.join('\n')).toContain('76800-byte ceiling');
+    expect(calendar.violations.join('\n')).toContain('73728-byte ceiling');
     expect(business.violations.join('\n')).toContain(
       'Deferred business transfer'
     );
@@ -636,7 +636,7 @@ describe('deferred business asset budget', () => {
     expect(report.resources).toContain('built/existing.abc123.css');
     expect(report.resources).toContain('built/nested.456def.css');
     expect(report.violations.join('\n')).toContain(
-      'exceeding the 76800-byte ceiling'
+      'exceeding the 73728-byte ceiling'
     );
   });
 

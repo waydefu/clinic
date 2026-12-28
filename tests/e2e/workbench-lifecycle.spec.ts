@@ -760,7 +760,7 @@ test.describe('工作臺其餘資料表', () => {
     await expect(rows).toHaveCount(1);
     await add('2030-01-04', '14:00', '15:00');
     await expect(page.locator('#closure-form-status')).toHaveText(
-      '已加入草稿，發布後才生效。'
+      '這段時間加好了，還沒發布。'
     );
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText('1月4日（五）');
@@ -1217,6 +1217,38 @@ test.describe('工作臺預約生命週期', () => {
     await form.locator('button[type="submit"]').click();
     await expect(page.locator('#status')).toContainText('回診指示已登錄');
     await expect(page.locator('#status')).not.toContainText('回診已預約');
+  });
+
+  test('約回診時樣式第一次抓不到，按「重試」後客人照樣帶好', async ({
+    page
+  }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
+    const followUpForm = page
+      .locator('#follow-up-list [data-follow-up-form]')
+      .first();
+    await followUpForm
+      .locator('select[name="status"]')
+      .selectOption('required');
+    await followUpForm.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
+    await showPanel(page, 'appointments-section');
+    // 重新載入：建立預約那一頁這次還沒打開過。
+    await page.reload();
+    await showAllAppointments(page);
+    const card = page.locator('[data-appointment-card]').first();
+    await expect(card).toBeVisible();
+    await openCard(card);
+    await page.route('**/workbench-booking*.css', (route) => route.abort(), {
+      times: 1
+    });
+    await card.locator('[data-follow-up-book]').click();
+    const note = page.locator('#booking-loading');
+    await expect(note).toContainText('建立預約目前無法載入');
+    await note.getByRole('button', { name: '重試' }).click();
+    await expect(page.locator('.booking-known')).toContainText('測試患者甲');
   });
 
   test('回診電話遮罩與身分變更', async ({ page }) => {
@@ -2150,9 +2182,9 @@ test.describe('C1 線上登出', () => {
       await page.reload();
       await expect(recovery).toBeVisible();
       await expect(googleLogin(page)).toHaveCount(0);
-      // 重新整理後的入口也要帶「請主管停用帳號」（SIGNOUT-CLEAR-ON-FAILURE-2026-12-21）。
+      // 重新整理後的入口也要說怎麼停用帳號（SIGNOUT-CLEAR-ON-FAILURE-2026-12-21）。
       await expect(recovery.getByRole('alert')).toContainText(
-        '手機遺失或離職請主管停用帳號'
+        '手機遺失或離職，請通知主管，主管會請維護者停用帳號。'
       );
 
       // 重試仍失敗：原因要由失敗處理寫進看得到、會播報的入口 alert，不是被
@@ -2165,12 +2197,12 @@ test.describe('C1 線上登出', () => {
       await retryButton.click();
       await expect(reason).toBeVisible();
       await expect(reason).toHaveText(
-        '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職請主管停用帳號。'
+        '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職，請通知主管，主管會請維護者停用帳號。'
       );
       await expect(retryButton).toBeFocused();
       // 文字沒變時螢幕閱讀器不一定重唸；按鈕的描述保證聚焦時連同原因一起唸。
       await expect(retryButton).toHaveAccessibleDescription(
-        '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職請主管停用帳號。'
+        '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職，請通知主管，主管會請維護者停用帳號。'
       );
 
       server.deleteStatus = 200;

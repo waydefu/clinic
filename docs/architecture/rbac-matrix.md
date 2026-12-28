@@ -150,7 +150,7 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 不另設日程讀取權限。患者可讀診所的時段可用性，但建立及讀取自身預約仍依 §4 的資源範圍限制。
 此處不改變 D-006 的角色權限或接線範圍。
 
-刪除預約只給主管與系統管理者。「櫃檯憑授權碼刪除」已由
+刪除預約只給主管與維護者。「櫃檯憑授權碼刪除」已由
 [決策登記](../product/phase-1-decision-register.md) `OWNER-ANSWERS-2026-12-17` 取代；
 伺服器端與共用規則裡的委派授權程式（含只存在單一 process 記憶體的失敗次數與 lockout）
 已於 2026-12-27 移除。網頁本機示範仍保留 synthetic 版

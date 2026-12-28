@@ -350,7 +350,8 @@ export function refreshContacts(ctx, { force = false } = {}) {
     // 上面那幾顆件數也是按鈕：按著就等放開再換。
     afterPress(() => {
       ctx.renderNav();
-      drawSummary(ctx);
+      // 樣式還沒載好就留著「正在載入…」或「重試」；載好時整頁會一起畫。
+      if (styled) drawSummary(ctx);
     });
   })().finally(() => {
     reading = undefined;

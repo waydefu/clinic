@@ -292,7 +292,8 @@
                 <option value="warm">護眼</option>
                 <option value="dark">深色</option>
               </select></label
-            ><a class="button button-secondary" href="/booking">客人預約頁</a
+            ><a class="button button-secondary" href="/booking"
+              >客人<span class="cut"></span>預約頁</a
             ><button id="logout" class="button button-secondary" type="button">
               登出
             </button>
@@ -1097,12 +1098,7 @@
                 <div id="schedule-diff-list"></div>
               </details>
             </div>
-            <p
-              id="schedule-publish-blocked"
-              class="st-blocked"
-              role="alert"
-              hidden
-            ></p>
+            <p id="schedule-publish-blocked" class="st-blocked" hidden></p>
             <p id="schedule-toolbar-status" class="form-status" hidden></p>
             <div class="st-dock-actions">
               <button
@@ -1116,7 +1112,14 @@
                 class="button button-primary"
                 type="button"
               >
-                發布
+                發布</button
+              ><button
+                id="schedule-replaced-seen"
+                class="button button-secondary"
+                type="button"
+                hidden
+              >
+                知道了
               </button>
             </div>
           </div>
