@@ -42,6 +42,13 @@
         (target instanceof HTMLScriptElement && target.type === 'module')
       )
         root.removeAttribute('data-js');
+      // Safari 把預先下載失敗的程式留在記憶體，重新整理還是拿失敗的那一份（WebKit
+      // 臭蟲 270357，2026-10-10 才修）。用另一種方式讀一次，那一份就會被換掉。
+      else if (
+        target instanceof HTMLLinkElement &&
+        target.rel === 'modulepreload'
+      )
+        fetch(target.href).catch(() => {});
     },
     true
   );

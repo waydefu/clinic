@@ -20,6 +20,7 @@ import {
   showAllAppointments,
   waitForScrollIdle
 } from './support/workbench';
+import { FAILURES, failing } from './support/failing-file.js';
 
 // 登入過期後，同一個人 10 分鐘內在同一頁重新登入，可以接著填；其他情況一律清掉。
 // 登入元件是真的，Google 與伺服器都是合成的；真的 Google 視窗要實機驗收。
@@ -871,27 +872,28 @@ test.describe('在日曆審核頁登入，接著去工作臺建立預約', () =>
   });
 });
 
-test('工作臺的程式沒有下載到：10 秒後說打不開，按得到「重新整理」', async ({
-  page
-}) => {
-  await page.clock.install({ time: new Date('2030-10-16T09:00:00+08:00') });
-  await serve(page, {});
-  await serveSignIn(page);
-  let broken = true;
-  await page.route(/\/admin-bootstrap[^/]*\.js/, (route) =>
-    broken ? route.abort() : route.fallback()
-  );
-  await page.goto('/staff?internalTestBooking=1');
-  const status = page.locator('#cal-pilot-boot-status');
-  await expect(page.locator('html')).toHaveClass(/workbench-opening/);
-  await expect(status).toContainText('正在讀取工作臺資料…');
-  await page.clock.runFor(10_500);
-  await expect(status).toContainText('工作臺打不開');
-  await expect(status).not.toContainText('正在讀取');
-  broken = false;
-  await status.getByRole('button', { name: '重新整理' }).click();
-  await expect(page.locator('.app-shell')).toBeVisible();
-});
+// 三種下載失敗都試：Safari 曾經重新整理之後不再下載，不管是怎麼失敗的。
+for (const how of FAILURES)
+  test(`工作臺的程式沒有下載到（${how}）：10 秒後說打不開，按得到「重新整理」`, async ({
+    page
+  }) => {
+    await page.clock.install({ time: new Date('2030-10-16T09:00:00+08:00') });
+    await serve(page, {});
+    await serveSignIn(page);
+    const site = await failing(page, how, /\/admin-bootstrap[^/]*\.js/);
+    await page.goto(`${site.origin}/staff?internalTestBooking=1`);
+    const status = page.locator('#cal-pilot-boot-status');
+    await expect(page.locator('html')).toHaveClass(/workbench-opening/);
+    await expect(status).toContainText('正在讀取工作臺資料…');
+    await page.clock.runFor(10_500);
+    await expect(status).toContainText('工作臺打不開');
+    await expect(status).not.toContainText('正在讀取');
+    // 沒下載到的那一份馬上又讀了一次：Safari 重新整理才不會又拿失敗的那一份。
+    await expect.poll(site.asked).toContain('fetch');
+    site.repair();
+    await status.getByRole('button', { name: '重新整理' }).click();
+    await expect(page.locator('.app-shell')).toBeVisible();
+  });
 
 test.describe('一律清掉，回到登入畫面', () => {
   test('滿 10 分鐘', async ({ page }) => {
