@@ -5,7 +5,10 @@ import {
   type ProbeResult
 } from '@beauessence/domain';
 
-import { apiCloudRequiredConfigPresent } from './c1-required-config.js';
+import {
+  apiCloudRequiredConfigPresent,
+  isInternalTestBookingOpen
+} from './c1-required-config.js';
 
 export const OPERATIONAL_HEALTH_PROBE = 'OperationalHealthProbe';
 
@@ -20,8 +23,7 @@ export class ProcessOnlyOperationalHealthProbe implements OperationalHealthProbe
       firestore: 'not_probed',
       calendarAdapter: 'not_probed',
       requiredConfigPresent: apiCloudRequiredConfigPresent(),
-      bookingGateEnabled:
-        process.env['INTERNAL_TEST_BOOKING_ENABLED'] === 'true',
+      bookingGateEnabled: isInternalTestBookingOpen(),
       outboxDeadLetterCount: 'not_probed',
       outboxOldestAgeSeconds: 'not_probed',
       candidateBacklog: 'not_probed',
