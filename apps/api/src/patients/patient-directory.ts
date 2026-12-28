@@ -172,6 +172,12 @@ export type AppointmentBacklog = 'overdue' | 'undecided';
 export interface AppointmentListResult {
   readonly records: AppointmentRecord[];
   readonly resumeAfter?: AppointmentListPosition;
+  /**
+   * One entry per booking left out because it cannot be read: how many of
+   * `records` come before it. A caller that cuts the page reads the rows after
+   * the cut again, so it must not count those yet.
+   */
+  readonly unreadableAfter?: readonly number[];
 }
 
 export interface PreparedPatientIntake {
@@ -1267,6 +1273,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     let cursor: QueryDocumentSnapshot | undefined;
     let resumeAfter: AppointmentListPosition | undefined;
     let unreadable: string | undefined;
+    const unreadableAfter: number[] = [];
     let ranOut = false;
     // The order is (`startsAt`, document ID), so a position is the pair.
     const first =
@@ -1279,6 +1286,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       )
         .limit(batch)
         .get();
+      let before = records.length;
       const active = page.docs.flatMap((doc) => {
         const data = doc.data() as Record<string, unknown>;
         if (data['patientArchived'] === true) return [];
@@ -1291,6 +1299,8 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
             !isUtcIsoTimestamp(data['followUpDueAt']))
         )
           unreadable ??= doc.id;
+        if (listable) before += 1;
+        else unreadableAfter.push(before);
         return listable ? [record] : [];
       });
       for (const doc of page.docs) {
@@ -1313,9 +1323,16 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     }
     if (unreadable !== undefined)
       emitUnreadableRow(this.logger, 'appointment_list_read', unreadable);
-    return !ranOut && records.length < limit && resumeAfter !== undefined
-      ? { records, resumeAfter }
-      : { records };
+    return {
+      records,
+      ...(!ranOut && records.length < limit && resumeAfter !== undefined
+        ? { resumeAfter }
+        : {}),
+      // A filter drops rows afterwards, so the positions mean nothing there.
+      ...(filter === undefined && unreadableAfter.length > 0
+        ? { unreadableAfter }
+        : {})
+    };
   }
 }
 

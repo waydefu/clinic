@@ -2,12 +2,14 @@ import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { AppointmentApplicationService } from '../../apps/api/src/appointments/appointment.application-service.js';
 import { COLLECTIONS } from '../../apps/api/src/firestore/booking.repository.js';
 import {
   FirestorePatientDirectory,
   type AppointmentListPosition,
   type AppointmentListResult
 } from '../../apps/api/src/patients/patient-directory.js';
+import { createRbacAppointmentPolicy } from '../../apps/api/src/platform/authorization/rbac-appointment-policy.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -595,4 +597,56 @@ describe('unfinished visits before the list window', () => {
     );
     expect(ids(next)).toEqual(['visit_behind']);
   }, 60_000);
+});
+
+// OWNER-ANSWERS-2026-12-28：「有 N 筆預約讀不懂」。頁和頁之間不能漏算，也不能算兩次。
+describe('how many bookings a staff list had to leave out', () => {
+  it('counts each one once, however the pages are cut', async () => {
+    const unreadable = new Set([0, 3, 4, 7, 9]);
+    for (let index = 0; index < 10; index += 1) {
+      await seedAppointment(`appt_${index}`, index, {});
+      if (unreadable.has(index))
+        await db
+          .collection(COLLECTIONS.appointments)
+          .doc(`appt_${index}`)
+          .update({ status: 'moved' });
+    }
+    const service = new AppointmentApplicationService(
+      {} as never,
+      createRbacAppointmentPolicy((context) => context.actorRole as never),
+      { next: () => 'id_list' },
+      { nowUtc: () => '2030-02-28T01:00:00.000Z' },
+      { next: () => 'corr_list' },
+      directory
+    );
+    const staff = { actorId: 'staff_list', actorRole: 'manager' };
+    for (const limit of [1, 2, 3, 4, 5, 10]) {
+      let listed = 0;
+      let left = 0;
+      let cursor: string | undefined;
+      // Ten rows never take more than eleven pages.
+      for (let page = 0; page < 11; page += 1) {
+        const { response, nextCursor } = await service.listPage(
+          'clinic',
+          staff,
+          { range: 'upcoming', limit, cursor }
+        );
+        listed += response.appointments.length;
+        left += response.unreadableCount ?? 0;
+        cursor = nextCursor;
+        if (cursor === undefined) break;
+      }
+      expect({ limit, cursor, listed, left }).toEqual({
+        limit,
+        cursor: undefined,
+        listed: 5,
+        left: 5
+      });
+    }
+    // The work lists walk the same rows again and must not add to it.
+    const { response } = await service.listPage('clinic', staff, {
+      range: 'overdue'
+    });
+    expect(response).not.toHaveProperty('unreadableCount');
+  });
 });

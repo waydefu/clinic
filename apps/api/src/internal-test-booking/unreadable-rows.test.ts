@@ -153,6 +153,21 @@ function clinic({
         (jsonPayload) =>
           matchesLoggingFilter(HTTP_5XX, { jsonPayload }) as boolean
       ),
+    page: async (
+      scope: 'clinic' | 'mine',
+      who: object,
+      query: Parameters<AppointmentApplicationService['listPage']>[2]
+    ) => {
+      const { response, nextCursor } = await appointments.listPage(
+        scope,
+        who as never,
+        query
+      );
+      return {
+        ...admitResponse(ListAppointmentsResponseSchema, response as never),
+        nextCursor
+      };
+    },
     list: async () =>
       admitResponse(
         ListAppointmentsResponseSchema,
@@ -243,6 +258,21 @@ describe('one stored booking nobody can read', () => {
     });
     expect(await list()).toHaveLength(2);
     expect(alerted()).toHaveLength(1);
+  });
+
+  // 工作臺頂端那句「有 N 筆預約讀不懂，沒有列出來」用的數字；分頁見 patient-directory-list.test.ts。
+  it('says so to staff only, and not when nothing is missing', async () => {
+    const appointment = { status: 'moved' };
+    expect(
+      await clinic({ appointment }).page('clinic', STAFF, { range: 'upcoming' })
+    ).toMatchObject({ unreadableCount: 1 });
+    const patient = { ...CUSTOMER, verifiedPatientId: 'patient_bad' };
+    expect(
+      await clinic({ appointment }).page('mine', patient, {})
+    ).not.toHaveProperty('unreadableCount');
+    expect(
+      await clinic({}).page('clinic', STAFF, { range: 'upcoming' })
+    ).not.toHaveProperty('unreadableCount');
   });
 
   it('says nothing when every booking is readable', async () => {

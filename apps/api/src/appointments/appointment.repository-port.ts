@@ -161,6 +161,11 @@ export interface IdentityReviewResult {
   readonly replayed: boolean;
 }
 
+export interface StaffNote {
+  readonly noteTags: readonly AppointmentNoteTag[];
+  readonly noteText: string;
+}
+
 export interface ReserveOptions {
   /**
    * The staff session's server-decided usage class
@@ -172,6 +177,8 @@ export interface ReserveOptions {
    * what the Calendar outbox job is planned from.
    */
   readonly consultantId?: string;
+  /** The counter note, stored with the booking. Kept off it for the same reason. */
+  readonly staffNote?: StaffNote;
   /** Stored on the appointment in the reserve transaction; never returned. */
   readonly privacyNotice?: PrivacyNoticeRecord;
   /**

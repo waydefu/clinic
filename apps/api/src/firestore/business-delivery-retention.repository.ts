@@ -789,8 +789,13 @@ export class FirestoreBusinessRetentionRepository {
       ids.length === 0
         ? []
         : await this.db.getAll(...ids.map((id) => patients.doc(id)));
+    const label = (record: Record<string, unknown> | undefined) =>
+      (stringField(record, 'name') ?? '').trim() === ''
+        ? {}
+        : { label: displayLabel(record) };
     return {
       patientId: provisionalPatientId,
+      ...label(data),
       candidates: snapshots.flatMap((snapshot) => {
         const candidate = snapshot.data();
         const archivedAt = stringField(candidate, 'archivedAt');
@@ -804,6 +809,7 @@ export class FirestoreBusinessRetentionRepository {
         return [
           {
             patientId: snapshot.id,
+            ...label(candidate),
             archivedAt,
             legalHold: candidate?.['legalHold'] === true
           }
