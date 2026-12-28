@@ -2418,6 +2418,21 @@ describe.each([
       }
     );
 
+    it('is a conflict when the clinic moved the booking as well', async () => {
+      await type('cancel_appointment');
+      await decide('create_appointment', 'accept');
+      changeKey();
+      put(EVENT_ID, { location: 'synthetic' });
+      await run();
+      const { docs } = await db.collection('calendar_pilot_appointments').get();
+      await reschedule(docs[0]!.id, ONE_PM, 1);
+      put(EVENT_ID, time(THREE_PM, HALF_PAST_THREE));
+      await run();
+      expect(await openCards()).toMatchObject([
+        { kind: 'conflict', startsAt: THREE_PM, before: { startsAt: ONE_PM } }
+      ]);
+    });
+
     it('is not asked about once staff released it and it came back', async () => {
       await type('release_block');
       await decide('create_block', 'accept');

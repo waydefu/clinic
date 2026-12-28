@@ -62,6 +62,7 @@ import type {
   CalendarSyncState,
   UnreadableAppointment
 } from './sync-engine.js';
+import { newestFirst } from './calendar-pilot-reconcile-store.js';
 import { findTakeover, mayBeTakenOver } from './takeover-link.js';
 import {
   assertCalendarPilotWorkerLease,
@@ -338,16 +339,9 @@ export class FirestoreCalendarSyncRepository
       .where('sourceId', '==', sourceId)
       .where('externalEventId', '==', externalEventId)
       .get();
-    // A new pseudonym key gives an event one more mirror when it changes. The
-    // newest says what Google said last, but the link may be on another one:
-    // staff can still decide a card they had before.
-    const updatedAt = (mirror: DocumentSnapshot) => {
-      const at: unknown = mirror.get('updatedAt');
-      return typeof at === 'string' ? at : '';
-    };
-    const [newest, ...others] = query.docs.sort((one, other) =>
-      updatedAt(other).localeCompare(updatedAt(one))
-    );
+    // The link may be on another one than the newest: staff can still decide a
+    // card they had before the pseudonym key changed.
+    const [newest, ...others] = newestFirst(query.docs);
     if (newest === undefined) return undefined;
     const links = new Map(
       [newest, ...others].map((mirror) => [
