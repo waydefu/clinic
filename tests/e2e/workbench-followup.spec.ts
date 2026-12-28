@@ -2904,7 +2904,7 @@ test.describe('followup page: register a follow-up and book it', () => {
     await form.getByRole('button', { name: '儲存回診指示' }).click();
     // 前面寫的是看診那一天，被約走的是新選的時段：寫出是哪一個。
     const taken =
-      /已記錄需要回診，但 \d+月\d+日（.）\d\d:\d\d 剛被約走了。請改選別的時段，再按「儲存回診指示」。$/;
+      /已記錄需要回診，但 (?:\d{4}年)?\d+月\d+日（.）\d\d:\d\d 剛被約走了。請改選別的時段，再按「儲存回診指示」。$/;
     await expect(form.locator('[data-follow-up-slot-note]')).toHaveText(taken);
     await expect(page.locator('#status')).toHaveText(taken);
     await expect(form.locator('[name="followUpSlotId"]')).toHaveValue('');
@@ -2989,7 +2989,7 @@ test.describe('followup page: register a follow-up and book it', () => {
     await form.locator('button[type="submit"]').click();
     // 前面是原本的時段，被約走的是新選的那一個。
     await expect(page.locator('#status')).toHaveText(
-      /^合成客人看診 .+ 未改期：\d+月\d+日（.）\d\d:\d\d 剛被約走了，請改選別的時段。$/
+      /^合成客人看診 .+ 未改期：(?:\d{4}年)?\d+月\d+日（.）\d\d:\d\d 剛被約走了，請改選別的時段。$/
     );
     await expect(form.locator('[name="slotId"]')).toHaveValue('');
     await expect(

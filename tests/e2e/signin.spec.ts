@@ -390,6 +390,30 @@ test.describe('選好 Google 帳號之後', () => {
       await expect(page.locator('.app-shell')).toBeHidden();
     });
 
+  // W-20261228-paused-says-so：伺服器那一句是給客人看的，會叫櫃台打給自己的診所。
+  test('暫停預約時登入：登入卡寫給員工看的那一句', async ({ page }) => {
+    await openAfterGoogle(page, { loginSecondFactor: 'none' }, () =>
+      page.route('**/v1/calendar-session', (route) =>
+        route.fulfill({
+          status: 503,
+          headers: { 'X-Clinic-Maintenance': 'on' },
+          json: {
+            error: {
+              code: 'SERVICE_UNAVAILABLE',
+              message: '目前暫停線上預約，請來電 02-2577-1314。'
+            }
+          }
+        })
+      )
+    );
+    await expect(page.locator('[data-login-status]')).toHaveText(
+      '預約頁暫停中，現在只能看、不能改。'
+    );
+    await expect(
+      page.getByRole('button', { name: '用 Google 帳號登入' })
+    ).toBeVisible();
+  });
+
   test('重新載入沒有成：10 秒後說明原因，按重新讀取就進工作臺', async ({
     page
   }) => {

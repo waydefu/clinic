@@ -14,7 +14,6 @@ import {
 import { occupiesPhone } from '@beauessence/domain/phone-booking-guard.node';
 import {
   assertFollowUpBookable,
-  assertPatientNotArchived,
   PATIENT_COLLECTIONS
 } from '../../patients/patient-directory.js';
 import type { TransitionResult } from '../../appointments/appointment.repository-port.js';
@@ -28,7 +27,8 @@ import {
   patientGuardSnapshotOf,
   slotForWrite,
   writeSlotReservation,
-  followUpSourceOwnerMatches
+  followUpSourceOwnerMatches,
+  refuseArchived
 } from './booking-writes.js';
 
 /**
@@ -94,6 +94,7 @@ export async function correctNoShow(
               .collection(PATIENT_COLLECTIONS.patients)
               .doc(appointment.patientId)
           );
+    refuseArchived(appointmentDocument, patientDocument);
     const followUpStateRef =
       appointment?.bookingKind === 'follow_up'
         ? booking.db
@@ -194,7 +195,6 @@ export async function correctNoShow(
     if (followUpStateRef !== undefined) {
       assertFollowUpBookable(followUpState, 'follow_up');
     }
-    assertPatientNotArchived(patientDocument?.data());
     const occupyPhone =
       appointment !== undefined &&
       occupiesPhone(

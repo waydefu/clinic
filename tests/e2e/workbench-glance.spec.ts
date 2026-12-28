@@ -1402,7 +1402,7 @@ test.describe('預約卡片', () => {
           expect(
             await button.evaluate(
               (node, other) =>
-                (node.compareDocumentPosition(other as Node) &
+                (node.compareDocumentPosition(other) &
                   Node.DOCUMENT_POSITION_FOLLOWING) >
                 0,
               await form.elementHandle()
@@ -2643,7 +2643,7 @@ test.describe('手機第一屏與找預約', () => {
             primary: part('.appt-primary'),
             notes: part('.appt-notes'),
             actions: part('.appt-actions'),
-            close: button!.getBoundingClientRect().right,
+            close: button.getBoundingClientRect().right,
             line: { left, width: wide }
           };
         },
