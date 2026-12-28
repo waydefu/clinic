@@ -23,6 +23,7 @@ import {
   releaseActiveFollowUp,
   applyPatientGuardMutation
 } from './booking-writes.js';
+import { assertAppointmentAsSeen } from './seen.js';
 
 /**
  * Attending a follow-up uses up the round the doctor registered: clear the
@@ -91,6 +92,7 @@ export async function transitionAppointment(
     }
     const appointmentDocument = await transaction.get(appointmentRef);
     const appointment = snapshotOf(appointmentDocument);
+    assertAppointmentAsSeen(request, appointment);
     const patientGuardDocument =
       appointment === undefined
         ? undefined

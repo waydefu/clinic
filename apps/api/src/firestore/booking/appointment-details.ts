@@ -296,13 +296,20 @@ export async function assignConsultant(
       document,
       appointment.patientId
     );
+    const previous: unknown = document.data()?.['consultantId'];
+    const current = typeof previous === 'string' ? previous : null;
+    if (
+      request.seenConsultantId !== undefined &&
+      current !== request.seenConsultantId &&
+      current !== request.consultantId
+    )
+      throw new ConflictError(undefined, 'CONSULTANT_CHANGED');
     if (request.consultantId !== null)
       await assertConsultantAssignable(
         booking,
         transaction,
         request.consultantId
       );
-    const previous: unknown = document.data()?.['consultantId'];
 
     transaction.update(appointmentRef, {
       consultantId: request.consultantId ?? FieldValue.delete(),
@@ -312,7 +319,7 @@ export async function assignConsultant(
       booking,
       transaction,
       appointment,
-      typeof previous === 'string' ? previous : null,
+      current,
       request.consultantId,
       request
     );

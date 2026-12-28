@@ -63,6 +63,12 @@ export interface AppointmentSnapshot {
   readonly calendarRescheduledFrom?: readonly string[];
 }
 
+/** The booking as the caller's screen showed it (OWNER-ANSWERS-2026-12-28). */
+export interface SeenAppointment {
+  readonly slotId: string;
+  readonly status: AppointmentStatusValue;
+}
+
 export interface TransitionRequest {
   readonly appointmentId: string;
   readonly transition: AppointmentTransition;
@@ -88,6 +94,8 @@ export interface TransitionRequest {
    * whatever this says.
    */
   readonly changeRequestedBy?: ChangeRequestedBy;
+  /** Absent for an older page: not compared. The store compares it. */
+  readonly seen?: SeenAppointment;
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;
@@ -111,6 +119,8 @@ export interface RescheduleRequest {
   readonly expectedPatientId?: string;
   /** Staff only: who asked for the move; absent means the clinic. */
   readonly changeRequestedBy?: ChangeRequestedBy;
+  /** Absent for an older page: not compared. The store compares it. */
+  readonly seen?: SeenAppointment;
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;
@@ -129,6 +139,8 @@ export interface RescheduleRequest {
  */
 export interface DeleteAppointmentRequest {
   readonly appointmentId: string;
+  /** Absent for an older page: not compared. The store compares it. */
+  readonly seen?: SeenAppointment;
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;

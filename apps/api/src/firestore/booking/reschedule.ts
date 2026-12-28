@@ -26,6 +26,7 @@ import {
   releaseSlot,
   applyPatientGuardMutation
 } from './booking-writes.js';
+import { assertAppointmentAsSeen } from './seen.js';
 
 /**
  * 改期：同一筆交易內先占用新時段，再釋出原時段。
@@ -66,6 +67,7 @@ export async function rescheduleAppointment(
 
     const appointmentDocument = await transaction.get(appointmentRef);
     const appointment = snapshotOf(appointmentDocument);
+    assertAppointmentAsSeen(request, appointment);
     const targetDocument = await transaction.get(targetRef);
     const scheduleDocument = await transaction.get(scheduleRef);
     const previousDocument =

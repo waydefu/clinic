@@ -163,9 +163,26 @@ export const CreateAppointmentResponseSchema = z
   })
   .strict();
 
+/**
+ * What the caller's screen showed when they pressed the button
+ * (OWNER-ANSWERS-2026-12-28). When the booking is no longer at that time or in
+ * that status, nothing is written: 409 `APPOINTMENT_CHANGED`, whose message
+ * says what it is now. Only time and status count, so a note or a consultant
+ * changed meanwhile refuses nobody. Optional: a page opened before this existed
+ * works as it always did. It is not part of what the idempotency key stands
+ * for: a request already answered gets that answer again, whatever it carries.
+ */
+export const SeenAppointmentSchema = z
+  .object({
+    slotId: OpaqueIdentifierSchema,
+    status: AppointmentStatusSchema
+  })
+  .strict();
+
 export const CancelAppointmentRequestSchema = z
   .object({
-    idempotencyKey: IdempotencyKeySchema
+    idempotencyKey: IdempotencyKeySchema,
+    seen: SeenAppointmentSchema.optional()
   })
   .strict();
 
@@ -527,7 +544,8 @@ export const RescheduleAppointmentRequestSchema = z
   .object({
     idempotencyKey: IdempotencyKeySchema,
     targetSlotId: OpaqueIdentifierSchema,
-    changeRequestedBy: ChangeRequestedBySchema.optional()
+    changeRequestedBy: ChangeRequestedBySchema.optional(),
+    seen: SeenAppointmentSchema.optional()
   })
   .strict();
 
@@ -562,7 +580,8 @@ export const DeleteAppointmentReasonSchema = z.enum([
 export const DeleteAppointmentRequestSchema = z
   .object({
     idempotencyKey: IdempotencyKeySchema,
-    reasonCode: DeleteAppointmentReasonSchema
+    reasonCode: DeleteAppointmentReasonSchema,
+    seen: SeenAppointmentSchema.optional()
   })
   .strict();
 

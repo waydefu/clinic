@@ -28,6 +28,7 @@ type Reply = {
   status?: number;
   code?: string;
   reason?: string;
+  message?: string;
   /** 伺服器回 200，內容卻斷在一半。 */
   cut?: boolean;
 };
@@ -35,6 +36,7 @@ type Sent = {
   id: string;
   action: string;
   key: string;
+  seen: unknown;
   answer: (reply?: Reply) => Promise<void>;
 };
 
@@ -84,6 +86,7 @@ async function complete(page: Page) {
           action: action!,
           key: (route.request().postDataJSON() as { idempotencyKey: string })
             .idempotencyKey,
+          seen: (route.request().postDataJSON() as { seen?: unknown }).seen,
           answer: async (value = {}) => {
             resolve(value);
             await finished;
@@ -111,7 +114,13 @@ async function complete(page: Page) {
               }
             : {
                 status: reply.status,
-                json: { error: { code: reply.code, reason: reply.reason } }
+                json: {
+                  error: {
+                    code: reply.code,
+                    reason: reply.reason,
+                    message: reply.message
+                  }
+                }
               }
       );
       done();
@@ -1136,6 +1145,68 @@ test.describe('查詢視窗：取消與改期結果不明', () => {
     await expect(lookupStatus(page)).toContainText('操作過於頻繁');
     await expect(lookupStatus(page)).not.toContainText('還不確定');
   });
+
+  // OWNER-ANSWERS-2026-12-28：診所先改過的，客人按取消或改期不做，說現在是什麼。
+  for (const [name, act] of ACTIONS) {
+    test(`${name}：診所剛改過時間，說新的時間，卡片和完成頁一起換`, async ({
+      page
+    }) => {
+      const { take, sent } = await complete(page);
+      await openCard(page);
+      await act(page);
+      const press1 = await take(1);
+      expect(press1.seen).toEqual({
+        slotId: expect.any(String) as string,
+        status: 'confirmed'
+      });
+      const text = '這筆預約剛改過，現在是 1月15日 15:00。請看過再決定。';
+      await nowAtClinic(page, () => ({
+        startsAt: LATER,
+        slotId: 'slot_follow_up_20270115_1500'
+      }));
+      await press1.answer({
+        status: 409,
+        code: 'CONFLICT',
+        reason: 'APPOINTMENT_CHANGED',
+        message: text
+      });
+      await expect(lookupStatus(page)).toHaveText(text);
+      await expect(page.locator('.booking-lookup-card')).toContainText(
+        /1月15日.*15:00/
+      );
+      await expect(card(page)).toContainText(/1月15日.*15:00/);
+      await expectCalendar(page, LATER);
+      // 看過再按：帶的是新的時段。
+      await cancel(page);
+      const press2 = await take(2);
+      expect(press2.seen).toEqual({
+        slotId: 'slot_follow_up_20270115_1500',
+        status: 'confirmed'
+      });
+      await press2.answer();
+      await expect(lookupStatus(page)).toHaveText('預約已取消。');
+      expect(sent).toHaveLength(2);
+    });
+
+    test(`${name}：診所已經取消，說已經取消，不能再按`, async ({ page }) => {
+      const { take } = await complete(page);
+      await openCard(page);
+      await act(page);
+      await nowAtClinic(page, () => ({ status: 'cancelled' }));
+      await (
+        await take(1)
+      ).answer({
+        status: 409,
+        code: 'CONFLICT',
+        reason: 'APPOINTMENT_CHANGED',
+        message: '這筆預約已經取消了。'
+      });
+      await expect(lookupStatus(page)).toHaveText('這筆預約已經取消了。');
+      await expect(page.locator('[data-managed-cancel]')).toHaveCount(0);
+      await expect(heading(page)).toHaveText('預約已取消');
+      await expect(google(page)).toBeHidden();
+    });
+  }
 
   for (const [name, act, what, done] of ACTIONS) {
     test(`${name}：說不確定，「重試」是同一個請求`, async ({ page }) => {
