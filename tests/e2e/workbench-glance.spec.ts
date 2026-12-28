@@ -22,6 +22,7 @@ import {
   openCard,
   openCardMore,
   openEnded,
+  panelStyled,
   settingsReady,
   showPanel,
   suppressDailyNotice,
@@ -87,6 +88,7 @@ async function openStaff(
     path: '/staff?internalTestBooking=1'
   });
   await expect(page.locator('#sync-text')).toContainText(time);
+  await panelStyled(page, 'overview');
   return server;
 }
 

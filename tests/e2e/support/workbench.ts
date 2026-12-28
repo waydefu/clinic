@@ -305,6 +305,43 @@ export async function showPanel(page: Page, panelId: string): Promise<void> {
     window.location.hash = id;
   }, panelId);
   await expect(page.locator(`#${panelId}`)).toBeVisible();
+  await panelStyled(page, panelId);
+}
+
+const PANEL_STYLES: Record<string, string> = {
+  overview: 'workbench-daily',
+  'appointments-section': 'workbench-daily',
+  'week-section': 'workbench-week',
+  'follow-up-section': 'workbench-followup',
+  'booking-section': 'workbench-booking',
+  'schedule-section': 'workbench-settings',
+  'accounts-section': 'workbench-settings',
+  'communications-section': 'workbench-settings',
+  'audit-section': 'workbench-settings'
+};
+
+/**
+ * 每一頁第一次打開才下載自己的樣式，到了才畫清單。那之前頁面已經看得到，量到的是空的、
+ * 或還會移動的版面；慢的機器上 `showPanel` 之後馬上量就會紅。所以等它生效：先掛上的
+ * 樣式是 `not all`（modules/press.js），打開之後才算。
+ */
+export async function panelStyled(page: Page, panelId: string): Promise<void> {
+  const name = PANEL_STYLES[panelId];
+  if (name === undefined) return;
+  await expect
+    .poll(
+      () =>
+        page
+          .locator(`link[rel="stylesheet"][href*="${name}"]`)
+          .evaluateAll((links) =>
+            links.some((link) => {
+              const { sheet } = link as HTMLLinkElement;
+              return sheet !== null && sheet.media.mediaText !== 'not all';
+            })
+          ),
+      { message: `${panelId} 的樣式`, intervals: [20, 50, 100] }
+    )
+    .toBe(true);
 }
 
 /** 展開一個 <details>。工作臺把多數工作區收在裡面，測試要先打開才看得到內容。 */
