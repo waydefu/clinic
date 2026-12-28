@@ -185,19 +185,31 @@ describe('a legal hold keeps every single booking (OWNER-ANSWERS-2026-12-28)', (
   });
 
   it('never deletes behind a hold set at the same moment', async () => {
+    const commitOf = async (collection: string, id: string) =>
+      (await db.collection(collection).doc(id).get()).updateTime!.valueOf();
     for (let round = 0; round < 8; round += 1) {
       await patient(PATIENT);
       await visit();
       const key = String(round).padStart(4, '0');
+      const settingHold = setHold(true, `hold-race-key-${key}`);
+      // A little later each round, so the hold also lands between the reads
+      // and the writes of the deletion.
+      await new Promise((resolve) => setTimeout(resolve, round * 4));
       const [hold, deletion] = await Promise.allSettled([
-        setHold(true, `hold-race-key-${key}`),
+        settingHold,
         remove('manager', `delete-race-key-${key}`)
       ]);
-      // The hold always stands. The booking is gone only if its deletion was
-      // finished first, and then the deletion said so.
       expect(hold.status).toBe('fulfilled');
       expect(await held()).toBe(true);
       expect(await kept()).toBe(deletion.status === 'rejected');
+      // A booking is gone only if its deletion was stored before the hold.
+      if (deletion.status === 'fulfilled')
+        expect(
+          (await commitOf(
+            COLLECTIONS.auditEvents,
+            deletion.value.auditEventId
+          )) < (await commitOf(PATIENT_COLLECTIONS.patients, PATIENT))
+        ).toBe(true);
     }
   });
 });
