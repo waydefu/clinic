@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 
 import { contact, said, serve, taipeiDay, visit } from './support/followup';
@@ -6,11 +7,19 @@ import { expectSpokenAsShown } from './support/spoken-names';
 import {
   doubleText,
   partedNames,
+  settle,
   splitWords,
   strays
 } from './support/text-size';
 import { expect, test } from './support/test';
-import { login, settingsReady, showPanel } from './support/workbench';
+import {
+  chooseCalendarSlot,
+  chooseWho,
+  login,
+  openCard,
+  settingsReady,
+  showPanel
+} from './support/workbench';
 
 // 工作臺的短詞整組換行。WebKit 的 keep-all 在標點、括號旁邊不換行，和 Chromium 不同，
 // 所以兩個引擎都要跑。
@@ -536,3 +545,147 @@ for (const [width, percent] of [
     ).toEqual([]);
     await noSideScroll();
   });
+
+// 放大文字時，長的錯誤訊息曾比整個畫面還高：它黏在頂端，下面的表單看不到也按不到。
+test.describe('頂端的訊息很長', () => {
+  const REFUSED =
+    '這位患者還有一筆回診預約沒處理，現在不能登錄這一次的回診指示。請先把那一筆完成看診、標記爽約或取消，再回來登錄。';
+  /** 像按 Tab 一樣停上去；回傳它的中間是不是真的看得到、按得到。 */
+  const reachable = async (page: Page, target: Locator) => {
+    await target.focus();
+    await target.evaluate((node) =>
+      node.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    );
+    await settle(page);
+    return target.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const at = document.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2
+      );
+      return node.contains(at);
+    });
+  };
+  async function refuse(page: Page, message: string) {
+    await page.route('**/v1/bookings/appointment_1/**', (route) =>
+      route.request().method() === 'GET'
+        ? route.fallback()
+        : route.fulfill({
+            status: 409,
+            json: { error: { code: 'CONFLICT', message } }
+          })
+    );
+  }
+
+  for (const width of [320, 390])
+    test(`登錄回診被拒絕：下面還按得到，訊息在自己裡面捲得到底（${width}px，文字 200%）`, async ({
+      page
+    }) => {
+      await open(
+        page,
+        () => ({
+          rows: [
+            visit('appointment_1', {
+              startsAt: '2026-12-28T02:00:00.000Z',
+              endsAt: '2026-12-28T02:30:00.000Z',
+              patient: { name: '林淑芬', phone: '0912345678' }
+            })
+          ]
+        }),
+        width,
+        '2026-12-28T06:05:00.000Z'
+      );
+      const status = page.locator('#status');
+      // 登入那一句只給報讀，畫面上看不見：Tab 不停在那裡。
+      await expect(status).toContainText('登入');
+      await expect(status).not.toHaveAttribute('tabindex', '0');
+      await refuse(page, REFUSED);
+      await doubleText(page);
+      await showPanel(page, 'follow-up-section');
+      await page
+        .locator('[data-followup-row="appointment_1"]')
+        .getByRole('button', { name: '登錄回診' })
+        .click();
+      const form = page.locator('[data-follow-up-form="appointment_1"]');
+      const decision = form.locator('select[name="status"]');
+      const send = form.locator('.follow-up-submit button').last();
+      await decision.selectOption('not_required');
+      await send.click();
+      await expect(status).toContainText(REFUSED);
+
+      expect(await reachable(page, decision)).toBe(true);
+      expect(await reachable(page, send)).toBe(true);
+      expect((await status.boundingBox())!.height).toBeLessThanOrEqual(338);
+
+      // 第一行沒有被切掉；用鍵盤捲到底，最後一行整行都在框裡。
+      const seen = (words: string) =>
+        status.evaluate((node, wanted) => {
+          const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          let last: Text | undefined;
+          while (walker.nextNode()) {
+            const text = walker.currentNode as Text;
+            if (text.data.includes(wanted)) last = text;
+          }
+          const at = last!.data.lastIndexOf(wanted);
+          range.setStart(last!, at);
+          range.setEnd(last!, at + wanted.length);
+          const words = range.getBoundingClientRect();
+          const box = node.getBoundingClientRect();
+          return words.top >= box.top && words.bottom <= box.bottom;
+        }, words);
+      expect(await seen('林淑芬')).toBe(true);
+      expect(await seen('。')).toBe(false);
+      await expect(status).toHaveAttribute('tabindex', '0');
+      const { violations } = await new AxeBuilder({ page })
+        .include('#status')
+        .analyze();
+      expect(violations.map(({ id }) => id)).toEqual([]);
+      await status.focus();
+      await page.keyboard.press('End');
+      await expect.poll(() => seen('。')).toBe(true);
+
+      // 換成短的一句：回到平常的樣子，也從頭開始看。
+      await page.unroute('**/v1/bookings/appointment_1/**');
+      await send.click();
+      await expect(status).toContainText('回診指示已登錄');
+      await expect
+        .poll(() => status.evaluate((node) => node.scrollTop))
+        .toBe(0);
+      await expect(status).toHaveAttribute('tabindex', '-1');
+    });
+
+  test('手機橫放，改期被拒絕：焦點停在被訊息蓋住的日期，會捲出來', async ({
+    page
+  }) => {
+    await open(
+      page,
+      () => ({
+        rows: [booking('appointment_1', '林淑芬', '15:00', 'confirmed')]
+      }),
+      844,
+      at('14:05')
+    );
+    await page.setViewportSize({ width: 844, height: 390 });
+    await refuse(page, '這個時段剛被預約走或已無法預約，請另選時段。');
+    await showPanel(page, 'appointments-section');
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_1"]'
+    );
+    await openCard(card);
+    await card.locator('[data-card-reschedule]').first().click();
+    const form = card.locator('form[data-reschedule-form]');
+    await chooseWho(form);
+    await chooseCalendarSlot(form);
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('未改期');
+    // 先捲到底，日期都在訊息上面；再停上去。
+    await page.evaluate(() =>
+      scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })
+    );
+    for (const day of await form
+      .locator('[data-slot-day]:not(.is-empty)')
+      .all())
+      expect(await reachable(page, day)).toBe(true);
+  });
+});

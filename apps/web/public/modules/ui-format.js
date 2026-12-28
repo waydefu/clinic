@@ -69,7 +69,6 @@ const TIME = String.raw`\d{1,2}:\d{2}`;
 const MARK = '[，。、；：）]*';
 const BEFORE_TIME = String.raw`\d{1,2}/\d{1,2}|更新於`;
 const WHEN = `（?(?:${DAY}（.）(?:${TIME})?|(?:${BEFORE_TIME}) ${TIME})${MARK}`;
-const WHEN_CLASS = 'phrase is-when';
 const WHEN_ONLY = new RegExp(`^${WHEN}$`);
 const WHEN_PARTS = new RegExp(
   `(（?(?:${DAY}|${BEFORE_TIME})|（.）${MARK}|${TIME}${MARK})`,
@@ -88,6 +87,7 @@ const WHOLE = new RegExp(
  * 可能比整行還寬，所以是 phrase（放不下才在裡面斷），不是 nowrap；後面的標點放在同一塊，才不會
  * 自己掉到行首。兩個小段連在一起時中間沒有可以換行的地方，補一個 `.cut`。
  */
+const CLASSES = { when: 'phrase' };
 const phraseParts = (text) =>
   String(text ?? '')
     .split(WHOLE)
@@ -98,23 +98,39 @@ const phraseParts = (text) =>
           ? part[0] === '「'
             ? 'phrase'
             : WHEN_ONLY.test(part)
-              ? WHEN_CLASS
+              ? 'when'
               : 'nowrap'
           : part === '' && index > 0 && index < all.length - 1
             ? 'cut'
             : ''
     }));
+/**
+ * WHEN 的那一塊切成小段，`make(樣式, 字)` 做出每一段。兩段緊貼著時中間放一個 `.glue`：平常不從
+ * 那裡換行，整塊放不下才會（WebKit 在兩個 nowrap 之間不肯斷）。
+ */
+const whenPieces = (text, make) =>
+  text
+    .split(WHEN_PARTS)
+    .map((words, index, all) =>
+      index % 2
+        ? make('nowrap', words)
+        : words || (index % (all.length - 1) ? make('glue', '') : '')
+    )
+    .filter(Boolean);
 export const phraseHtml = (text) =>
   phraseParts(text)
     .map(({ part, kind }) => {
       const words = escapeHtml(part);
       if (kind === 'phrase') return phrase(words);
       if (kind === '') return words;
-      return `<span class="${kind}">${
-        kind === WHEN_CLASS
-          ? words.replace(WHEN_PARTS, '<span class="nowrap">$1</span>')
-          : words
-      }</span>`;
+      const inside =
+        kind === 'when'
+          ? whenPieces(
+              words,
+              (name, piece) => `<span class="${name}">${piece}</span>`
+            ).join('')
+          : words;
+      return `<span class="${CLASSES[kind] ?? kind}">${inside}</span>`;
     })
     .join('');
 /** 同上，直接放進節點；文字照原樣，不經過 HTML。 */
@@ -130,15 +146,14 @@ export const appendPhrases = (node, text, create = document) => {
       kind === ''
         ? part || []
         : span(
-            kind,
-            ...(kind === 'phrase' || kind === WHEN_CLASS
-              ? part.split(kind === 'phrase' ? GLUED : WHEN_PARTS)
-              : [part]
-            )
-              .map((words, index) =>
-                index % 2 ? span('nowrap', words) : words
-              )
-              .filter((words) => words !== '')
+            CLASSES[kind] ?? kind,
+            ...(kind === 'when'
+              ? whenPieces(part, span)
+              : (kind === 'phrase' ? part.split(GLUED) : [part])
+                  .map((words, index) =>
+                    index % 2 ? span('nowrap', words) : words
+                  )
+                  .filter((words) => words !== ''))
           )
     )
   );
