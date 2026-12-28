@@ -889,8 +889,8 @@ test.describe('在日曆審核頁登入，接著去工作臺建立預約', () =>
 });
 
 // 三種下載失敗都試：Safari 曾經重新整理之後不再下載，不管是怎麼失敗的。
-for (const how of FAILURES)
-  test(`工作臺的程式沒有下載到（${how}）：10 秒後說打不開，按得到「重新整理」`, async ({
+for (const turn of Array.from({ length: 50 }, (_, i) => i + 1)) for (const how of FAILURES)
+  test(`${turn} 工作臺的程式沒有下載到（${how}）：10 秒後說打不開，按得到「重新整理」`, async ({
     page
   }) => {
     await page.clock.install({ time: new Date('2030-10-16T09:00:00+08:00') });

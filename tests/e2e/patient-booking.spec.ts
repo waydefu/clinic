@@ -21,8 +21,8 @@ import { doubleText } from './support/text-size.js';
 import { FAILURES, failing } from './support/failing-file.js';
 import { probe } from './support/zz-probe';
 
-for (const how of FAILURES)
-  test(`預約頁的程式沒有下載到（${how}）：網路好了，客人重新整理就打得開`, async ({
+for (const turn of Array.from({ length: 50 }, (_, i) => i + 1)) for (const how of FAILURES)
+  test(`${turn} 預約頁的程式沒有下載到（${how}）：網路好了，客人重新整理就打得開`, async ({
     page
   }) => {
     const site = await failing(page, how, /\/patient-app[^/]*\.js/);
@@ -2896,12 +2896,18 @@ test.describe('瀏覽器的返回', () => {
 
 /* 暫時的實驗，查完就刪。 */
 for (const [name, options] of Object.entries({
-  'destroy-asked': {},
-  'destroy-ended': { wait: 'ended' },
-  'destroy-close-asked': { close: true },
-  'destroy-none': { theme: 'none' },
-  'rst-asked': { how: 'rst' },
-  '503-asked': { how: '503' },
-  'destroy-twice-asked': { theme: 'twice' }
+  'close-asked': { close: true, times: 50 },
+  'close-none': { close: true, theme: 'none', times: 15 },
+  'close-rst': { close: true, how: 'rst', times: 25 },
+  'close-slow-now': { close: true, slow: 1500, times: 15 },
+  'close-slow-keepalive': {
+    close: true,
+    slow: 1500,
+    theme: 'keepalive',
+    times: 15
+  },
+  'keep-none': { theme: 'none', times: 25 },
+  'keep-503': { how: '503', times: 25 },
+  'keep-asked': { times: 25 }
 }))
   test(`實驗 ${name}`, async () => probe(name, options));

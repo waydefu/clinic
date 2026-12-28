@@ -15,23 +15,25 @@ const pids = () => {
 const THEMES = {
   now: "fetch(H)",
   none: "Promise.reject(new Error('none'))",
-  reload: "fetch(H,{cache:'reload'})",
+  keepalive: "fetch(H,{keepalive:true})",
   twice: "fetch(H,{signal:AbortSignal.timeout(2000)}).catch(()=>fetch(H,{cache:'reload',signal:AbortSignal.timeout(2000)}))"
 };
-export async function probe(name, { how = 'destroy', close = false, wait = 'asked', theme = 'now', times = Number(process.env.TIMES ?? 60) }) {
-  test.setTimeout(900_000);
+export async function probe(name, { how = 'destroy', close = false, wait = 'asked', theme = 'now', slow = 0, times = Number(process.env.TIMES ?? 60) }) {
+  test.setTimeout(600_000);
   const site = test.info().project.use.baseURL;
   let broken = true, log = [], t0 = 0;
-  const server = createServer((q, r) => {
+  const handle = (q, r) => {
     q.socket.n = (q.socket.n ?? 0) + 1;
     if (close) r.setHeader('connection', 'close');
+    if (slow && broken && FILE.test(q.url) && q.headers['sec-fetch-dest'] === 'empty' && !q.held) { q.held = true; log.push(`${Date.now() - t0}:held`); return setTimeout(() => handle(q, r), slow); }
     if (broken && FILE.test(q.url)) {
       log.push(`${Date.now() - t0}:${q.headers['sec-fetch-dest'] ?? '?'}#${q.socket.n}`);
       if (how === 'destroy') return q.socket.destroy();
       if (how === 'rst') return q.socket.resetAndDestroy();
       if (how === '503') { r.writeHead(503); return r.end(); }
     }
-    q.pipe(ask(new URL(q.url, site), { method: q.method, headers: { ...q.headers, 'accept-encoding': 'identity' } }, (a) => {
+    if (q.socket.destroyed) return;
+    const up = ask(new URL(q.url, site), { method: q.method, headers: { ...q.headers, 'accept-encoding': 'identity' } }, (a) => {
       const h = { ...a.headers }; if (close) h.connection = 'close';
       if (/\/theme/.test(q.url)) {
         let b = ''; a.on('data', (d) => (b += d)); a.on('end', () => {
@@ -41,16 +43,19 @@ export async function probe(name, { how = 'destroy', close = false, wait = 'aske
         return;
       }
       r.writeHead(a.statusCode, h); a.pipe(r);
-    }));
-  });
+    });
+    up.on('error', () => {}); up.end();
+  };
+  const server = createServer(handle);
   await new Promise((k) => server.listen(0, '127.0.0.1', k));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const said = [];
   const type = test.info().project.name === 'webkit' ? webkit : chromium;
-  const browser = await type.launch({ ...test.info().project.use.launchOptions, logger: { isEnabled: (n) => n === 'browser', log: (n, s, m) => said.push(String(m).slice(0, 300)) } });
+  const open = () => type.launch({ ...test.info().project.use.launchOptions, logger: { isEnabled: (n) => n === 'browser', log: (n, s, m) => said.push(String(m).slice(0, 300)) } });
+  let browser = await open();
   console.log(`PROBE ${name} ${type.name()} ${browser.version()}`);
   const sum = {}, took = [];
-  for (let i = 0; i < times; i++) {
+  const once = async (i) => {
     broken = true; log = [];
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();
@@ -65,7 +70,7 @@ export async function probe(name, { how = 'destroy', close = false, wait = 'aske
       await page.goto(`${origin}/booking`);
       await page.getByRole('heading', { name: '線上預約暫時無法顯示' }).waitFor({ timeout: 5000 });
       const w = Date.now();
-      while (!(wait === 'asked' ? asked : ended) && Date.now() - w < 5000) await nap(20);
+      while (theme !== 'none' && !(wait === 'asked' ? asked : ended) && Date.now() - w < 5000) await nap(20);
       if (theme === 'none') await nap(100);
     } catch (e) { bad += ' first:' + e.message.split('\n')[0].slice(0, 80); }
     const f = await page.evaluate(() => window.__f ?? null).catch(() => 'x');
@@ -81,11 +86,15 @@ export async function probe(name, { how = 'destroy', close = false, wait = 'aske
     sum[key] = (sum[key] ?? 0) + 1;
     if (i < 2 || !ok || /CHANGED/.test(net) || internal.length || (ended === 0 && wait === 'ended')) console.log(`PROBE ${name} #${i} ok=${ok} f=${f} asked=${asked} ended=${ended} net=${p0}>${p1}>${p2} internal=[${internal}] ${bad} again=${again} | ${log.join(' ')}`);
     await context.close().catch(() => {});
+  };
+  for (let i = 0; i < times; i++) {
+    const r = await Promise.race([once(i).then(() => '', (e) => 'ERR ' + e.message.split('\n')[0].slice(0, 90)), nap(25_000).then(() => 'STUCK')]);
+    if (r) { sum[r] = (sum[r] ?? 0) + 1; console.log(`PROBE ${name} #${i} ${r} net=${pids()} | ${log.join(' ')}`); browser.close().catch(() => {}); browser = await open(); }
   }
   took.sort((a, b) => a - b);
   console.log(`PROBE SUM ${name} ${JSON.stringify(sum)} ms: min ${took[0]} mid ${took[took.length >> 1]} max ${took.at(-1)}`);
   const lines = said.filter((l) => /crash|segv|sig|soup|assert|critical|warn|error|terminated/i.test(l));
   console.log(`PROBE SAID ${name} ${said.length} ${JSON.stringify([...new Set(lines)].slice(0, 12))}`);
-  await browser.close().catch(() => {}); server.closeAllConnections(); server.close();
+  await Promise.race([browser.close().catch(() => {}), nap(5000)]); server.closeAllConnections(); server.close();
   if (process.env.CI) { try { console.log('PROBE KERNEL ' + execSync('sudo -n journalctl -k --no-pager 2>/dev/null | grep -iE "segfault|trap|general protection|abort" | tail -8 || true').toString()); console.log('PROBE CORE ' + execSync('sudo -n coredumpctl list --no-pager 2>/dev/null | tail -5; ls -la /var/crash 2>/dev/null | tail -5; cat /proc/sys/kernel/core_pattern').toString()); } catch (e) { console.log('PROBE KERNEL x ' + e.message); } }
 }
