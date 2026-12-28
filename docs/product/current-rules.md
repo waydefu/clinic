@@ -385,7 +385,7 @@
 ### 日曆上的預約長什麼樣
 
 - **標題格式**：預約標題為 `療程＋掛號別/姓名電話 生日月日/備註`（斜線用半形），沒有備註就省略。不寫來源，也不寫顧問或小編代碼。（[HANDMADE-TITLE-2026-12-14](phase-1-decision-register.md#handmade-title-2026-12-14手建事件轉預約的標題格式ab)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
-- **療程字樣**：標題的服務字樣用「止鼾」或「醫美」，加「初診」或「回診」（暫行）。五種手術項目一律寫「止鼾」，不寫手術名稱；診所存的看診項目不會因此改掉。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
+- **療程字樣**：標題的服務字樣用「止鼾」或「醫美」，加「初診」或「回診」（暫行）。五種手術項目一律寫「止鼾」，不寫手術名稱；診所存的看診項目不會因此改掉。選了好幾項時，寫第一個有字樣的；都認不得就不寫字樣。舊的格子到下一次更新時才改。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **可以寫的個資**：只有專用預約日曆的標題可以寫姓名、電話、生日月日、掛號別、療程，以及客人自己填的預約備註。完整生日、證件資料、病歷等醫療資料與登入憑證一律不寫。（[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **不進日曆的內容**：櫃台寫的營運備註、「注意」標記的原因、「要聯絡的客人」紀錄都不進日曆。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **保留時段標題**：寫成「⚠ HH:MM-HH:MM 保留時段(原因)」。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）

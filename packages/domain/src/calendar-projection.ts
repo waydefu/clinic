@@ -5,6 +5,7 @@ import {
 } from './calendar-sync.js';
 import { isValidLocalDate, SLOT_MINUTE_MARKS } from './schedule.js';
 import { isUtcIsoTimestamp } from './timestamp.js';
+import { SERVICE_LABELS } from './business-delivery-export.js';
 import type { BookingKind } from './booking-transaction.js';
 
 /**
@@ -205,9 +206,20 @@ export function formatClinicCalendarSummary(input: {
   return `${prefix}${CALENDAR_ENTRY_SEPARATOR}${input.clinicName.trim()}${CALENDAR_ENTRY_SEPARATOR}${kindLabel}`;
 }
 
-function clinicServiceLabel(itemId: string | undefined): string {
-  if (itemId === 'service_snoring') return '止鼾';
-  if (itemId === 'service_aesthetic') return '醫美';
+/**
+ * The word for the booked items at the start of a title: that of the first item
+ * that has one, and nothing when none has. A title names no operation, so each
+ * of them is written as 止鼾, and never shows the id of an item. What the clinic
+ * keeps stays as it was booked.
+ */
+export function calendarServiceWord(itemIds: readonly string[]): string {
+  for (const itemId of itemIds) {
+    if (!Object.hasOwn(SERVICE_LABELS, itemId)) continue;
+    const label = itemId.startsWith('procedure_')
+      ? '止鼾'
+      : SERVICE_LABELS[itemId];
+    if (label === '止鼾' || label === '醫美') return label;
+  }
   return '';
 }
 
@@ -219,6 +231,8 @@ function clinicServiceLabel(itemId: string | undefined): string {
 export function formatClinicAppointmentTitle(input: {
   readonly bookingKind: string;
   readonly itemId?: string;
+  /** All booked items, when there are several; the main one is first. */
+  readonly itemIds?: readonly string[];
   readonly name?: string;
   readonly phoneDigits?: string;
   readonly birthMonthDay?: string;
@@ -248,7 +262,8 @@ export function formatClinicAppointmentTitle(input: {
   )
     return undefined;
 
-  const serviceAndKind = `${clinicServiceLabel(input.itemId)}${kindLabel}`;
+  const { itemId, itemIds = itemId === undefined ? [] : [itemId] } = input;
+  const serviceAndKind = `${calendarServiceWord(itemIds)}${kindLabel}`;
   const note = (input.patientNote ?? '')
     .replace(/\r\n?|\n|\u2028|\u2029/gu, ' ')
     .trim();

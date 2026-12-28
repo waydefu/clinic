@@ -174,19 +174,29 @@ async function seedSlots(): Promise<void> {
 }
 
 /** An archived patient with one old completed visit, as the archive job leaves it. */
+/** What the visit was for stays, through the archive and back. */
+const OLD_ITEMS = {
+  itemId: 'procedure_septum',
+  itemIds: ['procedure_septum', 'procedure_soft_palate']
+};
+
 async function seedArchivedOld(): Promise<void> {
   await directory.resolveFromIntake(
     identity,
     '2027-12-10T09:00:00.000Z',
     () => OLD_ID
   );
-  await db.collection(COLLECTIONS.appointments).doc(OLD_APPOINTMENT_ID).set({
-    patientId: OLD_ID,
-    slotId: 'slot_20281201_1200',
-    bookingKind: 'initial',
-    status: 'completed',
-    startsAt: '2028-12-01T04:00:00.000Z'
-  });
+  await db
+    .collection(COLLECTIONS.appointments)
+    .doc(OLD_APPOINTMENT_ID)
+    .set({
+      patientId: OLD_ID,
+      slotId: 'slot_20281201_1200',
+      bookingKind: 'initial',
+      status: 'completed',
+      startsAt: '2028-12-01T04:00:00.000Z',
+      ...OLD_ITEMS
+    });
   await retention.archive({
     check: PASSED_CHECK,
     idempotencyKey: 'archive-relink-old-0001',
@@ -343,6 +353,11 @@ describe('manager-confirmed archived identity restore and relink', () => {
       archivedAt: CONFIRM_NOW,
       archivedByRef: MANAGER_REF,
       retiredIntoPatientId: OLD_ID
+    });
+    expect(await appointmentData(OLD_APPOINTMENT_ID)).toMatchObject(OLD_ITEMS);
+    expect(await appointmentData(NEW_APPOINTMENT_ID)).toMatchObject({
+      patientId: OLD_ID,
+      itemId: 'service_snoring'
     });
     for (const field of [
       'identityReviewRequired',
