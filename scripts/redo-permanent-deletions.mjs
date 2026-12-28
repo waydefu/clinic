@@ -14,25 +14,37 @@ import { ask, parse, requireProject } from './staff-step-up-admin.mjs';
 const LOG = 'bd_retention_log';
 const DELETED = 'permanent_delete';
 const JOINED = 'confirm_identity';
+const AUDIT = 'audit_events';
+const BOOKING = 'appointment_deleted';
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const USAGE = `Usage: (--source-database <id> | --source-file <path>)
        --authorized-by <id> --operator <id> [--apply]
 FIRESTORE_DATABASE_ID names the restored database, where the deletions are redone.
 Outside the registered test project, also add --production-project <project id>.`;
-const KEYS = ['logId', 'action', 'patientId', 'joinedPatientId', 'at'];
+const KEYS = {
+  [DELETED]: ['patientId'],
+  [JOINED]: ['patientId', 'joinedPatientId'],
+  [BOOKING]: ['appointmentId', 'reasonCode']
+};
 
 /** One record, or a refusal: what cannot be read may be a deletion. */
 function record(value, where) {
-  const { logId, action, patientId, joinedPatientId, at } = value;
-  const ids = action === JOINED ? [patientId, joinedPatientId] : [patientId];
+  const { logId, action, at } = value;
+  const fields = Object.hasOwn(KEYS, action) ? KEYS[action] : undefined;
   if (
-    ![DELETED, JOINED].includes(action) ||
-    ![logId, ...ids].every((id) => typeof id === 'string' && ID.test(id)) ||
+    ![logId, ...(fields ?? [undefined]).map((name) => value[name])].every(
+      (id) => typeof id === 'string' && ID.test(id)
+    ) ||
     typeof at !== 'string' ||
     Number.isNaN(Date.parse(at))
   )
     throw new Error(`Refusing to run: ${where} cannot be read.`);
-  return { logId, action, patientId, joinedPatientId, at };
+  return {
+    logId,
+    action,
+    at,
+    ...Object.fromEntries(fields.map((name) => [name, value[name]]))
+  };
 }
 
 /** The deletions and joins recorded in the database of before the restore. */
@@ -41,7 +53,11 @@ export async function readFromDatabase(source) {
     .collection(LOG)
     .where('action', 'in', [DELETED, JOINED])
     .get();
-  return docs.map((doc) => {
+  const bookings = await source
+    .collection(AUDIT)
+    .where('action', '==', BOOKING)
+    .get();
+  const people = docs.map((doc) => {
     const data = doc.data();
     return record(
       {
@@ -54,6 +70,22 @@ export async function readFromDatabase(source) {
       `the record ${doc.id}`
     );
   });
+  return [
+    ...people,
+    ...bookings.docs.map((doc) => {
+      const data = doc.data();
+      return record(
+        {
+          logId: doc.id,
+          action: BOOKING,
+          appointmentId: data.resourceId,
+          reasonCode: data.reasonCode,
+          at: data.occurredAt
+        },
+        `the record ${doc.id}`
+      );
+    })
+  ];
 }
 
 /** `{ "schemaVersion": 1, "records": [...] }`, with ids, actions and times only. */
@@ -71,17 +103,26 @@ export function readFromFile(text) {
     if (
       typeof value !== 'object' ||
       value === null ||
-      Object.keys(value).some((key) => !KEYS.includes(key))
+      Object.keys(value).some(
+        (key) =>
+          !['logId', 'action', 'at', ...(KEYS[value.action] ?? [])].includes(
+            key
+          )
+      )
     )
       throw new Error(`Refusing to run: ${where} cannot be read.`);
     return record(value, where);
   });
 }
 
+const latest = (times) =>
+  [...times].sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
+
 /**
  * Who has to go: each person's records, with the log entry that says so. A
  * deletion names only the record that was left, so every record joined into it
  * counts too: a backup from before the join brings them back as separate people.
+ * `deletedAt` is the last deletion among them.
  */
 export function peopleToDelete(records) {
   const joinedInto = new Map();
@@ -100,7 +141,10 @@ export function peopleToDelete(records) {
     for (const id of ids)
       for (const joined of joinedInto.get(id) ?? []) ids.add(joined);
     for (const id of ids) seen.add(id);
-    people.push({ redoOf: logId, ids: [...ids] });
+    const times = records
+      .filter((entry) => entry.action === DELETED && ids.has(entry.patientId))
+      .map(({ at }) => at);
+    people.push({ redoOf: logId, deletedAt: latest(times), ids: [...ids] });
   }
   return people;
 }
@@ -123,18 +167,15 @@ export async function redoDeletions(
     if (!ID.test(value ?? '')) throw new Error(`${name} is required.`);
   const result = {
     recorded: records.filter(({ action }) => action === DELETED).length,
-    latestRecordAt:
-      records
-        .map(({ at }) => at)
-        .sort((a, b) => Date.parse(a) - Date.parse(b))
-        .at(-1) ?? null,
+    latestRecordAt: latest(records.map(({ at }) => at)),
     patients: 0,
     alreadyGone: 0,
     layers: {},
     held: [],
+    changed: [],
     failed: []
   };
-  for (const { redoOf, ids } of peopleToDelete(records)) {
+  for (const { redoOf, deletedAt, ids } of peopleToDelete(records)) {
     /** Every record of the person still there, deleted or only planned. */
     const remove = async (write) => {
       const removals = [];
@@ -144,6 +185,7 @@ export async function redoDeletions(
         const removed = await repository.redoPermanentDeletion({
           patientId,
           redoOf,
+          deletedAt,
           actorRef: operator,
           authorizedByRef: authorizedBy,
           now,
@@ -164,17 +206,68 @@ export async function redoDeletions(
         for (const [layer, count] of Object.entries(layers))
           result.layers[layer] = (result.layers[layer] ?? 0) + count;
     } catch (error) {
-      const list =
-        error?.reason === 'PATIENT_LEGAL_HOLD' ? result.held : result.failed;
-      list.push(...ids);
+      listFor(result, error).push(...ids);
     }
   }
   return { applied: apply, ...result };
 }
 
+/** Where what stays is listed: on hold, in use again since, or anything else. */
+const listFor = (result, error) =>
+  error?.reason === 'PATIENT_LEGAL_HOLD'
+    ? result.held
+    : error?.code === 'CHANGED_SINCE_DELETION'
+      ? result.changed
+      : result.failed;
+
+/**
+ * The bookings that were deleted one at a time, after the people: one whose
+ * patient is gone went with them.
+ */
+export async function redoBookingDeletions(
+  repository,
+  records,
+  { operator, authorizedBy, now, apply }
+) {
+  const deletions = records.filter(({ action }) => action === BOOKING);
+  const result = {
+    recorded: deletions.length,
+    bookings: 0,
+    alreadyGone: 0,
+    held: [],
+    changed: [],
+    failed: []
+  };
+  for (const { logId, appointmentId, reasonCode, at } of deletions)
+    try {
+      const there = await repository.redoAppointmentDeletion({
+        appointmentId,
+        redoOf: logId,
+        deletedAt: at,
+        reasonCode,
+        actorRef: operator,
+        authorizedByRef: authorizedBy,
+        now,
+        apply
+      });
+      result[there ? 'bookings' : 'alreadyGone'] += 1;
+    } catch (error) {
+      listFor(result, error).push(appointmentId);
+    }
+  return { applied: apply, ...result };
+}
+
 /** Nothing left to do; anything else needs a person before the clinic opens. */
-export const isFinished = ({ applied, patients, held, failed }) =>
-  held.length === 0 && failed.length === 0 && (applied || patients === 0);
+export const isFinished = ({
+  applied,
+  patients = 0,
+  bookings = 0,
+  held,
+  changed,
+  failed
+}) =>
+  [held, changed, failed].every((list) => list.length === 0) &&
+  (applied || patients + bookings === 0);
 
 async function main() {
   const { options } = parse(['redo', ...process.argv.slice(2)]);
@@ -186,15 +279,16 @@ async function main() {
     ask
   });
   const { openFirestore } = await import('./firestore-database.mjs');
-  const { FirestoreBusinessRetentionRepository } =
-    await import('../apps/api/dist/firestore/business-delivery-retention.repository.js').catch(
-      (error) => {
-        if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
-        throw new Error('Build contracts, domain and api first.', {
-          cause: error
-        });
-      }
-    );
+  const [
+    { FirestoreBusinessRetentionRepository },
+    { FirestoreBookingRepository }
+  ] = await Promise.all([
+    import('../apps/api/dist/firestore/business-delivery-retention.repository.js'),
+    import('../apps/api/dist/firestore/booking.repository.js')
+  ]).catch((error) => {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+    throw new Error('Build contracts, domain and api first.', { cause: error });
+  });
   const restored = openFirestore(projectId);
   let records;
   if (file === undefined) {
@@ -207,19 +301,25 @@ async function main() {
       );
     records = await readFromDatabase(source);
   } else records = readFromFile(await readFile(file, 'utf8'));
-  const result = await redoDeletions(
+  const choices = {
+    operator: options.operator,
+    authorizedBy: options['authorized-by'],
+    now: new Date().toISOString(),
+    apply: options.apply === true
+  };
+  const people = await redoDeletions(
     new FirestoreBusinessRetentionRepository(restored),
     records,
-    {
-      operator: options.operator,
-      authorizedBy: options['authorized-by'],
-      now: new Date().toISOString(),
-      apply: options.apply === true
-    }
+    choices
   );
-  const finished = isFinished(result);
+  const singleBookings = await redoBookingDeletions(
+    new FirestoreBookingRepository(restored),
+    records,
+    choices
+  );
+  const finished = isFinished(people) && isFinished(singleBookings);
   process.stdout.write(
-    `${JSON.stringify({ record: 'redo_permanent_deletions', projectId, databaseId: restored.databaseId, finished, ...result })}\n`
+    `${JSON.stringify({ record: 'redo_permanent_deletions', projectId, databaseId: restored.databaseId, finished, ...people, singleBookings })}\n`
   );
   if (!finished) process.exitCode = 1;
 }

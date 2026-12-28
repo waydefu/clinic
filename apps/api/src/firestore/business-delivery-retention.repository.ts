@@ -51,6 +51,7 @@ import {
 import { ConflictError } from '../platform/errors/api-error.js';
 import { releaseSlot } from './booking/booking-writes.js';
 import { COLLECTIONS } from './booking/collections.js';
+import { assertUnchangedSince } from './changed-since-deletion.js';
 import { planPhoneReleaseWithin } from './phone-booking-guards.js';
 import { parseStoredRecord } from './stored-record.js';
 import {
@@ -1531,6 +1532,8 @@ export class FirestoreBusinessRetentionRepository {
     readonly patientId: string;
     /** The log entry of the first deletion. */
     readonly redoOf: string;
+    /** Its time. A booking made or changed later keeps the whole person. */
+    readonly deletedAt: string;
     readonly actorRef: string;
     readonly authorizedByRef: string;
     readonly now: string;
@@ -1555,7 +1558,7 @@ export class FirestoreBusinessRetentionRepository {
         patient,
         requestId: `${OPAQUE_REQUEST_PREFIX}${sha256(`${action}:${identity}`).slice(0, 40)}`,
         now: command.now,
-        releasesSlots: true
+        redoes: { deletedAt: command.deletedAt }
       });
       const response: PatientPermanentlyDeletedResponse = {
         patientId: command.patientId,
@@ -1598,10 +1601,11 @@ export class FirestoreBusinessRetentionRepository {
       readonly requestId: string;
       readonly now: string;
       /**
-       * An archived patient has no booking ahead. One from a restored backup
-       * may, and its slot would stay taken by a booking that is gone.
+       * The deletion is done again after a restore. An archived patient has no
+       * booking ahead; one from a restored backup may, and its slot would stay
+       * taken by a booking that is gone.
        */
-      readonly releasesSlots?: true;
+      readonly redoes?: { readonly deletedAt: string };
     }
   ): Promise<{
     readonly layers: PatientPermanentlyDeletedResponse['layers'];
@@ -1631,6 +1635,11 @@ export class FirestoreBusinessRetentionRepository {
       .doc(patientId);
 
     const appointments = await transaction.get(appointmentsQuery);
+    if (input.redoes !== undefined)
+      assertUnchangedSince(
+        appointments.docs.map((row) => row.data()),
+        input.redoes.deletedAt
+      );
     const patientBookingGuard = await transaction.get(patientBookingGuardRef);
     const patientFollowUpState = await transaction.get(patientFollowUpStateRef);
     const returnSessions = await transaction.get(returnSessionsQuery);
@@ -1645,7 +1654,7 @@ export class FirestoreBusinessRetentionRepository {
     );
 
     const slotIds =
-      input.releasesSlots === true
+      input.redoes !== undefined
         ? [
             ...new Set(
               appointments.docs.flatMap((appointment) => {

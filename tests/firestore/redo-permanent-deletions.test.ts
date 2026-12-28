@@ -1,9 +1,13 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { resolveApprovedBusinessDeliveryPolicy } from '@beauessence/domain';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { COLLECTIONS } from '../../apps/api/src/firestore/booking.repository.js';
+import { toDeleteRequest } from '../../apps/api/src/appointments/appointment.application-service.js';
+import {
+  COLLECTIONS,
+  FirestoreBookingRepository
+} from '../../apps/api/src/firestore/booking.repository.js';
 import {
   FirestoreBusinessRetentionRepository,
   RETENTION_COLLECTIONS
@@ -20,6 +24,7 @@ import {
   isFinished,
   readFromDatabase,
   readFromFile,
+  redoBookingDeletions,
   redoDeletions
 } from '../../scripts/redo-permanent-deletions.mjs';
 import { PASSED_CHECK } from '../helpers/passed-check.js';
@@ -54,6 +59,8 @@ const TOUCHED = [
   COLLECTIONS.phoneBookingGuards,
   COLLECTIONS.followUps,
   COLLECTIONS.outboxJobs,
+  COLLECTIONS.auditEvents,
+  COLLECTIONS.idempotencyKeys,
   RETENTION_COLLECTIONS.log
 ];
 
@@ -242,7 +249,9 @@ it('deletes again both records of a person the restored backup brought back', as
   expect(await everything()).toEqual(left);
   // A second restore reads these records too.
   expect(
-    (await readFromDatabase(db)).map(({ patientId }) => patientId).sort()
+    (await readFromDatabase(db))
+      .map((entry) => (entry as { patientId?: string }).patientId)
+      .sort()
   ).toEqual([PERSON, SECOND].sort());
 });
 
@@ -259,4 +268,131 @@ it('leaves a person under a legal hold, and says so', async () => {
   expect(result).toMatchObject({ patients: 0, held: [PERSON, SECOND] });
   expect(isFinished(result)).toBe(false);
   expect(await everything()).toEqual(before);
+});
+
+// 還原後診所又替這位客人動過預約：不能照舊紀錄刪掉，要人來看。
+it.each([
+  ['changed', { updatedAt: '2030-11-02T00:00:00.000Z' }],
+  ['made', { createdAt: '2030-11-02T00:00:00.000Z' }],
+  ['unreadably changed', { updatedAt: 'soon' }]
+])(
+  'keeps a person whose booking was %s after the deletion, and says so',
+  async (_name, change) => {
+    const stored = await backup();
+    await deleteThePerson();
+    const records = await readFromDatabase(db);
+    await replaceWith(stored);
+    await db.doc(`appointments/${VISIT}`).update(change);
+    const before = await everything();
+    for (const apply of [false, true]) {
+      const result = await redo(records, apply);
+      expect(result).toMatchObject({
+        patients: 0,
+        changed: [PERSON, SECOND],
+        failed: []
+      });
+      expect(isFinished(result)).toBe(false);
+    }
+    expect(await everything()).toEqual(before);
+  }
+);
+
+describe('a booking that was deleted by itself', () => {
+  const bookings = () => new FirestoreBookingRepository(db);
+  /** The backup, the deletion after it, its record, and the restore. */
+  async function deletedThenRestored() {
+    const stored = await backup();
+    await bookings().deleteAppointment(
+      toDeleteRequest(
+        VISIT,
+        {
+          idempotencyKey: 'delete-visit-000001',
+          reasonCode: 'created_in_error'
+        },
+        {
+          requestedAt: ARCHIVED_AT,
+          audit: {
+            actorId: 'actor_manager',
+            actorRole: 'manager',
+            correlationId: 'corr_delete',
+            source: 'api',
+            reasonCode: 'created_in_error',
+            policyVersion: null
+          }
+        }
+      ),
+      PASSED_CHECK
+    );
+    const records = await readFromDatabase(db);
+    expect(readFromFile(JSON.stringify({ schemaVersion: 1, records }))).toEqual(
+      records
+    );
+    await replaceWith(stored);
+    return { stored, records };
+  }
+  const again = (
+    records: Awaited<ReturnType<typeof readFromDatabase>>,
+    apply: boolean
+  ) =>
+    redoBookingDeletions(bookings(), records, {
+      operator: 'operator_synthetic',
+      authorizedBy: 'owner_synthetic',
+      now: REDONE_AT,
+      apply
+    });
+
+  it('goes again, its time is free, and the patient stays', async () => {
+    const { stored, records } = await deletedThenRestored();
+    const planned = await again(records, false);
+    expect(planned).toMatchObject({ recorded: 1, bookings: 1 });
+    expect(isFinished(planned)).toBe(false);
+    expect(await everything()).toEqual(stored);
+
+    expect(isFinished(await again(records, true))).toBe(true);
+    const left = await everything();
+    expect(left).not.toHaveProperty([`appointments/${VISIT}`]);
+    expect(left[`slots/${SLOT}`]).not.toHaveProperty('reservationId');
+    expect(left[`patients/${SECOND}`]).toEqual(stored[`patients/${SECOND}`]);
+    const events = Object.entries(left).filter(([path]) =>
+      path.startsWith(`${COLLECTIONS.auditEvents}/`)
+    );
+    expect(events.map(([, event]) => event)).toMatchObject([
+      {
+        action: 'appointment_deleted',
+        resourceId: VISIT,
+        occurredAt: REDONE_AT,
+        actorId: 'operator_synthetic',
+        correlationId: 'redo_owner_synthetic',
+        reasonCode: 'created_in_error'
+      }
+    ]);
+    // Again, and after a second restore: from the new record as well.
+    expect(await again(records, true)).toMatchObject({
+      bookings: 0,
+      alreadyGone: 1
+    });
+    expect(await readFromDatabase(db)).toMatchObject([
+      { action: 'appointment_deleted', appointmentId: VISIT }
+    ]);
+  });
+
+  it.each([
+    ['held', 'held', { [`patients/${SECOND}`]: { legalHold: true } }],
+    [
+      'changed since',
+      'changed',
+      { [`appointments/${VISIT}`]: { updatedAt: '2030-10-02T00:00:00.000Z' } }
+    ]
+  ])('stays when it is %s, in a rehearsal too', async (_name, list, change) => {
+    const { records } = await deletedThenRestored();
+    for (const [path, data] of Object.entries(change))
+      await db.doc(path).update(data);
+    const before = await everything();
+    for (const apply of [false, true]) {
+      const result = await again(records, apply);
+      expect(result).toMatchObject({ bookings: 0, [list]: [VISIT] });
+      expect(isFinished(result)).toBe(false);
+    }
+    expect(await everything()).toEqual(before);
+  });
 });

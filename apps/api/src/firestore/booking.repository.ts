@@ -51,6 +51,10 @@ import { COLLECTIONS } from './booking/collections.js';
 import { correctArrival } from './booking/correct-arrival.js';
 import { correctNoShow } from './booking/correct-no-show.js';
 import { deleteAppointment } from './booking/delete-appointment.js';
+import {
+  redoAppointmentDeletion,
+  type RedoAppointmentDeletionCommand
+} from './booking/redo-appointment-deletion.js';
 import { recordFollowUp } from './booking/follow-up-decision.js';
 import { resolveIdentityReview } from './booking/identity-review.js';
 import { rescheduleAppointment } from './booking/reschedule.js';
@@ -178,6 +182,13 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     check: PassedSensitiveCheck
   ): Promise<DeletionResult> {
     return deleteAppointment(this.booking, request, check);
+  }
+
+  /** Restore runbook only; see `redoAppointmentDeletion`. */
+  public redoAppointmentDeletion(
+    command: RedoAppointmentDeletionCommand
+  ): Promise<boolean> {
+    return redoAppointmentDeletion(this.booking, command);
   }
 
   public reschedule(
