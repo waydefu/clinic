@@ -2874,19 +2874,3 @@ test.describe('瀏覽器的返回', () => {
     await expect(step(page, 2)).toBeVisible();
   });
 });
-
-// ---- 暫時截圖，不進最後的 PR ----
-for (const [width, height, zoom] of [[320, 568, 200], [390, 664, 200], [390, 664, 100]] as const)
-  test(`SHOT 完成頁 ${width} ${zoom}`, async ({ page }, info) => {
-    await page.goto('/booking');
-    // 每條測試的瀏覽器一開始就是空的，不用清空再重新載入（webkit-leave-page.test.mjs）。
-    await styled(page, 'patient-brand');
-    await page.setViewportSize({ width, height });
-    if (zoom === 200) await doubleText(page);
-    await createPatientInitialBooking(page, { name: '版面測試患者', phone: '0933000333', birth: { month: '03', day: '09' } });
-    if (zoom === 200) await doubleText(page);
-    await expect(page.locator('#booking-complete-reminder')).toBeVisible();
-    await page.locator('#booking-complete-reminder').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(700);
-    await info.attach(`complete-${width}-${zoom}`, { body: await page.screenshot(), contentType: 'image/png' });
-  });
