@@ -72,6 +72,8 @@ let calendarAnswer: number | undefined;
 /** What reading a deleted event, or this many events that are there, gets. */
 let deletedAnswer: number;
 let missedReads: number;
+/** How many updates of an event Google makes without saying anything. */
+let silentWrites: number;
 let oldestToken: number;
 /** What the ids of the mirrors are made with. */
 let pseudonymKey: string;
@@ -152,7 +154,10 @@ function request(url: string, method = 'GET', body = '{}') {
   }
   if (method === 'POST' && stored !== undefined) return reply(409);
   save(id, { ...stored, ...sent, status: 'confirmed' });
-  return reply(200, google.get(id)!.event);
+  if (method === 'POST' || silentWrites === 0)
+    return reply(200, google.get(id)!.event);
+  silentWrites -= 1;
+  return { status: 200, text: '' };
 }
 
 async function deliver(): Promise<void> {
@@ -302,6 +307,7 @@ beforeEach(async () => {
   calendarAnswer = undefined;
   deletedAnswer = 404;
   missedReads = 0;
+  silentWrites = 0;
   oldestToken = 0;
   pseudonymKey = 'p'.repeat(32);
   metrics = new InMemoryWorkerMetrics(() => now);
@@ -939,6 +945,29 @@ describe('a refusal while the event is something no sync has read', () => {
       });
     await deliver();
     expect(starts()).toBe(BOOKED);
+  });
+});
+
+describe('an update that Google made without saying so', () => {
+  it('is not made again over what staff changed since, before they are asked', async () => {
+    await deliver();
+    await sync();
+    await booking().update({ status: 'completed' });
+    const job = await queueForClinic('outbox_completed');
+    silentWrites = 1;
+    await deliver();
+    change(at(REFUSED));
+    await sync();
+    await deliver();
+    await sync();
+    expect(starts()).toBe(REFUSED);
+    expect(await openCards()).toMatchObject([
+      { kind: 'update_appointment', startsAt: REFUSED }
+    ]);
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      attempts: 1
+    });
   });
 });
 
