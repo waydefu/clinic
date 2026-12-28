@@ -139,6 +139,8 @@ export interface SchedulePublicationState {
    * 漏掉它；有的話 draft 必須明確帶 `closures`（`[]` 才是清空）。
    */
   readonly publishedHasClosures?: boolean;
+  /** 目前已發布的班表；操作紀錄用它算發布前同一段日期有幾格。第一次發布沒有。 */
+  readonly schedule?: Schedule | null;
 }
 
 /** 排班發布只需要知道預約壓在哪一格、是否還未結束。 */

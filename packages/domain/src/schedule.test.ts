@@ -359,6 +359,7 @@ describe('planSchedulePublication', () => {
       expectedVersion?: number;
       currentVersion?: number;
       draft?: Schedule;
+      current?: Schedule;
       appointments?: { id: string; slotId: string; status: string }[];
     } = {}
   ) =>
@@ -373,7 +374,10 @@ describe('planSchedulePublication', () => {
       },
       {
         publishedVersion: overrides.currentVersion ?? 1,
-        publishedAt: '2026-07-21T00:00:00.000Z'
+        publishedAt: '2026-07-21T00:00:00.000Z',
+        ...(overrides.current === undefined
+          ? {}
+          : { schedule: overrides.current })
       },
       [],
       overrides.appointments ?? []
@@ -393,6 +397,22 @@ describe('planSchedulePublication', () => {
       withExtraOpen('2026-07-18', '09:00', '11:00')
     ])
       expect(publish({ draft }).publishedVersion).toBe(2);
+  });
+
+  it('counts the times before over the same days, under the hours published then', () => {
+    // An extra opening after the generated days counts in neither number.
+    const before = publish({
+      current: withExtraOpen('2030-04-06', '14:00', '15:00')
+    });
+    const same = publish().slots.length;
+    expect(before.auditEvent).toMatchObject({
+      before: { version: 1, slotCount: same },
+      after: { version: 2, slotCount: same }
+    });
+    expect(
+      publish({ current: { ...publish().schedule, weeklyAvailability: [] } })
+        .auditEvent
+    ).toMatchObject({ before: { slotCount: 0 }, after: { slotCount: same } });
   });
 
   it('bumps the version and records the change of scale in audit', () => {

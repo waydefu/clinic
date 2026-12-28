@@ -19,6 +19,7 @@ import {
 } from '@nestjs/platform-fastify';
 import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 
+import { AnnouncementController } from '../../announcement/announcement.controller.js';
 import { AppointmentController } from '../../appointments/appointment.controller.js';
 import { CalendarPilotSessionController } from '../../auth/calendar-pilot-session.controller.js';
 import { CALENDAR_PILOT_SESSIONS } from '../../calendar/calendar-pilot.tokens.js';
@@ -347,6 +348,8 @@ describe('which real handlers are readable during a pause', () => {
     expect(marked(ConsultantController)).toEqual(['list']);
     // `GET schedule` only: slots is the customer's own read.
     expect(marked(ScheduleController)).toEqual(['read']);
+    // The draft only: the published words are the customer's own read.
+    expect(marked(AnnouncementController)).toEqual(['readDraft']);
     expect(marked(CalendarPilotSessionController)).toEqual([
       'clientConfig',
       'me'

@@ -25,7 +25,11 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
-import { OPEN_STATUSES, type Schedule } from '@beauessence/domain';
+import {
+  OPEN_STATUSES,
+  type Schedule,
+  type StructuredLog
+} from '@beauessence/domain';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 const projectId = LOCAL_FIREBASE_PROJECT_ID;
@@ -845,6 +849,93 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
       code: 'IDEMPOTENCY_KEY_REUSED'
     });
     expect(await publishedVersion()).toBe(2);
+  });
+
+  describe('a stored row nobody can read', () => {
+    const logs: StructuredLog[] = [];
+    const listening = () =>
+      new FirestoreScheduleRepository(db, { emit: (log) => logs.push(log) });
+    const again = () =>
+      publishRequest({
+        draft: schedule,
+        expectedVersion: 1,
+        key: 'publish_beside_unreadable'
+      });
+    beforeEach(() => {
+      logs.length = 0;
+    });
+
+    // 發布用不到時段的內容；一格讀不懂不能讓主管整個改不了營業時間。
+    it('does not stop a publication when it is a slot, and leaves a line', async () => {
+      await publishFirstSchedule();
+      for (const id of [SLOT_ID, 'slot_20300102_1230'])
+        await db
+          .collection(COLLECTIONS.slots)
+          .doc(id)
+          .set({ kind: 'nonsense', startsAt: '2030-01-02T04:00:00.000Z' });
+      await expect(listening().publish(again())).resolves.toMatchObject({
+        publishedVersion: 2
+      });
+      expect(logs).toMatchObject([
+        {
+          operation: 'slot_list_read',
+          result: 'error',
+          errorCode: 'INTERNAL_ERROR',
+          correlationId: SLOT_ID,
+          rowCount: 2
+        }
+      ]);
+    });
+
+    // 讀不懂的那一筆可能正好落在要關掉的時段：不能放行，也不是主管填錯。
+    it('stops it as a system failure when it is an open booking', async () => {
+      await publishFirstSchedule();
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc('appointment_unreadable')
+        .set({
+          patientId: 'patient_schedule_001',
+          slotId: 7,
+          bookingKind: 'initial',
+          status: 'confirmed'
+        });
+      const error: unknown = await listening()
+        .publish(again())
+        .catch((reason: unknown) => reason);
+      expect(mapErrorToApiResponse(error, 'corr_row')).toMatchObject({
+        status: 500,
+        body: { error: { code: 'INTERNAL_ERROR' } }
+      });
+      expect(await publishedVersion()).toBe(1);
+    });
+  });
+
+  it('records how many times the hours before and after hold, not how many are booked', async () => {
+    const event = async (version: number) =>
+      (
+        await db
+          .collection(COLLECTIONS.auditEvents)
+          .doc(`audit_schedule_v${version}`)
+          .get()
+      ).data();
+    await publishFirstSchedule();
+    const first = await event(1);
+    expect(first).toMatchObject({ before: { version: 0, slotCount: 0 } });
+    const { slotCount } = first?.['after'] as { slotCount: number };
+    expect(slotCount).toBeGreaterThan(1);
+    // One slot row exists: the one that is booked.
+    await bookings.reserve(bookingRequest());
+    await schedules.publish(
+      publishRequest({
+        draft: schedule,
+        expectedVersion: 1,
+        key: 'publish_the_same_hours'
+      })
+    );
+    expect(await event(2)).toMatchObject({
+      before: { version: 1, slotCount },
+      after: { version: 2, slotCount }
+    });
   });
 
   it('blocks orphaning publication for every domain OPEN_STATUSES value (D-07)', async () => {

@@ -23,6 +23,10 @@ import {
 import { admitResponse } from '../platform/contracts/response-contract.js';
 import { deriveClientIp } from '../platform/runtime/client-ip.js';
 import {
+  assertStaffWhilePaused,
+  ReadableDuringMaintenance
+} from '../platform/runtime/maintenance.guard.js';
+import {
   WP_B2_RATE_LIMITER,
   WpB2RateLimiter
 } from '../platform/runtime/wp-b2-rate-limiter.js';
@@ -33,7 +37,8 @@ export const ANNOUNCEMENT_APPLICATION = 'AnnouncementApplicationService';
 /**
  * `GET` is the customer's read and so is anonymous; it is not marked readable
  * during a pause, so a paused booking page also hides it. The draft and the
- * save are for managers and maintainers only.
+ * save are for managers and maintainers only; during a pause they can still
+ * read the draft, not save it (OWNER-ANSWERS-2026-12-17).
  */
 @Controller('announcement')
 export class AnnouncementController {
@@ -61,6 +66,7 @@ export class AnnouncementController {
       () => this.authenticator.authenticate(request)
     );
     request.authentication = authentication;
+    assertStaffWhilePaused(request, authentication);
     await this.rateLimiter.assertRequest({
       ip: deriveClientIp(request),
       actorId: authentication.actorId,
@@ -80,6 +86,7 @@ export class AnnouncementController {
   }
 
   @Get('draft')
+  @ReadableDuringMaintenance()
   public async readDraft(@Req() request: AuthenticatableRequest) {
     const authentication = await this.admit(request, false);
     return admitResponse(

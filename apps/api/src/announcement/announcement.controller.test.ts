@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 
 import { Module } from '@nestjs/common';
-import { APP_FILTER, NestFactory } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import {
   FastifyAdapter,
   type NestFastifyApplication
@@ -21,6 +21,12 @@ import type { CandidateRole } from '../platform/authorization/rbac.js';
 import { createAnnouncementAuthorizationPolicy } from '../platform/authorization/rbac-appointment-policy.js';
 import { ApiExceptionFilter } from '../platform/errors/api-exception.filter.js';
 import { DomainError } from '@beauessence/domain';
+import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
+import {
+  ControlledMaintenanceGate,
+  MAINTENANCE_GATE
+} from '../platform/runtime/maintenance-gate.js';
+import { MaintenanceGuard } from '../platform/runtime/maintenance.guard.js';
 import { WP_B2_RATE_LIMITER } from '../platform/runtime/wp-b2-rate-limiter.js';
 import { AnnouncementApplicationService } from './announcement.application-service.js';
 import {
@@ -62,6 +68,7 @@ const repository = {
   )
 };
 const logs: StructuredLog[] = [];
+let paused = false;
 const assertRequest = vi.fn(() => Promise.resolve());
 
 const authenticator: AppointmentAuthenticator = {
@@ -77,6 +84,21 @@ const authenticator: AppointmentAuthenticator = {
   controllers: [AnnouncementController],
   providers: [
     { provide: APP_FILTER, useClass: ApiExceptionFilter },
+    { provide: APP_GUARD, useClass: MaintenanceGuard },
+    {
+      provide: MAINTENANCE_GATE,
+      useFactory: () =>
+        new ControlledMaintenanceGate(
+          new SharedMaintenanceControl(
+            () =>
+              Promise.resolve({
+                underMaintenance: paused,
+                expiresAtUtc: '2029-12-01T00:00:00.000Z'
+              }),
+            () => '2026-12-20T02:00:00.000Z'
+          )
+        )
+    },
     { provide: APPOINTMENT_AUTHENTICATOR, useValue: authenticator },
     {
       provide: ANNOUNCEMENT_APPLICATION,
@@ -155,6 +177,42 @@ describe('AnnouncementController', () => {
     title: '休診通知',
     body: '下週一休診。',
     ...over
+  });
+
+  // OWNER-ANSWERS-2026-12-17：暫停時已登入的員工可以看，不能改。
+  describe('while the booking page is paused', () => {
+    beforeEach(() => {
+      paused = true;
+    });
+    afterEach(() => {
+      paused = false;
+    });
+
+    it('lets a manager and a maintainer read the draft', async () => {
+      repository.read.mockImplementation(() => Promise.resolve(DRAFT));
+      for (const role of ['manager', 'system_admin']) {
+        const response = await call('GET', '/draft', role);
+        expect(response.statusCode).toBe(200);
+        expect(response.headers['x-clinic-maintenance']).toBe('on');
+        expect(response.body).toContain(DRAFT.title);
+      }
+    });
+
+    it('saves nothing, and shows nothing to anybody else', async () => {
+      repository.read.mockImplementation(() => Promise.resolve(DRAFT));
+      const answers = [
+        await call('PUT', '', 'manager', body()),
+        await call('GET', '/draft'),
+        await call('GET', '/draft', 'patient'),
+        await call('GET')
+      ];
+      expect(answers.map(({ statusCode }) => statusCode)).toEqual([
+        503, 503, 503, 503
+      ]);
+      expect((await call('GET', '/draft', 'front_desk')).statusCode).toBe(403);
+      expect(repository.read).not.toHaveBeenCalled();
+      expect(repository.save).not.toHaveBeenCalled();
+    });
   });
 
   describe('GET /v1/announcement (anyone)', () => {

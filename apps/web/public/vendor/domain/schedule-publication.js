@@ -98,7 +98,11 @@ export function planSchedulePublication(request, current, existingSlots, appoint
             resourceId: 'schedule',
             before: {
                 version: current.publishedVersion,
-                slotCount: existingSlots.length
+                // The same days under the hours that were published, so that the two
+                // numbers of one line can be compared.
+                slotCount: current.schedule == null
+                    ? 0
+                    : planSlots(current.schedule, [], request.slotGeneration).length
             },
             after: { version: publishedVersion, slotCount: slots.length },
             context: request.audit

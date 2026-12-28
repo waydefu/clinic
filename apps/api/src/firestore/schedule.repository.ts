@@ -63,6 +63,19 @@ function slotGenerationWindow(
 }
 
 /**
+ * An open booking the publication could take the time away from. One that cannot
+ * be read may be exactly that one, so nothing is published over it; it is the
+ * store's fault, not the manager's (as 400 nobody would be told).
+ */
+function openAppointmentOf(document: DocumentSnapshot) {
+  try {
+    return parseAppointmentSnapshot(document.id, document.data());
+  } catch {
+    throw new Error('An open appointment is unreadable.');
+  }
+}
+
+/**
  * Persists the clinic published grid. Slot occupancy stays on sparse `slots`
  * documents; publication does not rewrite the whole horizon in one
  * transaction (Firestore's 500-write cap).
@@ -154,7 +167,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
       );
       const appointments: ScheduledAppointmentSnapshot[] =
         openAppointmentDocuments.docs.map((document) => {
-          const parsed = parseAppointmentSnapshot(document.id, document.data());
+          const parsed = openAppointmentOf(document);
           return {
             id: parsed.id,
             slotId: parsed.slotId,
@@ -175,9 +188,24 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
           .where('startsAt', '>=', slotWindow.startsAtFrom)
           .where('startsAt', '<', slotWindow.startsAtBefore)
       );
-      const existingSlots: SlotSnapshot[] = slotDocuments.docs.map((document) =>
-        parseSlotSnapshot(document.id, document.data())
-      );
+      // Read for the check at commit. The hours come from the draft, so a row
+      // nobody can read changes nothing here and must not keep the manager from
+      // publishing; it leaves the same line as in the grid.
+      const existingSlots: SlotSnapshot[] = [];
+      const unreadable: string[] = [];
+      for (const document of slotDocuments.docs)
+        try {
+          existingSlots.push(parseSlotSnapshot(document.id, document.data()));
+        } catch {
+          unreadable.push(document.id);
+        }
+      if (unreadable[0] !== undefined)
+        emitUnreadableRow(
+          this.logger,
+          'slot_list_read',
+          unreadable[0],
+          unreadable.length
+        );
 
       let plan: ReturnType<typeof planSchedulePublication>;
       try {
@@ -186,7 +214,8 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
           {
             publishedVersion: current.publishedVersion,
             publishedAt: current.publishedAt,
-            publishedHasClosures: (current.schedule?.closures?.length ?? 0) > 0
+            publishedHasClosures: (current.schedule?.closures?.length ?? 0) > 0,
+            schedule: current.schedule
           },
           existingSlots,
           appointments
