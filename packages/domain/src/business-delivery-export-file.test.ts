@@ -256,7 +256,7 @@ describe('counter note in the export (CSV-STAFF-NOTE-2026-12-01)', () => {
     ['@SUM', "'@SUM"],
     ['\u0001=1+1', "'=1+1"],
     ['\u0000\u001f\u007f\u0085=1+1', "'=1+1"],
-    ['\t=1+1', "'\t=1+1"],
+    ['\t=1+1', '"\'\t=1+1"'],
     ['\r=1+1', '"\'\n=1+1"'],
     ['\u200b=1+1', "'\u200b=1+1"],
     ['\u202e\u2060 =1+1', "'\u202e\u2060 =1+1"],
@@ -277,7 +277,11 @@ describe('counter note in the export (CSV-STAFF-NOTE-2026-12-01)', () => {
   it.each([
     ['客人說 3-5 點方便', '客人說 3-5 點方便'],
     ['第一行\r\n第二行', '"第一行\n第二行"'],
-    ['欄位\t內容', '欄位\t內容'],
+    // Quoted, so that a program splitting on tabs or semicolons keeps the cell
+    // whole and never sees a second half that begins with a formula character.
+    ['欄位\t=1+1', '"欄位\t=1+1"'],
+    ['甲;=1+1', '"甲;=1+1"'],
+    ['甲；乙', '甲；乙'],
     ['合\u0007成', '合成'],
     ['', '']
   ])('leaves %j as it reads', (value, printed) => {

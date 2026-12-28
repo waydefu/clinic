@@ -183,7 +183,9 @@ function safeCellText(value: BusinessExportCell): string {
 
 function csvCell(value: BusinessExportCell): string {
   const text = safeCellText(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  // Tabs and semicolons too: a program that splits on them would otherwise cut
+  // the cell, and its second half may begin with a formula character.
+  return /[",;\t\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 /**
