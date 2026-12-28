@@ -24,7 +24,10 @@ import {
   PATIENT_COLLECTIONS
 } from '../../apps/api/src/patients/patient-directory.js';
 import { createRbacAppointmentPolicy } from '../../apps/api/src/platform/authorization/rbac-appointment-policy.js';
-import { mapErrorToApiResponse } from '../../apps/api/src/platform/errors/api-error.js';
+import {
+  AuthorizationDeniedError,
+  mapErrorToApiResponse
+} from '../../apps/api/src/platform/errors/api-error.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -406,6 +409,26 @@ describe('the instruction after a visit', () => {
     expect(await everything()).toBe(before);
   });
 
+  it('can still be put right when its stored date cannot be read', async () => {
+    // The page shows no date for it, and that is what it sends back.
+    await instruct('不是日期');
+    await expect(
+      record('not_required', { decision: 'required', dueAt: null })
+    ).resolves.toMatchObject({ decision: 'not_required' });
+  });
+
+  it('says that the visit is gone, not that somebody changed the instruction', async () => {
+    await instruct(null);
+    await row().delete();
+    await expect(
+      record('not_required', { decision: 'required', dueAt: null })
+    ).rejects.toMatchObject({ code: 'APPOINTMENT_NOT_FOUND' });
+    await db.collection(COLLECTIONS.followUps).doc(VISIT).delete();
+    await expect(
+      record('not_required', { decision: 'required', dueAt: null })
+    ).rejects.toMatchObject({ code: 'APPOINTMENT_NOT_FOUND' });
+  });
+
   it('is changed by someone who saw it, by the same answer, and by an older page', async () => {
     const dueAt = '2030-10-30T04:15:00.000Z';
     await instruct(dueAt);
@@ -544,6 +567,43 @@ describe('the counter note of a staff booking', () => {
       create(STAFF, { ...NOTE, noteText: '改過的備註' })
     ).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
     expect(await booked()).toMatchObject(NOTE);
+  });
+
+  it('needs the right to write notes, not only to book', async () => {
+    const policy = createRbacAppointmentPolicy(
+      (context) => context.actorRole as never
+    );
+    const service = new AppointmentApplicationService(
+      new FirestoreBookingRepository(db, { syntheticUnpublishedSlots: true }),
+      {
+        ...policy,
+        assertCanUpdateNotes: () =>
+          Promise.reject(new AuthorizationDeniedError())
+      },
+      { next: () => 'appointment_with_note' },
+      { nowUtc: () => BEFORE },
+      { next: () => 'corr_note' },
+      new FirestorePatientDirectory(db)
+    );
+    const send = (note: { noteText?: string }) =>
+      service.create(
+        {
+          idempotencyKey: 'booking-idempotency-0902',
+          slotId: LATER,
+          serviceId: 'service_snoring',
+          bookingKind: 'initial',
+          onBehalfPatientId: PATIENT,
+          ...note
+        },
+        STAFF
+      );
+    await expect(send({ noteText: '合成備註' })).rejects.toBeInstanceOf(
+      AuthorizationDeniedError
+    );
+    expect(await booked()).toBeUndefined();
+    await expect(send({})).resolves.toMatchObject({
+      appointmentId: 'appointment_with_note'
+    });
   });
 
   it('leaves no field when it says nothing', async () => {

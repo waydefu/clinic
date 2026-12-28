@@ -1,5 +1,6 @@
 import {
   APPOINTMENT_STATUS_LABELS,
+  isUtcIsoTimestamp,
   taipeiInstant,
   type AppointmentSnapshot,
   type ExistingFollowUpSnapshot,
@@ -69,7 +70,17 @@ export function assertFollowUpAsSeen(
 ): void {
   const { seenFollowUp: seen } = request;
   if (seen === undefined) return;
-  const current = stored ?? null;
+  // An unreadable date is on the page as none, so it is compared as none.
+  const current =
+    stored === undefined
+      ? null
+      : {
+          ...stored,
+          dueAt:
+            stored.dueAt !== null && isUtcIsoTimestamp(stored.dueAt)
+              ? stored.dueAt
+              : null
+        };
   if (isSameInstruction(current, seen)) return;
   const wanted = {
     decision: request.decision,
