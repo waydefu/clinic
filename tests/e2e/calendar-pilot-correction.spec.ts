@@ -623,7 +623,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     // A new session may only be issued after the previous teardown settled.
     await expect
       .poll(() =>
-        logoutControl!.evaluate(
+        logoutControl.evaluate(
           (node) => (node as HTMLElement).dataset.busy !== 'true'
         )
       )
@@ -4698,7 +4698,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       );
       await page.goto(MAINTAINER_URL);
       const form = page.locator('[data-appointment-form]');
-      const old = (await form.elementHandle())!;
+      const old = await form.elementHandle();
       await form.getByRole('button').click();
       await asked.promise;
       // 等的時候取消另一筆：整頁重畫，剛才那張表單換成新的。
@@ -7470,7 +7470,7 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
       await expect.poll(() => state.acknowledged).toEqual([mine.appointmentId]);
       await expect(one(page)).toHaveCount(0);
       // 記住畫面上這一個區塊，等它整個換掉才算重畫好。
-      const old = (await page.locator('[data-undelivered]').elementHandle())!;
+      const old = await page.locator('[data-undelivered]').elementHandle();
       released.resolve();
       await expect
         .poll(() => old.evaluate((node) => node.isConnected))
@@ -10302,7 +10302,7 @@ test.describe('CAL-PILOT nothing moves under a held button', () => {
   ) {
     const press = await pressOn(page, target, hand);
     const clicks = await watchClicks(page, target);
-    const node = (await target.elementHandle())!;
+    const node = await target.elementHandle();
     const at = () =>
       node.evaluate((element) => {
         const { x, y } = element.getBoundingClientRect();
