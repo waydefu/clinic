@@ -233,8 +233,6 @@ test.describe('待處理狀態', () => {
   test('送出期間按鈕會換成忙碌文字，且不設 aria-busy', async ({ page }) => {
     await suppressDailyNotice(page);
     await page.goto('/staff');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
     await page.locator('#login-account').fill('admin');
     await page.locator('#login-password').fill('beauessence-admin');
 
