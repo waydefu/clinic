@@ -10,9 +10,9 @@ export type Failure = (typeof FAILURES)[number];
  * 讓符合 `file` 的檔案下載失敗，直到 `repair()`。「斷線」不經過攔截：另外開一個
  * 伺服器轉送原本的網站，輪到那個檔案就直接切斷，所以要從 `origin` 打開頁面。
  *
- * 那個伺服器不留連線，每個請求都用新的連線。留著的連線被切斷時，Linux 上的 WebKit
- * 會自己換一條再送，它的連線庫 libsoup 3.7.1 以前有臭蟲（9ba1243a），整個網路程序
- * 會當掉，重新整理就報「internal error」。iPhone 和 Mac 不用這個連線庫。
+ * 那個伺服器不留連線，每個請求都用新的連線。切斷重複使用的連線時，Linux 上的 WebKit
+ * 會換一條再送，它用的 libsoup 有時會讓整個網路程序當掉，重新整理就報「internal
+ * error」。iPhone 和 Mac 的 Safari 不用 libsoup，不會遇到。
  */
 export async function failing(page: Page, how: Failure, file: RegExp) {
   const site = test.info().project.use.baseURL;

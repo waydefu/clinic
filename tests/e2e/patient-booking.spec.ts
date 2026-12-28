@@ -19,10 +19,9 @@ import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
 import { linesOf, pulledDown } from './support/line-breaks.js';
 import { doubleText } from './support/text-size.js';
 import { FAILURES, failing } from './support/failing-file.js';
-import { probe } from './support/zz-probe';
 
-for (const turn of Array.from({ length: 50 }, (_, i) => i + 1)) for (const how of FAILURES)
-  test(`${turn} 預約頁的程式沒有下載到（${how}）：網路好了，客人重新整理就打得開`, async ({
+for (const how of FAILURES)
+  test(`預約頁的程式沒有下載到（${how}）：網路好了，客人重新整理就打得開`, async ({
     page
   }) => {
     const site = await failing(page, how, /\/patient-app[^/]*\.js/);
@@ -2893,21 +2892,3 @@ test.describe('瀏覽器的返回', () => {
     await expect(step(page, 2)).toBeVisible();
   });
 });
-
-/* 暫時的實驗，查完就刪。 */
-for (const [name, options] of Object.entries({
-  'close-asked': { close: true, times: 50 },
-  'close-none': { close: true, theme: 'none', times: 15 },
-  'close-rst': { close: true, how: 'rst', times: 25 },
-  'close-slow-now': { close: true, slow: 1500, times: 15 },
-  'close-slow-keepalive': {
-    close: true,
-    slow: 1500,
-    theme: 'keepalive',
-    times: 15
-  },
-  'keep-none': { theme: 'none', times: 25 },
-  'keep-503': { how: '503', times: 25 },
-  'keep-asked': { times: 25 }
-}))
-  test(`實驗 ${name}`, async () => probe(name, options));
