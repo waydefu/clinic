@@ -1107,6 +1107,19 @@ describe('the person on Calendar review cards', () => {
       await left();
     });
 
+    // 合併以後姓名留這次填的，兩筆的寫法常常不一樣；還是同一個人。
+    it('also when the two records write the name in another way', async () => {
+      await others()
+        .doc('patient_ret_in_use')
+        .update({ name: '合成患者甲新名' });
+      await seedPatient({ archived: true });
+      await others()
+        .doc(PATIENT_ID)
+        .update({ retiredIntoPatientId: 'patient_ret_in_use' });
+      await repository.permanentlyDelete(deletion);
+      await left();
+    });
+
     it('clears them once that one is archived as well', async () => {
       await others()
         .doc('patient_ret_in_use')
