@@ -74,6 +74,10 @@ export const ContactRowSchema = z
       .optional(),
     /** Since when: the clinic's change, or the last change to the follow-up state. */
     openedAt: UtcIsoTimestampSchema.optional(),
+    /**
+     * What the last call came to. A follow-up row keeps it from before the
+     * booking that fell through, also while its own `revision` is still 0.
+     */
     lastOutcome: ContactOutcomeSchema.optional(),
     lastOutcomeAt: UtcIsoTimestampSchema.optional(),
     nextCallOn: ContactNextCallOnSchema.optional()

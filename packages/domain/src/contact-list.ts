@@ -183,6 +183,11 @@ export function changeRequestedByOf(input: {
   return input.declared ?? 'clinic';
 }
 
+/** The end of a Taipei calendar day. */
+function endOfDay(date: string): string {
+  return new Date(ms(`${date}T00:00:00+08:00`) + 86_400_000).toISOString();
+}
+
 export type AppointmentContactChange = 'reschedule' | 'cancel' | 'visit';
 
 /**
@@ -278,7 +283,12 @@ export function reopenContactAfterArrival(input: {
     existing.lastOutcomeAt === arrivedAt
   )
     return undefined;
-  const openUntil = laterOf(existing.previousStartsAt, input.startsAt);
+  const openUntil = laterOf(
+    laterOf(existing.previousStartsAt, input.startsAt),
+    existing.nextCallOn === undefined
+      ? undefined
+      : endOfDay(existing.nextCallOn)
+  );
   if (openUntil === undefined || ms(openUntil) <= ms(now)) return undefined;
   return {
     ...without(existing, 'settledAt'),
@@ -384,6 +394,8 @@ function isOpen(target: ContactPlanTarget, record: ContactRecord): boolean {
  * Registers the result of a call. The caller passes the record as stored (for a
  * follow-up, already filtered to the current round). reached and
  * do_not_contact end this one contact; a later clinic change opens a new one.
+ * A promised day keeps an appointment's contact to the end of that day, also
+ * when the visit is over by then (OWNER-ANSWERS-2026-12-28).
  */
 export function planContactOutcome(input: {
   readonly target: ContactPlanTarget;
@@ -421,7 +433,9 @@ export function planContactOutcome(input: {
     ...(nextCallOn === undefined ? {} : { nextCallOn })
   };
   const record = accepts
-    ? updated
+    ? input.target.kind === 'appointment' && nextCallOn !== undefined
+      ? { ...updated, openUntil: laterOf(base.openUntil, endOfDay(nextCallOn)) }
+      : updated
     : {
         ...(input.target.kind === 'appointment'
           ? without(updated, 'openUntil')
@@ -429,6 +443,36 @@ export function planContactOutcome(input: {
         settledAt: now
       };
   return { ok: true, record, open: isOpen(input.target, record) };
+}
+
+/**
+ * The follow-up record after a call about the visit the clinic cancelled, so
+ * the row that takes its place says the patient was called
+ * (OWNER-ANSWERS-2026-12-28). The follow-up itself stays to be booked;
+ * `undefined` leaves one that is already finished alone.
+ */
+export function carryCallToFollowUp(input: {
+  readonly target: Extract<ContactPlanTarget, { kind: 'follow_up' }>;
+  /** Already filtered to the current round. */
+  readonly existing: ContactRecord | undefined;
+  readonly call: Pick<
+    ContactRecord,
+    'lastOutcome' | 'lastOutcomeAt' | 'nextCallOn'
+  >;
+}): ContactRecord | undefined {
+  const { existing, call } = input;
+  if (existing?.settledAt !== undefined) return undefined;
+  return {
+    ...without(baseRecord(input.target, existing), 'nextCallOn'),
+    revision: (existing?.revision ?? 0) + 1,
+    ...(call.lastOutcome === undefined
+      ? {}
+      : { lastOutcome: call.lastOutcome }),
+    ...(call.lastOutcomeAt === undefined
+      ? {}
+      : { lastOutcomeAt: call.lastOutcomeAt }),
+    ...(call.nextCallOn === undefined ? {} : { nextCallOn: call.nextCallOn })
+  };
 }
 
 /** Changes who follows the contact; `null` clears it. */

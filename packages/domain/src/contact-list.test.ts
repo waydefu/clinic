@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  carryCallToFollowUp,
   changeRequestedByOf,
   contactOwnerOf,
   contactReasonFitsStatus,
@@ -384,6 +385,47 @@ describe('planContactOutcome', () => {
     ).toBe(false);
   });
 
+  // OWNER-ANSWERS-2026-12-28：約好改天再打的，留到約好的那一天。
+  it('keeps the contact to the end of the promised day in Taipei, even past the visit', () => {
+    const after = (
+      existing: ContactRecord,
+      outcome: 'call_later' | 'no_answer',
+      nextCallOn?: string,
+      now = NOW
+    ) => {
+      const plan = planContactOutcome({
+        target: APPOINTMENT,
+        existing,
+        expectedRevision: existing.revision,
+        outcome,
+        nextCallOn,
+        now
+      });
+      if (!plan.ok) throw new Error(plan.reason);
+      return plan.record;
+    };
+    for (const outcome of ['call_later', 'no_answer'] as const) {
+      const promised = after(OPEN, outcome, '2026-12-28');
+      expect(promised.openUntil).toBe('2026-12-28T16:00:00.000Z');
+      expect(
+        isAppointmentContactOpen(promised, '2026-12-28T15:59:59.000Z')
+      ).toBe(true);
+      expect(
+        isAppointmentContactOpen(promised, '2026-12-28T16:00:00.000Z')
+      ).toBe(false);
+    }
+    // Nobody answers on that day either: still there until it is over.
+    const promised = after(OPEN, 'call_later', '2026-12-28');
+    expect(
+      after(promised, 'no_answer', undefined, '2026-12-28T04:00:00.000Z')
+        .openUntil
+    ).toBe('2026-12-28T16:00:00.000Z');
+    // A day before the visit does not cut it short.
+    expect(after(OPEN, 'call_later', '2026-12-21').openUntil).toBe(
+      OPEN.openUntil
+    );
+  });
+
   it('starts a follow-up record at revision 0 bound to the round', () => {
     const result = planContactOutcome({
       target: ROUND,
@@ -411,6 +453,50 @@ describe('planContactOutcome', () => {
       now: NOW
     });
     expect(settled).toMatchObject({ ok: true, open: false });
+  });
+});
+
+describe('carryCallToFollowUp', () => {
+  const CALL = {
+    lastOutcome: 'reached',
+    lastOutcomeAt: NOW
+  } as const;
+  it('says on the follow-up what the call about the cancelled visit came to', () => {
+    expect(
+      carryCallToFollowUp({ target: ROUND, existing: undefined, call: CALL })
+    ).toEqual({
+      revision: 1,
+      sourceAppointmentId: 'appt_src',
+      sourceFollowUpId: 'fu_src',
+      ...CALL
+    });
+    expect(
+      carryCallToFollowUp({
+        target: ROUND,
+        existing: {
+          revision: 4,
+          sourceAppointmentId: 'appt_src',
+          ownerConsultantId: 'consultant_001',
+          nextCallOn: '2026-12-21'
+        },
+        call: { ...CALL, lastOutcome: 'no_answer' }
+      })
+    ).toEqual({
+      revision: 5,
+      sourceAppointmentId: 'appt_src',
+      ownerConsultantId: 'consultant_001',
+      ...CALL,
+      lastOutcome: 'no_answer'
+    });
+  });
+  it('leaves a follow-up that is already finished alone', () => {
+    expect(
+      carryCallToFollowUp({
+        target: ROUND,
+        existing: { revision: 1, settledAt: NOW },
+        call: CALL
+      })
+    ).toBeUndefined();
   });
 });
 

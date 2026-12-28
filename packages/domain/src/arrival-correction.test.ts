@@ -187,6 +187,11 @@ describe('reopenContactAfterArrival', () => {
     expect(reopen()).toEqual({ ...open, revision: 3 });
   });
 
+  it('gives back one that was kept for a promised call after the visit', () => {
+    const existing = { ...closed, nextCallOn: '2030-01-20' };
+    expect(reopen({ existing })?.openUntil).toBe('2030-01-20T16:00:00.000Z');
+  });
+
   it.each([
     ['closed at another time', { arrivedAt: SAME_DAY }],
     ['still open', { existing: open }],
