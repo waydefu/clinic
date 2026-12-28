@@ -61,9 +61,28 @@ export const phraseBreaks = (html) => {
         )
         .join('');
 };
-// 一句話裡不拆開的小段：年、月日、星期、時間、「30 分」這種數字和單位，以及引號裡的名稱。
-const WHOLE =
-  /(\d{4}年|\d{1,2}月\d{1,2}日|週[一二三四五六日]|（.）|\d{1,2}:\d{2}|\d+ (?:分鐘|小時|個月|個字|[分位筆項天字])|「[^「」]{1,16}」[，。、；：）]?)/;
+// 日期連著星期（後面可能還有時間）、「12/31 14:00」、「更新於 14:05」：一塊，放大到放不下才從
+// 小段之間換行。前後的括號與標點放在同一塊，才不會自己留在行尾或掉到行首；中間的空格換成不斷行
+// 的空格。
+const DAY = String.raw`\d{1,2}月\d{1,2}日`;
+const TIME = String.raw`\d{1,2}:\d{2}`;
+const MARK = '[，。、；：）]*';
+const BEFORE_TIME = String.raw`\d{1,2}/\d{1,2}|更新於`;
+const WHEN = `（?(?:${DAY}（.）(?:${TIME})?|(?:${BEFORE_TIME}) ${TIME})${MARK}`;
+const WHEN_CLASS = 'phrase is-when';
+const WHEN_ONLY = new RegExp(`^${WHEN}$`);
+const WHEN_PARTS = new RegExp(
+  `(（?(?:${DAY}|${BEFORE_TIME})|（.）${MARK}|${TIME}${MARK})`,
+  'g'
+);
+// 訊息裡最常見的詞。瀏覽器不會斷中文的詞，沒寫在這裡的還是可能從中間斷。
+const WORDS =
+  '患者|客人|預約|時段|回診|看診|到診|爽約|完成|取消|登錄|不能|日曆';
+// 一句話裡不拆開的小段：年、日期、星期、時間、「30 分」這種數字和單位、常見的詞，以及引號裡
+// 的名稱。
+const WHOLE = new RegExp(
+  String.raw`(\d{4}年|${WHEN}|${DAY}|週[一二三四五六日]|（.）|${TIME}|\d+ (?:分鐘|小時|個月|個字|[分位筆項天字])|${WORDS}|「[^「」]{1,16}」${MARK})`
+);
 /**
  * 訊息那一類的句子照一般中文換行，只有上面那幾種小段整個一起換到下一行。引號裡的名稱放大後
  * 可能比整行還寬，所以是 phrase（放不下才在裡面斷），不是 nowrap；後面的標點放在同一塊，才不會
@@ -73,12 +92,14 @@ const phraseParts = (text) =>
   String(text ?? '')
     .split(WHOLE)
     .map((part, index, all) => ({
-      part,
+      part: WHEN_ONLY.test(part) ? part.replace(' ', '\u00a0') : part,
       kind:
         index % 2 === 1
           ? part[0] === '「'
             ? 'phrase'
-            : 'nowrap'
+            : WHEN_ONLY.test(part)
+              ? WHEN_CLASS
+              : 'nowrap'
           : part === '' && index > 0 && index < all.length - 1
             ? 'cut'
             : ''
@@ -88,7 +109,12 @@ export const phraseHtml = (text) =>
     .map(({ part, kind }) => {
       const words = escapeHtml(part);
       if (kind === 'phrase') return phrase(words);
-      return kind === '' ? words : `<span class="${kind}">${words}</span>`;
+      if (kind === '') return words;
+      return `<span class="${kind}">${
+        kind === WHEN_CLASS
+          ? words.replace(WHEN_PARTS, '<span class="nowrap">$1</span>')
+          : words
+      }</span>`;
     })
     .join('');
 /** 同上，直接放進節點；文字照原樣，不經過 HTML。 */
@@ -105,7 +131,10 @@ export const appendPhrases = (node, text, create = document) => {
         ? part || []
         : span(
             kind,
-            ...(kind === 'phrase' ? part.split(GLUED) : [part])
+            ...(kind === 'phrase' || kind === WHEN_CLASS
+              ? part.split(kind === 'phrase' ? GLUED : WHEN_PARTS)
+              : [part]
+            )
               .map((words, index) =>
                 index % 2 ? span('nowrap', words) : words
               )

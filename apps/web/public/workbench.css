@@ -1464,6 +1464,11 @@ a.button {
   content: '\200b';
   content: '\200b' / '';
 }
+/* 月日、星期、時間連成一塊；整塊比一行還寬（放大文字）才從中間換行。 */
+.phrase.is-when > .nowrap + .nowrap::before {
+  content: '\2060';
+  content: '\2060' / '';
+}
 /* styles.css 讓下拉可以比選項文字窄（min-width: 0）；WebKit 不會自己裁掉放不下的
    選項文字，它會撐出頁面的水平捲動（320 寬、文字 200% 時多出 34px，E2b 第四輪 #1）。 */
 select {
