@@ -857,14 +857,20 @@ function fitStatus() {
     '--status-height',
     `${status.offsetHeight}px`
   );
+  const { overflowY, paddingBottom } = getComputedStyle(status);
+  const more = status.scrollHeight - status.clientHeight;
   // 長到要在裡面捲、又沒有按鈕可以停：Tab 停得到，用鍵盤也捲得到底。只給報讀的（縮成 1px、
   // overflow: hidden）不算，不然會停在看不見的地方。
-  const long =
-    status.scrollHeight > status.clientHeight &&
-    getComputedStyle(status).overflowY === 'auto';
+  const long = more > 0 && overflowY === 'auto';
   status.tabIndex = long && !status.querySelector('button') ? 0 : -1;
+  // 下面還有字（只剩底部的空白不算）：最後一行淡掉，才看得出沒有講完（workbench.css）。
+  status.toggleAttribute(
+    'data-more',
+    long && more - status.scrollTop > Number.parseFloat(paddingBottom)
+  );
 }
 new ResizeObserver(fitStatus).observe(elements.status);
+elements.status.addEventListener('scroll', fitStatus, { passive: true });
 
 // 手機底部選單也一樣：只放大文字時它會變高，頁尾的留白跟著實際高度走。鍵盤叫出來、選單
 // 收起時（高度 0）維持原本的留白，頁面不會跳。電腦的側欄不算。

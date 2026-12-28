@@ -840,7 +840,8 @@ a.button {
 /* 全域狀態列：sticky 讓它在整頁任何捲動位置都看得到。長頁面上只放頂端
    等於沒有回饋——操作者在表單位置看不到成功或失敗。top 需讓出上方導覽列。 */
 .status-banner {
-  background: var(--surface);
+  --status-surface: var(--surface);
+  background: var(--status-surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   box-shadow: none;
@@ -907,16 +908,27 @@ a.button {
   width: 1px;
 }
 .status-banner[data-state='success'] {
-  background: var(--success-soft);
+  --status-surface: var(--success-soft);
   color: var(--forest-dark);
 }
 .status-banner[data-state='error'] {
-  background: var(--danger-light);
+  --status-surface: var(--danger-light);
   border-color: var(--danger-line);
   color: var(--danger);
 }
 .status-banner[data-state='error']::before {
   background: var(--danger);
+}
+/* 下面還有字：最後一行淡掉，才看得出沒有講完；捲到底就沒有（admin-bootstrap.js 加上標記）。 */
+.status-banner[data-more] > span::after {
+  background: linear-gradient(to top, var(--status-surface), transparent);
+  bottom: calc(var(--space-xs) * -1);
+  content: '';
+  display: block;
+  height: var(--space-xl);
+  margin-top: calc(var(--space-xl) * -1);
+  pointer-events: none;
+  position: sticky;
 }
 /* 手機橫放時畫面很矮：焦點移到欄位時，也讓開黏著的訊息（直放的在下面 48rem 那一段）。 */
 @media (max-height: 34rem) {
@@ -1319,7 +1331,12 @@ a.button {
   /* 成功或錯誤的結果訊息要留在視窗內（建立預約後表單收起、頁面停在頁尾，
      static 的訊息會在畫面外）；info 狀態維持 static。 */
   .status-banner {
+    /* 只放大文字時，左右的空白不跟著放大，一行才放得下字；一般字級就是原本的大小。 */
+    padding-inline: min(var(--space-sm), 5vw);
     position: static;
+  }
+  .status-banner::before {
+    margin-right: min(var(--space-xs), 4vw);
   }
   .status-banner[data-state='success'],
   .status-banner[data-state='error'] {

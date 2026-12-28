@@ -637,6 +637,14 @@ test.describe('頂端的訊息很長', () => {
       expect(await seen('林淑芬')).toBe(true);
       expect(await seen('。')).toBe(false);
       await expect(status).toHaveAttribute('tabindex', '0');
+      // 下面還有字：最後一行淡掉；捲到底就沒有。
+      const faded = () =>
+        status.evaluate(
+          (node) =>
+            getComputedStyle(node.querySelector('span')!, '::after')
+              .backgroundImage !== 'none'
+        );
+      expect(await faded()).toBe(true);
       const { violations } = await new AxeBuilder({ page })
         .include('#status')
         .analyze();
@@ -644,6 +652,7 @@ test.describe('頂端的訊息很長', () => {
       await status.focus();
       await page.keyboard.press('End');
       await expect.poll(() => seen('。')).toBe(true);
+      await expect.poll(faded).toBe(false);
 
       // 換成短的一句：回到平常的樣子，也從頭開始看。
       await page.unroute('**/v1/bookings/appointment_1/**');
@@ -654,6 +663,44 @@ test.describe('頂端的訊息很長', () => {
         .toBe(0);
       await expect(status).toHaveAttribute('tabindex', '-1');
     });
+
+  test('一般字級：放得下，從頭到尾沒有淡出，也不多一個停下來的地方', async ({
+    page
+  }) => {
+    await open(
+      page,
+      () => ({
+        rows: [booking('appointment_1', '林淑芬', '10:00', 'completed')]
+      }),
+      320,
+      at('14:05')
+    );
+    await refuse(page, REFUSED);
+    // 出現過就記下來：一閃就沒了也算。
+    await page.evaluate(() => {
+      const status = document.querySelector('#status')!;
+      new MutationObserver(() => {
+        if (status.hasAttribute('data-more'))
+          document.body.dataset.everFaded = '';
+      }).observe(status, { attributes: true });
+    });
+    await showPanel(page, 'follow-up-section');
+    await page
+      .locator('[data-followup-row="appointment_1"]')
+      .getByRole('button', { name: '登錄回診' })
+      .click();
+    const form = page.locator('[data-follow-up-form="appointment_1"]');
+    await form.locator('select[name="status"]').selectOption('not_required');
+    await form.locator('.follow-up-submit button').last().click();
+    const status = page.locator('#status');
+    await expect(status).toContainText(REFUSED);
+    await settle(page);
+    await expect(page.locator('body')).not.toHaveAttribute('data-ever-faded');
+    await expect(status).not.toHaveAttribute('tabindex', '0');
+    expect(
+      await status.evaluate((node) => node.scrollHeight - node.clientHeight)
+    ).toBe(0);
+  });
 
   test('手機橫放，改期被拒絕：焦點停在被訊息蓋住的日期，會捲出來', async ({
     page
