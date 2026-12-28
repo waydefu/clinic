@@ -188,13 +188,14 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
     job('outbox_appt_a_arrived_r9', 'appt_a', {
       status: 'completed',
       appointmentStatus: 'arrived',
-      createdAt: AT(9)
+      createdAt: AT(9),
+      settledAt: AT(31)
     });
     expect((await repository.list()).items).toEqual([]);
   });
 
-  it('keeps a refusal listed until a later job wrote after it', async () => {
-    job('outbox_calendar_review_card_a', 'appt_a', {});
+  it('keeps a failure listed until a later job wrote after its last attempt', async () => {
+    job('outbox_appt_a_rescheduled_r1', 'appt_a', {});
     job('outbox_appt_a_rescheduled_r2', 'appt_a', {
       status: 'completed',
       createdAt: AT(5),
@@ -212,9 +213,9 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
   });
 
   it.each([undefined, 'not-a-time'])(
-    'lists a refusal that was tried last at %s, by the time it was made',
+    'lists a failure that was tried last at %s, by the time it was made',
     async (settledAt) => {
-      job('outbox_calendar_review_card_a', 'appt_a', { settledAt });
+      job('outbox_appt_a_rescheduled_r1', 'appt_a', { settledAt });
       expect((await repository.list()).items).toMatchObject([
         { appointmentId: 'appt_a', lastAttemptAt: AT(1) }
       ]);
@@ -233,7 +234,8 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
     });
     job('outbox_appt_a_completed_r3', 'appt_a', {
       status: 'completed',
-      createdAt: AT(9)
+      createdAt: AT(9),
+      settledAt: AT(41)
     });
     expect((await repository.list()).items).toMatchObject([
       { appointmentId: 'appt_a', action: 'update', lastAttemptAt: AT(30) }
@@ -241,7 +243,8 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
     job('outbox_appt_a_rescheduled_r4', 'appt_a', {
       ...moved,
       status: 'completed',
-      createdAt: AT(10)
+      createdAt: AT(10),
+      settledAt: AT(42)
     });
     expect((await repository.list()).items).toEqual([]);
   });

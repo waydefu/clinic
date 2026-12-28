@@ -6,6 +6,10 @@ import { GoogleCalendarClient } from './google-calendar.js';
 const CAL = 'cal_test@example.com';
 const EVENT = 'manualevent01';
 
+/** What reads an event that is gone from a calendar that is there. */
+const GONE = [{ status: 404 }, { status: 200 }, { status: 404 }];
+const isNamed = (url: string) => url.includes(`/events/${EVENT}`);
+
 interface Call {
   url: string;
   method: string;
@@ -105,8 +109,8 @@ describe('GoogleCalendarClient takeover primitives', () => {
     await expect(
       forbidden.client.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
     ).resolves.toEqual({ kind: 'forbidden' });
-    for (const status of [404, 410]) {
-      const gone = client([{ status }]);
+    for (const answers of [[{ status: 404 }, ...GONE], [{ status: 410 }]]) {
+      const gone = client(answers);
       await expect(
         gone.client.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
       ).resolves.toEqual({ kind: 'not_found' });
@@ -161,9 +165,9 @@ describe('GoogleCalendarClient takeover primitives', () => {
   });
 
   it('delete maps 404/410 to gone and 403 to forbidden', async () => {
-    for (const status of [404, 410]) {
+    for (const answers of [[{ status: 404 }, ...GONE], [{ status: 410 }]]) {
       await expect(
-        client([{ status }]).client.deleteTakenOverEvent(CAL, EVENT, '"v3"')
+        client(answers).client.deleteTakenOverEvent(CAL, EVENT, '"v3"')
       ).resolves.toEqual({ kind: 'gone' });
     }
     await expect(
@@ -222,12 +226,81 @@ describe('GoogleCalendarClient takeover primitives', () => {
     });
   });
 
-  it('getEvent returns not_found on 404/410', async () => {
+  it('getEvent returns not_found on 404/410, once the calendar was found', async () => {
     for (const status of [404, 410]) {
-      await expect(
-        client([{ status }]).client.getEvent(CAL, EVENT)
-      ).resolves.toEqual({ kind: 'not_found' });
+      const { client: c, calls } = client([
+        { status },
+        { status: 200 },
+        { status }
+      ]);
+      await expect(c.getEvent(CAL, EVENT)).resolves.toEqual({
+        kind: 'not_found'
+      });
+      expect(calls.map(({ method, url }) => [method, isNamed(url)])).toEqual([
+        ['GET', true],
+        ['GET', false],
+        ['GET', true]
+      ]);
     }
+  });
+
+  it('getEvent does not take one 404 for an event that is gone', async () => {
+    const event = { status: 200, body: JSON.stringify({ etag: '"e1"' }) };
+    await expect(
+      client([{ status: 404 }, { status: 200 }, event]).client.getEvent(
+        CAL,
+        EVENT
+      )
+    ).resolves.toMatchObject({ kind: 'found', etag: '"e1"' });
+  });
+
+  it('looks for the calendar the event is on, and for no other', async () => {
+    const { client: c, calls } = client(GONE);
+    await c.getEvent(CAL, EVENT);
+    expect(
+      calls.map(({ url }) =>
+        decodeURIComponent(new URL(url).pathname.split('/')[4] ?? '')
+      )
+    ).toEqual([CAL, CAL, CAL]);
+    const other = client(GONE);
+    await expect(
+      other.client.getEvent('other@example.com', EVENT)
+    ).rejects.toMatchObject({
+      message: 'Calendar is not the configured one.',
+      retryable: false
+    });
+    expect(other.calls).toEqual([]);
+  });
+
+  it('looks for the calendar within the outbox deadline', async () => {
+    const slow = new GoogleCalendarClient({
+      calendarId: CAL,
+      getAccessToken: () => Promise.resolve('token_synthetic'),
+      fetchImpl: (url) =>
+        isNamed(url)
+          ? Promise.resolve({ status: 404, text: () => Promise.resolve('') })
+          : new Promise(() => undefined)
+    });
+    await expect(
+      slow.getEvent(CAL, EVENT, { timeoutMs: 20 })
+    ).rejects.toMatchObject({ retryable: true });
+  });
+
+  it('a calendar that is not found fails every call, for all jobs and for now', async () => {
+    const missing = Array.from({ length: 3 }, () => ({ status: 404 }));
+    const { client: c } = client(missing);
+    const fault = {
+      message: 'Calendar list failed (404).',
+      retryable: true,
+      calendarWide: true
+    };
+    await expect(c.getEvent(CAL, EVENT)).rejects.toMatchObject(fault);
+    await expect(
+      client(missing).client.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
+    ).rejects.toMatchObject(fault);
+    await expect(
+      client(missing).client.deleteTakenOverEvent(CAL, EVENT, '"v1"')
+    ).rejects.toMatchObject(fault);
   });
 });
 

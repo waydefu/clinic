@@ -78,6 +78,15 @@ export interface CalendarEventReader {
    * event leaves it out.
    */
   getDeletedEventVersion?(eventId: string): Promise<string | undefined>;
+  /**
+   * One event that a list left out, deleted or not. `not_found`: Google does
+   * not know it, or lets nobody see the calendar. `unreadable`: Google refuses
+   * to show this one, or shows it without what a list has to say. Any other
+   * failure is thrown. A reader that cannot read one event leaves it out.
+   */
+  readEvent?(
+    eventId: string
+  ): Promise<ExternalCalendarEvent | 'not_found' | 'unreadable'>;
 }
 
 export class CalendarSyncTokenExpiredError extends Error {
@@ -97,6 +106,11 @@ export interface CalendarSyncState {
   readonly syncToken?: string;
   readonly lastSuccessfulSyncAt?: string;
   readonly lastFullSyncAt?: string;
+  /** When this was read, by the clock of the store and not of this worker. */
+  readonly readAt?: {
+    readonly seconds: number;
+    readonly nanoseconds: number;
+  };
 }
 
 export type CalendarCandidateKind =
@@ -260,6 +274,11 @@ export interface AuthoritativeAppointmentProjection {
   readonly status: string;
   readonly startsAt: string;
   readonly bookingKind: 'initial' | 'follow_up';
+  /**
+   * Its patient is archived. Archiving and restoring write every booking of
+   * the patient, so `readVersion` guards this too.
+   */
+  readonly isArchived?: true;
   readonly readVersion?: {
     readonly seconds: number;
     readonly nanoseconds: number;
@@ -333,12 +352,18 @@ export interface CalendarSyncRepository {
     externalEventId: string
   ): Promise<{ readonly appointmentId: string } | undefined>;
   /**
-   * Whether a Calendar projection job for the appointment is still waiting to
-   * be delivered (`pending` or `in_progress`). Dead-lettered and completed
-   * jobs do not count, nor does the job of a refusal: it may leave the event to
-   * the sync, and then neither would do anything.
+   * Whether what this sync read of the event may be older than what the clinic
+   * writes: a Calendar projection job for the appointment is still waiting to
+   * be delivered (`pending` or `in_progress`), or wrote the event since
+   * `readAt`, so a later sync reads that. A job that was given up does not
+   * count, nor one that ended without a write. Nor does the job of a refusal
+   * that waits: it may leave the event to the sync, and then neither would do
+   * anything.
    */
-  hasPendingClinicProjection(appointmentId: string): Promise<boolean>;
+  hasPendingClinicProjection(
+    appointmentId: string,
+    readAt: CalendarSyncState['readAt']
+  ): Promise<boolean>;
   /** Whether another event of the source belongs to the same booking. */
   hasOtherEvent(
     sourceId: string,
@@ -355,7 +380,22 @@ export interface CalendarSyncRepository {
    * anything from it. Without any card nothing is known, so it is not.
    */
   isUnadoptedAddition(mirrorIds: readonly string[]): Promise<boolean>;
+  /**
+   * The events of what the clinic keeps between two times, and of any booking
+   * with a refusal that waits, that are not in `listed`. Nearly always there is
+   * none. One batch at most, because each is read on its own while the lease
+   * lasts: those that staff most likely have to be asked about. An event may
+   * never have been written. A repository without it leaves it out.
+   */
+  findUnlistedEvents?(input: {
+    readonly sourceId: string;
+    readonly from: string;
+    readonly to: string;
+    readonly now: string;
+    readonly listed: ReadonlySet<string>;
+  }): Promise<readonly string[]>;
   commitSync(commit: CalendarSyncCommit): Promise<void>;
+  /** Also forgets the last full read, so that one follows until it is done. */
   clearSyncToken(
     sourceId: string,
     expectedSourceVersion: number,
@@ -566,6 +606,70 @@ export class CalendarSyncEngine {
     return unread;
   }
 
+  /**
+   * The events that a full read did not list, one by one, as one more page.
+   *
+   * The calendar was listed just before, so Google mostly knows them. Those it
+   * does not are read again after one more list, because an event it did not
+   * find once and a calendar we may not see any more get the same answer.
+   *
+   * One failure may be about that event: it is read once more after the others,
+   * and then left to the next full read. When another event fails too it is
+   * Google, and the round ends.
+   */
+  private async readUnlisted(
+    sourceId: string,
+    eventIds: readonly string[],
+    syncToken: string
+  ): Promise<CalendarEventPage> {
+    const events: ExternalCalendarEvent[] = [];
+    const missing: string[] = [];
+    let malformedEvents = 0;
+    let failed: string | undefined;
+    const read = async (id: string) =>
+      [id, (await this.reader.readEvent?.(id)) ?? 'unreadable'] as const;
+    const readEach = async (ids: readonly string[]) => {
+      const found: Awaited<ReturnType<typeof read>>[] = [];
+      let again: string | undefined;
+      for (const id of ids)
+        try {
+          found.push(await read(id));
+        } catch (error) {
+          if (failed !== undefined && failed !== id) throw error;
+          failed = again = id;
+        }
+      if (again !== undefined)
+        found.push(
+          await read(again).catch(() => [again, 'unreadable'] as const)
+        );
+      return found;
+    };
+    for (const [id, found] of await readEach(eventIds)) {
+      if (found === 'unreadable') malformedEvents += 1;
+      else if (found !== 'not_found' && found.etag !== deletionEtag(id))
+        events.push(found);
+      else {
+        // Without a version a deletion that was read before would count as a
+        // new one on every day. One never read may just not be written yet.
+        const known = await this.repository.findMirror(sourceId, id);
+        if (known?.externalStatus === 'cancelled') continue;
+        if (found !== 'not_found') events.push(found);
+        else if (known !== undefined) missing.push(id);
+      }
+    }
+    if (missing.length > 0) await this.reader.listEvents({ syncToken });
+    for (const [id, found] of await readEach(missing)) {
+      if (found === 'unreadable') malformedEvents += 1;
+      else
+        events.push(
+          found === 'not_found'
+            ? { id, etag: deletionEtag(id), status: 'cancelled' }
+            : found
+        );
+    }
+    return { events, malformedEvents, nextSyncToken: syncToken };
+  }
+
   private async runOnce(
     now: string,
     forceFull: boolean,
@@ -583,16 +687,18 @@ export class CalendarSyncEngine {
     const syncToken = forceFull ? undefined : state.syncToken;
     const fullSync = syncToken === undefined;
     const nowMs = Date.parse(now);
-    const baseRequest: CalendarListRequest = fullSync
-      ? {
-          timeMin: new Date(
-            nowMs - PAST_WINDOW_DAYS * 24 * 60 * 60 * 1000
-          ).toISOString(),
-          timeMax: new Date(
-            nowMs + FUTURE_WINDOW_DAYS * 24 * 60 * 60 * 1000
-          ).toISOString()
-        }
-      : { syncToken };
+    const window = {
+      timeMin: new Date(
+        nowMs - PAST_WINDOW_DAYS * 24 * 60 * 60 * 1000
+      ).toISOString(),
+      timeMax: new Date(
+        nowMs + FUTURE_WINDOW_DAYS * 24 * 60 * 60 * 1000
+      ).toISOString()
+    };
+    const baseRequest: CalendarListRequest = fullSync ? window : { syncToken };
+    const listedIds = new Set<string>();
+    // What a full read left out, while that is read after its last page.
+    let unlisted: readonly string[] = [];
 
     let pageToken: string | undefined;
     const pageTokens = new Set<string>();
@@ -607,10 +713,17 @@ export class CalendarSyncEngine {
     do {
       let page: CalendarEventPage;
       try {
-        page = await this.reader.listEvents({
-          ...baseRequest,
-          ...(pageToken === undefined ? {} : { pageToken })
-        });
+        page =
+          unlisted.length > 0 && finalSyncToken !== undefined
+            ? await this.readUnlisted(
+                configuration.activeSourceId,
+                unlisted,
+                finalSyncToken
+              )
+            : await this.reader.listEvents({
+                ...baseRequest,
+                ...(pageToken === undefined ? {} : { pageToken })
+              });
       } catch (error) {
         if (
           error instanceof CalendarSyncTokenExpiredError &&
@@ -652,6 +765,7 @@ export class CalendarSyncEngine {
       }
       let mutations: CalendarMirrorMutation[] = [];
       for (const listed of page.events) {
+        listedIds.add(listed.id);
         if (mutations.length === MAX_CALENDAR_SYNC_MUTATIONS) {
           await this.repository.commitSync({
             sourceId: configuration.activeSourceId,
@@ -865,18 +979,19 @@ export class CalendarSyncEngine {
                   liveAppointment: {
                     appointmentId: liveAppointment.appointmentId,
                     status: liveAppointment.status,
-                    startsAt: liveAppointment.startsAt
+                    startsAt: liveAppointment.startsAt,
+                    isArchived: liveAppointment.isArchived === true
                   }
                 }),
             ...(range === undefined ? {} : { proposedStartsAt: range.startsAt })
           });
           // F-W12-43: the clinic already moved or cancelled the booking and the
-          // outbox has not told Google yet, so an event that is still an
-          // untouched projection of an earlier state is our own stale write, not
-          // a Google edit. Read after the live appointment: the job is written in
-          // the same transaction as the change, so a job read here is never older
-          // than that read, and a change after both reads fails the
-          // appointmentGuard at commit. An event without our markers, or moved
+          // outbox has not told Google yet, or only since Google was read, so an
+          // event that is still an untouched projection of an earlier state is
+          // our own stale write, not a Google edit. Read after the live
+          // appointment: the job is written in the same transaction as the
+          // change, so a job read here is never older than that read, and a
+          // change after both reads fails the appointmentGuard at commit. An event without our markers, or moved
           // away from the time they record, still opens a candidate. If the
           // job later dead-letters, the outbox alert reports it, not this review.
           const stalePendingProjection =
@@ -886,7 +1001,8 @@ export class CalendarSyncEngine {
             isUntouchedProjection(event, detection.appointmentId, range) &&
             (await fromRepository(
               this.repository.hasPendingClinicProjection(
-                detection.appointmentId
+                detection.appointmentId,
+                state.readAt
               )
             ));
           let kind =
@@ -1253,17 +1369,32 @@ export class CalendarSyncEngine {
       }
 
       finalSyncToken = page.nextSyncToken ?? finalSyncToken;
+      unlisted =
+        fullSync &&
+        unlisted.length === 0 &&
+        page.nextPageToken === undefined &&
+        this.reader.readEvent !== undefined
+          ? ((await this.repository.findUnlistedEvents?.({
+              sourceId: configuration.activeSourceId,
+              from: window.timeMin,
+              to: window.timeMax,
+              now,
+              listed: listedIds
+            })) ?? [])
+          : [];
+      // The new token is kept before anything is read alone, so that nothing
+      // there holds the next rounds back. The full read is done after that.
       await this.repository.commitSync({
         sourceId: configuration.activeSourceId,
         expectedSourceVersion: configuration.sourceVersion,
         mutations,
-        fullSync,
+        fullSync: fullSync && unlisted.length === 0,
         ...(page.nextSyncToken === undefined
           ? {}
           : { nextSyncToken: page.nextSyncToken }),
         ...(page.nextPageToken === undefined ? { completedAt: now } : {})
       });
-      pageToken = page.nextPageToken;
+      pageToken = unlisted.length > 0 ? 'unlisted' : page.nextPageToken;
     } while (pageToken !== undefined);
 
     if (finalSyncToken === undefined)

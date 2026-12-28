@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { base32Encode } from '@beauessence/domain/step-up.node';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AUTHENTICATOR_ROW_NAME } from './staff-step-up.service.js';
 import { StepUpKeyUnavailableError } from './step-up-keys.js';
@@ -11,6 +11,7 @@ import {
   ServiceUnavailableError,
   StepUpError
 } from '../../platform/errors/api-error.js';
+import { firestoreFailure } from '../../platform/errors/firestore-failure.js';
 import {
   ACTOR,
   PERMIT,
@@ -606,10 +607,14 @@ describe('a 503 from the key service or the store', () => {
     const h = makeHarness();
     await h.enroll();
     const correct = await h.codeAt();
-    h.db.failWrite = () => true;
-    await expect(h.service.verify(ACTOR, correct)).rejects.toBeInstanceOf(
-      ServiceUnavailableError
-    );
+    const down = Object.assign(new Error('synthetic'), { code: 14 });
+    vi.spyOn(h.db, 'runTransaction').mockRejectedValue(down);
+    const error: unknown = await h.service
+      .verify(ACTOR, correct)
+      .catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(ServiceUnavailableError);
+    // The request's own line then reads as a system failure, which is alerted.
+    expect(firestoreFailure(error)).toBe('UNAVAILABLE');
     expect(h.logs).toMatchObject([{ errorCode: 'STEP_UP_STORE_ERROR' }]);
     expect(JSON.stringify(h.logs)).not.toContain(correct);
   });

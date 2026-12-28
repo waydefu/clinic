@@ -3,7 +3,6 @@ import {
   newPastDates,
   OPEN_STATUSES,
   parseAppointmentSnapshot,
-  parsePublishedScheduleSnapshot,
   parseSlotSnapshot,
   planSchedulePublication,
   resolveIdempotencyReplay,
@@ -38,6 +37,7 @@ import {
 } from '../platform/runtime/structured-logger.js';
 import { PastScheduleDateError } from '../platform/errors/api-error.js';
 import { COLLECTIONS } from './booking/collections.js';
+import { publishedScheduleOf } from './published-schedule.js';
 
 export const SCHEDULE_DOCUMENT_ID = 'current';
 
@@ -79,14 +79,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
     const snapshot = await (within === undefined
       ? this.scheduleRef().get()
       : within.get(this.scheduleRef()));
-    if (!snapshot.exists) return UNPUBLISHED_SCHEDULE;
-    try {
-      return parsePublishedScheduleSnapshot(snapshot.data());
-    } catch {
-      // The stored timetable is at fault, not the request: as bad input (400)
-      // nobody would be told that booking has stopped for everyone.
-      throw new Error('The published schedule is unreadable.');
-    }
+    return publishedScheduleOf(snapshot) ?? UNPUBLISHED_SCHEDULE;
   }
 
   /**
@@ -104,12 +97,12 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
             .where('startsAt', '>=', window.startsAtFrom)
             .where('startsAt', '<', window.startsAtBefore);
     const documents = await query.get();
-    let unreadable: string | undefined;
+    const unreadable: string[] = [];
     const slots = documents.docs.map((document): SlotSnapshot => {
       try {
         return parseSlotSnapshot(document.id, document.data());
       } catch {
-        unreadable ??= document.id;
+        unreadable.push(document.id);
         // Only the id and the reservation reach the grid; the grid itself
         // supplies the kind and the time.
         return {
@@ -120,8 +113,13 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
         };
       }
     });
-    if (unreadable !== undefined)
-      emitUnreadableRow(this.logger, 'slot_list_read', unreadable);
+    if (unreadable[0] !== undefined)
+      emitUnreadableRow(
+        this.logger,
+        'slot_list_read',
+        unreadable[0],
+        unreadable.length
+      );
     return slots;
   }
 
@@ -142,10 +140,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
         return this.replayOf(transaction, idempotencyDocument, request);
       }
 
-      const scheduleDocument = await transaction.get(scheduleRef);
-      const current = scheduleDocument.exists
-        ? parsePublishedScheduleSnapshot(scheduleDocument.data())
-        : UNPUBLISHED_SCHEDULE;
+      const current = await this.readPublished(transaction);
 
       // Both reads are queries made inside this transaction. Listing the open
       // appointments and the slot rows before it started left them out of what

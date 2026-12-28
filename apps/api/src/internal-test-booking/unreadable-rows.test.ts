@@ -275,6 +275,18 @@ describe('one stored booking nobody can read', () => {
     ).not.toHaveProperty('unreadableCount');
   });
 
+  it('says how many there are, not only the first', async () => {
+    const bad = (id: string) => ({
+      ...visit(id, '2030-01-10T04:00:00.000Z'),
+      status: 'moved'
+    });
+    const { alerted, list } = clinic({
+      later: { a: bad('a'), b: bad('b'), c: bad('c') }
+    });
+    expect(await list()).toHaveLength(2);
+    expect(alerted()).toMatchObject([{ correlationId: 'a', rowCount: 3 }]);
+  });
+
   it('says nothing when every booking is readable', async () => {
     const { alerted, list } = clinic({});
     expect(await list()).toHaveLength(2);
@@ -303,8 +315,8 @@ describe('one stored time slot nobody can read', () => {
       if (who === CUSTOMER) expect(listed).toEqual(readable);
     }
     expect(alerted()).toMatchObject([
-      { operation: 'slot_list_read', correlationId: BAD_SLOT },
-      { operation: 'slot_list_read', correlationId: BAD_SLOT }
+      { operation: 'slot_list_read', correlationId: BAD_SLOT, rowCount: 1 },
+      { operation: 'slot_list_read', correlationId: BAD_SLOT, rowCount: 1 }
     ]);
   });
 

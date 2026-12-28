@@ -78,6 +78,7 @@ function fakeGoogle() {
         : { sendUpdates: new URLSearchParams(query).get('sendUpdates') ?? '' }),
       ...(body === undefined ? {} : { body })
     });
+    if (init.method === 'GET' && path.endsWith('/events')) return answer(200);
     const stored = events.get(id);
     if (init.method === 'POST') {
       if (stored !== undefined) return answer(409);

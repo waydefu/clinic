@@ -85,14 +85,24 @@ exact-SHA isolated 包內驗證。缺少接線、控制或證據時為 **BLOCKED
 **Diagnosis.** 看 structured log 的 `correlationId`、`errorCode`、`operation`。
 404 表示 API 未掛載，不是健康的 fail-closed。Gate 關閉應為 503。
 
-`operation=appointment_list_read` 或 `slot_list_read`、`errorCode=INTERNAL_ERROR`：清單裡有一筆存著的
-資料讀不懂，被略過了，其他照常。`correlationId` 就是那一筆的文件編號（不是客人資料）。
+`operation=appointment_list_read` 或 `slot_list_read`、`errorCode=INTERNAL_ERROR`：清單裡有存著的
+資料讀不懂，被略過了，其他照常。`rowCount` 是這一次讀到幾筆讀不懂的，`correlationId` 是其中第一筆的
+文件編號（不是客人資料）。**可能不只一筆**：處理完一筆，照同一個條件再找一次，直到沒有新的一行；
+每一位受影響的客人都要通知到。
 
 - `appointment_list_read`：`appointments` 裡那一筆。狀態、時段、病人編號或開始時間讀不懂的，
   工作臺與客人自己的清單都看不到這筆預約，客人當天仍會來；只有回診日期讀不懂的，預約還在
   清單上，只是沒有日期。先查出是哪一位客人並通知櫃台。
 - `slot_list_read`：`slots` 裡那一格，當成已被占用，沒有人約得到。
+- **例外：查詢讀不到的，這裡不會有紀錄。** 預約是 `startsAt` 不見或不是字串；時段除了這兩種，還有
+  `startsAt` 是排在查詢範圍外的亂字（例如 `bad`）。這樣的預約不在任何清單上；時段
+  看起來仍可約，按下去得到「輸入內容不正確」，不會有兩個人約到同一格。有人回報某一格一直約不成、或客人
+  到了卻查不到預約，直接看 `slots`、`appointments` 裡那一筆的 `startsAt`。
 - 當成資料毀損事件處理，不要直接改預約列。修好之前，每次讀清單都會再記一行。
+- **不一定會寄信。** 工作臺約 2 分鐘才重讀一次；只開一台、又沒有客人在看時段時，次數不到 5xx 告警的
+  條件（5 分鐘內超過 2 次，而且要持續）。工作臺頂端「有 N 筆預約讀不懂」那一句**還沒做**，做好前照上面的
+  條件查紀錄；做好之後，那一句和伺服器算筆數的 API 要同一次部署：先 API、再網頁，中間不要隔天。沒有收到
+  信不代表沒有壞資料，開窗後與每次資料修復後照上面的條件查一次。
 
 **Recovery.** 修根因後先恢復 health，再打開寫入。不要重放未確認的 booking。
 
@@ -161,8 +171,8 @@ code、SHA。禁止 phone／DOB／姓名。
 
 **Detection.** HTTP 5xx（WP-B4 `api_outage_or_5xx_burst`）；Cloud Run 記錄裡 API
 structured log 的 `errorCode`（`SERVICE_UNAVAILABLE`、`INTERNAL_ERROR`）與
-`operation`。每一支路由都先讀維護控制與次數限制；這兩處讀不到 Firestore 時客人收到 503，記錄寫
-`INTERNAL_ERROR`，計入 5xx 告警。其他 `SERVICE_UNAVAILABLE`（刻意關閉、暫停、
+`operation`。每一支路由都先讀維護控制與次數限制；這兩處，以及員工驗證碼那一段，讀不到 Firestore 時回
+503，記錄寫 `INTERNAL_ERROR`，計入 5xx 告警。其他 `SERVICE_UNAVAILABLE`（刻意關閉、暫停、
 同一個計數被太多請求搶著寫、登入驗證服務連不上）不計入，要直接看記錄。預約寫入是被 Firestore 自己中斷時
 （SDK 重試過仍失敗），API 多寫一行 `operation=booking_transaction`，`errorCode` 是 `FIRESTORE_` 加
 狀態名稱（例如 `FIRESTORE_UNAVAILABLE`），由 WP-B4 `persistent_firestore_transaction_failure` 告警。
@@ -231,8 +241,8 @@ renewal。
 
 **Symptom.** Calendar API 410；sync token 失效。
 
-**Detection.** 平常不會有告警：worker 收到 410 會自動改走全量同步，成功後更新來源狀態的
-`lastFullSyncAt`。一直補不回來時看 worker 的 `/health`（`sync_stale`）與日誌的 `sync_token_expired`。
+**Detection.** 平常不會有告警：worker 收到 410 會自動改走全量同步，同時清空來源狀態的
+`lastFullSyncAt`；清單上沒列到的預約事件也單獨讀完，才寫新的時間。新的 sync token 在單獨讀之前就存好。一直補不回來時看 worker 的 `/health`（`sync_stale`）與日誌的 `sync_token_expired`。
 目前沒有程式送出 `calendar_410_recovery` 這個 metric，API 的 operational 也不量它。
 
 **Immediate containment.** 停止用舊 sync token。不要重放 inbound 當 outbound。
@@ -295,10 +305,11 @@ deferred，不得為了 410 去 register watch。
 | CAL-PILOT 工作 | 第 6 次失敗進死信（`MAX_ATTEMPTS`），見 [calendar-sync-failure](calendar-sync-failure.md)「錯誤分類」 | 直接進死信 |
 
 **Diagnosis.** Calendar 5xx、衝突、payload 損壞。一般 outbox 工作遇到 401（換過一次 token
-仍失敗）或一般 403，代表整本日曆的登入或權限有問題：該筆會重試，這一批不再領新工作，下一批
-再試；先修權限，不要逐筆處理。403 的原因是 `forbiddenForNonOrganizer` 時只關係到那一個事件，
-不會停下整批。哪些錯誤可重試見
-[calendar-go-live](calendar-go-live.md)「HTTP timeout 與重試邊界」。
+仍失敗）、一般 403，或新增、列出事件回 404，代表整本日曆的登入、共用權限或日曆編號有問題：該筆會
+重試，這一批不再領新工作，下一批再試；先修權限或設定，不要逐筆處理。403 的原因是
+`forbiddenForNonOrganizer` 時只關係到那一個事件，不會停下整批。哪些錯誤可重試見
+[calendar-go-live](calendar-go-live.md)「HTTP timeout 與重試邊界」；404 見
+[calendar-sync-failure](calendar-sync-failure.md)「整本日曆讀不到（404）」。
 
 移除工作卡住時 `status` 仍是 `pending`。第 12 次失敗起，主管的「還沒送到 Google 日曆的預約」
 清單與 `dead_letter_present` 告警都會算進去；在那之前，要看夜間日曆比對的 `delivery_in_time`

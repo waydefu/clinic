@@ -1272,7 +1272,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     let scanned = 0;
     let cursor: QueryDocumentSnapshot | undefined;
     let resumeAfter: AppointmentListPosition | undefined;
-    let unreadable: string | undefined;
+    const unreadable: string[] = [];
     const unreadableAfter: number[] = [];
     let ranOut = false;
     // The order is (`startsAt`, document ID), so a position is the pair.
@@ -1298,7 +1298,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
           (typeof data['followUpDueAt'] === 'string' &&
             !isUtcIsoTimestamp(data['followUpDueAt']))
         )
-          unreadable ??= doc.id;
+          unreadable.push(doc.id);
         if (listable) before += 1;
         else unreadableAfter.push(before);
         return listable ? [record] : [];
@@ -1321,8 +1321,13 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       }
       cursor = page.docs[page.docs.length - 1];
     }
-    if (unreadable !== undefined)
-      emitUnreadableRow(this.logger, 'appointment_list_read', unreadable);
+    if (unreadable[0] !== undefined)
+      emitUnreadableRow(
+        this.logger,
+        'appointment_list_read',
+        unreadable[0],
+        unreadable.length
+      );
     return {
       records,
       ...(!ranOut && records.length < limit && resumeAfter !== undefined

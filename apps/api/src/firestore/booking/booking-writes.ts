@@ -8,7 +8,6 @@ import {
   resolveEffectiveFollowUpState,
   parseAppointmentSnapshot,
   parsePatientBookingGuard,
-  parsePublishedScheduleSnapshot,
   parseSlotSnapshot,
   planFollowUpProjection,
   resolveIdempotencyReplay,
@@ -30,6 +29,7 @@ import {
 } from '../../patients/patient-directory.js';
 import { parseStoredConsultant } from '../../consultants/consultant.repository-port.js';
 import type { ReservationResult } from '../../appointments/appointment.repository-port.js';
+import { publishedScheduleOf } from '../published-schedule.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
 
@@ -155,9 +155,7 @@ export function slotForWrite(
   slotId: string,
   existing: SlotSnapshot | undefined
 ): SlotSnapshot | undefined {
-  const published = scheduleDocument.exists
-    ? parsePublishedScheduleSnapshot(scheduleDocument.data())
-    : undefined;
+  const published = publishedScheduleOf(scheduleDocument);
   if (published === undefined || published.schedule === null) {
     if (booking.options.syntheticUnpublishedSlots === true) return existing;
     throw new ServiceUnavailableError();
