@@ -232,6 +232,8 @@ export interface CalendarMirrorMutation {
    * now. Transient, never persisted.
    */
   readonly takenOverBy?: string;
+  /** Nothing is asked about the event only while no booking takes it over. */
+  readonly isNotTakenOver?: true;
   readonly candidate?: CalendarCandidateDraft;
   /** Transient contact data for a server-side lookup; never persisted. */
   readonly suggestionContact?: CalendarContactSuggestion;
@@ -351,6 +353,8 @@ export interface CalendarSyncRepository {
     sourceId: string,
     externalEventId: string
   ): Promise<{ readonly appointmentId: string } | undefined>;
+  /** As `loadTakeover`, or nobody can tell because a record is unreadable. */
+  mayBeTakenOver?(sourceId: string, externalEventId: string): Promise<boolean>;
   /**
    * Whether what this sync read of the event may be older than what the clinic
    * writes: a Calendar projection job for the appointment is still waiting to
@@ -369,6 +373,15 @@ export interface CalendarSyncRepository {
     sourceId: string,
     linkId: string,
     mirrorId: string
+  ): Promise<boolean>;
+  /**
+   * Whether the link is what another event stands for, and not this one: a copy
+   * carries the marker of the event it was made from. Fails when a mirror of
+   * the link does not say whose it is, because then nobody can tell.
+   */
+  isLinkOfAnotherEvent(
+    linkId: string,
+    externalEventId: string
   ): Promise<boolean>;
   /** The card about one state of an event; absent when staff were not asked. */
   cardState(
@@ -858,7 +871,43 @@ export class CalendarSyncEngine {
           const eventMirrorIds = [
             ...new Set([mirrorId, existing?.mirrorId ?? ''])
           ].filter((id) => id !== '');
-          const isOneMore =
+          // A copy carries the marker of the event it was made from, which only
+          // says something about that other event. A clinic booking is told
+          // apart by its event id instead.
+          const marker = identity.linkId;
+          const isCopy =
+            identity.logicalKind === undefined &&
+            marker !== undefined &&
+            marker !== existing?.linkId &&
+            event.id !== calendarEventId(marker) &&
+            (await fromRepository(
+              this.repository.isLinkOfAnotherEvent(marker, event.id)
+            )) &&
+            (await fromRepository(
+              this.repository.loadAuthoritativeAppointment(marker)
+            )) === undefined;
+          // Staff who adopt an event give it a link, or a booking takes it over.
+          // Without either the clinic keeps nothing of a copy, nor of an event
+          // that is deleted: Google promises only the id of that one, so its
+          // marker may be missing.
+          const isUnlinked =
+            existing !== undefined &&
+            existing.unreadable !== true &&
+            existing.linkId === undefined &&
+            identity.logicalKind === undefined;
+          const isGone =
+            isUnlinked &&
+            event.status === 'cancelled' &&
+            marker === undefined &&
+            (await fromRepository(
+              this.repository.mayBeTakenOver?.(
+                configuration.activeSourceId,
+                event.id
+              ) ?? Promise.resolve(false)
+            )) === false;
+          const isNotKept = isGone || (isUnlinked && isCopy);
+          const isUnadopted =
+            !isNotKept &&
             existing !== undefined &&
             identity.logicalKind === undefined &&
             namedLinks.length > 0 &&
@@ -866,6 +915,7 @@ export class CalendarSyncEngine {
             (await fromRepository(
               this.repository.isUnadoptedAddition(eventMirrorIds)
             ));
+          const isOneMore = isNotKept || isUnadopted;
           // The busy time the clinic adopted from this event and keeps closed.
           // The mirror only knows the last Google state, which nobody may have
           // reviewed.
@@ -1068,6 +1118,14 @@ export class CalendarSyncEngine {
               )) === undefined
             );
           };
+          // An earlier version stored the link of the other event for a copy
+          // that staff never took.
+          const isAnothers = async (link: string): Promise<boolean> =>
+            (isCopy && link === marker) ||
+            (isUnadopted &&
+              (await fromRepository(
+                this.repository.loadAuthoritativeAppointment(link)
+              )) === undefined);
           // The marker a correction wrote on the event outlives the release.
           // The link the event was given since then counts instead.
           const releasedLinkIds: string[] = [];
@@ -1077,7 +1135,7 @@ export class CalendarSyncEngine {
             storedLink,
             clinicAppointmentId
           ])) {
-            if (link === undefined) continue;
+            if (link === undefined || (await isAnothers(link))) continue;
             if (!(await isReleased(link))) {
               managedLink = link;
               break;
@@ -1252,7 +1310,8 @@ export class CalendarSyncEngine {
             ...(takenOver === undefined
               ? {}
               : { takenOverBy: takenOver.appointmentId }),
-            ...(isOneMore ? { unadoptedMirrorIds: eventMirrorIds } : {})
+            ...(isGone ? { isNotTakenOver: true as const } : {}),
+            ...(isUnadopted ? { unadoptedMirrorIds: eventMirrorIds } : {})
           };
           const supersedes =
             previousCandidateId === undefined || unchanged

@@ -1413,7 +1413,9 @@ async function candidateFailed(candidate, error, button) {
   const next = cardsAfter(candidate.candidateId);
   // 伺服器給了明確原因（例如時段已過）就照實說，不走「請通知管理者」。
   const serverReason = error.reason && error.message;
-  let message = '這筆剛被別人處理或更新過。清單已重新讀取，請看過再按。';
+  let message = serverReason
+    ? `${serverReason}資料沒有變。`
+    : '這筆剛被別人處理或更新過。清單已重新讀取，請看過再按。';
   leaveResult(candidateCard(candidate.candidateId), message, 'error');
   try {
     await renderApplication();

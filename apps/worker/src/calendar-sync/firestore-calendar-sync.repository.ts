@@ -62,7 +62,7 @@ import type {
   CalendarSyncState,
   UnreadableAppointment
 } from './sync-engine.js';
-import { findTakeover } from './takeover-link.js';
+import { findTakeover, mayBeTakenOver } from './takeover-link.js';
 import {
   assertCalendarPilotWorkerLease,
   type CalendarPilotWorkerLease
@@ -491,6 +491,25 @@ export class FirestoreCalendarSyncRepository
     );
   }
 
+  public async isLinkOfAnotherEvent(
+    linkId: string,
+    externalEventId: string
+  ): Promise<boolean> {
+    // Of any source: the event may have been adopted while the same calendar
+    // was read under another name.
+    const mirrors = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .where('linkId', '==', linkId)
+      .get();
+    const events = mirrors.docs.map(
+      (mirror): unknown => mirror.data()['externalEventId']
+    );
+    if (events.includes(externalEventId)) return false;
+    if (events.some((event) => typeof event !== 'string'))
+      throw new Error('A calendar mirror does not say whose event it is.');
+    return events.length > 0;
+  }
+
   public async cardState(
     candidateId: string,
     sourceVersion: number
@@ -590,6 +609,13 @@ export class FirestoreCalendarSyncRepository
     externalEventId: string
   ): Promise<{ readonly appointmentId: string } | undefined> {
     return findTakeover(this.db, sourceId, externalEventId);
+  }
+
+  public mayBeTakenOver(
+    sourceId: string,
+    externalEventId: string
+  ): Promise<boolean> {
+    return mayBeTakenOver(this.db, sourceId, externalEventId);
   }
 
   /** Some documents of one collection, by id; an id that is none is left out. */
@@ -981,7 +1007,22 @@ export class FirestoreCalendarSyncRepository
               ]
         )
       );
-      if (stillTakenOver.includes(false))
+      // Nor may a booking have taken over one that was deleted with nothing kept.
+      const takenOverSince = await Promise.all(
+        commit.mutations.flatMap(({ mirror, isNotTakenOver }) =>
+          isNotTakenOver === true
+            ? [
+                mayBeTakenOver(
+                  this.db,
+                  commit.sourceId,
+                  mirror.externalEventId,
+                  (reference) => transaction.get(reference)
+                )
+              ]
+            : []
+        )
+      );
+      if (stillTakenOver.includes(false) || takenOverSince.includes(true))
         throw new Error('Calendar takeover changed before sync commit.');
       const candidateDocuments = await Promise.all(
         commit.mutations

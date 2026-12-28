@@ -8,12 +8,14 @@ import {
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
 import { SLOT_DURATION_MINUTES } from '@beauessence/domain';
-import type { DocumentSnapshot } from 'firebase-admin/firestore';
+import type { DocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 
 import {
   ConflictError,
   ServiceUnavailableError
 } from '../../platform/errors/api-error.js';
+import { CALENDAR_PILOT_COLLECTIONS } from './collections.js';
+import type { CalendarPilotContext } from './pilot-context.js';
 
 export type ConfigurationRecord = z.infer<
   typeof CalendarPilotConfigurationRecordSchema
@@ -62,6 +64,30 @@ export function documentData<T>(
 ): T {
   if (!doc.exists) throw new ConflictError();
   return parseCalendarPilotRecord(schema, doc.data());
+}
+
+/**
+ * Why a card that was closed meanwhile is refused. Staff may still see it, and
+ * no other card replaces the one of an event that is gone.
+ */
+export async function closedCandidateError(
+  context: CalendarPilotContext,
+  transaction: Transaction,
+  candidate: CandidateRecord
+): Promise<ConflictError> {
+  if (candidate.status !== 'superseded') return new ConflictError();
+  const mirror = await transaction.get(
+    context.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .doc(candidate.mirrorId)
+  );
+  return mirror.data()?.['externalStatus'] === 'cancelled'
+    ? new ConflictError(
+        undefined,
+        'CALENDAR_TAKEOVER_NOT_AVAILABLE',
+        '這一格在 Google 日曆上已經刪掉了。'
+      )
+    : new ConflictError();
 }
 
 export function assertActive(

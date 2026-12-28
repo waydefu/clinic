@@ -24,6 +24,7 @@ import {
 import {
   assertActive,
   assertPilotEnabled,
+  closedCandidateError,
   documentData,
   hash,
   parsePilotIdempotencyRecord
@@ -83,12 +84,12 @@ export function reviewCandidate(
       CalendarPilotCandidateRecordSchema,
       candidateDocument
     );
+    if (!['pending', 'conflict', 'unmatched'].includes(candidate.status))
+      throw await closedCandidateError(context, transaction, candidate);
     if (
       candidate.expectedVersion !== command.expectedVersion ||
       candidate.sourceVersion !== configuration.version
     )
-      throw new ConflictError();
-    if (!['pending', 'conflict', 'unmatched'].includes(candidate.status))
       throw new ConflictError();
     if (
       (candidate.status === 'unmatched' || candidate.kind === 'unmatched') &&

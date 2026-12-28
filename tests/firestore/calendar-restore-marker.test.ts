@@ -1744,45 +1744,92 @@ describe('another event marked with a booking that already has one', () => {
     remove(OTHER_EVENT_ID);
     adoptedMeanwhile('create_block');
     await expect(run()).rejects.toThrow('changed before sync commit');
-    expect(await closures()).toHaveLength(1);
-
-    await run();
-    expect(await openCards()).toMatchObject([{ kind: 'release_block' }]);
-    await decide('release_block', 'accept');
-    expect(await closures()).toEqual([]);
-  });
-
-  it('asks about the booking when it is added while its deletion is read', async () => {
-    const appointmentId = await oneMore();
-    remove(OTHER_EVENT_ID);
-    adoptedMeanwhile('create_appointment');
-    await expect(run()).rejects.toThrow('changed before sync commit');
-    expect(await booking(appointmentId)).toMatchObject({ startsAt: THREE_PM });
+    expect(await closures()).toHaveLength(2);
 
     await run();
     expect(await openCards()).toMatchObject([
-      { kind: 'cancel_appointment', appointmentId }
+      { kind: 'release_block', before: { startsAt: THREE_PM } }
     ]);
+    await decide('release_block', 'accept');
+    // The time of the event it was copied from stays closed.
+    expect(await closures()).toMatchObject([{ startLocalTime: '12:00' }]);
+  });
+
+  it('asks about its own booking when it is added while its deletion is read', async () => {
+    const appointmentId = await oneMore();
+    // Somebody else's: a synthetic patient has one booking at most.
+    await db
+      .collection('calendar_pilot_patients')
+      .doc('A18')
+      .set({ enabled: true });
+    put(OTHER_EVENT_ID, { summary: TITLE.replace('A17', 'A18') });
+    await run();
+    remove(OTHER_EVENT_ID);
+    adoptedMeanwhile('create_appointment');
+    await expect(run()).rejects.toThrow('changed before sync commit');
+
+    await run();
+    const [card, ...more] = await openCards();
+    expect(more).toEqual([]);
+    expect(card).toMatchObject({
+      kind: 'cancel_appointment',
+      before: { startsAt: THREE_PM }
+    });
+    await decide('cancel_appointment', 'accept');
+    expect(await booking(String(card?.['appointmentId']))).toMatchObject({
+      patientCode: 'A18',
+      status: 'cancelled'
+    });
+    expect(await booking(appointmentId)).toMatchObject({
+      patientCode: 'A17',
+      status: 'confirmed',
+      startsAt: NOON
+    });
   });
 
   const gone = (card: DocumentReference) => card.delete();
   const unreadable = (card: DocumentReference) => card.update({ status: '?' });
 
-  it.each([
+  describe.each([
     ['moved', 'gone', gone],
     ['deleted', 'gone', gone],
     ['moved', 'unreadable', unreadable],
     ['deleted', 'unreadable', unreadable]
-  ] as const)(
-    'is taken for the event of the booking when %s and its cards are %s',
-    async (change, _, lose) => {
-      const appointmentId = await oneMore();
-      await refuse(appointmentId);
+  ] as const)('%s once its cards are %s', (change, _, lose) => {
+    async function changed(): Promise<void> {
       const all = await db.collection('calendar_pilot_candidates').get();
       await Promise.all(all.docs.map((card) => lose(card.ref)));
       if (change === 'moved') put(OTHER_EVENT_ID, time(ONE_PM, HALF_PAST_ONE));
       else remove(OTHER_EVENT_ID);
       await run();
+    }
+
+    it('is still one more', async () => {
+      const appointmentId = await oneMore();
+      await refuse(appointmentId);
+      await changed();
+      expect(await openCards()).toMatchObject(
+        change === 'moved'
+          ? [{ kind: 'create_appointment', startsAt: ONE_PM, before: null }]
+          : []
+      );
+      expect(await booking(appointmentId)).toMatchObject({
+        status: 'confirmed',
+        startsAt: NOON
+      });
+    });
+
+    it('is taken for the event of the booking when an earlier version stored it as such', async () => {
+      const appointmentId = await oneMore();
+      await refuse(appointmentId);
+      const [mirror] = (
+        await db
+          .collection('calendar_pilot_mirrors')
+          .where('externalEventId', '==', OTHER_EVENT_ID)
+          .get()
+      ).docs;
+      await mirror!.ref.update({ linkId: appointmentId });
+      await changed();
       expect(await openCards()).toMatchObject([
         {
           kind:
@@ -1790,8 +1837,8 @@ describe('another event marked with a booking that already has one', () => {
           appointmentId
         }
       ]);
-    }
-  );
+    });
+  });
 
   it.each(['moved', 'deleted'] as const)(
     'opens no busy time when it says one and is %s after staff refused it',
