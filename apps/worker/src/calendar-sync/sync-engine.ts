@@ -971,7 +971,7 @@ export class CalendarSyncEngine {
         // tell the series, and the time it does say is where it is.
         const seriesId =
           listed.recurringEventId ??
-          /^(.+)_\d{8}(?:T\d{6}Z)?$/u.exec(listed.id)?.[1];
+          /^(.+)_\d{8}(?:T\d{6}Z)?$/iu.exec(listed.id)?.[1];
         const [startsAt = Number.NaN, movedFrom] = new Set(
           [listed.start, listed.originalStartTime]
             .map(instantOf)
