@@ -623,7 +623,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     // A new session may only be issued after the previous teardown settled.
     await expect
       .poll(() =>
-        logoutControl!.evaluate(
+        logoutControl.evaluate(
           (node) => (node as HTMLElement).dataset.busy !== 'true'
         )
       )
@@ -1994,6 +1994,51 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       await expect(refused).toBeVisible();
       await expect(refused).not.toContainText('不確定');
     });
+
+  // W-20261228-paused-says-so：伺服器那一句是給客人看的，會叫櫃台打給自己的診所。
+  test('while booking is paused: staff read the staff sentence, and a decision says nothing changed', async ({
+    page
+  }) => {
+    const pausedAnswer = {
+      status: 503,
+      headers: { 'X-Clinic-Maintenance': 'on' },
+      json: {
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: '目前暫停線上預約，請來電 02-2577-1314。'
+        }
+      }
+    };
+    let paused = false;
+    const state = await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        if (paused) await route.fulfill(pausedAnswer);
+        return paused;
+      },
+      decide: async (_decision, route) => {
+        await route.fulfill(pausedAnswer);
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const review = page.locator('.calendar-pilot-root');
+    const meeting = card(page, '忙碌：會議');
+    await expect(meeting).toBeVisible();
+    paused = true;
+    await meeting
+      .getByRole('button', { name: '新增忙碌時段', exact: true })
+      .click();
+    await confirmBusy(page);
+    await expect(meeting.getByRole('alert')).toHaveText(
+      '「新增忙碌時段」沒有完成，資料沒有變。預約頁暫停中，現在只能看、不能改。'
+    );
+    expect(state.decisions).toHaveLength(1);
+    await page.locator('[data-refresh]').click();
+    await expect(review.locator('.cp-head').getByRole('alert')).toHaveText(
+      '預約頁暫停中，現在只能看、不能改。'
+    );
+    await expect(review).not.toContainText('請來電');
+  });
 
   test('補上資料 with an unknown outcome: a refusal of another decision on that card still says so', async ({
     page
@@ -4698,7 +4743,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       );
       await page.goto(MAINTAINER_URL);
       const form = page.locator('[data-appointment-form]');
-      const old = (await form.elementHandle())!;
+      const old = await form.elementHandle();
       await form.getByRole('button').click();
       await asked.promise;
       // 等的時候取消另一筆：整頁重畫，剛才那張表單換成新的。
@@ -7470,7 +7515,7 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
       await expect.poll(() => state.acknowledged).toEqual([mine.appointmentId]);
       await expect(one(page)).toHaveCount(0);
       // 記住畫面上這一個區塊，等它整個換掉才算重畫好。
-      const old = (await page.locator('[data-undelivered]').elementHandle())!;
+      const old = await page.locator('[data-undelivered]').elementHandle();
       released.resolve();
       await expect
         .poll(() => old.evaluate((node) => node.isConnected))
@@ -10331,7 +10376,7 @@ test.describe('CAL-PILOT nothing moves under a held button', () => {
   ) {
     const press = await pressOn(page, target, hand);
     const clicks = await watchClicks(page, target);
-    const node = (await target.elementHandle())!;
+    const node = await target.elementHandle();
     const at = () =>
       node.evaluate((element) => {
         const { x, y } = element.getBoundingClientRect();

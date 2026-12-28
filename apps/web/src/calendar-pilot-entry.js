@@ -6,6 +6,10 @@ import {
   moveBy,
   scrollToElement
 } from '../public/modules/scroll-motion.js';
+import {
+  isPausedResponse,
+  PAUSED_FOR_STAFF
+} from '../public/modules/paused-response.js';
 import { showSessionEnded } from '../public/modules/session-ended.js';
 import {
   afterPress,
@@ -177,15 +181,18 @@ async function read(path, options = {}) {
     // API 的訊息是固定中文；代理或 SDK 的英文原文不給員工看。
     const { code = 'REQUEST_FAILED', reason, ...refusal } = body?.error ?? {};
     // 伺服器自己擋下的，還沒開始做；沒有這個代碼的 429 可能是中間的代理，結果不明。
-    const message =
-      code === 'RATE_LIMITED'
+    // 暫停預約也是還沒開始做；伺服器那一句是給客人看的，會叫人打給自己的診所。
+    const paused = isPausedResponse(response);
+    const message = paused
+      ? PAUSED_FOR_STAFF
+      : code === 'RATE_LIMITED'
         ? '操作太快了，請等一分鐘再按。'
         : (refusal.message ?? '');
     throw Object.assign(
       new Error(
         /[\u4e00-\u9fff]/.test(message) ? message : GENERIC_ERROR_MESSAGE
       ),
-      { code, reason, status: response.status }
+      { code, reason, status: response.status, paused }
     );
   }
   return body;
@@ -1396,10 +1403,11 @@ async function candidateDecided(candidate, message, response) {
   announceResult(text, tone, next);
 }
 
-/** 伺服器明確說沒有做；斷線、5xx 和沒有代碼的 429 都不知道做了沒有。 */
+/** 伺服器明確說沒有做（暫停預約也是）；斷線、其他 5xx 和沒有代碼的 429 都不知道做了沒有。 */
 const isRefusal = (error) =>
-  error?.status < 500 &&
-  (error.status !== 429 || error.code === 'RATE_LIMITED');
+  error?.paused === true ||
+  (error?.status < 500 &&
+    (error.status !== 429 || error.code === 'RATE_LIMITED'));
 /**
  * 前一次不知道做了沒有，後來才被擋下的，還是不知道：可能就是前一次做好的。哪個動作結果
  * 不明，記在這張卡片的資料上；重讀清單後是新的一份，就不再記得。

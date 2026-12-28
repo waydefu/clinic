@@ -174,7 +174,9 @@ async function seedSlots(): Promise<void> {
 }
 
 /** An archived patient with one old completed visit, as the archive job leaves it. */
-async function seedArchivedOld(): Promise<void> {
+async function seedArchivedOld(
+  beforeArchive?: () => Promise<unknown>
+): Promise<void> {
   await directory.resolveFromIntake(
     identity,
     '2027-12-10T09:00:00.000Z',
@@ -187,6 +189,7 @@ async function seedArchivedOld(): Promise<void> {
     status: 'completed',
     startsAt: '2028-12-01T04:00:00.000Z'
   });
+  await beforeArchive?.();
   await retention.archive({
     check: PASSED_CHECK,
     idempotencyKey: 'archive-relink-old-0001',
@@ -199,8 +202,10 @@ async function seedArchivedOld(): Promise<void> {
 }
 
 /** Archived old record plus a flagged provisional record with one booking. */
-async function seedFlagged(): Promise<void> {
-  await seedArchivedOld();
+async function seedFlagged(
+  beforeArchive?: () => Promise<unknown>
+): Promise<void> {
+  await seedArchivedOld(beforeArchive);
   const prepared = await directory.prepareIntake(
     identity,
     REQUESTED_AT,
@@ -831,8 +836,9 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
     };
     /** The archived record has a follow-up instruction and two bookings. */
     const seedOverLimit = async () => {
-      await seedFlagged();
-      await instruct(OLD_APPOINTMENT_ID, 'relink-limit-old-0001');
+      await seedFlagged(() =>
+        instruct(OLD_APPOINTMENT_ID, 'relink-limit-old-0001')
+      );
       await db
         .collection(COLLECTIONS.patientBookingGuards)
         .doc(OLD_ID)

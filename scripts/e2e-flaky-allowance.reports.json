@@ -1,0 +1,1334 @@
+[
+  {
+    "playwright": "1.61.1",
+    "port": 3210,
+    "status": "failed",
+    "tests": [
+      {
+        "title": "first goto stalls, retry passes",
+        "project": "chromium",
+        "outcome": "flaky",
+        "attempts": [
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: page.goto: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3210/stall\", waiting until \"load\"\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/stall\""
+              }
+            ]
+          },
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/ok\""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "a step that is not a goto stalls, retry passes",
+        "project": "webkit",
+        "outcome": "flaky",
+        "attempts": [
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: locator.click: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('#never')\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/ok\""
+              },
+              {
+                "category": "pw:api",
+                "title": "Click locator('#never')"
+              }
+            ]
+          },
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/ok\""
+              },
+              {
+                "category": "pw:api",
+                "title": "Click locator('button')"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "every kind of navigation",
+        "project": "webkit",
+        "outcome": "expected",
+        "attempts": [
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/one\""
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/two\""
+              },
+              {
+                "category": "pw:api",
+                "title": "Reload"
+              },
+              {
+                "category": "pw:api",
+                "title": "Go back"
+              },
+              {
+                "category": "pw:api",
+                "title": "Go forward"
+              },
+              {
+                "category": "pw:api",
+                "title": "Wait for load state \"load\""
+              },
+              {
+                "category": "pw:api",
+                "title": "Wait for navigation"
+              },
+              {
+                "category": "pw:api",
+                "title": "Evaluate"
+              },
+              {
+                "category": "pw:api",
+                "title": "Set content"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "first goto stalls, retry passes",
+        "project": "webkit",
+        "outcome": "flaky",
+        "attempts": [
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: page.goto: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3210/stall\", waiting until \"load\"\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/stall\""
+              }
+            ]
+          },
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/ok\""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "first goto stalls, retry stalls too",
+        "project": "webkit",
+        "outcome": "unexpected",
+        "attempts": [
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: page.goto: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3210/stall\", waiting until \"load\"\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/stall\""
+              }
+            ]
+          },
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: page.goto: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3210/stall\", waiting until \"load\"\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/stall\""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "never opens a page",
+        "project": "webkit",
+        "outcome": "expected",
+        "attempts": [
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Set content"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "second goto stalls, retry passes",
+        "project": "webkit",
+        "outcome": "flaky",
+        "attempts": [
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: page.goto: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3210/stall\", waiting until \"load\"\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/ok\""
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/stall\""
+              }
+            ]
+          },
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/ok\""
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate to \"/ok\""
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "playwright": "1.66.1",
+    "port": 3210,
+    "status": "failed",
+    "tests": [
+      {
+        "title": "first goto stalls, retry passes",
+        "project": "chromium",
+        "outcome": "flaky",
+        "attempts": [
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: page.goto: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3210/stall\", waiting until \"load\"\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/stall"
+              }
+            ]
+          },
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/ok"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "a step that is not a goto stalls, retry passes",
+        "project": "webkit",
+        "outcome": "flaky",
+        "attempts": [
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: locator.click: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('#never')\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/ok"
+              },
+              {
+                "category": "pw:api",
+                "title": "Click",
+                "subtitle": "locator('#never')"
+              }
+            ]
+          },
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/ok"
+              },
+              {
+                "category": "pw:api",
+                "title": "Click",
+                "subtitle": "locator('button')"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "every kind of navigation",
+        "project": "webkit",
+        "outcome": "expected",
+        "attempts": [
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/one"
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/two"
+              },
+              {
+                "category": "pw:api",
+                "title": "Reload"
+              },
+              {
+                "category": "pw:api",
+                "title": "Go back"
+              },
+              {
+                "category": "pw:api",
+                "title": "Go forward"
+              },
+              {
+                "category": "pw:api",
+                "title": "Wait for load state"
+              },
+              {
+                "category": "pw:api",
+                "title": "Wait for navigation"
+              },
+              {
+                "category": "pw:api",
+                "title": "Evaluate"
+              },
+              {
+                "category": "pw:api",
+                "title": "Set content"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "first goto stalls, retry passes",
+        "project": "webkit",
+        "outcome": "flaky",
+        "attempts": [
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: page.goto: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3210/stall\", waiting until \"load\"\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/stall"
+              }
+            ]
+          },
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/ok"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "first goto stalls, retry stalls too",
+        "project": "webkit",
+        "outcome": "unexpected",
+        "attempts": [
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: page.goto: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3210/stall\", waiting until \"load\"\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/stall"
+              }
+            ]
+          },
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: page.goto: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3210/stall\", waiting until \"load\"\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/stall"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "never opens a page",
+        "project": "webkit",
+        "outcome": "expected",
+        "attempts": [
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Set content"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "second goto stalls, retry passes",
+        "project": "webkit",
+        "outcome": "flaky",
+        "attempts": [
+          {
+            "status": "timedOut",
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+              },
+              {
+                "message": "Error: page.goto: Test timeout of 4000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3210/stall\", waiting until \"load\"\u001b[22m\n"
+              }
+            ],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/ok"
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/stall"
+              }
+            ]
+          },
+          {
+            "status": "passed",
+            "errors": [],
+            "steps": [
+              {
+                "category": "hook",
+                "title": "Before Hooks",
+                "steps": [
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"browser\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Launch browser"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"context\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create context"
+                      }
+                    ]
+                  },
+                  {
+                    "category": "fixture",
+                    "title": "Fixture \"page\"",
+                    "steps": [
+                      {
+                        "category": "pw:api",
+                        "title": "Create page"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/ok"
+              },
+              {
+                "category": "pw:api",
+                "title": "Navigate",
+                "subtitle": "/ok"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

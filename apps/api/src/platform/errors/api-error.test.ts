@@ -128,6 +128,26 @@ describe('mapErrorToApiResponse', () => {
   // 429 說「太快了」卻不說「該等多久」，等於把退避的責任丟回給呼叫端去猜；
   // 猜錯就是太早重試，而那正是這個限制想擋掉的負載。瀏覽器端的 api-client
   // 也早就假設這個標頭存在了。
+  // OWNER-ANSWERS-2026-12-28：照實際剩下的時間，不滿 1 分鐘寫 1 分鐘。
+  it.each([
+    [0.2, 1],
+    [60, 1],
+    [60.5, 2],
+    [1800, 30]
+  ])('says how long to wait: %d seconds is %d minutes', (seconds, minutes) => {
+    expect(
+      mapErrorToApiResponse(new RateLimitedError(seconds), CORRELATION).body
+        .error.message
+    ).toBe(`操作過於頻繁，請 ${minutes} 分鐘後再試。`);
+  });
+
+  it('keeps the plain sentence when the time left is not known', () => {
+    expect(
+      mapErrorToApiResponse(new RateLimitedError(), CORRELATION).body.error
+        .message
+    ).toBe('操作過於頻繁，請稍後再試。');
+  });
+
   describe('Retry-After', () => {
     it('tells a rate-limited caller how long to wait', () => {
       const mapped = mapErrorToApiResponse(

@@ -497,7 +497,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         document.data()?.['patientArchived'] === true ||
         isArchived(patient.data())
       )
-        throw new ConflictError();
+        throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
       return {
         planTarget: { kind: 'appointment' },
         ref,
@@ -550,10 +550,11 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     const patient = await transaction.get(
       this.db.collection(PATIENT_COLLECTIONS.patients).doc(target.id)
     );
+    if (isArchived(patient.data()))
+      throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
     if (
       !followUpSourceOwnerCompatible(source?.data(), target.id) ||
-      !patient.exists ||
-      isArchived(patient.data())
+      !patient.exists
     )
       throw new ConflictError();
     return {
