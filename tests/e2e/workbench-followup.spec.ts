@@ -128,6 +128,53 @@ test.describe('followup page: customers to call', () => {
     ).toHaveCount(4); // 3 位現在要打的，加上最後面剛展開的之後再打
   });
 
+  // 名單比樣式先到：以前會先冒出沒有樣式、按了也沒反應的件數按鈕。
+  for (const lost of [false, true])
+    test(`回診頁的樣式${lost ? '沒下載到' : '還在下載'}時，名單先讀好也不換掉那一句${lost ? '和「重試」' : ''}`, async ({
+      page
+    }) => {
+      let release = () => {};
+      const slow = new Promise<void>((resolve) => (release = resolve));
+      let answer = () => {};
+      const listed = new Promise<void>((resolve) => (answer = resolve));
+      let tries = 0;
+      await page.route('**/workbench-followup*.css', async (route) => {
+        tries += 1;
+        if (lost && tries === 1) return route.abort();
+        await slow;
+        return route.continue();
+      });
+      await serve(page, {
+        contacts: MANY,
+        rows: [visit('appointment_v'), visit('appointment_w')]
+      });
+      await page.route('**/v1/contacts*', async (route) => {
+        await listed;
+        await route.fallback();
+      });
+      await login(page, 'front', { path: '/staff?internalTestBooking=1' });
+      await page
+        .locator('[data-workspace-nav][href="#follow-up-section"]')
+        .click();
+      const summary = page.locator('#follow-up-summary');
+      const said = lost
+        ? '回診頁目前無法載入，請檢查網路後再試一次。'
+        : '正在載入回診頁…';
+      await expect(summary).toContainText(said);
+      answer();
+      // 側欄的件數換好了，名單就是讀好了。
+      await expect(page.locator('#nav-follow-up-count')).toHaveText('5');
+      await expect(summary).toContainText(said);
+      const jumps = summary.locator('[data-jump]');
+      await expect(jumps).toHaveCount(0);
+      if (lost) await summary.getByRole('button', { name: '重試' }).click();
+      release();
+      await expect(jumps.first()).toBeVisible();
+      expect(
+        (await jumps.first().boundingBox())!.height
+      ).toBeGreaterThanOrEqual(44);
+    });
+
   for (const { width, motion } of [
     { width: 320, motion: 'reduce' },
     { width: 1280, motion: 'no-preference' }
