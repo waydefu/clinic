@@ -63,6 +63,12 @@ export interface Told {
   remembersDeletions: boolean;
   /** Whether the id of a day starts with that of its series and tells the day. */
   hasPlainIds: boolean;
+  /**
+   * Whether a series has the day it starts on when its rule leaves that out.
+   * Google does not say, and what comes of such a rule is undefined:
+   * https://www.rfc-editor.org/rfc/rfc5545#section-3.8.5.3
+   */
+  showsStart: boolean;
   /** The events of a list in the order that Google gives them. */
   order: (items: Fields[]) => Fields[];
   pageSize: number;
@@ -94,6 +100,7 @@ export function resetGoogle(): void {
     deletions: 'bare',
     remembersDeletions: true,
     hasPlainIds: true,
+    showsStart: false,
     order: (items) => items,
     pageSize: 250,
     timeZone: TAIPEI,
@@ -150,12 +157,16 @@ export function daysOf(id: string, entry: Entry) {
   const { recurrence: _rule, ...fields } = entry.fields;
   const { from, to } = spanOf(fields);
   const isWholeDay = 'date' in (fields['start'] as Time);
-  // Nothing promises that the event starts on a day of its own series.
   const first = String(entry.fields['recurrence']).endsWith('BYDAY=MO')
     ? from + ((8 - new Date(from + TAIPEI).getUTCDay()) % 7) * DAY
     : from;
-  return Array.from({ length: repeats(entry) }, (_, week) => {
-    const time = first + week * 7 * DAY;
+  const times = Array.from(
+    { length: repeats(entry) },
+    (_, week) => first + week * 7 * DAY
+  );
+  if (told.showsStart && first !== from) times.splice(-1, 1, from);
+  times.sort((one, other) => one - other);
+  return times.map((time) => {
     const span = isWholeDay ? wholeDay(time) : timed(time, time + to - from);
     const own = entry.days.get(time);
     const seen = Math.max(entry.revision, own?.revision ?? 0);

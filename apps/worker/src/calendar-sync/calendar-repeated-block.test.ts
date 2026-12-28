@@ -50,13 +50,6 @@ vi.mock('../google-calendar.js', async (importOriginal) => ({
   createCloudAdcTokenProvider: () => () => Promise.resolve('test')
 }));
 
-/** A day that says of its series no more than its id does. */
-const byIdAlone = ({
-  recurringEventId: _series,
-  originalStartTime: _time,
-  ...rest
-}: Fields): Fields => rest;
-
 let clinic: RepeatedBlockClinic;
 async function open(): Promise<void> {
   clinic = new RepeatedBlockClinic(new MemoryFirestore().asFirestore());
@@ -120,24 +113,27 @@ describe('a busy time that the clinic keeps', () => {
     }
   );
 
-  // The day is still there, and only one of these says that it is.
-  it.each<[string, () => void]>([
-    ['its id', () => (told.order = (items) => items.map(byIdAlone))],
-    [
-      'the series it says it is of',
-      () => Object.assign(told, { hasPlainIds: false, originally: {} })
-    ]
-  ])(
-    'stays closed when it repeats and only %s tells that a day is one of it',
-    async (_what, tell) => {
-      tell();
-      save(BLOCK, weekly());
-      await clinic.sync();
-      await clinic.syncNextDay();
-      expect(await clinic.asked()).toEqual([`create_block ${NOON}`, ...OTHERS]);
-      expect(await clinic.shut()).toEqual([NOON]);
-    }
-  );
+  it('stays closed when it repeats on other days only and Google shows it all the same', async () => {
+    told.showsStart = true;
+    save(BLOCK, mondays(2));
+    await clinic.sync();
+    await clinic.syncNextDay();
+    expect(await clinic.asked()).toEqual([`create_block ${line(at(12, 5))}`]);
+    expect(await clinic.shut()).toEqual([NOON]);
+    saveDay(BLOCK, 0, { status: 'cancelled' });
+    await clinic.sync();
+    expect(await clinic.asked()).toContain(`release_block ${NOON}`);
+    await clinic.settle();
+  });
+
+  it('stays closed when it repeats and no day says when it was in the series', async () => {
+    told.originally = {};
+    save(BLOCK, weekly());
+    await clinic.sync();
+    await clinic.syncNextDay();
+    expect(await clinic.asked()).toEqual([`create_block ${NOON}`, ...OTHERS]);
+    expect(await clinic.shut()).toEqual([NOON]);
+  });
 
   it.each<[string, () => void]>([
     [
@@ -250,9 +246,7 @@ describe('a busy time that the clinic keeps', () => {
       expireToken();
       told.order = (items) =>
         items.map((item) =>
-          String(item['id']).startsWith(BLOCK)
-            ? { ...item, recurringEventId: undefined, ...unread }
-            : item
+          String(item['id']).startsWith(BLOCK) ? { ...item, ...unread } : item
         );
       await clinic.sync();
       expect(await clinic.asked()).not.toContain(`release_block ${NOON}`);
@@ -425,18 +419,6 @@ describe.each([
   });
 });
 
-it('stays closed all day when it repeats and only its id tells that a day is one of it', async () => {
-  save(BLOCK, { summary: GOOD_TITLE, ...wholeDay(at(0)) });
-  await clinic.sync();
-  await clinic.press('create_block');
-  told.order = (items) => items.map(byIdAlone);
-  save(BLOCK, weekly(1));
-  await clinic.sync();
-  await clinic.syncNextDay();
-  expect(await clinic.asked()).toEqual([`create_block ${line(at(0))}`]);
-  expect(await clinic.shut()).toEqual([line(at(0))]);
-});
-
 it.each([
   ['deleted', () => saveDay(BLOCK, 0, { status: 'cancelled' }), []],
   ['on the next day', () => saveDay(BLOCK, 0, wholeDay(at(0, 1))), ['03']]
@@ -472,8 +454,8 @@ describe('closes what Google shows after random stories', () => {
     [11229, {}],
     [21636, { isWild: true }],
     [31748, { isWild: true }],
-    [9, { isRepeating: true }],
-    [135, { isWild: true, isRepeating: true, isLeftAlone: true }]
+    [51, { isRepeating: true }],
+    [355, { isWild: true, isRepeating: true, isLeftAlone: true }]
   ])('of seed %i, %o', (seed, kind) => tellStory(clinic, seed, kind));
 
   it.each<[string, StoryKind]>([

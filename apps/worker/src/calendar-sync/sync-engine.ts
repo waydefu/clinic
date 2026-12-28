@@ -967,11 +967,9 @@ export class CalendarSyncEngine {
       for (const listed of page.events) {
         listedIds.add(listed.id);
         // Google promises that a day says which series it is of and when it is
-        // in that, whatever else staff change. Of one that does not, the id may
-        // tell the series, and the time it does say is where it is.
-        const seriesId =
-          listed.recurringEventId ??
-          /^(.+)_\d{8}(?:T\d{6}Z)?$/iu.exec(listed.id)?.[1];
+        // in that, whatever else staff change. Its id says nothing:
+        // https://developers.google.com/workspace/calendar/api/v3/reference/events
+        const { recurringEventId: seriesId } = listed;
         const [startsAt = Number.NaN, movedFrom] = new Set(
           [listed.start, listed.originalStartTime]
             .map(instantOf)

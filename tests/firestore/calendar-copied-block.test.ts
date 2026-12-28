@@ -309,8 +309,9 @@ async function closeNoon(): Promise<void> {
  */
 function repeatWeekly(): void {
   put(FIRST, { recurrence: ['RRULE:FREQ=WEEKLY'] });
-  copyTo(SECOND_DAY, { recurrence: undefined });
-  copyTo(NINTH_DAY, { recurrence: undefined, ...at('09-09', 12) });
+  const day = { recurrence: undefined, recurringEventId: FIRST };
+  copyTo(SECOND_DAY, day);
+  copyTo(NINTH_DAY, { ...day, ...at('09-09', 12) });
 }
 
 const NOON = '09-02 12:00-12:30 meeting';

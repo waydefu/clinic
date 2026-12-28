@@ -123,6 +123,7 @@ export async function tellStory(
     told.deletions = pick(['bare', 'detailed', 'marked'], rare);
     told.remembersDeletions = rare() < 0.5;
     told.timeZone = TAIPEI + pick([0, -8, -16, 5], rare) * HOUR;
+    told.showsStart = rare() < 0.5;
   }
   const { order: _order, meanwhile: _meanwhile, ...settings } = told;
   steps.push(`Google: ${JSON.stringify({ ...settings, isBackwards })}`);
