@@ -11,6 +11,7 @@ import {
 } from '@beauessence/contracts';
 import {
   assertIdempotencyContext,
+  carryCallToFollowUp,
   contactOwnerOf,
   contactReasonFitsStatus,
   DomainError,
@@ -110,6 +111,14 @@ interface LoadedTarget {
   readonly existing: ContactRecord | undefined;
   /** The appointment the audit event is about. */
   readonly auditResourceId: string;
+  /** For a visit the clinic cancelled: the patient's follow-up, still unbooked. */
+  readonly followUp?: AwaitedFollowUp;
+}
+
+interface AwaitedFollowUp {
+  readonly planTarget: Extract<ContactPlanTarget, { kind: 'follow_up' }>;
+  readonly ref: DocumentReference;
+  readonly existing: ContactRecord | undefined;
 }
 
 /**
@@ -292,7 +301,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     for (const row of followUps) {
       const patient = patients.get(row.patientId);
       if (patient === undefined || patient.archived) continue;
-      const { contact, source } = row;
+      const { contact, lastCall, source } = row;
       rows.push({
         target: { kind: 'follow_up', id: row.patientId },
         reason: 'follow_up_unbooked',
@@ -305,12 +314,12 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
           : { serviceIds: [...source.serviceIds] }),
         ...person(row.patientId),
         ...consultant(contactOwnerOf(contact, source?.consultantId)),
-        ...(contact?.lastOutcome === undefined
+        ...(lastCall?.lastOutcome === undefined
           ? {}
-          : { lastOutcome: contact.lastOutcome }),
-        ...(contact?.lastOutcomeAt === undefined
+          : { lastOutcome: lastCall.lastOutcome }),
+        ...(lastCall?.lastOutcomeAt === undefined
           ? {}
-          : { lastOutcomeAt: contact.lastOutcomeAt }),
+          : { lastOutcomeAt: lastCall.lastOutcomeAt }),
         ...(contact?.nextCallOn === undefined
           ? {}
           : { nextCallOn: contact.nextCallOn })
@@ -448,6 +457,18 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
 
       // --- writes ----------------------------------------------------------
       transaction.update(loaded.ref, { contact: plan.record });
+      // The follow-up row shows up once this one ends; it must not say that
+      // nobody called.
+      const carried =
+        action === 'contact_outcome_recorded' && loaded.followUp !== undefined
+          ? carryCallToFollowUp({
+              target: loaded.followUp.planTarget,
+              existing: loaded.followUp.existing,
+              call: plan.record
+            })
+          : undefined;
+      if (loaded.followUp !== undefined && carried !== undefined)
+        transaction.update(loaded.followUp.ref, { contact: carried });
       const event = planAuditEvent({
         eventId: `audit_${loaded.auditResourceId}_contact_${command.idempotency.recordId}`,
         occurredAt: now,
@@ -498,17 +519,45 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         isArchived(patient.data())
       )
         throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
+      const existing = parseContactRecord(document.data()?.['contact']);
+      const followUp =
+        existing?.reason === 'cancelled'
+          ? await this.awaitedFollowUp(transaction, facts.patientId)
+          : undefined;
       return {
         planTarget: { kind: 'appointment' },
         ref,
-        existing: parseContactRecord(document.data()?.['contact']),
-        auditResourceId: facts.id
+        existing,
+        auditResourceId: facts.id,
+        ...(followUp === undefined ? {} : { followUp })
       };
     }
 
-    const ref = this.targetRef(target);
-    const document = await transaction.get(ref);
-    if (!document.exists) throw notFound();
+    const patient = await transaction.get(
+      this.db.collection(PATIENT_COLLECTIONS.patients).doc(target.id)
+    );
+    const state = await transaction.get(this.targetRef(target));
+    if (!state.exists) throw notFound();
+    if (isArchived(patient.data()))
+      throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
+    const followUp = await this.awaitedFollowUp(transaction, target.id, state);
+    // Not on the list any more (booked, not required, unreadable): refresh.
+    if (followUp === undefined || !patient.exists) throw new ConflictError();
+    return {
+      ...followUp,
+      auditResourceId: followUp.planTarget.sourceAppointmentId
+    };
+  }
+
+  /** The follow-up a patient has not booked yet; `undefined` when there is none. */
+  private async awaitedFollowUp(
+    transaction: Transaction,
+    patientId: string,
+    read?: DocumentSnapshot
+  ): Promise<AwaitedFollowUp | undefined> {
+    const ref = this.targetRef({ kind: 'follow_up', id: patientId });
+    const document = read ?? (await transaction.get(ref));
+    if (!document.exists) return undefined;
     const stored = document.data();
     const activeId = followUpActivePointerId(stored);
     const active =
@@ -519,10 +568,9 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
           );
     const effective = resolveEffectiveFollowUpState(
       stored,
-      target.id,
+      patientId,
       active?.data()
     );
-    // Not on the list any more (booked, not required, unreadable): refresh.
     const sourceId =
       effective.kind === 'resolved'
         ? (effective.state.sourceAppointmentId ?? preLaunchBookingOf(stored))
@@ -533,38 +581,27 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       effective.state.activeFollowUpAppointmentId !== undefined ||
       sourceId === undefined
     )
-      throw new ConflictError();
+      return undefined;
     const round = {
       sourceAppointmentId: sourceId,
       sourceFollowUpId: effective.state.sourceFollowUpId,
       openedAt: stateChangedAt(stored)
     };
     const source =
-      round.sourceAppointmentId === activeId
+      sourceId === activeId
         ? active
         : await transaction.get(
-            this.db
-              .collection(COLLECTIONS.appointments)
-              .doc(round.sourceAppointmentId)
+            this.db.collection(COLLECTIONS.appointments).doc(sourceId)
           );
-    const patient = await transaction.get(
-      this.db.collection(PATIENT_COLLECTIONS.patients).doc(target.id)
-    );
-    if (isArchived(patient.data()))
-      throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
-    if (
-      !followUpSourceOwnerCompatible(source?.data(), target.id) ||
-      !patient.exists
-    )
-      throw new ConflictError();
+    if (!followUpSourceOwnerCompatible(source?.data(), patientId))
+      return undefined;
     return {
       planTarget: { kind: 'follow_up', ...round },
       ref,
       existing: followUpContactOf(
         parseContactRecord(stored?.['contact']),
         round
-      ),
-      auditResourceId: round.sourceAppointmentId
+      )
     };
   }
 
@@ -604,6 +641,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       sourceAppointmentId: string;
       openedAt: string | undefined;
       contact: ContactRecord | undefined;
+      lastCall: ContactRecord | undefined;
       source: AppointmentFacts | undefined;
     }>
   > {
@@ -658,10 +696,8 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         sourceFollowUpId: followUp.sourceFollowUpId,
         openedAt: stateChangedAt(stored)
       };
-      const contact = followUpContactOf(
-        parseContactRecord(stored?.['contact']),
-        round
-      );
+      const record = parseContactRecord(stored?.['contact']);
+      const contact = followUpContactOf(record, round);
       // Reached or asked not to be contacted: this round's task is finished.
       if (contact?.settledAt !== undefined) continue;
       rows.push({
@@ -669,6 +705,9 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         sourceAppointmentId: sourceId,
         openedAt: round.openedAt,
         contact,
+        // An earlier round of the same visit: the patient was called, then
+        // booked and cancelled. Only what came of that call still counts.
+        lastCall: record?.sourceAppointmentId === sourceId ? record : undefined,
         source:
           sourceDocument?.exists === true
             ? this.factsOf(sourceDocument, false)

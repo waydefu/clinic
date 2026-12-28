@@ -89,13 +89,15 @@ const cancel = (options: { patient?: true } = {}) =>
   );
 const outcome = (
   revision: number,
-  value: 'reached' | 'no_answer',
-  id = APPOINTMENT
+  value: 'reached' | 'no_answer' | 'call_later',
+  id = APPOINTMENT,
+  nextCallOn?: string
 ) =>
   contacts.recordOutcome({
     target: { kind: 'appointment', id },
     expectedRevision: revision,
     outcome: value,
+    ...(nextCallOn === undefined ? {} : { nextCallOn }),
     audit: audit(),
     requestedAt: NOW,
     idempotency: recordContactOutcomeIdempotency({
@@ -104,7 +106,8 @@ const outcome = (
       targetKind: 'appointment',
       targetId: id,
       expectedRevision: revision,
-      outcome: value
+      outcome: value,
+      ...(nextCallOn === undefined ? {} : { nextCallOn })
     })
   });
 const stored = async (id = APPOINTMENT) =>
@@ -410,6 +413,129 @@ describe('a follow-up registered for a patient from before the system', () => {
       contact: { sourceAppointmentId: APPOINTMENT }
     });
     expect(await count(COLLECTIONS.outboxJobs)).toBe(1);
+  });
+});
+
+// OWNER-ANSWERS-2026-12-28：約好改天再打的留到那一天；診所取消回診、打過電話的，不能寫「還沒打過」。
+describe('a call the staff promised or already made', () => {
+  const person = () =>
+    db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc(PATIENT)
+      .set({ name: '合成患者甲', phoneDigits: '0900000001' });
+  const state = () => db.collection(COLLECTIONS.followUpState).doc(PATIENT);
+  const awaitsFollowUp = async () => {
+    await person();
+    await db.collection(COLLECTIONS.appointments).doc('visit_001').set({
+      slotId: 'slot_20291201_1200',
+      startsAt: '2029-12-01T04:00:00.000Z',
+      patientId: PATIENT,
+      bookingKind: 'initial',
+      status: 'completed'
+    });
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(APPOINTMENT)
+      .update({ bookingKind: 'follow_up' });
+    await state().set({
+      required: true,
+      sourceAppointmentId: 'visit_001',
+      sourceFollowUpId: 'visit_001',
+      activeFollowUpAppointmentId: APPOINTMENT,
+      updatedAt: '2029-12-02T05:00:00.000Z'
+    });
+  };
+
+  it('is on the list on the promised day, although the visit is over', async () => {
+    await person();
+    await cancel();
+    await outcome(1, 'call_later', APPOINTMENT, '2030-01-05');
+    for (const [now, listed] of [
+      ['2030-01-02T06:00:00.000Z', 1],
+      ['2030-01-05T02:00:00.000Z', 1],
+      ['2030-01-05T16:00:00.000Z', 0]
+    ] as const)
+      expect((await contacts.list(now)).contacts, now).toHaveLength(listed);
+    expect(
+      (await contacts.list('2030-01-05T02:00:00.000Z')).contacts[0]
+    ).toMatchObject({
+      reason: 'cancelled',
+      lastOutcome: 'call_later',
+      lastOutcomeAt: NOW,
+      nextCallOn: '2030-01-05'
+    });
+  });
+
+  it('is written on the follow-up that takes the place of the cancelled visit', async () => {
+    await awaitsFollowUp();
+    await cancel();
+    expect((await contacts.list(NOW)).contacts).toMatchObject([
+      { reason: 'cancelled' }
+    ]);
+    await outcome(1, 'reached');
+    const { contacts: rows } = await contacts.list(NOW);
+    expect(rows).toMatchObject([
+      {
+        target: { kind: 'follow_up', id: PATIENT },
+        reason: 'follow_up_unbooked',
+        revision: 1,
+        lastOutcome: 'reached',
+        lastOutcomeAt: NOW
+      }
+    ]);
+    // One call, one audit event; the list takes the next result as usual.
+    expect(await count(COLLECTIONS.auditEvents)).toBe(2);
+    await contacts.recordOutcome({
+      target: { kind: 'follow_up', id: PATIENT },
+      openedAt: rows[0]?.openedAt ?? '',
+      expectedRevision: 1,
+      outcome: 'reached',
+      audit: audit(),
+      requestedAt: NOW,
+      idempotency: recordContactOutcomeIdempotency({
+        key: key(),
+        actorId: STAFF.actorId,
+        targetKind: 'follow_up',
+        targetId: PATIENT,
+        openedAt: rows[0]?.openedAt ?? '',
+        expectedRevision: 1,
+        outcome: 'reached'
+      })
+    });
+    expect((await contacts.list(NOW)).contacts).toEqual([]);
+  });
+
+  it('writes nothing for a patient who is not waiting for a follow-up', async () => {
+    await awaitsFollowUp();
+    await state().update({ required: false });
+    await cancel();
+    await outcome(1, 'reached');
+    expect((await state().get()).data()).not.toHaveProperty('contact');
+    expect((await contacts.list(NOW)).contacts).toEqual([]);
+  });
+
+  it('keeps the last call when the patient books after it and cancels again', async () => {
+    const calledAt = '2029-12-01T05:00:00.000Z';
+    await awaitsFollowUp();
+    await state().update({
+      contact: {
+        revision: 1,
+        openedAt: calledAt,
+        sourceAppointmentId: 'visit_001',
+        sourceFollowUpId: 'visit_001',
+        lastOutcome: 'reached',
+        lastOutcomeAt: calledAt,
+        settledAt: calledAt
+      }
+    });
+    await cancel({ patient: true });
+    const [row] = (await contacts.list(NOW)).contacts;
+    expect(row).toMatchObject({
+      reason: 'follow_up_unbooked',
+      revision: 0,
+      lastOutcome: 'reached',
+      lastOutcomeAt: calledAt
+    });
   });
 });
 

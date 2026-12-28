@@ -559,9 +559,12 @@ describe('FirestoreContactRepository.list', () => {
     expect(row).toMatchObject({
       reason: 'follow_up_unbooked',
       revision: 0,
-      openedAt: cancelledAt
+      openedAt: cancelledAt,
+      // The new round has no result of its own yet, but the patient was called
+      // (OWNER-ANSWERS-2026-12-28): the row must not say that nobody did.
+      lastOutcome: 'reached',
+      lastOutcomeAt: NOW
     });
-    expect(row).not.toHaveProperty('lastOutcome');
     // A page still showing the first round must not end the new one.
     await expect(
       outcome(FOLLOW, 0, 'reached', undefined, 'other_key_0002', decidedAt)
