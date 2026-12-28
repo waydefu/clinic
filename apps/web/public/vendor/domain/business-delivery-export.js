@@ -107,7 +107,9 @@ function safeCellText(value) {
 }
 function csvCell(value) {
     const text = safeCellText(value);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    // Tabs and semicolons too: a program that splits on them would otherwise cut
+    // the cell, and its second half may begin with a formula character.
+    return /[",;\t\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 /**
  * Renders one UTF-8 CSV page. The UTF-8 BOM helps spreadsheet applications
