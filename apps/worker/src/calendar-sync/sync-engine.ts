@@ -954,10 +954,18 @@ export class CalendarSyncEngine {
       const hasMoved = () => mutations.at(-1)?.replacesMirrorIds !== undefined;
       for (const listed of page.events) {
         listedIds.add(listed.id);
-        if (listed.recurringEventId !== undefined)
+        // The id of a day starts with that of its series, so one is known to be
+        // there even if Google does not say more. A deletion that says no more
+        // is of a day that is in no series any longer.
+        const listedSeries =
+          listed.recurringEventId ??
+          (listed.status === 'cancelled'
+            ? undefined
+            : /^(.+)_/u.exec(listed.id)?.[1]);
+        if (listedSeries !== undefined)
           seriesStarts.set(
-            listed.recurringEventId,
-            (seriesStarts.get(listed.recurringEventId) ?? new Set()).add(
+            listedSeries,
+            (seriesStarts.get(listedSeries) ?? new Set()).add(
               instantOf(listed.originalStartTime)
             )
           );
@@ -1026,7 +1034,8 @@ export class CalendarSyncEngine {
           // A series that still has the link has no day any more at the time the
           // clinic keeps, if it starts at another one or no day that was listed
           // was there: the whole calendar was listed around that time, and that
-          // day would have the link.
+          // day would have the link. A day that does not say when it is (NaN)
+          // may be that one.
           const keptForSeries =
             listed.repeats === true && isCalendarLinkId(existing?.linkId)
               ? await fromRepository(

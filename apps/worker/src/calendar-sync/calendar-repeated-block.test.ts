@@ -85,13 +85,43 @@ describe('a busy time that the clinic keeps', () => {
     await clinic.settle();
   });
 
-  it('is asked about when it repeats on other days, all too far ahead to be listed', async () => {
-    save(BLOCK, onMondays);
-    for (const week of [0, 1])
-      saveDay(BLOCK, week, timed(at(12, 80 + 7 * week)));
+  it.each([
+    ['from the start', () => undefined],
+    ['after it repeated on the day it is on', () => save(BLOCK, weekly())]
+  ])(
+    'is asked about when it repeats on other days, all too far ahead to be listed, %s',
+    async (_when, before) => {
+      before();
+      save(BLOCK, onMondays);
+      for (const week of [0, 1])
+        saveDay(BLOCK, week, timed(at(12, 80 + 7 * week)));
+      await clinic.sync();
+      await clinic.syncNextDay();
+      expect(await clinic.asked()).toContain(`release_block ${NOON}`);
+      await clinic.settle();
+    }
+  );
+
+  it('stays closed when it repeats and no day says which series it is of', async () => {
+    told.order = (items) =>
+      items.map(
+        ({ recurringEventId: _series, originalStartTime: _time, ...rest }) =>
+          rest
+      );
+    save(BLOCK, weekly());
+    await clinic.sync();
+    await clinic.syncNextDay();
+    expect(await clinic.asked()).toEqual([`create_block ${NOON}`, ...OTHERS]);
+    expect(await clinic.shut()).toEqual([NOON]);
+  });
+
+  it('is asked about when it repeats at another time, on days that Google does not tell well', async () => {
+    told.originally = { dateTime: 'not a time' };
+    save(BLOCK, { ...weekly(), ...timed(at(14)) });
     await clinic.sync();
     await clinic.syncNextDay();
     expect(await clinic.asked()).toContain(`release_block ${NOON}`);
+    told.originally = undefined;
     await clinic.settle();
   });
 
