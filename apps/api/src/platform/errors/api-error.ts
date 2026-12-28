@@ -212,6 +212,7 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   CALENDAR_TAKEOVER_NOTICE_CHANGED: '這一筆剛有新的情況，請看過再按。',
   CALENDAR_SCHEDULE_NOT_PUBLISHED:
     '還沒發布營業時間，先到「營業時間」發布再採用。',
+  SCHEDULE_DATE_PAST: '這一天已經過了，請檢查年份。',
   SCHEDULE_CLOSURES_FULL:
     '不開放的時段太多了，先到「營業時間」刪掉舊的再採用。',
   CALENDAR_TAKEOVER_TIME_DIFFERS:

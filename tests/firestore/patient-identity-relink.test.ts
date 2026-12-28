@@ -939,7 +939,9 @@ describe('identity candidates for the manager', () => {
   // OWNER-ANSWERS-2026-12-28：兩位並排寫姓名、電話末 3 碼、生日，核對的人才看得出是誰。
   it('says who the record and each candidate are, and never the whole phone', async () => {
     await seedFlagged();
-    const label = `${NAME}　電話末 3 碼 ${PHONE.slice(-3)}　生日 02-29`;
+    const label = [NAME, `電話末 3 碼 ${PHONE.slice(-3)}`, '生日 02-29'].join(
+      '\u3000'
+    );
     const result = await retention.identityCandidates(PENDING_ID);
     expect(result).toEqual({
       patientId: PENDING_ID,

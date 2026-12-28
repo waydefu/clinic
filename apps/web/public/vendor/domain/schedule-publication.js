@@ -26,6 +26,19 @@ export function overlappingExtraOpenDates(schedule, fromDate) {
         .sort();
 }
 /**
+ * Days before `today` that the draft closes, opens or partly closes and the
+ * published schedule did not name yet: almost always a wrong year
+ * (OWNER-ANSWERS-2026-12-28). Days published while they were still ahead stay
+ * in the draft and must not stop anybody from publishing.
+ */
+export function newPastDates(draft, published, today) {
+    const named = (schedule) => [...(schedule?.dateExceptions ?? []), ...(schedule?.closures ?? [])].map(({ date }) => date);
+    const known = new Set(named(published));
+    return [...new Set(named(draft))]
+        .filter((date) => date < today && !known.has(date))
+        .sort();
+}
+/**
  * Plans a schedule publication.
  *
  * Two things make this more than "regenerate the slots". First, publishing is

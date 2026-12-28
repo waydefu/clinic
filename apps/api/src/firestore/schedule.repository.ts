@@ -1,11 +1,13 @@
 import {
   DomainError,
+  newPastDates,
   OPEN_STATUSES,
   parseAppointmentSnapshot,
   parsePublishedScheduleSnapshot,
   parseSlotSnapshot,
   planSchedulePublication,
   resolveIdempotencyReplay,
+  taipeiCalendarDateOf,
   UNPUBLISHED_SCHEDULE,
   type PublishedScheduleSnapshot,
   type SchedulePublicationRequest,
@@ -34,6 +36,7 @@ import {
   NOOP_STRUCTURED_LOGGER,
   type StructuredLogger
 } from '../platform/runtime/structured-logger.js';
+import { DomainReasonError } from '../platform/errors/api-error.js';
 import { COLLECTIONS } from './booking/collections.js';
 
 export const SCHEDULE_DOCUMENT_ID = 'current';
@@ -201,6 +204,22 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
           appointments
         );
       }
+
+      // The hours page only: a busy time adopted from Google Calendar may be
+      // over by the time somebody reviews it, and its card must still close.
+      if (
+        within === undefined &&
+        newPastDates(
+          request.draft,
+          current.schedule,
+          taipeiCalendarDateOf(request.requestedAt)
+        ).length > 0
+      )
+        throw new DomainReasonError(
+          'INVALID_VALUE',
+          'A newly added date has already passed.',
+          'SCHEDULE_DATE_PAST'
+        );
 
       transaction.set(scheduleRef, {
         schemaVersion: 1,

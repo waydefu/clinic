@@ -487,6 +487,11 @@ no-show that is still ahead are judged the same way. When the stored state
 cannot prove that the phone is free, every caller gets the generic 409 without
 a reason.
 
+`SCHEDULE_DATE_PAST` (400) refuses a schedule publication that adds a day off,
+extra hours or a closed time on a date already over in Taipei. Today may be
+added, and past dates of the published schedule may stay. A busy time adopted
+through Calendar review is not judged.
+
 `correlationId` is opaque and must never be a phone number, email address,
 calendar event ID, access token or patient identifier.
 
