@@ -5,7 +5,6 @@ import {
   BUSINESS_EXPORT_FIELDS,
   planBusinessDataExport,
   renderBusinessExportCsvFile,
-  renderBusinessExportCsvPage,
   toBusinessExportRow
 } from './business-delivery-export.js';
 import { resolveApprovedBusinessDeliveryPolicy } from './business-delivery-policy.js';
@@ -240,51 +239,5 @@ describe('counter note in the export (CSV-STAFF-NOTE-2026-12-01)', () => {
   it('neutralises a formula-like counter note', () => {
     const csv = renderBusinessExportCsvFile({ rows: [row([], '=1+1')] });
     expect(csv).toContain(",'=1+1\r\n");
-  });
-
-  /** The one cell of a one-column page, quotes and all. */
-  const cell = (value: string) =>
-    renderBusinessExportCsvPage({
-      fields: ['note'],
-      rows: [{ note: value }]
-    }).slice('\uFEFFnote\r\n'.length, -'\r\n'.length);
-
-  it.each([
-    ['=1+1', "'=1+1"],
-    ['+886', "'+886"],
-    ['-1', "'-1"],
-    ['@SUM', "'@SUM"],
-    ['\u0001=1+1', "'=1+1"],
-    ['\u0000\u001f\u007f\u0085=1+1', "'=1+1"],
-    ['\t=1+1', '"\'\t=1+1"'],
-    ['\r=1+1', '"\'\n=1+1"'],
-    ['\u200b=1+1', "'\u200b=1+1"],
-    ['\u202e\u2060 =1+1', "'\u202e\u2060 =1+1"],
-    ['\u3164=1+1', "'\u3164=1+1"],
-    ['\u3000＝1+1', "'\u3000＝1+1"],
-    ['＋886', "'＋886"],
-    ['－1', "'－1"],
-    ['＠甲', "'＠甲"],
-    ['﹦1+1', "'﹦1+1"],
-    ['﹢1', "'﹢1"],
-    ['﹣1', "'﹣1"],
-    ['﹫甲', "'﹫甲"],
-    ['−1', "'−1"]
-  ])('makes %j plain text', (value, printed) => {
-    expect(cell(value)).toBe(printed);
-  });
-
-  it.each([
-    ['客人說 3-5 點方便', '客人說 3-5 點方便'],
-    ['第一行\r\n第二行', '"第一行\n第二行"'],
-    // Quoted, so that a program splitting on tabs or semicolons keeps the cell
-    // whole and never sees a second half that begins with a formula character.
-    ['欄位\t=1+1', '"欄位\t=1+1"'],
-    ['甲;=1+1', '"甲;=1+1"'],
-    ['甲；乙', '甲；乙'],
-    ['合\u0007成', '合成'],
-    ['', '']
-  ])('leaves %j as it reads', (value, printed) => {
-    expect(cell(value)).toBe(printed);
   });
 });

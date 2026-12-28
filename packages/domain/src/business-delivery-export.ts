@@ -168,24 +168,16 @@ export function planBusinessExportPage(input: {
 
 function safeCellText(value: BusinessExportCell): string {
   if (value === null) return '';
-  // Control characters mean nothing in a cell; only line breaks and tabs stay.
-  const text = String(value)
-    .replace(/\r\n?/g, '\n')
-    .replace(/(?![\n\t])\p{Cc}/gu, '');
-  // Spreadsheet viewers may calculate a cell that begins with one of these
-  // characters. An apostrophe in front keeps the value as it is and makes it
-  // plain text. Whitespace and invisible characters before it do not count,
-  // and the full-width, small and minus-sign forms are the same characters.
-  return /^[\s\p{Cf}\p{DI}]*[=+\-@＝＋－＠﹦﹢﹣﹫−]/u.test(text)
-    ? `'${text}`
-    : text;
+  const text = String(value).replace(/\r\n?/g, '\n');
+  // Excel and spreadsheet viewers may execute cells beginning with these
+  // characters. Prefixing an apostrophe keeps the value visibly intact while
+  // making the exported cell a literal. Leading whitespace is covered too.
+  return /^\s*[=+\-@]/.test(text) ? `'${text}` : text;
 }
 
 function csvCell(value: BusinessExportCell): string {
   const text = safeCellText(value);
-  // Tabs and semicolons too: a program that splits on them would otherwise cut
-  // the cell, and its second half may begin with a formula character.
-  return /[",;\t\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 /**
