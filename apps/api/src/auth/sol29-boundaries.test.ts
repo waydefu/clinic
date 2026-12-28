@@ -91,7 +91,7 @@ describe('SOL29 session proof and allowlist regressions', () => {
     ).rejects.toBeInstanceOf(AuthenticationRequiredError);
   });
 
-  it('rejects any normalized allowlist overlap without role fallback', () => {
+  it('rejects a normalized allowlist overlap without role fallback', () => {
     const environment = {
       CALENDAR_PILOT_MANAGER_EMAILS: `${EMAIL},opaque_other@example.invalid`,
       CALENDAR_PILOT_FRONT_DESK_EMAILS: ` ${EMAIL.toUpperCase()} `
@@ -99,12 +99,9 @@ describe('SOL29 session proof and allowlist regressions', () => {
     expect(() => roleForCalendarPilotEmail(EMAIL, environment)).toThrow(
       AuthenticationRequiredError
     );
-    expect(() =>
+    expect(
       roleForCalendarPilotEmail('opaque_other@example.invalid', environment)
-    ).toThrow(AuthenticationRequiredError);
-    expect(() => roleForCalendarPilotEmail(undefined, environment)).toThrow(
-      AuthenticationRequiredError
-    );
+    ).toBe('manager');
   });
 
   it.each([

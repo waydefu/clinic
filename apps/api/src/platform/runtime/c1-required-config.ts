@@ -1,5 +1,6 @@
 import type { Probed } from '@beauessence/domain';
 
+import { hasStaffEmailOnTwoLists } from '../../auth/calendar-pilot-session.js';
 import {
   assertInternalTestBookingWritable,
   internalTestBookingSettingsFromEnv
@@ -53,6 +54,7 @@ export function apiCloudRequiredConfigPresent(
   ) {
     return false;
   }
+  if (hasStaffEmailOnTwoLists(env)) return false;
   if (
     !isAuthorizedC1FirebaseAuthDomain(
       env['CALENDAR_PILOT_FIREBASE_AUTH_DOMAIN']
