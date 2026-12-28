@@ -22,6 +22,7 @@ import { renderTagOptions } from './tag-picker.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import {
+  dayLabel,
   escapeHtml,
   formatTime,
   phrase,
@@ -379,10 +380,13 @@ function syncPhone(ctx) {
   hint.classList.toggle('is-warning', other !== undefined);
 }
 
-const slotText = (slot) =>
+const slotText = (slot, when = slotWhen) =>
   slot === undefined
     ? '還沒選時間'
-    : `${slotWhen(slot.startsAt)} ${KIND_LABELS[kind]}`;
+    : `${when(slot.startsAt)} ${KIND_LABELS[kind]}`;
+
+/** 底部的條只寫月日：上面的月曆看得到是哪一年，隔年的時段條也不會變高。 */
+const barWhen = (startsAt) => `${dayLabel(startsAt)}${formatTime(startsAt)}`;
 
 /** 還缺的，照表單順序：名稱 → 要跳去的欄位。生日的月、日算一項，跳到先缺的那一格。 */
 const lacking = (ctx) => {
@@ -421,13 +425,13 @@ function drawHint(ctx) {
   // 都填好了才連初診、回診一起寫；還有缺的時候，時間一行、缺的一行。
   const parts = listing
     ? [
-        slot ? `${slotWhen(slot.startsAt)}，` : '',
+        slot ? `${barWhen(slot.startsAt)}，` : '',
         `還缺 ${found.size}\u00a0項`
       ].filter(Boolean)
     : count === 0
-      ? [slotText(slot)]
+      ? [slotText(slot, barWhen)]
       : slot
-        ? [`${slotWhen(slot.startsAt)}，`, `還缺${rest}`]
+        ? [`${barWhen(slot.startsAt)}，`, `還缺${rest}`]
         : [`還缺時間${count > 2 ? '和' : '、'}${rest}`];
   // 字都是固定的欄位名稱、件數與時間。
   elements['booking-slot-hint'].innerHTML = assertRenderable(

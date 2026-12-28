@@ -162,6 +162,7 @@ async function start(page: Page) {
 }
 
 type Phase = '存檔的回應' | '之後的重讀' | '伺服器拒絕的回應';
+const REASON = '這筆資料剛改過。';
 const REREAD = /\/v1\/(slots|contacts)$/;
 
 /** 扣住寫入的回應（收下或拒絕），或扣住寫入之後的第一次重讀。 */
@@ -186,7 +187,7 @@ async function holdWrite(page: Page, phase: Phase) {
       if (phase === '伺服器拒絕的回應')
         return route.fulfill({
           status: 409,
-          json: { error: { code: 'CONFLICT', message: '這筆資料剛改過。' } }
+          json: { error: { code: 'CONFLICT', message: REASON } }
         });
     }
     if (!read) wrote = true;
@@ -218,6 +219,8 @@ type Flow = {
   goesToForm?: boolean;
   /** 伺服器拒絕時，原因寫在哪裡；沒寫就是同一句。 */
   refused?: string;
+  /** 伺服器拒絕時的整句；`REASON` 是伺服器說的原因。 */
+  refusal?: string;
   /** 存好之後沒有重讀。 */
   noReread?: boolean;
 };
@@ -283,17 +286,20 @@ const FLOWS: Record<string, Flow> = {
       await card.locator('.appt-note-input').fill('要輪椅');
       await card.locator('.notes-form button[type="submit"]').click();
     },
-    said: '備註已更新'
+    said: '王美玲 10月16日（三）13:00 備註已更新。',
+    refusal: `王美玲 10月16日（三）13:00 未更新備註：${REASON}`
   },
   到診: {
     panel: 'appointments-section',
     send: act('a', 'arrive'),
-    said: '已記錄到診'
+    said: '王美玲 10月16日（三）13:00 已記錄到診。',
+    refusal: `王美玲 10月16日（三）13:00：${REASON}`
   },
   爽約: {
     panel: 'appointments-section',
     send: act('a', 'no_show'),
-    said: '已標記爽約'
+    said: '王美玲 10月16日（三）13:00 已標記爽約並釋放時段。',
+    refusal: `王美玲 10月16日（三）13:00：${REASON}`
   },
   更正爽約: {
     panel: 'appointments-section',
@@ -304,12 +310,14 @@ const FLOWS: Record<string, Flow> = {
       await expect(dialog).toContainText('更正理由');
       await reason(page);
     }),
-    said: /已更正|已恢復/
+    said: '李俊傑 10月16日（三）10:00 已更正爽約，稽核已留存。',
+    refusal: `李俊傑 10月16日（三）10:00 未更正：${REASON}`
   },
   取消預約: {
     panel: 'appointments-section',
     send: panel('a', 'cancel', 'cancel'),
-    said: /已取消/
+    said: /已取消/,
+    refusal: `王美玲 10月16日（三）13:00 未取消：${REASON}`
   },
   改期: {
     panel: 'appointments-section',
@@ -322,13 +330,15 @@ const FLOWS: Record<string, Flow> = {
       await chooseCalendarSlot(form);
       await form.locator('button[type="submit"]').click();
     },
-    said: '預約已改期'
+    said: '預約已改期',
+    refusal: `王美玲 10月16日（三）13:00 未改期：${REASON}`
   },
   完成看診: {
     panel: 'appointments-section',
     send: act('c', 'complete'),
     goesToForm: true,
-    said: '看診已完成',
+    said: '林淑芬 10月16日（三）13:30 看診已完成。',
+    refusal: `林淑芬 10月16日（三）13:30：${REASON}`,
     // 存好會帶去回診頁登錄。
     beside: (page, phase) =>
       NEIGHBOUR[
@@ -339,7 +349,8 @@ const FLOWS: Record<string, Flow> = {
     panel: 'appointments-section',
     send: act('c', 'complete_without_card'),
     goesToForm: true,
-    said: '未帶健保卡',
+    said: '林淑芬 10月16日（三）13:30 看診已完成，並註記本次未帶健保卡。',
+    refusal: `林淑芬 10月16日（三）13:30：${REASON}`,
     beside: (page, phase) =>
       NEIGHBOUR[
         phase === '之後的重讀' ? 'follow-up-section' : 'appointments-section'
@@ -352,17 +363,20 @@ const FLOWS: Record<string, Flow> = {
       await openCard(card);
       await card.locator('[data-appointment-action="nhi_card_set"]').click();
     },
-    said: '已補記'
+    said: '已補記',
+    refusal: `張雅婷 10月16日（三）11:00 未更新健保卡註記：${REASON}`
   },
   到診改回: {
     panel: 'appointments-section',
     send: panel('c', 'revert_arrival', 'revert'),
-    said: '已改回已約'
+    said: '已改回已約',
+    refusal: `林淑芬 10月16日（三）13:30 未改回：${REASON}`
   },
   加上注意: {
     panel: 'appointments-section',
     send: panel('a', 'flag_set', 'flag'),
-    said: /注意/
+    said: /注意/,
+    refusal: `王美玲 10月16日（三）13:00 未加上注意標記：${REASON}`
   },
   解除注意: {
     panel: 'appointments-section',
@@ -372,12 +386,15 @@ const FLOWS: Record<string, Flow> = {
       await card.locator('[data-patient-flag="clear"]').click();
       await confirmIn(page).click();
     },
-    said: '已解除'
+    said: '已解除',
+    refusal: `黃怡君 未更新注意標記：${REASON}`
   },
   處理待櫃台確認: {
     panel: 'appointments-section',
     send: panel('f', 'identity_other', 'identity_other'),
-    said: /黃怡君/
+    said: /黃怡君/,
+    refusal:
+      '黃怡君 10月16日（三）15:00 沒有拿掉「待櫃台確認」：可能已經有人處理過。如果「待櫃台確認」還在，請找主管。'
   },
   改諮詢師: {
     panel: 'appointments-section',
@@ -387,12 +404,14 @@ const FLOWS: Record<string, Flow> = {
         .locator('[data-consultant-select]')
         .selectOption('consultant_alpha');
     },
-    said: '諮詢師已改為'
+    said: '諮詢師已改為',
+    refusal: `王美玲 10月16日（三）13:00 未儲存諮詢師：${REASON}`
   },
   刪除紀錄: {
     panel: 'appointments-section',
     send: act('e', 'delete', reason),
-    said: /已刪除/
+    said: '已刪除李俊傑 10月16日（三）10:00 的預約紀錄，時段空出來了。',
+    refusal: `李俊傑 10月16日（三）10:00 未刪除：${REASON}`
   },
   一次取消兩筆: {
     panel: 'appointments-section',
@@ -424,7 +443,8 @@ const FLOWS: Record<string, Flow> = {
       await form.locator('select[name="status"]').selectOption('not_required');
       await form.getByRole('button', { name: '儲存回診指示' }).click();
     },
-    said: '回診指示已登錄'
+    said: '張雅婷 10月16日（三）11:00 回診指示已登錄。',
+    refusal: `張雅婷 10月16日（三）11:00：${REASON}`
   },
   登錄回診並約好: {
     panel: 'follow-up-section',
@@ -436,13 +456,16 @@ const FLOWS: Record<string, Flow> = {
       await form.locator('select[name="noticeChannel"]').selectOption('phone');
       await form.getByRole('button', { name: '儲存回診指示' }).click();
     },
-    said: '回診已預約'
+    said: '張雅婷 回診指示已登錄，回診已預約：',
+    refusal: `張雅婷 10月16日（三）11:00：${REASON}`
   },
   記下打電話的結果: {
     panel: 'follow-up-section',
     send: (page) =>
       contactOne(page).locator('[data-contact-outcome="reached"]').click(),
-    said: '歐陽志明宏達：'
+    said: '歐陽志明宏達：',
+    refusal:
+      '歐陽志明宏達 沒有記下：這一位剛被別人更新了，已重新讀取，請再看一下。'
   },
   '沒接，記下哪天再打': {
     panel: 'follow-up-section',
@@ -454,7 +477,9 @@ const FLOWS: Record<string, Flow> = {
       await form.locator('input').fill('2030-10-20');
       await form.locator('[data-contact-send]').click();
     },
-    said: '再打。'
+    said: '再打。',
+    refusal:
+      '歐陽志明宏達 沒有記下：這一位剛被別人更新了，已重新讀取，請再看一下。'
   },
   誰在追: {
     panel: 'follow-up-section',
@@ -465,7 +490,9 @@ const FLOWS: Record<string, Flow> = {
         .locator('[data-contact-owner]')
         .selectOption('consultant_alpha');
     },
-    said: '戊己庚辛追。'
+    said: '戊己庚辛追。',
+    refusal:
+      '歐陽志明宏達 沒有記下：這一位剛被別人更新了，已重新讀取，請再看一下。'
   },
   建立預約: {
     panel: 'booking-section',
@@ -569,7 +596,12 @@ for (const [hand, width, height, percent] of SIZES)
         if (phase === '之後的重讀' && flow.noReread) continue;
         if (percent > 100 && flow.panel !== 'follow-up-section') continue;
         test(`${name}：${phase}回來時正按著旁邊的按鈕`, async ({ page }) => {
-          await start(page);
+          const served = await start(page);
+          const sentTo = new Set<string>();
+          page.on('request', (request) => {
+            const one = /\/v1\/bookings\/([^/]+)\//.exec(request.url());
+            if (one && request.method() !== 'GET') sentTo.add(one[1]!);
+          });
           if (percent > 100) await doubleText(page, percent);
           await showPanel(page, flow.panel);
           if (flow.panel === 'appointments-section')
@@ -591,10 +623,20 @@ for (const [hand, width, height, percent] of SIZES)
           expect(await beside.boundingBox()).toEqual(before);
           await press.up();
           expect(await clicks()).toEqual([true]);
-          if (phase === '伺服器拒絕的回應')
-            return expect(
+          if (phase === '伺服器拒絕的回應') {
+            await expect(
               page.locator(flow.refused ?? flow.status ?? '#status')
             ).toHaveAttribute('data-state', 'error');
+            // 對一位客人做的沒做成，一定說得出是哪一位：新的寫入漏了也會紅在這裡。
+            for (const id of sentTo)
+              await expect(page.locator('#status')).toContainText(
+                served.rows.find((item) => item.appointmentId === id)!.patient
+                  .name
+              );
+            if (flow.refusal !== undefined)
+              await expect(page.locator('#status')).toHaveText(flow.refusal);
+            return;
+          }
           await expect(page.locator(flow.status ?? '#status')).toContainText(
             flow.said
           );
@@ -602,6 +644,52 @@ for (const [hand, width, height, percent] of SIZES)
         });
       }
   });
+
+test('沒做成的那一句：沒有姓名的、隔年的也說得出是哪一筆；手機上不從日期中間斷行', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const served = await start(page);
+  served.rows.push(
+    row('appointment_x', '', '17:00', 'confirmed', { patient: undefined }),
+    row('appointment_y', '歐陽志明', '17:00', 'confirmed', {
+      startsAt: '2031-01-08T07:30:00.000Z',
+      endsAt: '2031-01-08T08:00:00.000Z'
+    })
+  );
+  await page.locator('#sync-refresh').click();
+  await showPanel(page, 'appointments-section');
+  await showAllAppointments(page);
+  const held = await holdWrite(page, '伺服器拒絕的回應');
+  held.open();
+  for (const [id, who] of [
+    ['x', '（未留姓名） 10月16日（三）17:00'],
+    ['y', '歐陽志明 2031年1月8日（三）15:30']
+  ] as const) {
+    await panel(id, 'cancel', 'cancel')(page);
+    await expect(page.locator('#status')).toHaveText(
+      `${who} 未取消：${REASON}`
+    );
+    await inList(page, id).locator('[data-card-panel-close]:visible').click();
+  }
+  // 「1月8日（三）」在同一行。
+  const parted = await page.locator('#status').evaluate((node) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const tops: number[] = [];
+    while (walker.nextNode()) {
+      const text = walker.currentNode as Text;
+      for (let at = 0; at < text.data.length; at += 1) {
+        const range = document.createRange();
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        tops.push(Math.round(range.getBoundingClientRect().top));
+      }
+    }
+    const from = node.textContent.indexOf('1月8日');
+    return new Set(tops.slice(from, from + '1月8日（三）'.length)).size;
+  });
+  expect(parted).toBe(1);
+});
 
 // 審查 PR 1011 時重現的幾種：放開後換了一頁、換了一張卡片，自己存的不能變成「別人改的」。
 test.describe('放開的那一下換了一頁或換了一張卡片', () => {
@@ -939,4 +1027,176 @@ test.describe('畫好之後樣式才載到，正按著下面的按鈕', () => {
       });
     });
   }
+});
+
+// 打開卡片前可能要等：第一次要下載程式，換到下一位要先問「收起來嗎」。等的時候清單重讀重畫，先前
+// 那一列已經換掉：要打開的是現在畫面上的那一列。先後用路由固定。
+test.describe('打開卡片要等的時候，清單重畫了', () => {
+  const inToday = (page: Page, id: string) =>
+    page.locator(`#today-list [data-appointment-card="appointment_${id}"]`);
+  const byName = (card: Locator) =>
+    card.locator('[data-appointment-open]').first().click();
+
+  const WAYS: Record<
+    string,
+    {
+      panel: string;
+      go: (page: Page) => Promise<void>;
+      card: (page: Page) => Locator;
+    }
+  > = {
+    '「找預約」按時間': {
+      panel: 'appointments-section',
+      go: (page) => byName(inList(page, 'a')),
+      card: (page) => inList(page, 'a')
+    },
+    '「今天」按時間': {
+      panel: 'overview',
+      go: (page) => byName(inToday(page, 'a')),
+      card: (page) => inToday(page, 'a')
+    },
+    '「今天」按「下一位」': {
+      panel: 'overview',
+      go: (page) =>
+        page.locator('#next-up [data-next-up-open]').first().click(),
+      card: (page) => inToday(page, 'f')
+    },
+    '約好後按「看這一筆」': {
+      panel: 'booking-section',
+      go: async (page) => {
+        await FLOWS['建立預約']!.send(page);
+        await page.getByRole('button', { name: '看這一筆' }).click();
+      },
+      card: (page) => inList(page, 'new')
+    }
+  };
+
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 900]
+  ] as const)
+    for (const [name, way] of Object.entries(WAYS))
+      test(`${name}（${width}px），檔案還在下載：打開的是現在畫面上那一列`, async ({
+        page
+      }) => {
+        await page.setViewportSize({ width, height });
+        let release = () => {};
+        let asked = false;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        await page.route('**/appointment-card.*.js', async (route) => {
+          asked = true;
+          await gate;
+          return route.continue();
+        });
+        const served = await start(page);
+        // 約好的那一筆，之後重讀也讀得到。
+        await page.route('**/v1/bookings', async (route) => {
+          if (route.request().method() !== 'POST') return route.fallback();
+          const booked = row(
+            'appointment_new',
+            '合成新客',
+            '17:00',
+            'confirmed'
+          );
+          served.rows.push(booked);
+          return route.fulfill({ status: 201, json: booked });
+        });
+        await showPanel(page, way.panel);
+        await way.go(page);
+        await expect.poll(() => asked).toBe(true);
+        const card = way.card(page);
+        const old = (await card.elementHandle())!;
+        await page.locator('#sync-refresh').dispatchEvent('click');
+        await expect
+          .poll(() => old.evaluate((node) => node.isConnected))
+          .toBe(false);
+        await expect(card).toBeVisible();
+        await expect(card).not.toHaveClass(/is-open/);
+        release();
+        await expect(card).toHaveClass(/is-open/);
+        await noFalseAlarm(page);
+      });
+
+  test('換到下一位，正在問「收起來嗎」：按「不存，收起來」，下一位照樣打開', async ({
+    page
+  }) => {
+    await start(page);
+    await showPanel(page, 'overview');
+    // 上一筆的到診還在存；回來時會重畫清單。
+    const held = await holdWrite(page, '存檔的回應');
+    const saving = inToday(page, 'b');
+    await openCard(saving);
+    await saving.locator('[data-appointment-action="arrive"]').first().click();
+    await confirmIn(page).click();
+    await held.reached();
+    await openCard(inToday(page, 'a'));
+    await inToday(page, 'a').locator('.appt-note-input').fill('要輪椅');
+    const next = inToday(page, 'c');
+    const old = (await next.elementHandle())!;
+    await byName(next);
+    await expect(page.locator('.confirm-dialog[open]')).toBeVisible();
+    await held.answer();
+    expect(await old.evaluate((node) => node.isConnected)).toBe(false);
+    await confirmIn(page).click();
+    await expect(next).toHaveClass(/is-open/);
+    await expect(inToday(page, 'a')).not.toHaveClass(/is-open/);
+  });
+
+  test('檔案還在下載時換到別頁：不會在新的一頁自己打開', async ({ page }) => {
+    let release = () => {};
+    let asked = false;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/appointment-card.*.js', async (route) => {
+      asked = true;
+      await gate;
+      return route.continue();
+    });
+    await start(page);
+    await showPanel(page, 'overview');
+    await page.locator('#next-up [data-next-up-open]').first().click();
+    await expect.poll(() => asked).toBe(true);
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const done = page.waitForEvent('requestfinished', (request) =>
+      request.url().includes('/appointment-card.')
+    );
+    release();
+    await done;
+    await settle(page);
+    await expect(inList(page, 'f')).toBeVisible();
+    await expect(page.locator('.appt-row.is-open')).toHaveCount(0);
+  });
+
+  // 三件事同時發生：登錄回診還在存、換頁打字後問「收起來嗎」、存檔的結果剛好回來重畫清單。
+  for (const [name, phase, forms, said] of [
+    ['收下', '存檔的回應', 0, '回診指示已登錄'],
+    ['被拒絕', '伺服器拒絕的回應', 1, '這筆資料剛改過。']
+  ] as const)
+    test(`登錄回診還在存，換到今天正在問「收起來嗎」時${name}：下一位照樣打開，回診的表單${forms === 0 ? '收起來' : '和填的都還在'}`, async ({
+      page
+    }) => {
+      await start(page);
+      await showPanel(page, 'follow-up-section');
+      await page.getByRole('button', { name: '登錄回診' }).first().click();
+      const decision = followUpForm(page).locator('select[name="status"]');
+      await decision.selectOption('not_required');
+      const held = await holdWrite(page, phase);
+      await followUpForm(page)
+        .getByRole('button', { name: '儲存回診指示' })
+        .click();
+      await held.reached();
+      await showPanel(page, 'overview');
+      await openCard(inToday(page, 'a'));
+      await inToday(page, 'a').locator('.appt-note-input').fill('要輪椅');
+      await byName(inToday(page, 'b'));
+      await expect(page.locator('.confirm-dialog[open]')).toBeVisible();
+      await held.answer();
+      await confirmIn(page).click();
+      await expect(inToday(page, 'b')).toHaveClass(/is-open/);
+      await expect(page.locator('#today-list .is-open')).toHaveCount(1);
+      await expect(page.locator('#status')).toContainText(said);
+      await showPanel(page, 'follow-up-section');
+      await expect(followUpForm(page)).toHaveCount(forms);
+      if (forms === 1) await expect(decision).toHaveValue('not_required');
+    });
 });

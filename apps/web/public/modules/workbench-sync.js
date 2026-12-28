@@ -1,7 +1,7 @@
 // 線上模式的工作臺資料同步：重讀伺服器資料，但不能在櫃台正在輸入時重畫清單
 // （重畫會收掉展開中的改期、備註表單，並洗掉尚未送出的輸入）。
 
-import { afterPress, pressing } from './press.js';
+import { afterPress, dataMarks, pressing } from './press.js';
 import { createScrollKeeper, holdHeight } from './scroll-motion.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { dayLabel, formatTime } from './ui-format.js';
@@ -122,16 +122,12 @@ export function createWorkbenchSync({
 
 // 重畫後同一個控制項的新節點：用所在的列、表單或區塊加上自己的 data-* 找。
 const VOLATILE = /^data-(html|current|active|patient-flag|label|pending)/;
-const marks = (node) =>
-  [...node.attributes]
-    .filter(({ name }) => name.startsWith('data-') && !VOLATILE.test(name))
-    .map(({ name, value }) => `[${name}="${CSS.escape(value)}"]`)
-    .join('');
+const marks = (node) => dataMarks(node, VOLATILE);
 function focusSelector(el) {
   if (el === null || el === document.body) return undefined;
   if (el.id !== '') return `#${CSS.escape(el.id)}`;
   const scope = el.parentElement?.closest(
-    '[data-appointment-card], [data-appointment-forms], [data-contact-row], form, [id]'
+    '[data-appointment-card], [data-contact-row], form, [id]'
   );
   if (scope == null) return undefined;
   const own = `${el.localName}${marks(el)}`;

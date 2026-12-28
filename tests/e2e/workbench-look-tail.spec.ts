@@ -738,6 +738,13 @@ test('登錄回診，1280 寬：灰底和欄位同寬，月份選單和「建立
   const outside = await box(form);
   const pad = (side: number) => Math.round(side);
   expect(pad(outside.right - inside.right)).toBe(pad(inside.x - outside.x));
+  // 選單的寬度跟著字數：兩頁開在不同月份時（12 月底約回診是 1 月）字數會差一個，
+  // 量寬度前寫成同一個月份。
+  const sameMonth = (target: Locator) =>
+    target.evaluate((node: HTMLSelectElement) => {
+      node.selectedOptions[0]!.text = '2026年12月';
+    });
+  await sameMonth(month);
   const wide = (await box(month)).width;
   const look = (target: Locator) =>
     target.evaluate((node) => {
@@ -751,6 +758,7 @@ test('登錄回診，1280 寬：灰底和欄位同寬，月份選單和「建立
   await page.getByRole('radio', { name: '初診' }).check();
   const theirs = page.locator('#slots .sc-month');
   await expect(theirs).toBeVisible();
+  await sameMonth(theirs);
   expect(Math.abs(wide - (await box(theirs)).width)).toBeLessThanOrEqual(2);
   expect(mine).toEqual(await look(theirs));
 });
