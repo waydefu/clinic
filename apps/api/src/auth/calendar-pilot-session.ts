@@ -386,13 +386,18 @@ export class CalendarPilotSessionService {
     const correlationId = randomUUID();
     const decoded = await this.auth
       .verifyIdToken(idToken, true)
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         this.emitGate({
           correlationId,
           operation: CALENDAR_SESSION_GATE_OPERATION.verifyToken,
           result: 'denied',
           errorCode: classifyCalendarSessionVerifyTokenError(error)
         });
+        if (isAccountDisabled(error))
+          await this.endSessionsOfDisabledAccount(
+            () => this.auth.verifyIdToken(idToken, false),
+            now
+          );
         throw new AuthenticationRequiredError();
       });
     if (decoded.email_verified !== true) {
@@ -436,7 +441,10 @@ export class CalendarPilotSessionService {
         result: 'denied',
         errorCode: CALENDAR_SESSION_GATE_ERROR.accountDisabled
       });
-    if (user.disabled) throw new DisabledAccountError();
+    if (user.disabled) {
+      await this.endSessionsOfDisabledAccount(() => decoded, now);
+      throw new DisabledAccountError();
+    }
 
     if (decoded.firebase?.sign_in_provider !== 'google.com') {
       throw new AuthenticationRequiredError();
@@ -472,6 +480,7 @@ export class CalendarPilotSessionService {
         result: 'denied',
         errorCode: CALENDAR_SESSION_GATE_ERROR.accountDisabled
       });
+      await this.endSessionsOfDisabledAccount(() => decoded, now);
       throw new AuthenticationRequiredError();
     }
     if (roleForCalendarPilotEmail(decoded.email, this.environment) !== role) {
@@ -484,6 +493,9 @@ export class CalendarPilotSessionService {
       throw new AuthenticationRequiredError();
     }
     const sessionId = digest(cookieValue);
+    const sessionRef = this.db
+      .collection(STEP_UP_COLLECTIONS.sessions)
+      .doc(sessionId);
     const csrfToken = randomBytes(32).toString('base64url');
     const expiresAt = lifetime.expiresAt;
     const event = this.recordBusinessDeliveryUsage
@@ -507,9 +519,6 @@ export class CalendarPilotSessionService {
       ...(event === undefined ? {} : { usageClass: event.eventClass })
     };
     try {
-      const sessionRef = this.db
-        .collection(STEP_UP_COLLECTIONS.sessions)
-        .doc(sessionId);
       if (this.recordBusinessDeliveryUsage) {
         if (event !== undefined) {
           const firstUseRef = this.db
@@ -560,6 +569,20 @@ export class CalendarPilotSessionService {
         errorCode: CALENDAR_SESSION_GATE_ERROR.firestoreCreate
       });
       throw error;
+    }
+    // Read once more, now that the session is stored: whoever stops the account
+    // from here on finds it among the ones to end.
+    const stored = await this.auth.getUser(decoded.uid).catch(() => undefined);
+    if (stored?.disabled !== false) {
+      if (stored === undefined) await sessionRef.update({ revokedAt: now });
+      else await this.endSessionsOfDisabledAccount(() => decoded, now);
+      this.emitGate({
+        correlationId,
+        operation: CALENDAR_SESSION_GATE_OPERATION.accountEnabled,
+        result: 'denied',
+        errorCode: CALENDAR_SESSION_GATE_ERROR.accountDisabled
+      });
+      throw new AuthenticationRequiredError();
     }
     if (previousCookieValue !== undefined)
       await this.supersedePreviousSession(
@@ -621,7 +644,10 @@ export class CalendarPilotSessionService {
       .verifySessionCookie(cookieValue, true)
       .catch(async (error: unknown) => {
         if (isAccountDisabled(error))
-          await this.endSessionsOfDisabledAccount(cookieValue, now);
+          await this.endSessionsOfDisabledAccount(
+            () => this.auth.verifySessionCookie(cookieValue, false),
+            now
+          );
         // The SDK's decoder raises these, without a code, for an unreadable cookie.
         if (!(
           error instanceof SyntaxError ||
@@ -648,7 +674,7 @@ export class CalendarPilotSessionService {
         return sdkDenial(error);
       });
     if (user.disabled) {
-      await this.endSessionsOfDisabledAccount(cookieValue, now);
+      await this.endSessionsOfDisabledAccount(() => decoded, now);
       throw new DisabledAccountError();
     }
 
@@ -690,33 +716,34 @@ export class CalendarPilotSessionService {
   /**
    * Stopping an account ends every one of its sessions for good, so enabling
    * it again later does not bring them back. Firebase only refuses while the
-   * account is stopped; the first request it refuses marks them all here. The
-   * request is refused whatever happens to this write: when it fails, the next
-   * one tries again.
+   * account is stopped; the first request it refuses, a sign-in included, marks
+   * them all here. `proof` is the token that was presented, verified without the
+   * check that refused it: it says whose account this is, never what else the
+   * browser holds. The request is refused whatever happens to this write: when
+   * it fails, one line without the account says so and the next request tries
+   * again.
    */
   private async endSessionsOfDisabledAccount(
-    cookieValue: string,
+    proof: () => DecodedIdToken | Promise<DecodedIdToken>,
     now: string
   ): Promise<void> {
     try {
-      const sessions = this.db.collection(STEP_UP_COLLECTIONS.sessions);
+      const { uid } = await proof();
+      const open = this.db
+        .collection(STEP_UP_COLLECTIONS.sessions)
+        .where('actorId', '==', uid)
+        .where('revokedAt', '==', null);
       await this.db.runTransaction(async (transaction) => {
-        const presented = (
-          await transaction.get(sessions.doc(digest(cookieValue)))
-        ).data();
-        // Ended already or not: the account's other sessions may still be open.
-        const actorId: unknown = presented?.['actorId'];
-        if (typeof actorId !== 'string') return;
-        const open = await transaction.get(
-          sessions
-            .where('actorId', '==', actorId)
-            .where('revokedAt', '==', null)
-        );
-        for (const session of open.docs)
+        for (const session of (await transaction.get(open)).docs)
           transaction.update(session.ref, { revokedAt: now });
       });
     } catch {
-      // The refusal stands on its own.
+      this.emitGate({
+        correlationId: randomUUID(),
+        operation: CALENDAR_SESSION_GATE_OPERATION.endAll,
+        result: 'error',
+        errorCode: CALENDAR_SESSION_GATE_ERROR.endAll
+      });
     }
   }
 

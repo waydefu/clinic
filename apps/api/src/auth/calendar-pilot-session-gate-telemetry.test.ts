@@ -150,6 +150,7 @@ function fakeDb(createImpl?: (record: unknown) => Promise<void>): {
   collection(name: string): {
     doc(id: string): { create(record: unknown): Promise<void> };
   };
+  runTransaction(run: (transaction: unknown) => Promise<void>): Promise<void>;
 } {
   const created: unknown[] = [];
   return {
@@ -157,6 +158,10 @@ function fakeDb(createImpl?: (record: unknown) => Promise<void>): {
     collection(name: string) {
       expect(name).toBe('calendar_pilot_sessions');
       return {
+        // The open sessions of a stopped account: none here.
+        where() {
+          return this;
+        },
         doc() {
           return {
             create(record: unknown) {
@@ -167,7 +172,8 @@ function fakeDb(createImpl?: (record: unknown) => Promise<void>): {
           };
         }
       };
-    }
+    },
+    runTransaction: (run) => run({ get: () => Promise.resolve({ docs: [] }) })
   };
 }
 
@@ -196,8 +202,15 @@ function fakeAuth(options: {
   return {
     calls,
     verifyIdToken(idToken: string, checkRevoked?: boolean) {
-      calls.verifyIdToken += 1;
       expect(idToken).toBe(ID_TOKEN);
+      // Only to learn whose account was refused for being stopped.
+      if (
+        checkRevoked === false &&
+        (options.verifyError as { code?: string } | undefined)?.code ===
+          'auth/user-disabled'
+      )
+        return Promise.resolve(decodedToken());
+      calls.verifyIdToken += 1;
       expect(checkRevoked).toBe(true);
       if (options.verifyError !== undefined) {
         return Promise.reject(options.verifyError);
@@ -1248,11 +1261,15 @@ describe('existing generic calendar-session exception log', () => {
     );
     expect(session).toContain("firebase['sign_in_second_factor'] === 'totp'");
     expect(session).toContain('!tokenHasTotpSecondFactor(decoded)');
-    expect(session).toContain(
-      'if (user.disabled) throw new DisabledAccountError()'
-    );
+    expect(session).toContain('throw new DisabledAccountError();');
     expect(session).toContain('.verifyIdToken(idToken, true)');
-    expect(session).not.toContain('.verifyIdToken(idToken, false)');
+    // Signing in always checks for a stopped account or a revoked token. The one
+    // look without that check is given to the call that ends the sessions, and
+    // to nothing that lets anybody in.
+    expect(session.match(/\.verifyIdToken\(idToken, false\)/g)).toHaveLength(1);
+    expect(session).toMatch(
+      /await this\.endSessionsOfDisabledAccount\(\s*\(\) => this\.auth\.verifyIdToken\(idToken, false\),\s*now\s*\);\s*throw new AuthenticationRequiredError\(\);/
+    );
     expect(session).toContain(
       'errorCode: classifyCalendarSessionVerifyTokenError(error)'
     );
