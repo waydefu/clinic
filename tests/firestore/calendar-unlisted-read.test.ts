@@ -2,6 +2,7 @@ import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -859,6 +860,10 @@ describe('what a full read did not list and is no change', () => {
 });
 
 describe('more unlisted events than one full read takes', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('leaves the last ones to the days after, and says how many', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await sync();
@@ -895,7 +900,95 @@ describe('more unlisted events than one full read takes', () => {
     // The same ones for as long as staff have decided nothing about them.
     await sync(DAY);
     expect(readAlone()).toEqual(first);
-    warn.mockRestore();
+  });
+
+  /** As many as one day takes, whose deletion was read when it happened. */
+  async function deletedBefore(startsAt: string): Promise<void> {
+    await sync();
+    const ids = Array.from(
+      { length: MAX_CALENDAR_SYNC_MUTATIONS },
+      (_, index) => `appointment_9${String(index).padStart(2, '0')}`
+    );
+    for (const [index, id] of ids.entries()) {
+      await booking(id).set({
+        slotId: `slot_${id}`,
+        startsAt: iso(Date.parse(startsAt) + index * 5 * MINUTE),
+        patientId: 'patient_001',
+        bookingKind: 'initial',
+        status: 'confirmed'
+      });
+      save(eventIdOf(id), at(startsAt));
+    }
+    await sync();
+    for (const id of ids) change({ status: 'cancelled' }, eventIdOf(id));
+    await sync();
+    // Google lists a deletion for some time only.
+    for (const id of ids) google.delete(eventIdOf(id));
+  }
+  const LATER = '2030-01-05T04:00:00.000Z';
+  const JUST_OVER = '2029-12-15T04:00:00.000Z';
+
+  it.each([
+    ['that is to come', BOOKED, LATER],
+    ['that is over', '2029-12-10T04:00:00.000Z', JUST_OVER]
+  ])(
+    'reads the event of a visit %s before those known to be deleted',
+    async (_, deleted, startsAt) => {
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      await deletedBefore(deleted);
+      expect((await openCards()).length).toBe(MAX_CALENDAR_SYNC_MUTATIONS);
+      await book(APPOINTMENT, startsAt);
+      await deliver();
+      await sync();
+      change(at(FAR));
+      forgetToken();
+      await sync();
+      expect(readAlone()[0]).toBe(eventIdOf(APPOINTMENT));
+      expect(await bookingCards()).toMatchObject([
+        { kind: 'update_appointment', startsAt: FAR }
+      ]);
+      // Nothing is left out that staff could be asked about.
+      expect(warn.mock.calls.join()).not.toContain('unlisted_events_left');
+    }
+  );
+
+  it('still reads the event of a refusal that waits first, though it is known to be deleted', async () => {
+    await deletedBefore(BOOKED);
+    await book(APPOINTMENT, LATER);
+    await deliver();
+    await sync();
+    change({ status: 'cancelled' });
+    await sync();
+    await refuse();
+    // Somebody put it back on another day, and only this read can tell.
+    change({ status: 'confirmed', ...at(FAR) });
+    forgetToken();
+    await sync();
+    expect(readAlone()[0]).toBe(eventIdOf(APPOINTMENT));
+    expect(await bookingCards()).toMatchObject([
+      { kind: 'update_appointment', startsAt: FAR }
+    ]);
+  });
+
+  it('says how many are left when those are over as well', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await sync();
+    for (let nth = 0; nth <= MAX_CALENDAR_SYNC_MUTATIONS; nth += 1)
+      await booking(`appointment_9${nth}`).set({
+        slotId: `slot_9${nth}`,
+        startsAt: JUST_OVER,
+        patientId: 'patient_001',
+        bookingKind: 'initial',
+        status: 'confirmed'
+      });
+    forgetToken();
+    await sync();
+    expect(readAlone()).toHaveLength(MAX_CALENDAR_SYNC_MUTATIONS);
+    expect(warn.mock.calls.join()).toContain(
+      '"event":"calendar_sync_unlisted_events_left","count":1'
+    );
   });
 });
 

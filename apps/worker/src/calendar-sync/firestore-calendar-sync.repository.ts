@@ -611,6 +611,36 @@ export class FirestoreCalendarSyncRepository
     return new Map(found.map((document) => [document.id, document]));
   }
 
+  /** Those of the events whose deletion the sync has read before. */
+  private async deletedBefore(
+    sourceId: string,
+    eventIds: readonly string[]
+  ): Promise<ReadonlySet<string>> {
+    // One field needs no composite index, and takes 30 values at most.
+    const chunks = Array.from(
+      { length: Math.ceil(eventIds.length / 30) },
+      (_, nth) => eventIds.slice(nth * 30, (nth + 1) * 30)
+    );
+    const found = await Promise.all(
+      chunks.map((ids) =>
+        this.db
+          .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+          .where('externalEventId', 'in', ids)
+          .get()
+      )
+    );
+    return new Set(
+      found
+        .flatMap(({ docs }) => docs)
+        .filter(
+          (mirror) =>
+            mirror.get('sourceId') === sourceId &&
+            mirror.get('externalStatus') === 'cancelled'
+        )
+        .map((mirror) => String(mirror.get('externalEventId')))
+    );
+  }
+
   /**
    * The bookings with a refusal that is not done, whatever its last attempt
    * said: the change it waits for may be one that no sync has read. A dead
@@ -733,13 +763,27 @@ export class FirestoreCalendarSyncRepository
             }));
         })
     );
-    // Only some are read on one day. What is over comes last: staff may well
-    // have removed its event, and then there is nothing to ask on any day.
-    const unlisted = [...clinicEvents, ...busyEvents.flat()]
-      .filter(({ eventId }) => !listed.has(eventId))
+    const candidates = [...clinicEvents, ...busyEvents.flat()].filter(
+      ({ eventId }) => !listed.has(eventId)
+    );
+    // Only some are read on one day, those of visits that are over after the
+    // others. Staff are asked about a deletion once, so an event that was read
+    // as deleted never takes the place of one that was not. It is still read
+    // when there is room: somebody may have put it back on a day far on.
+    const deleted =
+      candidates.length > MAX_CALENDAR_SYNC_MUTATIONS
+        ? await this.deletedBefore(
+            sourceId,
+            candidates.map(({ eventId }) => eventId)
+          )
+        : new Set<string>();
+    const unlisted = candidates
       .map((event) => ({
         ...event,
-        rank: event.isAwaited ? 0 : event.startsAt >= now ? 1 : 2
+        rank: event.isAwaited
+          ? 0
+          : (event.startsAt >= now ? 1 : 2) +
+            (deleted.has(event.eventId) ? 2 : 0)
       }))
       .sort(
         (one, other) =>
@@ -748,7 +792,7 @@ export class FirestoreCalendarSyncRepository
       );
     const left = unlisted
       .slice(MAX_CALENDAR_SYNC_MUTATIONS)
-      .filter(({ rank }) => rank < 2).length;
+      .filter(({ rank }) => rank < 3).length;
     if (left > 0)
       warnUnreadableRecord('calendar_sync_unlisted_events_left', {
         count: left

@@ -380,33 +380,79 @@ describe('FirestoreCalendarSyncRepository.findUnlistedEvents', () => {
     );
   });
 
-  it.each([
-    { toCome: 0, over: 5, left: undefined },
-    { toCome: 3, over: 5, left: 3 }
-  ])(
-    'names one batch at most, and says how many visits to come are left: $left',
-    async ({ toCome, over, left }) => {
-      const warn = vi.spyOn(console, 'warn').mockReturnValue();
-      const many = (prefix: string, count: number, startsAt: string) =>
-        Object.assign(
-          {},
-          ...Array.from({ length: count }, (_, index) =>
-            booking(`${prefix}_${index}`, { startsAt })
+  describe('when there are more than one batch', () => {
+    const many = (
+      prefix: string,
+      count: number,
+      startsAt: string,
+      mirrorOf?: Data
+    ) =>
+      Object.assign(
+        {},
+        ...Array.from({ length: count }, (_, index) => ({
+          ...booking(`${prefix}_${index}`, { startsAt }),
+          ...(mirrorOf === undefined
+            ? {}
+            : {
+                [`calendar_pilot_mirrors/${prefix}_${index}`]: {
+                  sourceId: SOURCE,
+                  externalEventId: idOf(`${prefix}_${index}`),
+                  externalStatus: 'cancelled',
+                  ...mirrorOf
+                }
+              })
+        }))
+      ) as Record<string, Data>;
+    // More than one query takes.
+    const DELETED = 40;
+
+    it.each([
+      { toCome: 0, over: 0, left: undefined },
+      { toCome: 3, over: 0, left: 3 },
+      { toCome: 3, over: 5, left: 8 }
+    ])(
+      'names one, and says how many are left that staff may be asked about: $left',
+      async ({ toCome, over, left }) => {
+        const warn = vi.spyOn(console, 'warn').mockReturnValue();
+        const found = await find({
+          ...many('gone', DELETED, TO_COME, {}),
+          ...many('come', MAX_CALENDAR_SYNC_MUTATIONS + toCome, TO_COME),
+          ...many('over', over, OVER)
+        });
+        expect(found).toHaveLength(MAX_CALENDAR_SYNC_MUTATIONS);
+        expect(new Set(found).size).toBe(found.length);
+        expect(
+          warn.mock.calls.map(
+            ([line]) => (JSON.parse(String(line)) as { count: number }).count
           )
-        ) as Record<string, Data>;
+        ).toEqual(left === undefined ? [] : [left]);
+      }
+    );
+
+    it('puts those read as deleted last, unless a refusal waits for them', async () => {
       const found = await find({
-        ...many('come', MAX_CALENDAR_SYNC_MUTATIONS + toCome, TO_COME),
-        ...many('over', over, OVER)
+        ...many('gone', DELETED, TO_COME, {}),
+        ...many('gone_and_over', 1, OVER, {}),
+        ...booking('over', { startsAt: OVER }),
+        ...booking('come'),
+        ...job('a', { appointmentId: 'gone_39' })
       });
+      expect(found.slice(0, 3)).toEqual(['gone_39', 'come', 'over'].map(idOf));
       expect(found).toHaveLength(MAX_CALENDAR_SYNC_MUTATIONS);
-      expect(new Set(found).size).toBe(found.length);
-      expect(
-        warn.mock.calls.map(
-          ([line]) => (JSON.parse(String(line)) as { count: number }).count
-        )
-      ).toEqual(left === undefined ? [] : [left]);
-    }
-  );
+      expect(found).not.toContain(idOf('gone_and_over_0'));
+    });
+
+    it.each([
+      ['is there', { externalStatus: 'confirmed' }],
+      ['was deleted from another calendar', { sourceId: 'source_beta' }]
+    ])('still comes first when the event %s', async (_, more) => {
+      const found = await find({
+        ...many('gone', DELETED, OVER, {}),
+        ...many('other', 1, OVER, more)
+      });
+      expect(found[0]).toBe(idOf('other_0'));
+    });
+  });
 });
 
 describe('FirestoreCalendarSyncRepository.clearSyncToken', () => {
