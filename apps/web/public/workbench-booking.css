@@ -260,7 +260,9 @@
   justify-content: flex-end;
 }
 
-/* 底部的條：選好的時間、送出鍵；送不出去的原因也寫在這裡。 */
+/* 底部的條：選好的時間、送出鍵；送不出去的原因也寫在這裡。
+ * 不用 grid：WebKit 27.2 只重畫旁邊時，會漏掉「有設欄寬的 grid」畫在外面的部分，底下的字從
+ * 外圈露出來。 */
 .booking-form > .booking-dock {
   align-items: center;
   background: var(--surface);
@@ -268,8 +270,9 @@
   border-radius: var(--radius-lg);
   bottom: var(--space-sm);
   box-shadow: var(--elevation-dock);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2xs) var(--space-sm);
-  grid-template-columns: minmax(0, 1fr) auto;
   padding: var(--space-xs) var(--space-sm);
   position: sticky;
   z-index: 5;
@@ -279,8 +282,10 @@
 }
 /* 時間、還缺的那一句各自整段換行；兩行仍比按鈕矮，條不會變高。 */
 #booking-slot-hint {
+  flex: 1 1 0;
   font-weight: var(--weight-bold);
   line-height: var(--leading-tight);
+  min-width: 0;
   overflow-wrap: anywhere;
   word-break: keep-all;
 }
@@ -288,14 +293,16 @@
   display: inline-block;
 }
 .booking-dock > .form-status {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
+  min-width: 0;
 }
 /* 漏填：缺的逐項排在下一行，按了到那一欄；同一份名單由頂端那一份唸出來。 */
 #booking-lacks {
   display: flex;
+  flex: 1 0 100%;
   flex-wrap: wrap;
   gap: var(--space-2xs);
-  grid-column: 1 / -1;
+  min-width: 0;
 }
 #booking-lacks:empty {
   display: none;
@@ -392,8 +399,11 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
 /* 字放大到 200% 的手機：送出鍵自己一行，條跟著內容走。 */
 @container (max-width: 16rem) {
   .booking-form > .booking-dock {
-    grid-template-columns: minmax(0, 1fr);
     position: static;
+  }
+  #booking-slot-hint,
+  .booking-dock > .button {
+    flex: 1 0 100%;
   }
   /* 送出鍵的四個字才排得進同一行。 */
   .booking-dock > .button {
