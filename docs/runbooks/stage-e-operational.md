@@ -94,13 +94,15 @@ exact-SHA isolated 包內驗證。缺少接線、控制或證據時為 **BLOCKED
   工作臺與客人自己的清單都看不到這筆預約，客人當天仍會來；只有回診日期讀不懂的，預約還在
   清單上，只是沒有日期。先查出是哪一位客人並通知櫃台。
 - `slot_list_read`：`slots` 裡那一格，當成已被占用，沒有人約得到。
-- **例外：`startsAt` 不見或不是字串的預約與時段，查詢讀不到，這裡不會有紀錄。** 預約不在任何清單上；時段
+- **例外：查詢讀不到的，這裡不會有紀錄。** 預約是 `startsAt` 不見或不是字串；時段除了這兩種，還有
+  `startsAt` 是排在查詢範圍外的亂字（例如 `bad`）。這樣的預約不在任何清單上；時段
   看起來仍可約，按下去得到「輸入內容不正確」，不會有兩個人約到同一格。有人回報某一格一直約不成、或客人
   到了卻查不到預約，直接看 `slots`、`appointments` 裡那一筆的 `startsAt`。
 - 當成資料毀損事件處理，不要直接改預約列。修好之前，每次讀清單都會再記一行。
 - **不一定會寄信。** 工作臺約 2 分鐘才重讀一次；只開一台、又沒有客人在看時段時，次數不到 5xx 告警的
-  條件（5 分鐘內超過 2 次，而且要持續）。所以工作臺頂端那句「有 N 筆預約讀不懂」要和它同一次部署：先
-  API、再網頁，中間不要隔天。沒有收到信不代表沒有壞資料，開窗後與每次資料修復後照上面的條件查一次。
+  條件（5 分鐘內超過 2 次，而且要持續）。工作臺頂端「有 N 筆預約讀不懂」那一句**還沒做**，做好前照上面的
+  條件查紀錄；做好之後，那一句和伺服器算筆數的 API 要同一次部署：先 API、再網頁，中間不要隔天。沒有收到
+  信不代表沒有壞資料，開窗後與每次資料修復後照上面的條件查一次。
 
 **Recovery.** 修根因後先恢復 health，再打開寫入。不要重放未確認的 booking。
 
@@ -169,8 +171,8 @@ code、SHA。禁止 phone／DOB／姓名。
 
 **Detection.** HTTP 5xx（WP-B4 `api_outage_or_5xx_burst`）；Cloud Run 記錄裡 API
 structured log 的 `errorCode`（`SERVICE_UNAVAILABLE`、`INTERNAL_ERROR`）與
-`operation`。每一支路由都先讀維護控制與次數限制；這兩處讀不到 Firestore 時客人收到 503，記錄寫
-`INTERNAL_ERROR`，計入 5xx 告警。其他 `SERVICE_UNAVAILABLE`（刻意關閉、暫停、
+`operation`。每一支路由都先讀維護控制與次數限制；這兩處，以及員工驗證碼那一段，讀不到 Firestore 時回
+503，記錄寫 `INTERNAL_ERROR`，計入 5xx 告警。其他 `SERVICE_UNAVAILABLE`（刻意關閉、暫停、
 同一個計數被太多請求搶著寫、登入驗證服務連不上）不計入，要直接看記錄。預約寫入是被 Firestore 自己中斷時
 （SDK 重試過仍失敗），API 多寫一行 `operation=booking_transaction`，`errorCode` 是 `FIRESTORE_` 加
 狀態名稱（例如 `FIRESTORE_UNAVAILABLE`），由 WP-B4 `persistent_firestore_transaction_failure` 告警。
