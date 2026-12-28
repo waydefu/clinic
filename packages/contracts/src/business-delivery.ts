@@ -493,10 +493,18 @@ export const PatientIdentityConfirmedResponseSchema = z
 export const PatientIdentityCandidatesResponseSchema = z
   .object({
     patientId: OpaqueIdentifierSchema,
+    /**
+     * Ready-to-show text for the record in question and for each candidate:
+     * name, phone last 3 digits, birth month and day, as in the patient finder
+     * (OWNER-ANSWERS-2026-12-28). Absent when the name cannot be read. They
+     * share phone and birthday, so two labels differ when the names do.
+     */
+    label: z.string().optional(),
     candidates: z.array(
       z
         .object({
           patientId: OpaqueIdentifierSchema,
+          label: z.string().optional(),
           archivedAt: z.string(),
           legalHold: z.boolean()
         })

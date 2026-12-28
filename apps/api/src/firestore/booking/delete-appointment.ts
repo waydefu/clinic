@@ -35,6 +35,7 @@ import {
   applyPatientGuardMutation,
   writeFollowUpProjection
 } from './booking-writes.js';
+import { assertAppointmentAsSeen } from './seen.js';
 
 /** The newest other follow-up booking this patient still has on record. */
 async function newestOtherFollowUp(
@@ -95,6 +96,7 @@ export async function deleteAppointment(
 
     const appointmentDocument = await transaction.get(appointmentRef);
     const appointment = snapshotOf(appointmentDocument);
+    assertAppointmentAsSeen(request, appointment);
     const patientGuardDocument =
       appointment === undefined
         ? undefined

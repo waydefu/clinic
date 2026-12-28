@@ -14,7 +14,10 @@ import {
 import { FirestoreScheduleRepository } from '../../apps/api/src/firestore/schedule.repository.js';
 import { createAppointmentIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import { publishScheduleIdempotency } from '../../apps/api/src/idempotency/schedule-idempotency.js';
-import { mapErrorToApiResponse } from '../../apps/api/src/platform/errors/api-error.js';
+import {
+  mapErrorToApiResponse,
+  PastScheduleDateError
+} from '../../apps/api/src/platform/errors/api-error.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -640,6 +643,158 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
     }
     expect((await visit.get()).data()).not.toHaveProperty('followUpDecision');
     expect(await appointmentCount()).toBe(1);
+  });
+
+  // OWNER-ANSWERS-2026-12-28：年份打錯最常見。發布時是台北 2029-12-15 17:00。
+  describe('a day that is already over', () => {
+    const closure = (date: string) => ({
+      date,
+      startLocalTime: '12:00',
+      endLocalTime: '12:30',
+      reason: 'meeting' as const
+    });
+    const send = (draft: Schedule, expectedVersion: number, key: string) =>
+      schedules.publish(publishRequest({ draft, expectedVersion, key }));
+
+    it.each<[string, Partial<Schedule>]>([
+      [
+        'a day off',
+        { dateExceptions: [{ date: '2029-12-14', kind: 'closed' }] }
+      ],
+      [
+        'extra hours',
+        {
+          dateExceptions: [
+            {
+              date: '2029-01-02',
+              kind: 'extra_open',
+              intervals: [{ startLocalTime: '10:00', endLocalTime: '11:00' }]
+            }
+          ]
+        }
+      ],
+      ['a closed time', { closures: [closure('2029-12-14')] }]
+    ])(
+      'cannot be added as %s, and nothing is published',
+      async (_name, more) => {
+        await publishFirstSchedule();
+        const error: unknown = await send(
+          { ...schedule, ...more },
+          1,
+          'publish_past_day_1'
+        ).catch((reason: unknown) => reason);
+        expect(mapErrorToApiResponse(error, 'corr_past')).toMatchObject({
+          status: 400,
+          body: {
+            error: {
+              code: 'VALIDATION_FAILED',
+              message: '這一天已經過了，請檢查年份。',
+              correlationId: 'corr_past'
+            }
+          }
+        });
+        expect(await publishedVersion()).toBe(1);
+      }
+    );
+
+    it('may be today, and stays when it was published before', async () => {
+      await publishFirstSchedule();
+      const today = { ...schedule, closures: [closure('2029-12-15')] };
+      await send(today, 1, 'publish_today_1');
+      // A month later that day is over; other changes still go through.
+      await schedules.publish(
+        publishRequest({
+          draft: {
+            ...today,
+            closures: [...today.closures, closure('2030-02-06')]
+          },
+          expectedVersion: 2,
+          key: 'publish_a_month_later',
+          requestedAt: '2030-01-14T16:00:00.000Z'
+        })
+      );
+      expect(await publishedVersion()).toBe(3);
+    });
+
+    // 每年同一天休診的節日最容易打錯年份：去年那一天本來就有，也要擋得到。
+    it('is refused with other content, although that day was published before', async () => {
+      const day = '2029-12-15';
+      const before: Schedule = {
+        ...schedule,
+        dateExceptions: [{ date: day, kind: 'closed' }],
+        closures: [closure(day)]
+      };
+      await publishFirstSchedule();
+      await send(before, 1, 'publish_the_day_1');
+      const later = (draft: Schedule, key: string) =>
+        schedules.publish(
+          publishRequest({
+            draft,
+            expectedVersion: 2,
+            key,
+            requestedAt: '2030-01-14T16:00:00.000Z'
+          })
+        );
+      for (const [key, more] of [
+        [
+          'publish_more_closed',
+          {
+            closures: [
+              closure(day),
+              {
+                ...closure(day),
+                startLocalTime: '13:00',
+                endLocalTime: '14:00'
+              }
+            ]
+          }
+        ],
+        [
+          'publish_other_reason',
+          { closures: [{ ...closure(day), reason: 'other' as const }] }
+        ],
+        [
+          'publish_open_instead',
+          {
+            dateExceptions: [
+              {
+                date: day,
+                kind: 'extra_open' as const,
+                intervals: [{ startLocalTime: '10:00', endLocalTime: '11:00' }]
+              }
+            ]
+          }
+        ]
+      ] as const)
+        await expect(
+          later({ ...before, ...more }, key),
+          key
+        ).rejects.toBeInstanceOf(PastScheduleDateError);
+      expect(await publishedVersion()).toBe(2);
+      // Untouched, or taken out: neither adds anything.
+      await expect(later(before, 'publish_untouched_1')).resolves.toMatchObject(
+        { publishedVersion: 3 }
+      );
+    });
+
+    it('is judged by the date in Taipei', async () => {
+      await publishFirstSchedule();
+      const at = (requestedAt: string, key: string) =>
+        schedules.publish(
+          publishRequest({
+            draft: { ...schedule, closures: [closure('2029-12-15')] },
+            expectedVersion: 1,
+            key,
+            requestedAt
+          })
+        );
+      await expect(
+        at('2029-12-15T16:00:00.000Z', 'publish_after_midnight')
+      ).rejects.toBeInstanceOf(PastScheduleDateError);
+      await expect(
+        at('2029-12-15T15:59:59.000Z', 'publish_before_midnight')
+      ).resolves.toMatchObject({ publishedVersion: 2 });
+    });
   });
 
   it('blocks orphaning publication for every domain OPEN_STATUSES value (D-07)', async () => {
