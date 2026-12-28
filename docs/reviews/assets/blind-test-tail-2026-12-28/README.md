@@ -3,7 +3,7 @@
 | 資料夾 | 拍的版本 |
 | --- | --- |
 | `before` | `336ba1d7c57d531d05d869c4494c8156f24a3984`（前一包，這 8 項還沒有） |
-| `after` | `ef5c1d17eba3be0a9d9d7191852fbaa87d5a9967`（第三批整合 PR 1074 最後的版本） |
+| `after` | `ef5c1d17eba3be0a9d9d7191852fbaa87d5a9967`（第三批整合 PR 1074，還沒有補後來的兩批） |
 
 兩邊同一份腳本（`tests/ui-screenshots/blind-test-tail.spec.ts`），本機 Chromium，合成資料。檔名開頭的數字是第幾項。
 
