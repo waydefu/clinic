@@ -718,7 +718,10 @@ describe('a refusal while the event is something no sync has read', () => {
       retentionArchivedAt: iso(now)
     });
     await deliver();
-    expect(await read(archive)).toMatchObject({ status: 'completed' });
+    expect(await read(archive)).toMatchObject({
+      status: 'completed',
+      lastError: 'Not sent: the patient was archived or restored since.'
+    });
     await expectOnlyOnTheList('2030-01-02T06:00:00.000Z');
   });
 

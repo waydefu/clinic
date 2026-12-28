@@ -91,7 +91,7 @@ export class FirestoreCalendarDeliveryRepository implements CalendarDeliveryRepo
       ...dead.docs.slice(0, DEAD_LETTER_SCAN),
       ...stuck.docs.slice(0, DEAD_LETTER_SCAN)
     ].flatMap((document) => {
-      const data: Record<string, unknown> & { readonly id: string } = {
+      const data: Record<string, unknown> = {
         ...document.data(),
         id: document.id
       };

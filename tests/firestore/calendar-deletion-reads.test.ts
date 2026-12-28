@@ -609,11 +609,6 @@ async function check(at: string, wrong: string[] = []): Promise<Checked> {
       await jobsThat((status) => status === 'dead_letter')
     )
   );
-  const failed = bookingsOf(
-    await jobsThat(
-      (status, id) => status === 'dead_letter' && !id.includes('review')
-    )
-  );
   const open = new Map<string, Booking>();
   for (const entry of all()) {
     const { appointmentId, eventId, status } = entry;
@@ -653,18 +648,10 @@ async function check(at: string, wrong: string[] = []): Promise<Checked> {
     // was still tried after that and given up.
     const unseen =
       stored?.unlisted === true && !entry.owed && entry.givenUp !== stored;
-    // Known, and in docs/architecture/calendar-invariants.md: a job of the
-    // clinic's own gave the typed event up and then failed, but a newer one had
-    // written that event before, so the list leaves it out.
-    const isLeftOut =
-      stored === undefined &&
-      entry.typedId !== undefined &&
-      failed.has(appointmentId);
     if (
       !shows(entry) &&
       !over &&
       !unseen &&
-      !isLeftOut &&
       !waiting.has(appointmentId) &&
       !listed.has(appointmentId) &&
       (stored === undefined || stored.revision <= listedUpTo)

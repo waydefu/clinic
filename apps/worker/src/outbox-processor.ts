@@ -25,6 +25,7 @@ import {
 } from '@beauessence/domain';
 import {
   CALENDAR_JOB_NOT_SENT,
+  CALENDAR_JOB_OUTDATED,
   CALENDAR_REVIEW_JOB_PREFIX
 } from '@beauessence/domain/calendar-invariants.node';
 import {
@@ -709,7 +710,7 @@ export class OutboxProcessor {
     now: string,
     removal: boolean,
     outlastsTheLimit: boolean,
-    notSent: boolean
+    notSent: string | undefined
   ): Promise<'completed' | 'retried' | 'deadLettered' | 'superseded'> {
     // 結算時把 status 還原成領取前的樣子再交給純決策，避免 in_progress
     // 這個純技術狀態洩漏進領域規則。
@@ -725,7 +726,7 @@ export class OutboxProcessor {
       now,
       { removal: removal && outlastsTheLimit }
     );
-    const lastError = notSent ? CALENDAR_JOB_NOT_SENT : decision.lastError;
+    const lastError = notSent ?? decision.lastError;
     const jitteredNextAttemptAt =
       decision.status === 'pending' && decision.nextAttemptAt !== undefined
         ? new Date(
@@ -876,7 +877,7 @@ export class OutboxProcessor {
       let action: CalendarAction | undefined;
       let calendarWide = false;
       let outlastsTheLimit = false;
-      let notSent = false;
+      let notSent: string | undefined;
       // Until the action is known, only the stored job says if this removes.
       let removal =
         job.retentionOperation === undefined
@@ -994,7 +995,7 @@ export class OutboxProcessor {
           if (plan !== 'write') action = undefined;
           if (plan === 'wait')
             throw new CalendarError('Calendar change is not read yet.', true);
-          notSent = plan === 'leave';
+          if (plan === 'leave') notSent = CALENDAR_JOB_NOT_SENT;
         }
         // Only the dedicated C1 appointment calendar receives the approved
         // title fields.
@@ -1217,6 +1218,8 @@ export class OutboxProcessor {
           // that was taken over.
           if (takeoverFailure !== undefined) throw takeoverFailure.error;
         }
+        // Or it would pass for one that made the earlier failures good.
+        if (gate === 'skip') notSent = CALENDAR_JOB_OUTDATED;
         outcome = { kind: 'succeeded' };
       } catch (error) {
         calendarWide = error instanceof CalendarError && error.calendarWide;
