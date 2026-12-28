@@ -1384,6 +1384,27 @@ test.describe('時段重讀卡住時，先說結果', () => {
       await expect(page.locator('body')).not.toContainText('沒約到');
     });
 
+  test('約成後重讀失敗，看過完成頁才幫其他人預約：說時段讀不到', async ({
+    page
+  }) => {
+    await toSubmit(page);
+    let reads = 0;
+    page.on('response', (response) => {
+      if (/\/v1\/slots/.test(response.url())) reads += 1;
+    });
+    await slotsStuck(page, '回 500');
+    await press(page.locator('#confirm-patient-booking'));
+    await expect(heading(page)).toHaveText('預約已建立', SOON);
+    // 自動再試一次也失敗了，客人還在完成頁。
+    await expect.poll(() => reads).toBe(2);
+    await settled(page);
+    await press(page.locator('#book-another'));
+    await press(page.locator('#patient-services [data-service]').first());
+    await expect(page.locator('#patient-slots')).toContainText(
+      '現在讀不到可以約的時間'
+    );
+  });
+
   test('日曆模組晚到：完成頁先出來，按鈕補上時下面的按鈕不動', async ({
     page
   }) => {
