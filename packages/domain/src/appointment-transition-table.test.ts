@@ -18,7 +18,7 @@ const ALLOWED: Record<
   arrive: ['confirmed'],
   complete: ['arrived'],
   cancel: ['confirmed', 'arrived', 'cancellation_requested'],
-  no_show: ['confirmed', 'arrived', 'cancellation_requested']
+  no_show: ['confirmed', 'cancellation_requested']
 };
 const STATUSES: readonly AppointmentStatusValue[] = [
   'confirmed',

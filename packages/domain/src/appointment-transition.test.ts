@@ -606,9 +606,10 @@ describe('planDeletion', () => {
 });
 
 describe('lifecycle state matrix', () => {
+  // 已到診的不能標爽約，可以取消（OWNER-ANSWERS-2026-12-28）；取消見下方。
   const cases = [
     { status: 'confirmed', allowed: true },
-    { status: 'arrived', allowed: true },
+    { status: 'arrived', allowed: false },
     { status: 'cancellation_requested', allowed: true },
     { status: 'cancelled', allowed: false },
     { status: 'completed', allowed: false },
@@ -1106,6 +1107,26 @@ describe('planTransition patient self-service window', () => {
       plan('cancel', BEFORE_CUTOFF, { expectedPatientId: 'patient_001' })
         .nextStatus
     ).toBe('cancelled');
+  });
+
+  // 人到了又走，由櫃台取消；客人自己在網路上不能（OWNER-ANSWERS-2026-12-28）。
+  it('lets only staff cancel a visit that has arrived', () => {
+    const arrived = { status: 'arrived' } as const;
+    expect(
+      codeOf(() =>
+        plan(
+          'cancel',
+          BEFORE_CUTOFF,
+          { expectedPatientId: 'patient_001' },
+          arrived
+        )
+      )
+    ).toBe('TRANSITION_NOT_ALLOWED');
+    for (const requestedAt of [BEFORE_CUTOFF, AT_CUTOFF])
+      expect(plan('cancel', requestedAt, {}, arrived)).toMatchObject({
+        nextStatus: 'cancelled',
+        releaseSlotId: appointment.slotId
+      });
   });
 
   it('records patientCancelledAt only for a patient self-cancel', () => {

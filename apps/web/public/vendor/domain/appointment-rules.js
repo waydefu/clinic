@@ -15,9 +15,10 @@ const ALLOWED_FROM = {
     request_cancellation: ['confirmed'],
     arrive: ['confirmed'],
     complete: ['arrived'],
-    // 取消與未到可從尚未終局的狀態進入。
+    // 取消可從尚未終局的狀態進入：已到診的取消，用來記「人到了又走」。
     cancel: OPEN_STATUSES,
-    no_show: OPEN_STATUSES
+    // 已到診的不能標爽約；到診按錯的，先改回還沒到診（OWNER-ANSWERS-2026-12-28）。
+    no_show: ['confirmed', 'cancellation_requested']
 };
 /**
  * A slot is occupied only when it names a reservation. Legacy documents may
