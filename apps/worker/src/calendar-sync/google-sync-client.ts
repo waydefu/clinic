@@ -118,10 +118,23 @@ function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
           'extendedProperties'
         ] as ExternalCalendarEvent['extendedProperties'])
       : undefined;
+  const seriesId = raw['recurringEventId'];
+  const seriesStart = raw['originalStartTime'];
   return {
     id: raw['id'],
     etag,
     status,
+    ...(Array.isArray(raw['recurrence']) && raw['recurrence'].length > 0
+      ? { repeats: true as const }
+      : {}),
+    ...(typeof seriesId === 'string' && seriesId.trim() !== ''
+      ? { recurringEventId: seriesId }
+      : {}),
+    ...(typeof seriesStart === 'object' && seriesStart !== null
+      ? {
+          originalStartTime: seriesStart
+        }
+      : {}),
     ...(raw['summary'] === undefined ? {} : { summary: raw['summary'] }),
     ...(start === undefined ? {} : { start }),
     ...(end === undefined ? {} : { end }),

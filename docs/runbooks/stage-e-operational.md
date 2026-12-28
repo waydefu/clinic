@@ -85,14 +85,22 @@ exact-SHA isolated 包內驗證。缺少接線、控制或證據時為 **BLOCKED
 **Diagnosis.** 看 structured log 的 `correlationId`、`errorCode`、`operation`。
 404 表示 API 未掛載，不是健康的 fail-closed。Gate 關閉應為 503。
 
-`operation=appointment_list_read` 或 `slot_list_read`、`errorCode=INTERNAL_ERROR`：清單裡有一筆存著的
-資料讀不懂，被略過了，其他照常。`correlationId` 就是那一筆的文件編號（不是客人資料）。
+`operation=appointment_list_read` 或 `slot_list_read`、`errorCode=INTERNAL_ERROR`：清單裡有存著的
+資料讀不懂，被略過了，其他照常。`rowCount` 是這一次讀到幾筆讀不懂的，`correlationId` 是其中第一筆的
+文件編號（不是客人資料）。**可能不只一筆**：處理完一筆，照同一個條件再找一次，直到沒有新的一行；
+每一位受影響的客人都要通知到。
 
 - `appointment_list_read`：`appointments` 裡那一筆。狀態、時段、病人編號或開始時間讀不懂的，
   工作臺與客人自己的清單都看不到這筆預約，客人當天仍會來；只有回診日期讀不懂的，預約還在
   清單上，只是沒有日期。先查出是哪一位客人並通知櫃台。
 - `slot_list_read`：`slots` 裡那一格，當成已被占用，沒有人約得到。
+- **例外：`startsAt` 不見或不是字串的預約與時段，查詢讀不到，這裡不會有紀錄。** 預約不在任何清單上；時段
+  看起來仍可約，按下去得到「輸入內容不正確」，不會有兩個人約到同一格。有人回報某一格一直約不成、或客人
+  到了卻查不到預約，直接看 `slots`、`appointments` 裡那一筆的 `startsAt`。
 - 當成資料毀損事件處理，不要直接改預約列。修好之前，每次讀清單都會再記一行。
+- **不一定會寄信。** 工作臺約 2 分鐘才重讀一次；只開一台、又沒有客人在看時段時，次數不到 5xx 告警的
+  條件（5 分鐘內超過 2 次，而且要持續）。所以工作臺頂端那句「有 N 筆預約讀不懂」要和它同一次部署：先
+  API、再網頁，中間不要隔天。沒有收到信不代表沒有壞資料，開窗後與每次資料修復後照上面的條件查一次。
 
 **Recovery.** 修根因後先恢復 health，再打開寫入。不要重放未確認的 booking。
 
@@ -134,7 +142,8 @@ SoT。不要重試未帶同一 `idempotencyKey` 的建立。
 
 - 那支手機的占用紀錄壞了：維護者在維護窗口內刪掉 `phone_booking_guards` 裡那一筆。每次建立預約都會從
   現有預約重新計算，刪掉不會讓人多約。文件代碼是手機號碼的雜湊（`packages/domain` 的
-  `opaquePhoneBookingGuardKey`），目前沒有現成工具可以查，號碼不要寫進工單或紀錄。
+  `opaquePhoneBookingGuardKey`），目前沒有現成工具可以查，號碼不要寫進工單或紀錄。台灣手機以 `09`
+  開頭的寫法計算；2026-12-28 以前建立的，可能在帶國碼寫法的那一筆（同檔 `phoneNumberForms` 列出全部寫法）。
 - 這支手機名下有一筆預約的狀態或開始時間讀不懂：刪掉占用紀錄沒有用，建立預約仍會被擋。
   把那一筆當成資料毀損事件處理，不要手動改預約列。
 - 患者紀錄沒有電話：用初診資料替這位患者建立一次預約，姓名、電話、生日要和原紀錄相同，

@@ -1480,7 +1480,8 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       await guest(page).getByRole('button', { name: '知道了' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(reminder(page)).toHaveCount(0);
-      expect(await stored(page)).not.toContain(ID);
+      // 重讀完清單才清掉，比視窗關上晚一點點。
+      await expect.poll(() => stored(page)).not.toContain(ID);
     });
 
     test('步驟單開著時清單重畫，那一筆已經不在：再按「忙碌」被擋下，也不說資料沒有變', async ({
@@ -2372,6 +2373,44 @@ test('「不採用」不知道有沒有做到，再按又被擋下：還是說�
   );
 });
 
+for (const [name, hint] of [
+  ['客人預約', '到工作臺建立，分三步'],
+  ['忙碌', '這段時間不給客人約'],
+  ['都不是', '從清單拿掉']
+] as const)
+  test(`按了「${name}」、檔案還沒到：寫出正在打開，其他的先不能按`, async ({
+    page
+  }) => {
+    const { held, release } = gate();
+    await page.route('**/modules/calendar-steps*.js', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await open(page);
+    await doubleText(page);
+    const asks = card(page).locator('[data-ask]');
+    const pressed = asks.filter({ hasText: name });
+    const height = async () => (await card(page).boundingBox())!.height;
+    const before = await height();
+    await pressed.click();
+    await expect(pressed).toHaveText(`${name}正在打開…`);
+    await expect(card(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(asks.and(page.locator('[aria-disabled="true"]'))).toHaveCount(
+      3
+    );
+    // 放大字時說明有好幾行，換成短的也不縮：下面的卡片不會跟著跳。
+    expect(await height()).toBe(before);
+    release();
+    await expect(sheet(page, name)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheet(page, name)).toHaveCount(0);
+    await expect(pressed).toHaveText(name + hint);
+    await expect(pressed).toBeFocused();
+    await expect(card(page)).not.toHaveAttribute('aria-busy');
+    await expect(card(page).locator('[aria-disabled]')).toHaveCount(0);
+  });
+
 test('還在載入就連按兩下：只載一份、只開一張', async ({ page }) => {
   const { held, release } = gate();
   await page.route('**/calendar-steps*.css', async (route) => {
@@ -2382,7 +2421,8 @@ test('還在載入就連按兩下：只載一份、只開一張', async ({ page 
   const asked = page.waitForRequest('**/calendar-steps*.css');
   await row(page, '都不是').click();
   await asked;
-  await row(page, '都不是').click();
+  // 已經鎖住了，手還是按得下去。
+  await row(page, '都不是').click({ force: true });
   release();
   await expect(sheet(page, '都不是')).toBeVisible();
   await expect(page.locator('dialog[open]')).toHaveCount(1);
@@ -2406,14 +2446,25 @@ test('樣式或程式抓不到：卡片上說明，可以重新整理', async ({
   await expect(
     card(page).getByRole('button', { name: '重新整理頁面' })
   ).toBeVisible();
+  await expect(row(page, '都不是')).toHaveText('都不是從清單拿掉');
+  await expect(card(page)).not.toHaveAttribute('aria-busy');
 });
 
 test('合成測試環境：第 1 步多一條「補上資料」，直接補成預約', async ({
   page
 }) => {
+  const { held, release } = gate();
+  await page.route('**/modules/calendar-pilot-tools*.js', async (route) => {
+    await held;
+    await route.fallback();
+  });
   const state = await open(page, { patients: true });
   await row(page, '客人預約').click();
   await guest(page).getByRole('button', { name: '補上資料' }).click();
+  await expect(
+    guest(page).getByRole('button', { name: '正在打開…' })
+  ).toBeVisible();
+  release();
   const drawer = sheet(page, '補上資料');
   await expect(drawer).toBeVisible();
   await expect(guest(page)).toHaveCount(0);

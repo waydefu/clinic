@@ -290,8 +290,10 @@ export async function createSteps(k) {
         textNode('p', '', '測試日曆也可以直接補上資料。'),
         actions(
           button('補上資料', false, async (node) => {
+            const unlock = k.lockButton(node, '正在打開…');
+            if (unlock === undefined) return;
             try {
-              const tools = await k.loadTools();
+              const tools = await k.loadTools().finally(unlock);
               if (!node.isConnected) return;
               shut();
               const row = k.candidateCard(id)?.querySelector('[data-ask]');

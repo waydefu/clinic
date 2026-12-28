@@ -22,7 +22,7 @@ import {
   FIELD_INPUTS,
   monthDayValue
 } from './modules/patient-app/form.js';
-import { lookupPhones } from './modules/patient-app/lookup-phone.js';
+import { lookupPhone } from './modules/patient-app/lookup-phone.js';
 // Trusted Types 的 default policy。必須第一個匯入：它要在任何模組
 // 有機會寫 innerHTML 之前就註冊好。
 import { assertRenderable } from './modules/trusted-html.js';
@@ -51,6 +51,7 @@ import { apiClient } from './modules/api-client.js';
 import { isSlotLost, isSlotTaken } from './modules/api-client.js';
 import {
   isInternalTestBookingEnabled,
+  isUnknownBookingAddress,
   PATIENT_LOOKUP_ERROR,
   resolveApiClient,
   submitFailureText,
@@ -73,6 +74,8 @@ const isOnline = !['127.0.0.1', 'localhost'].includes(window.location.hostname);
 // 這台瀏覽器（沒有 JavaScript 時也正確）。API 模式（內部測試路由）會把資料送到
 // 診所的測試伺服器，同樣那幾句就必須換掉，不能照樣說「只存瀏覽器」。
 const apiMode = isInternalTestBookingEnabled();
+// 不是診所提供的網址：不載入流程，也不能送出，只說該去哪裡約。
+const wrongAddress = isUnknownBookingAddress();
 const API_STORAGE_NOTICE = {
   // 長度與 patient.html 的預設句相近：換字時橫幅行數不變，頁面不位移（CLS）。
   warning:
@@ -90,7 +93,16 @@ const LOCAL_STORAGE_NOTICE = {
 };
 // 後備文案只給「JS 沒跑」。JS 在跑時失敗不再打開它（它會叫人檢查 JavaScript）；
 // 線上模式載入中直接顯示（停用的）流程與載入說明，不留空白。
-elements['booking-fallback'].hidden = true;
+elements['booking-fallback'].hidden = !wrongAddress;
+if (wrongAddress) {
+  // 拿掉標記，樣式才會讓這一塊出現；示範說明與查詢按鈕在這裡都不適用。
+  document.documentElement.removeAttribute('data-js');
+  document.querySelector('.patient-notice').toggleAttribute('hidden', true);
+  elements['booking-management-open'].toggleAttribute('hidden', true);
+  elements['booking-fallback'].innerHTML = assertRenderable(
+    `<p id="noscript-heading" role="heading" aria-level="1"><strong>這個網址不能預約，請改用診所提供的<span class="whole">網址，</span>或來電 <span class="phone"><a href="${CLINIC.phoneHref}">${CLINIC.phoneDisplay}</a>。</span></strong></p>`
+  );
+}
 const panels = [...document.querySelectorAll('[data-booking-step]')];
 const progress = document.querySelector('[data-step-progress]');
 const indicators = [...document.querySelectorAll('[data-step-indicator]')];
@@ -103,7 +115,7 @@ const instantIfKeyboard = (event) =>
 
 // 線上模式在連線模組載入前沒有 client：不能先用只存瀏覽器的本機版頂著，否則預約會
 // 顯示成功，診所卻收不到。
-let client = apiMode ? undefined : apiClient;
+let client = apiMode || wrongAddress ? undefined : apiClient;
 let state;
 let selectedBookingType = 'initial';
 let selectedServiceId;
@@ -1882,9 +1894,8 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   if (bookingSubmissionPending) return;
   const verification = lookupVerification();
-  // 欄位留著客人打的樣子：改寫了，再按一次就不知道他原本打什麼。
-  const [phone, typedPhone] = lookupPhones(verification.phone);
-  verification.phone = phone;
+  // 欄位留著客人打的樣子，只有送出去的整理過。
+  verification.phone = lookupPhone(verification.phone);
   // 送出當下就記住：查詢途中關掉視窗會清空查詢表單，成功時不能再從欄位讀。
   const typedContact = [
     'booking-lookup-phone',
@@ -1963,26 +1974,11 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
       // 沒有網路就先不抓：抓失敗的模組瀏覽器會記住，連上後按「重試」也畫不出來。
       const cards =
         navigator.onLine && atMost3s(loadBookingCards().catch(() => {}));
-      const ask = (phone) => {
-        // 接著約回診要帶查得到的那一種寫法；按「重試」會從頭再查。
-        typedContact[0] = phone;
-        return client.request('/patient/bookings/lookup', {
-          method: 'POST',
-          body: JSON.stringify({ ...verification, phone })
-        });
-      };
-      const result = await ask(verification.phone).catch((error) => {
-        // 打 +886 的客人換成 09 查不到，再用他打的號碼查一次。每次查不到都算 09 的
-        // 次數，所以 09 查太多次時也要查；他打的號碼另外計次。
-        if (
-          typedPhone === undefined ||
-          !['NOT_FOUND', 'RATE_LIMITED'].includes(error.code) ||
-          !currentPatientContext(context)
-        )
-          throw error;
-        return ask(typedPhone).catch((again) => {
-          throw again.code === 'NOT_FOUND' ? error : again;
-        });
+      // 接著約回診帶的是送去查的那一種寫法。
+      typedContact[0] = verification.phone;
+      const result = await client.request('/patient/bookings/lookup', {
+        method: 'POST',
+        body: JSON.stringify(verification)
       });
       if (apiMode) {
         if (result?.sessionId !== currentReturnSession() || !result?.sessionId)
@@ -2107,7 +2103,7 @@ document.querySelector('.skip-link').addEventListener('click', (event) => {
 // 上，而症狀是「另一個分頁改了資料這裡卻不更新」——沒有錯誤、沒有紅字，只是靜
 // 靜地不同步（v4→v5 當下就發生了）。
 window.addEventListener('storage', async (event) => {
-  if (event.key !== storageKey) return;
+  if (wrongAddress || event.key !== storageKey) return;
   const refreshed = await requestPatientState();
   if (refreshed === undefined) return;
   if (refreshed.maintenanceActive) message('預約系統已進入維護，請稍後再試。');
@@ -2185,27 +2181,28 @@ showStep(1, { focusHeading: false, scroll: false });
 // 重新整理前有一次結果不明：不管時段讀不讀得到，之後的說明都要帶著。
 if (readSession('bookingProgress')?.split(' ')[2])
   unsureSends.set('', -Infinity);
-try {
-  client = await resolveApiClient();
-  const loadedState = await requestPatientState();
-  elements['booking-management-open'].disabled = false;
-  if (
-    loadedState !== undefined &&
-    !loadedState.maintenanceActive &&
-    loadedState.returnSessionExpired !== true
-  ) {
-    message('已載入診所發布的門診時段。', 'success');
-    await restoreProgress().catch(() => {});
-    // 測試閱讀確認需覆寫載入成功訊息。
+if (!wrongAddress)
+  try {
+    client = await resolveApiClient();
+    const loadedState = await requestPatientState();
+    elements['booking-management-open'].disabled = false;
+    if (
+      loadedState !== undefined &&
+      !loadedState.maintenanceActive &&
+      loadedState.returnSessionExpired !== true
+    ) {
+      message('已載入診所發布的門診時段。', 'success');
+      await restoreProgress().catch(() => {});
+      // 測試閱讀確認需覆寫載入成功訊息。
+    }
+  } catch (error) {
+    stateReadPending = false;
+    stopServiceWait();
+    renderServices();
+    elements['booking-fallback'].hidden = true;
+    elements['patient-booking-app'].hidden = false;
+    loadFailed(error);
   }
-} catch (error) {
-  stateReadPending = false;
-  stopServiceWait();
-  renderServices();
-  elements['booking-fallback'].hidden = true;
-  elements['patient-booking-app'].hidden = false;
-  loadFailed(error);
-}
 // 接回進度之後才接上：重新整理時瀏覽紀錄還停在原本那一步，剛好對得上。
 import('./modules/patient-history.js')
   .then(({ followSteps }) => {

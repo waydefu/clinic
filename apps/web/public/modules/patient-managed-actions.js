@@ -11,6 +11,14 @@ import { groupSlotsByDate, spriteIcon } from './ui-format.js';
 
 const STATUS = 'booking-lookup-status';
 
+// 不知道有沒有做成（OWNER-ANSWERS-2026-12-28）：重試送的是同一個請求，不會做兩次。
+const UNSURE = {
+  cancel: '取消成',
+  reschedule: '改成'
+};
+const unsureText = (action) =>
+  `還不確定有沒有${UNSURE[action]}。請按「重試」，不會重複；離開了請來電 ${CLINIC.phoneDisplay}。`;
+
 // 暫時性錯誤與名額被搶顯示伺服器的中文訊息；「請來電」只留給其餘被拒的情況。
 const managedFailure = (verb) => (error) =>
   error.message.includes('已取消')
@@ -51,6 +59,19 @@ export async function createManagedCards(app) {
   const dialog = elements['booking-management-dialog'];
   const box = elements['booking-lookup-results'];
   let confirming = false;
+  // 送出過、還不知道結果的改期與取消：同一個請求 → 哪一筆、做什麼、最後一次送的時間。
+  const lost = new Map();
+  const asPatient = () => JSON.stringify(app.capturePatientContext(true));
+  // 「重試」送的是這一次按的動作：不明的是另一個動作，或之後重新查詢過（看到現在的
+  // 樣子了），就不能叫人按「重試」去確認它。
+  const failureText = (verb, id, action) => (error) =>
+    error.retryable &&
+    [...lost.values()].some(
+      (item) =>
+        item.id === id && item.action === action && item.who === asPatient()
+    )
+      ? unsureText(action)
+      : managedFailure(verb)(error);
   // 正在挑新時段的那一筆，與看到哪個月、哪一天；重畫卡片不會跳回第一天。
   let picking;
 
@@ -286,11 +307,29 @@ export async function createManagedCards(app) {
     });
   }
 
+  // 隔太久才重試是另一個請求，伺服器會說「時段被約走」或「不能取消」，其實擋住的是
+  // 客人自己那一次。先看那一筆現在的樣子：已經做成了，就當成這一次的答覆。
+  async function doneBefore(id, action, body) {
+    const now = await app.client.request(`/bookings/${id}`).catch((error) => {
+      // 看不到現在的樣子就還是不知道；明確說查不到的，照常送出去問。
+      if (error.retryable || error.code === 'AUTHENTICATION_REQUIRED')
+        throw error;
+      return {};
+    });
+    const done =
+      action === 'cancel'
+        ? now.status === 'cancelled'
+        : now.status === 'confirmed' &&
+          now.slotId === JSON.parse(body).targetSlotId;
+    return done ? now : undefined;
+  }
+
   // 送出改期或取消；一有答覆就先更新完成頁，不等時段重讀。
   async function send(appointment, action, body) {
     const { id } = appointment;
     const sent = ++clock;
     const at = Date.now();
+    const who = asPatient();
     // 同一次身分確認底下、中間沒有對這一筆做過別的動作，同一份內容才是同一個請求
     // （booking-send-keys.js 的 forgetHeldKeys）。
     const key = JSON.stringify([
@@ -301,16 +340,27 @@ export async function createManagedCards(app) {
     ]);
     for (const [other, lost] of onPage(id)?.unsure ?? [])
       if (other !== key) lost.at = -Infinity;
+    const before = lost.get(key);
+    // 這一次真的送出去的時間；只看了現在的樣子就斷線，前一次的時間不動。
+    let posted = before?.at;
     let result;
     try {
-      result = await app.client.request(
+      if (app.apiMode && before !== undefined && !app.sameSend(at, before.at))
+        result = await doneBefore(id, action, body);
+      posted = at;
+      result ??= await app.client.request(
         `/patient/bookings/${id}/self-${action}`,
         {
           method: 'POST',
           body
         }
       );
+      for (const [other, item] of lost) if (item.id === id) lost.delete(other);
     } catch (error) {
+      if (error.retryable) {
+        if (!app.notReached(error))
+          lost.set(key, { id, action, who, at: posted });
+      } else if (error.code !== 'AUTHENTICATION_REQUIRED') lost.delete(key);
       const page = onPage(id);
       if (page === undefined) throw error;
       const earlier = page.unsure.get(key);
@@ -381,7 +431,7 @@ export async function createManagedCards(app) {
         app.renderSlots();
         message('預約已取消。', 'success', STATUS);
       },
-      failureMessage: managedFailure('取消')
+      failureMessage: failureText('取消', appointment.id, 'cancel')
     });
   }
 
@@ -423,7 +473,7 @@ export async function createManagedCards(app) {
         app.renderSlots();
         message('預約已改期，請以新的時間為準。', 'success', STATUS);
       },
-      failureMessage: managedFailure('改期')
+      failureMessage: failureText('改期', appointment.id, 'reschedule')
     });
   }
 
