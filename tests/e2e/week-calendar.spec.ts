@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test';
 
+import { serve, visit } from './support/followup';
 import { expect, test } from './support/test';
+import { settle } from './support/text-size';
 import {
   STORAGE_KEY,
   createBooking,
@@ -457,5 +459,100 @@ test.describe('桌機日期欄事件', () => {
     await page.locator('#week-next').click();
     await expect(card).toHaveCount(0);
     await expect(page.locator('.appt-detail')).toHaveCount(0);
+  });
+});
+
+// 每次打開工作臺，第一次按名字要等卡片的程式下載。等的時候人已經走開：不在別頁打開卡片，
+// 回到本週也不留一個收不掉的空框。
+test.describe('第一次打開卡片，還在下載時離開', () => {
+  const event = (page: Page) =>
+    page.locator('#week-view [data-week-event="appointment_a"]');
+  /** 展開的框，和裡面真的有卡片內容的。空的框兩個數字會不一樣。 */
+  const opened = async (page: Page) => {
+    const host = page.locator('#week-view [data-appointment-card]');
+    return {
+      frames: await host.count(),
+      cards: await host.locator('.appt-detail').count(),
+      elsewhere: await page
+        .locator('#today-list .appt-detail, #appointments .appt-detail')
+        .count()
+    };
+  };
+  /** 在本週按了名字，卡片的程式還扣著；`arrive` 讓它下載完。 */
+  async function press(page: Page, width: number) {
+    const file = Promise.withResolvers<void>();
+    const asked = Promise.withResolvers<void>();
+    await page.route(/\/appointment-card(\.\w+)?\.js/, async (route) => {
+      asked.resolve();
+      await file.promise;
+      return route.continue();
+    });
+    await page.setViewportSize({ width, height: 844 });
+    await page.clock.setFixedTime(new Date('2030-10-16T12:00:00+08:00'));
+    await serve(page, {
+      rows: [
+        visit('appointment_a', {
+          startsAt: '2030-10-16T06:00:00.000Z',
+          endsAt: '2030-10-16T06:30:00.000Z',
+          patient: { name: '王美玲', phone: '0912345678' }
+        })
+      ]
+    });
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'week-section');
+    await event(page).click();
+    await asked.promise;
+    return async () => {
+      const got = page.waitForResponse(/\/appointment-card(\.\w+)?\.js/);
+      file.resolve();
+      await (await got).finished();
+      await settle(page);
+    };
+  }
+
+  for (const width of [1280, 390])
+    test(`換到找預約再回來：沒有空的框，再按一次就打開（${width}px）`, async ({
+      page
+    }) => {
+      const arrive = await press(page, width);
+      await showPanel(page, 'appointments-section');
+      await arrive();
+      expect((await opened(page)).elsewhere).toBe(0);
+      await showPanel(page, 'week-section');
+      expect(await opened(page)).toEqual({
+        frames: 0,
+        cards: 0,
+        elsewhere: 0
+      });
+      await event(page).click();
+      await expect
+        .poll(() => opened(page))
+        .toEqual({ frames: 1, cards: 1, elsewhere: 0 });
+    });
+
+  test('按了下一週：藏起來的今天頁不會打開卡片，回到這一週也沒有空的框', async ({
+    page
+  }) => {
+    const arrive = await press(page, 1280);
+    await page.locator('#week-next').click();
+    await expect(event(page)).toHaveCount(0);
+    await arrive();
+    expect((await opened(page)).elsewhere).toBe(0);
+    await page.locator('#week-prev').click();
+    await expect(event(page)).toBeVisible();
+    expect(await opened(page)).toEqual({ frames: 0, cards: 0, elsewhere: 0 });
+  });
+
+  test('離開又回到同一週，才下載好：照樣打開', async ({ page }) => {
+    const arrive = await press(page, 1280);
+    await showPanel(page, 'appointments-section');
+    await showPanel(page, 'week-section');
+    await arrive();
+    await expect
+      .poll(() => opened(page))
+      .toEqual({ frames: 1, cards: 1, elsewhere: 0 });
   });
 });

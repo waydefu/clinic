@@ -2463,7 +2463,15 @@ elements['week-view'].addEventListener('click', async (event) => {
   if (button === null) return;
   const id = button.dataset.weekEvent;
   const module = await loadCard();
-  if (module === undefined) return;
+  // 等下載的時候換到別頁或別週了：不打開，也不留一個空的框。
+  if (
+    module === undefined ||
+    activePanel !== 'week-section' ||
+    elements['week-view'].querySelector(
+      `[data-week-event="${CSS.escape(id)}"]`
+    ) === null
+  )
+    return;
   // 同一筆可能開在別頁（例如剛按過「看這一筆」）：在這一頁開著才是要收起。
   if (weekOpenId === id && module.openCardId() === id) {
     await module.closeAppointmentCard();
