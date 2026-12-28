@@ -15,14 +15,16 @@ export const NOOP_STRUCTURED_LOGGER: StructuredLogger = {
 };
 
 /**
- * One stored row a list had to leave out. Nobody sees it on a screen, so the
- * line carries the code the WP-B4 5xx alert counts. The document id is opaque
- * and stands in for a correlation id: it is how the row is found again.
+ * The stored rows one read had to leave out, in one line. Nobody sees them on a
+ * screen, so it carries the code the WP-B4 5xx alert counts. The document id of
+ * the first one is opaque and stands in for a correlation id: it is how that
+ * row is found again. `rowCount` says how many there are.
  */
 export function emitUnreadableRow(
   logger: StructuredLogger,
   operation: 'appointment_list_read' | 'slot_list_read',
-  documentId: string
+  documentId: string,
+  rowCount: number
 ): void {
   try {
     logger.emit(
@@ -37,7 +39,8 @@ export function emitUnreadableRow(
         result: 'error',
         errorCode: 'INTERNAL_ERROR',
         durationMs: 0,
-        retryState: 'none'
+        retryState: 'none',
+        rowCount
       })
     );
   } catch {

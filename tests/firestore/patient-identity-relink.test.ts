@@ -275,6 +275,42 @@ beforeEach(async () => {
 });
 
 describe('manager-confirmed archived identity restore and relink', () => {
+  it('joins a booking whose phone was typed with the country code, and finds the patient under both forms afterwards', async () => {
+    await seedArchivedOld();
+    const coded = {
+      ...identity,
+      phone: `+886${PHONE.slice(1)}`,
+      nationality: 'foreign' as const
+    };
+    const prepared = await directory.prepareIntake(
+      coded,
+      REQUESTED_AT,
+      () => PENDING_ID
+    );
+    await bookings.reserve(
+      bookingRequest({
+        patientId: PENDING_ID,
+        appointmentId: NEW_APPOINTMENT_ID,
+        idempotencyKey: 'booking-relink-new-0001'
+      }),
+      prepared
+    );
+    expect(await patientData(PENDING_ID)).toMatchObject({
+      identityReviewRequired: true,
+      pendingArchivedPatientIds: [OLD_ID]
+    });
+
+    await retention.confirmArchivedIdentity(confirmCommand());
+
+    expect(await appointmentData(NEW_APPOINTMENT_ID)).toMatchObject({
+      patientId: OLD_ID
+    });
+    for (const typed of [identity, coded])
+      await expect(
+        directory.prepareIntake(typed, CONFIRM_NOW, () => 'patient_unexpected')
+      ).resolves.toMatchObject({ patientId: OLD_ID });
+  });
+
   it('restores the archived record, moves the bookings and retires the provisional record in one step', async () => {
     await seedFlagged();
     await db

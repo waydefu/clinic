@@ -62,13 +62,19 @@ import { COLLECTIONS } from './booking/collections.js';
 import { assertConsultantAssignable } from './booking/booking-writes.js';
 
 /**
- * Documents read per source; one more is asked for to tell "exactly" from
- * "more".
- * shortcut: `required` follow-up states only grow, and the query cannot leave
- * out the booked or settled ones; when they near this cap, the write path needs
- * a field to query by.
+ * Documents read per appointment source; one more is asked for to tell
+ * "exactly" from "more". Both queries leave out what is finished, oldest first.
  */
 const SOURCE_LIMIT = 1000;
+
+/**
+ * Follow-up entitlements stay `required` after the call, until the patient has
+ * come back, so the query cannot leave out the finished ones and a cap on it
+ * would hide new patients behind old ones. They are read to the end in pages
+ * and the finished ones dropped on the way. `limit` only bounds one answer; it
+ * is far above what the clinic reaches, and passing it is said and logged.
+ */
+const FOLLOW_UP_READS = { page: 500, limit: 10_000 };
 
 const STATUSES: readonly AppointmentStatusValue[] = [
   'confirmed',
@@ -116,7 +122,8 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
   public constructor(
     private readonly db: Firestore,
     private readonly consultants: Pick<ConsultantRepositoryPort, 'readNames'>,
-    private readonly logger: StructuredLogger = NOOP_STRUCTURED_LOGGER
+    private readonly logger: StructuredLogger = NOOP_STRUCTURED_LOGGER,
+    private readonly followUpReads: typeof FOLLOW_UP_READS = FOLLOW_UP_READS
   ) {}
 
   public async list(now: string): Promise<ListContactsResponse> {
@@ -126,11 +133,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         .where('contact.openUntil', '>', now)
         .limit(SOURCE_LIMIT + 1)
         .get(),
-      this.db
-        .collection(COLLECTIONS.followUpState)
-        .where('required', '==', true)
-        .limit(SOURCE_LIMIT + 1)
-        .get(),
+      this.unsettledFollowUps(),
       // Only started ones, oldest first: bookings can lie any time ahead, so
       // future ones must never take up the cap.
       this.db
@@ -141,9 +144,9 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         .limit(SOURCE_LIMIT + 1)
         .get()
     ]);
-    const truncated = [withContact, followUpStates, open].some(
-      (snapshot) => snapshot.size > SOURCE_LIMIT
-    );
+    const truncated =
+      !followUpStates.complete ||
+      [withContact, open].some((snapshot) => snapshot.size > SOURCE_LIMIT);
 
     // --- appointment contacts ---------------------------------------------
     const contactRows: Array<{
@@ -202,9 +205,11 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     }
 
     // --- follow-up not booked ---------------------------------------------
-    const followUps = await this.followUpRows(
-      followUpStates.docs.slice(0, SOURCE_LIMIT),
-      cancelledPatients
+    // Waiting longest first: past the row cap below, the newest wait their turn.
+    const followUps = (
+      await this.followUpRows(followUpStates.states, cancelledPatients)
+    ).sort((left, right) =>
+      (left.openedAt ?? '').localeCompare(right.openedAt ?? '')
     );
 
     // --- people and names, read once for every row -------------------------
@@ -562,6 +567,32 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     };
   }
 
+  /** Every entitlement whose call is not finished, however many are. */
+  private async unsettledFollowUps(): Promise<{
+    states: DocumentSnapshot[];
+    complete: boolean;
+  }> {
+    const { page, limit } = this.followUpReads;
+    // No order given: Firestore then goes by document id, which is what the
+    // cursor needs, and no index is added.
+    const query = this.db
+      .collection(COLLECTIONS.followUpState)
+      .where('required', '==', true)
+      .limit(page);
+    const states: DocumentSnapshot[] = [];
+    let next = query;
+    for (let read = 0; read < limit; read += page) {
+      const { docs } = await next.get();
+      states.push(...docs.filter((state) => !isFollowUpSettled(state)));
+      const last = docs.at(-1);
+      if (last === undefined || docs.length < page)
+        return { states, complete: true };
+      next = query.startAfter(last);
+    }
+    this.warn('CONTACT_LIST_INCOMPLETE');
+    return { states, complete: false };
+  }
+
   /** One row per patient whose current round has no valid follow-up booking. */
   private async followUpRows(
     states: readonly DocumentSnapshot[],
@@ -727,6 +758,23 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       })
     );
   }
+}
+
+/** Reached, or asked not to be called, in the round the state is in now. */
+function isFollowUpSettled(state: DocumentSnapshot): boolean {
+  const stored = state.data();
+  const text = (field: string) => {
+    const value: unknown = stored?.[field];
+    return typeof value === 'string' ? value : undefined;
+  };
+  return (
+    followUpContactOf(parseContactRecord(stored?.['contact']), {
+      sourceAppointmentId:
+        text('sourceAppointmentId') ?? preLaunchBookingOf(stored),
+      sourceFollowUpId: text('sourceFollowUpId'),
+      openedAt: stateChangedAt(stored)
+    })?.settledAt !== undefined
+  );
 }
 
 /**
