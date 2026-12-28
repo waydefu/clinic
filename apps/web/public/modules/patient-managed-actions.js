@@ -229,19 +229,17 @@ export async function createManagedCards(app) {
   }
 
   // 伺服器回一筆預約（線上）或整份狀態（本機）：兩種都把卡片換成新的。
-  // 回傳 false 表示期間換了人，後面都不能再動。
-  async function applied(appointment, result, patch, context) {
+  function applied(appointment, result, patch) {
     if (app.isContractBooking(result)) {
+      app.dropSlot(patch.slotId);
       app.rememberManagedAppointment({ ...appointment, ...patch });
-      await app.refreshPublishedGrid(context);
-      return app.currentPatientContext(context);
+      return;
     }
     app.state = result.state;
     app.managed = app.managed.map((item) =>
       item.id === result.appointment.id ? result.appointment : item
     );
     render();
-    return true;
   }
 
   // 完成頁那一筆以伺服器的答覆為準，查詢視窗換了人也照樣更新；只動完成頁。按過
@@ -370,6 +368,9 @@ export async function createManagedCards(app) {
         if (!app.notReached(error))
           lost.set(key, { id, action, who, at: posted });
       } else if (error.code !== 'AUTHENTICATION_REQUIRED') lost.delete(key);
+      // 剛被約走的那一格不必等重讀，先不讓客人再選到。
+      if (action === 'reschedule' && isSlotLost(error))
+        app.dropSlot(JSON.parse(body).targetSlotId);
       const page = onPage(id);
       if (page === undefined) throw error;
       const earlier = page.unsure.get(key);
@@ -434,12 +435,12 @@ export async function createManagedCards(app) {
       context,
       managedId: appointment.id,
       action: () => send(appointment, 'cancel', body),
-      onSuccess: async (result) => {
-        const patch = { status: result.status };
-        if (!(await applied(appointment, result, patch, context))) return;
+      onSuccess: (result) => {
+        applied(appointment, result, { status: result.status });
         app.renderSlots();
         message('預約已取消。', 'success', STATUS);
       },
+      afterSuccess: () => app.refreshGridLater(context),
       failureMessage: failureText('取消', appointment.id, 'cancel')
     });
   }
@@ -470,7 +471,7 @@ export async function createManagedCards(app) {
       context,
       managedId: appointment.id,
       action: () => send(appointment, 'reschedule', body),
-      onSuccess: async (result) => {
+      onSuccess: (result) => {
         picking = undefined;
         const startsAt = result.startsAt ?? result.appointment?.startsAt;
         const patch = {
@@ -478,10 +479,11 @@ export async function createManagedCards(app) {
           status: result.status ?? 'confirmed',
           slotId: targetSlotId
         };
-        if (!(await applied(appointment, result, patch, context))) return;
+        applied(appointment, result, patch);
         app.renderSlots();
         message('預約已改期，請以新的時間為準。', 'success', STATUS);
       },
+      afterSuccess: () => app.refreshGridLater(context),
       failureMessage: failureText('改期', appointment.id, 'reschedule')
     });
   }
