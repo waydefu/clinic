@@ -559,6 +559,10 @@ let openingFrom =
 if (openingFrom) {
   sessionStorage.removeItem('signinMotion');
   void loadSignin();
+  // 重新載入前標誌就在畫面上：不等「很快就開好」的那 0.28 秒，也不淡入。
+  document
+    .querySelector('.cp-boot-status')
+    .toggleAttribute('data-reopened', true);
 }
 
 function renderGate() {

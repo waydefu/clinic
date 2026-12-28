@@ -50,8 +50,8 @@ html:not(.calendar-pilot-active):not(.synthetic-workbench-ready) body {
 .cp-boot-status .login-mark {
   animation: backdrop-enter var(--motion-fast) var(--motion-slow) backwards;
 }
-/* 登入那一頁剛收起、接著等工作臺：標誌已經在畫面上，不再淡入一次。 */
-.workbench-opening .cp-boot-status .login-mark {
+/* 登入那一頁剛收起、或剛登入重新載入，接著等工作臺：標誌已經在畫面上，不再淡入一次。 */
+:is(.workbench-opening .cp-boot-status, [data-reopened]) .login-mark {
   animation: none;
 }
 .cp-boot-status .button {
@@ -923,6 +923,8 @@ a.button {
 }
 .status-banner > .inline-retry {
   flex: 0 1 auto;
+  /* 訊息要在裡面捲時，焦點停在按鈕上，不貼著框的邊。 */
+  scroll-margin-block: var(--space-xs);
   white-space: normal;
   word-break: keep-all;
 }
@@ -2367,5 +2369,8 @@ select {
   }
   .sc-listed {
     display: inline;
+  }
+  .sc-tinted {
+    display: none;
   }
 }

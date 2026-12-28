@@ -268,6 +268,31 @@ for (const [width, percent] of [
     expect(await strays(page, '#booking-section .sc-note')).toEqual([]);
   });
 
+for (const [width, listed] of [
+  [320, true],
+  [390, false],
+  [1280, false]
+] as const)
+  test(`還沒選日期的說明照看得到的寫：只列出能約的日期時不說底色（${width}px）`, async ({
+    page
+  }) => {
+    await open(page, () => ({ rows: DAY() }), width, at('14:05'));
+    await showPanel(page, 'booking-section');
+    const calendar = page.locator('#booking-section .sc:not(.is-hold)');
+    await expect(calendar).toBeVisible();
+    await expect(calendar.locator('.sc-day.is-empty').first()).toBeVisible({
+      visible: !listed
+    });
+    expect(
+      (await calendar.locator('.sc-note').innerText()).replace(/\s/g, '')
+    ).toBe(
+      listed
+        ? '先選日期。沒列出來的是休診、約滿，或還沒開放。'
+        : '先選日期。有底色的日期才能約，其他是休診、約滿，或還沒開放。'
+    );
+    expect(await strays(page, '#booking-section .sc-note')).toEqual([]);
+  });
+
 for (const width of [360, 375])
   test(`找預約：名字六個字時，電話不拆開（${width}px）`, async ({ page }) => {
     await open(

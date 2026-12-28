@@ -15,7 +15,7 @@ import { ownFace } from './support/ink';
 import { paintedContrast } from './support/painted-contrast';
 import { expect, test } from './support/test';
 import { linesOf as phraseLines } from './support/line-breaks';
-import { cutOptions, doubleText } from './support/text-size';
+import { cutOptions, doubleText, settle } from './support/text-size';
 import {
   chooseCalendarSlot,
   login,
@@ -2275,6 +2275,56 @@ test.describe('手機第一屏與找預約', () => {
       await expect(page.locator('#appointment-page-status')).toContainText(
         '第 2 頁'
       );
+    });
+
+  // 只放大文字時，批次的條有大半個畫面高：不能蓋住要勾的下一筆，也不能蓋住「重試」。
+  for (const width of [320, 390])
+    test(`找預約：文字放大兩倍，勾了一筆還勾得到下一筆，也按得到「重試」（${width}px）`, async ({
+      page
+    }) => {
+      const rows = ['15:00', '15:30', '16:00'].map((time, index) =>
+        booking(`appointment_${index}`, '王美玲', time, 'confirmed')
+      );
+      await openStaff(page, { rows }, { width });
+      await showPanel(page, 'appointments-section');
+      await doubleText(page);
+      const picks = page.locator('[data-appointment-select]');
+      /** 用真的座標按：被別的東西蓋住就按不到。 */
+      const press = async (target: Locator) => {
+        await target.evaluate((node) =>
+          node.scrollIntoView({ block: 'center', behavior: 'instant' })
+        );
+        await settle(page);
+        const at = await box(target);
+        await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      };
+      await press(picks.nth(0));
+      await press(picks.nth(1));
+      await expect(picks.nth(0)).toBeChecked();
+      await expect(picks.nth(1)).toBeChecked();
+      await page.route('**/v1/bookings/*/cancel', (route) => route.abort());
+      const cancel = page.locator('#appointment-batch-cancel');
+      await press(cancel);
+      await press(page.locator('#appointment-batch-who input').first());
+      await press(cancel);
+      await page.locator('.confirm-dialog[open] .button-danger').click();
+      const again = page.locator('#status').getByRole('button');
+      await expect(again).toBeVisible();
+      await again.focus();
+      await settle(page);
+      const reached = await again.evaluate((node) => {
+        const { x, y, width, height, bottom } = node.getBoundingClientRect();
+        const frame = document.querySelector('#status')!;
+        return {
+          hit: [y + 4, y + height / 2, bottom - 4].map((at) =>
+            node.contains(document.elementFromPoint(x + width / 2, at))
+          ),
+          // 按鈕的下緣和紅框的底留有空間。
+          room: frame.getBoundingClientRect().bottom - bottom
+        };
+      });
+      expect(reached.hit).toEqual([true, true, true]);
+      expect(reached.room).toBeGreaterThanOrEqual(8);
     });
 
   test('找預約：沒讀到的提醒不收起來，手機上整段看得到', async ({ page }) => {

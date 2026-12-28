@@ -643,7 +643,10 @@ function showLoginMark() {
     .catch(() => {});
 }
 
-/** `silent`：接著開機畫面的同一句，只給人看、不報讀；標誌沿用已經載好的那一張。 */
+/**
+ * 標誌沿用開機畫面已經載好的那一張：不先閃一格替代文字，也不從頭再描一次。
+ * `silent`：接著開機畫面的同一句，只給人看、不報讀。
+ */
 function bootStatusView(message, { silent = false } = {}) {
   root.innerHTML = assertRenderable(`
     <main class="login-view" aria-labelledby="cp-boot-heading">
@@ -654,7 +657,7 @@ function bootStatusView(message, { silent = false } = {}) {
         <div data-otp-region hidden></div>
       </section>
     </main>`);
-  const still = silent && document.querySelector('.cp-boot-status img[src]');
+  const still = document.querySelector('.cp-boot-status img[src]');
   if (still)
     root.querySelector('img').setAttribute('src', still.getAttribute('src'));
   showLoginMark();

@@ -262,11 +262,13 @@ export function mountSlotCalendar(
     if (unread(view.ym)) return '';
     const list = openSlots();
     if (list === undefined)
-      return `<p class="sc-note">${phraseBreaks(
+      return `<p class="sc-note">${
         m.keys.some((key) => key.startsWith(view.ym))
           ? pickNote(optional)
-          : `${Number(view.ym.slice(5))}月沒有可約的時段，請看別的月份。`
-      )}</p>`;
+          : phraseBreaks(
+              `${Number(view.ym.slice(5))}月沒有可約的時段，請看別的月份。`
+            )
+      }</p>`;
     return `<h4 class="sc-times-title">${phraseBreaks(escapeHtml(dayText(view.selectedDay, today)))}</h4>${dayParts(
       list
     )

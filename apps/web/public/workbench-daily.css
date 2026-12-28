@@ -1372,6 +1372,13 @@
     position: static;
   }
 }
+/* 只放大文字時條太高，會蓋住要勾的下一筆和訊息的「重試」：也跟著清單走。 */
+@container (max-width: 15rem) {
+  .batch-bar {
+    max-block-size: none;
+    position: static;
+  }
+}
 /* 比 375px 窄的手機：狀態排到姓名下面，諮詢師自己一行：擠在右邊那一欄，名字會被裁掉。 */
 @container (max-width: 21rem) {
   .appt-row.appt-row.appt-row.appt-row:not(.is-find):not(.is-ended) .appt-line,

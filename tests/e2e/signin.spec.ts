@@ -185,6 +185,36 @@ async function openAfterGoogle(
 
 // STAFF-STEP-UP-2026-12-17：新模式登入只選 Google 帳號，不設定舊的驗證器。
 test.describe('選好 Google 帳號之後', () => {
+  // 標誌檔已經在瀏覽器裡：畫出來以後不消失、不變回替代文字，重新載入後也不再等 0.28 秒才淡入。
+  test('從登入成立到工作臺：標誌載好就看得到，中間不空白', async ({ page }) => {
+    const marks: string[] = [];
+    await page.exposeFunction('sawMark', (mark: string) => marks.push(mark));
+    await page.addInitScript(() => {
+      const report = window as unknown as { sawMark(mark: string): void };
+      const reopened = sessionStorage.getItem('signinMotion') !== null;
+      const look = () => {
+        requestAnimationFrame(look);
+        const mark = [...document.querySelectorAll('.login-mark')].find(
+          (node) => node.checkVisibility()
+        );
+        if (!(mark instanceof HTMLImageElement)) return;
+        const words = mark.closest('.login-card')?.textContent ?? '';
+        if (words.includes('正在完成登入') && !mark.hasAttribute('src'))
+          report.sawMark('正在完成登入：只有替代文字');
+        if (reopened && mark.hasAttribute('src') && mark.complete)
+          report.sawMark(
+            getComputedStyle(mark).opacity === '1'
+              ? '重新載入：看得到'
+              : '重新載入：載好了還看不到'
+          );
+      };
+      requestAnimationFrame(look);
+    });
+    await openAfterGoogle(page, { loginSecondFactor: 'none' });
+    await expect(page.locator('.app-shell')).toBeVisible();
+    expect([...new Set(marks)]).toEqual(['重新載入：看得到']);
+  });
+
   test('新模式：直接進工作臺，不出現設定驗證器的畫面', async ({ page }) => {
     const { sessions } = await openAfterGoogle(page, {
       loginSecondFactor: 'none'
