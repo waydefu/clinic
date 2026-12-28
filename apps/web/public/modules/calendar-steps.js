@@ -638,13 +638,17 @@ export async function createSteps(k) {
     }
     const mine = sheet?.candidate === candidate;
     const fresh = find(id);
+    // 伺服器說了為什麼就照說。前一次不知道有沒有做好的，不能說資料沒有變。
+    const why = error.reason && error.message;
+    const told =
+      why && (unknown ? unsureText(unknown, why) : `${why}資料沒有變。`);
     if (fresh === undefined) {
-      if (!mine) return k.announce(GONE, 'error');
+      if (!mine) return k.announce(told || GONE, 'error');
       // 預約已經建好，不管是誰拿掉的，日曆上那一格都還要看一下。
       const left = stepOf(id) === 3;
-      const text = left
-        ? `${GONE}請看 Google 日曆上那一格還在不在，在的話再刪。`
-        : GONE;
+      const text =
+        told ||
+        (left ? `${GONE}請看 Google 日曆上那一格還在不在，在的話再刪。` : GONE);
       // 只有「客人預約」有第 3 步；別的留一顆「知道了」，關掉後清單上有提醒。
       if (left && kind === 'book') return go(3, text);
       const now = sheet.box.querySelector('[data-now]');
@@ -661,7 +665,6 @@ export async function createSteps(k) {
       sheet.candidate = fresh;
       go(step);
     }
-    const why = error.reason && error.message;
     say(
       fresh,
       !changed && unknown
