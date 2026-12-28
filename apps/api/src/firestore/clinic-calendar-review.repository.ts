@@ -295,6 +295,13 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
     if (!parsed.success) throw new ConflictError();
     const mirror = parsed.data;
     const candidateLink = stored.appointmentId ?? stored.localRecordId;
+    // The card about a deleted event names nothing when the clinic could not
+    // read what it keeps. Settling it changes nothing there, so the link that
+    // the mirror still has for later is no reason to refuse.
+    const isUnlinkedDeletion =
+      stored.kind === 'unmatched' &&
+      candidateLink === undefined &&
+      mirror.externalStatus === 'cancelled';
     if (
       mirror.mirrorId !== mirrorId.data ||
       mirror.sourceId !== stored.sourceId ||
@@ -304,7 +311,7 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
         stored.appointmentId !== null &&
         stored.localRecordId !== undefined &&
         stored.appointmentId !== stored.localRecordId) ||
-      mirror.linkId !== candidateLink ||
+      (mirror.linkId !== candidateLink && !isUnlinkedDeletion) ||
       (stored.kind === 'cancel_appointment' &&
         mirror.externalStatus !== 'cancelled') ||
       (stored.kind === 'update_appointment' &&

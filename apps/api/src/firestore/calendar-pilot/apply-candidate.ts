@@ -182,6 +182,10 @@ export async function applyCandidate(
     Date.parse(parsed.startsAt) >= Date.parse(configuration.expiresAt)
   )
     throw new ConflictError();
+  const hours =
+    parsed.kind === 'busy'
+      ? (await context.schedules.readPublished(transaction)).schedule
+      : null;
   await assertSlotFree(
     context,
     transaction,
@@ -191,7 +195,14 @@ export async function applyCandidate(
       bookingKind: parsed.kind === 'appointment' ? parsed.bookingKind : null
     },
     candidate.localRecordId,
-    '這段時間已經有預約，或已經設成不開放。'
+    '這段時間已經有預約，或已經設成不開放。',
+    hours === null
+      ? undefined
+      : new Set(
+          hours.closures?.flatMap(
+            ({ calendarBlockId }) => calendarBlockId ?? []
+          )
+        )
   );
   const projectionId = candidate.localRecordId ?? randomUUID();
   const appointmentRef = context.db

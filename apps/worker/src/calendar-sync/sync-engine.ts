@@ -586,6 +586,15 @@ function looksLikePilotTitle(summary: unknown): boolean {
   );
 }
 
+/** A title that a booking can be made from, or a patient suggested for. */
+function namesPatient(summary: unknown): boolean {
+  return (
+    typeof summary === 'string' &&
+    (parseHandmadeTitle(summary) !== undefined ||
+      extractCalendarContact(summary) !== undefined)
+  );
+}
+
 /**
  * The event still carries the time our worker last wrote: its projection
  * version embeds appointment, status and start, so a Google-side move no
@@ -1513,6 +1522,21 @@ export class CalendarSyncEngine {
             if (kind !== undefined)
               kind = event.status === 'cancelled' ? undefined : 'unmatched';
           }
+          // What the event said last is only a change of something when the
+          // clinic keeps it. Before staff adopt it, it is still one to add.
+          const isKept =
+            managedLink !== undefined || clinicAppointmentId !== undefined;
+          if (!isKept)
+            kind =
+              kind === 'update_appointment'
+                ? 'create_appointment'
+                : kind === 'update_block'
+                  ? 'create_block'
+                  : // A place holder that has the name of a patient now can be
+                    // booked. Any other title can still be corrected.
+                    kind === 'invalid_format' && namesPatient(event.summary)
+                    ? 'unmatched'
+                    : kind;
           // The stored mirror no longer says what the deleted event was, so
           // whether it was a booking is unknown. Staff decide instead of the
           // deletion passing unseen.
@@ -1722,7 +1746,9 @@ export class CalendarSyncEngine {
                 (kind === 'create_appointment'
                   ? undefined
                   : projection?.booking) ??
-                existing?.parsed);
+                (isKept || event.status === 'cancelled'
+                  ? existing?.parsed
+                  : undefined));
           const candidate: CalendarCandidateDraft = {
             candidateId,
             mirrorId,

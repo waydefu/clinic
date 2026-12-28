@@ -3,11 +3,14 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Schedule, ScheduleClosure } from '@beauessence/domain';
 
+import { CalendarPilotApplicationService } from '../../apps/api/src/calendar/calendar-pilot.application-service.js';
+import { ClinicCalendarReviewApplicationService } from '../../apps/api/src/calendar/clinic-calendar-review.application-service.js';
 import {
   COLLECTIONS as BOOKING_COLLECTIONS,
   FirestoreBookingRepository
 } from '../../apps/api/src/firestore/booking.repository.js';
 import { FirestoreCalendarPilotRepository } from '../../apps/api/src/firestore/calendar-pilot.repository.js';
+import { FirestoreClinicCalendarCandidateStore } from '../../apps/api/src/firestore/clinic-calendar-review.repository.js';
 import { FirestoreScheduleRepository } from '../../apps/api/src/firestore/schedule.repository.js';
 import { createAppointmentIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import { publishScheduleIdempotency } from '../../apps/api/src/idempotency/schedule-idempotency.js';
@@ -552,6 +555,41 @@ describe('adopting a Google busy event closes that time for customers', () => {
       });
     };
 
+    const refuseOnly = async () => {
+      const [card, ...more] = await open();
+      expect(more).toEqual([]);
+      return calendar.reviewCandidate({
+        candidateId: String(card?.['candidateId']),
+        action: 'reject',
+        expectedVersion: Number(card?.['expectedVersion']),
+        idempotencyKey: `refuse_${String(card?.['candidateId'])}`,
+        actorId: 'manager_001',
+        actorRole: 'manager',
+        occurredAt: NOW
+      });
+    };
+    /** Through both review services, a clinic booking first. */
+    const refuseAsOnThePage = async () => {
+      const [card] = await open();
+      return new CalendarPilotApplicationService(
+        calendar,
+        { nowUtc: () => NOW },
+        new ClinicCalendarReviewApplicationService(
+          new FirestoreClinicCalendarCandidateStore(db, bookings),
+          () => NOW,
+          () => undefined
+        )
+      ).reviewCandidate(
+        String(card?.['candidateId']),
+        'reject',
+        {
+          idempotencyKey: 'settle_on_the_page_0001',
+          expectedVersion: Number(card?.['expectedVersion'])
+        },
+        { actorId: 'manager_001', actorRole: 'manager' }
+      );
+    };
+
     beforeEach(async () => {
       await db
         .collection('calendar_pilot_sources')
@@ -830,6 +868,138 @@ describe('adopting a Google busy event closes that time for customers', () => {
       await sync({ ...meeting, etag: '"etag-3"', summary: '老師出國' });
       expect(await open()).toMatchObject([
         { kind: 'unmatched', appointmentId: blockId, localRecordId: blockId }
+      ]);
+    });
+
+    describe('that staff never adopted', () => {
+      const later = {
+        ...meeting,
+        etag: '"etag-2"',
+        start: { dateTime: '2030-01-02T15:00:00+08:00' },
+        end: { dateTime: '2030-01-02T16:00:00+08:00' }
+      };
+      const expectNew = async () => {
+        const cards = await open();
+        expect(cards).toMatchObject([
+          { kind: 'create_block', startsAt: '2030-01-02T07:00:00.000Z' }
+        ]);
+        expect(cards[0]?.['before']).toBeNull();
+      };
+
+      it('is still one to add after it was moved', async () => {
+        await sync(later);
+        await expectNew();
+        await refuseOnly();
+        expect(await open()).toEqual([]);
+        expect(await closuresOf()).toEqual([]);
+      });
+
+      it('is still one to add when it was refused and then moved', async () => {
+        await refuseOnly();
+        await sync(later);
+        await expectNew();
+        await acceptOnly();
+        expect(await closuresOf()).toMatchObject([
+          { startLocalTime: '15:00', endLocalTime: '16:00' }
+        ]);
+      });
+
+      it('can be refused as a booking to add after it was moved', async () => {
+        await db.collection('calendar_pilot_patients').doc('A17').set({
+          enabled: true
+        });
+        const booking = {
+          id: 'external_booking',
+          etag: '"etag-b1"',
+          status: 'confirmed' as const,
+          summary: '[預約] A17｜初診｜止鼾',
+          start: { dateTime: '2030-01-02T14:00:00+08:00' },
+          end: { dateTime: '2030-01-02T14:30:00+08:00' }
+        };
+        await refuseOnly();
+        await sync(booking);
+        await sync({
+          ...booking,
+          etag: '"etag-b2"',
+          start: { dateTime: '2030-01-02T15:00:00+08:00' },
+          end: { dateTime: '2030-01-02T15:30:00+08:00' }
+        });
+        expect(await open()).toMatchObject([{ kind: 'create_appointment' }]);
+        await refuseOnly();
+        expect(await open()).toEqual([]);
+      });
+
+      it('becomes a booking to make when it was only a place holder', async () => {
+        await sync({
+          ...meeting,
+          etag: '"etag-2"',
+          summary: '止鼾初診/合成患者甲0900000801 0520',
+          end: { dateTime: '2030-01-02T12:30:00+08:00' }
+        });
+        expect(await open()).toMatchObject([
+          {
+            kind: 'unmatched',
+            before: null,
+            titlePrefill: { name: '合成患者甲' }
+          }
+        ]);
+      });
+    });
+
+    it('is asked about as unreadable once the clinic keeps its time', async () => {
+      await acceptOnly();
+      await sync({
+        ...meeting,
+        etag: '"etag-2"',
+        summary: '止鼾初診/合成患者甲0900000801 0520'
+      });
+      expect(await open()).toMatchObject([{ kind: 'invalid_format' }]);
+    });
+
+    it('can be settled when its time cannot be read, renamed and then deleted', async () => {
+      const blockId = (await acceptOnly()).projection?.projectionId ?? '';
+      const kept = db.collection('calendar_pilot_projections').doc(blockId);
+      await kept.update({ startsAt: 7 });
+      await sync({ ...meeting, etag: '"etag-2"', summary: '老師開會' });
+      await sync({ id: meeting.id, etag: '"etag-3"', status: 'cancelled' });
+      expect(await open()).toMatchObject([{ kind: 'unmatched' }]);
+      await refuseAsOnThePage();
+      expect(await open()).toEqual([]);
+      expect((await kept.get()).get('startsAt')).toBe(7);
+    });
+
+    it('can be closed again over one that was taken out of the hours', async () => {
+      await acceptOnly();
+      const { schedule: current, publishedVersion } = await published();
+      const draft = { ...current!, closures: [] };
+      const longer = {
+        ...meeting,
+        id: 'external_leave',
+        etag: '"etag-l1"',
+        summary: '[忙碌] 休假',
+        end: { dateTime: '2030-01-02T14:00:00+08:00' }
+      };
+      await sync(longer);
+      // As long as the time is closed, it is taken.
+      await expect(acceptOnly()).rejects.toMatchObject({
+        reason: 'SLOT_TAKEN'
+      });
+      await schedules.publish({
+        draft,
+        expectedVersion: publishedVersion,
+        slotGeneration: { startDate: '2029-12-15', dayCount: 32 },
+        audit,
+        requestedAt: NOW,
+        idempotency: publishScheduleIdempotency({
+          key: 'calendar_closure_taken_out_0001',
+          actorId: audit.actorId,
+          expectedVersion: publishedVersion,
+          schedule: draft
+        })
+      });
+      await acceptOnly();
+      expect(await closuresOf()).toMatchObject([
+        { startLocalTime: '12:00', endLocalTime: '14:00', reason: 'leave' }
       ]);
     });
 
