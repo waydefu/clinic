@@ -555,6 +555,12 @@ const WORDS =
 export const sentencesOf = (text) =>
   String(text).match(/[^。]*。|[^。]+$/g) ?? [''];
 
+/** 逗號、頓號後面放 <wbr>：Safari 27.2 的 keep-all 連標點後面也不換行，句子會從詞中間拆開。 */
+const afterMarks = (words) =>
+  (words.match(/[^，、]*[，、]|[^，、]+$/g) ?? []).flatMap((piece) =>
+    /[，、]$/.test(piece) ? [piece, document.createElement('wbr')] : piece
+  );
+
 export function textNode(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
@@ -580,8 +586,10 @@ export function textNode(tag, className, text) {
             ? textNode('span', 'cp-when', part)
             : part
                 .split(WORDS)
-                .map((word, at) =>
-                  at % 2 ? textNode('span', 'cp-nowrap', word) : word
+                .flatMap((word, at) =>
+                  at % 2
+                    ? textNode('span', 'cp-nowrap', word)
+                    : afterMarks(word)
                 )
         )
     );

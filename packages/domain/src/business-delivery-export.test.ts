@@ -128,7 +128,7 @@ describe('renderBusinessExportCsvPage', () => {
     ['\n=1+1', `"'\n=1+1"`],
     ['\r\n+1', `"'\n+1"`],
     ['\u00a0@value', "'\u00a0@value"],
-    ['\t-1', "'\t-1"]
+    ['\t-1', `"'\t-1"`]
   ])('neutralises formula following whitespace in %j', (value, expected) => {
     const csv = renderBusinessExportCsvPage({
       fields: ['value'],
