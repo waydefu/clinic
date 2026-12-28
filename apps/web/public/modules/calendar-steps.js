@@ -695,14 +695,14 @@ export async function createSteps(k) {
     form.dataset.busyForm = '';
     form.dataset.now = '';
     form.innerHTML =
-      assertRenderable(`<fieldset class="cp-why"><legend>為什麼不能約？</legend>${Object.entries(
+      assertRenderable(`<fieldset class="cp-why"><legend>為什麼不能約？</legend><div>${Object.entries(
         REASONS
       )
         .map(
           ([value, label]) =>
             `<label><input type="radio" name="busyReason" value="${value}" />${label}</label>`
         )
-        .join('')}</fieldset>
+        .join('')}</div></fieldset>
       <p data-busy-note></p>
       <fieldset data-busy-time><legend>哪段時間</legend><div class="cp-form"><label>時間類型<select name="timeKind"><option value="timed">幾點到幾點</option><option value="all_day">整天／跨日</option></select></label><div class="cp-pair" data-when="timed"><label>開始日期<input name="busyStartDate" type="date" required /></label><label>開始時間<select name="busyStartTime"></select></label></div><div class="cp-pair" data-when="timed"><label>結束日期<input name="busyEndDate" type="date" required /></label><label>結束時間<select name="busyEndTime"></select></label></div><label data-when="all_day">開始日期<input name="startDate" type="date" required /></label><label data-when="all_day"><span>結束日期<span class="cp-nowrap">（不含）</span></span><input name="endDate" type="date" required /></label></div></fieldset>
       <p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-busy-error" hidden></p>`);
