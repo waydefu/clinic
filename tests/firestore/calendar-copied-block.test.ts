@@ -58,6 +58,8 @@ let tokenExpired: boolean;
 /** Google lists the changes of a round in any order. */
 let newestFirst: boolean;
 let manySources: boolean;
+/** The calendar that the other source stands for. */
+let otherCalendar: string;
 
 /** Half an hour from this hour in Taipei. */
 const at = (day: string, hour: number) => {
@@ -158,7 +160,7 @@ const runtime = () =>
         ? {
             CALENDAR_PILOT_SOURCE_MAP_JSON: JSON.stringify({
               [C1_SYNTHETIC_CALENDAR_SOURCE_ID]: { calendarId: 'synthetic' },
-              [OTHER_SOURCE]: { calendarId: 'other-calendar' }
+              [OTHER_SOURCE]: { calendarId: otherCalendar }
             }),
             CALENDAR_PILOT_READER_SERVICE_ACCOUNT_JSON: '{}',
             CALENDAR_PILOT_WRITER_SERVICE_ACCOUNT_JSON: '{}'
@@ -176,6 +178,25 @@ const runtime = () =>
   );
 /** The worker writes what waits for Google and then reads what changed. */
 const sync = () => runtime().run(NOW);
+
+/** An administrator has the clinic read another source from now on. */
+async function switchSource(to: string, from: string, version: number) {
+  await db
+    .collection('calendar_pilot_configuration')
+    .doc('active')
+    .update({ activeSourceId: to, previousSourceId: from, version });
+  await db.collection('calendar_pilot_outbox').doc(`activate_${version}`).set({
+    kind: 'calendar_source_activated',
+    sourceId: to,
+    previousSourceId: from,
+    generation: version,
+    status: 'pending',
+    createdAt: NOW,
+    attemptCount: 0
+  });
+  await sync();
+  await sync();
+}
 
 async function reconcile(): Promise<void> {
   for (let round = 0; round < 20; round += 1) {
@@ -316,6 +337,7 @@ beforeEach(async () => {
   tokenExpired = false;
   newestFirst = false;
   manySources = false;
+  otherCalendar = 'other-calendar';
   vi.stubGlobal('fetch', vi.fn(answer));
   await db.collection('calendar_pilot_configuration').doc('active').set({
     activeSourceId: C1_SYNTHETIC_CALENDAR_SOURCE_ID,
@@ -510,24 +532,7 @@ describe.each(EVENTS)(
 
     it('read again after another calendar was used', async () => {
       const use = async (to: string, from: string, version: number) => {
-        await db
-          .collection('calendar_pilot_configuration')
-          .doc('active')
-          .update({ activeSourceId: to, previousSourceId: from, version });
-        await db
-          .collection('calendar_pilot_outbox')
-          .doc(`activate_${version}`)
-          .set({
-            kind: 'calendar_source_activated',
-            sourceId: to,
-            previousSourceId: from,
-            generation: version,
-            status: 'pending',
-            createdAt: NOW,
-            attemptCount: 0
-          });
-        await sync();
-        await sync();
+        await switchSource(to, from, version);
         expect(await cards()).toEqual([]);
         expect(await shut()).toEqual(both);
       };
@@ -674,6 +679,31 @@ describe('a copied busy time', () => {
     await sync();
     expect(await shut()).toEqual([NOON]);
     expect(await cards()).toEqual([]);
+  });
+
+  it('closes only its own time although an earlier version stored the link of the first', async () => {
+    await closeNoon();
+    copyTo(COPY, at('09-02', 15));
+    await sync();
+    await press('create_block', 'reject');
+    await (await mirror(COPY))!.ref.update({ linkId: await linkOf(FIRST) });
+    put(COPY, at('09-02', 13));
+    await sync();
+    await press('create_block');
+    expect(await shut()).toEqual([NOON, ONE]);
+  });
+
+  it('leaves the first event its own time when the calendar is read under another name', async () => {
+    await closeNoon();
+    copyTo(COPY, at('09-02', 15));
+    await sync();
+    await press('create_block');
+    const link = await linkOf(FIRST);
+    manySources = true;
+    otherCalendar = 'synthetic';
+    await switchSource(OTHER_SOURCE, C1_SYNTHETIC_CALENDAR_SOURCE_ID, 2);
+    expect(await press('create_block', 'accept', startOf(FIRST))).toBe(link);
+    expect(await shut()).toEqual([NOON, THREE]);
   });
 
   it('that carries no marker closes its own time as well', async () => {
