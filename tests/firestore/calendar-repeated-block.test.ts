@@ -11,17 +11,34 @@ import {
   vi
 } from 'vitest';
 
-import { FirestoreCalendarPilotRepository } from '../../apps/api/src/firestore/calendar-pilot.repository.js';
-import {
-  C1_SYNTHETIC_CALENDAR_SOURCE_ID,
-  CalendarPilotRuntime
-} from '../../apps/worker/src/calendar-sync/calendar-pilot-runtime.js';
 import { FirestoreCalendarSyncRepository } from '../../apps/worker/src/calendar-sync/firestore-calendar-sync.repository.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
-import { syntheticOpenMaintenanceControl } from '../helpers/synthetic-maintenance.js';
+import { RepeatedBlockClinic } from '../helpers/repeated-block-clinic.js';
+import {
+  BAD_TITLE,
+  BLOCK,
+  GOOD_TITLE,
+  answer,
+  at,
+  changeFollowing,
+  google,
+  inGoogle,
+  iso,
+  line,
+  once,
+  onMondays,
+  save,
+  saveDay,
+  timed,
+  told,
+  typeIn,
+  weekly,
+  wholeDay
+} from '../helpers/repeated-block-google.js';
+import { tellStory } from '../helpers/repeated-block-story.js';
 
 /**
  * A busy time that staff make repeat in Google. From then on Google lists its
@@ -30,6 +47,8 @@ import { syntheticOpenMaintenanceControl } from '../helpers/synthetic-maintenanc
  * The first of the days is what the clinic had closed already. Whatever staff
  * do to it in Google, in whatever order, what customers cannot book must be
  * what Google shows once every card is decided. Only Google is synthetic here.
+ * `calendar-repeated-block.test.ts` of the worker tells many more such stories,
+ * without the emulator.
  */
 vi.mock('../../apps/worker/src/google-calendar.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -44,434 +63,18 @@ requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
  */
 const EVERYTHING = process.env['CALENDAR_REPEATED_BLOCK_EVERYTHING'] === '1';
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-const TAIPEI = 8 * HOUR;
-/** Well before the first event: a day that is over is not kept closed. */
-const START = '2026-08-15T00:00:00.000Z';
-const BLOCK = 'handmade0001';
-const GOOD_TITLE = '[忙碌] 會議';
-const BAD_TITLE = '[忙碌]';
-
-type Fields = Readonly<Record<string, unknown>>;
-type Time = { readonly dateTime: string } | { readonly date: string };
-interface Span {
-  readonly start: Time;
-  readonly end: Time;
-}
-
 let app: App;
 let db: Firestore;
-let calendar: FirestoreCalendarPilotRepository;
-let now: number;
-let pseudonymKey: string;
-
-// --- Google -----------------------------------------------------------------
-
-/** One event of the calendar, with what staff changed on single days of it. */
-interface Entry {
-  fields: Fields;
-  revision: number;
-  /** By the time a day has in the series, whatever it was moved to. */
-  readonly days: Map<number, { fields: Fields; revision: number }>;
-}
-
-let google: Map<string, Entry>;
-/** Days that are in no series any more, and when that happened. */
-let formerDays: Map<string, number>;
-let revision: number;
-let oldestToken: number;
-/**
- * Whether a list says that the days of a series are gone once it is one event
- * again, or starts at another time. Google does not say, so both.
- */
-let tellsFormerDays: boolean;
-/** Google promises no order. */
-let listsBackwards: boolean;
-/** What Google says about when a day was in its series, unless that is right. */
-let toldOriginally: Fields | undefined;
-
-const iso = (at: number) => new Date(at).toISOString();
-const instant = (time: Time) =>
-  'date' in time ? Date.parse(time.date) - TAIPEI : Date.parse(time.dateTime);
-const spanOf = ({ start, end }: Fields) => ({
-  from: instant(start as Time),
-  to: instant(end as Time)
-});
-const timed = (from: number, to = from + 30 * MINUTE): Span => ({
-  start: { dateTime: iso(from) },
-  end: { dateTime: iso(to) }
-});
-const wholeDay = (from: number): Span => ({
-  start: { date: iso(from + TAIPEI).slice(0, 10) },
-  end: { date: iso(from + TAIPEI + DAY).slice(0, 10) }
-});
-/** This hour in Taipei, a number of days after 2 September. */
-const at = (hour: number, days = 0) =>
-  Date.parse('2026-09-02T00:00:00.000Z') - TAIPEI + days * DAY + hour * HOUR;
-
-const repeats = ({ fields }: Entry) =>
-  Number(
-    /COUNT=(\d+)/u.exec(
-      String((fields['recurrence'] as string[] | undefined)?.[0])
-    )?.[1] ?? 0
-  );
-const dayId = (id: string, time: Time) =>
-  `${id}_${('date' in time ? time.date : iso(instant(time)).replace('.000', '')).replace(/[-:]/gu, '')}`;
-
-/** The days of a series as Google shows them, those staff deleted included. */
-function daysOf(id: string, entry: Entry) {
-  const { recurrence: _rule, ...fields } = entry.fields;
-  const { from, to } = spanOf(fields);
-  const isWholeDay = 'date' in (fields['start'] as Time);
-  // Nothing promises that the event starts on a day of its own series.
-  const first = String(entry.fields['recurrence']).endsWith('BYDAY=MO')
-    ? from + ((8 - new Date(from + TAIPEI).getUTCDay()) % 7) * DAY
-    : from;
-  return Array.from({ length: repeats(entry) }, (_, week) => {
-    const time = first + week * 7 * DAY;
-    const span = isWholeDay ? wholeDay(time) : timed(time, time + to - from);
-    const own = entry.days.get(time);
-    const seen = Math.max(entry.revision, own?.revision ?? 0);
-    return {
-      time,
-      revision: seen,
-      event: {
-        ...fields,
-        ...span,
-        ...own?.fields,
-        id: dayId(id, span.start),
-        etag: `"r${seen}"`,
-        recurringEventId: id,
-        originalStartTime: toldOriginally ?? span.start
-      }
-    };
-  });
-}
-
-/** Staff or the worker change an event, or every day of it at once. */
-function save(id: string, change: Fields): void {
-  const entry = google.get(id);
-  const before =
-    entry === undefined
-      ? []
-      : daysOf(id, entry).map(({ event }) => String(event['id']));
-  const next: Entry = {
-    fields: { status: 'confirmed', ...entry?.fields, ...change },
-    revision: (revision += 1),
-    days: entry?.days ?? new Map<number, never>()
-  };
-  if (next.fields['recurrence'] === undefined) next.days.clear();
-  google.set(id, next);
-  const after = new Set(
-    daysOf(id, next).map(({ event }) => String(event['id']))
-  );
-  for (const day of before) if (!after.has(day)) formerDays.set(day, revision);
-  for (const day of after) formerDays.delete(day);
-}
-/** Staff or the worker change one day of a series only. */
-function saveDay(id: string, week: number, change: Fields): void {
-  const entry = google.get(id)!;
-  const { time } = daysOf(id, entry)[week]!;
-  entry.days.set(time, {
-    fields: { ...entry.days.get(time)?.fields, ...change },
-    revision: (revision += 1)
-  });
-}
-function find(id: string) {
-  const entry = google.get(id);
-  if (entry !== undefined)
-    return {
-      event: { ...entry.fields, id, etag: `"r${entry.revision}"` } as Fields,
-      change: (fields: Fields) => save(id, fields)
-    };
-  for (const [series, of] of google) {
-    const week = daysOf(series, of).findIndex(
-      ({ event }) => event['id'] === id
-    );
-    if (week >= 0)
-      return {
-        event: {
-          ...daysOf(series, of)[week]!.event,
-          ...(of.fields['status'] === 'cancelled'
-            ? { status: 'cancelled' }
-            : {})
-        } as Fields,
-        change: (fields: Fields) => saveDay(series, week, fields)
-      };
-  }
-  return undefined;
-}
-
-/** What a list promises about an event, and no more than that. */
-const listed = (event: Fields, isSeriesGone = false): Fields =>
-  isSeriesGone || event['status'] === 'cancelled'
-    ? {
-        id: event['id'],
-        status: 'cancelled',
-        ...(isSeriesGone || event['recurringEventId'] === undefined
-          ? {}
-          : {
-              recurringEventId: event['recurringEventId'],
-              originalStartTime: event['originalStartTime']
-            })
-      }
-    : event;
-
-function list(query: URLSearchParams): Response {
-  const token = query.get('syncToken');
-  if (token !== null && Number(token) < oldestToken)
-    return new Response(null, { status: 410 });
-  const seen = Number(token ?? 0);
-  const isInWindow = (event: Fields) => {
-    const { from, to } = spanOf(event);
-    return (
-      token !== null ||
-      (to > Date.parse(query.get('timeMin')!) &&
-        from < Date.parse(query.get('timeMax')!))
-    );
-  };
-  const items = [...google].flatMap(([id, entry]) =>
-    repeats(entry) > 0
-      ? daysOf(id, entry)
-          .filter((day) => day.revision > seen && isInWindow(day.event))
-          .map(({ event }) =>
-            listed(event, entry.fields['status'] === 'cancelled')
-          )
-      : entry.revision > seen && isInWindow(entry.fields)
-        ? [listed(find(id)!.event)]
-        : []
-  );
-  const gone = tellsFormerDays
-    ? [...formerDays]
-        .filter(([, changed]) => changed > seen)
-        .map(([id]) => ({ id, status: 'cancelled' }))
-    : [];
-  const all = [...items, ...gone];
-  return Response.json({
-    items: listsBackwards ? all.reverse() : all,
-    nextSyncToken: String(revision)
-  });
-}
-
-async function answer(
-  url: Parameters<typeof fetch>[0],
-  init?: RequestInit
-): Promise<Response> {
-  await Promise.resolve();
-  const { pathname, searchParams } = new URL(url as string);
-  const id = pathname.split('/events/')[1];
-  if (id === undefined) return list(searchParams);
-  const found = find(decodeURIComponent(id));
-  if (found === undefined) return new Response(null, { status: 404 });
-  if ((init?.method ?? 'GET') === 'GET') return Response.json(found.event);
-  if (new Headers(init?.headers).get('If-Match') !== found.event['etag'])
-    return new Response(null, { status: 412 });
-  // A field that is written as null is taken away.
-  found.change(
-    JSON.parse(init?.body as string, (_key, value: unknown) =>
-      value === null ? undefined : value
-    ) as Fields
-  );
-  return Response.json(find(decodeURIComponent(id))!.event);
-}
-
-const typeIn = (from: number, summary = GOOD_TITLE, id = BLOCK) =>
-  save(id, { summary, ...timed(from) });
-const weekly = (count = 3): Fields => ({
-  recurrence: [`RRULE:FREQ=WEEKLY;COUNT=${count}`]
-});
-const onMondays: Fields = {
-  recurrence: ['RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO']
-};
-const once: Fields = { recurrence: undefined };
-/** "This and following events": the series ends, and another one starts. */
-function changeFollowing(id: string, week: number, from: number): void {
-  const entry = google.get(id)!;
-  const count = repeats(entry);
-  const { event } = daysOf(id, entry)[week]!;
-  const next = `${id}_R${iso(from).replace(/[-:]|\.000/gu, '')}`;
-  save(next, {
-    ...entry.fields,
-    status: 'confirmed',
-    extendedProperties: event['extendedProperties'],
-    ...timed(from),
-    ...weekly(count - week)
-  });
-  save(id, weekly(week));
-}
-
-/** What staff see closed in Google, one line for each time. */
-const inGoogle = () =>
-  [...google]
-    .flatMap(([id, entry]) =>
-      entry.fields['status'] === 'cancelled'
-        ? []
-        : repeats(entry) > 0
-          ? daysOf(id, entry).map(({ event }) => event)
-          : [entry.fields]
-    )
-    .filter((event) => event['status'] !== 'cancelled')
-    .map((event) => {
-      const { from, to } = spanOf(event);
-      return 'date' in (event['start'] as Time)
-        ? `${iso(from + TAIPEI).slice(5, 10)} all day`
-        : line(from, to);
-    })
-    .sort();
-const line = (from: number, to = from + 30 * MINUTE) =>
-  `${iso(from + TAIPEI).slice(5, 10)} ${iso(from + TAIPEI).slice(11, 16)}-${iso(to + TAIPEI).slice(11, 16)}`;
-
-// --- The clinic -------------------------------------------------------------
-
-/** One run of the worker, and no two at the same moment. */
-const run = () => {
-  now += MINUTE;
-  return new CalendarPilotRuntime(
-    db,
-    {
-      CALENDAR_PILOT_PSEUDONYM_KEY: pseudonymKey,
-      CALENDAR_PILOT_RUNTIME_MODE: 'C1_SYNTHETIC_ADC',
-      GOOGLE_CLOUD_PROJECT: 'beauessence-clinic-stg-c1a01',
-      CALENDAR_PILOT_WORKER_SERVICE_ACCOUNT_EMAIL: 'worker@synthetic.invalid',
-      GOOGLE_CALENDAR_AUTH: 'CLOUD_ADC',
-      GOOGLE_CALENDAR_ID: 'synthetic'
-    },
-    () => iso(now),
-    syntheticOpenMaintenanceControl()
-  ).run(iso(now));
-};
-/**
- * A title that staff put right is not written over a newer change in Google.
- * That ends the run, and the next one reads the change.
- */
-const sync = () =>
-  run().catch((error: Error) => {
-    if (error.name !== 'CalendarPilotLeaseLostError') throw error;
-    return run();
-  });
-/** The next day everything is read, not only what changed. */
-const syncNextDay = () => {
-  now += DAY;
-  return sync();
-};
-
-type Card = Record<string, unknown>;
-const cards = async (): Promise<Card[]> =>
-  (
-    await db
-      .collection('calendar_pilot_candidates')
-      .where('status', 'in', ['pending', 'conflict', 'unmatched'])
-      .get()
-  ).docs
-    .map((card) => card.data())
-    .sort((one, other) =>
-      String(one['startsAt']).localeCompare(String(other['startsAt']))
-    );
-/** The cards in one line each: what is asked, and about which times. */
-const asked = async () =>
-  (await cards()).map(({ kind, before, startsAt }) => {
-    const old = (before as { readonly startsAt?: string } | null)?.startsAt;
-    const time = startsAt as string | null;
-    return [kind, old, time === old ? null : time]
-      .map((part, nth) =>
-        nth > 0 && typeof part === 'string' ? line(Date.parse(part)) : part
-      )
-      .filter(Boolean)
-      .join(' ');
-  });
-
-const shut = async () =>
-  (
-    (await db.collection('schedules').doc('current').get()).data() as {
-      readonly schedule: {
-        readonly closures?: readonly Record<string, string>[];
-      };
-    }
-  ).schedule.closures
-    ?.map(({ date, startLocalTime, endLocalTime }) =>
-      startLocalTime === undefined || startLocalTime === '00:00'
-        ? `${date!.slice(5)} all day`
-        : `${date!.slice(5)} ${startLocalTime}-${endLocalTime}`
-    )
-    .sort() ?? [];
-
-const decision = (card: Card) => ({
-  candidateId: String(card['candidateId']),
-  expectedVersion: Number(card['expectedVersion']),
-  idempotencyKey: `decide_${String(card['candidateId'])}`,
-  actorId: 'manager_001',
-  actorRole: 'manager' as const,
-  occurredAt: iso(now)
-});
-/** Staff agree with Google; a title it cannot read they put right first. */
-async function agree(card: Card): Promise<void> {
-  if (card['kind'] !== 'invalid_format') {
-    await calendar.reviewCandidate({ ...decision(card), action: 'accept' });
-    return;
-  }
-  await calendar.correctCandidate({
-    ...decision(card),
-    kind: 'busy',
-    busyReason: 'meeting',
-    timeRange: {
-      kind: 'timed',
-      startsAt: String(card['startsAt']),
-      endsAt: String(card['endsAt'])
-    }
-  });
-}
-const refuse = (card: Card) =>
-  calendar.reviewCandidate({ ...decision(card), action: 'reject' });
-
-/** The only card of this kind, or the first of them. */
-async function press(kind: string, answers = agree): Promise<void> {
-  const card = (await cards()).find((one) => one['kind'] === kind);
-  expect(card, `${kind} in ${JSON.stringify(await asked())}`).toBeDefined();
-  await answers(card!);
-}
-
-const isInGoogle = async (card: Card) =>
-  find(
-    (
-      await db
-        .collection('calendar_pilot_mirrors')
-        .doc(String(card['mirrorId']))
-        .get()
-    ).get('externalEventId') as string
-  ) !== undefined;
-
-/**
- * Staff agree with every card until none is left, on this day and the next. A
- * time that another card still keeps closed has to wait for that one. A
- * question that nobody can answer stays, and so does a time nobody asks about.
- */
-async function settle(): Promise<void> {
-  let isQuiet = false;
-  for (let day = 0; day < 6 && !isQuiet; day += 1) {
-    isQuiet = day > 0;
-    await sync();
-    await syncNextDay();
-    for (let decided = true; decided;) {
-      decided = false;
-      for (const card of await cards())
-        try {
-          await agree(card);
-          decided = true;
-          isQuiet = false;
-        } catch (error) {
-          expect(error).toMatchObject({ reason: 'SLOT_TAKEN' });
-          // Staff see in Google that this day of a former series is no more.
-          if (!(await isInGoogle(card))) await refuse(card);
-        }
-    }
-  }
-  expect({ asked: await asked(), closed: await shut() }).toEqual({
-    asked: [],
-    closed: inGoogle()
-  });
-}
+let clinic: RepeatedBlockClinic;
+const sync = () => clinic.sync();
+const syncNextDay = () => clinic.syncNextDay();
+const cards = () => clinic.cards();
+const asked = () => clinic.asked();
+const shut = () => clinic.shut();
+const agree: RepeatedBlockClinic['agree'] = (card) => clinic.agree(card);
+const refuse: RepeatedBlockClinic['refuse'] = (card) => clinic.refuse(card);
+const press = (kind: string, answers = agree) => clinic.press(kind, answers);
+const settle = () => clinic.settle();
 
 async function wipe(): Promise<void> {
   for (const collection of await db.listCollections()) {
@@ -486,48 +89,12 @@ beforeAll(() => {
     'repeated-block'
   );
   db = getFirestore(app);
-  calendar = new FirestoreCalendarPilotRepository(db);
 });
-async function open(): Promise<void> {
-  await wipe();
-  google = new Map();
-  formerDays = new Map();
-  revision = 0;
-  oldestToken = 0;
-  tellsFormerDays = true;
-  listsBackwards = false;
-  toldOriginally = undefined;
-  pseudonymKey = 'p'.repeat(32);
-  now = Date.parse(START);
-  await db.collection('calendar_pilot_configuration').doc('active').set({
-    activeSourceId: C1_SYNTHETIC_CALENDAR_SOURCE_ID,
-    version: 1,
-    expiresAt: '2026-12-31T00:00:00.000Z',
-    inboundEnabled: true,
-    outboundEnabled: true,
-    health: 'healthy'
-  });
-  await db
-    .collection('calendar_pilot_sources')
-    .doc(C1_SYNTHETIC_CALENDAR_SOURCE_ID)
-    .set({ displayName: 'synthetic', enabled: true });
-  await db
-    .collection('schedules')
-    .doc('current')
-    .set({
-      schemaVersion: 1,
-      publishedVersion: 1,
-      publishedAt: START,
-      schedule: {
-        timeZone: 'Asia/Taipei',
-        weeklyAvailability: [],
-        dateExceptions: []
-      }
-    });
-}
 beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn(answer));
-  await open();
+  await wipe();
+  clinic = new RepeatedBlockClinic(db);
+  await clinic.open();
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -749,8 +316,8 @@ describe.each(ADOPTED.map((adopted, start) => ({ ...adopted, start })))(
     it.each(share(STORIES))(
       'ends as Google shows it: $change, former days $former',
       async ({ apply, former }) => {
-        tellsFormerDays = former !== 'not listed';
-        listsBackwards = former === 'listed first';
+        told.formerDays = former === 'not listed' ? 'nothing' : 'id';
+        if (former === 'listed first') told.order = (items) => items.reverse();
         apply();
         await settle();
       }
@@ -767,7 +334,7 @@ describe.each(ADOPTED.map((adopted, start) => ({ ...adopted, start })))(
     it.each(share(PAIRS))(
       'ends as Google shows it: $change, then $then, $first first',
       async ({ apply, restore, first }) => {
-        tellsFormerDays = first === 'staff';
+        told.formerDays = first === 'staff' ? 'id' : 'nothing';
         apply();
         await sync();
         const open = (await cards()).filter(
@@ -801,7 +368,7 @@ describe('a busy time whose event', () => {
   });
 
   it('repeats on days that Google does not tell well stays closed', async () => {
-    toldOriginally = { dateTime: 'not a time' };
+    told.originally = { dateTime: 'not a time' };
     save(BLOCK, weekly());
     await sync();
     await syncNextDay();
@@ -855,14 +422,14 @@ describe('a busy time whose event', () => {
     save(BLOCK, timed(at(14)));
     await sync();
     await press('update_block', refuse);
-    toldOriginally = { dateTime: 'not a time' };
+    told.originally = { dateTime: 'not a time' };
     save(BLOCK, weekly());
     await sync();
     await press('create_block');
     const both = [NOON, line(at(14))];
     expect(await shut()).toEqual(both);
     // The day says where it is from now, but it has its own time already.
-    toldOriginally = undefined;
+    told.originally = undefined;
     saveDay(BLOCK, 0, timed(at(15)));
     await sync();
     expect((await asked())[0]).toBe(
@@ -932,169 +499,26 @@ describe('a booking that staff typed', () => {
   });
 });
 
-describe('busy times in any order', () => {
-  /** The same numbers between 0 and 1 for the same seed, by mulberry32. */
-  const numbers = (seed: number) => () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  };
-
-  it.each(Array.from({ length: EVERYTHING ? 400 : 12 }, (_, seed) => seed))(
-    'close what Google shows after a random story: seed %i',
-    async (seed) => {
-      const next = numbers(seed);
-      const pick = <Choice>(some: readonly Choice[]) =>
-        some[Math.floor(next() * some.length)]!;
-      // Google lets two events share a time and the clinic does not, so every
-      // event and every move gets a time that nothing else ever has.
-      let slots = 0;
-      const free = () => {
-        slots += 1;
-        return at(8 + (slots % 24) / 2, Math.floor(slots / 24));
-      };
-      const steps: string[] = [];
-      const does = async (step: string, work: () => unknown) => {
-        steps.push(step);
-        await work();
-      };
-      tellsFormerDays = next() < 0.5;
-      listsBackwards = next() < 0.5;
-      typeIn(free(), pick([GOOD_TITLE, BAD_TITLE]));
-      steps.push(`typed ${String(google.get(BLOCK)!.fields['summary'])}`);
-
-      const events = () => [...google.keys()];
-      const alive = (id: string) =>
-        google.get(id)!.fields['status'] !== 'cancelled';
-      const series = () =>
-        events().filter((id) => alive(id) && repeats(google.get(id)!) > 0);
-      /** Mostly the first day, and never one that the series does not have. */
-      const day = (id: string) =>
-        Math.min(pick([0, 0, 1]), repeats(google.get(id)!) - 1);
-      const changes: Record<string, () => (() => void) | undefined> = {
-        copied: () => {
-          const id = pick(events().filter(alive));
-          if (id === undefined) return undefined;
-          return () =>
-            save(`copy${String(events().length).padStart(6, '0')}`, {
-              ...google.get(id)!.fields,
-              ...once,
-              ...timed(free())
-            });
-        },
-        moved: () => {
-          const id = pick(events().filter(alive));
-          return id === undefined ? undefined : () => save(id, timed(free()));
-        },
-        deleted: () => {
-          const id = pick(events().filter(alive));
-          return id === undefined
-            ? undefined
-            : () => save(id, { status: 'cancelled' });
-        },
-        restored: () => {
-          const id = pick(events().filter((one) => !alive(one)));
-          return id === undefined
-            ? undefined
-            : () => save(id, { status: 'confirmed' });
-        },
-        retitled: () => {
-          const id = pick(events().filter(alive));
-          return id === undefined
-            ? undefined
-            : () => save(id, { summary: pick([GOOD_TITLE, BAD_TITLE]) });
-        },
-        repeated: () => {
-          const id = pick(events().filter(alive));
-          return id === undefined
-            ? undefined
-            : () => save(id, pick([weekly(2), weekly(3), onMondays]));
-        },
-        'one event again': () => {
-          const id = pick(series());
-          return id === undefined ? undefined : () => save(id, once);
-        },
-        'one day moved': () => {
-          const id = pick(series());
-          return id === undefined
-            ? undefined
-            : () => saveDay(id, day(id), timed(free()));
-        },
-        'one day deleted': () => {
-          const id = pick(series());
-          return id === undefined
-            ? undefined
-            : () => saveDay(id, day(id), { status: 'cancelled' });
-        },
-        'one day restored': () => {
-          const id = pick(series());
-          return id === undefined
-            ? undefined
-            : () => saveDay(id, day(id), { status: 'confirmed' });
-        },
-        'one day retitled': () => {
-          const id = pick(series());
-          return id === undefined
-            ? undefined
-            : () =>
-                saveDay(id, day(id), {
-                  summary: pick([GOOD_TITLE, BAD_TITLE])
-                });
-        },
-        'following days moved': () => {
-          const id = pick(
-            series().filter((one) => repeats(google.get(one)!) > 1)
-          );
-          return id === undefined
-            ? undefined
-            : () => changeFollowing(id, 1, free() + 7 * DAY);
-        }
-      };
-      const clinic: Record<string, () => unknown> = {
-        'the sync runs': sync,
-        'the sync runs the next day': syncNextDay,
-        'the token expires': () => (oldestToken = revision += 1),
-        // No card may be open then: docs/runbooks/calendar-go-live.md.
-        'the pseudonym key changes': async () => {
-          if ((await cards()).length === 0)
-            pseudonymKey = pick(['p', 'q']).repeat(32);
-        }
-      };
-
-      for (let step = 0; step < 14; step += 1) {
-        const chance = next();
-        if (chance < 0.45) {
-          const name = pick(Object.keys(changes));
-          const change = changes[name]!();
-          if (change !== undefined) await does(name, change);
-        } else if (chance < 0.75) {
-          const name = pick([
-            'the sync runs',
-            'the sync runs',
-            'the sync runs',
-            ...Object.keys(clinic)
-          ]);
-          await does(name, clinic[name]!);
-        } else {
-          const card = pick(await cards());
-          // One that is outdated by now is refused, and staff read why.
-          if (card !== undefined)
-            await does(`staff agree with ${String(card['kind'])}`, () =>
-              agree(card).catch((error: unknown) =>
-                expect(error).toMatchObject({ name: 'ConflictError' })
-              )
-            );
-        }
-      }
-      try {
-        await settle();
-      } catch (error) {
-        throw new Error(
-          `Seed ${seed}, former days listed ${tellsFormerDays}, backwards ${listsBackwards}:\n${steps.map((step, nth) => `${nth + 1}. ${step}`).join('\n')}\n${(error as Error).message}`,
-          { cause: error }
-        );
-      }
-    }
-  );
+it('is all day under a title that says nothing, and its first day is gone', async () => {
+  save(BLOCK, { summary: BAD_TITLE, ...wholeDay(at(0)) });
+  await sync();
+  save(BLOCK, weekly());
+  saveDay(BLOCK, 0, { status: 'cancelled' });
+  await sync();
+  expect(await cards()).toMatchObject([
+    { kind: 'invalid_format', allDay: { startDate: '2026-09-09' } },
+    { kind: 'invalid_format', allDay: { startDate: '2026-09-16' } }
+  ]);
+  await settle();
 });
+
+it.each([
+  ...Array.from({ length: EVERYTHING ? 400 : 12 }, (_, seed) => seed),
+  // Those that closed another time than Google once.
+  5283,
+  6927,
+  40729,
+  42582
+])('closes what Google shows after a random story: seed %i', (seed) =>
+  tellStory(clinic, seed)
+);

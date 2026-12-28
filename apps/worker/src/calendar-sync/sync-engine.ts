@@ -55,7 +55,8 @@ export interface ExternalCalendarEvent {
   /**
    * For a day of a series, the id of that series, and when the day starts in it
    * whatever it was moved to. Google promises both for a day that was deleted
-   * from a series that is still there, and neither once the series is gone:
+   * from a series that is still there. Of any other deletion it promises the
+   * id, which does not keep it from telling these two as well:
    * https://developers.google.com/workspace/calendar/api/v3/reference/events
    */
   readonly recurringEventId?: string;
@@ -688,7 +689,13 @@ export class CalendarSyncEngine {
     own: CalendarStoredMirror | undefined
   ): Promise<CalendarStoredMirror | undefined> {
     const { recurringEventId: seriesId } = listed;
-    if (own?.etag === listed.etag && own.externalStatus === listed.status)
+    // Google mostly lists a deletion without a version, so one that looks the
+    // same may be another: the day was in no series then, and is in one now.
+    if (
+      listed.status !== 'cancelled' &&
+      own?.etag === listed.etag &&
+      own.externalStatus === listed.status
+    )
       return undefined;
     if (
       seriesId === undefined
@@ -704,7 +711,9 @@ export class CalendarSyncEngine {
     );
     if (
       other === undefined ||
-      (seriesId !== undefined && !(await this.isFirstDay(listed, other)))
+      (seriesId !== undefined &&
+        (!(await this.isFirstDay(listed, other)) ||
+          (listed.status === 'cancelled' && (await this.isOneEvent(seriesId)))))
     )
       return undefined;
     const { linkId, ...rest } = other;
@@ -720,6 +729,24 @@ export class CalendarSyncEngine {
       !(await isReleased(own?.linkId))
       ? undefined
       : other;
+  }
+
+  /**
+   * Whether the series of a deleted day is one event again, which goes on by
+   * itself. Google promises only the id of a day that this took away, and may
+   * tell all it knows. Without an answer the event is taken for one too: its
+   * time stays closed, and the next full read, which lists the day once more,
+   * asks again. A failed read ends the round, and the next one starts over.
+   */
+  private async isOneEvent(seriesId: string): Promise<boolean> {
+    const series = await fromRepository(
+      this.reader.readEvent?.(seriesId) ??
+        Promise.resolve('unreadable' as const)
+    );
+    if (typeof series === 'object')
+      return series.status !== 'cancelled' && series.repeats !== true;
+    warnUnreadableRecord('calendar_sync_series_unreadable');
+    return true;
   }
 
   /** Whether the event was at this time of the series before it repeated. */
@@ -920,6 +947,11 @@ export class CalendarSyncEngine {
           fullSync
         });
       };
+      /**
+       * Whether one event just took the place of another. What reads that from
+       * the store has to find it there.
+       */
+      const hasMoved = () => mutations.at(-1)?.replacesMirrorIds !== undefined;
       for (const listed of page.events) {
         listedIds.add(listed.id);
         if (listed.recurringEventId !== undefined)
@@ -929,11 +961,7 @@ export class CalendarSyncEngine {
               instantOf(listed.originalStartTime)
             )
           );
-        // What one event left to another is read again from the store.
-        if (
-          mutations.length === MAX_CALENDAR_SYNC_MUTATIONS ||
-          mutations.at(-1)?.replacesMirrorIds !== undefined
-        )
+        if (mutations.length === MAX_CALENDAR_SYNC_MUTATIONS || hasMoved())
           await fromRepository(commitSoFar());
         seen += 1;
         try {
@@ -996,7 +1024,8 @@ export class CalendarSyncEngine {
               ? undefined
               : cardId(own.etag, own.externalStatus);
           // A series that still has the link has no day any more at the time the
-          // clinic keeps, if it starts at another one or its days say so: that
+          // clinic keeps, if it starts at another one or no day that was listed
+          // was there: the whole calendar was listed around that time, and that
           // day would have the link.
           const keptForSeries =
             listed.repeats === true && isCalendarLinkId(existing?.linkId)
@@ -1008,13 +1037,11 @@ export class CalendarSyncEngine {
             typeof keptForSeries === 'object' && keptForSeries.ok
               ? Date.parse(keptForSeries.startsAt)
               : undefined;
-          const days = seriesStarts.get(listed.id);
+          const days = seriesStarts.get(listed.id) ?? new Set<number>();
           const isLeftBehind =
             keptAt !== undefined &&
             (keptAt !== instantOf(listed.start) ||
-              (days !== undefined &&
-                !days.has(Number.NaN) &&
-                !days.has(keptAt)));
+              (!days.has(Number.NaN) && !days.has(keptAt)));
           const read: ExternalCalendarEvent = isLeftBehind
             ? { ...listed, status: 'cancelled' }
             : listed;
@@ -1647,19 +1674,21 @@ export class CalendarSyncEngine {
       }
 
       finalSyncToken = page.nextSyncToken ?? finalSyncToken;
-      unlisted =
+      const isLastListed =
         fullSync &&
         unlisted.length === 0 &&
         page.nextPageToken === undefined &&
-        this.reader.readEvent !== undefined
-          ? ((await this.repository.findUnlistedEvents?.({
-              sourceId: configuration.activeSourceId,
-              from: window.timeMin,
-              to: window.timeMax,
-              now,
-              listed: listedIds
-            })) ?? [])
-          : [];
+        this.reader.readEvent !== undefined;
+      if (isLastListed && hasMoved()) await commitSoFar();
+      unlisted = isLastListed
+        ? ((await this.repository.findUnlistedEvents?.({
+            sourceId: configuration.activeSourceId,
+            from: window.timeMin,
+            to: window.timeMax,
+            now,
+            listed: listedIds
+          })) ?? [])
+        : [];
       // The new token is kept before anything is read alone, so that nothing
       // there holds the next rounds back. The full read is done after that.
       await this.repository.commitSync({

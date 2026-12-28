@@ -418,7 +418,13 @@ export class FirestoreCalendarSyncRepository
           .filter((card) =>
             OPEN_CANDIDATE_STATUSES.includes(card.get('status'))
           )
-          .map((card): unknown => card.get('startsAt'))
+          .map((card): unknown => {
+            const days = card.get('allDay') as
+              { readonly startDate?: unknown } | undefined;
+            return typeof days?.startDate === 'string'
+              ? `${days.startDate}T00:00:00+08:00`
+              : card.get('startsAt');
+          })
       )
     ].filter((start): start is string => typeof start === 'string');
   }
