@@ -10160,3 +10160,119 @@ test.describe('CAL-PILOT nothing moves under a held button', () => {
     await expect.poll(clicks).toEqual([true]);
   });
 });
+
+// ---- 暫時量測：只印數字，不進最後的 PR ----
+const PROBE_say = (what: string, data: unknown) => console.log(`PROBE|${what}|${JSON.stringify(data)}`);
+/** 超出 `scope` 內容寬度的元素：標籤、寬度、右緣、自己的關鍵樣式。 */
+const PROBE_over = (selector: string) => {
+  const scope = document.querySelector(selector) ?? document.documentElement;
+  const box = scope.getBoundingClientRect();
+  const limit = Math.min(box.right, window.innerWidth);
+  const seen = [...scope.querySelectorAll<HTMLElement>('*')].filter((n) => {
+    const r = n.getBoundingClientRect();
+    return r.width > 0 && r.right > limit + 0.5 && n.checkVisibility();
+  });
+  const doc = document.documentElement;
+  return {
+    page: doc.scrollWidth - doc.clientWidth,
+    scope: scope.scrollWidth - scope.clientWidth,
+    over: seen.slice(0, 14).map((n) => {
+      const r = n.getBoundingClientRect();
+      const s = getComputedStyle(n);
+      const old = n.style.width;
+      n.style.width = 'min-content';
+      const min = Math.round(n.getBoundingClientRect().width);
+      n.style.width = old;
+      return `${n.localName}${n.id ? '#' + n.id : ''}.${[...n.classList].join('.')} x${Math.round(r.left)} w${Math.round(r.width)} r${Math.round(r.right)} min${min} ${s.display}/${s.wordBreak}/${s.overflowWrap}/${s.whiteSpace}/${s.fontSize}「${n.textContent!.replace(/\s+/g, '').slice(0, 14)}」`;
+    })
+  };
+};
+/** 一種候選寫法：加上去、量、拿掉。 */
+const PROBE_with = (args: { css: string; selector: string; measure: string }) => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(args.css);
+  const before = [...document.adoptedStyleSheets];
+  document.adoptedStyleSheets = [...before, sheet];
+  const scope = document.querySelector(args.selector) ?? document.documentElement;
+  const doc = document.documentElement;
+  const out = { page: doc.scrollWidth - doc.clientWidth, scope: scope.scrollWidth - scope.clientWidth };
+  document.adoptedStyleSheets = before;
+  return out;
+};
+const PROBE_invalid = (extra: Record<string, unknown> = {}) => ({
+  ...REVIEW_BASE, candidateId: 'cand_probe', kind: 'invalid_format', status: 'pending', displayLabel: '格式需修正',
+  validationErrors: ['title_format_invalid'], before: null, ...extra
+});
+test.describe('PROBE 日曆量測', () => {
+test.beforeEach(async ({ page }) => {
+  await suppressDailyNotice(page);
+  await page.addInitScript((role) => {
+    sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+    sessionStorage.setItem('calPilotRole', role);
+  }, calendarBookingRole);
+});
+test('PROBE 日曆：原因一組', async ({ page }) => {
+  await mockReview(page, { candidatesGet: async (_count, route) => { await route.fulfill({ json: [PROBE_invalid(slot(19, 6))] }); return true; } });
+  await page.goto('/staff?calendarPilot=1');
+  await openSteps(page, '忙碌');
+  const measure = ({ css, wrap }: { css: string; wrap: boolean }) => {
+    const sheet = new CSSStyleSheet(); sheet.replaceSync(css);
+    const before = [...document.adoptedStyleSheets]; document.adoptedStyleSheets = [...before, sheet];
+    const group = document.querySelector('.cp-why')!; const labels = [...group.querySelectorAll('label')];
+    // 把四顆放進裡面一層，格子不直接管 legend。
+    const inner = document.createElement('div'); inner.className = 'probe-inner';
+    if (wrap) { labels[0]!.before(inner); inner.append(...labels); }
+    const f = group.getBoundingClientRect();
+    const at = (n: Element) => { const r = n.getBoundingClientRect(); return [r.left - f.left, r.top - f.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(','); };
+    const out = { h: Math.round(f.height * 10) / 10, cols: getComputedStyle(wrap ? inner : group).gridTemplateColumns, legend: at(group.querySelector('legend')!), labels: [...group.querySelectorAll('label')].map(at) };
+    if (wrap) inner.replaceWith(...labels);
+    document.adoptedStyleSheets = before; return out;
+  };
+  for (const [name, css] of Object.entries({
+    none: '', row: '.cp-steps .cp-why > legend{grid-column:1/-1}', rowNoGap: '.cp-steps .cp-why > legend{grid-column:1/-1;margin-bottom:0}',
+    float: '.cp-steps .cp-why > legend{float:left;width:100%}',
+    inner: '.cp-steps .cp-why{display:block}.probe-inner{display:grid;gap:var(--space-2xs);grid-template-columns:repeat(2,minmax(0,1fr))}@container cp-dialog (width > 28em){.probe-inner{grid-template-columns:repeat(4,minmax(0,1fr))}}'
+  }))
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      PROBE_say(`原因 ${name} ${width}`, await page.evaluate(measure, { css, wrap: name === 'inner' }));
+    }
+});
+test('PROBE 日曆：補上資料 320', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await mockReview(page, { candidatesGet: async (_count, route) => { await route.fulfill({ json: [PROBE_invalid({ startsAt: null, endsAt: null })] }); return true; } });
+  await page.goto('/staff?calendarPilot=1');
+  await doubleText(page);
+  const dialog = await openCorrection(page);
+  await dialog.evaluate((node) => node.setAttribute('data-probe', ''));
+  PROBE_say('補上資料', await page.evaluate(PROBE_over, '[data-probe]'));
+  PROBE_say('補上資料內層', await dialog.evaluate((node) =>
+    [node, ...node.querySelectorAll<HTMLElement>('*')].filter((n) => n.scrollWidth > n.clientWidth + 1 && n.clientWidth > 0).slice(0, 14).map((n) => `${n.localName}.${[...n.classList].join('.')} ${n.scrollWidth}/${n.clientWidth} ${getComputedStyle(n).display} cols ${getComputedStyle(n).gridTemplateColumns} ${getComputedStyle(n).wordBreak}/${getComputedStyle(n).overflowWrap}`)));
+  for (const [name, css] of Object.entries({
+    none: '', anywhere: '[data-probe] *{overflow-wrap:anywhere}', min0: '[data-probe] *{min-width:0}',
+    cols: '[data-probe], [data-probe] form, .cp-correction{grid-template-columns:minmax(0,1fr)}', legend: '[data-probe] legend{overflow-wrap:anywhere;max-width:100%}',
+    normal: '[data-probe] *{word-break:normal}', flexMax: '[data-probe] .cp-row > *{min-width:0;max-width:100%}'
+  }))
+    PROBE_say(`候選 補上資料 ${name}`, await page.evaluate(PROBE_with, { css, selector: '[data-probe]', measure: '' }));
+});
+for (const width of [320, 375, 390])
+  test(`PROBE 日曆：不能直接新增的原因 ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const at = (id: string, startsAt: string | null, endsAt = startsAt) => takeCandidate({ candidateId: id, titlePrefill: undefined, startsAt, endsAt });
+    await mockTakeover(page, { candidates: [at('cand_past', '2020-09-04T06:00:00.000Z', '2020-09-04T06:30:00.000Z'), at('cand_allday', null), at('cand_long', '2030-09-05T06:00:00.000Z', '2030-09-05T07:00:00.000Z')] });
+    await page.goto(TAKE_REVIEW);
+    await expect(page.locator('[data-candidates] > .cp-event')).toHaveCount(3);
+    await doubleText(page);
+    for (const [name, css] of Object.entries({
+      none: '', keep: '.calendar-pilot-root p:not(.cp-lead){word-break:keep-all}', keepAny: '.calendar-pilot-root p:not(.cp-lead){word-break:keep-all;overflow-wrap:anywhere}'
+    })) {
+      await page.evaluate((text) => { const sheet = new CSSStyleSheet(); sheet.replaceSync(text); (window as any).probe = document.adoptedStyleSheets; document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; }, css);
+      PROBE_say(`原因句 ${width} ${name}`, {
+        lines: await textLines(page.locator('[data-candidates] > .cp-event').locator(':is(.cp-headline, .cp-subtle)')),
+        lead: await textLines(page.locator('.cp-lead')),
+        over: await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      });
+      await page.evaluate(() => { document.adoptedStyleSheets = (window as any).probe; });
+    }
+  });
+});
