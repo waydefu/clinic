@@ -12,6 +12,9 @@ function staffChange(path, body) {
     : {};
 }
 
+// 按下去時畫面上寫的時段與狀態；畫面沒帶就不送，伺服器照舊不比。
+const seenOf = (body) => (body.seen === undefined ? {} : { seen: body.seen });
+
 function firstServiceId(body) {
   if (typeof body.serviceId === 'string') return body.serviceId;
   if (Array.isArray(body.itemIds) && typeof body.itemIds[0] === 'string') {
@@ -95,7 +98,7 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       }
     };
   }
-  // 到診改回已約（按錯人）：只有主管與維護者、預約當天。
+  // 已到診改回已約（按錯人）：只有主管與維護者、預約當天。
   const revert = /^\/bookings\/([A-Za-z0-9_-]+)\/arrival-correction$/.exec(
     path
   );
@@ -189,7 +192,8 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       method: 'POST',
       body: {
         idempotencyKey: idempotencyKey(),
-        ...staffChange(path, body)
+        ...staffChange(path, body),
+        ...seenOf(body)
       }
     };
   }
@@ -205,7 +209,8 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       body: {
         idempotencyKey: idempotencyKey(),
         targetSlotId,
-        ...staffChange(path, body)
+        ...staffChange(path, body),
+        ...seenOf(body)
       }
     };
   }

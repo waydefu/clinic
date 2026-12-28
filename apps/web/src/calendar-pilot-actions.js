@@ -19,13 +19,18 @@ export const actionText = (button) => button.lastElementChild ?? button;
 
 /**
  * 鎖住按鈕並換成處理中文字；同一張卡（步驟單是同一排）的其他按鈕一起鎖住，不能在處理中
- * 再送出另一個決定。回傳解鎖函式，已鎖住（或同卡處理中）時回傳 undefined。
+ * 再送出另一個決定。回傳解鎖函式，已鎖住（或同卡處理中）時回傳 undefined。label 是要
+ * 換字的那一塊。
  */
-export function lockButton(button, pendingLabel = '正在送出…') {
+export function lockButton(
+  button,
+  pendingLabel = '正在送出…',
+  label = actionText(button)
+) {
   const card = button.closest('li') ?? button.closest('.cp-actions');
   if (isLocked(button)) return undefined;
-  const label = actionText(button);
-  const text = label.textContent;
+  // 節點原樣留著再放回：字裡可以換行的地方（<wbr>）是另一個元素。
+  const parts = [...label.childNodes];
   const others = [...(card?.querySelectorAll('button') ?? [])].filter(
     (other) =>
       other !== button && other.getAttribute('aria-disabled') !== 'true'
@@ -36,7 +41,7 @@ export function lockButton(button, pendingLabel = '正在送出…') {
   card?.setAttribute('aria-busy', 'true');
   return () => {
     button.removeAttribute('aria-disabled');
-    label.textContent = text;
+    label.replaceChildren(...parts);
     for (const other of others) other.removeAttribute('aria-disabled');
     card?.removeAttribute('aria-busy');
   };

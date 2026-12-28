@@ -983,9 +983,19 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     await guest(page).getByRole('button', { name: '不採用這筆事件' }).click();
     await guest(page).getByRole('button', { name: '關閉' }).click();
     await expect(reminder(page)).toBeVisible();
+    const lead = page.locator('[data-lead]');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      '日曆的變更都處理完了'
+      '沒有要確認的變更'
     );
+    await expect(lead).toContainText('還有一格要到 Google 日曆刪掉。');
+    await expect(lead).not.toHaveAttribute('data-clear');
+    // 刪好了：兩份清單也都空了，才說一致。
+    await reminder(page).getByRole('button', { name: '刪好了' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      '日曆和診所都一致了'
+    );
+    await expect(lead).toHaveAttribute('data-clear', '');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   });
 
   test('「不採用」回 500、其實已經拿掉：重新整理後還會提醒去刪', async ({
@@ -1300,7 +1310,7 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
 
   // 送過什麼、結果知不知道，都照那一筆的編號記：清單重畫、步驟單關掉再打開都不會忘。
   test.describe('同一筆連續送好幾次', () => {
-    type Answer = '斷線' | '太快' | '時段有客人' | '做好了';
+    type Answer = '斷線' | '太快' | '時段有客人' | '已經處理' | '做好了';
     /** 照順序回答每一次決定；held 的等放行才回答。 */
     async function start(page: Page) {
       const next: { answer: Answer; held?: Promise<void> }[] = [];
@@ -1312,6 +1322,12 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
           if (answer === '太快') await route.fulfill(TOO_FAST);
           if (answer === '時段有客人')
             await route.fulfill({ status: 409, json: BUSY_TAKEN });
+          // 已經不在清單上的，伺服器不說原因。
+          if (answer === '已經處理')
+            await route.fulfill({
+              status: 409,
+              json: { error: { code: 'CONFLICT', message: '資料已更新。' } }
+            });
           return answer !== '做好了';
         }
       });
@@ -1474,13 +1490,14 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       await row(page, '客人預約').click();
       await drawn();
       await expect(card(page)).toHaveCount(0);
-      await expect(await send('客人預約', '時段有客人')).toHaveText(
+      await expect(await send('客人預約', '已經處理')).toHaveText(
         '這筆剛被別人處理過，已經不在清單上。'
       );
       await guest(page).getByRole('button', { name: '知道了' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(reminder(page)).toHaveCount(0);
-      expect(await stored(page)).not.toContain(ID);
+      // 對話框先從畫面上消失，清掉紀錄的 close 事件晚一瞬間才到。
+      await expect.poll(() => stored(page)).not.toContain(ID);
     });
 
     test('步驟單開著時清單重畫，那一筆已經不在：再按「忙碌」被擋下，也不說資料沒有變', async ({
@@ -1605,7 +1622,7 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     }
   });
 
-  test('清單空了只剩提醒：標題照樣在「變更」後面換行，不拆開一個詞', async ({
+  test('清單空了只剩提醒：標題只在「變更」前面換行，不拆開一個詞', async ({
     page
   }) => {
     await open(page, { candidates: [unknown()] });
@@ -1614,9 +1631,9 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
     await guest(page).getByRole('button', { name: '關閉' }).click();
     await expect(reminder(page)).toBeVisible();
     const heading = page.locator('h1[data-candidates-heading]');
-    await expect(heading).toHaveText('日曆的變更都處理完了');
+    await expect(heading).toHaveText('沒有要確認的變更');
     await expect(heading.locator('wbr')).toHaveCount(1);
-    await expect(page).toHaveTitle('日曆的變更都處理完了｜一森渼診所');
+    await expect(page).toHaveTitle('沒有要確認的變更｜一森渼診所');
   });
 
   test('登出就清掉', async ({ page }) => {
@@ -1907,6 +1924,90 @@ test.describe('沒有成功', () => {
       await expect(reminder(page)).toHaveCount(booked ? 1 : 0);
     });
 
+  const DELETED = {
+    error: {
+      code: 'CONFLICT',
+      reason: 'CALENDAR_TAKEOVER_NOT_AVAILABLE',
+      message: '這一格在 Google 日曆上已經刪掉了。'
+    }
+  };
+  const SAID = `${DELETED.error.message}資料沒有變。`;
+  for (const [kind, send] of [
+    ['都不是', '不採用這筆事件'],
+    ['忙碌', '設成忙碌時段'],
+    ['客人預約', '不採用這筆事件']
+  ] as const)
+    test(`「${kind}」步驟單開著時那一格在 Google 被刪掉：寫出原因，不說被別人處理`, async ({
+      page
+    }) => {
+      const state = await open(page, {
+        decide: async (_count, route) => {
+          state.candidates = [busy('cand_after', 5)];
+          await route.fulfill({ status: 409, json: DELETED });
+          return true;
+        }
+      });
+      if (kind === '客人預約') await toStepTwo(page);
+      else await row(page, kind).click();
+      const dialog = sheet(page, kind);
+      if (kind === '忙碌')
+        await dialog.getByText('會議', { exact: true }).click();
+      await dialog.getByRole('button', { name: send }).click();
+      // 預約建好了的停在第 3 步，那裡本來就請人看那一格；別的按「知道了」關掉。
+      await expect(dialog.getByRole('alert')).toHaveText(SAID);
+      if (kind === '客人預約') await expect(now(page)).toContainText(STEP_3);
+      else {
+        await dialog.getByRole('button', { name: '知道了' }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+    });
+
+  test('送出後關掉步驟單，那一格在 Google 被刪掉：清單上寫出原因', async ({
+    page
+  }) => {
+    const { held, release } = gate();
+    const state = await open(page, {
+      decide: async (_count, route) => {
+        await held;
+        state.candidates = [busy('cand_after', 5)];
+        await route.fulfill({ status: 409, json: DELETED });
+        return true;
+      }
+    });
+    await row(page, '都不是').click();
+    const dialog = sheet(page, '都不是');
+    await dialog.getByRole('button', { name: '不採用這筆事件' }).click();
+    await dialog.getByRole('button', { name: '關閉' }).click();
+    release();
+    await expect(card(page)).toHaveCount(0);
+    await expect(page.getByText(SAID)).toBeVisible();
+    await expect(page.getByText('被別人處理過')).toHaveCount(0);
+  });
+
+  test('上一次不知道有沒有做好，那一格就在 Google 被刪掉：寫出原因，不說資料沒有變', async ({
+    page
+  }) => {
+    const state = await open(page, {
+      decide: async (count, route) => {
+        if (count === 1) await route.abort();
+        else {
+          state.candidates = [busy('cand_after', 5)];
+          await route.fulfill({ status: 409, json: DELETED });
+        }
+        return true;
+      }
+    });
+    await row(page, '都不是').click();
+    const dialog = sheet(page, '都不是');
+    const send = dialog.getByRole('button', { name: '不採用這筆事件' });
+    await send.click();
+    await expect(dialog.getByRole('alert')).toContainText('不確定');
+    await send.click();
+    await expect(dialog.getByRole('alert')).toHaveText(
+      `不確定「不採用這筆事件」有沒有完成，請重新整理頁面看結果。${DELETED.error.message}`
+    );
+  });
+
   test('Google 上又改過：換成新的時間，請人看過再按', async ({ page }) => {
     const state = await open(page, {
       decide: async (count, route) => {
@@ -1958,7 +2059,7 @@ test.describe('沒有成功', () => {
         const button = dialog.getByRole('button', { name: send });
         await button.click();
         await expect(dialog.getByRole('alert')).toHaveText(
-          '這筆處理不了，再按也一樣。資料沒有變，請通知管理者。'
+          '這筆處理不了，再按也一樣。資料沒有變，請通知維護者。'
         );
         await button.click();
         if (later === '被別人先處理') {
@@ -2372,6 +2473,50 @@ test('「不採用」不知道有沒有做到，再按又被擋下：還是說�
   );
 });
 
+for (const [name, hint] of [
+  ['客人預約', '到工作臺建立，分三步'],
+  ['忙碌', '這段時間不給客人約'],
+  ['都不是', '從清單拿掉']
+] as const)
+  test(`按了「${name}」、檔案還沒到：寫出正在打開，其他的先不能按`, async ({
+    page
+  }) => {
+    const { held, release } = gate();
+    await page.route('**/modules/calendar-steps*.js', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await open(page);
+    await doubleText(page);
+    const asks = card(page).locator('[data-ask]');
+    const pressed = asks.filter({ hasText: name });
+    const height = async () => (await card(page).boundingBox())!.height;
+    const before = await height();
+    const said = pressed.locator('small');
+    const parts = await said.innerHTML();
+    expect(parts).toContain('<wbr>');
+    await pressed.click();
+    await expect(pressed).toHaveText(`${name}正在打開…`);
+    await expect(card(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(asks.and(page.locator('[aria-disabled="true"]'))).toHaveCount(
+      3
+    );
+    // 放大字時說明有好幾行，換成短的也不縮：下面的卡片不會跟著跳。
+    expect(await height()).toBe(before);
+    release();
+    await expect(sheet(page, name)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheet(page, name)).toHaveCount(0);
+    await expect(pressed).toHaveText(name + hint);
+    // 可以換行的地方也要在：少了它，窄螢幕會從詞中間斷開。
+    expect(await said.innerHTML()).toBe(parts);
+    expect(await height()).toBe(before);
+    await expect(pressed).toBeFocused();
+    await expect(card(page)).not.toHaveAttribute('aria-busy');
+    await expect(card(page).locator('[aria-disabled]')).toHaveCount(0);
+  });
+
 test('還在載入就連按兩下：只載一份、只開一張', async ({ page }) => {
   const { held, release } = gate();
   await page.route('**/calendar-steps*.css', async (route) => {
@@ -2382,7 +2527,8 @@ test('還在載入就連按兩下：只載一份、只開一張', async ({ page 
   const asked = page.waitForRequest('**/calendar-steps*.css');
   await row(page, '都不是').click();
   await asked;
-  await row(page, '都不是').click();
+  // 已經鎖住了，手還是按得下去。
+  await row(page, '都不是').click({ force: true });
   release();
   await expect(sheet(page, '都不是')).toBeVisible();
   await expect(page.locator('dialog[open]')).toHaveCount(1);
@@ -2406,14 +2552,25 @@ test('樣式或程式抓不到：卡片上說明，可以重新整理', async ({
   await expect(
     card(page).getByRole('button', { name: '重新整理頁面' })
   ).toBeVisible();
+  await expect(row(page, '都不是')).toHaveText('都不是從清單拿掉');
+  await expect(card(page)).not.toHaveAttribute('aria-busy');
 });
 
 test('合成測試環境：第 1 步多一條「補上資料」，直接補成預約', async ({
   page
 }) => {
+  const { held, release } = gate();
+  await page.route('**/modules/calendar-pilot-tools*.js', async (route) => {
+    await held;
+    await route.fallback();
+  });
   const state = await open(page, { patients: true });
   await row(page, '客人預約').click();
   await guest(page).getByRole('button', { name: '補上資料' }).click();
+  await expect(
+    guest(page).getByRole('button', { name: '正在打開…' })
+  ).toBeVisible();
+  release();
   const drawer = sheet(page, '補上資料');
   await expect(drawer).toBeVisible();
   await expect(guest(page)).toHaveCount(0);

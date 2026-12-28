@@ -50,6 +50,8 @@ import {
   showAllAppointments,
   waitForScrollIdle
 } from './support/workbench';
+import { CALENDAR_NOTICE_LISTS } from './support/calendar-review.js';
+import { doubleText, strays } from './support/text-size';
 
 // PHONE-GATE：三個介面 × 狀態清單 × 六個視窗格，Chromium 與 WebKit 各跑一次
 // （WebKit 清單在 scripts/e2e-webkit-specs.mjs）。狀態清單是
@@ -269,7 +271,7 @@ const booking: Surface = {
       anchor: (page) =>
         page
           .locator('.policy-dialog-body')
-          .getByRole('heading', { name: '一、蒐集機構' }),
+          .getByRole('heading', { name: '一、誰在收您的資料' }),
       leave: async (page) => {
         await page.keyboard.press('Escape');
         await expect(page.locator('.policy-dialog')).toBeHidden();
@@ -746,6 +748,8 @@ const MANY = [
 ];
 
 type Review = {
+  /** 用哪個角色開審核頁；沒寫就是能建立預約、權限最少的那一個。 */
+  role?: string;
   signedIn: boolean;
   candidates: unknown[];
   listFails: boolean;
@@ -769,7 +773,10 @@ async function mockReview(page: Page, review: Review) {
     if (path === '/v1/calendar-session/me') {
       if (review.signedIn)
         await route.fulfill({
-          json: { actorId: 'opaque_server_staff', actorRole: reviewRole }
+          json: {
+            actorId: 'opaque_server_staff',
+            actorRole: review.role ?? reviewRole
+          }
         });
       else
         await route.fulfill({
@@ -794,7 +801,7 @@ async function mockReview(page: Page, review: Review) {
         json: {
           health: 'healthy',
           activeSource: null,
-          lastSuccessfulSyncAt: null,
+          lastSuccessfulSyncAt: '2030-09-01T00:00:00.000Z',
           nextScheduledSyncAt: null,
           pendingCandidateCount: review.candidates.filter(
             ({ status }) => status === 'pending'
@@ -840,6 +847,11 @@ async function mockReview(page: Page, review: Review) {
       });
       return;
     }
+    // 還沒送到 Google 日曆的、日曆改了要看一下的：這些畫面都沒有。
+    if (CALENDAR_NOTICE_LISTS.test(path)) {
+      await route.fulfill({ json: { items: [], truncated: false } });
+      return;
+    }
     if (path === '/v1/calendar/synthetic-patients') {
       await route.fulfill({ json: [{ patientCode: 'A17' }] });
       return;
@@ -877,8 +889,17 @@ const REVIEW_URL = '/staff?calendarPilot=1';
 const reviewHeading = (page: Page) => page.locator('[data-candidates-heading]');
 
 function calendarSurface(review: Review): Surface {
-  const show = async (page: Page, candidates: unknown[]) => {
+  const show = async (
+    page: Page,
+    candidates: unknown[],
+    role = reviewRole as string
+  ) => {
+    await page.addInitScript(
+      (value) => sessionStorage.setItem('calPilotRole', value),
+      role
+    );
     Object.assign(review, {
+      role,
       signedIn: true,
       candidates: [...candidates],
       listFails: false,
@@ -903,9 +924,16 @@ function calendarSurface(review: Review): Surface {
         anchor: (page) => page.getByRole('heading', { name: '日曆審核登入' })
       },
       {
+        // 「沒送到」那份清單只有主管和維護者讀得到，兩份都讀完才有這個畫面。
         id: 'list-zero',
-        enter: (page) => show(page, []),
+        enter: (page) => show(page, [], 'manager'),
         anchor: (page) => page.getByText('有新的變更會列在這裡')
+      },
+      {
+        id: 'list-zero-front-desk',
+        enter: (page) => show(page, []),
+        anchor: (page) =>
+          page.getByRole('heading', { name: '沒有要確認的變更' })
       },
       {
         id: 'list-one',
@@ -1531,6 +1559,40 @@ test('找預約的列、改期、刪除確認：同一天只有一種寫法', as
   );
 });
 
+// 告知裡有「Google：」「Instagram、」這種英文字緊接標點的地方：字放大兩倍時一行放不下，
+// 就會從標點前面斷開。視窗和隱私頁用同一份字，兩邊都量。
+for (const width of [320, 375, 390])
+  test(`告知 ${width} 寬：字放大兩倍，標點也不自己掉到下一行，不用左右捲`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const tidy = async (scope: string, scroller: string) => {
+      for (const percent of [100, 200]) {
+        await doubleText(page, percent);
+        expect(
+          await strays(page, `${scope} :is(h2, p, li, dt, dd)`),
+          `${scope} ${percent}%`
+        ).toEqual([]);
+        expect(
+          await page
+            .locator(scroller)
+            .evaluate((node) => node.scrollWidth - node.clientWidth),
+          `${scope} ${percent}% 左右捲`
+        ).toBe(0);
+      }
+    };
+    await page.goto('/privacy');
+    await tidy('main', 'html');
+
+    await page.goto('/booking');
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await page.locator('#open-privacy-policy').click();
+    await expect(page.locator('.policy-dialog-body')).toContainText('Google：');
+    await tidy('.policy-dialog-body', '.policy-dialog-body');
+  });
+
 for (const [file, panel, text] of [
   ['week-page', 'week-section', '本週頁目前無法載入，請檢查網路後再試一次。'],
   ['slot-pickers', 'booking-section', '月曆目前無法載入。']
@@ -1543,7 +1605,7 @@ for (const [file, panel, text] of [
       route.abort()
     );
     await login(page);
-    await showPanel(page, panel);
+    await showPanel(page, panel, { styled: false });
     const alert = page.locator(`#${panel}`).getByRole('alert');
     await expect(alert).toContainText(text);
     await expect(

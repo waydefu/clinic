@@ -172,6 +172,12 @@ export type AppointmentBacklog = 'overdue' | 'undecided';
 export interface AppointmentListResult {
   readonly records: AppointmentRecord[];
   readonly resumeAfter?: AppointmentListPosition;
+  /**
+   * One entry per booking left out because it cannot be read: how many of
+   * `records` come before it. A caller that cuts the page reads the rows after
+   * the cut again, so it must not count those yet.
+   */
+  readonly unreadableAfter?: readonly number[];
 }
 
 export interface PreparedPatientIntake {
@@ -517,7 +523,9 @@ function hasReturnVisit(state: PatientFollowUpState | undefined): boolean {
   );
 }
 
-function isArchivedPatient(data: Record<string, unknown> | undefined): boolean {
+export function isArchivedPatient(
+  data: Record<string, unknown> | undefined
+): boolean {
   return data?.['archivedAt'] !== undefined && data['archivedAt'] !== null;
 }
 
@@ -558,7 +566,8 @@ export function patientFlagReasonOf(
 export function assertPatientNotArchived(
   patient: Record<string, unknown> | undefined
 ): void {
-  if (isArchivedPatient(readPatientRecord(patient))) throw new ConflictError();
+  if (isArchivedPatient(readPatientRecord(patient)))
+    throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
 }
 
 /**
@@ -1264,6 +1273,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     let cursor: QueryDocumentSnapshot | undefined;
     let resumeAfter: AppointmentListPosition | undefined;
     const unreadable: string[] = [];
+    const unreadableAfter: number[] = [];
     let ranOut = false;
     // The order is (`startsAt`, document ID), so a position is the pair.
     const first =
@@ -1276,6 +1286,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       )
         .limit(batch)
         .get();
+      let before = records.length;
       const active = page.docs.flatMap((doc) => {
         const data = doc.data() as Record<string, unknown>;
         if (data['patientArchived'] === true) return [];
@@ -1288,6 +1299,8 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
             !isUtcIsoTimestamp(data['followUpDueAt']))
         )
           unreadable.push(doc.id);
+        if (listable) before += 1;
+        else unreadableAfter.push(before);
         return listable ? [record] : [];
       });
       for (const doc of page.docs) {
@@ -1315,9 +1328,16 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
         unreadable[0],
         unreadable.length
       );
-    return !ranOut && records.length < limit && resumeAfter !== undefined
-      ? { records, resumeAfter }
-      : { records };
+    return {
+      records,
+      ...(!ranOut && records.length < limit && resumeAfter !== undefined
+        ? { resumeAfter }
+        : {}),
+      // A filter drops rows afterwards, so the positions mean nothing there.
+      ...(filter === undefined && unreadableAfter.length > 0
+        ? { unreadableAfter }
+        : {})
+    };
   }
 }
 

@@ -98,9 +98,9 @@ export function canUseDelegation(state, permission) {
 // 該去找管理者，後者是自己打錯，混在一起只會讓現場卡住又不知道找誰。
 const DELEGATION_MESSAGES = {
   not_delegated_to_role: '這個動作沒有委派給你的角色。',
-  delegation_disabled: '管理者目前關閉了這項授權。',
-  no_authorization_configured: '管理者尚未設定可用的授權碼，請聯絡管理者。',
-  secret_required: '請輸入管理者提供的授權碼。',
+  delegation_disabled: '主管把這項授權關掉了。',
+  no_authorization_configured: '還沒有可以用的授權碼，請找主管設定。',
+  secret_required: '請輸入主管給的授權碼。',
   secret_not_recognised: '授權碼不正確。'
 };
 

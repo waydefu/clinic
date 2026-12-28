@@ -18,6 +18,24 @@ import { press } from './support/tap';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
 import { linesOf, pulledDown } from './support/line-breaks.js';
 import { doubleText } from './support/text-size.js';
+import { FAILURES, failing } from './support/failing-file.js';
+
+for (const how of FAILURES)
+  test(`預約頁的程式沒有下載到（${how}）：網路好了，客人重新整理就打得開`, async ({
+    page
+  }) => {
+    const site = await failing(page, how, /\/patient-app[^/]*\.js/);
+    await page.goto(`${site.origin}/booking`);
+    await expect(
+      page.getByRole('heading', { name: '線上預約暫時無法顯示' })
+    ).toBeVisible();
+    // 沒下載到的那一份馬上又讀了一次：Safari 重新整理才不會又拿失敗的那一份。
+    await expect.poll(site.asked).toContain('fetch');
+    site.repair();
+    await page.reload();
+    await expect(page.locator('#patient-title')).toBeVisible();
+    await expect(page.locator('#booking-fallback')).toBeHidden();
+  });
 
 /** 讀出瀏覽器裡的合成狀態。斷言「送出去的東西真的存下來了」時用。 */
 async function syntheticState(page: import('@playwright/test').Page) {
@@ -2306,6 +2324,95 @@ test.describe('患者線上預約', () => {
     expect(
       await page.locator('#add-to-google-calendar').getAttribute('href')
     ).toBeNull();
+  });
+
+  // 1092 的已知小地方：一筆做成時，整個清單的按鈕都打開了，連還在送的那一筆也是。
+  test('同一位有兩筆：一筆做成了，還在送的那一筆按鈕照樣不能按', async ({
+    page
+  }) => {
+    // 日曆按鈕的程式不回：改完成頁那一筆的期，最多要等它 3 秒才算做完。
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/calendar-export[^/]*\.js/, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    const birth = { month: '04', day: '18' };
+    const phone = '0977000444';
+    await createPatientInitialBooking(
+      page,
+      { name: '兩筆合成患者', phone, birth },
+      press
+    );
+    await makeLatestBookingSelfCancellable(page);
+    const [mine, other] = await page.evaluate((key) => {
+      const state = JSON.parse(localStorage.getItem(key)!);
+      const first = state.appointments.at(-1);
+      const slot = state.slots.findLast(
+        (item: { kind: string; reservationId?: string }) =>
+          item.kind === first.bookingKind && item.reservationId === undefined
+      );
+      const second = {
+        ...first,
+        id: `${first.id}_2`,
+        slotId: slot.id,
+        startsAt: slot.startsAt
+      };
+      slot.reservationId = second.id;
+      state.appointments.push(second);
+      localStorage.setItem(key, JSON.stringify(state));
+      return [first.id as string, second.id as string];
+    }, STORAGE_KEY);
+    await press(page.locator('#booking-management-open'));
+    await page.locator('#booking-lookup-phone').fill(phone);
+    await page.locator('#booking-lookup-birth-month').fill(birth.month);
+    await page.locator('#booking-lookup-birth-day').fill(birth.day);
+    await press(page.locator('#booking-lookup-form button[type="submit"]'));
+    await expect(page.locator('.booking-lookup-card')).toHaveCount(2);
+    await styled(page, 'patient-managed');
+
+    await press(page.locator(`[data-managed-reschedule="${mine}"]`));
+    await press(page.locator('[data-target-slot]').last());
+    await press(page.getByRole('button', { name: '確認改期' }));
+    // 趁那 3 秒還沒過，在頁面裡一口氣取消另一筆。
+    const buttons = await page.evaluate(async (id) => {
+      const until = async <T>(find: () => T | null | undefined | false) => {
+        for (;;) {
+          const found = find();
+          if (found) return found;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      };
+      const button = (name: string) =>
+        document.querySelector<HTMLButtonElement>(name);
+      button(`[data-managed-cancel="${id}"]`)!.click();
+      (
+        await until(() => button('.confirm-dialog[open] .button-danger'))
+      ).click();
+      await until(() =>
+        document
+          .querySelector('#booking-lookup-status')
+          ?.textContent?.includes('預約已取消。')
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[data-managed-cancel], [data-managed-reschedule]'
+        )
+      ].map((item) => [
+        item.dataset['managedCancel'] ?? item.dataset['managedReschedule'],
+        item.disabled
+      ]);
+    }, other);
+    expect(buttons).toEqual([
+      [mine, true],
+      [mine, true]
+    ]);
+    release();
+    for (const name of ['cancel', 'reschedule'])
+      await expect(
+        page.locator(`[data-managed-${name}="${mine}"]`)
+      ).toBeEnabled();
   });
 
   // P1b：回診狀態自 2026-07-27 起顯示在按鈕**外**。留在按鈕裡的話，這段會變的

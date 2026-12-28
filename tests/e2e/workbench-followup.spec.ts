@@ -128,6 +128,53 @@ test.describe('followup page: customers to call', () => {
     ).toHaveCount(4); // 3 位現在要打的，加上最後面剛展開的之後再打
   });
 
+  // 名單比樣式先到：以前會先冒出沒有樣式、按了也沒反應的件數按鈕。
+  for (const lost of [false, true])
+    test(`回診頁的樣式${lost ? '沒下載到' : '還在下載'}時，名單先讀好也不換掉那一句${lost ? '和「重試」' : ''}`, async ({
+      page
+    }) => {
+      let release = () => {};
+      const slow = new Promise<void>((resolve) => (release = resolve));
+      let answer = () => {};
+      const listed = new Promise<void>((resolve) => (answer = resolve));
+      let tries = 0;
+      await page.route('**/workbench-followup*.css', async (route) => {
+        tries += 1;
+        if (lost && tries === 1) return route.abort();
+        await slow;
+        return route.continue();
+      });
+      await serve(page, {
+        contacts: MANY,
+        rows: [visit('appointment_v'), visit('appointment_w')]
+      });
+      await page.route('**/v1/contacts*', async (route) => {
+        await listed;
+        await route.fallback();
+      });
+      await login(page, 'front', { path: '/staff?internalTestBooking=1' });
+      await page
+        .locator('[data-workspace-nav][href="#follow-up-section"]')
+        .click();
+      const summary = page.locator('#follow-up-summary');
+      const said = lost
+        ? '回診頁目前無法載入，請檢查網路後再試一次。'
+        : '正在載入回診頁…';
+      await expect(summary).toContainText(said);
+      answer();
+      // 側欄的件數換好了，名單就是讀好了。
+      await expect(page.locator('#nav-follow-up-count')).toHaveText('5');
+      await expect(summary).toContainText(said);
+      const jumps = summary.locator('[data-jump]');
+      await expect(jumps).toHaveCount(0);
+      if (lost) await summary.getByRole('button', { name: '重試' }).click();
+      release();
+      await expect(jumps.first()).toBeVisible();
+      expect(
+        (await jumps.first().boundingBox())!.height
+      ).toBeGreaterThanOrEqual(44);
+    });
+
   for (const { width, motion } of [
     { width: 320, motion: 'reduce' },
     { width: 1280, motion: 'no-preference' }
@@ -2855,9 +2902,11 @@ test.describe('followup page: register a follow-up and book it', () => {
     await chooseCalendarSlot(calendar, 'slot_followup_open');
     await form.locator('select[name="noticeChannel"]').selectOption('phone');
     await form.getByRole('button', { name: '儲存回診指示' }).click();
-    await expect(form.locator('[data-follow-up-slot-note]')).toContainText(
-      '時段沒有約成'
-    );
+    // 前面寫的是看診那一天，被約走的是新選的時段：寫出是哪一個。
+    const taken =
+      /已記錄需要回診，但 (?:\d{4}年)?\d+月\d+日（.）\d\d:\d\d 剛被約走了。請改選別的時段，再按「儲存回診指示」。$/;
+    await expect(form.locator('[data-follow-up-slot-note]')).toHaveText(taken);
+    await expect(page.locator('#status')).toHaveText(taken);
     await expect(form.locator('[name="followUpSlotId"]')).toHaveValue('');
     await expect(calendar.locator('.sc-picked')).toHaveText('');
     await expect(
@@ -2870,6 +2919,37 @@ test.describe('followup page: register a follow-up and book it', () => {
     const sent = server.posted.map((item) => item.path.split('/').pop());
     // 回診指示一次、約兩次（第一次被拒絕）。
     expect(sent).toEqual(['follow-up', 'bookings', 'bookings']);
+  });
+
+  test('登錄回診順便約，不是被約走的原因：照伺服器的話寫，下一步不混在一起', async ({
+    page
+  }) => {
+    await serve(page, {
+      rows: [visit('appointment_visit_one')],
+      bookingFails: [
+        {
+          status: 409,
+          error: {
+            code: 'CONFLICT',
+            message: '這個時段太近了，不能再約。',
+            reason: 'SLOT_TOO_SOON'
+          }
+        }
+      ]
+    });
+    await open(page);
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    await chooseCalendarSlot(
+      form.locator('[data-slot-host]'),
+      'slot_followup_open'
+    );
+    await form.locator('select[name="noticeChannel"]').selectOption('phone');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(form.locator('[data-follow-up-slot-note]')).toHaveText(
+      '已記錄需要回診，但時段沒有約成：這個時段太近了，不能再約。請先處理，再按「儲存回診指示」。'
+    );
   });
 
   // #864 r1-web-5：改期面板同樣不能留著被約走的那一格。
@@ -2907,7 +2987,10 @@ test.describe('followup page: register a follow-up and book it', () => {
     await chooseWho(form, 'clinic');
     await chooseCalendarSlot(form, 'slot_followup_open');
     await form.locator('button[type="submit"]').click();
-    await expect(page.locator('#status')).toContainText('未改期');
+    // 前面是原本的時段，被約走的是新選的那一個。
+    await expect(page.locator('#status')).toHaveText(
+      /^合成客人看診 .+ 未改期：(?:\d{4}年)?\d+月\d+日（.）\d\d:\d\d 剛被約走了，請改選別的時段。$/
+    );
     await expect(form.locator('[name="slotId"]')).toHaveValue('');
     await expect(
       form.locator('[data-select-slot="slot_followup_open"]')
@@ -3081,10 +3164,11 @@ test.describe('followup page: register a follow-up and book it', () => {
       await openCard(card);
       await card.locator('[data-appointment-action="revert_arrival"]').click();
       const panel = card.locator('[data-appointment-form="revert"]');
+      await expect(panel).toContainText('為什麼要改回還沒到診？');
       await panel.locator('select').selectOption({ index: 1 });
-      await panel.getByRole('button', { name: '改回已約' }).click();
+      await panel.getByRole('button', { name: '改回還沒到診' }).click();
       await expect(page.locator('#status')).toContainText(
-        `已改回已約。${said}`
+        `已改回還沒到診。${said}`
       );
       if (contactReopened === false)
         await expect(page.locator('#status')).not.toContainText('打電話');
@@ -3206,6 +3290,38 @@ test.describe('followup page: register a follow-up and book it', () => {
       await expect(card.locator('[data-follow-up-book]')).toHaveCount(0);
       await expect(card.locator('[data-card-updated]')).toBeHidden();
     });
+
+  test('按「約回診」，建立預約的樣式第一次抓不到，還沒按「重試」就重新整理資料：那位客人照樣帶過去', async ({
+    page
+  }) => {
+    const today = taipeiDay();
+    await serve(page, {
+      rows: [
+        visit('appointment_visit_one', {
+          startsAt: `${today}T00:00:00.000+08:00`,
+          endsAt: `${today}T00:30:00.000+08:00`,
+          patient: { name: '合成客人回診', phone: '0912000222' },
+          followUp: { decision: 'required', dueAt: null, current: true }
+        })
+      ]
+    });
+    await open(page);
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_visit_one"]'
+    );
+    await openCard(card);
+    await page.route('**/workbench-booking*.css', (route) => route.abort(), {
+      times: 1
+    });
+    await card.locator('[data-follow-up-book]').click();
+    await expect(page.locator('#booking-loading')).toContainText(
+      '建立預約目前無法載入'
+    );
+    await page.locator('#sync-refresh').click();
+    await expect(page.locator('.booking-known')).toContainText('合成客人回診');
+  });
 
   // #864 web-booking-modules-8
   test('醫師希望的日期已經過了：調整時帶出來並說明，沒改就存不會把日期清掉', async ({

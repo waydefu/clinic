@@ -51,6 +51,9 @@ export const REVERT_REASONS = Object.freeze([
   { id: 'arrival_not_yet_here', label: '客人其實還沒到' }
 ]);
 
+/** 放大到放不下時從「改回」後面換行，不從「還沒到診」中間斷開。 */
+const NOT_YET = `<span>${phraseBreaks('改回<wbr>還沒到診')}</span>`;
+
 // 「待櫃台確認」的兩個出口（IDENTITY-REVIEW-EXITS-2026-12-23）。代碼與 packages/contracts
 // 的 ResolveIdentityReviewRequestSchema 相同；標示屬於客人，同一位客人的預約一起拿掉。
 const identityAction = (outcome, view) => ({
@@ -176,7 +179,7 @@ export function cardActions(
       'alert'
     );
   if (online && status === 'arrived' && isToday && supervisor)
-    add('revert_arrival', '到診改回', 'refresh');
+    add('revert_arrival', NOT_YET, 'refresh');
   // 完成看診後補記或拿掉（與完成看診同一組權限）。
   if (
     online &&
@@ -375,7 +378,7 @@ const panelsHtml = (appointment) => {
       ([kind, { hint, ask, reasons, submit }]) =>
         `<div data-client-form class="appt-panel" data-appointment-form="${kind}" hidden><p class="appt-hint">${hint}</p><label class="appt-revert-field">${ask}${reasonSelect(reasons)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('先不處理')}<button class="button button-primary" type="submit">${submit}</button></div></div>`
     ),
-    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？${reasonSelect(REVERT_REASONS)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('不改回')}<button class="button button-primary" type="submit">改回${APPOINTMENT_STATUS_LABELS.confirmed}</button></div></div>`
+    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field"><span>${phraseBreaks('為什麼要<wbr>改回<wbr>還沒到診？')}</span>${reasonSelect(REVERT_REASONS)}</label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions">${close('不改回')}<button class="button button-primary" type="submit">${NOT_YET}</button></div></div>`
   ].join('');
 };
 
@@ -731,7 +734,7 @@ export async function closeAppointmentCard({
   if (live() === undefined || (only !== undefined && current.id !== only))
     return true;
   if (!force && isCardDirty()) {
-    const { id } = current;
+    const { id, deps } = current;
     const keep = await current.deps.confirm(
       '這張卡片有還沒存的內容，收起來就會不見。',
       {
@@ -742,8 +745,8 @@ export async function closeAppointmentCard({
       }
     );
     if (!keep) return false;
-    // 確認框開著的時候那一列可能已經重畫掉：說了要丟，就不收著。
-    parked.delete(id);
+    // 確認框開著的時候那一列可能已經重畫掉、換了頁：說了要丟，就不收著。
+    if (parked.delete(id)) deps.dropped?.(id);
     if (current === undefined || current.id !== id) return true;
     if (!current.row.isConnected) {
       discard();
@@ -982,7 +985,7 @@ function nameTargets(detail, state, appointment) {
 /**
  * 在這一列原地展開成卡片。`deps`：getState()、confirm()、run(kind, id, payload,
  * control)（取消、注意、改回的送出）、mountReschedule(form, id)、cover（黏住的結果訊息）、
- * parked(id)（沒存的卡片先收著時告訴員工）。
+ * parked(id)（沒存的卡片先收著時告訴員工）、dropped(id)（先收著的又說不要了）。
  * 傳入的 row 只要是帶 data-appointment-card 的元素。
  */
 export async function openAppointmentCard(row, appointment, deps) {

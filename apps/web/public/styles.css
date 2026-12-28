@@ -2308,8 +2308,12 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
   color: var(--ink);
   max-height: min(80vh, 44rem);
   max-width: 40rem;
-  padding: var(--space-lg);
-  width: calc(100vw - 2.5rem);
+  /* 畫面窄、字又大時，視窗外和視窗裡的留白一起收小（和卡片同一個算法），一般字級照舊：
+     條列一行要放得下「Google：」「Instagram、」，標點才不會自己掉到下一行。 */
+  padding: clamp(var(--space-3xs), (100vw - 8rem) * 0.2, var(--space-lg));
+  width: calc(
+    100vw - 2 * clamp(var(--space-3xs), (100vw - 8rem) * 0.2, var(--space-md))
+  );
 }
 /* `display` **只能**掛在 [open] 上。瀏覽器是用 `dialog:not([open]){display:none}`
    把關閉的對話框藏起來的，在基礎選擇器上寫 display:flex 會蓋掉那一條，於是一個
@@ -2328,12 +2332,15 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
   line-height: var(--leading-tight);
   margin: 0 0 var(--space-sm);
 }
-/* 內文自己捲，標題與關閉鈕固定——長文最怕的是為了按關閉還要捲回頂端。 */
+/* 內文自己捲，標題與關閉鈕固定——長文最怕的是為了按關閉還要捲回頂端。
+   overflow-wrap：小手機把字放大兩倍時，Instagram 這種長字比一行還寬，讓它在字中間
+   換行，不用左右捲。 */
 .policy-dialog-body {
   border-block: 1px solid var(--line);
   flex: 1 1 auto;
   line-height: var(--leading-body);
   min-height: 0;
+  overflow-wrap: anywhere;
   overflow-y: auto;
   padding-block: var(--space-sm);
 }
@@ -2383,9 +2390,6 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
 /* 「現在是測試版本」用香檳金標記：讀者可能正打算把真實資料填進去。 */
 .policy-dialog-body .policy-notice-strong {
   border-inline-start-color: var(--brand-metallic-line);
-}
-.policy-dialog-body .policy-pending {
-  color: var(--ink-muted);
 }
 
 .policy-dialog-fallback {

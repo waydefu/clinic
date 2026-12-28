@@ -216,7 +216,7 @@ describe('最上面那一塊', () => {
     ).not.toContain(said);
   });
   it('「正在載入回診頁…」蓋上去以後，內容一樣也會換回來', async () => {
-    const { refreshContacts } = await load();
+    const { refreshContacts, drawSummary } = await load();
     vi.stubGlobal('document', { activeElement: null });
     const box: any = { dataset: {} };
     const ctx: any = {
@@ -232,12 +232,15 @@ describe('最上面那一塊', () => {
         'follow-up-summary': box
       }
     };
+    // 樣式還沒載好：名單讀好了也不換掉畫面上那一句。
     await refreshContacts(ctx, { force: true });
+    expect(box.innerHTML).toBeUndefined();
+    drawSummary(ctx);
     expect(box.innerHTML).toContain('要追的回診<wbr>都處理完了');
     // admin-bootstrap 在頁面模組載入前會先寫上這一句。
     box.innerHTML = '';
     delete box.dataset.ready;
-    await refreshContacts(ctx, { force: true });
+    drawSummary(ctx);
     expect(box.innerHTML).toContain('要追的回診<wbr>都處理完了');
   });
 });

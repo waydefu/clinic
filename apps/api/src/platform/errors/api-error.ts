@@ -115,6 +115,9 @@ export class ServiceUnavailableError extends PlatformError {
   }
 }
 
+/** The booking page was paused on purpose: nothing was done. */
+export class BookingPausedError extends ServiceUnavailableError {}
+
 export class ConflictError extends PlatformError {
   public readonly apiCode = 'CONFLICT' as const;
   public constructor(
@@ -142,6 +145,13 @@ export class DomainReasonError extends DomainError {
     public readonly detail?: string
   ) {
     super(code, message);
+  }
+}
+
+/** A day off, extra hours or a closed time added on a day already over. */
+export class PastScheduleDateError extends DomainError {
+  public constructor() {
+    super('INVALID_VALUE', 'A newly added date has already passed.');
   }
 }
 
@@ -199,12 +209,17 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   PATIENT_RETENTION_PERIOD_ACTIVE:
     '封存後的保留期還沒過，現在不能永久刪除。期滿後這位患者會出現在「待永久刪除清單」。',
   PATIENT_ALREADY_ARCHIVED: '這位患者已經封存了，不需要再封存一次。',
+  PATIENT_ARCHIVED: '這位客人已封存，請主管先復原。',
   SYNTHETIC_PATIENT_ALREADY_BOOKED:
     '這位測試患者已經有一筆有效預約，同時只能有一筆。請先取消那一筆，或改選其他測試患者。',
   CONSULTANT_UNAVAILABLE: '這位諮詢師已停用或不在名單上，請重新選擇。',
   CONSULTANT_LIST_FULL: '諮詢師名單已滿（最多 100 位），不能再新增。',
   APPOINTMENT_NOTES_CHANGED:
     '備註剛被別人改過，這次的沒有存。請先看最新的備註再決定。',
+  APPOINTMENT_CHANGED: '這筆預約剛改過，請重新整理，看過再決定。',
+  FOLLOW_UP_CHANGED: '這次看診的回診指示剛被別人改過。請看過再決定要不要改。',
+  CONSULTANT_CHANGED: '諮詢師剛被別人改過。要換的話請再選一次。',
+  CALENDAR_TAKEOVER_NOTICE_CHANGED: '這一筆剛有新的情況，請看過再按。',
   CALENDAR_SCHEDULE_NOT_PUBLISHED:
     '還沒發布營業時間，先到「營業時間」發布再採用。',
   SCHEDULE_CLOSURES_FULL:
@@ -282,6 +297,7 @@ const STAFF_ONLY_REASONS: ReadonlySet<ApiErrorReason> = new Set([
   'PATIENT_NOT_ARCHIVED',
   'PATIENT_RETENTION_PERIOD_ACTIVE',
   'PATIENT_ALREADY_ARCHIVED',
+  'PATIENT_ARCHIVED',
   'SYNTHETIC_PATIENT_ALREADY_BOOKED',
   'CALENDAR_TAKEOVER_TIME_DIFFERS',
   'CALENDAR_TAKEOVER_EVENT_CHANGED',
@@ -295,7 +311,10 @@ const STAFF_ONLY_REASONS: ReadonlySet<ApiErrorReason> = new Set([
   'PATIENT_RECORD_UNREADABLE',
   'IDENTITY_REVIEW_OLD_RECORD_EXISTS',
   'IDENTITY_REVIEW_RECORD_LIMIT',
-  'FOLLOW_UP_NEWER_VISIT'
+  'FOLLOW_UP_NEWER_VISIT',
+  'FOLLOW_UP_CHANGED',
+  'CONSULTANT_CHANGED',
+  'CALENDAR_TAKEOVER_NOTICE_CHANGED'
 ]);
 
 const DEFAULT_REASON_BY_DOMAIN_CODE: Partial<
@@ -437,6 +456,24 @@ function retryAfterHeader(error: unknown): Record<string, string> {
   return { 'Retry-After': String(Math.max(1, Math.ceil(seconds))) };
 }
 
+const BOOKING_PAUSED_MESSAGE = '目前暫停線上預約，請來電 02-2577-1314。';
+
+/**
+ * What the caller can do about it (OWNER-ANSWERS-2026-12-28): the clinic's
+ * number during a pause, and the time really left once a limit is used up.
+ * `undefined` keeps the fixed sentence of the code.
+ */
+function nextStepOf(error: unknown): string | undefined {
+  if (error instanceof BookingPausedError) return BOOKING_PAUSED_MESSAGE;
+  if (error instanceof PastScheduleDateError)
+    return '這一天已經過了，請檢查年份。';
+  if (!(error instanceof RateLimitedError)) return undefined;
+  const seconds = error.retryAfterSeconds;
+  return seconds === undefined || !Number.isFinite(seconds)
+    ? undefined
+    : `操作過於頻繁，請 ${Math.max(1, Math.ceil(seconds / 60))} 分鐘後再試。`;
+}
+
 function classify(error: unknown): ApiErrorCode {
   if (error instanceof ZodError) return 'VALIDATION_FAILED';
   if (error instanceof PlatformError) return error.apiCode;
@@ -500,7 +537,8 @@ export function mapErrorToApiResponse(
     reason !== undefined
       ? (detail ?? MESSAGE_BY_REASON[reason])
       : missingSteps === undefined || missingSteps.length === 0
-        ? (SAFE_MESSAGE_BY_API_CODE[code] ??
+        ? (nextStepOf(error) ??
+          SAFE_MESSAGE_BY_API_CODE[code] ??
           SAFE_MESSAGE_BY_API_CODE.INTERNAL_ERROR)
         : `結案條件尚未完成：${missingSteps
             .map((step) => BUSINESS_TERMINATION_MISSING_STEP_LABELS[step])

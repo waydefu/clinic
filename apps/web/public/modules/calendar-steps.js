@@ -290,8 +290,10 @@ export async function createSteps(k) {
         textNode('p', '', '測試日曆也可以直接補上資料。'),
         actions(
           button('補上資料', false, async (node) => {
+            const unlock = k.lockButton(node, '正在打開…');
+            if (unlock === undefined) return;
             try {
-              const tools = await k.loadTools();
+              const tools = await k.loadTools().finally(unlock);
               if (!node.isConnected) return;
               shut();
               const row = k.candidateCard(id)?.querySelector('[data-ask]');
@@ -488,13 +490,12 @@ export async function createSteps(k) {
         .findLast(Boolean);
       if (after) after.after(place);
       else list.prepend(place);
-      // 日曆上還有一格要刪：先不說兩邊都一致。
-      const heading = scope.querySelector('h1[data-candidates-heading]');
-      if (heading) {
-        heading.innerHTML = assertRenderable('日曆的變更<wbr>都處理完了');
-        document.title = `${heading.textContent}｜一森渼診所`;
-      }
     }
+    // 日曆上還有一格要刪：不說兩邊都一致。
+    k.setDeletionLeft(
+      Object.entries(progress()).some(([id, step]) => step === 3 && !find(id)),
+      scope
+    );
   }
 
   /** 按了「刪好了」：收掉提醒，焦點到接下來的那一張。 */
@@ -505,6 +506,7 @@ export async function createSteps(k) {
     remind();
     const place = reminder(id);
     mark(id);
+    remind();
     const next = [
       place?.nextElementSibling,
       place?.previousElementSibling
@@ -636,13 +638,17 @@ export async function createSteps(k) {
     }
     const mine = sheet?.candidate === candidate;
     const fresh = find(id);
+    // 伺服器說了為什麼就照說。前一次不知道有沒有做好的，不能說資料沒有變。
+    const why = error.reason && error.message;
+    const told =
+      why && (unknown ? unsureText(unknown, why) : `${why}資料沒有變。`);
     if (fresh === undefined) {
-      if (!mine) return k.announce(GONE, 'error');
+      if (!mine) return k.announce(told || GONE, 'error');
       // 預約已經建好，不管是誰拿掉的，日曆上那一格都還要看一下。
       const left = stepOf(id) === 3;
-      const text = left
-        ? `${GONE}請看 Google 日曆上那一格還在不在，在的話再刪。`
-        : GONE;
+      const text =
+        told ||
+        (left ? `${GONE}請看 Google 日曆上那一格還在不在，在的話再刪。` : GONE);
       // 只有「客人預約」有第 3 步；別的留一顆「知道了」，關掉後清單上有提醒。
       if (left && kind === 'book') return go(3, text);
       const now = sheet.box.querySelector('[data-now]');
@@ -659,7 +665,6 @@ export async function createSteps(k) {
       sheet.candidate = fresh;
       go(step);
     }
-    const why = error.reason && error.message;
     say(
       fresh,
       !changed && unknown
@@ -668,7 +673,7 @@ export async function createSteps(k) {
           ? `${why}資料沒有變。`
           : changed
             ? '這筆剛更新過。請看過時間再按一次。'
-            : '這筆處理不了，再按也一樣。資料沒有變，請通知管理者。'
+            : '這筆處理不了，再按也一樣。資料沒有變，請通知維護者。'
     );
   }
 

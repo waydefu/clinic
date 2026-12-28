@@ -12,6 +12,8 @@ import type {
 import { CLINIC_COLLECTIONS } from '../collections.js';
 import { warnUnreadableRecord } from './sync-engine.js';
 
+type Get = (reference: DocumentReference) => Promise<DocumentSnapshot>;
+
 /**
  * The booking whose event this is, when staff typed the event by hand and the
  * booking took it over. The sync asks staff about such an event, and the outbox
@@ -21,10 +23,28 @@ export async function findTakeover(
   db: Firestore,
   sourceId: string,
   externalEventId: string,
-  get: (reference: DocumentReference) => Promise<DocumentSnapshot> = (
-    reference
-  ) => reference.get()
+  get?: Get
 ): Promise<{ readonly appointmentId: string } | undefined> {
+  const found = await readTakeover(db, sourceId, externalEventId, get);
+  return found === 'unreadable' ? undefined : found;
+}
+
+/** A booking has the event, or a record that cannot be read may say so. */
+export async function mayBeTakenOver(
+  db: Firestore,
+  sourceId: string,
+  externalEventId: string,
+  get?: Get
+): Promise<boolean> {
+  return (await readTakeover(db, sourceId, externalEventId, get)) !== undefined;
+}
+
+async function readTakeover(
+  db: Firestore,
+  sourceId: string,
+  externalEventId: string,
+  get: Get = (reference) => reference.get()
+): Promise<{ readonly appointmentId: string } | 'unreadable' | undefined> {
   const claim = await get(
     db
       .collection(CLINIC_COLLECTIONS.calendarTakeoverClaims)
@@ -38,7 +58,7 @@ export async function findTakeover(
     parsedClaim.data.externalEventId !== externalEventId
   ) {
     warnUnreadableRecord('calendar_sync_takeover_unreadable');
-    return undefined;
+    return 'unreadable';
   }
   // Only a link that still owns the event makes it the booking's own. One
   // that gave it up (manual_required, released) leaves a stale hand-made
@@ -49,8 +69,8 @@ export async function findTakeover(
       .doc(parsedClaim.data.appointmentId)
   );
   const parsedLink = CalendarTakeoverLinkRecordSchema.safeParse(link.data());
-  return parsedLink.success &&
-    parsedLink.data.externalEventId === externalEventId &&
+  if (!parsedLink.success) return 'unreadable';
+  return parsedLink.data.externalEventId === externalEventId &&
     (parsedLink.data.state === 'pending' ||
       parsedLink.data.state === 'taken_over')
     ? { appointmentId: parsedClaim.data.appointmentId }

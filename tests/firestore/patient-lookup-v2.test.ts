@@ -313,6 +313,31 @@ describe('patient lookup v2 on the Firestore emulator', () => {
       ).resolves.toBeUndefined();
     });
 
+    it('answers like a miss when two people in use share the phone and birthday', async () => {
+      const ids = ['patient_form_twin_a', 'patient_form_twin_b'];
+      for (const id of ids) {
+        await db.collection(PATIENT_COLLECTIONS.patients).doc(id).set({
+          patientId: id,
+          name: '合成患者癸',
+          phoneDigits: '0900000905',
+          birthMonthDay: '--02-29'
+        });
+        await wanted(id);
+      }
+      await db
+        .collection(PATIENT_COLLECTIONS.lookupIndex)
+        .doc(opaqueLookupIdentity('0900000905', '--02-29'))
+        .set({ patientIds: ids, createdAt: NOW, updatedAt: NOW });
+      const sessions = db.collection(PATIENT_COLLECTIONS.returnSessions);
+      const before = (await sessions.get()).size;
+      const directory = new FirestorePatientDirectory(db);
+      for (const typed of ['0900000905', '+886900000905'])
+        await expect(
+          directory.lookupReturn(typed, '--02-29', NOW, nextId('session'))
+        ).resolves.toBeUndefined();
+      expect((await sessions.get()).size).toBe(before);
+    });
+
     it('makes one record of two first bookings sent at the same time', async () => {
       const directory = new FirestorePatientDirectory(db);
       const results = await Promise.all(

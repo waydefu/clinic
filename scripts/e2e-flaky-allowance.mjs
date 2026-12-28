@@ -15,6 +15,7 @@
 // to the whole group and fails when any job reported nothing.
 
 import { appendFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import process from 'node:process';
 
 export const ALLOWED_PROJECT = 'webkit';
@@ -37,13 +38,29 @@ function isLocalGotoTimeout(message, port) {
   return GOTO_TIMEOUT.test(message) && local.test(message);
 }
 
+// Specs in which no test ever opens a page (they only use `setContent`). Every
+// other spec does, so a run where such a spec passed yet no `page.goto` step was
+// recognised means Playwright renamed the step, not that nothing was opened.
+export const NO_NAVIGATION_SPECS = ['painted-contrast.spec.ts'];
+
+// The step title of `page.goto`: `Navigate to "/url"` up to Playwright 1.62,
+// `Navigate` with the url in `subtitle` since 1.63. Reload, back, forward,
+// setContent and waitForURL have other titles in both. Match the whole title or
+// its fixed start, and ignore the subtitle: missing a goto here would make a
+// later stall look like the first one.
+function isGotoStep(step) {
+  return (
+    step.category === 'pw:api' &&
+    (step.title === 'Navigate' || step.title.startsWith('Navigate to '))
+  );
+}
+
 // Depth-first, in execution order, including hook steps.
 export function navigationSteps(steps) {
   const found = [];
   const walk = (list) => {
     for (const step of list ?? []) {
-      if (step.category === 'pw:api' && step.title.startsWith('Navigate to '))
-        found.push(step);
+      if (isGotoStep(step)) found.push(step);
       walk(step.steps);
     }
   };
@@ -85,6 +102,17 @@ export function classifyFlakyTests(tests, port) {
   return { allowed, rejected, fail: rejected.length > 0 || overCap, overCap };
 }
 
+// tests: [{ file, attempts }]
+export function gotoTitlesUnknown(tests) {
+  const attempts = tests.flatMap((test) => test.attempts);
+  if (attempts.some((attempt) => attempt.navigations > 0)) return false;
+  return tests.some(
+    (test) =>
+      !NO_NAVIGATION_SPECS.includes(basename(test.file)) &&
+      test.attempts.some((attempt) => attempt.status === 'passed')
+  );
+}
+
 // `E2E_JOB` is the verify.yml matrix value, which doubles as the output name.
 export function reportJobResult({ tests, allowed }, env = process.env) {
   if (!env.E2E_JOB || !env.GITHUB_OUTPUT) return;
@@ -123,6 +151,7 @@ export default class FlakyAllowanceReporter {
         throw new Error('reporter state is incomplete');
       const tests = [...this.tests.values()].map(({ test, attempts }) => ({
         id: `${test.location.file}:${test.location.line} ${test.titlePath().join(' › ')}`,
+        file: test.location.file,
         project: test.parent.project()?.name,
         outcome: test.outcome(),
         attempts
@@ -136,11 +165,16 @@ export default class FlakyAllowanceReporter {
         console.log(
           `[flaky-allowance] ${verdict.allowed.length} goto stalls exceed the per-run cap of ${MAX_ALLOWED_PER_RUN}`
         );
+      const unknown = gotoTitlesUnknown(tests);
+      if (unknown)
+        console.log(
+          '[flaky-allowance] 認不得步驟標題：有測試通過，卻一個 page.goto 步驟都找不到。Playwright 可能改了標題，請對照新版更新 isGotoStep；整組都是不開頁的測試時，改 NO_NAVIGATION_SPECS。'
+        );
       reportJobResult({
         tests: tests.length,
         allowed: verdict.allowed.length
       });
-      fail = verdict.fail;
+      fail = verdict.fail || unknown;
     } catch (error) {
       console.log(`[flaky-allowance] failing the run closed: ${error}`);
       fail = true;

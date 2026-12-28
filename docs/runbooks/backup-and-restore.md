@@ -369,7 +369,7 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 | 三個服務現在的映像 | 不適用 | 要認得 `FIRESTORE_DATABASE_ID`：啟動時有寫 `firestore_database_opened`（步驟 6 的查法）。沒有這一行就是映像太舊，設定會被默默忽略；先更新映像再切 |
 | 索引 | 會 | 確認都是可用狀態，並和 `firestore.indexes.json` 相符；少了就先部署到這個 database（下面 B、C） |
 | 安全規則 | 不會；沒部署前瀏覽器端一律拒絕 | 把 `firestore.rules` 部署到這個 database（下面 B） |
-| 自動刪除（TTL） | 不會 | 照 `infra/terraform/c5-firestore/main.tf` 重建三條，否則到期資料不會自動清除（下面 D） |
+| 自動刪除（TTL） | 不會 | 照 `infra/terraform/c5-firestore/main.tf` 裡列的全部重建，否則到期資料不會自動清除（下面 D） |
 | 刪除保護、PITR、備份排程 | 官方文件沒寫會跟著來 | 逐項查；沒有就補。`c5-firestore` 只管 `(default)`，不會替新的補（下面 E） |
 | 維護控制 `platform_controls/maintenance` | 會，但內容是**備份當時**的狀態 | 切換前先在新 database 寫成停寫；備份當時若是開放又還沒到期，一切過去就會開始收單（下面 A，**第一個做**） |
 
@@ -427,7 +427,7 @@ firebase projects:list
 
   **算過：** `firestore.indexes.json` 裡的每一條都有，而且 `state` 都是 `READY`。是 `CREATING` 就等。
 
-- **D. 三條自動刪除。** 加 `--async` 才不會卡在那裡等：
+- **D. 自動刪除。** 現在有三條，以 `infra/terraform/c5-firestore/main.tf` 裡列的為準。加 `--async` 才不會卡在那裡等：
 
   ```bash
   gcloud firestore fields ttls update purgeAt --collection-group=bd_export_chunks --enable-ttl --async --database=<新資料庫> --project=<C1 專案編號>

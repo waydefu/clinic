@@ -65,13 +65,13 @@ import { apiClient } from './modules/api-client.js';
 import {
   loadStaffServerAuthority,
   isInternalTestBookingEnabled,
+  isSlotTaken,
   resolveApiClient
 } from './modules/api-client.js';
 import { upsertPatient } from './modules/patient-registry.js';
 import { latestTurn, runPendingAction } from './modules/async-action.js';
 import { icon } from './modules/icons.js';
 import {
-  APPOINTMENT_STATUS_LABELS,
   BOOKABLE_ITEMS,
   DELETE_APPOINTMENT_REASONS,
   PERMISSIONS
@@ -102,6 +102,7 @@ import {
   clearDockForFocus,
   createScrollKeeper,
   holdHeight,
+  keepPlace,
   motionMs,
   moveTo,
   scrollToElement
@@ -112,8 +113,16 @@ import {
   styleWhenFree,
   whenFree
 } from './modules/press.js';
-import { escapeHtml, phraseBreaks, phraseHtml } from './modules/ui-format.js';
+import {
+  escapeHtml,
+  formatTime,
+  phraseBreaks,
+  phraseHtml
+} from './modules/ui-format.js';
 import { isPatientBirthMonthDay } from './vendor/domain/patient-identity.js';
+
+// 走到這裡就是要用的程式都下載到了（calendar-pilot-entry.js 等太久時看這個）。
+document.documentElement.toggleAttribute('data-workbench-running', true);
 
 // 確認框只在按下動作之後才需要；延後載入，不佔工作臺首次傳輸量。
 // 載入失敗（診所網路不穩）時給中文提示並當作取消，不讓按鈕看起來沒反應。
@@ -141,7 +150,9 @@ function moduleFailed(what) {
   message(`${what}沒有載入，請重新載入頁面。`, 'error', undefined, () =>
     location.reload()
   );
-  elements.status.querySelector('.inline-retry').textContent = '重新載入頁面';
+  // 最窄又放大文字時一行放不下：只從「頁面」前面換行。
+  elements.status.querySelector('.inline-retry').textContent =
+    '重新載入\u200b頁面';
 }
 const confirmDialog = async (...args) =>
   (await loadConfirmModule())?.confirmDialog(...args) ?? false;
@@ -401,8 +412,17 @@ const followUpContext = {
   runUiAction
 };
 
+/** 這一頁打開的時候還沒登入。 */
+const openedSignedOut = sessionStorage.getItem('calPilotCsrf') === null;
 function warmFollowUp() {
   if (state?.online !== true || followupWarm !== undefined) return;
+  // 在線上的登入畫面上不先抓：登入成立後整頁會重新載入，下載到一半就白費了。
+  if (
+    openedSignedOut &&
+    !state.session.authenticated &&
+    document.documentElement.dataset.calendarSessionMode === 'server'
+  )
+    return;
   followupWarm = whenFree(import('./modules/followup-page.js')).then(
     (page) => {
       followupPage = page;
@@ -460,7 +480,10 @@ function leaveBusinessView() {
 // 換頁（網址井號變了，或程式用 openPanel 換）時的收尾；面板的內容由 drawPanel 畫。
 function panelChanged() {
   if (held) return;
-  if (statusHash !== window.location.hash) clearStatus();
+  if (statusHash !== window.location.hash) {
+    if (elements.status.matches('[data-page-only]')) wipeStatus();
+    else clearStatus();
+  }
   if (window.location.hash === '#business-section') {
     void activateBusinessView();
     return;
@@ -538,6 +561,10 @@ let openingFrom =
 if (openingFrom) {
   sessionStorage.removeItem('signinMotion');
   void loadSignin();
+  // 重新載入前標誌就在畫面上：不等「很快就開好」的那 0.28 秒，也不淡入。
+  document
+    .querySelector('.cp-boot-status')
+    .toggleAttribute('data-reopened', true);
 }
 
 function renderGate() {
@@ -559,6 +586,8 @@ function renderGate() {
     openingFrom = undefined;
   }
   appShell.hidden = !authenticated;
+  if (authenticated)
+    document.documentElement.classList.remove('workbench-opening');
   if (skipPending && authenticated) {
     skipPending = false;
     elements['main-content'].focus({ preventScroll: true });
@@ -711,7 +740,7 @@ function logoutRecoveryView() {
   elements['login-view'].insertAdjacentHTML(
     'afterend',
     assertRenderable(
-      '<main class="login-view" aria-labelledby="logout-recovery-heading"><div class="login-card"><h1 id="logout-recovery-heading">登出未完成</h1><p class="login-lead" id="logout-recovery-reason" role="alert">登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職請主管停用帳號。</p><button class="button button-primary" type="button" aria-describedby="logout-recovery-reason">重試登出</button></div></main>'
+      '<main class="login-view" aria-labelledby="logout-recovery-heading"><div class="login-card"><h1 id="logout-recovery-heading">登出未完成</h1><p class="login-lead" id="logout-recovery-reason" role="alert">登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職，請通知主管，主管會請維護者停用帳號。</p><button class="button button-primary" type="button" aria-describedby="logout-recovery-reason">重試登出</button></div></main>'
     )
   );
   logoutRecovery = elements['login-view'].nextElementSibling;
@@ -899,11 +928,14 @@ function wipeStatus() {
     elements.status.replaceChildren(); // 讓 :empty 成立
   });
 }
-function writeMessage(text, tone = 'info', anchorId, retry) {
-  if (held) held.said = [text, tone, anchorId, retry];
+/** `aside`：同一句已經寫在別處看得到了，頂端這一份只留給報讀；下一句一寫進來就照常看得到。 */
+function writeMessage(text, tone = 'info', anchorId, retry, aside = false) {
+  if (held) held.said = [text, tone, anchorId, retry, aside];
   statusHash = window.location.hash;
   setText(elements.status, text);
   elements.status.dataset.state = tone;
+  elements.status.toggleAttribute('data-aside', aside);
+  elements.status.removeAttribute('data-page-only');
   // 成功的訊息黏在頂端幾秒就夠了；之後回到原來的位置，不一直蓋住下面的內容。
   window.clearTimeout(statusSettle);
   statusSeen = false;
@@ -943,7 +975,8 @@ function writeMessage(text, tone = 'info', anchorId, retry) {
 /**
  * 送出一個動作：按鈕停用、寫結果、沒做成時附「重試」。`about` 是對誰做的（「林淑芬
  * 12月28日（一）10:00」，或只有名字）：沒做成的那一句前面加上它，同時在做兩位時才分得出來。
- * 按下去的時候就要算好；等的時候可能改了時間或被刪掉。
+ * 按下去的時候就要算好；等的時候可能改了時間或被刪掉。`shownElsewhere(error)`：沒做成的原因
+ * 已經寫在別處，按鈕旁邊不再寫，頂端只留給報讀。
  */
 async function runUiAction({
   control,
@@ -953,9 +986,19 @@ async function runUiAction({
   anchorId,
   action,
   onSuccess,
-  failureMessage
+  failureMessage,
+  shownElsewhere
 }) {
-  if (pendingMessage !== undefined) message(pendingMessage, 'info', anchorId);
+  // 底部的條和頂端的訊息會因為多一句、少一句變高變矮：眼前的內容不動，按鈕留在手指底下。
+  const steady = (change) =>
+    control?.closest('.st-dock')
+      ? keepPlace(
+          () => control.getBoundingClientRect().top,
+          () => keepPlace(panelTop, change)
+        )
+      : change();
+  if (pendingMessage !== undefined)
+    steady(() => message(named(about, pendingMessage, '：'), 'info', anchorId));
   const id = control?.closest('[data-appointment-card]')?.dataset
     .appointmentCard;
   const settleBusy = keepBusy(control, pendingLabel);
@@ -988,7 +1031,11 @@ async function runUiAction({
         ),
       elements.status
     ]) {
-      target?.focus({ preventScroll: target === elements.status });
+      // 黏在底部的條一直看得到：還它焦點不用捲，瀏覽器會為了讓開那個條而多捲一段。
+      target?.focus({
+        preventScroll:
+          target === elements.status || target.closest('.st-dock') !== null
+      });
       if (document.activeElement === target) return;
     }
   };
@@ -1009,16 +1056,23 @@ async function runUiAction({
             anchorId,
             action,
             onSuccess,
-            failureMessage
+            failureMessage,
+            shownElsewhere
           });
   const { error } = outcome;
-  message(
-    failureMessage === undefined
-      ? named(about, error.message, '：')
-      : named(about, failureMessage(error)),
-    'error',
-    anchorId,
-    retry
+  const elsewhere = shownElsewhere?.(error) === true;
+  // 等的時候換到別頁：寫著原因的地方看不到，頂端照常寫。
+  const aside = elsewhere && elements[activePanel]?.contains(control);
+  steady(() =>
+    message(
+      failureMessage === undefined
+        ? named(about, error.message, '：')
+        : named(about, failureMessage(error)),
+      'error',
+      elsewhere ? undefined : anchorId,
+      retry,
+      aside
+    )
   );
   // 可以重試時焦點給「重試」：先前從 body 要按 33 次 Tab 才到（WS-2）。
   restoreFocus(
@@ -1050,6 +1104,7 @@ const unsureNotes = new Map();
 
 /** 登出、換帳號：各頁填到一半的內容都不留給下一個人。 */
 function forgetDrafts() {
+  carried = undefined;
   unsureNotes.clear();
   bookingModule?.forgetContact();
   booking?.resetBooking(bookingContext);
@@ -1838,6 +1893,11 @@ function tickToday() {
 let booking;
 let bookingModule; // 樣式還沒好也有；booking 要兩樣都好才有。
 let bookingLoading;
+/**
+ * 要在建立預約頁打開的那一件：用哪一個函式、帶什麼。樣式沒抓到時留著，按「重試」載好再接；
+ * 離開那一頁、登出、又按了別的就不要了。`signIn` 是按下的那一次登入，換人就不接。
+ */
+let carried;
 const bookingContext = {
   back: () => {
     const id = previousPanel ?? 'overview';
@@ -1891,7 +1951,11 @@ function loadBooking() {
         textContent: '重試'
       });
       retry.addEventListener('click', () =>
-        page === undefined ? location.reload() : drawBooking(true)
+        page === undefined
+          ? location.reload()
+          : carried === undefined
+            ? drawBooking(true)
+            : openCarried()
       );
       note.append(' ', retry);
       bookingLoading = undefined;
@@ -1908,10 +1972,11 @@ function loadBooking() {
 function drawBooking(entered = false) {
   if (booking === undefined) {
     void loadBooking().then((page) => {
-      if (page !== undefined && activePanel === 'booking-section') {
-        page.renderBookingPage(bookingContext, true);
-        extras?.sync(state);
-      }
+      if (page === undefined || activePanel !== 'booking-section') return;
+      page.renderBookingPage(bookingContext, true);
+      extras?.sync(state);
+      // 帶過來的那一筆還沒有人接（樣式第一次沒抓到，這次是背景更新載好的）：接著帶進來。
+      if (carried !== undefined) void openCarried();
     });
     return;
   }
@@ -1957,6 +2022,7 @@ function drawPanel(id) {
     if (previousPanel === 'booking-section') {
       bookingModule?.forgetContact();
       booking?.dropTakeover(bookingContext);
+      carried = undefined;
     }
   }
   setActivePanel(id);
@@ -2132,8 +2198,13 @@ function showAppointmentsWithStatus(status, id) {
   // 先換到「找預約」頁（會用上面的篩選畫清單）；清單由舊到新分頁，直接跳到目標
   // 那一筆所在頁，不停在第 1 頁。
   openPanel('appointments-section');
-  if (id !== undefined) revealAppointmentCard(id);
-  focusRow(id, 'appointments-heading');
+  // 清單的樣式還沒載好時清單不會畫；載好後人還在這一頁才跳。
+  const land = () => {
+    if (activePanel !== 'appointments-section') return;
+    if (id !== undefined) revealAppointmentCard(id);
+    focusRow(id, 'appointments-heading');
+  };
+  if (dailyStylesReady(land)) land();
 }
 
 const showBellKind = (kind) =>
@@ -2342,75 +2413,114 @@ function openBookingWorkflow({ focusFirstField = false } = {}) {
   }, 0);
 }
 
-async function openOrdinaryBookingWorkflow(options) {
-  if (booking === undefined) openBookingWorkflow();
-  (await loadBooking())?.openBooking(bookingContext, options);
+/** `valid`：接的時候還能不能開，沒有就是一直能。 */
+function carry(open, detail, valid = () => true) {
+  carried = {
+    open,
+    detail,
+    valid,
+    signIn: calendarPilotAuthenticationGeneration()
+  };
+  return carried;
 }
-
-// 審核頁開著的時候工作臺還在後面讀資料：按得比它快時等一下，不要把那一筆丟掉。
-async function workbenchReady() {
-  for (let waited = 0; waited < 10_000; waited += 50) {
-    if (state?.workspace?.authenticated === true) return true;
-    await whenFree(new Promise((resolve) => setTimeout(resolve, 50)));
-  }
-  message('工作臺還沒讀完資料，那一筆沒有打開。請回日曆再按一次。', 'error');
-  return false;
+function sameSignIn({ signIn }) {
+  return signIn === calendarPilotAuthenticationGeneration();
 }
-
-async function setBookingSuggestion(detail) {
-  if (!(await workbenchReady())) return;
-  if (
-    !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
-    // 看不懂的事件沒有客人；時段不能約時也沒有時間，都由人填。
-    !/^[A-Za-z0-9_-]{1,128}$/.test(String(detail?.patientId ?? 0)) ||
-    !/^[A-Za-z0-9_-]{1,128}$/.test(String(detail?.candidateId ?? '')) ||
-    typeof (detail?.patientName ?? '') !== 'string' ||
-    Number.isNaN(Date.parse(String(detail?.startsAt ?? 0)))
-  )
-    return;
-
+async function openCarried() {
+  const mine = carried;
   if (booking === undefined) openBookingWorkflow();
   const page = await loadBooking();
+  if (page === undefined || carried !== mine) return;
+  carried = undefined;
   // 載入期間登出了：不把客人帶給下一個人。
-  if (page !== undefined && state?.workspace?.authenticated === true)
-    await page.openSuggestion(bookingContext, detail);
+  if (
+    sameSignIn(mine) &&
+    state?.workspace?.authenticated === true &&
+    mine.valid()
+  )
+    await page[mine.open](bookingContext, mine.detail);
+}
+
+function openOrdinaryBookingWorkflow(options) {
+  carry('openBooking', options);
+  return openCarried();
+}
+
+/**
+ * 日曆審核帶過來的那一筆。審核頁開著的時候工作臺還在後面讀資料，按得比它快就等它讀完再打開，
+ * 不管要多久；登出、換人、又按了另一筆，或按了上一頁換去別頁就不接。
+ */
+async function openFromReview(open, detail, valid) {
+  const mine = carry(open, detail, valid);
+  // 讀好以前還沒有人在看換頁（initWorkspaceTabs）。
+  const left = () => {
+    if (carried === mine) carried = undefined;
+  };
+  window.addEventListener('hashchange', left, { once: true });
+  while (state?.workspace?.authenticated !== true) {
+    await whenFree(new Promise((resolve) => setTimeout(resolve, 50)));
+    if (carried !== mine) return;
+    if (!sameSignIn(mine)) break;
+  }
+  window.removeEventListener('hashchange', left);
+  if (sameSignIn(mine) && valid()) await openCarried();
+  else carried = undefined;
+}
+
+function setBookingSuggestion(detail) {
+  return openFromReview(
+    'openSuggestion',
+    detail,
+    () =>
+      hasPermission(state, PERMISSIONS.CREATE_BOOKING) &&
+      // 看不懂的事件沒有客人；時段不能約時也沒有時間，都由人填。
+      OPAQUE_ID.test(String(detail?.patientId ?? 0)) &&
+      OPAQUE_ID.test(String(detail?.candidateId ?? '')) &&
+      typeof (detail?.patientName ?? '') === 'string' &&
+      !Number.isNaN(Date.parse(String(detail?.startsAt ?? 0)))
+  );
 }
 
 // 日曆審核按「新增這筆預約」：候選編號、事件的時間與伺服器讀出來的標題資料。
 // 只經過這個事件（記憶體）；不放進網址、瀏覽器儲存或 console。
 const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-async function setBookingTakeover(detail) {
+function setBookingTakeover(detail) {
   const prefill = detail?.prefill;
-  if (!(await workbenchReady())) return;
-  if (
-    !isInternalTestBookingEnabled() ||
-    !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
-    !OPAQUE_ID.test(String(detail?.candidateId ?? '')) ||
-    Number.isNaN(Date.parse(String(detail?.startsAt ?? ''))) ||
-    (prefill !== undefined &&
-      !(
-        ['initial', 'follow_up'].includes(prefill.bookingKind) &&
-        typeof prefill.name === 'string' &&
-        /^\d{8,20}$/.test(String(prefill.phoneDigits)) &&
-        isPatientBirthMonthDay(String(prefill.birthMonthDay))
-      ))
-  )
-    return;
-  if (booking === undefined) openBookingWorkflow();
-  const page = await loadBooking();
-  // 載入期間登出了：不把客人帶給下一個人。
-  if (page !== undefined && state?.workspace?.authenticated === true)
-    await page.openTakeover(bookingContext, detail);
+  return openFromReview(
+    'openTakeover',
+    detail,
+    () =>
+      isInternalTestBookingEnabled() &&
+      hasPermission(state, PERMISSIONS.CREATE_BOOKING) &&
+      OPAQUE_ID.test(String(detail?.candidateId ?? '')) &&
+      !Number.isNaN(Date.parse(String(detail?.startsAt ?? ''))) &&
+      (prefill === undefined ||
+        (['initial', 'follow_up'].includes(prefill.bookingKind) &&
+          typeof prefill.name === 'string' &&
+          /^\d{8,20}$/.test(String(prefill.phoneDigits)) &&
+          isPatientBirthMonthDay(String(prefill.birthMonthDay))))
+  );
 }
 
 for (const shortcut of document.querySelectorAll('[data-booking-shortcut]')) {
   shortcut.addEventListener('click', () => openOrdinaryBookingWorkflow());
 }
 
+/**
+ * 收起開著的卡片，有沒存的內容會先問。問的時候可能按了瀏覽器的上一頁、又按了別的：
+ * 收起了，而且還在剛才那一頁、還是最後那一次按的，才回 true 接著做。
+ */
+async function closedHere(press = cardPress) {
+  const from = activePanel;
+  return (
+    (cardModule === undefined || (await cardModule.closeAppointmentCard())) &&
+    activePanel === from &&
+    press === cardPress
+  );
+}
 async function shiftWeek(days) {
   // 展開的卡片有沒存的內容時先問；不收起就不換週。
-  if (cardModule !== undefined && !(await cardModule.closeAppointmentCard()))
-    return;
+  if (!(await closedHere())) return;
   setWeekAuto(false);
   setWeekStart(addDays(weekStart, days));
   renderWeek();
@@ -2418,8 +2528,7 @@ async function shiftWeek(days) {
 elements['week-prev'].addEventListener('click', () => shiftWeek(-7));
 elements['week-next'].addEventListener('click', () => shiftWeek(7));
 elements['week-today'].addEventListener('click', async () => {
-  if (cardModule !== undefined && !(await cardModule.closeAppointmentCard()))
-    return;
+  if (!(await closedHere())) return;
   setWeekAuto(true);
   setWeekStart(currentWeekStart(state, taipeiTodayDate()));
   renderWeek();
@@ -2498,11 +2607,7 @@ elements['week-view'].addEventListener('click', async (event) => {
     await module.closeAppointmentCard();
     return;
   }
-  if (
-    module.openCardId() !== undefined &&
-    !(await module.closeAppointmentCard())
-  )
-    return;
+  if (!(await closedHere(press))) return;
   setWeekOpenId(id);
   renderWeek();
   // 展開的過程中週格若被別處重畫，卡片會接到已經換掉的那一列：再接一次。
@@ -2540,7 +2645,7 @@ async function loadCard() {
   }
 }
 
-// 卡片裡取消、加上注意、到診改回的送出：路徑與內文各自一條，結果訊息寫明是哪一位。
+// 卡片裡取消、加上注意、改回還沒到診的送出：路徑與內文各自一條，結果訊息寫明是哪一位。
 const CARD_ACTIONS = {
   cancel: {
     path: 'cancel',
@@ -2561,23 +2666,23 @@ const CARD_ACTIONS = {
   revert: {
     path: 'arrival-correction',
     pending: '處理中…',
-    working: `正在把到診改回${APPOINTMENT_STATUS_LABELS.confirmed}，請稍候。`,
+    working: '正在改回還沒到診，請稍候。',
     // 到診會把「要打電話」那一件結掉；舊版伺服器不回這一欄，也不會放回，照舊提醒。
     done: (who) =>
-      `${who}已改回${APPOINTMENT_STATUS_LABELS.confirmed}。` +
+      `${who}已改回還沒到診。` +
       (contactReopened === true
         ? '要打電話通知客人的那一件已回到「要聯絡的客人」。'
         : contactReopened === false
           ? ''
           : '如果還沒通知客人新時間，請記得打電話。'),
-    failed: '未改回',
+    failed: '沒有改回還沒到診',
     body: ({ reasonCode }) => {
       contactReopened = undefined;
       return { reasonCode };
     }
   }
 };
-// 到診改回的回應：那一件有沒有回到「要聯絡的客人」。
+// 改回還沒到診的回應：那一件有沒有回到「要聯絡的客人」。
 let contactReopened;
 function runCardAction(kind, id, payload, control) {
   const plan = CARD_ACTIONS[kind] ?? cardModule.CARD_PLANS[kind];
@@ -2611,6 +2716,8 @@ function runCardAction(kind, id, payload, control) {
       `${plan.failed}：${(error.code === 'CONFLICT' && !error.reason && plan.conflict) || error.message}`
   });
 }
+const keptMessage = (id) =>
+  `${appointmentTarget(state, id)}還有沒存的內容，先幫你留著；再打開這一筆就會接回來。`;
 const cardDeps = {
   getState: () => state,
   confirm: (text, options) => confirmDialog(text, options),
@@ -2626,10 +2733,12 @@ const cardDeps = {
   // 換頁、換篩選讓那一列不見：換頁清掉舊訊息之後、捲動之前就說，捲完才說會蓋住標題。
   parked: (id) => {
     keptCards.add(id);
-    message(
-      `${appointmentTarget(state, id)}還有沒存的內容，先幫你留著；再打開這一筆就會接回來。`,
-      'info'
-    );
+    message(keptMessage(id), 'info');
+  },
+  // 問「收起來嗎？」時換了頁，先收著了，才選「不存」：那一句收掉，離開時也不再問。
+  dropped: (id) => {
+    keptCards.delete(id);
+    if (elements.status.textContent === keptMessage(id)) clearStatus();
   },
   run: runCardAction
 };
@@ -2661,10 +2770,7 @@ async function openCardFor(id, press = ++cardPress) {
   const shown = cardRow(id);
   if (shown === undefined) return false;
   // 開著別張、有沒存的內容會先問。
-  if (
-    !shown.classList.contains('is-open') &&
-    !(await module.closeAppointmentCard())
-  )
+  if (!shown.classList.contains('is-open') && !(await closedHere(press)))
     return false;
   const row = cardRow(id);
   const appointment = state.appointments.find((item) => item.id === id);
@@ -2701,9 +2807,7 @@ onRows('click', async (event) => {
 // ---- 今天頁：前一天、後一天、選日期 ----
 async function showDay(day) {
   const next = day === taipeiTodayDate() ? undefined : day;
-  if (next === viewDay) return;
-  if (cardModule !== undefined && !(await cardModule.closeAppointmentCard()))
-    return;
+  if (next === viewDay || !(await closedHere())) return;
   viewDay = next;
   endedOpen = undefined;
   renderSummary();
@@ -2863,7 +2967,7 @@ async function runBatch(event) {
   if (notDue !== undefined) return message(`未處理：${notDue}`, 'error');
   // 寫出是哪幾位、哪些時段：確認框的遮罩蓋住清單，無法對照（N7）。
   const confirmed = await confirmDialog(
-    `${verb}以下 ${ids.length} 筆預約：${ids.map((id) => appointmentTarget(state, id)).join('、')}。時段會一併釋放，此動作會逐筆寫入稽核。`,
+    `${verb}以下 ${ids.length} 筆預約：${ids.map((id) => appointmentTarget(state, id)).join('、')}。時段會一併釋放，每一筆都會留下操作紀錄。`,
     {
       danger: true,
       title: `${verb} ${ids.length} 筆預約？`,
@@ -2968,11 +3072,8 @@ onFollowUpClick(async (event) => {
 onFollowUpClick(async (event) => {
   const book = event.target.closest('[data-follow-up-book]');
   if (book === null) return;
-  if (booking === undefined) openBookingWorkflow();
-  (await loadBooking())?.openFollowUp(
-    bookingContext,
-    book.dataset.followUpBook
-  );
+  carry('openFollowUp', book.dataset.followUpBook);
+  await openCarried();
 });
 
 /**
@@ -3052,7 +3153,7 @@ onRows('click', async (event) => {
     await runCardAction(action, id, {}, button);
     return;
   }
-  // 改期、取消、加上注意、到診改回、「待櫃台確認」：都在展開的卡片裡開一個面板，寫明原因再送出。
+  // 改期、取消、加上注意、改回還沒到診、「待櫃台確認」：都在展開的卡片裡開一個面板，寫明原因再送出。
   if (action === 'reschedule') {
     // 選「繼續填」時開著的仍是別人的卡片，改期面板不能開在那裡。
     if (await openCardFor(id))
@@ -3172,9 +3273,7 @@ onRows('click', async (event) => {
         title: '刪除預約紀錄？',
         confirmLabel: '刪除紀錄',
         cancelLabel: '返回',
-        ...(needsAuthorization
-          ? { secret: { label: '管理者提供的授權碼' } }
-          : {})
+        ...(needsAuthorization ? { secret: { label: '主管給的授權碼' } } : {})
       }
     );
     if (answer === undefined) return;
@@ -3393,6 +3492,8 @@ onRows('submit', async (event) => {
   const slotId = data.get('slotId');
   const changeRequestedBy = data.get('changeRequestedBy');
   const id = form.dataset.rescheduleForm;
+  // 沒約成會重讀時段，選的那一格可能就不在了：先記下是幾點。
+  const wanted = state.slots.find((slot) => slot.id === slotId)?.startsAt;
   const done = await runUiAction({
     control: event.submitter,
     about: appointmentTarget(state, id),
@@ -3416,7 +3517,9 @@ onRows('submit', async (event) => {
     // 寫出是誰、改到哪個時段：這一列會因時間排序移位，員工要能核對（N2）。
     onSuccess: () =>
       message(`預約已改期：${appointmentTarget(state, id)}。`, 'success'),
-    failureMessage: (error) => `未改期：${error.message}`
+    // 前面寫的是原本的時段：被約走的是新選的那一個，要寫出來。
+    failureMessage: (error) =>
+      `未改期：${wanted && isSlotTaken(error) ? `${datedLabel(wanted)}${formatTime(wanted)} 剛被約走了，請改選別的時段。` : error.message}`
   });
   if (!done) return;
   await cardModule?.closeAppointmentCard({ force: true, only: id });

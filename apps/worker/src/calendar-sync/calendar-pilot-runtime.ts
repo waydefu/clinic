@@ -986,8 +986,8 @@ export class CalendarPilotRuntime {
   }
 
   /**
-   * `failure` marks a run that ended early: its own 'syncing' becomes
-   * 'degraded'. `retainOwner` keeps the owner for an unknown write outcome.
+   * `failure` marks a run that ended early: its own 'syncing' or 'healthy'
+   * becomes 'degraded'. `retainOwner` keeps the owner for an unknown write outcome.
    */
   private async release(
     owner: string,
@@ -1009,8 +1009,11 @@ export class CalendarPilotRuntime {
         ? this.healthBeforeLease.get(owner)
         : undefined;
       this.healthBeforeLease.delete(owner);
-      // Only replace our own 'syncing'; a sync commit or failure already set the real value.
+      // Only replace our own 'syncing'; a sync commit or failure already set the
+      // real value. A run that ended early after such a commit is not healthy: a
+      // full read stores its new token before it reads some events alone.
       const syncing = configuration['health'] === 'syncing';
+      const healthy = configuration['health'] === 'healthy';
       const fields = {
         ...(failure?.retainOwner === true
           ? {}
@@ -1019,7 +1022,7 @@ export class CalendarPilotRuntime {
               workerLeaseExpiresAt: null,
               workerLeaseAcquiredAt: null
             }),
-        ...(syncing && failure !== undefined
+        ...((syncing || healthy) && failure !== undefined
           ? { health: 'degraded', lastErrorCode: failure.code }
           : syncing && restore !== undefined
             ? { health: restore }

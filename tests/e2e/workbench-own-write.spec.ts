@@ -310,8 +310,8 @@ const FLOWS: Record<string, Flow> = {
       await expect(dialog).toContainText('更正理由');
       await reason(page);
     }),
-    said: '李俊傑 10月16日（三）10:00 已更正爽約，稽核已留存。',
-    refusal: `李俊傑 10月16日（三）10:00 未更正：${REASON}`
+    said: '李俊傑 10月16日（三）10:00 已從爽約改成已約，並留下操作紀錄。',
+    refusal: `李俊傑 10月16日（三）10:00 沒有從爽約改成已約：${REASON}`
   },
   取消預約: {
     panel: 'appointments-section',
@@ -366,11 +366,11 @@ const FLOWS: Record<string, Flow> = {
     said: '已補記',
     refusal: `張雅婷 10月16日（三）11:00 未更新健保卡註記：${REASON}`
   },
-  到診改回: {
+  改回還沒到診: {
     panel: 'appointments-section',
     send: panel('c', 'revert_arrival', 'revert'),
-    said: '已改回已約',
-    refusal: `林淑芬 10月16日（三）13:30 未改回：${REASON}`
+    said: '已改回還沒到診。',
+    refusal: `林淑芬 10月16日（三）13:30 沒有改回還沒到診：${REASON}`
   },
   加上注意: {
     panel: 'appointments-section',
@@ -550,7 +550,9 @@ const FLOWS: Record<string, Flow> = {
       await confirmIn(page).click();
     },
     said: '營業時間已發布',
-    status: '#schedule-toolbar-status'
+    status: '#schedule-toolbar-status',
+    // 沒發布成的原因在發布列上，頂端那一份給報讀。
+    refused: '#status'
   },
   存公告: {
     panel: 'communications-section',
@@ -1105,7 +1107,7 @@ test.describe('打開卡片要等的時候，清單重畫了', () => {
         await way.go(page);
         await expect.poll(() => asked).toBe(true);
         const card = way.card(page);
-        const old = (await card.elementHandle())!;
+        const old = await card.elementHandle();
         await page.locator('#sync-refresh').dispatchEvent('click');
         await expect
           .poll(() => old.evaluate((node) => node.isConnected))
@@ -1132,7 +1134,7 @@ test.describe('打開卡片要等的時候，清單重畫了', () => {
     await openCard(inToday(page, 'a'));
     await inToday(page, 'a').locator('.appt-note-input').fill('要輪椅');
     const next = inToday(page, 'c');
-    const old = (await next.elementHandle())!;
+    const old = await next.elementHandle();
     await byName(next);
     await expect(page.locator('.confirm-dialog[open]')).toBeVisible();
     await held.answer();

@@ -383,7 +383,7 @@ describe('本週頁畫什麼', () => {
       ...options,
       notes: { early: true, gap }
     });
-    expect(cut).toContain(`不是全部。${gap}。`);
+    expect(cut.replace(/<[^>]+>/g, '')).toContain(`不是全部。${gap}。`);
     expect(loading).toContain('預約太多');
   });
 

@@ -60,9 +60,9 @@ Routes being mounted is not production, real-data or deployment authority.
 - `POST /v1/business-delivery/exports/:exportId/revoke`
 - `POST /v1/business-delivery/retention/archive`
 - `POST /v1/business-delivery/retention/restore`
-- `GET /v1/business-delivery/retention/identity-candidates`
-- `GET /v1/business-delivery/retention/identity-reviews` (newest 20; `hasMore` says whether others are not listed)
-- `POST /v1/business-delivery/retention/patient-search` (manager or system_admin session + CSRF; strict JSON body `{ q: string }`, never a URL query parameter; newest 20, `hasMore` as above)
+- `GET /v1/business-delivery/retention/identity-candidates` (`label` on the record and on each candidate: name, last 3 phone digits, birth month and day; absent when the name cannot be read)
+- `GET /v1/business-delivery/retention/identity-reviews` (newest 20, each with the same `label`; `hasMore` says whether others are not listed)
+- `POST /v1/business-delivery/retention/patient-search` (manager or system_admin session + CSRF; strict JSON body `{ q: string }`, never a URL query parameter; newest 20, `label` and `hasMore` as above)
 - `POST /v1/business-delivery/retention/confirm-identity`
 - `POST /v1/business-delivery/retention/permanent-delete`
 - `POST /v1/business-delivery/retention/legal-hold`
@@ -199,8 +199,9 @@ separate `/v1/bookings/:id/…` routes.
 `serviceId`, `bookingKind` and these optional fields: `serviceIds`, `intake`
 (the minimised patient details: name, phone, birth month and day, nationality),
 `patientNote` (at most 120 characters, staff-only on read) and the staff-only
-`onBehalfPatientId`, `consultantId`, `noticeChannel`, `preLaunchPatient` and
-`calendarCandidateId`. It omits email, actor, role, client `patientId`, client
+`onBehalfPatientId`, `consultantId`, `noticeChannel`, `preLaunchPatient`,
+`calendarCandidateId`, `noteTags` and `noteText` (the counter note, at most 120
+characters, stored in the same write as the booking). It omits email, actor, role, client `patientId`, client
 timestamp, policy version, medical notes, diagnosis, uploaded images and
 social-message transcripts. `onBehalfPatientId` is the staff-only opaque owner
 for an IP-001 internal-test create; a verified patient identity always wins, and
@@ -250,8 +251,11 @@ retry is refused with a `CONFLICT` without a reason.
 `ListAppointmentsResponseSchema`) returns at most 50 rows per call (`limit`
 1–50, default 50) from 7 days before now with no upper bound, ordered by
 `startsAt` then ID, with archived-patient rows skipped. Scope is `mine` for a
-patient and `clinic` for staff. The body stays `{ appointments }` (a strict
-schema, so no top-level field is added to it). On the staff `clinic` scope each
+patient and `clinic` for staff. The body is `{ appointments }`, plus `unreadableCount` on the
+staff `clinic` scope when stored bookings within the page could not be read and
+are left out: add the pages up, and read it as "at least", because a booking
+without a start time is not found by the query at all. The work lists
+(`range=overdue` and `undecided`) never carry it. On the staff `clinic` scope each
 row also carries `patient: { name, phone }` (full name and phone digits; no
 birth date), added only after the `read_appointment` check passes and never on
 `mine` (STAFF-LIST-PATIENT-DISPLAY-2026-11-23). When rows remain after the page, the
@@ -448,16 +452,38 @@ Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
 `PATIENT_IDENTITY_AMBIGUOUS`, `FOLLOW_UP_ALREADY_SCHEDULED`,
 `FOLLOW_UP_NOT_ENTITLED`, `FOLLOW_UP_NEEDS_PATIENT_LIST`,
 `PATIENT_LEGAL_HOLD`, `PATIENT_NOT_ARCHIVED`,
-`PATIENT_RETENTION_PERIOD_ACTIVE`, `PATIENT_ALREADY_ARCHIVED`,
+`PATIENT_RETENTION_PERIOD_ACTIVE`, `PATIENT_ALREADY_ARCHIVED`, `PATIENT_ARCHIVED`,
 `SYNTHETIC_PATIENT_ALREADY_BOOKED`, `CALENDAR_TAKEOVER_TIME_DIFFERS`,
 `CALENDAR_TAKEOVER_EVENT_CHANGED`, `CALENDAR_TAKEOVER_EVENT_IN_USE`,
 `CALENDAR_TAKEOVER_NOT_AVAILABLE`, `PATIENT_ACTIVE_RECORD_EXISTS`,
 `PATIENT_MERGE_BOOKING_LIMIT`, `PATIENT_MERGE_FOLLOW_UPS_CONFLICT`,
 `PATIENT_MERGE_OTHER_ACTIVE_RECORD`, `PATIENT_RECORD_MERGED`,
 `PATIENT_RECORD_UNREADABLE`, `IDENTITY_REVIEW_OLD_RECORD_EXISTS`,
-`IDENTITY_REVIEW_RECORD_LIMIT`, `FOLLOW_UP_NEWER_VISIT`) are sent only to a
+`IDENTITY_REVIEW_RECORD_LIMIT`, `FOLLOW_UP_NEWER_VISIT`, `FOLLOW_UP_CHANGED`, `CONSULTANT_CHANGED`,
+`CALENDAR_TAKEOVER_NOTICE_CHANGED`) are sent only to a
 signed-in manager, front-desk or system_admin caller; anonymous and patient callers keep the
 generic message and status. No message carries an id, name or phone.
+
+Two people change one booking (OWNER-ANSWERS-2026-12-28): the first one counts.
+A request may say what its screen showed, and is refused with nothing written
+when that is no longer so. The message says what the booking is now.
+
+| Field | Routes | Compared with | Reason (409) |
+| --- | --- | --- | --- |
+| `seen: { slotId, status }` | cancel, arrive, complete, complete-without-card, no-show, reschedule, delete | the stored time and status, never the note or the consultant | `APPOINTMENT_CHANGED` |
+| `seenFollowUp: { decision, dueAt } \| null` | follow-up | the stored instruction; asking for what is already stored passes | `FOLLOW_UP_CHANGED` |
+| `seenConsultantId: id \| null` | consultant | the stored consultant; asking for the same one passes | `CONSULTANT_CHANGED` |
+
+All three are optional and absent means not compared, so a page opened earlier
+works as before. They are not part of the idempotency hash, and a recorded key
+is answered with its first result before anything is compared: a retry of a
+request that did go through is never taken for somebody else's change.
+`APPOINTMENT_CHANGED` also reaches the patient who owns the booking, after the
+ownership check; the other two only staff. Requests are strict, so deploy the API
+before a page that sends these. To roll back, take the page back first and then
+the API: an older API answers `seen` with a 400, which stops online cancelling and
+moving, also for a page that was left open until it is loaded again. `seenRecordedAt` on the Calendar takeover
+acknowledgement is accepted and not compared yet.
 
 `PHONE_ACTIVE_BOOKING_LIMIT` (409, OR-22) means the phone already has one
 unattended appointment ahead, however the same Taiwan mobile was written
@@ -466,6 +492,12 @@ staff included. Moving a past appointment to a future slot and restoring a
 no-show that is still ahead are judged the same way. When the stored state
 cannot prove that the phone is free, every caller gets the generic 409 without
 a reason.
+
+A schedule publication that adds a day off, extra hours or a closed time on a
+date already over in Taipei is refused with `VALIDATION_FAILED` and a sentence of
+its own, without a reason code. Today may be added. A past entry of the published
+schedule may stay as it is; changing it, or adding another on that day, is
+refused too. A busy time adopted through Calendar review is not judged.
 
 `correlationId` is opaque and must never be a phone number, email address,
 calendar event ID, access token or patient identifier.
@@ -533,4 +565,4 @@ writers or claim that this local source change performs that transition.
 
 ## Paused booking page: what staff can still read (OWNER-ANSWERS-2026-12-17)
 
-While `platform_controls/maintenance` says `underMaintenance: true` (a well-formed document), every route is 503 except `GET /v1/health*` and the handlers marked `@ReadableDuringMaintenance()`: `GET /v1/bookings`, `GET /v1/bookings/:id`, `GET /v1/contacts`, `GET /v1/consultants`, `GET /v1/schedule`, `GET /v1/calendar-session/me` and `GET /v1/calendar-session/client-config`. A marked read answers with `X-Clinic-Maintenance: on`; the page is same-origin, so the browser can read the header. A marked route that customers can also reach (`bookings`, `schedule`) answers a patient, an anonymous caller or an unknown role with 503 right after authentication. HEAD, every write, login, code issue, slots and the customer lookup stay 503. Sign-out (`DELETE /v1/calendar-session`, the only handler marked `@SignOutDuringMaintenance()`) is admitted in the same states as the marked reads, so staff who can still read can always end that session; like them it is 503 when the control cannot be read. Sign-out revokes the account's sign-in on every device, and sign-in stays closed until the pause ends. An unreadable, missing or malformed control stays 503 for everything.
+While `platform_controls/maintenance` says `underMaintenance: true` (a well-formed document), every route is 503 except `GET /v1/health*` and the handlers marked `@ReadableDuringMaintenance()`: `GET /v1/bookings`, `GET /v1/bookings/:id`, `GET /v1/contacts`, `GET /v1/consultants`, `GET /v1/schedule`, `GET /v1/calendar-session/me` and `GET /v1/calendar-session/client-config`. A marked read answers with `X-Clinic-Maintenance: on`; the page is same-origin, so the browser can read the header. So does the 503 of an explicit pause, whose request was stopped before its handler ran and changed nothing; its message is `目前暫停線上預約，請來電 02-2577-1314。` (OWNER-ANSWERS-2026-12-28). A 503 whose control is unreadable, missing or malformed carries neither, and a caller must not read a pause into it. A marked route that customers can also reach (`bookings`, `schedule`) answers a patient, an anonymous caller or an unknown role with 503 right after authentication. HEAD, every write, login, code issue, slots and the customer lookup stay 503. Sign-out (`DELETE /v1/calendar-session`, the only handler marked `@SignOutDuringMaintenance()`) is admitted in the same states as the marked reads, so staff who can still read can always end that session; like them it is 503 when the control cannot be read. Sign-out revokes the account's sign-in on every device, and sign-in stays closed until the pause ends. An unreadable, missing or malformed control stays 503 for everything.

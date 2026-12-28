@@ -174,7 +174,9 @@ async function seedSlots(): Promise<void> {
 }
 
 /** An archived patient with one old completed visit, as the archive job leaves it. */
-async function seedArchivedOld(): Promise<void> {
+async function seedArchivedOld(
+  beforeArchive?: () => Promise<unknown>
+): Promise<void> {
   await directory.resolveFromIntake(
     identity,
     '2027-12-10T09:00:00.000Z',
@@ -187,6 +189,7 @@ async function seedArchivedOld(): Promise<void> {
     status: 'completed',
     startsAt: '2028-12-01T04:00:00.000Z'
   });
+  await beforeArchive?.();
   await retention.archive({
     check: PASSED_CHECK,
     idempotencyKey: 'archive-relink-old-0001',
@@ -199,8 +202,10 @@ async function seedArchivedOld(): Promise<void> {
 }
 
 /** Archived old record plus a flagged provisional record with one booking. */
-async function seedFlagged(): Promise<void> {
-  await seedArchivedOld();
+async function seedFlagged(
+  beforeArchive?: () => Promise<unknown>
+): Promise<void> {
+  await seedArchivedOld(beforeArchive);
   const prepared = await directory.prepareIntake(
     identity,
     REQUESTED_AT,
@@ -698,7 +703,9 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
       reasonCode: 'other'
     });
     await expectRejectedUnchanged(confirmCommand());
-    await expect(retention.identityCandidates(PENDING_ID)).resolves.toEqual({
+    await expect(
+      retention.identityCandidates(PENDING_ID)
+    ).resolves.toMatchObject({
       patientId: PENDING_ID,
       candidates: []
     });
@@ -831,8 +838,9 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
     };
     /** The archived record has a follow-up instruction and two bookings. */
     const seedOverLimit = async () => {
-      await seedFlagged();
-      await instruct(OLD_APPOINTMENT_ID, 'relink-limit-old-0001');
+      await seedFlagged(() =>
+        instruct(OLD_APPOINTMENT_ID, 'relink-limit-old-0001')
+      );
       await db
         .collection(COLLECTIONS.patientBookingGuards)
         .doc(OLD_ID)
@@ -928,17 +936,39 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
 });
 
 describe('identity candidates for the manager', () => {
-  it('lists only opaque ids, dates and the hold flag for a flagged record', async () => {
+  // OWNER-ANSWERS-2026-12-28：兩位並排寫姓名、電話末 3 碼、生日，核對的人才看得出是誰。
+  it('says who the record and each candidate are, and never the whole phone', async () => {
     await seedFlagged();
+    const label = [NAME, `電話末 3 碼 ${PHONE.slice(-3)}`, '生日 02-29'].join(
+      '\u3000'
+    );
     const result = await retention.identityCandidates(PENDING_ID);
     expect(result).toEqual({
       patientId: PENDING_ID,
+      label,
       candidates: [
-        { patientId: OLD_ID, archivedAt: ARCHIVE_AT, legalHold: false }
+        { patientId: OLD_ID, label, archivedAt: ARCHIVE_AT, legalHold: false }
       ]
     });
-    expect(JSON.stringify(result)).not.toContain(NAME);
     expect(JSON.stringify(result)).not.toContain(PHONE);
+    // Nothing about who they are is written down anywhere.
+    const logs = await db.collection(RETENTION_COLLECTIONS.log).get();
+    expect(JSON.stringify(logs.docs.map((item) => item.data()))).not.toContain(
+      NAME
+    );
+  });
+
+  it('gives another name another label, and none when the name is lost', async () => {
+    await seedFlagged();
+    await patientDoc(OLD_ID).update({ name: '合成患者舊名' });
+    const { label, candidates } =
+      await retention.identityCandidates(PENDING_ID);
+    expect(candidates[0]?.label).toContain('合成患者舊名');
+    expect(candidates[0]?.label).not.toBe(label);
+    await patientDoc(OLD_ID).update({ name: '' });
+    expect(
+      (await retention.identityCandidates(PENDING_ID)).candidates[0]
+    ).not.toHaveProperty('label');
   });
 
   it('answers not found for an unflagged, retired or unknown record', async () => {

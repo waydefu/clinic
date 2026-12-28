@@ -7,7 +7,8 @@
  *
  * 排版取捨：正文 65 字元寬（長文的可讀行長），行高 1.8（中文字距較密，
  * 比英文長文需要更多行距），標題與段落之間留出明確層級，讓人能用掃的找到
- * 「我的權利」那一節。 */
+ * 「您可以要求什麼」那一節。字級一律用 rem：在瀏覽器或手機把字調大時，這一頁
+ * 也要跟著變大。 */
 
 :root {
   --policy-bg: #f5efe3;
@@ -59,10 +60,12 @@
   color: var(--policy-ink);
   font-family:
     'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.8;
   margin: 0;
   padding: 0 16px 48px;
+  /* 一段的最後一行不要只剩一個字；不支援的瀏覽器照原本的方式換行。 */
+  text-wrap: pretty;
 }
 
 /* 跳到主要內容：只有鍵盤聚焦時才出現。長文件尤其需要它。 */
@@ -121,30 +124,30 @@
 .policy-brand {
   color: var(--policy-forest);
   display: block;
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 700;
 }
 
 .policy-brand-en {
   color: var(--policy-muted);
   display: block;
-  font-size: 14px;
+  font-size: 0.875rem;
   letter-spacing: 0.18em;
   margin-block-start: 2px;
 }
 
 /* 跳到最下面：是一個動作，不是一段行文裡的連結，所以給它邊框與 44px 的可點高度
-   ——不要讓「可以按的東西」只剩底線當線索。 */
+   ——不要讓「可以按的東西」只剩底線當線索。字放大到比畫面寬時換行，圓角因此用
+   固定的半徑，兩行也不會切到字。 */
 .policy-jump {
   align-items: center;
   border: 1px solid var(--policy-line);
-  border-radius: 999px;
+  border-radius: 22px;
   display: inline-flex;
-  font-size: 14px;
+  font-size: 0.875rem;
   min-height: 44px;
-  padding: 0 16px;
+  padding: 4px 16px;
   text-decoration: none;
-  white-space: nowrap;
 }
 
 .policy-jump:hover {
@@ -152,7 +155,7 @@
 }
 
 .policy-title {
-  font-size: 28px;
+  font-size: 1.75rem;
   line-height: 1.4;
   margin: 32px 0 16px;
 }
@@ -173,7 +176,7 @@
 
 .policy-meta dt {
   color: var(--policy-muted);
-  font-size: 14px;
+  font-size: 0.875rem;
   letter-spacing: 0.08em;
 }
 
@@ -197,7 +200,7 @@
 }
 
 .policy-notice h2 {
-  font-size: 17px;
+  font-size: 1.0625rem;
   margin: 0 0 8px;
 }
 
@@ -216,7 +219,7 @@
 }
 
 .policy-main h2 {
-  font-size: 20px;
+  font-size: 1.25rem;
   margin: 0 0 12px;
 }
 
@@ -230,20 +233,29 @@
   padding-left: 24px;
 }
 
-.policy-definitions dt {
+/* 存多久：手機一項一段，寬螢幕分成「什麼資料」與「存多久」兩欄。 */
+.policy-main .policy-keep {
+  list-style: none;
+  padding: 0;
+}
+
+.policy-keep li {
+  border-bottom: 1px solid var(--policy-line);
+  margin: 0;
+  padding: 12px 0;
+}
+
+.policy-keep strong {
   color: var(--policy-forest);
-  font-weight: 700;
-  margin-top: 16px;
+  display: block;
 }
 
-.policy-definitions dd {
-  margin: 4px 0 0;
-}
-
-/* 「這一項還沒定案」的說明。刻意不做成警告色：它是誠實揭露，不是錯誤。 */
-.policy-pending {
-  color: var(--policy-muted);
-  font-size: 14px;
+/* 電話、日期、法定編號與還沒填的空格各是一整塊，連同後面的標點：放不下就整塊換到下一行；只有比
+   整行還寬（放大文字）時才在塊內換行。預約頁的彈窗用同樣的兩個 class。 */
+.phone,
+.whole {
+  display: inline-block;
+  max-width: 100%;
 }
 
 /* 同意區。長文的終點要看得出「這裡是要做決定的地方」，所以給它自己的表面色
@@ -303,7 +315,7 @@
 .policy-footer {
   border-top: 1px solid var(--policy-line);
   color: var(--policy-muted);
-  font-size: 14px;
+  font-size: 0.875rem;
   margin-top: 48px;
   padding-top: 24px;
 }
@@ -329,9 +341,17 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
+@media (min-width: 40rem) {
+  .policy-keep li {
+    display: grid;
+    gap: 24px;
+    grid-template-columns: 14rem 1fr;
+  }
+}
+
 @media (max-width: 30rem) {
   .policy-title {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
 
   .policy-meta {

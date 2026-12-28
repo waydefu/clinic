@@ -1,7 +1,7 @@
 // 查詢視窗裡查到預約之後的事：畫卡片、改期、取消。查到或約好之後才用到，和
 // patient-booking-cards.js 一起延後載入，不進首屏。`app` 是 patient-app.js 交出來的
 // 目前狀態與共用動作；狀態仍只有那一份，這裡不另存。
-import { isSlotLost, isSlotTaken, userErrorMessage } from './api-client.js';
+import { httpTransportError, isSlotLost, isSlotTaken } from './api-client.js';
 import { BOOKING_KIND_LABELS, CLINIC } from './constants.js';
 import { managedCardHtml, returnInviteHtml } from './patient-booking-cards.js';
 import { patientRescheduleTargets } from './patient-booking-management.js';
@@ -20,18 +20,21 @@ const unsureText = (action) =>
   `還不確定有沒有${UNSURE[action]}。請按「重試」，不會重複；離開了請來電 ${CLINIC.phoneDisplay}。`;
 
 // 暫時性錯誤與名額被搶顯示伺服器的中文訊息；「請來電」只留給其餘被拒的情況。
-const managedFailure = (verb) => (error) =>
-  error.message.includes('已取消')
-    ? '這筆預約已取消。'
-    : isSlotTaken(error)
-      ? '這個時段不能約了，請選別的。'
-      : error.retryable ||
-          // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
-          // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
-          isSlotLost(error) ||
-          error.message.includes('3 個月')
-        ? userErrorMessage(error)
-        : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
+const managedFailure = (verb, words) => (error) =>
+  // 伺服器那一句寫的是現在的時間，或已經取消。
+  error.reason === 'APPOINTMENT_CHANGED'
+    ? words(error)
+    : error.message.includes('已取消')
+      ? '這筆預約已取消。'
+      : isSlotTaken(error)
+        ? '這個時段不能約了，請選別的。'
+        : error.retryable ||
+            // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
+            // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
+            isSlotLost(error) ||
+            error.message.includes('3 個月')
+          ? words(error)
+          : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
 
 let styles;
 // 只有查到預約才用得到的樣式，跟著這個模組一起到，不佔首屏。沒下載到就不記住，
@@ -71,7 +74,7 @@ export async function createManagedCards(app) {
         item.id === id && item.action === action && item.who === asPatient()
     )
       ? unsureText(action)
-      : managedFailure(verb)(error);
+      : managedFailure(verb, app.failureWords)(error);
   // 正在挑新時段的那一筆，與看到哪個月、哪一天；重畫卡片不會跳回第一天。
   let picking;
 
@@ -121,15 +124,18 @@ export async function createManagedCards(app) {
     });
     const view = picking;
     const appointment = app.managed.find((item) => item.id === view.id);
-    const targets = patientRescheduleTargets(
-      app.state,
-      appointment,
-      Date.now()
-    );
-    // 按下去時以畫面上這一份為準：背景重讀不會重畫這裡。
-    view.targets = targets;
     const [{ key: day }] = groupSlotsByDate([appointment]);
+    // 每次都從現在的時段表算：背景重讀過，點別的日期或月份就是新的清單。按下時段時
+    // 以畫面上這一份為準。
     const draw = () => {
+      const targets = patientRescheduleTargets(
+        app.state,
+        appointment,
+        Date.now()
+      );
+      // 一格都不剩：整張卡片重畫，說沒有別的時段可改。
+      if (targets.length === 0) return pick();
+      view.targets = targets;
       app.drawCalendar(view, targets);
       // 原本那天還有別的時段可選時，格子上標出來。
       const cell = dates.querySelector(`[data-slot-date="${day}"]`);
@@ -145,6 +151,7 @@ export async function createManagedCards(app) {
     draw();
     app.bindCalendar(view, () => {
       draw();
+      if (!host.isConnected) return;
       // 小螢幕上時段在月曆下面：換一天就把它帶進畫面，不用自己往下捲。
       showNow(host.lastElementChild);
     });
@@ -224,19 +231,17 @@ export async function createManagedCards(app) {
   }
 
   // 伺服器回一筆預約（線上）或整份狀態（本機）：兩種都把卡片換成新的。
-  // 回傳 false 表示期間換了人，後面都不能再動。
-  async function applied(appointment, result, patch, context) {
+  function applied(appointment, result, patch) {
     if (app.isContractBooking(result)) {
+      app.dropSlot(patch.slotId);
       app.rememberManagedAppointment({ ...appointment, ...patch });
-      await app.refreshPublishedGrid(context);
-      return app.currentPatientContext(context);
+      return;
     }
     app.state = result.state;
     app.managed = app.managed.map((item) =>
       item.id === result.appointment.id ? result.appointment : item
     );
     render();
-    return true;
   }
 
   // 完成頁那一筆以伺服器的答覆為準，查詢視窗換了人也照樣更新；只動完成頁。按過
@@ -314,14 +319,45 @@ export async function createManagedCards(app) {
       // 看不到現在的樣子就還是不知道；明確說查不到的，照常送出去問。
       if (error.retryable || error.code === 'AUTHENTICATION_REQUIRED')
         throw error;
-      return {};
+      return { status: '' };
     });
+    // 回了成功、內容卻是空的或斷掉：一樣看不到，還是不知道。
+    if (typeof now?.status !== 'string')
+      throw httpTransportError({ status: 503 });
     const done =
       action === 'cancel'
         ? now.status === 'cancelled'
         : now.status === 'confirmed' &&
           now.slotId === JSON.parse(body).targetSlotId;
     return done ? now : undefined;
+  }
+
+  // 按下去時畫面上寫的時段與狀態。診所先改過的話伺服器不做，並說現在是什麼
+  //（OWNER-ANSWERS-2026-12-28）。
+  const seenOn = ({ slotId, status }) =>
+    app.apiMode && slotId !== undefined && status !== undefined
+      ? { seen: { slotId, status } }
+      : {};
+
+  // 剛被改過：卡片與完成頁換成現在的樣子。讀不到、或 3 秒還沒到就留著：訊息已經寫了
+  // 新的時間，不讓客人等；晚到的不用，下一次按的時候會再讀。
+  async function catchUp(appointment, sent) {
+    const now = await app.atMost3s(
+      app.client.request(`/bookings/${appointment.id}`).catch(() => undefined)
+    );
+    if (now?.startsAt === undefined) return;
+    picking = undefined;
+    const { startsAt, status, slotId = appointment.slotId } = now;
+    app.rememberManagedAppointment({
+      ...appointment,
+      startsAt,
+      status,
+      slotId
+    });
+    await show(appointment.id, sent, {
+      startsAt,
+      cancelled: status === 'cancelled'
+    });
   }
 
   // 送出改期或取消；一有答覆就先更新完成頁，不等時段重讀。
@@ -338,8 +374,9 @@ export async function createManagedCards(app) {
       id,
       body
     ]);
-    for (const [other, lost] of onPage(id)?.unsure ?? [])
-      if (other !== key) lost.at = -Infinity;
+    // 查詢視窗裡的這一筆也一樣：再按原本那個動作會換識別碼，要先看現在的樣子。
+    for (const [other, item] of [...(onPage(id)?.unsure ?? []), ...lost])
+      if (other !== key && (item.id ?? id) === id) item.at = -Infinity;
     const before = lost.get(key);
     // 這一次真的送出去的時間；只看了現在的樣子就斷線，前一次的時間不動。
     let posted = before?.at;
@@ -361,6 +398,11 @@ export async function createManagedCards(app) {
         if (!app.notReached(error))
           lost.set(key, { id, action, who, at: posted });
       } else if (error.code !== 'AUTHENTICATION_REQUIRED') lost.delete(key);
+      if (error.reason === 'APPOINTMENT_CHANGED')
+        await catchUp(appointment, sent);
+      // 剛被約走的那一格不必等重讀，先不讓客人再選到。
+      if (action === 'reschedule' && isSlotLost(error))
+        app.dropSlot(JSON.parse(body).targetSlotId);
       const page = onPage(id);
       if (page === undefined) throw error;
       const earlier = page.unsure.get(key);
@@ -402,7 +444,10 @@ export async function createManagedCards(app) {
 
   async function cancel(button, appointment) {
     const context = app.capturePatientContext(app.apiMode);
-    const body = JSON.stringify(app.verification ?? {});
+    const body = JSON.stringify({
+      ...(app.verification ?? {}),
+      ...seenOn(appointment)
+    });
     if (
       !(await confirmed(
         context,
@@ -425,12 +470,12 @@ export async function createManagedCards(app) {
       context,
       managedId: appointment.id,
       action: () => send(appointment, 'cancel', body),
-      onSuccess: async (result) => {
-        const patch = { status: result.status };
-        if (!(await applied(appointment, result, patch, context))) return;
+      onSuccess: (result) => {
+        applied(appointment, result, { status: result.status });
         app.renderSlots();
         message('預約已取消。', 'success', STATUS);
       },
+      afterSuccess: () => app.refreshGridLater(context),
       failureMessage: failureText('取消', appointment.id, 'cancel')
     });
   }
@@ -438,7 +483,11 @@ export async function createManagedCards(app) {
   async function reschedule(button, appointment, targetSlotId) {
     const target = picking.targets.find((slot) => slot.id === targetSlotId);
     const context = app.capturePatientContext(app.apiMode);
-    const body = JSON.stringify({ ...(app.verification ?? {}), targetSlotId });
+    const body = JSON.stringify({
+      ...(app.verification ?? {}),
+      targetSlotId,
+      ...seenOn(appointment)
+    });
     // 原時段與新時段各一行，才比得出差在哪裡。
     if (
       !(await confirmed(
@@ -461,7 +510,7 @@ export async function createManagedCards(app) {
       context,
       managedId: appointment.id,
       action: () => send(appointment, 'reschedule', body),
-      onSuccess: async (result) => {
+      onSuccess: (result) => {
         picking = undefined;
         const startsAt = result.startsAt ?? result.appointment?.startsAt;
         const patch = {
@@ -469,10 +518,11 @@ export async function createManagedCards(app) {
           status: result.status ?? 'confirmed',
           slotId: targetSlotId
         };
-        if (!(await applied(appointment, result, patch, context))) return;
+        applied(appointment, result, patch);
         app.renderSlots();
         message('預約已改期，請以新的時間為準。', 'success', STATUS);
       },
+      afterSuccess: () => app.refreshGridLater(context),
       failureMessage: failureText('改期', appointment.id, 'reschedule')
     });
   }

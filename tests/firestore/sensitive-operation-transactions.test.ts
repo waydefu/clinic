@@ -50,6 +50,7 @@ import {
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
 import { PASSED_CHECK } from '../helpers/passed-check.js';
+import { asSomeoneElse } from '../helpers/strict-transactions.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
@@ -607,7 +608,8 @@ function watchTransactions(
     return open(async (transaction) => {
       const reads: string[][] = [];
       attempts.push(reads);
-      if (attempts.length === 2) await hooks.conflict?.retrying();
+      if (attempts.length === 2)
+        await asSomeoneElse(() => hooks.conflict?.retrying());
       const result = await body(watched(transaction, reads));
       if (hooks.conflict !== undefined && attempts.length === 1)
         throw Object.assign(new Error('synthetic contention'), { code: 10 });
@@ -617,7 +619,7 @@ function watchTransactions(
   return attempts;
 }
 
-describe.each(OPERATIONS)('$name', ({ prepare }) => {
+describe.each(OPERATIONS)('$name', ({ name, prepare }) => {
   it('confirms the code as its first read, then writes and names the verification', async () => {
     const run = await prepare();
     const before = await dump();
@@ -674,6 +676,18 @@ describe.each(OPERATIONS)('$name', ({ prepare }) => {
     expect(attempts).toHaveLength(2);
     expect(await dump()).toEqual(before);
   });
+
+  // A download has no key: each one is meant to count.
+  it.skipIf(name === 'download an export')(
+    'answers the same request again without writing',
+    async () => {
+      const run = await prepare();
+      await run(firebaseCheck());
+      const before = await dump();
+      await expect(run(firebaseCheck())).resolves.toBeDefined();
+      expect(await dump()).toEqual(before);
+    }
+  );
 
   it('reads and records nothing about a code in firebase mode', async () => {
     const run = await prepare();

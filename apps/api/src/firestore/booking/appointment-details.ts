@@ -27,6 +27,7 @@ import type { BookingContext } from './booking-context.js';
 import {
   replayOf,
   snapshotOf,
+  assertBookingNotArchived,
   assertConsultantAssignable,
   writeConsultantAudit
 } from './booking-writes.js';
@@ -82,6 +83,12 @@ export async function updateNotes(
         'The appointment does not exist.'
       );
     }
+    await assertBookingNotArchived(
+      booking,
+      transaction,
+      document,
+      appointment.patientId
+    );
     // A cancelled or no-show appointment is a settled fact: no more notes.
     if (
       appointment.status === 'cancelled' ||
@@ -177,6 +184,12 @@ export async function setNhiCardMissing(
         'The appointment does not exist.'
       );
     }
+    await assertBookingNotArchived(
+      booking,
+      transaction,
+      document,
+      appointment.patientId
+    );
     if (appointment.status !== 'completed') {
       throw new DomainError(
         'TRANSITION_NOT_ALLOWED',
@@ -268,6 +281,12 @@ export async function assignConsultant(
         'The appointment does not exist.'
       );
     }
+    await assertBookingNotArchived(
+      booking,
+      transaction,
+      document,
+      appointment.patientId
+    );
     if (
       appointment.status !== 'confirmed' &&
       appointment.status !== 'arrived'
@@ -277,13 +296,20 @@ export async function assignConsultant(
         'A consultant is assigned only until the visit is completed.'
       );
     }
+    const previous: unknown = document.data()?.['consultantId'];
+    const current = typeof previous === 'string' ? previous : null;
+    if (
+      request.seenConsultantId !== undefined &&
+      current !== request.seenConsultantId &&
+      current !== request.consultantId
+    )
+      throw new ConflictError(undefined, 'CONSULTANT_CHANGED');
     if (request.consultantId !== null)
       await assertConsultantAssignable(
         booking,
         transaction,
         request.consultantId
       );
-    const previous: unknown = document.data()?.['consultantId'];
 
     transaction.update(appointmentRef, {
       consultantId: request.consultantId ?? FieldValue.delete(),
@@ -293,7 +319,7 @@ export async function assignConsultant(
       booking,
       transaction,
       appointment,
-      typeof previous === 'string' ? previous : null,
+      current,
       request.consultantId,
       request
     );

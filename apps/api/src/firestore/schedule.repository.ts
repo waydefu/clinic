@@ -1,10 +1,12 @@
 import {
   DomainError,
+  newPastDates,
   OPEN_STATUSES,
   parseAppointmentSnapshot,
   parseSlotSnapshot,
   planSchedulePublication,
   resolveIdempotencyReplay,
+  taipeiCalendarDateOf,
   UNPUBLISHED_SCHEDULE,
   type PublishedScheduleSnapshot,
   type SchedulePublicationRequest,
@@ -33,6 +35,7 @@ import {
   NOOP_STRUCTURED_LOGGER,
   type StructuredLogger
 } from '../platform/runtime/structured-logger.js';
+import { PastScheduleDateError } from '../platform/errors/api-error.js';
 import { COLLECTIONS } from './booking/collections.js';
 import { publishedScheduleOf } from './published-schedule.js';
 
@@ -134,7 +137,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
     ): Promise<PublishedScheduleResult> => {
       const idempotencyDocument = await transaction.get(idempotencyRef);
       if (idempotencyDocument.exists) {
-        return this.replayOf(idempotencyDocument, request);
+        return this.replayOf(transaction, idempotencyDocument, request);
       }
 
       const current = await this.readPublished(transaction);
@@ -197,6 +200,18 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
         );
       }
 
+      // The hours page only: a busy time adopted from Google Calendar may be
+      // over by the time somebody reviews it, and its card must still close.
+      if (
+        within === undefined &&
+        newPastDates(
+          request.draft,
+          current.schedule,
+          taipeiCalendarDateOf(request.requestedAt)
+        ).length > 0
+      )
+        throw new PastScheduleDateError();
+
       transaction.set(scheduleRef, {
         schemaVersion: 1,
         publishedVersion: plan.publishedVersion,
@@ -226,6 +241,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
   }
 
   private async replayOf(
+    transaction: Transaction,
     snapshot: DocumentSnapshot,
     request: SchedulePublicationRequest
   ): Promise<PublishedScheduleResult> {
@@ -239,10 +255,11 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
         'The schedule idempotency replay is unreadable.'
       );
     }
-    const audit = await this.db
-      .collection(COLLECTIONS.auditEvents)
-      .doc(`audit_schedule_v${publishedVersion}`)
-      .get();
+    const audit = await transaction.get(
+      this.db
+        .collection(COLLECTIONS.auditEvents)
+        .doc(`audit_schedule_v${publishedVersion}`)
+    );
     const event = AuditEventV2Schema.parse(audit.data());
     const slotCount =
       event.after !== null &&

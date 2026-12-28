@@ -119,7 +119,7 @@ describe('角色 × 狀態：卡片裡看得到的動作', () => {
     const state = build([a], FRONT);
     state.session.delegatable = [PERMISSIONS.DELETE_APPOINTMENT];
     expect(ids(state, a).slice(-3)).toEqual(['no_show', 'cancel', 'delete']);
-    // 委派的只有刪除；注意標記與到診改回仍是主管與維護者的事。
+    // 委派的只有刪除；注意標記與改回還沒到診仍是主管與維護者的事。
     expect(ids(state, a)).not.toContain('flag_set');
   });
 
@@ -149,7 +149,7 @@ describe('角色 × 狀態：卡片裡看得到的動作', () => {
     expect(html).not.toContain('<img');
   });
 
-  it('到診改回只給主管與維護者、只在當天已到診時', () => {
+  it('改回還沒到診只給主管與維護者、只在當天已到診時', () => {
     const a = row('a1', '10:00', 'arrived');
     expect(ids(build([a], MANAGER, 'manager'), a)).toContain('revert_arrival');
     expect(ids(build([a], FRONT, 'front_desk'), a)).not.toContain(
@@ -340,7 +340,7 @@ describe('「待櫃台確認」送出的內容', () => {
   });
 });
 
-describe('到診改回送出的內容', () => {
+describe('改回還沒到診送出的內容', () => {
   it('走伺服器的到診更正，理由是合約裡的代碼', () => {
     for (const { id } of REVERT_REASONS)
       expect(

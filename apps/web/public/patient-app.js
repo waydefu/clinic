@@ -50,6 +50,7 @@ import {
 import { apiClient } from './modules/api-client.js';
 import { isSlotLost, isSlotTaken } from './modules/api-client.js';
 import {
+  httpTransportError,
   isInternalTestBookingEnabled,
   isUnknownBookingAddress,
   PATIENT_LOOKUP_ERROR,
@@ -135,14 +136,24 @@ let bookingSubmissionPending = false;
 // 送出過、但不知道有沒有建立的內容，與最後一次送的時間：只要還有一筆，之後離線、
 // 漏填、改了內容或被拒絕，都不能只說「未送出」。
 const unsureSends = new Map();
+// 重新整理以前送出、還不知道結果的那一格。
+let restoredSlotId;
 const EARLIER_SEND = `前一次送出的結果還不確定，可能已經建立，請來電 ${CLINIC.phoneDisplay} 確認。`;
 const notSent = (label, text) =>
   unsureSends.size === 0
     ? `${label}：${text}`
     : `${EARLIER_SEND}這次沒有送出：${text}`;
-// 沒有網路，或被限速擋在門口（429）：這一次確定沒有建立預約（B2）。
+// 沒有網路、被限速擋在門口（429），或診所暫停線上預約：這一次確定沒有建立預約（B2）。
 const notReached = (error) =>
-  error.reason === 'OFFLINE' || error.code === 'RATE_LIMITED';
+  error.reason === 'OFFLINE' ||
+  error.code === 'RATE_LIMITED' ||
+  error.paused === true;
+// 次數用完時伺服器寫得出要等幾分鐘；急的人也要知道可以打電話。
+const failureWords = (error) =>
+  userErrorMessage(error).replace(
+    /( \d+ 分鐘後再試)。$/,
+    `$1，或來電 ${CLINIC.phoneDisplay}。`
+  );
 // 同一份內容得到明確的答覆，那一筆就有結果了。五分鐘內、同一次回診確認底下重送才是
 // 同一個請求（internal-test-booking-transport 的 stickyKey）；超過、重新確認過身分或
 // 內容不同，前一筆仍然不明。
@@ -219,11 +230,42 @@ async function refreshPublishedGrid(context) {
   );
   // Refresh public occupancy only, never the captured patient state.
   if (
+    // 一直還沒讀到整份：只有時段的那一份別處不能用，等「重試」讀整份。
+    state !== undefined &&
     currentPatientContext(context) &&
     readGeneration === stateReadGeneration &&
-    generation === gridRefreshGeneration
+    generation === gridRefreshGeneration &&
+    // 沒讀到、客人又已經選好另一格：留著現在這份，不把他選的收走。
+    !(slotsUnread && chosenSlot())
   )
     state = { ...state, slots, slotsUnread };
+}
+
+// 這一格剛約成或剛被約走：不等重讀，先從清單拿掉。
+function dropSlot(slotId) {
+  if (state === undefined) return;
+  state = { ...state, slots: state.slots.filter(({ id }) => id !== slotId) };
+}
+
+// 伺服器已經答了就先告訴客人，時段表在背後重讀；卡住或失敗都不改已經說的話。
+async function refreshGridLater(context) {
+  await refreshPublishedGrid(context).catch(() => {});
+  // 手指還按著時先不重畫，不然放開時已經不在按鈕上，那一下就不算數。
+  while (pressing) await new Promise((resolve) => setTimeout(resolve, 50));
+  // 讀的途中換了一位（幫其他人預約）：那一份不算，替現在這一位重讀。
+  if (!currentPatientContext(context))
+    return refreshGridLater(capturePatientContext());
+  // 整份重畫，焦點還給同一顆。
+  const box = calendar.list.parentElement;
+  const focused = document.activeElement;
+  const same =
+    box.contains(focused) &&
+    ['slot-month', 'slot-date', 'patient-slot']
+      .map((key) => `[data-${key}="${focused.getAttribute(`data-${key}`)}"]`)
+      .join();
+  renderSlots();
+  if (same) box.querySelector(same)?.focus({ preventScroll: true });
+  if (document.body.dataset.bookingFlowStep === '3') renderConfirmation();
 }
 
 function noticeWithRetry(title, text, anchorId) {
@@ -239,15 +281,20 @@ function reveal(anchorId, control) {
   // 焦點不放在 live region（同一則訊息會被唸兩次）：查詢對話框移到結果卡，
   // 其餘回到剛按的控制項。finally 會重畫卡片，所以等它做完再移。
   queueMicrotask(() => {
-    const card =
-      anchorId === 'booking-lookup-status'
-        ? elements['booking-lookup-results'].querySelector(
-            '.booking-lookup-card'
-          )
-        : null;
-    if (card !== null) card.tabIndex = -1;
-    (card ?? control)?.focus({ preventScroll: true });
+    if (
+      anchorId !== 'booking-lookup-status' ||
+      !focusCard(elements['booking-lookup-results'])
+    )
+      control?.focus({ preventScroll: true });
   });
+}
+
+function focusCard(results) {
+  const card = results.querySelector('.booking-lookup-card');
+  if (card === null) return false;
+  card.setAttribute('tabindex', '-1');
+  card.focus({ preventScroll: true });
+  return true;
 }
 
 async function runUiAction({
@@ -257,7 +304,9 @@ async function runUiAction({
   anchorId,
   action,
   onSuccess,
-  failureMessage = userErrorMessage,
+  // 說完結果之後才做的事；做完才解鎖同一筆。
+  afterSuccess = undefined,
+  failureMessage = failureWords,
   lockBooking = false,
   context,
   managedId
@@ -270,6 +319,7 @@ async function runUiAction({
   const unlockManaged = managedId && lockManagedOperation(context, managedId);
   if (managedId && !unlockManaged) return false;
   const unlock = lockBooking ? lockBookingControls() : undefined;
+  let done = false;
   try {
     if (pendingMessage !== undefined) message(pendingMessage, 'info', anchorId);
     const outcome = await runPendingAction({ control, pendingLabel, action });
@@ -292,6 +342,8 @@ async function runUiAction({
         elements['booking-management-dialog'].open
       )
         reveal(anchorId, control);
+      done = true;
+      await afterSuccess?.();
       return true;
     }
     const retry =
@@ -305,6 +357,7 @@ async function runUiAction({
               anchorId,
               action,
               onSuccess,
+              afterSuccess,
               failureMessage,
               lockBooking,
               context,
@@ -314,14 +367,16 @@ async function runUiAction({
     const onSubmit = anchorId === 'patient-submit-status';
     // shortcut: 無 reason 時（本機 staging transport）退回以訊息「另選時段／改選對應」認出時段被搶。
     const slotLost = onSubmit && isSlotLost(outcome.error);
-    // 名額被搶：重讀公開時段並清掉選取，否則已被占的時段仍可再選。其他衝突保留選取。
+    // 名額被搶：拿掉那一格並清掉選取，否則已被占的時段仍可再選。其他衝突保留選取。
+    // 時段表先說完再重讀。
     if (outcome.error.code === 'CONFLICT') {
-      if (slotLost) selectedSlotId = undefined;
-      await refreshPublishedGrid(context).catch(() => {});
-      if (!currentPatientContext(context)) return false;
-      renderSlots();
-      renderManagedAppointments();
-      if (document.body.dataset.bookingFlowStep === '3') renderConfirmation();
+      if (slotLost) {
+        dropSlot(selectedSlotId);
+        selectedSlotId = undefined;
+        renderSlots();
+        if (document.body.dataset.bookingFlowStep === '3') renderConfirmation();
+      }
+      void refreshGridLater(context);
     }
     // 不是時段被搶的送出衝突：病患不一定能自己排除，給來電的路。
     let text = onSubmit
@@ -352,7 +407,7 @@ async function runUiAction({
     return false;
   } finally {
     unlock?.();
-    unlockManaged?.();
+    unlockManaged?.(!done);
   }
 }
 
@@ -395,7 +450,7 @@ function recoverExpiredReturnSession(anchorId) {
     resetManagedContext();
     if (bookingResultPanel.hidden)
       showStep(1, { focusHeading: false, scroll: false });
-    if (state !== undefined) renderAll();
+    renderAll();
     message(
       RETURN_EXPIRED,
       'error',
@@ -912,7 +967,17 @@ const kindText = (kind, serviceId) =>
     .filter(Boolean)
     .join('・');
 
-const chosenSlot = () => state.slots.find(({ id }) => id === selectedSlotId);
+// 選好的那一格。背景重讀後已經是別人的就不算；自己送出過、還不知道結果的那一格，
+// 佔住它的可能就是自己。
+const chosenSlot = () =>
+  state?.slots.find(
+    ({ id, reservationId }) =>
+      id === selectedSlotId &&
+      (reservationId === undefined ||
+        bookingSubmissionPending ||
+        id === restoredSlotId ||
+        [...unsureSends.keys()].some((key) => key.includes(id)))
+  );
 function renderConfirmation() {
   const slot = chosenSlot();
   elements['booking-slot-gone'].toggleAttribute('hidden', slot !== undefined);
@@ -1018,6 +1083,14 @@ function showBookingCreated(startsAt, kind) {
 }
 
 function renderAll() {
+  // 一直還沒讀到：只畫不靠資料的那幾塊。
+  if (state === undefined) {
+    if (apiMode) renderFollowUpChoice();
+    renderBookingTypeButtons();
+    renderServices();
+    renderSlots();
+    return;
+  }
   renderWorkspace();
   renderHours();
   // 維護期間不重畫或重新初始化實際流程；若使用者正在填表，由 inert + hidden
@@ -1103,12 +1176,8 @@ async function requestPatientState({ retry = false } = {}) {
     dataReady = false;
     if (state !== undefined) {
       state = { ...state, slots: [], appointments: [] };
-      renderAll();
-    } else {
-      renderBookingTypeButtons();
-      renderServices();
-      renderSlots();
     }
+    renderAll();
     loadFailed(error);
     return undefined;
   }
@@ -1317,9 +1386,22 @@ function lockManagedOperation(context, id) {
   if (pendingManagedOperations.has(key)) return;
   pendingManagedOperations.add(key);
   renderManagedAppointments();
-  return () => {
+  return (redraw) => {
     pendingManagedOperations.delete(key);
-    if (currentPatientContext(context)) renderManagedAppointments();
+    if (!currentPatientContext(context)) return;
+    if (redraw) return renderManagedAppointments();
+    // 做成了、結果也說過了：只讓按鈕可以按。重畫會把焦點再移一次，報讀就唸兩次。
+    // 另一筆還在送的，它的按鈕照樣不能按。
+    for (const button of elements['booking-lookup-results'].querySelectorAll(
+      '[data-managed-cancel], [data-managed-reschedule]'
+    ))
+      button.toggleAttribute(
+        'disabled',
+        managedOperationPending(
+          button.getAttribute('data-managed-cancel') ??
+            button.getAttribute('data-managed-reschedule')
+        )
+      );
   };
 }
 
@@ -1336,6 +1418,8 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     return;
   }
   if (chosenSlot() === undefined) {
+    // 那一格是在別的步驟、或送出途中不見的：先把「請重選」畫出來，焦點才有地方去。
+    renderConfirmation();
     const again = /** @type {HTMLElement} */ (elements['booking-slot-again']);
     again.focus({ preventScroll: true });
     scrollToElement(again, 'center', header);
@@ -1473,14 +1557,14 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
             slotId: snapshot.slotId
           })
         );
-        await atMost3s(setCalendarExports(completedAppointment, context));
-        if (!currentPatientContext(context)) return;
+        // 先出完成頁；日曆按鈕的位置先留著，好了再補上。
+        void setCalendarExports(completedAppointment, context);
+        dropSlot(snapshot.slotId);
         showBookingCreated(result.startsAt, snapshot.bookingKind);
-        await refreshPublishedGrid(context);
-        if (!currentPatientContext(context)) return;
         renderAll();
         showBookingResult();
         clearReturnContact();
+        void refreshGridLater(context);
         return;
       }
       state = result;
@@ -1495,8 +1579,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         startsAt: appointment.startsAt,
         kindLabel: BOOKING_KIND_LABELS[appointment.bookingKind]
       };
-      await atMost3s(setCalendarExports(completedAppointment, context));
-      if (!currentPatientContext(context)) return;
+      void setCalendarExports(completedAppointment, context);
       rememberPatient(appointment.patientId);
       showBookingCreated(appointment.startsAt, appointment.bookingKind);
       renderAll();
@@ -1521,12 +1604,9 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
           }`
         : isSlotTaken(error)
           ? notSent('沒約到', '這個時段不能約了，請選別的。')
-          : notSent(
-              '未送出預約',
-              error.code === 'RATE_LIMITED'
-                ? '現在送不出去，請稍後再試。'
-                : userErrorMessage(error)
-            );
+          : error.paused && unsureSends.size === 0
+            ? failureWords(error)
+            : notSent('未送出預約', failureWords(error));
     }
   });
 });
@@ -1556,12 +1636,32 @@ async function setCalendarExports(appointment, context) {
   if (!renew) clear();
   if (appointment === undefined) return;
   // 提醒來自客人自己的日曆：按鈕出現才說，也不說成診所或系統會提醒。
+  const reminder = /** @type {HTMLElement} */ (
+    elements['booking-complete-reminder']
+  );
+  const below = () => elements['book-another'].getBoundingClientRect().top;
+  // 按鈕不能按的時候也留著位置：晚一點補上或改說別的，下面的按鈕都不會移開。
   // 逗號後的 <wbr>：Safari 27.2 不在那裡換行，字放大時整段會比畫面寬。
-  let note = [
-    '加入 Google 日曆，',
-    document.createElement('wbr'),
-    '當天就會有提醒'
-  ];
+  const show = (ready, first, rest) => {
+    google.style.marginBottom = '';
+    reminder.replaceChildren(first, document.createElement('wbr'), rest);
+    reminder.hidden = google.hidden = false;
+    google.style.visibility = ready ? '' : 'hidden';
+    reminder.style.visibility = '';
+  };
+  const withButton = (ready) =>
+    show(ready, '加入 Google 日曆，', '當天就會有提醒');
+  const without = () => {
+    if (completedAppointment !== appointment) return;
+    const at = below();
+    show(false, '行事曆目前無法加入，', '請自行記下預約時間。');
+    google.style.marginBottom = `${at - below()}px`;
+  };
+  if (!renew) {
+    withButton(false);
+    reminder.style.visibility = 'hidden';
+  }
+  const late = setTimeout(without, 10_000);
   try {
     const { googleCalendarTarget } =
       await import('./modules/calendar-export.js');
@@ -1569,18 +1669,12 @@ async function setCalendarExports(appointment, context) {
     if (completedAppointment !== appointment) return;
     missing.hidden = true;
     Object.assign(google, googleCalendarTarget(appointment));
-    google.hidden = false;
+    withButton(true);
   } catch {
-    if (completedAppointment !== appointment) return;
-    clear();
-    note = [
-      '行事曆目前無法加入，',
-      document.createElement('wbr'),
-      '請自行記下預約時間。'
-    ];
+    without();
+  } finally {
+    clearTimeout(late);
   }
-  elements['booking-complete-reminder'].replaceChildren(...note);
-  elements['booking-complete-reminder'].hidden = false;
 }
 
 // Android 沒有 Google 日曆 App 時，Chrome 會導回本頁並帶這個 hash：留在完成頁
@@ -1648,6 +1742,7 @@ async function restoreProgress() {
     return;
   selectedServiceId = found.serviceId;
   selectedSlotId = found.slotId;
+  if (found.unsure) restoredSlotId = found.slotId;
   calendar.date = found.date;
   renderAll();
   renderConfirmation();
@@ -1660,6 +1755,7 @@ async function restoreProgress() {
 function restartBooking({ focusHeading = true } = {}) {
   keepProgress();
   unsureSends.clear();
+  restoredSlotId = undefined;
   if (apiMode) {
     client?.clearPatientContext?.();
     // 開頁時已經載入過這個模組，這裡只是再拿一次。
@@ -1746,13 +1842,15 @@ async function loadBookingCards() {
     currentPatientContext,
     currentReturnSession,
     drawCalendar,
+    dropSlot,
     elements,
+    failureWords,
     fillContact,
     isContractBooking,
     managedOperationPending,
     message,
     notReached,
-    refreshPublishedGrid,
+    refreshGridLater,
     rememberManagedAppointment,
     renderSlots,
     runUiAction,
@@ -1928,7 +2026,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
       if (bookingResultPanel.hidden)
         showStep(1, { focusHeading: false, scroll: false });
     }
-    if (state !== undefined) renderAll();
+    renderAll();
   }
   // 漏填是本地可判斷的，指出哪一欄不洩漏任何身分資訊；只有伺服器回「不符」才用通用訊息。
   const missing = [
@@ -1990,7 +2088,10 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
         body: JSON.stringify(verification)
       });
       if (apiMode) {
-        if (result?.sessionId !== currentReturnSession() || !result?.sessionId)
+        // 回了成功、內容卻是空的、斷掉或看不懂：不知道有沒有，不能說找不到。
+        const unread = () => httpTransportError({ status: 503 });
+        if (!result?.sessionId) throw unread();
+        if (result.sessionId !== currentReturnSession())
           throw new Error(PATIENT_LOOKUP_ERROR);
         if (
           result.outcome === 'existing' &&
@@ -2006,7 +2107,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
               typeof detail.status !== 'string' ||
               typeof detail.startsAt !== 'string'
             )
-              throw new Error(PATIENT_LOOKUP_ERROR);
+              throw unread();
             await cards;
             return { ...detail, maskedName: result.maskedName };
           } catch (error) {
@@ -2023,7 +2124,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
           result.appointmentId !== undefined
         ) {
           if (currentPatientContext(context)) client.clearPatientContext?.();
-          throw new Error(PATIENT_LOOKUP_ERROR);
+          throw unread();
         }
       }
       await cards;
@@ -2055,7 +2156,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     },
     // 逾時、429、5xx 是服務問題，不是「查無預約」。
     failureMessage: (error) =>
-      error.retryable ? userErrorMessage(error) : PATIENT_LOOKUP_ERROR
+      error.retryable ? failureWords(error) : PATIENT_LOOKUP_ERROR
   });
 });
 

@@ -131,6 +131,9 @@ export const CalendarPilotMirrorRecordSchema = z
     sourceVersion: generation,
     parsed: CalendarPilotParsedEntrySchema,
     linkId: OpaqueIdentifierSchema.optional(),
+    // The event this one took the place of, when an event started to repeat or
+    // stopped to.
+    continuesEventId: nonEmpty.optional(),
     localDirty: z.boolean(),
     updatedAt: UtcIsoTimestampSchema
   })

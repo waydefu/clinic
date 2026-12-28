@@ -159,6 +159,7 @@ describe('accountless booking and return lookup HTTP', () => {
   }): Promise<{
     harness: NestFastifyApplication;
     patients: InMemoryPatientDirectory;
+    repository: AppointmentRepositoryPort;
   }> {
     const patients = options?.patients ?? new InMemoryPatientDirectory();
     const denials = new InMemoryDeniedAccessAuditSink();
@@ -379,7 +380,7 @@ describe('accountless booking and return lookup HTTP', () => {
     await instance.init();
     await instance.getHttpAdapter().getInstance().ready();
     app = instance;
-    return { harness: instance, patients };
+    return { harness: instance, patients, repository };
   }
 
   it.each([{ name: '   ' }, { phone: '++++++++' }])(
@@ -671,6 +672,48 @@ describe('accountless booking and return lookup HTTP', () => {
     const fresh = await bookAnonymous(harness, 1, INTAKE, 'slot_001', 2);
     expect(fresh.status).toBe(409);
     expect(fresh.code).toBe('CONFLICT');
+  });
+
+  // 第一次其實約成了，重試時資料庫剛好讀不到：不能說成「這個時段不能約了」。
+  describe('when a retry cannot find out whether it was booked', () => {
+    const unread = () => Promise.reject(new Error('synthetic read failure'));
+
+    it('asks to try again when the record of the first one cannot be read', async () => {
+      const { harness, repository } = await start();
+      const first = await bookAnonymous(harness, 1, INTAKE);
+      const probe = vi
+        .spyOn(repository, 'idempotencyRecordExists')
+        .mockImplementationOnce(unread);
+      const retry = await bookAnonymous(harness, 1, INTAKE, 'slot_001', 1);
+      expect(probe).toHaveBeenCalledOnce();
+      expect([retry.status, retry.code]).toEqual([503, 'SERVICE_UNAVAILABLE']);
+      const again = await bookAnonymous(harness, 1, INTAKE, 'slot_001', 1);
+      expect(JSON.parse(again.response.body)).toEqual(
+        JSON.parse(first.response.body)
+      );
+    });
+
+    it('asks to try again when the patient cannot be read', async () => {
+      const { harness, patients } = await start();
+      await bookAnonymous(harness, 1, INTAKE);
+      vi.spyOn(patients, 'prepareIntake').mockImplementationOnce(unread);
+      const retry = await bookAnonymous(harness, 1, INTAKE, 'slot_001', 1);
+      expect([retry.status, retry.code]).toEqual([503, 'SERVICE_UNAVAILABLE']);
+    });
+
+    it('keeps the answer about the slot when the identity is ambiguous', async () => {
+      const { harness, patients } = await start();
+      await bookAnonymous(harness, 1, INTAKE);
+      const plain = await bookAnonymous(harness, 2, INTAKE, 'slot_001');
+      vi.spyOn(patients, 'prepareIntake').mockImplementationOnce(() =>
+        Promise.reject(
+          new ConflictError(undefined, 'PATIENT_IDENTITY_AMBIGUOUS')
+        )
+      );
+      const ambiguous = await bookAnonymous(harness, 2, INTAKE, 'slot_001');
+      expect(ambiguous.status).toBe(409);
+      expect(ambiguous.body).toEqual(plain.body);
+    });
   });
 
   it('refuses an anonymous intake that names another patient the same way for any birthday', async () => {

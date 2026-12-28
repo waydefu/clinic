@@ -400,7 +400,7 @@ test.describe('送出途中清單重畫', () => {
   }
   /** 別台改了別筆、這一頁超過 30 秒沒更新：回到這個分頁就重讀，等 `button` 換成新的一顆。 */
   async function redraw(page: Page, button: Locator) {
-    const old = (await button.elementHandle())!;
+    const old = await button.elementHandle();
     await page.clock.setFixedTime(new Date('2030-10-16T14:00:40+08:00'));
     await page.evaluate(() =>
       document.dispatchEvent(new Event('visibilitychange'))
@@ -577,6 +577,48 @@ test.describe('送出途中清單重畫', () => {
       await expect(page.locator('#status')).toContainText('已改為不用回診');
       expect(held.sent).toBe(1);
     });
+
+  test('兩位接連送出：等的那一句說得出是哪一位；換成結果時，眼前的按鈕不跳', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await openToday(page);
+    const send = (id: string) =>
+      inToday(page, id).locator('[data-appointment-action="arrive"]');
+    const held = await holdSend(page, '**/v1/bookings/appointment_a/arrive');
+    const heldB = await holdSend(page, '**/v1/bookings/appointment_b/arrive');
+    await send('a').click();
+    await confirm(page);
+    await held.reached();
+    await expect(page.locator('#status')).toHaveText(
+      '王美玲 10月16日（三）15:00：正在更新預約狀態，請稍候。'
+    );
+    await send('b').click();
+    await confirm(page);
+    await heldB.reached();
+    await expect(page.locator('#status')).toHaveText(
+      '陳志豪 10月16日（三）16:00：正在更新預約狀態，請稍候。'
+    );
+    // 捲到清單那裡：頂端的訊息已經在畫面上面，換一句時下面不動。
+    await page.evaluate(() => window.scrollTo(0, 400));
+    await settle(page);
+    const row = inToday(page, 'b').locator('.appt-name');
+    const before = (await row.boundingBox())!.y;
+    await held.answer((route) =>
+      route.fulfill({
+        status: 409,
+        json: {
+          error: { code: 'CONFLICT', message: '這筆資料剛改過。' }
+        }
+      })
+    );
+    await expect(page.locator('#status')).toContainText('王美玲');
+    await settle(page);
+    expect(Math.abs((await row.boundingBox())!.y - before)).toBeLessThanOrEqual(
+      1
+    );
+    await heldB.answer();
+  });
 
   test('甲的取消還在送，打開乙的取消：乙的「確認取消」照樣可以按', async ({
     page
