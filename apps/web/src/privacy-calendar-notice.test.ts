@@ -24,10 +24,11 @@ import { describe, expect, it } from 'vitest';
 // 直接拿程式或設定檔比的，那邊改了這裡會紅：日曆標題的欄位和狀態字、打電話的四種結果、
 // 滿兩年封存、法律上要保留的刪不掉、通行碼、匯出檔 7 天、每天和每週的備份、預約一定要的
 // 四樣、備註 120 字。第四節寫著會刪、會封存的，比雲端設定檔有沒有自動刪除；還沒做的，比
-// 登記簿「正式發布隱私頁之前還要補的」有沒有記著。
+// 登記簿「正式發布隱私頁之前還要補的」有沒有記著，那份清單少一行就紅。
 //
 // 只看頁面自己的，那邊改了這裡**不會**紅，要記得回來改告知：操作紀錄 3 年（還沒有做到期
-// 清除，沒有設定值）、連線紀錄 30 天（用 Google 的預設，不寫在程式庫）。
+// 清除，沒有設定值）、連線紀錄 30 天（只有雲端日誌那一份，保留天數在 Google 那邊；網站主機
+// 另外留幾個月，頁面還沒寫，記在那份清單上）。
 //
 // 其他句子：scripts/check-web-ui.mjs 釘住每一節的標題，和它清單裡的那幾句，也只看頁面自己。
 // 兩邊都沒有寫到的句子，只有 privacy-notice-version.test.ts 拿整份文字和存檔比。
@@ -203,23 +204,28 @@ describe('privacy notice retention sentences match the program', () => {
   // 第四節寫的，要有東西真的去做：雲端設定檔有那一種資料的自動刪除，或是登記簿「正式發布
   // 隱私頁之前還要補的」記著還沒做。兩邊都沒有的，照那份清單上線就會漏掉。
   it('what it promises has a cloud setting, or is listed as not done yet', () => {
-    const notDone =
+    const notDone = (
       read('../../../docs/product/phase-1-decision-register.md')
         .split('**正式發布隱私頁之前還要補的**')[1]
-        ?.split('\n- Status:')[0] ?? '';
+        ?.split('\n- Status:')[0] ?? ''
+    )
+      .split('\n- ')
+      .slice(1);
     const deletedByCloud = [
       ...read('../../../infra/terraform/c5-firestore/main.tf').matchAll(
         /resource "google_firestore_field" "\w+" \{[^}]*?collection = "(\w+)"[^}]*?ttl_config \{\}/g
       )
     ].map(([, collection]) => collection);
-    // 左邊是頁面上的名字。右邊是資料庫裡的那一種，或是清單上那一條的開頭。
+    const listed = (name: string) =>
+      notDone.some((line) => line.split('：')[0]?.includes(name));
+    // 左邊是頁面上的名字。右邊是資料庫裡的那一種，或是清單上那一行的開頭。
     const doneBy: Record<string, string> = {
       '您的資料和預約紀錄（包括上面看診前後記下的、告知紀錄）':
-        '\n- 自動封存的排程：',
-      '建了資料，但沒有任何預約': '\n- 沒有任何預約的客人：',
-      '系統處理用的編號（不含姓名、電話）': '\n- 內部紀錄多久清一次：',
+        '自動封存的排程',
+      '建了資料，但沒有任何預約': '沒有任何預約的客人',
+      '系統處理用的編號（不含姓名、電話）': '內部紀錄多久清一次',
       查詢回診用的通行碼: 'return_sessions',
-      擋掉亂試的次數: '（`rate_limit_state`）：',
+      擋掉亂試的次數: 'rate_limit_state',
       診所匯出的名單檔: 'bd_export_chunks'
     };
     const kept = [
@@ -231,15 +237,43 @@ describe('privacy notice retention sentences match the program', () => {
       kept.filter(([, , how]) => /刪|封存/.test(how ?? '')).map(([, n]) => n)
     ).toEqual(Object.keys(doneBy));
     for (const [name, by] of Object.entries(doneBy))
-      expect(
-        deletedByCloud.includes(by) || notDone.includes(by),
-        `${name}：${by}`
-      ).toBe(true);
+      expect(deletedByCloud.includes(by) || listed(by), `${name}：${by}`).toBe(
+        true
+      );
     // 沒有寫「刪」或「封存」的兩句。每天和每週的備份在上面比設定；每月的和還原以後的還沒做。
     says('每月的留2年');
-    expect(notDone).toContain('\n- 每月抄一份、留 2 年的備份');
     says('如果用備份還原，會照刪除紀錄再刪一次');
-    expect(notDone).toContain('\n- 還原後再刪一次：');
+    // 清單上還沒有設定可以比的。做好了、從清單拿掉的那一天，照每一行上面寫的改這裡。
+    const nothingToCompareYet = [
+      // 改成比雲端設定檔裡每天跑封存的那一個排程。
+      '自動封存的排程',
+      // 改成拿 planExpiredPatientArchive 試一位沒有預約、建檔滿 2 年的客人。
+      '沒有任何預約的客人',
+      // 改成比日曆工作、防重複的編號、登入紀錄三種的自動刪除（deletedByCloud）。
+      '內部紀錄多久清一次',
+      // 改成比雲端設定檔裡每月那一份的排程，和留 2 年。
+      '每月抄一份、留 2 年的備份',
+      // 改成比重做刪除的那一支程式。
+      '還原後再刪一次',
+      // 先由負責人決定多久；改成比那一種的自動刪除。
+      '沒處理的日曆卡片',
+      // 下面六行是頁面還沒寫的。補寫了，改成 says 那一句，再比設定檔（有的話）。
+      '每小時抄一次核心資料的那份備份',
+      '另一家雲端（AWS）的備份',
+      '連線紀錄，網站主機另外留的那一份',
+      '回診用的通行碼、匯出的名單檔',
+      '刪掉以後，Google 多久清乾淨',
+      '日曆用哪一種 Google 帳號'
+    ];
+    for (const name of nothingToCompareYet)
+      expect(listed(name), name).toBe(true);
+    // 清單多了一行，上面也要多一行，不然哪天拿掉它，這裡不會紅。
+    const known = [...nothingToCompareYet, 'rate_limit_state'];
+    expect(
+      notDone.filter(
+        (line) => !known.some((name) => line.split('：')[0]?.includes(name))
+      )
+    ).toEqual([]);
   });
 
   it('no longer claims data is deleted when the period ends', () => {
