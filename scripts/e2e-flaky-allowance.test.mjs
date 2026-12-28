@@ -5,11 +5,23 @@ import { describe, expect, it, vi } from 'vitest';
 
 import FlakyAllowanceReporter, {
   MAX_ALLOWED_PER_RUN,
+  NO_NAVIGATION_SPECS,
   classifyFlakyTests,
   navigationSteps
 } from './e2e-flaky-allowance.mjs';
+import { E2E_GROUPS, WEBKIT_SPECS, e2eJobs } from './e2e-groups.mjs';
 
 const PORT = 3210;
+// What Playwright 1.61.1 and 1.66.1 handed a reporter for the same spec, recorded
+// 2026-12-28 and cut to these fields (no paths, no After Hooks). The server sent
+// headers and never finished the page. Both projects ran Chromium: `webkit` is
+// only the project name here, because the recording machine has no WebKit.
+const REPORTS = JSON.parse(
+  readFileSync(
+    new URL('./e2e-flaky-allowance.reports.json', import.meta.url),
+    'utf8'
+  )
+);
 // Real CI wording (run 47936876081, 2026-12-08): a plain test-timeout error
 // followed by the goto error with its call log.
 const gotoError = (url = 'http://127.0.0.1:3210/booking') => ({
@@ -209,6 +221,134 @@ describe('FlakyAllowanceReporter', () => {
     } finally {
       vi.unstubAllEnvs();
       rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe.each(REPORTS)('a recorded Playwright $playwright report', (report) => {
+  const FIRST = 'first goto stalls, retry passes';
+  const EVERY = 'every kind of navigation';
+  const pick = (title, project = 'webkit') =>
+    report.tests.find((t) => t.title === title && t.project === project);
+  // Renames only the goto steps, whatever this version calls them.
+  const renamed = (test, title) => {
+    const walk = (steps) =>
+      steps?.map((step) => ({
+        ...step,
+        title: navigationSteps([{ ...step, steps: [] }]).length
+          ? title
+          : step.title,
+        steps: walk(step.steps)
+      }));
+    return {
+      ...test,
+      attempts: test.attempts.map((a) => ({ ...a, steps: walk(a.steps) }))
+    };
+  };
+  const replay = (tests, { file = 'a.spec.ts', status = 'passed' } = {}) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const reporter = new FlakyAllowanceReporter({ port: report.port });
+      tests.forEach((test, index) => {
+        const testCase = {
+          id: `t${index}`,
+          location: { file: `/repo/tests/e2e/${file}`, line: 1 },
+          titlePath: () => [test.title],
+          parent: { project: () => ({ name: test.project }) },
+          outcome: () => test.outcome
+        };
+        for (const attempt of test.attempts)
+          reporter.onTestEnd(testCase, attempt);
+      });
+      const failed = reporter.onEnd({ status })?.status === 'failed';
+      return { failed, output: log.mock.calls.flat().join('\n') };
+    } finally {
+      log.mockRestore();
+    }
+  };
+
+  it('allows the WebKit first-goto stall whose retry passed', () => {
+    const { failed, output } = replay([pick(FIRST)]);
+    expect(output).toContain('allowed WebKit goto stall');
+    expect(failed).toBe(false);
+  });
+
+  it.each([
+    ['on Chromium', FIRST, 'chromium'],
+    ['on the second goto', 'second goto stalls, retry passes', 'webkit'],
+    [
+      'on a step that is not a goto',
+      'a step that is not a goto stalls, retry passes',
+      'webkit'
+    ]
+  ])('rejects a stall %s', (_, title, project) => {
+    const { failed, output } = replay([pick(title, project)]);
+    expect(output).toContain('flaky test fails the run');
+    expect(output).not.toContain('allowed WebKit goto stall');
+    expect(failed).toBe(true);
+  });
+
+  it('never allows a stall whose retry stalled too', () => {
+    const { output } = replay(
+      [pick('first goto stalls, retry stalls too'), pick(EVERY)],
+      { status: 'failed' }
+    );
+    expect(output).toBe('');
+  });
+
+  it('counts goto and no other way of changing the page', () => {
+    // goto twice, then reload, goBack, goForward, waitForURL and setContent.
+    expect(navigationSteps(pick(EVERY).attempts[0].steps)).toHaveLength(2);
+  });
+
+  it.each(['Open page', 'Navigated', 'Page: Navigate', 'navigate'])(
+    'rejects the stall and says so when goto is titled "%s"',
+    (title) => {
+      const { failed, output } = replay([
+        renamed(pick(FIRST), title),
+        renamed(pick(EVERY), title)
+      ]);
+      expect(output).toContain('flaky test fails the run');
+      expect(output).toContain('認不得步驟標題');
+      expect(failed).toBe(true);
+    }
+  );
+
+  it('fails a run without any flaky test when no goto is recognised', () => {
+    const { failed, output } = replay([renamed(pick(EVERY), 'Open page')]);
+    expect(output).toContain('認不得步驟標題');
+    expect(failed).toBe(true);
+    expect(replay([pick(EVERY)])).toEqual({ failed: false, output: '' });
+  });
+
+  it('does not expect a goto from specs that never open a page', () => {
+    const none = [pick('never opens a page')];
+    for (const file of NO_NAVIGATION_SPECS)
+      expect(replay(none, { file })).toEqual({ failed: false, output: '' });
+    // Nothing passed (all skipped, or the browser never started).
+    const skipped = {
+      ...none[0],
+      outcome: 'skipped',
+      attempts: [{ status: 'skipped', errors: [], steps: [] }]
+    };
+    expect(replay([skipped])).toEqual({ failed: false, output: '' });
+  });
+});
+
+describe('NO_NAVIGATION_SPECS', () => {
+  it('lists only specs that never call goto', () => {
+    for (const spec of NO_NAVIGATION_SPECS)
+      expect(readFileSync(`tests/e2e/${spec}`, 'utf8')).not.toMatch(/goto/);
+  });
+
+  it('leaves every CI job specs that open a page', () => {
+    for (const { name, group, project } of e2eJobs()) {
+      const specs = E2E_GROUPS[group].filter(
+        (spec) =>
+          !NO_NAVIGATION_SPECS.includes(spec) &&
+          (project !== 'webkit' || WEBKIT_SPECS.includes(spec))
+      );
+      expect(specs, name).not.toEqual([]);
     }
   });
 });
