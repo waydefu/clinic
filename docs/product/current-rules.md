@@ -270,7 +270,7 @@
 - **兩位員工先後改同一筆**：先按的算數，後按的不存，畫面寫現在是什麼、請他看過再按。取消、改期、到診、完成看診、爽約、登錄回診、換諮詢師、刪除紀錄與日曆通知的「知道了」都一樣；一次取消或標記多筆時，被改過的不做、其他照做，結果逐筆寫。別人只改了備註或諮詢師，不會擋住取消、改期與到診。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **舊客人補登**：系統上線前來過的客人，櫃台、主管、維護者可以選「以前來過、系統沒有資料」，填跟初診一樣的基本資料，直接約回診。系統會記下這是補登，不假造過去的初診；名額、重複時段與電話的檢查照舊。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
 - **補登的細節**：約診小編不能補登；已經在系統裡報到或看過診的客人不能走補登，要由醫師登錄回診；補登的客人沒來或自己取消時，會列進「要聯絡的客人」，也可以自己上網再約（以上待確認）。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
-- **更正姓名與電話**：櫃台、主管與維護者可以在工作臺更正客人的姓名與電話，約診小編不行；留操作紀錄，Google 上的標題跟著更新。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **更正姓名、電話與生日**：櫃台、主管與維護者可以在工作臺更正，約診小編不行；送出前新舊並排核對一次。操作紀錄只記改了哪一項，Google 上的標題跟著更新。法律保全中的客人要主管先解除；標著「待櫃台確認」的要先確認身分，才能改電話與生日。更正後的電話和別的客人一樣時，照建立預約的規則。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **約好之後改看診項目**：櫃台、主管與維護者可以在工作臺改，約診小編不行；日曆標題的字有變才跟著更新。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **誰可以取消**：櫃台可以直接取消預約，不必經過主管（暫行）；約診小編不能改期也不能取消。（[Owner build directions, formal a…](phase-1-decision-register.md#owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24)、[PHASE1-BOOKING-ASSISTANT-2026-12-01](phase-1-decision-register.md#phase1-booking-assistant-2026-12-01-約診小編角色與主畫面捷徑)）
 
@@ -390,7 +390,7 @@
 - **不進日曆的內容**：櫃台寫的營運備註、「注意」標記的原因、「要聯絡的客人」紀錄都不進日曆。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **保留時段標題**：寫成「⚠ HH:MM-HH:MM 保留時段(原因)」。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **辨認自家事件**：系統靠事件裡的隱藏標記辨認自己寫的事件，不靠標題文字。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
-- **邀請對象**：系統每次更新一格預約時，拿掉邀請對象、改成不公開。要讓醫師看預約，用分享日曆，不用邀請。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **邀請對象**：系統每次更新一格預約時，拿掉邀請對象、改成不公開（跟著整本日曆的設定）。整本日曆不可以公開，接正式日曆之前與接完當天各確認一次。要讓醫師看預約，用分享日曆，不用邀請。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **事件長度**：診所日曆上一筆預約是 30 分鐘。只影響之後新增或更新的事件，不回頭改舊的（待確認）。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
 
 ### 狀態變更與刪除
@@ -400,7 +400,7 @@
 - **改期**：原時段的事件保留並標示改期，新時段另建一個事件；回診也一樣。（[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **不佔時段**：取消、爽約與改期留下的舊事件設為「空閒」（待確認）。（[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)）
 - **什麼時候會刪除事件**：預約永久刪除、病人永久刪除或病人封存時，對應的日曆事件一併移除，包括系統已接手的手建事件。（[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)）
-- **刪除過的客人被放回來**：永久刪除的客人，他的日曆格被人從 Google 日曆的垃圾桶放回來時，系統再刪一次；分不出是不是刪除過的客人時不刪，交給員工。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **刪除或封存的客人被放回來**：永久刪除或封存的客人，他的日曆格被人從 Google 日曆的垃圾桶放回來時，系統再刪一次；已經復原的不刪，分不出是不是刪除過的客人時也不刪，交給員工。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **封存後**：病人封存後，不再把他的資料寫到日曆。（[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
 - **已完成的預約**：不會產生日曆取消候選，只留紀錄。（[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
 - **回診提醒**：需要回診時，日曆上另建一個提醒事件，標題開頭寫「待約」、設為「空閒」；正式約好回診，或改成「不需要回診」時，刪除這個提醒（ADR-0002 原規則）。改成「不需要回診」不會刪除日曆上的歷史紀錄。（[CALENDAR-REMINDER-TITLE-2026-12-27](phase-1-decision-register.md#calendar-reminder-title-2026-12-27回診提醒標題加待約設為空閒)、[CALENDAR-KEEP-EVENTS-2026-12-15](phase-1-decision-register.md#calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊)、[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
@@ -410,7 +410,8 @@
 ### 日曆改動的審核
 
 - **移動或刪除預約事件**：在日曆上移動或刪除既有預約，會產生待確認項目。員工核准才走正式的改期或取消；拒絕就把日曆還原成系統的版本。員工決定之前，對帳不會先把日曆改回去。（[PHASE1-CALENDAR-DELIVERY-2026-12-01](phase-1-decision-register.md#phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限)）
-- **改長度、名字或改成空閒**：直接改回診所的樣子，審核頁留一行「Google 上改了標題或長度，已改回。」，下面寫下一步：姓名電話到工作臺更正，提醒寫在櫃台備註；不顯示員工在 Google 上打的字。等「更正姓名與電話」能用了才上線。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **改期時員工剛改過日曆**：員工剛在 Google 移動或刪除同一格、系統還沒讀到時，診所先不寫，等員工按了卡片再寫；取消、爽約、封存與刪除照寫，不等。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **改長度、名字或改成空閒**：直接改回診所的樣子，審核頁留一行「Google 上改了標題或長度，已改回。」，下面寫下一步：姓名電話到工作臺更正，提醒寫在櫃台備註；不顯示員工在 Google 上打的字。等「更正姓名、電話與生日」能用了才上線。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **封存客人的預約被刪除**：客人封存之後，日曆上被刪掉的預約不再問員工，因為封存本來就會移除事件；員工剛刪掉、系統還沒讀到就封存的也一樣，會少問一次。預約紀錄不變；封存期間讀到的刪除，復原之後也不補問。事件被移到別的時間、復原之後才被刪的，照常會問。（[CALENDAR-ARCHIVED-DELETE-2026-12-28](phase-1-decision-register.md#calendar-archived-delete-2026-12-28封存客人之後日曆上被刪掉的預約不再問員工)）
 - **不清楚就交人工**：衝突、對不到預約、刪除原因不明、同時編輯或格式不完整的項目，一律由人工審查，系統不猜。（[CAL-SYNC-DIR-2026-09-11](phase-1-decision-register.md#cal-sync-dir-2026-09-11-calendar-sync-product-slo)）
 - **誰能審核**：主管、櫃台與維護者可以看同步狀態、待審清單、已核准的時段，也可以採用、保留或修正。約診小編不行。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[PHASE1-BOOKING-ASSISTANT-2026-12-01](phase-1-decision-register.md#phase1-booking-assistant-2026-12-01-約診小編角色與主畫面捷徑)）
@@ -586,7 +587,7 @@
 - **回診查詢的暫時憑證**：有效 15 分鐘，過期就拒絕；資料庫裡的紀錄再留 24 小時後刪除。（[2026-10-10～11 Sol 開工前問答的其餘業主決定](phase-1-decision-register.md#2026-10-1011-sol-開工前問答的其餘業主決定2026-10-14-補登)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
 - **商務里程碑的確認紀錄**：當成可識別的個資處理，歸稽核紀錄保存 3 年（暫行）。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[SOL-PRIVACY（9 findings）](phase-1-decision-register.md#sol-privacy9-findings僅工程準備)）
 - **刪除與備份**：永久刪除是從主要資料庫移除，不得宣稱所有副本立即刪除；每月備份用的匯出檔保留 2 年，裡面的資料最多約 2 年才消失（和員工下載、7 天後清除的匯出檔不同）。從備份或匯出還原時，必須重新套用刪除紀錄。（[BACKUP-B-2026-11-15](phase-1-decision-register.md#backup-b-2026-11-15備份保留層級)、[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
-- **還原後再刪一次**：照原本的刪除紀錄重做，不用再等 30 天；由負責人或主管授權，維護者執行，法律保全照舊擋。刪除紀錄每天另存一份在資料庫外面，只有編號、動作、時間。平常的永久刪除照舊只有主管能做。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **還原後再刪一次**：照原本的刪除紀錄重做，主管單筆刪除過的預約也一起，不用再等 30 天；由負責人或主管授權，維護者執行，法律保全照舊擋。刪除紀錄每天另存一份在資料庫外面，只有編號、動作、時間。平常的永久刪除照舊只有主管能做。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **病人要自己的資料副本**：1 週內回覆；交付格式（待定）。（[Owner answers to the 39-question…](phase-1-decision-register.md#owner-answers-to-the-39-question-decision-list---2026-08-16)）
 
 ### 畫面遮罩與不能寫的內容
@@ -956,7 +957,7 @@ a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診�
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
 9b50915acdd2 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
-2bda44b79824 owner-answers-2026-12-28-預約客人資料與上線前的題目
+f852fbd820a6 owner-answers-2026-12-28-預約客人資料與上線前的題目
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
