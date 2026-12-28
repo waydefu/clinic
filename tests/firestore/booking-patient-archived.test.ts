@@ -10,6 +10,7 @@ import {
   COLLECTIONS,
   FirestoreBookingRepository
 } from '../../apps/api/src/firestore/booking.repository.js';
+import { FirestoreContactRepository } from '../../apps/api/src/firestore/contact.repository.js';
 import {
   FirestoreBusinessRetentionRepository,
   RETENTION_COLLECTIONS,
@@ -989,7 +990,9 @@ describe('daily work on an archived patient’s bookings (ADR-0010 item 7)', () 
         await seedVisit(status);
         await archive();
         const before = await snapshotBookingState();
-        await expect(send()).rejects.toBeInstanceOf(ConflictError);
+        await expect(send()).rejects.toMatchObject({
+          reason: 'PATIENT_ARCHIVED'
+        });
         expect(await snapshotBookingState()).toEqual(before);
       }
     }
@@ -1005,6 +1008,20 @@ describe('daily work on an archived patient’s bookings (ADR-0010 item 7)', () 
       await expect(send()).resolves.toMatchObject({ replayed: true });
     }
   );
+
+  it('is on no staff list', async () => {
+    await seedVisit('confirmed');
+    const listed = async () => (await directory.listClinic(10)).records.length;
+    const contacts = new FirestoreContactRepository(db, {
+      readNames: () => Promise.resolve(new Map())
+    });
+    const overdue = async () =>
+      (await contacts.list('2030-01-05T00:00:00.000Z')).contacts.length;
+    expect([await listed(), await overdue()]).toEqual([1, 1]);
+    await mark();
+    await archivePatient();
+    expect([await listed(), await overdue()]).toEqual([0, 0]);
+  });
 
   it('still lets a Calendar review settle its card with a cancellation', async () => {
     await seedVisit('confirmed');

@@ -560,7 +560,8 @@ export function patientFlagReasonOf(
 export function assertPatientNotArchived(
   patient: Record<string, unknown> | undefined
 ): void {
-  if (isArchivedPatient(readPatientRecord(patient))) throw new ConflictError();
+  if (isArchivedPatient(readPatientRecord(patient)))
+    throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
 }
 
 /**

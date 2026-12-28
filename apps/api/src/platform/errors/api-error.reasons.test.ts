@@ -394,6 +394,7 @@ describe('refusal reasons raised as a plain conflict', () => {
       '封存後的保留期還沒過，現在不能永久刪除。期滿後這位患者會出現在「待永久刪除清單」。'
     ],
     ['PATIENT_ALREADY_ARCHIVED', '這位患者已經封存了，不需要再封存一次。'],
+    ['PATIENT_ARCHIVED', '這位客人已封存，請先復原。'],
     [
       'SYNTHETIC_PATIENT_ALREADY_BOOKED',
       '這位測試患者已經有一筆有效預約，同時只能有一筆。請先取消那一筆，或改選其他測試患者。'

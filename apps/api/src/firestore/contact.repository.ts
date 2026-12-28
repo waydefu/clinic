@@ -497,7 +497,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         document.data()?.['patientArchived'] === true ||
         isArchived(patient.data())
       )
-        throw new ConflictError();
+        throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
       return {
         planTarget: { kind: 'appointment' },
         ref,

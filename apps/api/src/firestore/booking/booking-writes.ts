@@ -65,7 +65,7 @@ export async function assertBookingNotArchived(
     document.data()?.['patientArchived'] === true ||
     isArchivedPatient(patient.data())
   )
-    throw new ConflictError();
+    throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
 }
 
 /** Statuses in which a visit still has the time it was given. */
