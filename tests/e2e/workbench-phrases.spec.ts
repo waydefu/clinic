@@ -2,7 +2,11 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 
 import { contact, said, serve, taipeiDay, visit } from './support/followup';
-import { linesOf, splitWords as cutWords } from './support/line-breaks';
+import {
+  linesOf,
+  splitWords as cutWords,
+  textLines
+} from './support/line-breaks';
 import { expectSpokenAsShown } from './support/spoken-names';
 import {
   doubleText,
@@ -506,6 +510,7 @@ for (const [width, percent] of [
       await torn(blocked, [
         '1 筆',
         '時段',
+        ...['發布', '關閉'],
         ...(loud ? ['（12/31', '14:00）。'] : ['（12/31\u00a014:00）。'])
       ])
     ).toEqual([]);
@@ -535,11 +540,15 @@ for (const [width, percent] of [
       await torn(status, [
         ...(loud ? [...day, '10:00：'] : ['12月28日（一）10:00：']),
         ...['患者', '預約', '不能', '登錄', '回診'],
-        ...['完成', '看診', '爽約', '取消']
+        ...['完成', '看診', '爽約', '取消'],
+        ...['處理', '指示', '標記']
       ])
     ).toEqual([]);
+    // 沒存成之後在背景重讀，標題下多一句「有新資料，填完或取消勾選後會更新。」。
+    await expect(page.locator('#sync-text')).toContainText('會更新。');
     expect(
       await torn(page.locator('#sync-text'), [
+        ...['更新', '取消'],
         loud ? '14:05' : '更新於\u00a014:05'
       ])
     ).toEqual([]);
@@ -701,6 +710,41 @@ test.describe('頂端的訊息很長', () => {
       await status.evaluate((node) => node.scrollHeight - node.clientHeight)
     ).toBe(0);
   });
+
+  for (const [width, percent] of [
+    [390, 100],
+    [1280, 100],
+    [1280, 200]
+  ] as const)
+    test(`一行就寫得下的訊息：不淡掉，也不是可以捲的框（${width}px，文字 ${percent}%）`, async ({
+      page
+    }) => {
+      await open(page, () => ({ rows: [] }), width, at('14:05'), 'admin');
+      if (percent > 100) await doubleText(page, percent);
+      await showPanel(page, 'schedule-section');
+      await settingsReady(page);
+      await page.locator('#blocked-initial').fill('10:30');
+      await page
+        .locator(
+          '#blocked-times-form [data-blocked-kind="initial"] button[type="submit"]'
+        )
+        .click();
+      const status = page.locator('#status');
+      await expect(status).toHaveText('固定不開放的時間加好了，還沒發布。');
+      await settle(page);
+      expect(await textLines(status)).toHaveLength(1);
+      await expect(status).not.toHaveAttribute('data-more');
+      await expect(status).toHaveAttribute('tabindex', '-1');
+      expect(
+        await status.evaluate((node) => {
+          node.scrollTop = 99;
+          return [
+            node.scrollTop,
+            getComputedStyle(node.querySelector('span')!, '::after').content
+          ];
+        })
+      ).toEqual([0, 'none']);
+    });
 
   test('手機橫放，改期被拒絕：焦點停在被訊息蓋住的日期，會捲出來', async ({
     page
