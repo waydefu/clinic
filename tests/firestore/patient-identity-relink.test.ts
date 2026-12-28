@@ -44,6 +44,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { BusinessRetentionLogRecordSchema } from '../../packages/contracts/src/business-delivery-storage.js';
 import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 // CP-05 stage 2b: a manager confirms that a flagged provisional patient is the
@@ -593,6 +594,65 @@ describe('manager-confirmed archived identity restore and relink', () => {
     // Same round as before the merge, so the finished contact is not reopened.
     expect(survivor?.contact.openedAt).toBe(survivor?.updatedAt);
     expect((await states.doc(PENDING_ID).get()).exists).toBe(false);
+  });
+});
+
+// OWNER-ANSWERS-2026-12-28：留下來的紀錄用客人這次填的姓名；操作紀錄只記有換過。
+describe('the name after the confirmation', () => {
+  const RENAMED = '合成患者乙新名';
+  const logged = async () =>
+    (
+      await db
+        .collection(RETENTION_COLLECTIONS.log)
+        .where('action', '==', 'confirm_identity')
+        .get()
+    ).docs.map((entry) => entry.data());
+
+  it.each([
+    ['another name', RENAMED],
+    // 只差空格也是畫面上看得到的不同：留客人這次填的寫法。
+    ['only a space apart', '合成 患者乙']
+  ])('is what the patient gave this time: %s', async (_name, given) => {
+    await seedFlagged();
+    await patientDoc(PENDING_ID).update({ name: given });
+    const first = await retention.confirmArchivedIdentity(confirmCommand());
+    expect(await patientData(OLD_ID)).toMatchObject({ name: given });
+    const entries = await logged();
+    expect(entries).toHaveLength(1);
+    expect(BusinessRetentionLogRecordSchema.parse(entries[0])).toMatchObject({
+      nameReplaced: true
+    });
+    expect(JSON.stringify(entries)).not.toMatch(/合成/);
+    // Sent again: the same answer, and still the one entry.
+    await expect(
+      retention.confirmArchivedIdentity(confirmCommand())
+    ).resolves.toEqual(first);
+    expect(await logged()).toEqual(entries);
+  });
+
+  it('finds the same record the next time it is given', async () => {
+    await seedFlagged();
+    await patientDoc(PENDING_ID).update({ name: RENAMED });
+    await retention.confirmArchivedIdentity(confirmCommand());
+    const next = await directory.prepareIntake(
+      { ...identity, name: RENAMED },
+      CONFIRM_NOW,
+      () => 'patient_relink_never_made'
+    );
+    expect(next.patientId).toBe(OLD_ID);
+  });
+
+  it.each([
+    ['is the same', NAME],
+    ['is not on the new record', FieldValue.delete()]
+  ])('says nothing in the log when it %s', async (_name, given) => {
+    await seedFlagged();
+    await patientDoc(PENDING_ID).update({ name: given });
+    await retention.confirmArchivedIdentity(confirmCommand());
+    expect(await patientData(OLD_ID)).toMatchObject({ name: NAME });
+    const [entry] = await logged();
+    expect(entry).toBeDefined();
+    expect(entry).not.toHaveProperty('nameReplaced');
   });
 });
 

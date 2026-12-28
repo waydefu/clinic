@@ -1,5 +1,6 @@
 import {
   assertIdempotencyContext,
+  mayAssignConsultant,
   planAuditEvent,
   planIdempotencyRecord,
   DomainError
@@ -287,10 +288,7 @@ export async function assignConsultant(
       document,
       appointment.patientId
     );
-    if (
-      appointment.status !== 'confirmed' &&
-      appointment.status !== 'arrived'
-    ) {
+    if (!mayAssignConsultant(appointment.status)) {
       throw new DomainError(
         'TRANSITION_NOT_ALLOWED',
         'A consultant is assigned only until the visit is completed.'

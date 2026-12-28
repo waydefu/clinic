@@ -177,8 +177,17 @@ export type IntakeResolution =
   | { readonly kind: 'reuse'; readonly patientId: string }
   | { readonly kind: 'ambiguous' };
 
+/**
+ * 只拿來比電話與月日都相同的兩個人。漢字之間的空白不算（OWNER-ANSWERS-2026-12-28），
+ * 半形全形都一樣；英文姓名的空白分得出名與姓，照舊要一樣。
+ */
 function comparableName(value: string): string {
-  return value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
+  return value
+    .normalize('NFKC')
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, '')
+    .toLowerCase();
 }
 
 /**

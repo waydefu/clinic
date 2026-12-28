@@ -11,9 +11,9 @@ export const ACTIVE_BOOKING_LIMIT = 2;
 export const ACTIVE_BOOKING_STATUSES = OPEN_STATUSES;
 /** 每個轉換可以從哪些狀態進入。 */
 const ALLOWED_FROM = {
-    // 提出取消與標記到診都只能從「預約成立」進入。
     request_cancellation: ['confirmed'],
-    arrive: ['confirmed'],
+    // 以前留下的「取消待確認」一直當成已約：人來了就標到診。
+    arrive: ['confirmed', 'cancellation_requested'],
     complete: ['arrived'],
     // 取消可從尚未終局的狀態進入：已到診的取消，用來記「人到了又走」。
     cancel: OPEN_STATUSES,
@@ -109,6 +109,10 @@ export function assertTransitionAllowed(transition, status) {
     if (!ALLOWED_FROM[transition].includes(status)) {
         throw new DomainError('TRANSITION_NOT_ALLOWED', `An appointment in status "${status}" cannot be ${transition}.`);
     }
+}
+/** 看診完成前（還沒結束的）都能指派或改派諮詢師。 */
+export function mayAssignConsultant(status) {
+    return OPEN_STATUSES.includes(status);
 }
 /** 已到診不能改期：改期會把狀態寫回 confirmed。日曆審核也用同一個判斷。 */
 export function isReschedulableStatus(status) {

@@ -364,7 +364,12 @@ export function carryCallToFollowUp(input) {
         ...(call.lastOutcomeAt === undefined
             ? {}
             : { lastOutcomeAt: call.lastOutcomeAt }),
-        ...(call.nextCallOn === undefined ? {} : { nextCallOn: call.nextCallOn })
+        ...(call.nextCallOn === undefined ? {} : { nextCallOn: call.nextCallOn }),
+        // Asked not to be called: nobody calls about this round again. A new
+        // instruction, or another change by the clinic, opens a contact of its own.
+        ...(call.lastOutcome === 'do_not_contact' && call.settledAt !== undefined
+            ? { settledAt: call.settledAt }
+            : {})
     };
 }
 /** Changes who follows the contact; `null` clears it. */

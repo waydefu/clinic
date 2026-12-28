@@ -228,6 +228,8 @@ interface StoredRetentionLog {
   readonly reasonCode?: RetentionReasonCode;
   readonly stepUpId?: string;
   readonly factorVersion?: number;
+  /** A confirmed identity took the newer name; neither name is kept here. */
+  readonly nameReplaced?: true;
 }
 
 function sha256(value: string): string {
@@ -280,6 +282,7 @@ function writeLog(
     readonly reasonCode?: RetentionReasonCode;
     readonly stepUpId?: string;
     readonly factorVersion?: number;
+    readonly nameReplaced?: true;
   }
 ): void {
   const record: StoredRetentionLog = {
@@ -293,7 +296,8 @@ function writeLog(
     ...(input.reasonCode === undefined ? {} : { reasonCode: input.reasonCode }),
     ...(input.stepUpId === undefined
       ? {}
-      : { stepUpId: input.stepUpId, factorVersion: input.factorVersion })
+      : { stepUpId: input.stepUpId, factorVersion: input.factorVersion }),
+    ...(input.nameReplaced === undefined ? {} : { nameReplaced: true })
   };
   transaction.create(reference, record);
 }
@@ -1300,6 +1304,9 @@ export class FirestoreBusinessRetentionRepository {
         state: 'active'
       };
 
+      // The name the patient gave this time is the one that counts from now on.
+      const given = stringField(provisional, 'name');
+      const name = given?.trim() === '' ? undefined : given;
       // The two records are one person: a mark on either one stays.
       // The reason stays with the record whose time was kept.
       const flagSource =
@@ -1313,6 +1320,7 @@ export class FirestoreBusinessRetentionRepository {
         // The moved bookings must stay findable by phone (OR-22), so an older
         // record without a contact takes the one both share in the index.
         ...(archivedKey === undefined ? key : {}),
+        ...(name === undefined ? {} : { name }),
         ...(flaggedAt === undefined ? {} : { patientFlaggedAt: flaggedAt }),
         ...(flagReason === undefined ? {} : { patientFlagReason: flagReason }),
         ...(rejected.length === 0
@@ -1400,6 +1408,9 @@ export class FirestoreBusinessRetentionRepository {
         at: command.now,
         requestHash: hash,
         reasonCode: command.reasonCode,
+        ...(name === undefined || name === stringField(archived, 'name')
+          ? {}
+          : { nameReplaced: true }),
         result: response
       });
       return response;

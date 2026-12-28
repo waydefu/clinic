@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   AppointmentApplicationService,
   toDeleteRequest,
+  toFollowUpRequest,
   toRescheduleRequest,
   toTransitionRequest
 } from '../../apps/api/src/appointments/appointment.application-service.js';
@@ -96,7 +97,7 @@ const cancel = (options: { patient?: true } = {}) =>
   );
 const outcome = (
   revision: number,
-  value: 'reached' | 'no_answer' | 'call_later',
+  value: 'reached' | 'no_answer' | 'call_later' | 'do_not_contact',
   id = APPOINTMENT,
   nextCallOn?: string
 ) =>
@@ -510,6 +511,75 @@ describe('a call the staff promised or already made', () => {
       })
     });
     expect((await contacts.list(NOW)).contacts).toEqual([]);
+  });
+
+  // 按了「不要再聯絡」：同一輪回診不再請員工打，之後有新的事才再列出。
+  describe('and the patient asked not to be called', () => {
+    const rows = async () =>
+      (await contacts.list(NOW)).contacts.map(({ target, reason }) => [
+        target.kind,
+        target.id,
+        reason
+      ]);
+    beforeEach(async () => {
+      await awaitsFollowUp();
+      await cancel();
+      await outcome(1, 'do_not_contact');
+    });
+
+    it('is not on the list again as a follow-up nobody called about', async () => {
+      expect(await rows()).toEqual([]);
+      // The return visit itself is still wanted.
+      expect((await state().get()).data()).toMatchObject({ required: true });
+    });
+
+    it('is listed again once the doctor registers the instruction again', async () => {
+      await bookings.recordFollowUp(
+        toFollowUpRequest(
+          'visit_001',
+          { idempotencyKey: key(), decision: 'required' },
+          { requestedAt: '2029-12-15T10:00:00.000Z', audit: audit() }
+        )
+      );
+      expect(await rows()).toEqual([
+        ['follow_up', PATIENT, 'follow_up_unbooked']
+      ]);
+    });
+
+    it('is listed again once the clinic cancels another booking', async () => {
+      const next = 'appointment_002';
+      await db.collection(COLLECTIONS.appointments).doc(next).set({
+        slotId: SLOTS.b[0],
+        startsAt: SLOTS.b[1],
+        patientId: PATIENT,
+        bookingKind: 'follow_up',
+        status: 'confirmed',
+        sourceAppointmentId: 'visit_001',
+        sourceFollowUpId: 'visit_001'
+      });
+      await db
+        .collection(COLLECTIONS.slots)
+        .doc(SLOTS.b[0])
+        .update({ reservationId: next });
+      await db
+        .collection(COLLECTIONS.patientBookingGuards)
+        .doc(PATIENT)
+        .set({
+          activeAppointmentIds: [next],
+          updatedAt: '2029-12-15T09:30:00.000Z'
+        });
+      await state().update({
+        activeFollowUpAppointmentId: next,
+        updatedAt: '2029-12-15T09:30:00.000Z'
+      });
+      await bookings.transition(
+        toTransitionRequest(next, { idempotencyKey: key() }, 'cancel', {
+          requestedAt: '2029-12-15T10:00:00.000Z',
+          audit: audit()
+        })
+      );
+      expect(await rows()).toEqual([['appointment', next, 'cancelled']]);
+    });
   });
 
   it('writes nothing for a patient who is not waiting for a follow-up', async () => {
