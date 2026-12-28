@@ -1662,6 +1662,46 @@ describe('another event marked with a booking that already has one', () => {
     }
   );
 
+  it('is not asked about when nobody can read the closed time, nor why it says to close one', async () => {
+    await closeTime();
+    const [mirror] = (await db.collection('calendar_pilot_mirrors').get()).docs;
+    const linkId = String(mirror!.data()['linkId']);
+    put(OTHER_EVENT_ID, {
+      status: 'confirmed',
+      summary: '[忙碌]',
+      ...time(THREE_PM, HALF_PAST_THREE)
+    });
+    mark(linkId, OTHER_EVENT_ID);
+    await run();
+    await decide('invalid_format', 'reject');
+    await db
+      .collection('calendar_pilot_projections')
+      .doc(linkId)
+      .update({ busyReason: 'unreadable' });
+    remove(OTHER_EVENT_ID);
+    await run();
+    expect(await openCards()).toEqual([]);
+  });
+
+  it('is not asked about when it is deleted and nobody can read what was kept of it', async () => {
+    const appointmentId = await adopt();
+    mark(appointmentId);
+    await run();
+    put(OTHER_EVENT_ID, {
+      ...google.get(EVENT_ID),
+      ...time(THREE_PM, HALF_PAST_THREE)
+    });
+    await run();
+    await decide('create_appointment', 'reject');
+    const mirrors = (await db.collection('calendar_pilot_mirrors').get()).docs;
+    await mirrors
+      .find((mirror) => mirror.data()['externalEventId'] === OTHER_EVENT_ID)!
+      .ref.update({ parsed: 'unreadable' });
+    remove(OTHER_EVENT_ID);
+    await run();
+    expect(await openCards()).toEqual([]);
+  });
+
   it('leaves an adopted event the event of its booking when its title was spoiled', async () => {
     const appointmentId = await adopt();
     mark(appointmentId);

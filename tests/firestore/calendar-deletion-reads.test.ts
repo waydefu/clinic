@@ -18,6 +18,10 @@ import { FirestoreCalendarSyncRepository } from '../../apps/worker/src/calendar-
 import { GoogleCalendarEventReader } from '../../apps/worker/src/calendar-sync/google-sync-client.js';
 import { CalendarSyncEngine } from '../../apps/worker/src/calendar-sync/sync-engine.js';
 import {
+  invariantStore,
+  unresolvedFailedJobs
+} from '../../apps/worker/src/calendar-invariants.js';
+import {
   CALENDAR_TAKEOVERS_COLLECTION,
   CalendarTakeoverProjector
 } from '../../apps/worker/src/calendar-takeover.js';
@@ -38,8 +42,9 @@ requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
  * the outbox and back to the sync, against the real ones. The sync leaves some
  * events to the outbox and the outbox leaves some to the sync, so whatever
  * happens in between, one of them has to have it: the event shows the booking
- * as staff left it, a job waits to write it, staff have exactly one card, or
- * Google still has the change to list. It is the same for a booking that took
+ * as staff left it, a job waits to write it, staff have exactly one card, a job
+ * that was given up is on the list of what could not be sent, or Google still
+ * has the change to list. It is the same for a booking that took
  * an event over that staff had typed by hand, which is its event until the
  * worker gives it up and makes one of our own.
  *
@@ -142,6 +147,8 @@ interface Booking {
   refused?: unknown;
   /** Whether staff refused it and it was not written since. */
   owed: boolean;
+  /** What Google had when a refusal was given up. */
+  givenUp?: Stored | undefined;
   readonly story: string[];
 }
 
@@ -408,21 +415,22 @@ async function change(entry: Booking, what: Change): Promise<void> {
       .collection(COLLECTIONS.appointments)
       .doc(appointmentId)
       .update({ startsAt: iso(entry.startsAt), status: entry.status });
-    if (waits === true)
-      await db
-        .collection(OUTBOX_COLLECTION)
-        .doc(`outbox_${syncs}_${appointmentId}_${entry.startsAt}`)
-        .set({
-          appointmentId,
-          correlationId: 'corr_synthetic',
-          causationId: 'audit_synthetic',
-          idempotencyKey: entry.ownId,
-          type: 'calendar_projection_requested',
-          status: 'pending',
-          attempts: 0,
-          nextAttemptAt: iso(now)
-        });
-    else {
+    await db
+      .collection(OUTBOX_COLLECTION)
+      .doc(`outbox_${syncs}_${appointmentId}_${entry.startsAt}`)
+      .set({
+        appointmentId,
+        correlationId: 'corr_synthetic',
+        causationId: 'audit_synthetic',
+        idempotencyKey: entry.ownId,
+        type: 'calendar_projection_requested',
+        attempts: 0,
+        createdAt: iso(now),
+        ...(waits === true
+          ? { status: 'pending', nextAttemptAt: iso(now) }
+          : { status: 'completed', settledAt: iso(now) })
+      });
+    if (waits !== true) {
       await project(entry);
       entry.owed = false;
     }
@@ -485,6 +493,7 @@ async function deliver(
         : `sent, read: ${entry.answer}, written: ${entry.write}`
     );
   }
+  const dead = await deadIds();
   const port = calendar();
   await new OutboxProcessor(
     db,
@@ -497,6 +506,7 @@ async function deliver(
     { calendarId: 'synthetic-calendar', port }
   ).processDue(iso(now), Number.MAX_SAFE_INTEGER);
   await follow();
+  await giveUp(dead);
   for (const entry of all()) {
     entry.answer = entry.write = '200';
     if (before.get(entry.eventId) !== google.get(entry.eventId))
@@ -511,12 +521,32 @@ async function deliver(
     .map(({ story }) => `${story.join(' → ')}: nobody had decided that`);
 }
 
+const bookingsOf = (jobs: readonly { data(): unknown }[]) =>
+  new Set(
+    jobs.map((job) => (job.data() as { appointmentId: string }).appointmentId)
+  );
+const jobsThat = async (are: (status: unknown, id: string) => boolean) =>
+  (await documents(OUTBOX_COLLECTION)).filter((job) =>
+    are(job.data()['status'], job.id)
+  );
 /** The bookings with a job that waits, or that an operator has to look at. */
 const unfinished = async () =>
+  bookingsOf(await jobsThat((status) => status !== 'completed'));
+
+/** The refusals that were given up now, about the events as they are now. */
+async function giveUp(before: ReadonlySet<string>): Promise<void> {
+  const jobs = await jobsThat(
+    (status, id) =>
+      status === 'dead_letter' && id.includes('review') && !before.has(id)
+  );
+  const owners = bookingsOf(jobs);
+  for (const entry of all())
+    if (owners.has(entry.appointmentId))
+      entry.givenUp = google.get(entry.eventId);
+}
+const deadIds = async () =>
   new Set(
-    (await documents(OUTBOX_COLLECTION))
-      .filter((job) => job.data()['status'] !== 'completed')
-      .map((job) => String(job.data()['appointmentId']))
+    (await jobsThat((status) => status === 'dead_letter')).map(({ id }) => id)
   );
 
 /** An operator puts back in the queue what the outbox gave up. */
@@ -568,7 +598,22 @@ async function check(at: string, wrong: string[] = []): Promise<Checked> {
     ),
     (card) => String(card.data()['appointmentId'])
   );
-  const waiting = await unfinished();
+  const waiting = bookingsOf(
+    await jobsThat(
+      (status) => status !== 'completed' && status !== 'dead_letter'
+    )
+  );
+  const listed = bookingsOf(
+    await unresolvedFailedJobs(
+      invariantStore(db),
+      await jobsThat((status) => status === 'dead_letter')
+    )
+  );
+  const failed = bookingsOf(
+    await jobsThat(
+      (status, id) => status === 'dead_letter' && !id.includes('review')
+    )
+  );
   const open = new Map<string, Booking>();
   for (const entry of all()) {
     const { appointmentId, eventId, status } = entry;
@@ -604,13 +649,24 @@ async function check(at: string, wrong: string[] = []): Promise<Checked> {
       (status === 'cancelled' ||
         (status === 'completed' && stored?.event.status === 'cancelled'));
     // No sync looks for a change that it did not read, so staff are not asked
-    // about one that came after all they decided was written.
-    const unseen = stored?.unlisted === true && !entry.owed;
+    // about one that came after all they decided was written, unless a refusal
+    // was still tried after that and given up.
+    const unseen =
+      stored?.unlisted === true && !entry.owed && entry.givenUp !== stored;
+    // Known, and in docs/architecture/calendar-invariants.md: a job of the
+    // clinic's own gave the typed event up and then failed, but a newer one had
+    // written that event before, so the list leaves it out.
+    const isLeftOut =
+      stored === undefined &&
+      entry.typedId !== undefined &&
+      failed.has(appointmentId);
     if (
       !shows(entry) &&
       !over &&
       !unseen &&
+      !isLeftOut &&
       !waiting.has(appointmentId) &&
+      !listed.has(appointmentId) &&
       (stored === undefined || stored.revision <= listedUpTo)
     )
       say(`${stored?.event.status ?? 'missing'}, and nobody has it`);
@@ -1087,9 +1143,10 @@ describe('a booking whose event was deleted', () => {
   const WALKS = [
     { events: 'our own', originOf: OURS, hides: false, seeds: [3, 16] },
     { events: 'typed', originOf: TYPED, hides: false, seeds: [3, 16] },
-    // Google hides something as well.
-    { events: 'our own', originOf: OURS, hides: true, seeds: [3] },
-    { events: 'typed', originOf: TYPED, hides: true, seeds: [1] }
+    // Google hides something as well: in 30 and 14 a refusal is given up after
+    // the clinic has written something later.
+    { events: 'our own', originOf: OURS, hides: true, seeds: [3, 30] },
+    { events: 'typed', originOf: TYPED, hides: true, seeds: [14] }
   ].flatMap(({ seeds, ...walk }) =>
     (EVERYTHING ? Array.from({ length: 40 }, (_, at) => at) : seeds).map(
       (seed) => ({ ...walk, seed })
@@ -1134,13 +1191,18 @@ describe('a booking whose event was deleted', () => {
         );
         await changeSome(0.2);
         // A job is given up, and an operator puts it back later.
+        const dead = await deadIds();
         for (const job of await documents(OUTBOX_COLLECTION)) {
           const status: unknown = job.data()['status'];
           if (status === 'pending' && job.id.includes('review') && happens(0.3))
-            await job.ref.update({ status: 'dead_letter' });
+            await job.ref.update({
+              status: 'dead_letter',
+              settledAt: iso(now)
+            });
           else if (status === 'dead_letter' && happens(0.5))
             await job.ref.update({ status: 'pending' });
         }
+        await giveUp(dead);
         await check(`decided in round ${round}`, wrong);
         for (let attempt = 1; attempt <= (more ? 2 : 1); attempt += 1) {
           if (!happens(0.6)) break;
