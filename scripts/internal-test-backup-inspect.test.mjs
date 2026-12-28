@@ -362,6 +362,26 @@ describe('runInternalTestBackupCli', () => {
     expect(stderr).toBe(INSPECT_USAGE);
   });
 
+  it('prints the three commands that fill the snapshot, for this project only', () => {
+    const run = (...argv) => {
+      const output = { stdout: '', stderr: '' };
+      const code = runInternalTestBackupCli({
+        argv: ['--', ...argv],
+        env: {},
+        stdout: { write: (chunk) => (output.stdout += chunk) },
+        stderr: { write: (chunk) => (output.stderr += chunk) }
+      });
+      return { code, ...output };
+    };
+    const { code, stdout } = run('commands', isolated);
+    expect(code).toBe(0);
+    expect(stdout.trimEnd().split('\n')).toEqual(
+      internalTestBackupCollectCommands(isolated)
+    );
+    for (const project of [undefined, 'beauessence-clinic-staging'])
+      expect(run('commands', project)).toMatchObject({ code: 2, stdout: '' });
+  });
+
   it('inspects a snapshot without calling gcloud', () => {
     let stdout = '';
     const code = runInternalTestBackupCli({

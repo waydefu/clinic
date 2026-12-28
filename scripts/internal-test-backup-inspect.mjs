@@ -19,8 +19,8 @@ export const BACKUP_MAX_AGE_HOURS = 48;
 const DESTINATION_PATTERN = /^[a-z][a-z0-9-]{2,61}[a-z0-9]$/;
 // PITR clone accepts only whole-minute UTC timestamps, at most seven days back
 // (https://docs.cloud.google.com/firestore/native/docs/use-pitr, 2026-09-22).
-const WHOLE_MINUTE_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.000)?Z$/;
-const PITR_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+export const WHOLE_MINUTE_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.000)?Z$/;
+export const PITR_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function internalTestBackupCollectCommands(projectId) {
   if (projectId === FORBIDDEN_STAGING_PROJECT) {
@@ -325,7 +325,7 @@ export function restorePacketFromEnv(env = process.env) {
 }
 
 export const INSPECT_USAGE =
-  'Usage: pnpm inspect:internal-test-backup -- inspect <snapshot.json>\nOr: set INTERNAL_TEST_RESTORE_{SHA,PROJECT,DESTINATION_DATABASE,SNAPSHOT_TIME,OPERATOR,APPROVER} then pnpm inspect:internal-test-backup -- plan <40-char-HEAD-sha>\nDoes not apply Terraform, clone, or restore. Live/staging/production are refused.\n';
+  'Usage: pnpm inspect:internal-test-backup -- commands <project>\nThen: pnpm inspect:internal-test-backup -- inspect <snapshot.json>\nOr: set INTERNAL_TEST_RESTORE_{SHA,PROJECT,DESTINATION_DATABASE,SNAPSHOT_TIME,OPERATOR,APPROVER} then pnpm inspect:internal-test-backup -- plan <40-char-HEAD-sha>\nDoes not apply Terraform, clone, or restore. Live/staging/production are refused.\n';
 
 export function runInternalTestBackupCli({
   argv,
@@ -338,11 +338,17 @@ export function runInternalTestBackupCli({
   const reader = readFile ?? ((path) => readFileSync(path, 'utf8'));
   const args = argv.filter((argument) => argument !== '--');
   const [mode, operand] = args;
-  if (mode !== 'inspect' && mode !== 'plan') {
+  if (mode !== 'commands' && mode !== 'inspect' && mode !== 'plan') {
     stderr.write(INSPECT_USAGE);
     return 2;
   }
   try {
+    if (mode === 'commands') {
+      stdout.write(
+        `${internalTestBackupCollectCommands(operand).join('\n')}\n`
+      );
+      return 0;
+    }
     if (mode === 'inspect') {
       if (typeof operand !== 'string' || operand === '') {
         stderr.write(INSPECT_USAGE);
