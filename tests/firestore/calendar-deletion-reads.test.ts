@@ -164,6 +164,8 @@ let oldestToken: number;
 let bookings: Map<string, Booking>;
 let revision: number;
 let listedUpTo: number;
+/** The outbox lists as well, to see whether the calendar is there. */
+let syncing: boolean;
 /** What a full read that runs listed; nothing while none runs. */
 let listedNow: ReadonlySet<string> | undefined;
 /** What the last full read got for each event that it read and did not list. */
@@ -222,7 +224,7 @@ function request(url: string, method = 'GET', body = '{}', expected?: string) {
         (token > 0 ||
           (stored.forgotten !== true && isAskedFor(stored, searchParams)))
     );
-    if (token === 0 && from === 0) {
+    if (syncing && token === 0 && from === 0) {
       for (const stored of google.values())
         if (stored.revision > listedUpTo && !listed.includes(stored))
           stored.unlisted = true;
@@ -288,6 +290,7 @@ async function syncOnce(): Promise<void> {
   now += 5 * MINUTE;
   failedReads = [];
   listedNow = undefined;
+  syncing = true;
   await new CalendarSyncEngine(
     new GoogleCalendarEventReader(
       'synthetic-calendar',
@@ -304,7 +307,11 @@ async function syncOnce(): Promise<void> {
       db,
       'synthetic-pseudonym-key-32-characters-min'
     )
-  ).run(iso(now));
+  )
+    .run(iso(now))
+    .finally(() => {
+      syncing = false;
+    });
   listedUpTo = revision;
   // One that failed half way may have read it with the token it still had.
   const read = (await documents('calendar_pilot_mirrors')).map((mirror) =>
@@ -904,6 +911,7 @@ beforeEach(async () => {
   bookings = new Map();
   revision = 0;
   listedUpTo = 0;
+  syncing = false;
   readAlone = new Map();
   syncs = 0;
   now = FIRST_SYNC;

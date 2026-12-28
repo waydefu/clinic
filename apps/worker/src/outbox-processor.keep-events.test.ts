@@ -44,7 +44,7 @@ interface StoredEvent {
   extendedProperties: { private: Record<string, string> };
 }
 
-/** A Calendar that behaves like Google for insert (409), patch and delete (404). */
+/** A Calendar that behaves like Google for insert (409), patch, delete (404) and list. */
 function fakeGoogle() {
   const events = new Map<string, StoredEvent>();
   const calls: { method: string; id: string }[] = [];
@@ -57,6 +57,7 @@ function fakeGoogle() {
     url: string,
     init: { method: string; body?: string }
   ): ReturnType<typeof answer> => {
+    if (init.method === 'GET') return answer(200);
     const body = init.body === undefined ? {} : JSON.parse(init.body);
     const id =
       init.method === 'POST'

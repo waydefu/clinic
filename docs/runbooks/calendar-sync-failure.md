@@ -252,6 +252,94 @@ Google 比對。同一批的其他事件照常同步。
 
 規則見 [calendar-invariants](../architecture/calendar-invariants.md)「失敗什麼時候算已解決」。
 
+## 整本日曆讀不到（404）
+
+日曆沒有共用給服務帳號、共用被拿掉，或日曆編號設錯時，Google 回的是 404，不是 403
+（[Google 錯誤說明](https://developers.google.com/workspace/calendar/api/guides/errors)，2026-12-28 查）。
+系統不會把它當成「事件不見了」。
+
+看 `outbox_jobs` 的 `lastError` 分辨：
+
+| 工作 | `lastError` | 會怎樣 |
+| --- | --- | --- |
+| 新增或更新預約 | `Calendar insert failed (404).` | 留著重試，同一批其他工作先不動 |
+| 預約接手了員工手打的事件 | `Calendar list failed (404).` | 留著重試，接手不會被放棄，同一批其他工作先不動 |
+| 移除事件 | `Calendar list failed (404).` | 移除事件時，整本日曆讀不到，不再當成已經移除：留著一直重試，同一批其他工作先不動 |
+| 接手的手打事件還在，更新或移除那一次卻找不到 | `Calendar did not find an event it has.` | 留著重試，不影響其他工作 |
+| 只有一個事件找不到：新增說已經有、更新卻說沒有 | `Calendar patch failed (404).` | 留著重試，下一次從新增開始，不影響其他工作 |
+
+- **日曆恢復後會自己好**，不用一筆一筆處理。還沒進死信的工作會在下一次重試寫好；已經進死信的照
+  「重送一筆死信」重送，原因代碼用 `access_restored`。
+- **誰看得到**：
+  - 寫入的工作滿 12 次（平均約 2 小時半，最長約 5 小時）進死信，主管在「日曆審核」頁最上面的
+    「還沒送到 Google 日曆的預約」看得到。
+  - 移除的工作不進死信，從第 12 次失敗起也列在那裡。回診提醒不列，看「回診提醒沒送到」。
+  - 在那之前，worker 的 `/health` 會先出現 `calendar_attempt_fail_rate`（10 分鐘內超過兩成的嘗試失敗）。
+    這一項不寄信，要打開來看。部署了 WP-B4 告警時，好幾筆同時在等會收到
+    `WP-B4 excessive outbox age`。
+  - 同步也讀不到同一本日曆，審核頁的同步狀態會變成異常。
+- **不會自己好的**：日曆編號設錯，或共用沒有人補回來。工作一樣先重試，所以約 2 小時半後才進清單，不是
+  馬上。看到上面的告警就先檢查日曆編號與共用權限，不要等清單。
+- 同一筆一直是 `Calendar patch failed (404).`：Google 說事件已經有、又說找不到，重試沒有用。滿 12 次進死信後
+  請工程師看那個事件編號。
+
+### 日曆上多出一格的，怎麼找、怎麼收
+
+這次修正（`W-20261228-calendar-missing-calendar`）上線之前，整本日曆 404 時，系統會放棄已經被預約接手的
+手打事件，恢復後再寫一格自己的。同一筆預約就有兩格，手打的那一格停在舊的樣子，之後改期、取消都不會跟著變。
+
+**找**（維護者；員工畫面看不到這些資料）：
+
+1. 夜間比對的 `one_main_event` 有 `violations`，就可能有這種預約。看哪裡、範圍多大，見下一節。
+   第一次接手就失敗的不會算在裡面，看審核頁「日曆上原本那一格找不到了」的提醒。
+2. 在 `calendar_event_takeovers` 找 `state` 是 `released`，或 `state` 是 `manual_required` 而且
+   `manualReason` 是 `event_gone` 的文件。文件編號就是預約編號。
+3. 用那份文件的 `sourceId` 與 `externalEventId`，到 `calendar_pilot_mirrors` 找兩個欄位都相同的那一筆，看
+   `externalStatus`：
+   - `cancelled`：手打的那一格已經刪了，正常，不用處理。
+   - 其他：手打的那一格還在，就是多出來的。
+4. 同步停著或過期時，`calendar_pilot_mirrors` 是舊的，要直接看 Google 日曆。
+
+**收**（能編輯那本日曆的人，在 Google 日曆上做）：
+
+1. 刪掉停在舊樣子的那一格：
+   - 改過期的：在舊時間、標題開頭沒有「改期」的那一格。同一個時間另有一格「改期」是正常的，不要刪。
+   - 取消、到診、完成、爽約的：標題開頭沒有新狀態的那一格。
+   - 剛接手的：標題還是員工手打內容的那一格。
+   - 分不出來：請維護者用上面的 `externalEventId` 對事件編號，不要猜。
+2. 下一次同步（5 分鐘）不會開卡片，預約也不會變。審核頁有提醒的，按「知道了」。
+
+**不要做**：
+
+- 不要刪系統寫的那一格。刪了會開「取消預約」的卡片。已經刪錯就按「不採用」，系統會寫回來；按「採用」會真的
+  取消預約。
+- 不要移動手打的那一格。移動會開一張未對應的卡片，而這筆預約已經有了，不要照卡片新增。
+
+### 診所已經沒有的預約，日曆上還有一格
+
+這次修正（`W-20261228-calendar-missing-calendar`）上線之前，移除事件時整本日曆剛好讀不到，會被當成已經
+移除。那一格要用夜間比對來找。
+
+1. **誰看、去哪裡看**：維護者看 `calendar_invariant_runs` 最新的一份，或 worker 的 `/health` 有沒有
+   `calendar_invariants_violation`。看這幾個代碼的 `violations`，不是 0 就往下找：
+   - `no_orphan_events`：預約紀錄已刪除，或客人已封存，日曆上還有我們的事件。
+   - `follow_up_events`：回診提醒已經不需要，日曆上還有。
+   - `reschedule_events`：預約還在，但多了一格不該有的「改期」。
+2. **先確認有在跑**：排程預設暫停。沒有最近的結果時，在核准的窗口開排程，或手動呼叫一次
+   `POST /calendar/invariants`。它只看前 30 天到後 120 天；更早或更晚的不會算，數字是 0 也不代表沒有。
+3. **找是哪一格**：結果只有筆數。目前沒有現成的指令，維護者用唯讀權限呼叫 Google 的 `events.list`，
+   `privateExtendedProperty` 填 `beauessenceSource=clinic_db`，`fields` 只取編號、時間與私有標記：
+   - 事件的 `beauessenceLinkId` 是預約編號。到 `appointments` 查：沒有這份文件，或那位客人已封存
+     （`patients` 的 `archivedAt` 有值），就是這一格。
+   - 「改期」的事件沒有這個標記，預約編號要從事件編號解出來（`fromCalendarEventId`，見
+     [calendar-event-id](../architecture/calendar-event-id.md)）。
+   - 編號只留在當下的畫面，不要寫進 log 或回報。
+4. **誰來刪**：能編輯那本日曆的人，照開始時間在 Google 日曆上刪掉那一格。已完成的工作不能重送，
+   重送指令只收死信。
+5. **刪了之後**：下一次同步不會開卡片。例外是客人已封存、預約還沒結束的，會開「取消預約」的卡片：按「不採用」，
+   預約不變，事件也不會寫回來。
+6. 下一次夜間比對的筆數變少，就是收好了。
+
 ## CAL-PILOT 工作重試、死信與重新排入（H1-2／H1-3）
 
 適用 `calendar_pilot_outbox` 的工作（`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts`）。
