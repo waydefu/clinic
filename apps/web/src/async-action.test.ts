@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -64,4 +65,51 @@ describe('runPendingAction：按鈕裡的圖示在結束後放回去', () => {
       expect((await running).ok).toBe(ok);
       expect(nodes).toEqual([icon, label]);
     });
+});
+
+// 沒做成的那一句要說得出是哪一位：同時在做兩位時，「這位患者」「這筆資料」分不出說的是誰。
+describe('對一筆預約或一位客人做的動作', () => {
+  const MODULES = new URL('../public/', import.meta.url);
+  const sources = readdirSync(MODULES, { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.js') && !file.startsWith('vendor'))
+    .map((file) => ({
+      file,
+      source: readFileSync(new URL(file, MODULES), 'utf8')
+    }));
+  /** 送到哪裡算是對一筆預約或一位客人做的。 */
+  const TO_ONE =
+    /\/bookings\/\$\{|\/follow-ups\/\$\{|\/case-assignments|saveAndBook\(|reassignContact\(|await action\(\)|save\(seenNotes\)/;
+  /** 自己已經逐筆寫了名字的。 */
+  const NAMED = ['正在${verb} ${ids.length} 筆預約，請稍候。'];
+
+  /** 每一處 `runUiAction({ … })`，照括號切到結尾。 */
+  const calls = sources
+    .filter(({ file }) => !file.includes('patient-'))
+    .flatMap(({ file, source }) =>
+      [...source.matchAll(/runUiAction\(\{/g)].map(({ index }) => {
+        let depth = 0;
+        let end = index + 'runUiAction('.length;
+        do {
+          if (source[end] === '{') depth += 1;
+          if (source[end] === '}') depth -= 1;
+          end += 1;
+        } while (depth > 0);
+        return { file, text: source.slice(index, end) };
+      })
+    );
+
+  it('每一處都傳了 about', () => {
+    const toOne = calls.filter(
+      ({ text }) =>
+        TO_ONE.test(text) && !NAMED.some((known) => text.includes(known))
+    );
+    // 少了就是這條測試自己找不到了。
+    expect(toOne).toHaveLength(14);
+    // 備註自己接名字（別人先改了的那一句要用冒號），其他都用 about。
+    expect(
+      toOne
+        .filter(({ text }) => !/\babout\b|named\(who, said/.test(text))
+        .map(({ file, text }) => `${file}：${text.slice(0, 120)}`)
+    ).toEqual([]);
+  });
 });

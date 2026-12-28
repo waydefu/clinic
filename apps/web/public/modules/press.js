@@ -84,6 +84,13 @@ const releaseIn = (ms) => {
   timer = window.setTimeout(release, ms);
 };
 
+/** 清單重畫後怎麼認出同一顆按鈕：它的 data-* 寫成選擇器。`volatile` 是會變、不能拿來認的。 */
+export const dataMarks = (node, volatile) =>
+  [...(node?.attributes ?? [])]
+    .filter(({ name }) => name.startsWith('data-') && !volatile.test(name))
+    .map(({ name, value }) => `[${name}="${CSS.escape(value)}"]`)
+    .join('');
+
 if (typeof window !== 'undefined') {
   const on = (type, run) => document.addEventListener(type, run, true);
   on('pointerdown', ({ pointerId, pointerType, target }) => {
