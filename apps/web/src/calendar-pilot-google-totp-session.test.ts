@@ -130,7 +130,9 @@ function portsWith(
 }
 
 it('the shared incomplete-logout notice tells staff to have a manager disable the account', () => {
-  expect(CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT).toContain('主管停用帳號');
+  expect(CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT).toContain(
+    '請通知主管，主管會請維護者停用帳號。'
+  );
 });
 
 describe('clearCalendarPilotClientAuthState', () => {

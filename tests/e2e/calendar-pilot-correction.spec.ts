@@ -2802,10 +2802,10 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     // failed retry leaves the status text unchanged and a screen reader may
     // not read it again.
     await expect(
-      page.getByRole('status').filter({ hasText: '主管停用帳號' })
+      page.getByRole('status').filter({ hasText: '主管會請維護者停用帳號' })
     ).toBeVisible();
     await expect(retry).toHaveAccessibleDescription(
-      '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職請主管停用帳號。'
+      '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職，請通知主管，主管會請維護者停用帳號。'
     );
     await retry.click();
     await expect.poll(() => state.deletes).toBe(2);
