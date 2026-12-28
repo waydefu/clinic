@@ -169,13 +169,13 @@ describe('createRbacAppointmentPolicy', () => {
     ).rejects.toBeInstanceOf(AuthorizationDeniedError);
   });
 
-  it('lets front-desk decide follow-up and denies a patient or physician', async () => {
+  it('lets front-desk decide follow-up and denies a patient, consultant or physician', async () => {
     await expect(
       policyFor('front_desk').assertCanDecideFollowUp(context(), {})
     ).resolves.toBeUndefined();
     await expect(
       policyFor('consultant').assertCanDecideFollowUp(context(), {})
-    ).resolves.toBeUndefined();
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
     await expect(
       policyFor('patient').assertCanDecideFollowUp(
         context({ verifiedPatientId: 'patient_001' }),

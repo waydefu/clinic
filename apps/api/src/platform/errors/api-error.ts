@@ -105,8 +105,12 @@ export class StepUpError extends PlatformError {
 
 export class ServiceUnavailableError extends PlatformError {
   public readonly apiCode = 'SERVICE_UNAVAILABLE' as const;
-  public constructor(public readonly retryAfterSeconds?: number) {
-    super('A required dependency is temporarily unavailable.');
+  /** `cause` is for the log only; no response is ever built from it. */
+  public constructor(
+    public readonly retryAfterSeconds?: number,
+    options?: ErrorOptions
+  ) {
+    super('A required dependency is temporarily unavailable.', options);
     this.name = 'ServiceUnavailableError';
   }
 }

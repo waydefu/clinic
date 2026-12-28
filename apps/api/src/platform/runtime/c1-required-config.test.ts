@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   API_CLOUD_ALWAYS_REQUIRED_ENV,
   apiCloudRequiredConfigPresent
 } from './c1-required-config.js';
+import { ProcessOnlyOperationalHealthProbe } from './operational-health.js';
 
 function presentEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const present: NodeJS.ProcessEnv = {};
@@ -15,6 +16,8 @@ function presentEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     'beauessence-clinic-stg-c1a01.web.app';
   return { ...present, ...overrides };
 }
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe('isolated C1 API required config', () => {
   it('stays open for emulator and non-C1 local processes', () => {
@@ -97,4 +100,25 @@ describe('isolated C1 API required config', () => {
       )
     ).toBe(true);
   });
+
+  it.each([
+    ['passed', '2020-01-01T00:00:00Z', false],
+    ['not a date', 'tomorrow', false],
+    ['still ahead', '2099-01-01T00:00:00Z', true]
+  ])(
+    'says the same as the booking gate about an end date that has %s',
+    (_name, expiresAtUtc, open) => {
+      const env = presentEnv({
+        INTERNAL_TEST_BOOKING_ENABLED: 'true',
+        INTERNAL_TEST_BOOKING_EXPIRES_AT_UTC: expiresAtUtc,
+        FIRESTORE_EMULATOR_HOST: undefined
+      });
+      expect(apiCloudRequiredConfigPresent(env)).toBe(open);
+      for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+      expect(new ProcessOnlyOperationalHealthProbe().snapshot()).toMatchObject({
+        bookingGateEnabled: open,
+        requiredConfigPresent: open
+      });
+    }
+  );
 });
