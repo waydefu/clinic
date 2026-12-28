@@ -32,8 +32,8 @@ export interface Entry {
 }
 
 export const google = new Map<string, Entry>();
-/** Days that are in no series any more, and when that happened. */
-const formerDays = new Map<string, number>();
+/** Days that are in no series any more: when that happened, what they were. */
+const formerDays = new Map<string, { revision: number; event: Fields }>();
 let revision: number;
 let oldestToken: number;
 /** What one list said, for the pages after its first. */
@@ -53,16 +53,29 @@ export interface Told {
   keepsFormerDays: boolean;
   /** Whether an event that starts to repeat is listed as deleted itself. */
   deletesSeries: boolean;
+  /**
+   * What is still said of a deletion besides its id: nothing more, or what the
+   * event was, as the calendar of its organizer does, with or without what the
+   * clinic wrote on it.
+   */
+  deletions: 'bare' | 'detailed' | 'marked';
+  /** Whether a full read and a read alone still know of a deleted event. */
+  remembersDeletions: boolean;
+  /** Whether the id of a day starts with that of its series and tells the day. */
+  hasPlainIds: boolean;
   /** The events of a list in the order that Google gives them. */
   order: (items: Fields[]) => Fields[];
   pageSize: number;
+  /** The time zone of the calendar, by which a list looks for whole days. */
+  timeZone: number;
   /** Whether it tells the time in Taipei, and not in UTC. */
   isLocal: boolean;
   /** What Google says about when a day was in its series, unless that is right. */
   originally: Fields | undefined;
   /** Before Google answers a read; it may answer something else. */
   meanwhile: (
-    read: 'a list' | 'an event'
+    read: 'a list' | 'an event',
+    eventId?: string
   ) => Promise<Response | undefined> | undefined;
 }
 export const told = {} as Told;
@@ -78,8 +91,12 @@ export function resetGoogle(): void {
     hasVersions: false,
     keepsFormerDays: false,
     deletesSeries: false,
+    deletions: 'bare',
+    remembersDeletions: true,
+    hasPlainIds: true,
     order: (items) => items,
     pageSize: 250,
+    timeZone: TAIPEI,
     isLocal: false,
     originally: undefined,
     meanwhile: () => undefined
@@ -120,8 +137,13 @@ export const repeats = ({ fields }: Entry) =>
       String((fields['recurrence'] as string[] | undefined)?.[0])
     )?.[1] ?? 0
   );
+/** An id is opaque, whatever it looks like. */
+const newId = (plain: string) =>
+  told.hasPlainIds ? plain : Buffer.from(plain).toString('hex');
 const dayId = (id: string, time: Time) =>
-  `${id}_${('date' in time ? time.date : iso(instant(time)).replace('.000', '')).replace(/[-:]/gu, '')}`;
+  newId(
+    `${id}_${('date' in time ? time.date : iso(instant(time)).replace('.000', '')).replace(/[-:]/gu, '')}`
+  );
 
 /** The days of a series as Google shows them, those staff deleted included. */
 export function daysOf(id: string, entry: Entry) {
@@ -157,9 +179,7 @@ export function daysOf(id: string, entry: Entry) {
 export function save(id: string, change: Fields): void {
   const entry = google.get(id);
   const before =
-    entry === undefined
-      ? []
-      : daysOf(id, entry).map(({ event }) => String(event['id']));
+    entry === undefined ? [] : daysOf(id, entry).map(({ event }) => event);
   const next: Entry = {
     fields: { status: 'confirmed', ...entry?.fields, ...change },
     revision: (revision += 1),
@@ -170,10 +190,12 @@ export function save(id: string, change: Fields): void {
   const after = new Set(
     daysOf(id, next).map(({ event }) => String(event['id']))
   );
-  for (const day of before) if (!after.has(day)) formerDays.set(day, revision);
+  for (const event of before)
+    if (!after.has(String(event['id'])))
+      formerDays.set(String(event['id']), { revision, event });
   for (const day of after) formerDays.delete(day);
   if (told.deletesSeries && before.length === 0 && after.size > 0)
-    formerDays.set(id, revision);
+    formerDays.set(id, { revision, event: { ...entry?.fields, id } });
   if (after.size === 0) formerDays.delete(id);
 }
 /** Staff or the worker change one day of a series only. */
@@ -190,6 +212,7 @@ export function find(id: string) {
   const entry = google.get(id);
   if (entry !== undefined)
     return {
+      isSeriesGone: false,
       event: { ...entry.fields, id, etag: `"r${entry.revision}"` } as Fields,
       change: (fields: Fields) => save(id, fields)
     };
@@ -199,6 +222,7 @@ export function find(id: string) {
     );
     if (week >= 0)
       return {
+        isSeriesGone: of.fields['status'] === 'cancelled',
         event: {
           ...daysOf(series, of)[week]!.event,
           ...(of.fields['status'] === 'cancelled'
@@ -212,44 +236,36 @@ export function find(id: string) {
 }
 
 /** A day of no series any more, as far as Google still says anything of it. */
-function formerDay(id: string, changed: number): Fields {
-  const [, series, year, month, day, hour, minute] =
-    /^(.+)_(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)\d\dZ)?$/u.exec(id) ?? [];
-  const date = [year, month, day].join('-');
-  return deletion({
+const formerDay = ({
+  revision: changed,
+  event
+}: {
+  revision: number;
+  event: Fields;
+}) =>
+  deletion({ ...event, etag: `"r${changed}"` }, told.formerDays === 'series');
+function deletion(event: Fields, tellsSeries: boolean): Fields {
+  const {
     id,
-    etag: `"r${changed}"`,
-    ...(series === undefined || told.formerDays !== 'series'
-      ? {}
-      : {
-          recurringEventId: series,
-          originalStartTime:
-            hour === undefined
-              ? { date }
-              : { dateTime: `${date}T${hour}:${minute}:00Z` }
-        })
-  });
+    etag,
+    recurringEventId,
+    originalStartTime,
+    extendedProperties,
+    ...details
+  } = event;
+  return {
+    ...(told.deletions === 'bare' ? {} : details),
+    ...(told.deletions === 'marked' ? { extendedProperties } : {}),
+    ...(told.hasVersions ? { etag } : {}),
+    ...(tellsSeries ? { recurringEventId, originalStartTime } : {}),
+    id,
+    status: 'cancelled'
+  };
 }
-const deletion = ({ id, etag, ...ofSeries }: Fields): Fields => ({
-  id,
-  status: 'cancelled',
-  ...(told.hasVersions ? { etag } : {}),
-  ...ofSeries
-});
 /** What a list says about an event, and no more than that. */
 const listed = (event: Fields, isSeriesGone = false): Fields =>
   isSeriesGone || event['status'] === 'cancelled'
-    ? deletion({
-        id: event['id'],
-        etag: event['etag'],
-        ...(event['recurringEventId'] === undefined ||
-        (isSeriesGone && told.formerDays !== 'series')
-          ? {}
-          : {
-              recurringEventId: event['recurringEventId'],
-              originalStartTime: event['originalStartTime']
-            })
-      })
+    ? deletion(event, !isSeriesGone || told.formerDays === 'series')
     : event;
 
 const reply = (body: Fields): Response =>
@@ -270,12 +286,17 @@ function list(query: URLSearchParams): Response {
   const page = Number(query.get('pageToken') ?? 0);
   if (page === 0) {
     const seen = Number(token ?? 0);
+    // Milliseconds are ignored, and a whole day is one of the time zone that
+    // the calendar has, by the reference of `list` and the guide to events.
+    const [timeMin, timeMax] = ['timeMin', 'timeMax'].map(
+      (bound) => Math.floor(Date.parse(query.get(bound) ?? '') / 1000) * 1000
+    );
     const isInWindow = (event: Fields) => {
       const { from, to } = spanOf(event);
+      const later =
+        'date' in (event['start'] as Time) ? TAIPEI - told.timeZone : 0;
       return (
-        token !== null ||
-        (to > Date.parse(query.get('timeMin')!) &&
-          from < Date.parse(query.get('timeMax')!))
+        token !== null || (to + later > timeMin! && from + later < timeMax!)
       );
     };
     const items = [...google].flatMap(([id, entry]) =>
@@ -292,10 +313,17 @@ function list(query: URLSearchParams): Response {
     const gone =
       told.formerDays === 'nothing'
         ? []
-        : [...formerDays]
-            .filter(([, changed]) => changed > seen)
-            .map(([id, changed]) => formerDay(id, changed));
-    pages = { items: told.order([...items, ...gone]), token: String(revision) };
+        : [...formerDays.values()]
+            .filter((day) => day.revision > seen)
+            .map(formerDay);
+    const isRemembered = (event: Fields) =>
+      token !== null ||
+      told.remembersDeletions ||
+      event['status'] !== 'cancelled';
+    pages = {
+      items: told.order([...items, ...gone].filter(isRemembered)),
+      token: String(revision)
+    };
   }
   const next = page + told.pageSize;
   return reply({
@@ -315,18 +343,26 @@ export async function answer(
   const eventId = pathname.split('/events/')[1];
   const isRead = (init?.method ?? 'GET') === 'GET';
   const instead = isRead
-    ? await told.meanwhile(eventId === undefined ? 'a list' : 'an event')
+    ? await told.meanwhile(
+        eventId === undefined ? 'a list' : 'an event',
+        eventId
+      )
     : undefined;
   if (instead !== undefined) return instead;
   if (eventId === undefined) return list(searchParams);
   const id = decodeURIComponent(eventId);
   const found = find(id);
   if (found === undefined) {
-    const changed = told.keepsFormerDays ? formerDays.get(id) : undefined;
-    return changed === undefined
+    const day = told.keepsFormerDays ? formerDays.get(id) : undefined;
+    return day === undefined
       ? new Response(null, { status: 404 })
-      : reply({ ...formerDay(id, changed), etag: `"r${changed}"` });
+      : reply({ ...formerDay(day), etag: `"r${day.revision}"` });
   }
+  if (
+    !told.remembersDeletions &&
+    (google.get(id)?.fields['status'] === 'cancelled' || found.isSeriesGone)
+  )
+    return new Response(null, { status: 404 });
   if (isRead) return reply(found.event);
   if (new Headers(init?.headers).get('If-Match') !== found.event['etag'])
     return new Response(null, { status: 412 });
@@ -344,24 +380,39 @@ export const typeIn = (from: number, summary = GOOD_TITLE, id = BLOCK) =>
 export const weekly = (count = 3): Fields => ({
   recurrence: [`RRULE:FREQ=WEEKLY;COUNT=${count}`]
 });
-export const onMondays: Fields = {
-  recurrence: ['RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO']
-};
+export const mondays = (count: number): Fields => ({
+  recurrence: [`RRULE:FREQ=WEEKLY;COUNT=${count};BYDAY=MO`]
+});
+export const onMondays = mondays(2);
 export const once: Fields = { recurrence: undefined };
-/** "This and following events": the series ends, and another one starts. */
-export function changeFollowing(id: string, week: number, from: number): void {
+/** The rule of a series that has no more than so many days any longer. */
+export const cutTo = ({ fields }: Entry, count: number): Fields => ({
+  recurrence: [
+    String(fields['recurrence']).replace(/COUNT=\d+/u, `COUNT=${count}`)
+  ]
+});
+/**
+ * "This and following events": the series ends, and another event starts, which
+ * may repeat or not.
+ */
+export function changeFollowing(
+  id: string,
+  week: number,
+  from: number,
+  rest?: Fields
+): void {
   const entry = google.get(id)!;
   const count = repeats(entry);
   const { event } = daysOf(id, entry)[week]!;
-  const next = `${id}_R${iso(from).replace(/[-:]|\.000/gu, '')}`;
+  const next = newId(`${id}_R${iso(from).replace(/[-:]|\.000Z/gu, '')}`);
   save(next, {
     ...entry.fields,
     status: 'confirmed',
     extendedProperties: event['extendedProperties'],
     ...timed(from),
-    ...weekly(count - week)
+    ...(rest ?? weekly(count - week))
   });
-  save(id, weekly(week));
+  save(id, cutTo(entry, week));
 }
 
 /** What staff see closed in Google, one line for each time. */

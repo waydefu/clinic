@@ -676,6 +676,21 @@ describe('CalendarSyncEngine', () => {
     });
   });
 
+  // Google ignores the milliseconds of these bounds, so ours say none:
+  // https://developers.google.com/workspace/calendar/api/v3/reference/events/list
+  it('asks a full read for whole seconds', async () => {
+    const reader = new FakeReader([{ events: [], nextSyncToken: 'sync-1' }]);
+    await new CalendarSyncEngine(reader, new MemoryRepository()).run(
+      NOW.replace('.000Z', '.999Z')
+    );
+    expect(reader.requests).toEqual([
+      {
+        timeMin: '2026-07-29T08:00:00.000Z',
+        timeMax: '2026-10-27T08:00:00.000Z'
+      }
+    ]);
+  });
+
   describe('the daily full read, with a change beyond its window', () => {
     const appointmentId = 'appointment_far';
     const dueForFullRead = () => {

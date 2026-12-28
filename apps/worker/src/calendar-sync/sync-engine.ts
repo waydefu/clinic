@@ -476,6 +476,7 @@ export interface CalendarSyncSummary {
 
 const PAST_WINDOW_DAYS = 30;
 const FUTURE_WINDOW_DAYS = 60;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const repositoryErrors = new WeakSet<object>();
 
@@ -857,19 +858,29 @@ export class CalendarSyncEngine {
     );
     const syncToken = forceFull ? undefined : state.syncToken;
     const fullSync = syncToken === undefined;
-    const nowMs = Date.parse(now);
+    // In whole seconds, because Google ignores the rest of these bounds:
+    // https://developers.google.com/workspace/calendar/api/v3/reference/events/list
+    const nowMs = Math.floor(Date.parse(now) / 1000) * 1000;
     const window = {
-      timeMin: new Date(
-        nowMs - PAST_WINDOW_DAYS * 24 * 60 * 60 * 1000
-      ).toISOString(),
-      timeMax: new Date(
-        nowMs + FUTURE_WINDOW_DAYS * 24 * 60 * 60 * 1000
-      ).toISOString()
+      timeMin: new Date(nowMs - PAST_WINDOW_DAYS * DAY_MS).toISOString(),
+      timeMax: new Date(nowMs + FUTURE_WINDOW_DAYS * DAY_MS).toISOString()
     };
+    // Google looks for whole days by the time zone of the calendar, less than a
+    // day from ours, so a list may leave out what is closer to its ends. The
+    // next one tells about what is still to come:
+    // https://developers.google.com/workspace/calendar/api/concepts/events-calendars
+    const isSurelyListed = (busy: {
+      readonly startsAt: string;
+      readonly endsAt: string;
+    }) =>
+      Date.parse(busy.endsAt) > Date.parse(window.timeMin) + DAY_MS &&
+      Date.parse(busy.startsAt) < Date.parse(window.timeMax) - DAY_MS;
     const baseRequest: CalendarListRequest = fullSync ? window : { syncToken };
     const listedIds = new Set<string>();
-    // When the days that were listed start in their series; NaN is unreadable.
-    const seriesStarts = new Map<string, Set<number>>();
+    // When each series has a day that is where the series puts it.
+    const daysInPlace = new Map<string, Set<number>>();
+    // Whether every event that was listed could be read, and says when it is.
+    let isListRead = true;
     // What a full read left out, while that is read after its last page.
     let unlisted: readonly string[] = [];
 
@@ -929,6 +940,7 @@ export class CalendarSyncEngine {
         throw new Error('Calendar terminal page has no valid nextSyncToken.');
       }
       if (page.malformedEvents !== undefined && page.malformedEvents > 0) {
+        if (unlisted.length === 0) isListRead = false;
         seen += page.malformedEvents;
         skipped += page.malformedEvents;
         malformed += page.malformedEvents;
@@ -954,21 +966,25 @@ export class CalendarSyncEngine {
       const hasMoved = () => mutations.at(-1)?.replacesMirrorIds !== undefined;
       for (const listed of page.events) {
         listedIds.add(listed.id);
-        // The id of a day starts with that of its series, so one is known to be
-        // there even if Google does not say more. A deletion that says no more
-        // is of a day that is in no series any longer.
-        const listedSeries =
+        // Google promises that a day says which series it is of and when it is
+        // in that, whatever else staff change. Of one that does not, the id may
+        // tell the series, and the time it does say is where it is.
+        const seriesId =
           listed.recurringEventId ??
-          (listed.status === 'cancelled'
-            ? undefined
-            : /^(.+)_/u.exec(listed.id)?.[1]);
-        if (listedSeries !== undefined)
-          seriesStarts.set(
-            listedSeries,
-            (seriesStarts.get(listedSeries) ?? new Set()).add(
-              instantOf(listed.originalStartTime)
-            )
-          );
+          /^(.+)_\d{8}(?:T\d{6}Z)?$/u.exec(listed.id)?.[1];
+        const [startsAt = Number.NaN, movedFrom] = new Set(
+          [listed.start, listed.originalStartTime]
+            .map(instantOf)
+            .filter((time) => !Number.isNaN(time))
+        );
+        if (seriesId !== undefined && listed.status !== 'cancelled') {
+          if (Number.isNaN(startsAt)) isListRead = false;
+          if (movedFrom === undefined)
+            daysInPlace.set(
+              seriesId,
+              (daysInPlace.get(seriesId) ?? new Set()).add(startsAt)
+            );
+        }
         if (mutations.length === MAX_CALENDAR_SYNC_MUTATIONS || hasMoved())
           await fromRepository(commitSoFar());
         seen += 1;
@@ -1032,25 +1048,21 @@ export class CalendarSyncEngine {
               ? undefined
               : cardId(own.etag, own.externalStatus);
           // A series that still has the link has no day any more at the time the
-          // clinic keeps, if it starts at another one or no day that was listed
-          // was there: the whole calendar was listed around that time, and that
-          // day would have the link. A day that does not say when it is (NaN)
-          // may be that one.
-          const keptForSeries =
+          // clinic keeps, unless one was listed there just before: what is not
+          // in the whole calendar is not there, and a day that is somewhere else
+          // now would have taken the link along.
+          const kept =
             listed.repeats === true && isCalendarLinkId(existing?.linkId)
               ? await fromRepository(
                   this.repository.loadAdoptedBusy(existing.linkId)
                 )
               : undefined;
-          const keptAt =
-            typeof keptForSeries === 'object' && keptForSeries.ok
-              ? Date.parse(keptForSeries.startsAt)
-              : undefined;
-          const days = seriesStarts.get(listed.id) ?? new Set<number>();
           const isLeftBehind =
-            keptAt !== undefined &&
-            (keptAt !== instantOf(listed.start) ||
-              (!days.has(Number.NaN) && !days.has(keptAt)));
+            typeof kept === 'object' &&
+            kept.ok &&
+            isListRead &&
+            isSurelyListed(kept) &&
+            daysInPlace.get(listed.id)?.has(Date.parse(kept.startsAt)) !== true;
           const read: ExternalCalendarEvent = isLeftBehind
             ? { ...listed, status: 'cancelled' }
             : listed;
@@ -1655,7 +1667,8 @@ export class CalendarSyncEngine {
             ...mirrorGuards,
             ...appointmentGuard,
             ...managedProjectionGuard,
-            ...supersedes,
+            // A card that asks the same stays, and is not made anew.
+            ...(previousCandidateId === candidateId ? {} : supersedes),
             candidate,
             ...(suggestionContact === undefined ? {} : { suggestionContact }),
             ...((kind === 'unmatched' || kind === 'invalid_format') &&

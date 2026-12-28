@@ -100,6 +100,10 @@ export class RepeatedBlockClinic {
         if (name !== 'CalendarPilotLeaseLostError' || ended === 5) throw error;
       }
   };
+  /** The next run is at this moment. */
+  public readonly waitUntil = (moment: number): void => {
+    this.now = moment - MINUTE;
+  };
   /** The next day everything is read, not only what changed. */
   public readonly syncNextDay = () => {
     this.now += DAY;
@@ -113,7 +117,8 @@ export class RepeatedBlockClinic {
       .get();
     const firstTime = ({ startsAt, allDay }: Card) =>
       (startsAt ??
-        (allDay as { readonly startDate: string }).startDate) as string;
+        (allDay as { readonly startDate: string } | undefined)?.startDate ??
+        '') as string;
     return open.docs
       .map((card): Card => card.data())
       .sort((one, other) => firstTime(one).localeCompare(firstTime(other)));
@@ -244,6 +249,13 @@ export class RepeatedBlockClinic {
         for (const card of await this.cards()) {
           // Its title says nothing, so staff do that one in another way.
           if (card['kind'] === 'unmatched') continue;
+          // Nor can anybody agree with this one yet: it asks about a deletion
+          // that came with the clinic's marker, and names nothing to release.
+          if (
+            card['kind'] === 'release_block' &&
+            card['localRecordId'] === undefined
+          )
+            continue;
           try {
             await this.agree(card);
             decided = true;

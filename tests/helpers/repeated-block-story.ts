@@ -12,13 +12,16 @@ import {
   BLOCK,
   DAY,
   GOOD_TITLE,
+  HOUR,
   TAIPEI,
   at,
   changeFollowing,
+  cutTo,
   daysOf,
   expireToken,
   find,
   google,
+  mondays,
   once,
   onMondays,
   repeats,
@@ -58,6 +61,16 @@ export interface StoryKind {
    * order, and whatever else Google does not promise.
    */
   readonly isWild?: boolean;
+  /**
+   * Mostly events that start or stop to repeat, on this day or on others, or
+   * from some day on, while Google does more of what it does not promise.
+   */
+  readonly isRepeating?: boolean;
+  /**
+   * Staff refuse nothing, and touch no event in the end, which would have the
+   * clinic look at it again. So a time that nobody asks about is seen.
+   */
+  readonly isLeftAlone?: boolean;
 }
 
 /**
@@ -68,11 +81,17 @@ export interface StoryKind {
 export async function tellStory(
   clinic: RepeatedBlockClinic,
   seed: number,
-  { formerDays = 'id', isWild = false }: StoryKind = {}
+  {
+    formerDays = 'id',
+    isWild = false,
+    isRepeating = false,
+    isLeftAlone = false
+  }: StoryKind = {}
 ): Promise<void> {
   const next = numbers(seed);
   // Numbers of its own, so that no seed gets another story when this changes.
   const odd = numbers(seed ^ 0x5bd1e995);
+  const rare = numbers(seed ^ 0x2545f491);
   const pick = <Choice>(some: readonly Choice[], by = next) =>
     some[Math.floor(by() * some.length)]!;
   // Google lets two events share a time and the clinic does not, so every
@@ -98,6 +117,12 @@ export async function tellStory(
           .map((item) => ({ item, at: odd() }))
           .sort((one, other) => one.at - other.at)
           .map(({ item }) => item);
+  }
+  if (isRepeating) {
+    told.hasPlainIds = rare() < 0.5;
+    told.deletions = pick(['bare', 'detailed', 'marked'], rare);
+    told.remembersDeletions = rare() < 0.5;
+    told.timeZone = TAIPEI + pick([0, -8, -16, 5], rare) * HOUR;
   }
   const { order: _order, meanwhile: _meanwhile, ...settings } = told;
   steps.push(`Google: ${JSON.stringify({ ...settings, isBackwards })}`);
@@ -188,10 +213,30 @@ export async function tellStory(
             saveDay(id, 0, timed(second!.time));
           })
         }
+      : {}),
+    ...(isRepeating
+      ? {
+          'repeated on Mondays': to(living, (id) =>
+            save(id, mondays(pick([1, 2, 3], rare)))
+          ),
+          'following days made one event': to(longer, (id) =>
+            changeFollowing(
+              id,
+              pick([1, repeats(google.get(id)!) - 1], rare),
+              free() + 7 * DAY,
+              once
+            )
+          ),
+          'following days deleted': to(longer, (id) =>
+            save(id, cutTo(google.get(id)!, 1))
+          )
+        }
       : {})
   };
+  const names = Object.keys(changes);
+  const often = names.filter((name) => /repeated|again|following/u.test(name));
   const change = (by = next) => {
-    const name = pick(Object.keys(changes), by);
+    const name = pick(isRepeating && rare() < 0.6 ? often : names, by);
     const apply = changes[name]!();
     if (apply === undefined) return;
     steps.push(name);
@@ -203,6 +248,7 @@ export async function tellStory(
   const decide = async (card: Card, by?: () => number) => {
     const agrees =
       by === undefined ||
+      isLeftAlone ||
       by() < 0.7 ||
       find(await clinic.eventOf(card)) === undefined;
     steps.push(
@@ -309,7 +355,7 @@ export async function tellStory(
     // What staff refused is asked again once somebody touches it in Google. A
     // list never shows a series, nor what is not there any more.
     await clinic.sync();
-    for (const id of events()) save(id, {});
+    if (!isLeftAlone) for (const id of events()) save(id, {});
     const chosen = [];
     for (const card of refused) {
       const id = await clinic.eventOf(card);
