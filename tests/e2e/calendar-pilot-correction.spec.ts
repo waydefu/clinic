@@ -3068,7 +3068,11 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    await page.addInitScript(() =>
+      sessionStorage.setItem('calPilotRole', 'manager')
+    );
     const state = await mockReview(page, {
+      role: 'manager',
       candidatesGet: async (count, route) => {
         if (count === 1) return false;
         await held;
@@ -3108,7 +3112,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     );
     await expect(clear).toBeVisible();
     // 最大的那一句就是結論，全頁只有這一個標題；接下來會怎樣是下面的小字。
-    await expect(clear.locator('h1')).toHaveText('日曆的變更都處理完了');
+    await expect(clear.locator('h1')).toHaveText('日曆和診所都一致了');
     await expect(clear.locator('> span')).toHaveText([
       '有新的變更會列在這裡',
       /^上次同步 .*09:00$/
@@ -3135,19 +3139,20 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         .toEqual(CLEAR_LOOK);
       expect(await gap()).toBeGreaterThanOrEqual(8);
     }
-    // One heading, and it says the result instead of 「不一樣的」. The front desk
-    // cannot read the unsent bookings, so it does not say everything matches.
-    await expect(page.getByRole('heading')).toHaveText([
-      '日曆的變更都處理完了'
-    ]);
+    // One heading, and it says the result instead of 「不一樣的」.
+    await expect(page.getByRole('heading')).toHaveText(['日曆和診所都一致了']);
     await expect(page.getByRole('heading')).toBeFocused();
-    await expect(page).toHaveTitle('日曆的變更都處理完了｜一森渼診所');
+    await expect(page).toHaveTitle('日曆和診所都一致了｜一森渼診所');
   });
 
   test('都處理完時，樹與字緊接在標題與更新時間下面，中間不空一行', async ({
     page
   }) => {
+    await page.addInitScript(() =>
+      sessionStorage.setItem('calPilotRole', 'manager')
+    );
     await mockReview(page, {
+      role: 'manager',
       candidatesGet: async (_count, route) => {
         await route.fulfill({ json: [] });
         return true;
@@ -3187,23 +3192,29 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect.poll(() => clearLook(clear), '200%').toEqual(CLEAR_LOOK);
   });
 
-  for (const [unsent, title] of [
-    ['none', '日曆和診所都一致了'],
-    ['unreadable', '日曆的變更都處理完了'],
+  const ABOVE = '沒有要確認的變更上面還有要處理的。';
+  for (const [unsent, title, below] of [
+    ['none', '日曆和診所都一致了', /有新的變更會列在這裡/],
+    // 讀不到、這個角色不能讀：上面沒有東西，不說上面還有。
+    ['unreadable', '沒有要確認的變更', /^沒有要確認的變更$/],
+    ['front desk', '沒有要確認的變更', /^沒有要確認的變更$/],
     // No successful read on record: an empty list proves nothing about Google.
-    ['never read', '日曆的變更都處理完了'],
+    ['never read', '沒有要確認的變更', /^沒有要確認的變更$/],
     // 只讀到一部分、讀到的剛好沒有東西：其他的可能就有。
-    ['unsent cut short', '日曆的變更都處理完了'],
-    ['notices cut short', '日曆的變更都處理完了']
+    ['unsent cut short', '沒有要確認的變更', ABOVE],
+    ['notices cut short', '沒有要確認的變更', ABOVE],
+    ['one unsent', '沒有要確認的變更', ABOVE]
   ] as const)
     test(`an empty list says everything matches only when nothing is unsent (${unsent})`, async ({
       page
     }) => {
-      await page.addInitScript(() =>
-        sessionStorage.setItem('calPilotRole', 'manager')
+      const role = unsent === 'front desk' ? 'front_desk' : 'manager';
+      await page.addInitScript(
+        (value) => sessionStorage.setItem('calPilotRole', value),
+        role
       );
       await mockReview(page, {
-        role: 'manager',
+        role,
         candidatesGet: async (_count, route) => {
           await route.fulfill({ json: [] });
           return true;
@@ -3226,6 +3237,10 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         deliveryFailures: async (_count, route) => {
           if (unsent === 'unsent cut short')
             await route.fulfill({ json: { items: [], truncated: true } });
+          else if (unsent === 'one unsent')
+            await route.fulfill({
+              json: { items: UNSENT.items.slice(0, 1), truncated: false }
+            });
           else if (unsent === 'unreadable')
             await route.fulfill({ status: 503, json: {} });
           else return false;
@@ -3240,16 +3255,85 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await page.goto('/staff?calendarPilot=1');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
       await expect(page).toHaveTitle(`${title}｜一森渼診所`);
+      // 樹和大字只給「都一致了」；其他的一句大小和一般標題一樣。
+      const lead = page.locator('[data-lead]');
+      await expect(lead).toHaveText(below);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+      if (unsent === 'none')
+        await expect(lead).toHaveAttribute('data-clear', '');
+      else await expect(lead).not.toHaveAttribute('data-clear');
       const cut = unsent.endsWith('cut short');
       const area = page.locator('[data-undelivered]');
       await expect(area).toBeVisible({
-        visible: cut || unsent === 'unreadable'
+        visible: cut || unsent === 'unreadable' || unsent === 'one unsent'
       });
       if (!cut) return;
-      await expect(area).toContainText('還有其他筆沒有列出來。');
+      await expect(area).toContainText('還有其他筆沒有列出來，請通知維護者。');
       await expect(area.locator('h2')).toHaveCount(1);
       await expect(area.locator('ul')).toHaveCount(0);
+      // 窄的手機、放大文字：「請通知維護者」整組換行。
+      for (const [width, percent] of [
+        [320, 100],
+        [390, 200]
+      ] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await doubleText(page, percent);
+        expect(
+          await linesOf(page, 'p:has-text("還有其他筆")', '請通知維護者'),
+          `${width} ${percent}%`
+        ).toBe(1);
+      }
     });
+
+  test('上面最後一筆按「知道了」、讀不到的再試一次讀到了：標題跟著改成都一致了', async ({
+    page
+  }) => {
+    await page.addInitScript(() =>
+      sessionStorage.setItem('calPilotRole', 'manager')
+    );
+    await mockReview(page, {
+      role: 'manager',
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({ json: [] });
+        return true;
+      },
+      statusGet: async (_count, route) => {
+        await route.fulfill({
+          json: {
+            health: 'healthy',
+            activeSource: null,
+            lastSuccessfulSyncAt: '2030-09-04T01:00:00.000Z',
+            nextScheduledSyncAt: '2030-09-04T01:05:00.000Z',
+            pendingCandidateCount: 0,
+            conflictCount: 0,
+            expiresAt: '2030-09-30T00:00:00.000Z'
+          }
+        });
+        return true;
+      },
+      deliveryFailures: async (count, route) => {
+        if (count > 1) return false;
+        await route.fulfill({ status: 503, json: {} });
+        return true;
+      }
+    });
+    await page.route('**/v1/appointments/calendar-takeover-notices', (route) =>
+      route.fulfill({
+        json: { items: NOTICES.items.slice(0, 1), truncated: false }
+      })
+    );
+    await page.goto('/staff?calendarPilot=1');
+    const heading = page.getByRole('heading', { level: 1 });
+    const lead = page.locator('[data-lead]');
+    await expect(lead).toHaveText(ABOVE);
+    await page.getByRole('button', { name: '知道了' }).click();
+    await expect(lead).toHaveText('沒有要確認的變更');
+    await page.getByRole('button', { name: '再試一次' }).click();
+    await expect(heading).toHaveText('日曆和診所都一致了');
+    await expect(heading).toBeFocused();
+    await expect(lead).toHaveAttribute('data-clear', '');
+    await expect(page).toHaveTitle('日曆和診所都一致了｜一森渼診所');
+  });
 
   test('sending the next decision takes the last result off the page', async ({
     page
@@ -5303,7 +5387,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       await expect(page.locator('[data-undelivered]')).toBeVisible();
       if (percent > 100) await doubleText(page, percent);
       const said = page.locator('.cp-shell p').filter({ hasText: '維護者' });
-      await expect(said).toHaveCount(3);
+      await expect(said).toHaveCount(4);
       expect(await splitWords(said, ['維護者', '主管'])).toEqual([]);
     });
 
@@ -5332,7 +5416,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       '林小安・9月4日（三）09:00要更新，最後一次試是 9月1日（日）10:05',
       '已刪除或封存的客人・時間已經查不到要移除，最後一次試是 9月1日（日）11:10'
     ]);
-    await expect(section).toContainText('還有其他筆沒有列出來。');
+    await expect(section).toContainText('還有其他筆沒有列出來，請通知維護者。');
     expect(await loosePieces(section)).toEqual([]);
     await expect(section.getByRole('button')).toHaveCount(0);
     // It sits above the list (the chosen sample), and is drawn together with it,

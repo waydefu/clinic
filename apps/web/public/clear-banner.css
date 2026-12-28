@@ -54,10 +54,10 @@
   display: inline-block;
 }
 /* 日曆審核沒有結果訊息時，那一行空位收掉；有訊息時照樣佔位，兩者分開。 */
-.cp-status-line:not([data-tone]):has(+ [data-clear]) {
+.cp-status-line:not([data-tone]):has(+ [data-empty]) {
   position: absolute;
 }
-.cp-status-line[data-tone] + [data-clear] {
+.cp-status-line[data-tone] + [data-empty] {
   margin-top: var(--space-sm);
 }
 /* 日曆審核清單：標題後面是預約頁標題帶同一張圖的葉蔭，往下淡到頁面底色（負責人

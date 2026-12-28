@@ -80,7 +80,14 @@ function heading(text) {
   return title;
 }
 
-const MORE = '還有其他筆沒有列出來。';
+// 處理完上面幾筆，其他的不一定接著出現：伺服器一次只看前 200 筆，收下的也算在內。
+const MORE = '還有其他筆沒有列出來，請通知維護者。';
+
+function moreLine(phrases) {
+  const line = make('p', 'cp-subtle');
+  line.append(...phrases(MORE));
+  return line;
+}
 
 function drawUnsent(section, { items, truncated }, { displayTime, phrases }) {
   const rows = items.map((item) =>
@@ -100,7 +107,7 @@ function drawUnsent(section, { items, truncated }, { displayTime, phrases }) {
     more.append(fold, listOf(rows.slice(2)));
     section.append(more);
   }
-  if (truncated) section.append(make('p', 'cp-subtle', MORE));
+  if (truncated) section.append(moreLine(phrases));
 }
 
 // 按過「知道了」的，和每一筆現在畫在哪裡。同一筆之後再出事，時間不同，照樣列。
@@ -160,7 +167,7 @@ function drawTakeovers(section, { items, truncated }, k) {
   // 這些預約已經送到了，只是日曆那一格要看，所以自己一個標題。
   block.append(heading('Google 日曆上沒跟著改的'));
   if (rows.length > 0) block.append(listOf(rows));
-  if (truncated) block.append(make('p', 'cp-subtle', MORE));
+  if (truncated) block.append(moreLine(phrases));
   section.append(block);
 }
 

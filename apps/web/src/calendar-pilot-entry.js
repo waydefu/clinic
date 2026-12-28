@@ -1553,7 +1553,15 @@ const loadSteps = lazy(
   async () =>
     (steps = await (
       await import('../public/modules/calendar-steps.js')
-    ).createSteps({ ...shared, handoff, loadTools }))
+    ).createSteps({
+      ...shared,
+      handoff,
+      loadTools,
+      setDeletionLeft(value, shell) {
+        deletionLeft = value;
+        paintEmpty(shell);
+      }
+    }))
 );
 
 /** 工具沒載入：錯誤訊息後面附「重新整理頁面」。 */
@@ -1828,6 +1836,8 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   }
   if (reviewPage) {
     const lead = shell.querySelector('[data-lead]');
+    emptySync = undefined;
+    deletionLeft = false;
     if (candidates.length > 0)
       lead.append(
         ...textNode(
@@ -1839,26 +1849,15 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     else {
       lead.textContent = sync ? emptyListText(sync) : '';
       if (sync && allClear(sync)) {
-        lead.setAttribute('data-clear', '');
-        // 樣子在 clear-banner.css，和「今天沒有預約」同一套。最大的那一句就是結論：頁首的
-        // 標題整個移到樹下面，不再另外放一句更大的字；焦點也回到它。
-        lead.innerHTML = assertRenderable(
-          `<span>有新的變更會列在這裡</span>${sync.lastSuccessfulSyncAt ? `<span>上次同步 <span class="cp-when">${displayTime(sync.lastSuccessfulSyncAt)}</span></span>` : ''}`
-        );
-        // 還有沒送到或要看一下的（或沒讀到、沒列完）就不說「都一致」。
+        emptySync = sync;
+        // 頁首的標題移到清單的位置，全頁只有這一個；焦點也回到它。
         const heading = shell.querySelector('h1');
-        heading.innerHTML = assertRenderable(
-          sync.lastSuccessfulSyncAt &&
-            isNothingLeft(unsent) &&
-            isNothingLeft(takeoverNotices)
-            ? '日曆和診所<wbr>都一致了'
-            : '日曆的變更<wbr>都處理完了'
-        );
-        lead.prepend(heading);
-        document.title = `${heading.textContent}｜一森渼診所`;
+        lead.replaceChildren(heading);
+        lead.setAttribute('data-empty', '');
         candidatesHeading(shell).remove();
         heading.dataset.candidatesHeading = '';
         heading.tabIndex = -1;
+        paintEmpty(shell);
       }
     }
     const candidateList = shell.querySelector('[data-candidates]');
@@ -2063,6 +2062,44 @@ const within = (ms, reading) =>
 const isNothingLeft = (list) =>
   list?.items.length === 0 && list.truncated !== true;
 
+/** 清單空了、同步也正常時的同步狀態；清單還有東西時沒有。 */
+let emptySync;
+/** 日曆上還有一格要自己刪（calendar-steps.js 說的）。 */
+let deletionLeft = false;
+
+/**
+ * 清單空了：兩份清單都讀完、都沒有東西，日曆上也沒有要刪的，才畫成完成的樣子（在
+ * clear-banner.css，和「今天沒有預約」同一套）。上面收掉一筆、讀到一份之後再算一次。
+ */
+function paintEmpty(shell = root) {
+  const lead = shell.querySelector('[data-lead][data-empty]');
+  if (lead === null) return;
+  const lists = [unsent, takeoverNotices];
+  const left = deletionLeft
+    ? '還有一格要到\u00a0Google\u00a0日曆刪掉。'
+    : lists.some((list) => list && !isNothingLeft(list))
+      ? '上面還有要處理的。'
+      : '';
+  const { lastSuccessfulSyncAt } = emptySync;
+  const clear =
+    left === '' && lastSuccessfulSyncAt && lists.every(isNothingLeft);
+  lead.toggleAttribute('data-clear', Boolean(clear));
+  const heading = lead.querySelector('h1');
+  heading.innerHTML = assertRenderable(
+    clear ? '日曆和診所<wbr>都一致了' : '沒有要確認的<wbr>變更'
+  );
+  lead.replaceChildren(heading);
+  heading.insertAdjacentHTML(
+    'afterend',
+    assertRenderable(
+      clear
+        ? `<span>有新的變更會列在這裡</span><span>上次同步 <span class="cp-when">${displayTime(lastSuccessfulSyncAt)}</span></span>`
+        : `<span>${left}</span>`
+    )
+  );
+  document.title = `${heading.textContent}｜一森渼診所`;
+}
+
 let noticeView;
 /** 有東西要列才載入那一區的畫面檔；載不到就回傳錯誤，寫在那一區，其他照常。 */
 async function loadNoticeView(...lists) {
@@ -2097,6 +2134,7 @@ function showNotices(section, loadError) {
       unsent = answer;
       // 重畫會拿掉剛按的按鈕：焦點放回新的按鈕，或清單的標題。
       showNotices(section, failed);
+      paintEmpty();
       (section.querySelector('button, h2') ?? candidatesHeading())?.focus();
     });
     note.append(retry);
@@ -2119,6 +2157,7 @@ function showNotices(section, loadError) {
           takeoverNotices.items = takeoverNotices.items.filter(
             (item) => item.appointmentId !== appointmentId
           );
+          paintEmpty();
         }
       }
     );

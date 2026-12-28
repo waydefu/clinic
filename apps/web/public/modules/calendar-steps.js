@@ -488,13 +488,12 @@ export async function createSteps(k) {
         .findLast(Boolean);
       if (after) after.after(place);
       else list.prepend(place);
-      // 日曆上還有一格要刪：先不說兩邊都一致。
-      const heading = scope.querySelector('h1[data-candidates-heading]');
-      if (heading) {
-        heading.innerHTML = assertRenderable('日曆的變更<wbr>都處理完了');
-        document.title = `${heading.textContent}｜一森渼診所`;
-      }
     }
+    // 日曆上還有一格要刪：不說兩邊都一致。
+    k.setDeletionLeft(
+      Object.entries(progress()).some(([id, step]) => step === 3 && !find(id)),
+      scope
+    );
   }
 
   /** 按了「刪好了」：收掉提醒，焦點到接下來的那一張。 */
@@ -505,6 +504,7 @@ export async function createSteps(k) {
     remind();
     const place = reminder(id);
     mark(id);
+    remind();
     const next = [
       place?.nextElementSibling,
       place?.previousElementSibling

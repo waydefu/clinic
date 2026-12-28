@@ -905,7 +905,8 @@ function calendarSurface(review: Review): Surface {
       {
         id: 'list-zero',
         enter: (page) => show(page, []),
-        anchor: (page) => page.getByText('有新的變更會列在這裡')
+        anchor: (page) =>
+          page.getByRole('heading', { name: '沒有要確認的變更' })
       },
       {
         id: 'list-one',
