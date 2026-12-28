@@ -3,7 +3,7 @@
 | 資料夾 | 拍的版本 |
 | --- | --- |
 | `before` | `4faf1633ad0b4cf416610b9eebb72cfab55b8a89`（第 1 次審查退回的版本） |
-| `after` | `8fbfea0e9adc721528288c6ca48ae7de0b7b9049`（[1074](https://github.com/waydefu/clinic/pull/1074) 最後的版本） |
+| `after` | `8fbfea0e9adc721528288c6ca48ae7de0b7b9049`（[1074](https://github.com/waydefu/clinic/pull/1074) 網頁最後的版本；之後的 `d56e365a5fb4921a28e80f3f95e61b8b410907d3` 只併入文件） |
 
 兩邊同一份腳本（`tests/ui-screenshots/blind-test-third.spec.ts`），本機 Chromium，兩倍解析度，合成資料。檔名最後是寬度，`文字200` 是只把文字放大兩倍。
 
