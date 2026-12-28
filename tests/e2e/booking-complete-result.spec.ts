@@ -1286,6 +1286,69 @@ test.describe('查詢視窗：取消與改期結果不明', () => {
   }
 });
 
+// 答覆是成功、內容卻讀不出來：不知道有沒有預約，不能叫客人以為自己沒約。
+test.describe('查詢回了成功，內容卻讀不出來', () => {
+  const FOUND = {
+    outcome: 'existing',
+    sessionId: 'return_session_broken',
+    appointmentId: MINE,
+    startsAt: FIRST,
+    maskedName: '測○甲',
+    expiresAt: new Date(Date.parse(NOW) + 900_000).toISOString()
+  };
+  const BOOKING = {
+    appointmentId: MINE,
+    status: 'confirmed',
+    startsAt: FIRST,
+    bookingKind: 'follow_up',
+    slotId: 'slot_follow_up_20270113_1500'
+  };
+  const cut = (value: object) => JSON.stringify(value).slice(0, -20);
+  for (const [name, lookup, detail] of [
+    ['查詢的答覆是空的', '', undefined],
+    ['查詢的答覆斷在一半', cut(FOUND), undefined],
+    ['查詢的答覆少了內容', '{"outcome":"existing"}', undefined],
+    [
+      '查詢的答覆看不懂',
+      JSON.stringify({ ...FOUND, outcome: 'something_new' }),
+      undefined
+    ],
+    ['那一筆是空的', JSON.stringify(FOUND), ''],
+    ['那一筆斷在一半', JSON.stringify(FOUND), cut(BOOKING)],
+    [
+      '那一筆少了時間',
+      JSON.stringify(FOUND),
+      JSON.stringify({ ...BOOKING, startsAt: undefined })
+    ]
+  ] as const)
+    test(`${name}：說現在讀不到，不說找不到；再查一次就查得到`, async ({
+      page
+    }) => {
+      await complete(page);
+      await openCard(page);
+      let broken = true;
+      const send = (whole: object, part: string | undefined) => ({
+        contentType: 'application/json',
+        body: broken && part !== undefined ? part : JSON.stringify(whole)
+      });
+      await page.route('**/v1/return-lookup', (route) =>
+        route.fulfill(send(FOUND, lookup))
+      );
+      await page.route(`**/v1/bookings/${MINE}`, (route) =>
+        route.fulfill(send(BOOKING, detail))
+      );
+      await press(page.locator('[data-lookup-again]'));
+      await fillLookup(page, press);
+      await expect(lookupStatus(page)).toContainText(
+        '服務暫時無法使用，請稍後再試。'
+      );
+      await expect(lookupStatus(page)).not.toContainText('找不到');
+      broken = false;
+      await fillLookup(page, press);
+      await expect(lookupStatus(page)).toContainText('找到 1 筆預約');
+    });
+});
+
 test('建立預約回了成功、內容卻斷掉：說結果還不確定，「重試」是同一個請求', async ({
   page
 }) => {

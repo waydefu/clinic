@@ -50,6 +50,7 @@ import {
 import { apiClient } from './modules/api-client.js';
 import { isSlotLost, isSlotTaken } from './modules/api-client.js';
 import {
+  httpTransportError,
   isInternalTestBookingEnabled,
   isUnknownBookingAddress,
   PATIENT_LOOKUP_ERROR,
@@ -1981,7 +1982,10 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
         body: JSON.stringify(verification)
       });
       if (apiMode) {
-        if (result?.sessionId !== currentReturnSession() || !result?.sessionId)
+        // 回了成功、內容卻是空的、斷掉或看不懂：不知道有沒有，不能說找不到。
+        const unread = () => httpTransportError({ status: 503 });
+        if (!result?.sessionId) throw unread();
+        if (result.sessionId !== currentReturnSession())
           throw new Error(PATIENT_LOOKUP_ERROR);
         if (
           result.outcome === 'existing' &&
@@ -1997,7 +2001,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
               typeof detail.status !== 'string' ||
               typeof detail.startsAt !== 'string'
             )
-              throw new Error(PATIENT_LOOKUP_ERROR);
+              throw unread();
             await cards;
             return { ...detail, maskedName: result.maskedName };
           } catch (error) {
@@ -2014,7 +2018,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
           result.appointmentId !== undefined
         ) {
           if (currentPatientContext(context)) client.clearPatientContext?.();
-          throw new Error(PATIENT_LOOKUP_ERROR);
+          throw unread();
         }
       }
       await cards;
