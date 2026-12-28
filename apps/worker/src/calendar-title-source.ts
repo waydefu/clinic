@@ -49,6 +49,12 @@ async function readDocument(
   }
 }
 
+/** An unreadable list counts as none, and then the main item is what is left. */
+const isItemList = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((itemId) => typeof itemId === 'string');
+
 /**
  * Read-only title lookup used only by the isolated C1 appointment test
  * calendar. Patient fields are formatted in memory and never stored in the
@@ -87,7 +93,7 @@ export class FirestoreCalendarTitleSource implements CalendarTitleSource {
 
       const bookingKind = bookingKindOverride ?? appointmentData['bookingKind'];
       if (typeof bookingKind !== 'string') return undefined;
-      const itemId = appointmentData['itemId'];
+      const { itemId, itemIds } = appointmentData;
       const name = patientData['name'];
       const phoneDigits = patientData['phoneDigits'];
       const birthMonthDay = patientData['birthMonthDay'];
@@ -95,6 +101,7 @@ export class FirestoreCalendarTitleSource implements CalendarTitleSource {
       return formatClinicAppointmentTitle({
         bookingKind,
         ...(typeof itemId === 'string' ? { itemId } : {}),
+        ...(isItemList(itemIds) ? { itemIds } : {}),
         ...(typeof name === 'string' ? { name } : {}),
         ...(typeof phoneDigits === 'string' ? { phoneDigits } : {}),
         ...(typeof birthMonthDay === 'string' ? { birthMonthDay } : {}),

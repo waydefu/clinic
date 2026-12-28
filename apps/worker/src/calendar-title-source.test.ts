@@ -50,6 +50,47 @@ describe('calendar title and staff-only fields', () => {
     );
   });
 
+  it.each<[string, Record<string, unknown>, string]>([
+    ['an operation alone', { itemId: 'procedure_septum' }, '止鼾初診'],
+    [
+      'an unknown item before an operation',
+      {
+        itemId: 'procedure_unknown',
+        itemIds: ['procedure_unknown', 'procedure_septum']
+      },
+      '止鼾初診'
+    ],
+    [
+      'two kinds of item',
+      {
+        itemId: 'service_aesthetic',
+        itemIds: ['service_aesthetic', 'procedure_septum']
+      },
+      '醫美初診'
+    ],
+    [
+      'unknown items only',
+      {
+        itemId: 'procedure_unknown',
+        itemIds: ['procedure_unknown', '__proto__']
+      },
+      '初診'
+    ],
+    ['one item, as before', { itemIds: undefined }, '止鼾初診'],
+    ['a list that is none', { itemIds: 'procedure_septum' }, '止鼾初診'],
+    [
+      'a list that cannot be read',
+      { itemId: 'service_aesthetic', itemIds: ['procedure_septum', 7] },
+      '醫美初診'
+    ],
+    ['an empty list', { itemIds: [] }, '止鼾初診'],
+    ['no item that can be read', { itemId: 7, itemIds: null }, '初診']
+  ])('names the service of %s', async (_, items, start) => {
+    await expect(titleWith(items)).resolves.toBe(
+      `${start}/合成患者甲99999999 0520/流程詢問`
+    );
+  });
+
   it('is the same with and without a patient flag', async () => {
     await expect(
       titleWith({}, { patientFlaggedAt: '2029-12-20T09:00:00.000Z' })

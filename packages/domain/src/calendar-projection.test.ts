@@ -7,6 +7,8 @@ import {
 import {
   assertClinicCalendarPayloadAllowlist,
   buildClinicCalendarEventBody,
+  buildClinicRescheduledEventBody,
+  calendarServiceWord,
   calendarPayloadForbiddenKeys,
   calendarPayloadUsesAllowlistedEventKeys,
   clinicProjectionVersion,
@@ -21,6 +23,7 @@ import {
   isSelfProjectedFollowUpReminder,
   resolveCalendarEventIdentity
 } from './calendar-projection.js';
+import { SERVICE_LABELS } from './business-delivery-export.js';
 import { planCalendarInboundDetection } from './calendar-inbound-review.js';
 
 const EVENT_ID = calendarEventIdForAppointment('appointment_001');
@@ -79,6 +82,73 @@ describe('clinic Calendar projection allowlist', () => {
         birthMonthDay: '--05-20'
       })
     ).toBe('初診/合成患者丙99999999 0520');
+  });
+
+  it('has a word for every item the clinic can book', () => {
+    expect(
+      Object.fromEntries(
+        Object.keys(SERVICE_LABELS).map((itemId) => [
+          itemId,
+          calendarServiceWord([itemId])
+        ])
+      )
+    ).toEqual({
+      service_snoring: '止鼾',
+      service_aesthetic: '醫美',
+      procedure_septum: '止鼾',
+      procedure_turbinate_rf: '止鼾',
+      procedure_turbinate_cautery: '止鼾',
+      procedure_posterior_nasal_nerve: '止鼾',
+      procedure_soft_palate: '止鼾'
+    });
+  });
+
+  it.each([
+    [[], ''],
+    [['procedure_unknown', '__proto__'], ''],
+    [['procedure_unknown', 'procedure_septum'], '止鼾'],
+    [['service_aesthetic', 'procedure_septum'], '醫美']
+  ])('takes the word of the first item that has one: %j', (itemIds, word) => {
+    expect(calendarServiceWord(itemIds)).toBe(word);
+  });
+
+  it('says 止鼾 for an operation in a reminder and in what a move leaves', () => {
+    const title = formatClinicAppointmentTitle({
+      bookingKind: 'follow_up',
+      itemId: 'procedure_septum',
+      name: '合成患者甲',
+      phoneDigits: '99999999',
+      birthMonthDay: '--05-20'
+    })!;
+    const event = { ...body(), clinicName: '', clinicAddress: '' };
+    expect(
+      buildClinicCalendarEventBody({
+        eventId: event.id,
+        appointmentId: 'appointment_001',
+        appointmentStatus: 'follow_up_required',
+        bookingKind: 'follow_up',
+        startsAt: event.start.dateTime,
+        endsAt: event.end.dateTime,
+        colorId: event.colorId,
+        clinicName: '',
+        clinicAddress: '',
+        correlationId: 'corr_calendar_001',
+        title
+      }).summary
+    ).toBe('待約｜止鼾回診/合成患者甲99999999 0520');
+    expect(
+      buildClinicRescheduledEventBody({
+        eventId: event.id,
+        bookingKind: 'follow_up',
+        startsAt: event.start.dateTime,
+        endsAt: event.end.dateTime,
+        colorId: event.colorId,
+        clinicName: '',
+        clinicAddress: '',
+        correlationId: 'corr_calendar_001',
+        title
+      }).summary
+    ).toBe('改期｜止鼾回診/合成患者甲99999999 0520');
   });
 
   it('omits an appointment title when required fields are missing or invalid', () => {
