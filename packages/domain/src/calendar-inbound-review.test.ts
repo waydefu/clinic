@@ -304,6 +304,49 @@ describe('calendar candidate approve and reject', () => {
     ).toEqual({ outcome: 'denied', reason: 'role' });
   });
 
+  it.each(['cancelled', 'no_show'] as const)(
+    'keeps nothing of a booking that is %s by now',
+    (status) => {
+      expect(
+        planCalendarCandidateReview({
+          role: 'manager',
+          action: 'reject',
+          candidate: PENDING,
+          liveAppointment: { ...APPOINTMENT, status }
+        })
+      ).toMatchObject({
+        outcome: 'conflict',
+        nextStatus: 'superseded',
+        mutateAppointment: false
+      });
+    }
+  );
+
+  it.each(['arrived', 'completed'] as const)(
+    'still puts the event of a booking that is %s back',
+    (status) => {
+      expect(
+        planCalendarCandidateReview({
+          role: 'manager',
+          action: 'reject',
+          candidate: PENDING,
+          liveAppointment: { ...APPOINTMENT, status }
+        })
+      ).toMatchObject({ nextStatus: 'rejected', restoreCalendar: true });
+    }
+  );
+
+  it('still settles a card without a booking when the one it names has ended', () => {
+    expect(
+      planCalendarCandidateReview({
+        role: 'manager',
+        action: 'reject',
+        candidate: { ...PENDING, status: 'unmatched', changeType: 'unmatched' },
+        liveAppointment: { ...APPOINTMENT, status: 'cancelled' }
+      })
+    ).toMatchObject({ nextStatus: 'rejected', restoreCalendar: false });
+  });
+
   it('rejects without mutating the appointment and asks to restore Calendar', () => {
     expect(
       planCalendarCandidateReview({
@@ -577,13 +620,13 @@ describe('calendar candidate review and the appointment status since detection',
     }
   );
 
-  it('does not let the status check change a rejection', () => {
+  it('does not let the status check change a rejection while the booking stands', () => {
     expect(
       planCalendarCandidateReview({
         role: 'manager',
         action: 'reject',
         candidate: PENDING,
-        liveAppointment: { ...APPOINTMENT, status: 'cancelled' }
+        liveAppointment: { ...APPOINTMENT, status: 'arrived' }
       })
     ).toMatchObject({ outcome: 'noop', nextStatus: 'rejected' });
   });

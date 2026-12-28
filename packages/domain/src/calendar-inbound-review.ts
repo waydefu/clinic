@@ -274,6 +274,20 @@ export function planCalendarCandidateReview(input: {
     return { outcome: 'denied', reason: 'role' };
 
   if (input.action === 'reject') {
+    // Nothing is kept of a booking that ended since. Its own job has written
+    // that to Google, or will.
+    if (
+      input.candidate.changeType !== 'unmatched' &&
+      input.liveAppointment !== undefined &&
+      FREE_PROJECTED_STATUSES.includes(input.liveAppointment.status)
+    )
+      return {
+        outcome: 'conflict',
+        nextStatus: 'superseded',
+        reason: 'stale',
+        mutateAppointment: false,
+        auditAction: CALENDAR_INBOUND_AUDIT_ACTIONS.superseded
+      };
     return {
       outcome: 'noop',
       nextStatus: 'rejected',
