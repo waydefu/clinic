@@ -54,7 +54,7 @@ async function paintedPieces(
     document.adoptedStyleSheets = [...before, still];
     // 只量字：按鈕的邊框、圖示、核取方塊是另一個顏色，不是字的底。
     const parts = nodes.flatMap((node, from) => {
-      const words = document.createTreeWalker(node!, NodeFilter.SHOW_TEXT);
+      const words = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
       const found: { from: number; part: Node }[] = [];
       while (words.nextNode()) found.push({ from, part: words.currentNode });
       return found;
