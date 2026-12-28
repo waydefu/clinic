@@ -264,7 +264,12 @@ describe('counter note in the export (CSV-STAFF-NOTE-2026-12-01)', () => {
     ['\u3000＝1+1', "'\u3000＝1+1"],
     ['＋886', "'＋886"],
     ['－1', "'－1"],
-    ['＠甲', "'＠甲"]
+    ['＠甲', "'＠甲"],
+    ['﹦1+1', "'﹦1+1"],
+    ['﹢1', "'﹢1"],
+    ['﹣1', "'﹣1"],
+    ['﹫甲', "'﹫甲"],
+    ['−1', "'−1"]
   ])('makes %j plain text', (value, printed) => {
     expect(cell(value)).toBe(printed);
   });
