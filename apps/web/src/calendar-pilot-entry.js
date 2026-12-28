@@ -1049,8 +1049,17 @@ function askWhat(item, candidate, context) {
   );
   for (const row of ask.querySelectorAll('button'))
     row.addEventListener('click', async () => {
+      const { height } = row.getBoundingClientRect();
+      // 第一次按要等檔案：網路慢時不寫出來，看起來就像沒按到。
+      const unlock = lockButton(row, '正在打開…', row.querySelector('small'));
+      if (unlock === undefined) return;
+      // 字變短了也留著原來的高度，下面的卡片才不會往上跳。
+      row.style.minHeight = `${height}px`;
       try {
-        const loaded = await loadSteps();
+        const loaded = await loadSteps().finally(() => {
+          unlock();
+          row.style.minHeight = '';
+        });
         // 等檔案的時候清單可能重讀過：不為舊的卡片打開。
         if (row.isConnected && !root.querySelector('dialog[open]'))
           loaded.open(candidate, row.dataset.ask, context);
