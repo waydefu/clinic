@@ -50,7 +50,8 @@ import {
   obtainFreshIdToken,
   wantsCalendarPilotOverlay,
   WRONG_ACCOUNT_MESSAGE,
-  showBootFailure
+  showBootFailure,
+  STUCK_MS
 } from './calendar-pilot-boot.js';
 import { totpHelp } from './totp-help.js';
 import {
@@ -2175,8 +2176,14 @@ async function handoffToStaffWorkbench() {
   document.documentElement.classList.remove('calendar-pilot-active');
   document.documentElement.classList.add('synthetic-workbench-ready');
   // 工作臺還在讀第一次的資料：留著「正在讀取工作臺資料…」，不露出空白（renderGate 收掉）。
-  if (document.querySelector('.app-shell[hidden]'))
+  if (document.querySelector('.app-shell[hidden]')) {
     document.documentElement.classList.add('workbench-opening');
+    // 工作臺的程式沒有下載到就沒有人會收掉它：這麼久還在、也沒有別的說明，就請人重新整理。
+    setTimeout(() => {
+      if (document.getElementById('cal-pilot-boot-status').checkVisibility())
+        showBootFailure();
+    }, STUCK_MS);
+  }
   if (workbenchTitle !== undefined) document.title = workbenchTitle;
   root?.remove();
 }

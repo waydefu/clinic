@@ -2425,15 +2425,21 @@ function openOrdinaryBookingWorkflow(options) {
 
 /**
  * 日曆審核帶過來的那一筆。審核頁開著的時候工作臺還在後面讀資料，按得比它快就等它讀完再打開，
- * 不管要多久；登出、換人、又按了另一筆就不接。
+ * 不管要多久；登出、換人、又按了另一筆，或按了上一頁換去別頁就不接。
  */
 async function openFromReview(open, detail, valid) {
   const mine = carry(open, detail);
+  // 讀好以前還沒有人在看換頁（initWorkspaceTabs）。
+  const left = () => {
+    if (carried === mine) carried = undefined;
+  };
+  window.addEventListener('hashchange', left, { once: true });
   while (state?.workspace?.authenticated !== true) {
     await whenFree(new Promise((resolve) => setTimeout(resolve, 50)));
     if (carried !== mine) return;
     if (!sameSignIn(mine)) break;
   }
+  window.removeEventListener('hashchange', left);
   if (sameSignIn(mine) && valid()) await openCarried();
   else carried = undefined;
 }

@@ -198,8 +198,8 @@ export function showBootFailure() {
   status.append(button);
 }
 
-/** 登入後重新載入，這麼久還沒換頁就說明並給人重新讀取。 */
-const RELOAD_STUCK_MS = 10_000;
+/** 登入後重新載入，或把畫面交給工作臺，這麼久還沒換過去就說明並給人重新讀取。 */
+export const STUCK_MS = 10_000;
 
 /**
  * CAL-PILOT 開機順序：先確認伺服器設定，再由伺服器 /me 驗證身分，驗證通過才交給
@@ -355,7 +355,7 @@ export async function bootCalendarPilot(ops) {
             lead: '你已經登入了，但畫面沒有換過去。',
             retry: () => location.reload()
           }),
-        RELOAD_STUCK_MS
+        STUCK_MS
       );
       location.reload();
       return;
