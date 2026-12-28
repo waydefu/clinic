@@ -918,6 +918,23 @@ a.button {
 .status-banner[data-state='error']::before {
   background: var(--danger);
 }
+/* 下面還有字：用同一個底色把最後一行蓋淡，才看得出沒有講完；捲到底就沒有（標記由
+   admin-bootstrap.js 加上）。 */
+.status-banner[data-more] > span,
+.status-banner[data-more] > span::after {
+  background: inherit;
+}
+.status-banner[data-more] > span::after {
+  bottom: calc(var(--space-xs) * -1);
+  content: '';
+  display: block;
+  height: var(--space-xl);
+  margin-top: calc(var(--space-xl) * -1);
+  -webkit-mask-image: linear-gradient(transparent, var(--ink));
+  mask-image: linear-gradient(transparent, var(--ink));
+  pointer-events: none;
+  position: sticky;
+}
 /* 手機橫放時畫面很矮：焦點移到欄位時，也讓開黏著的訊息（直放的在下面 48rem 那一段）。 */
 @media (max-height: 34rem) {
   html {
@@ -1319,7 +1336,12 @@ a.button {
   /* 成功或錯誤的結果訊息要留在視窗內（建立預約後表單收起、頁面停在頁尾，
      static 的訊息會在畫面外）；info 狀態維持 static。 */
   .status-banner {
+    /* 只放大文字時，左右的空白不跟著放大，一行才放得下字；一般字級就是原本的大小。 */
+    padding-inline: min(var(--space-sm), 5vw);
     position: static;
+  }
+  .status-banner::before {
+    margin-right: min(var(--space-xs), 4vw);
   }
   .status-banner[data-state='success'],
   .status-banner[data-state='error'] {
