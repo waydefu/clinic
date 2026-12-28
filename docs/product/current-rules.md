@@ -96,7 +96,8 @@
 
 - **終止通知一次一張**：已有進行中的個案就不能再開。通知已開啟、或資料返還後的受控保留期，都算進行中；送交人工結案審查或取消以後就不算，可以再開新的一張。以前同時開著好幾張的照樣看得到，系統不自動取消或結案。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
 - **取消終止通知**：要從固定選項選原因並留下紀錄；已經開始返還資料的不能取消。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
-- **資料返還期間的權限**：終止後最長 30 日內，診所負責人帳號只保留查閱、下載、簽收與交接的權限，簽收完成或 30 日期滿才撤銷。其他員工與開發者的權限在終止時就撤銷。（[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)）
+- **資料返還期間的權限**：終止後最長 30 日內，診所負責人帳號只保留查閱、下載、簽收與交接的權限，簽收之後還留著，到結案或 30 日期滿才撤銷。其他員工與開發者的權限在終止時就撤銷。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)、[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)）
+- **返還的範圍與保管**：封存的客人一起返還；要保存 30 天的那一份由診所自己保管。還沒做。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **簽收**：診所負責人在系統內重新驗證身分後按「已收到」，系統記錄簽收人、時間與檔案指紋。簽收完才進下一步，失敗就延後，費用結清由人處理。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 - **返還收據可以登記多份**：資料多時分幾份返還，每份匯出只能用在一個個案，受控保留期從最後一份收據起算。結案畫面列出合計涵蓋與中間缺的日期；中間有缺只列出來，不擋結案。（[BUSINESS-CORRECTIONS-2026-12-23](phase-1-decision-register.md#business-corrections-2026-12-23-上線日可更正終止通知可取消返還收據可登記多份)）
 - **結案要做完五件事**：資料返還、受控副本保存、備份處置、稽核紀錄處置、帳號權限撤銷。沒有實際做完，不得先記錄為完成。（[C1-WINDOW-FOLLOWUP-2026-12-01](phase-1-decision-register.md#c1-window-followup-2026-12-01-匯出櫃台備註國定假日休診合成終止案)）
@@ -226,6 +227,7 @@
 - **加入行事曆**：只有「加入 Google 日曆」一顆按鈕；客人自己的行事曆只標開始時間，寫地址、「請帶健保卡。沒帶先付費，補卡再退。」與來電更改或取消的說明，不寫姓名、看診項目、電話末碼與預約編號。（[PATIENT-COPY-2026-12-26](phase-1-decision-register.md#patient-copy-2026-12-26-客人預約頁的說明文字不寫台北時間健保卡照法規改其餘縮短)、[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
 - **手機差別**：Android 先開 Google 日曆 App，沒有 App 就留在原頁顯示一行提醒，不開商店也不開網頁版。iPhone 開 Google 日曆，沒有 App 時開網頁版。（[DEMO-FOLLOWUP-2026-12-15](phase-1-decision-register.md#demo-followup-2026-12-15演示需求的後續答覆諮詢師google-日曆-app到診確認框敏感操作驗證)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **提醒怎麼寫**：按鈕旁寫「加入 Google 日曆，當天就會有提醒」，不能說診所或系統會提醒；按鈕沒出現就不寫。提醒時間由客人的日曆決定，我方不能指定。系統不發 LINE 或簡訊提醒。（[COMPLETE-PAGE-2026-12-26](phase-1-decision-register.md#complete-page-2026-12-26-完成頁只留必要的字加入-google-日曆的說明沒有事情要處理的畫面)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)、[PRODUCT-DIRECTION-2026-12-15](phase-1-decision-register.md#product-direction-2026-12-15第一期的定位設計標準與文件瘦身)）
+- **重送時改了備註**：以第一次送出的備註為準，完成頁不另外說明。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 
 ### 預約頁的畫面
 
@@ -618,6 +620,7 @@
 - **誰執行**：部署由負責人執行。正式專案建立後，AI 只拿唯讀身分，寫入由負責人在窗口執行。C1 測試環境維持現狀。（[LAUNCH-SIMPLIFY-2026-12-08](phase-1-decision-register.md#launch-simplify-2026-12-08法律審查網域委託契約與簽核方式)、[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
 - **預覽網址**：每次重新部署都要對該次的版本、專案、頻道與到期日重新核准，舊的核准不能沿用，也不能拿來發正式（live）頻道。（[Synthetic online preview authori…](phase-1-decision-register.md#synthetic-online-preview-authority---2026-07-21-deployment-status-updated-2026-07-27)）
 - **清理權限**：只撤回這次確認由我們加上的權限；原本就有的保留，狀況不明的先隔離，不盲目刪除。實際操作仍要另外核准。（[2026-10-31 Sol：四項來源決定及剩餘等待邊界](phase-1-decision-register.md#2026-10-31-sol四項來源決定及剩餘等待邊界)、[2026-11-06：合併授權與逐批核准邊界](phase-1-decision-register.md#2026-11-06合併授權與逐批核准邊界)）
+- **移除不再使用的舊東西**：同一次開窗分兩步：先查最近有沒有人用並停用，確認現在的服務正常，再刪。要刪的清單逐項寫出名稱、刪了能不能救回、裡面有沒有資料，由負責人當場看過才刪。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 
 ### 雲端環境
 
@@ -630,6 +633,7 @@
 ### 正式網址
 
 - **網域方向**：預約頁與工作臺用新網域，以診所名義註冊，註冊商帳號與網址設定（DNS）由診所／負責人掌握。網域名稱與字尾（待定）。（[PHASE1-DOMAIN-DIRECTION-2026-12-06](phase-1-decision-register.md#phase1-domain-direction-2026-12-06網域走新網域診所名義註冊)、[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
+- **兩個網址與入口**：預約頁和工作臺各一個網址；入口用負載平衡器，後端只收從那裡進來的請求。先寫設計給負責人核准，才動工。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **網域定案前**：正式網域暫緩。需要對外網址時先用 Firebase 預設網址，登入授權的網域也照這個網址檢查。（[LAUNCH-SIMPLIFY-2026-12-08](phase-1-decision-register.md#launch-simplify-2026-12-08法律審查網域委託契約與簽核方式)）
 
 ### 正式上線的條件
@@ -641,6 +645,7 @@
 
 - **每日與每週備份**：每日備份留 30 天，每週備份留 14 週。（[BACKUP-B-2026-11-15](phase-1-decision-register.md#backup-b-2026-11-15備份保留層級)）
 - **每月匯出**：匯出到專案外的雲端儲存空間，保留 2 年，不自動刪除，只有負責人可讀。清除舊檔前，要先把較新的匯出還原到測試資料庫，確認可用並留紀錄。（[BACKUP-B-2026-11-15](phase-1-decision-register.md#backup-b-2026-11-15備份保留層級)、[APPROVAL-RC-2026-11-15](phase-1-decision-register.md#approval-rc-2026-11-15rc-第二批1119-前已決部分)）
+- **另一份備份**：診所名下另開一個雲端專案，放在台灣；每小時抄一次核心資料（預約、客人、營業時間），每月抄一份完整的。整個台灣機房出事是已接受的風險。和正式上線前「另一家雲端的獨立備份」是兩件事。還沒做。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **多久內算有效**：備份在 48 小時內算有效，超過就提醒重新備份。（[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **時間點還原**：可回復到約 7 天內的任一時間點，這是設計目標（待確認）。（[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)）
 - **復原目標**：最多損失 1 小時的資料，4 小時內恢復，適用於資料庫、整個專案與區域故障。（[D-010 infrastructure and resilie…](phase-1-decision-register.md#d-010-infrastructure-and-resilience-target-approved---2026-07-28)）
@@ -650,13 +655,16 @@
 ### 告警、日誌與費用
 
 - **告警寄給誰**：用 email 寄，主要收件人是負責人；備援是診所主管，只收「預約系統無法使用」等重大告警。實際信箱只寫在私有設定，不進程式庫。告警部署前，要先核准它的架構決定（B-08）。（[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)、[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
+- **通知信用中文**：主旨和內文第一段寫什麼壞了、影響誰、現在要做什麼、看手冊哪一節。還沒做。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **立即告警的事**：系統中斷或大量錯誤、預約寫不進去、資料庫交易持續失敗、備份失敗、待送工作卡住或送不出去、雲端權限被改動、登入失敗或拒絕存取突然變多。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **告警門檻（建議值）**：5 分鐘內，API 錯誤 3 次以上、預約寫入失敗 3 次以上，或同一帳號／來源的登入或權限異常 10 次以上；送不出去的工作只要有 1 件就告警。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **告警驗收**：至少要有一則測試告警確實寄到真人手上。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **日誌**：試行期保留 30 天。正式上線前要再決定是否延長或限定放在台灣機房（待定）。稽核紀錄另外保存，不受 30 天影響。（[2026-11-23 RC 剩餘項目負責人決定](phase-1-decision-register.md#2026-11-23-rc-剩餘項目負責人決定b-35b-25b-20rc-04)、[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)）
 - **測試環境的費用**：每月以 NT$2,000 為基準。到 50% 通知，到 80% 停止新的雲端建置，到 100% 暫停排程與非必要的 API，但不解除帳單。（[C0-ENG-ACCEPT-2026-09-11](phase-1-decision-register.md#c0-eng-accept-2026-09-11-engineering-c0-acceptance)）
+- **正式環境的費用**：每月以 NT$2,000 為基準，到 50%、80%、100% 各通知一次，不自動停任何東西。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **費用告警寄給誰**：先寄給負責人，之後診所接手再換。（[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **什麼時候要發告警**：備份失敗、預約寫入失敗、同步程式整個停掉。客人撞到同一個時段不算失敗。（[OWNER-ANSWERS-2026-12-27](phase-1-decision-register.md#owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆)）
+- **還要通知的事**：每晚核對發現日曆和預約對不上、日曆讀回停掉、後端沒有回應、員工驗證碼被鎖住、有預約讀不懂、系統變慢；日曆同步與系統開放的期限，到期前 14 天和 3 天各提醒一次。還沒做。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 
 ### 發版與退版
 
@@ -942,7 +950,7 @@ a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診�
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
 9b50915acdd2 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
-c7b62d007251 owner-answers-2026-12-28-預約客人資料與上線前的題目
+cbc013a99cd5 owner-answers-2026-12-28-預約客人資料與上線前的題目
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
