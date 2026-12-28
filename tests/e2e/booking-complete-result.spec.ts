@@ -8,6 +8,7 @@ import {
   NOW,
   openBooking,
   openSlots,
+  PAUSED,
   toReturnForm
 } from './support/online-booking';
 import { pickRescheduleSlot, styled } from './support/patient';
@@ -31,6 +32,8 @@ type Reply = {
   reason?: string;
   /** 伺服器回 200，內容卻斷在一半。 */
   cut?: boolean;
+  message?: string;
+  paused?: boolean;
 };
 type Sent = {
   id: string;
@@ -112,7 +115,16 @@ async function complete(page: Page) {
               }
             : {
                 status: reply.status,
-                json: { error: { code: reply.code, reason: reply.reason } }
+                ...(reply.paused
+                  ? { headers: { 'X-Clinic-Maintenance': 'on' } }
+                  : {}),
+                json: {
+                  error: {
+                    code: reply.code,
+                    reason: reply.reason,
+                    message: reply.message
+                  }
+                }
               }
       );
       done();
@@ -1142,6 +1154,47 @@ test.describe('查詢視窗：取消與改期結果不明', () => {
     await (await take(2)).answer({ status: 429, code: 'RATE_LIMITED' });
     await expect(lookupStatus(page)).toContainText('操作過於頻繁');
     await expect(lookupStatus(page)).not.toContainText('還不確定');
+  });
+
+  test('診所暫停線上預約時取消、改期：說暫停和電話，不說不確定', async ({
+    page
+  }) => {
+    const { take } = await complete(page);
+    await openCard(page);
+    await cancel(page);
+    await (await take(1)).answer(PAUSED);
+    await expect(lookupStatus(page)).toContainText(PAUSED.message!);
+    await reschedule(page);
+    await (await take(2)).answer(PAUSED);
+    await expect(lookupStatus(page)).toContainText(PAUSED.message!);
+    await expect(page.locator('main')).not.toContainText('不確定');
+    await expect(lookupStatus(page)).not.toContainText('不確定');
+  });
+
+  test('取消與查詢的次數用完：說要等幾分鐘，急的話可以打電話', async ({
+    page
+  }) => {
+    const limited = {
+      status: 429,
+      code: 'RATE_LIMITED',
+      message: '操作過於頻繁，請 12 分鐘後再試。'
+    };
+    const says = '操作過於頻繁，請 12 分鐘後再試，或來電 02-2577-1314。';
+    const { take } = await complete(page);
+    await openCard(page);
+    await cancel(page);
+    await (await take(1)).answer(limited);
+    await expect(lookupStatus(page)).toContainText(says);
+    await openBooking(page);
+    await page.route('**/v1/return-lookup', (route) =>
+      route.fulfill({
+        status: 429,
+        json: { error: { code: limited.code, message: limited.message } }
+      })
+    );
+    await press(page.locator('#booking-management-open'));
+    await fillLookup(page);
+    await expect(lookupStatus(page)).toContainText(says);
   });
 
   // 中間做過別的動作，原本那一次就換了識別碼：再送只會撞到自己。先看現在的樣子。

@@ -1,12 +1,7 @@
 // 查詢視窗裡查到預約之後的事：畫卡片、改期、取消。查到或約好之後才用到，和
 // patient-booking-cards.js 一起延後載入，不進首屏。`app` 是 patient-app.js 交出來的
 // 目前狀態與共用動作；狀態仍只有那一份，這裡不另存。
-import {
-  httpTransportError,
-  isSlotLost,
-  isSlotTaken,
-  userErrorMessage
-} from './api-client.js';
+import { httpTransportError, isSlotLost, isSlotTaken } from './api-client.js';
 import { BOOKING_KIND_LABELS, CLINIC } from './constants.js';
 import { managedCardHtml, returnInviteHtml } from './patient-booking-cards.js';
 import { patientRescheduleTargets } from './patient-booking-management.js';
@@ -25,7 +20,7 @@ const unsureText = (action) =>
   `還不確定有沒有${UNSURE[action]}。請按「重試」，不會重複；離開了請來電 ${CLINIC.phoneDisplay}。`;
 
 // 暫時性錯誤與名額被搶顯示伺服器的中文訊息；「請來電」只留給其餘被拒的情況。
-const managedFailure = (verb) => (error) =>
+const managedFailure = (verb, words) => (error) =>
   error.message.includes('已取消')
     ? '這筆預約已取消。'
     : isSlotTaken(error)
@@ -35,7 +30,7 @@ const managedFailure = (verb) => (error) =>
           // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
           isSlotLost(error) ||
           error.message.includes('3 個月')
-        ? userErrorMessage(error)
+        ? words(error)
         : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
 
 let styles;
@@ -76,7 +71,7 @@ export async function createManagedCards(app) {
         item.id === id && item.action === action && item.who === asPatient()
     )
       ? unsureText(action)
-      : managedFailure(verb)(error);
+      : managedFailure(verb, app.failureWords)(error);
   // 正在挑新時段的那一筆，與看到哪個月、哪一天；重畫卡片不會跳回第一天。
   let picking;
 

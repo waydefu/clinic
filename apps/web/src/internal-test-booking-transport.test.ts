@@ -5,6 +5,7 @@ import { SERVICE_LABELS, STAFF_NOTE_TAG_LABELS } from '@beauessence/domain';
 
 import {
   ApiClientError,
+  createApiClient,
   httpTransportError,
   isInternalTestBookingEnabled,
   isUnknownBookingAddress
@@ -4539,6 +4540,75 @@ describe('idempotency key reuse after an unknown outcome', () => {
       expect(retry).toBe(first);
     }
   );
+
+  // 暫停的 503 多帶一個標頭；別的地方（工作臺、自動重試）看到的錯誤和以前一樣。
+  describe('a 503 while the booking page is paused', () => {
+    const refused = async (
+      paused: boolean,
+      pathname: string,
+      method: string
+    ) => {
+      vi.stubGlobal('location', { pathname });
+      const fetchImpl = vi.fn(() =>
+        Promise.resolve({
+          ok: false,
+          status: 503,
+          headers: new Headers(paused ? { 'X-Clinic-Maintenance': 'on' } : {}),
+          json: () =>
+            Promise.resolve({
+              error: {
+                code: 'SERVICE_UNAVAILABLE',
+                message: '目前暫停線上預約，請來電 02-2577-1314。'
+              }
+            })
+        })
+      );
+      const client = createApiClient(
+        createInternalTestBookingTransport({
+          local: vi.fn(() => Promise.resolve({})),
+          toError: httpTransportError,
+          fetchImpl
+        }) as never
+      );
+      const error: ApiClientError = await client
+        .request(
+          method === 'GET' ? '/slots' : '/bookings',
+          method === 'GET'
+            ? {}
+            : {
+                method,
+                body: JSON.stringify({ slotId: 'slot_a', serviceId: 'svc_a' })
+              }
+        )
+        .then(
+          () => Promise.reject(new Error('should refuse')),
+          (reason: ApiClientError) => reason
+        );
+      const { name, message, code, retryable, reason, correlationId } = error;
+      return {
+        paused: (error as { paused?: boolean }).paused,
+        same: { name, message, code, retryable, reason, correlationId },
+        calls: fetchImpl.mock.calls.length
+      };
+    };
+
+    it.each([
+      ['/booking', 'POST', 1],
+      ['/booking', 'GET', 2],
+      ['/admin', 'POST', 1],
+      ['/admin', 'GET', 2]
+    ])('%s %s only gains the mark', async (pathname, method, calls) => {
+      const marked = await refused(true, pathname, method);
+      const plain = await refused(false, pathname, method);
+      expect([marked.paused, plain.paused]).toEqual([true, undefined]);
+      expect(marked.same).toEqual(plain.same);
+      expect(marked.same).toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        retryable: true
+      });
+      expect([marked.calls, plain.calls]).toEqual([calls, calls]);
+    });
+  });
 
   // 讀取回了 200、內容卻斷掉：是沒讀到，不是「沒有資料」。
   describe('when a read answers 200 but its body is cut off', () => {

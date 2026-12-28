@@ -1252,11 +1252,6 @@ textarea {
     animation: none;
   }
 }
-.booking-complete
-  [data-wait]
-  > :is(.button-primary, #booking-complete-reminder) {
-  visibility: hidden;
-}
 .booking-complete > p {
   color: var(--ink-muted);
   font-size: var(--text-md);

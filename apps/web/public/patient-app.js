@@ -141,9 +141,17 @@ const notSent = (label, text) =>
   unsureSends.size === 0
     ? `${label}：${text}`
     : `${EARLIER_SEND}這次沒有送出：${text}`;
-// 沒有網路，或被限速擋在門口（429）：這一次確定沒有建立預約（B2）。
+// 沒有網路、被限速擋在門口（429），或診所暫停線上預約：這一次確定沒有建立預約（B2）。
 const notReached = (error) =>
-  error.reason === 'OFFLINE' || error.code === 'RATE_LIMITED';
+  error.reason === 'OFFLINE' ||
+  error.code === 'RATE_LIMITED' ||
+  error.paused === true;
+// 次數用完時伺服器寫得出要等幾分鐘；急的人也要知道可以打電話。
+const failureWords = (error) =>
+  userErrorMessage(error).replace(
+    /( \d+ 分鐘後再試)。$/,
+    `$1，或來電 ${CLINIC.phoneDisplay}。`
+  );
 // 同一份內容得到明確的答覆，那一筆就有結果了。五分鐘內、同一次回診確認底下重送才是
 // 同一個請求（internal-test-booking-transport 的 stickyKey）；超過、重新確認過身分或
 // 內容不同，前一筆仍然不明。
@@ -243,16 +251,15 @@ async function refreshGridLater(context) {
   if (!currentPatientContext(context))
     return refreshGridLater(capturePatientContext());
   // 整份重畫，焦點還給同一顆。
-  const key = ['data-slot-month', 'data-slot-date', 'data-patient-slot'].find(
-    (name) => document.activeElement?.hasAttribute(name)
-  );
-  const value = key && document.activeElement.getAttribute(key);
-  const box = [calendar.months, calendar.dates, calendar.list].find((part) =>
-    part.contains(document.activeElement)
-  );
+  const box = calendar.list.parentElement;
+  const focused = document.activeElement;
+  const same =
+    box.contains(focused) &&
+    ['slot-month', 'slot-date', 'patient-slot']
+      .map((key) => `[data-${key}="${focused.getAttribute(`data-${key}`)}"]`)
+      .join();
   renderSlots();
-  if (key)
-    box?.querySelector(`[${key}="${value}"]`)?.focus({ preventScroll: true });
+  if (same) box.querySelector(same)?.focus({ preventScroll: true });
   if (document.body.dataset.bookingFlowStep === '3') renderConfirmation();
 }
 
@@ -294,7 +301,7 @@ async function runUiAction({
   onSuccess,
   // 說完結果之後才做的事；做完才解鎖同一筆。
   afterSuccess = undefined,
-  failureMessage = userErrorMessage,
+  failureMessage = failureWords,
   lockBooking = false,
   context,
   managedId
@@ -1566,12 +1573,9 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
           }`
         : isSlotTaken(error)
           ? notSent('沒約到', '這個時段不能約了，請選別的。')
-          : notSent(
-              '未送出預約',
-              error.code === 'RATE_LIMITED'
-                ? '現在送不出去，請稍後再試。'
-                : userErrorMessage(error)
-            );
+          : error.paused && unsureSends.size === 0
+            ? failureWords(error)
+            : notSent('未送出預約', failureWords(error));
     }
   });
 });
@@ -1599,8 +1603,6 @@ async function setCalendarExports(appointment, context) {
     appointment.id === completedAppointment?.id;
   completedAppointment = appointment;
   if (!renew) clear();
-  const actions = google.parentElement;
-  actions.toggleAttribute('data-wait', false);
   if (appointment === undefined) return;
   // 提醒來自客人自己的日曆：按鈕出現才說，也不說成診所或系統會提醒。
   let note = '加入 Google 日曆，當天就會有提醒';
@@ -1608,10 +1610,10 @@ async function setCalendarExports(appointment, context) {
     elements['booking-complete-reminder']
   );
   if (!renew) {
-    // 還沒好就先留著位置（styles.css 的 data-wait），補上時下面的按鈕不會移開。
+    // 還沒好就先留著位置，補上時下面的按鈕不會移開。
     reminder.textContent = note;
     reminder.hidden = google.hidden = false;
-    actions.toggleAttribute('data-wait', true);
+    reminder.style.visibility = google.style.visibility = 'hidden';
   }
   try {
     const { googleCalendarTarget } =
@@ -1626,7 +1628,7 @@ async function setCalendarExports(appointment, context) {
     clear();
     note = '行事曆目前無法加入，請自行記下預約時間。';
   }
-  actions.toggleAttribute('data-wait', false);
+  reminder.style.visibility = google.style.visibility = '';
   elements['booking-complete-reminder'].textContent = note;
   elements['booking-complete-reminder'].hidden = false;
 }
@@ -1796,6 +1798,7 @@ async function loadBookingCards() {
     drawCalendar,
     dropSlot,
     elements,
+    failureWords,
     fillContact,
     isContractBooking,
     managedOperationPending,
@@ -2107,7 +2110,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     },
     // 逾時、429、5xx 是服務問題，不是「查無預約」。
     failureMessage: (error) =>
-      error.retryable ? userErrorMessage(error) : PATIENT_LOOKUP_ERROR
+      error.retryable ? failureWords(error) : PATIENT_LOOKUP_ERROR
   });
 });
 

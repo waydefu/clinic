@@ -16,7 +16,11 @@ import { NO_STORE_CACHE_CONTROL } from './no-store.interceptor.js';
 
 const READABLE_DURING_MAINTENANCE = 'clinic:readable-during-maintenance';
 const SIGN_OUT_DURING_MAINTENANCE = 'clinic:sign-out-during-maintenance';
-/** Present only on a response served while the booking page is paused. */
+/**
+ * Present only while the booking page is explicitly paused: on a read it still
+ * serves, and on a 503 that stopped the request before its handler ran. Never
+ * on a 503 whose control could not be read (OWNER-ANSWERS-2026-12-28).
+ */
 export const MAINTENANCE_RESPONSE_HEADER = 'X-Clinic-Maintenance';
 
 /**
@@ -130,6 +134,7 @@ export class MaintenanceGuard implements CanActivate {
       // Still refused either way; only an explicit pause may say so.
       const state = await this.gate.readState?.().catch(() => undefined);
       if (state !== 'paused') throw error;
+      reply.header(MAINTENANCE_RESPONSE_HEADER, 'on');
       throw new BookingPausedError(undefined, { cause: error });
     }
     return true;
