@@ -91,7 +91,7 @@ export class FirestoreCalendarDeliveryRepository implements CalendarDeliveryRepo
       ...dead.docs.slice(0, DEAD_LETTER_SCAN),
       ...stuck.docs.slice(0, DEAD_LETTER_SCAN)
     ].flatMap((document) => {
-      const data: Record<string, unknown> = {
+      const data: Record<string, unknown> & { readonly id: string } = {
         ...document.data(),
         id: document.id
       };
@@ -116,15 +116,13 @@ export class FirestoreCalendarDeliveryRepository implements CalendarDeliveryRepo
     for (const data of unresolved) {
       const appointmentId = textOf(data['appointmentId']);
       const createdAt = textOf(data['createdAt']);
-      const lastAttemptAt = textOf(data['settledAt']) ?? createdAt;
+      const settledAt = textOf(data['settledAt']);
       if (
         appointmentId === undefined ||
         !OpaqueIdentifierSchema.safeParse(appointmentId).success ||
         textOf(data['idempotencyKey']) === undefined ||
         createdAt === undefined ||
-        !isUtcIsoTimestamp(createdAt) ||
-        lastAttemptAt === undefined ||
-        !isUtcIsoTimestamp(lastAttemptAt)
+        !isUtcIsoTimestamp(createdAt)
       ) {
         this.warn('CALENDAR_DELIVERY_JOB_UNREADABLE');
         continue;
@@ -134,7 +132,11 @@ export class FirestoreCalendarDeliveryRepository implements CalendarDeliveryRepo
         newest.set(appointmentId, {
           appointmentId,
           createdAt,
-          lastAttemptAt,
+          // Better an older time than no row.
+          lastAttemptAt:
+            settledAt !== undefined && isUtcIsoTimestamp(settledAt)
+              ? settledAt
+              : createdAt,
           action: actionOf(data)
         });
     }

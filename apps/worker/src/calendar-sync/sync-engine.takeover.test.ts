@@ -70,7 +70,10 @@ class Repository implements CalendarSyncRepository {
   public hasOtherEvent(): Promise<boolean> {
     return Promise.resolve(false);
   }
-  public hasCandidate(): Promise<boolean> {
+  public cardState(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+  public isUnadoptedAddition(): Promise<boolean> {
     return Promise.resolve(false);
   }
   public matchesManagedProjection() {

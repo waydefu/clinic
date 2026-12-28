@@ -47,7 +47,12 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 死信與「還在重試但需要人工」（`needsOperator`）的工作，如果**同一個事件**（同一把
 `idempotencyKey`）有**建立時間較晚而且已完成**的工作，就算已解決，不再是差異。帶「改期」
 清單（`historyStartsAt`）的失敗，要由同樣帶清單的完成工作才算解決，因為其他工作只寫本體事件，
-不補「改期」事件。讀不出 `idempotencyKey` 或 `createdAt` 的失敗一律算未解決。
+不補「改期」事件。標成完成、但沒送出的審核寫回（`lastError` 是 `CALENDAR_JOB_NOT_SENT`）什麼都沒寫，也不算
+解決。讀不出 `idempotencyKey` 或 `createdAt` 的失敗一律算未解決。
+
+員工「不採用」的寫回（編號 `CALENDAR_REVIEW_JOB_PREFIX` 開頭）更嚴：它說的是 Google 上的變更，可能比那個完成的工作還晚
+發生，所以只有在它最後一次試（`settledAt`）之後才結案的工作才算解決。封存與復原的工作（`retentionOperation`）可能什麼都
+沒寫，不算；任一邊的 `settledAt` 讀不出來，也算未解決。寧可多一列，重送就會消失。
 
 規則只有一份（`unresolvedCalendarFailures`），夜間比對、worker 的佇列快照（`/health`、`/ready`
 與 log 的 `deadLettered`）、主管的「還沒送到 Google 日曆的預約」清單都用它。回診提醒有自己的
@@ -58,7 +63,11 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 `read_failed`。這個查詢要用既有的複合索引 `outbox_jobs (idempotencyKey, status, createdAt)`。
 
 已知的漏洞：客人封存後，在封存工作執行前就復原，那個封存工作不動日曆也會記成已完成，所以更早的
-失敗會被當成已解決。範圍內的一般預約仍由 `event_matches_booking` 抓得到；120 天以後的抓不到。
+失敗（「不採用」的寫回除外）會被當成已解決。範圍內的一般預約仍由 `event_matches_booking` 抓得到；120 天以後的抓不到。
+
+另一個：預約由員工手打的事件接手，診所連改兩次，較早的工作還在重試時，較晚的先寫成功了；之後手打的事件被刪掉，較早的
+工作再試時放棄它，自己的事件又寫不進去而進死信。因為較晚建立的工作成功過，這筆死信會被當成已解決，日曆上卻沒有這筆預約。
+範圍內由 `one_main_event` 抓得到。
 
 ## 改版前寫的回診提醒
 

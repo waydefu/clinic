@@ -181,10 +181,12 @@ async function readMany(
  * (idempotencyKey, status, createdAt).
  */
 export async function unresolvedFailedJobs<
-  T extends Pick<InvariantSnapshot, 'data'>
+  T extends Pick<InvariantSnapshot, 'id' | 'data'>
 >(store: InvariantStore, docs: readonly T[]): Promise<T[]> {
-  const jobOf = (doc: Pick<InvariantSnapshot, 'data'>) =>
-    record(doc.data()) ?? {};
+  const jobOf = (doc: Pick<InvariantSnapshot, 'id' | 'data'>) => ({
+    ...record(doc.data()),
+    id: doc.id
+  });
   return unresolvedCalendarFailures(
     docs.filter((doc) => isCalendarDeliveryFailure(jobOf(doc))),
     jobOf,

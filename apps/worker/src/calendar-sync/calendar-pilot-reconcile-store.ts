@@ -38,6 +38,40 @@ const OPEN_CANDIDATE_STATUSES: readonly string[] = [
   'unmatched'
 ];
 
+/** The readable cards about what these events say now, as a sync last read it. */
+export async function currentCandidates(
+  db: Firestore,
+  mirrors: readonly DocumentSnapshot[],
+  get: (query: Query) => Promise<QuerySnapshot> = (query) => query.get()
+) {
+  const found = await Promise.all(
+    mirrors.map(async (mirror) => {
+      const etag: unknown = mirror.data()?.['etag'];
+      if (typeof etag !== 'string' || etag === '') return [];
+      const cards = await get(
+        db
+          .collection(CALENDAR_PILOT_COLLECTIONS.candidates)
+          .where('expectedEtag', '==', etag)
+      );
+      return cards.docs.flatMap((card: DocumentSnapshot) => {
+        const { data } = CalendarPilotCandidateRecordSchema.safeParse(
+          card.data()
+        );
+        return data?.mirrorId === mirror.id ? [data] : [];
+      });
+    })
+  );
+  return found.flat();
+}
+
+/** A card of an earlier source cannot be decided any more. */
+export const isOpenCandidate = (
+  card: { readonly status: string; readonly sourceVersion: number },
+  generation: number
+): boolean =>
+  card.sourceVersion === generation &&
+  OPEN_CANDIDATE_STATUSES.includes(card.status);
+
 /**
  * Whether staff still have to decide about what one of these events says now.
  * Writing the clinic's version first would answer for them. A card of an
@@ -47,31 +81,10 @@ export async function hasOpenCandidate(
   db: Firestore,
   mirrors: readonly DocumentSnapshot[],
   generation: number,
-  get: (query: Query) => Promise<QuerySnapshot> = (query) => query.get()
+  get?: (query: Query) => Promise<QuerySnapshot>
 ): Promise<boolean> {
-  const open = await Promise.all(
-    mirrors.map(async (mirror) => {
-      const etag: unknown = mirror.data()?.['etag'];
-      if (typeof etag !== 'string' || etag === '') return false;
-      const cards = await get(
-        db
-          .collection(CALENDAR_PILOT_COLLECTIONS.candidates)
-          .where('expectedEtag', '==', etag)
-      );
-      return cards.docs.some((card: DocumentSnapshot) => {
-        const record = CalendarPilotCandidateRecordSchema.safeParse(
-          card.data()
-        );
-        return (
-          record.success &&
-          record.data.mirrorId === mirror.id &&
-          record.data.sourceVersion === generation &&
-          OPEN_CANDIDATE_STATUSES.includes(record.data.status)
-        );
-      });
-    })
-  );
-  return open.includes(true);
+  const cards = await currentCandidates(db, mirrors, get);
+  return cards.some((card) => isOpenCandidate(card, generation));
 }
 
 export interface ReconciliationDocuments {

@@ -5,7 +5,7 @@ import {
   GoogleCalendarEventWriter,
   GoogleCalendarSyncError,
   GoogleCalendarWatchClient,
-  isRefusedCalendarWrite
+  isRefusedCalendarRequest
 } from './google-sync-client.js';
 import {
   CalendarSyncEngine,
@@ -143,10 +143,33 @@ describe('GoogleCalendarEventReader', () => {
       ).resolves.toBeUndefined();
     });
 
-    it.each([403, 429, 500])('is not made up after a %i', async (status) => {
+    // One event we may not read would otherwise stop every other one.
+    it.each([400, 403])('is unknown after a refusal: %i', async (status) => {
       await expect(
         read(new Response(null, { status })).version
-      ).rejects.toMatchObject({ status });
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([401, 408, 429, 500, 503])(
+      'is not made up after a %i',
+      async (status) => {
+        await expect(
+          read(new Response(null, { status })).version
+        ).rejects.toMatchObject({ status });
+      }
+    );
+
+    it('is not made up after a 403 for the usage limit', async () => {
+      const body = { error: { errors: [{ reason: 'rateLimitExceeded' }] } };
+      await expect(
+        read(Response.json(body, { status: 403 })).version
+      ).rejects.toMatchObject({ status: 403, usageLimited: true });
+    });
+
+    it('is not made up after an unreadable answer', async () => {
+      await expect(read(new Response('{')).version).rejects.toThrow(
+        'Google Calendar returned an invalid response.'
+      );
     });
   });
 
@@ -1365,6 +1388,6 @@ describe('a refused Calendar request', () => {
       usageLimited
     });
     // Google does not say that a usage limit left the calendar unchanged.
-    expect(isRefusedCalendarWrite(error)).toBe(!usageLimited);
+    expect(isRefusedCalendarRequest(error)).toBe(!usageLimited);
   });
 });

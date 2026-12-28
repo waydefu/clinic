@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  type Firestore,
+  type Query,
+  type QuerySnapshot
+} from 'firebase-admin/firestore';
 import {
   CalendarPilotAppointmentRecordSchema,
   CalendarPilotCandidateSyncRecordSchema,
@@ -11,8 +16,6 @@ import {
   CalendarPilotSourceRecordSchema,
   CalendarPilotSyncStateRecordSchema,
   CalendarSourcePreflightResponseSchema,
-  CalendarTakeoverClaimRecordSchema,
-  CalendarTakeoverLinkRecordSchema,
   hasCalendarPilotWorkerLease,
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
@@ -23,7 +26,10 @@ import {
   parseCalendarEntry,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
-import { takeoverClaimId } from '@beauessence/domain/calendar-takeover.node';
+import {
+  CALENDAR_JOB_NOT_SENT,
+  CALENDAR_REVIEW_JOB_PREFIX
+} from '@beauessence/domain/calendar-invariants.node';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 
 import {
@@ -37,6 +43,7 @@ import {
 import type {
   AuthoritativeAppointmentProjection,
   CalendarCandidateDraft,
+  CalendarCardState,
   CalendarStoredMirror,
   CalendarSyncCommit,
   CalendarSyncConfiguration,
@@ -44,6 +51,7 @@ import type {
   CalendarSyncState,
   UnreadableAppointment
 } from './sync-engine.js';
+import { findTakeover } from './takeover-link.js';
 import {
   assertCalendarPilotWorkerLease,
   type CalendarPilotWorkerLease
@@ -73,6 +81,13 @@ const OPEN_CANDIDATE_STATUSES: readonly unknown[] = [
   'conflict',
   'unmatched'
 ];
+
+/** An old card without a version, closed so that the sync makes it anew. */
+const isAskedOnceMore = (card: Readonly<Record<string, unknown>>): boolean =>
+  card['status'] === 'superseded' &&
+  card['supersededReason'] === LEGACY_RESYNC_REASON &&
+  (typeof card['expectedEtag'] !== 'string' ||
+    card['expectedEtag'].trim() === '');
 
 interface SuggestedPatient {
   readonly patientId: string;
@@ -422,7 +437,9 @@ export class FirestoreCalendarSyncRepository
       .limit(20)
       .get();
     return jobs.docs.some(
-      (job) => job.data()['type'] === 'calendar_projection_requested'
+      (job) =>
+        job.data()['type'] === 'calendar_projection_requested' &&
+        !job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX)
     );
   }
 
@@ -443,8 +460,57 @@ export class FirestoreCalendarSyncRepository
     );
   }
 
-  public async hasCandidate(candidateId: string): Promise<boolean> {
-    return (await this.db.collection(CANDIDATES).doc(candidateId).get()).exists;
+  public async cardState(
+    candidateId: string,
+    sourceVersion: number
+  ): Promise<CalendarCardState | undefined> {
+    const card = await this.db.collection(CANDIDATES).doc(candidateId).get();
+    if (!card.exists) return undefined;
+    const { data } = CalendarPilotCandidateSyncRecordSchema.safeParse(
+      card.data()
+    );
+    // An unreadable card may hold a decision.
+    if (data === undefined) return 'decided';
+    if (OPEN_CANDIDATE_STATUSES.includes(data.status))
+      return data['sourceVersion'] === sourceVersion ? 'open' : 'closed';
+    if (data.status !== 'superseded') return 'decided';
+    if (isAskedOnceMore(data)) return undefined;
+    return data.supersededReason === NEWER_REVISION_REASON
+      ? 'closed'
+      : 'decided';
+  }
+
+  public async isUnadoptedAddition(
+    mirrorIds: readonly string[],
+    get: (query: Query) => Promise<QuerySnapshot> = (query) => query.get()
+  ): Promise<boolean> {
+    // Whatever staff adopt closes a card of the event as accepted, corrections
+    // included, and that card is never reopened. One field finds the cards: an
+    // event has a handful.
+    const found = await Promise.all(
+      mirrorIds.map((mirrorId) =>
+        get(this.db.collection(CANDIDATES).where('mirrorId', '==', mirrorId))
+      )
+    );
+    const cards = found.flatMap((query) =>
+      query.docs.map((card) => card.data())
+    );
+    return (
+      cards.some((card) =>
+        [
+          'create_appointment',
+          'create_block',
+          // Its title said less, or nothing, when it was read first.
+          'invalid_format',
+          'unmatched'
+        ].includes(String(card['kind']))
+      ) &&
+      // A card without a readable decision may be the accepted one.
+      cards.every((card) => {
+        const { data } = CalendarPilotCandidateSyncRecordSchema.safeParse(card);
+        return data?.status !== undefined && data.status !== 'accepted';
+      })
+    );
   }
 
   public async loadAuthoritativeAppointment(
@@ -470,40 +536,11 @@ export class FirestoreCalendarSyncRepository
       : { appointmentId, ...fields, readVersion };
   }
 
-  public async loadTakeover(
+  public loadTakeover(
     sourceId: string,
     externalEventId: string
   ): Promise<{ readonly appointmentId: string } | undefined> {
-    const claim = await this.db
-      .collection(CLINIC_COLLECTIONS.calendarTakeoverClaims)
-      .doc(takeoverClaimId(sourceId, externalEventId))
-      .get();
-    if (!claim.exists) return undefined;
-    const parsedClaim = CalendarTakeoverClaimRecordSchema.safeParse(
-      claim.data()
-    );
-    if (
-      !parsedClaim.success ||
-      parsedClaim.data.sourceId !== sourceId ||
-      parsedClaim.data.externalEventId !== externalEventId
-    ) {
-      warnUnreadableRecord('calendar_sync_takeover_unreadable');
-      return undefined;
-    }
-    // Only a link that still owns the event makes it the booking's own. One
-    // that gave it up (manual_required, released) leaves a stale hand-made
-    // event that staff were told to delete: that deletion is not a cancel.
-    const link = await this.db
-      .collection(CLINIC_COLLECTIONS.calendarTakeovers)
-      .doc(parsedClaim.data.appointmentId)
-      .get();
-    const parsedLink = CalendarTakeoverLinkRecordSchema.safeParse(link.data());
-    return parsedLink.success &&
-      parsedLink.data.externalEventId === externalEventId &&
-      (parsedLink.data.state === 'pending' ||
-        parsedLink.data.state === 'taken_over')
-      ? { appointmentId: parsedClaim.data.appointmentId }
-      : undefined;
+    return findTakeover(this.db, sourceId, externalEventId);
   }
 
   public commitSync(commit: CalendarSyncCommit): Promise<void> {
@@ -654,6 +691,39 @@ export class FirestoreCalendarSyncRepository
         if (kept.some((document) => document.exists))
           throw new Error('Calendar mirror changed before sync commit.');
       }
+      // Staff may have added one of these events since it was read as refused,
+      // and then what happened to it is a question about what they added.
+      const stillUnadopted = await Promise.all(
+        commit.mutations.flatMap(({ unadoptedMirrorIds }) =>
+          unadoptedMirrorIds === undefined
+            ? []
+            : [
+                this.isUnadoptedAddition(unadoptedMirrorIds, (query) =>
+                  transaction.get(query)
+                )
+              ]
+        )
+      );
+      if (stillUnadopted.includes(false))
+        throw new Error('Calendar card changed before sync commit.');
+      // The worker may have given up one of these events since it was read as a
+      // booking's own, and then nobody could decide what happened to it.
+      const stillTakenOver = await Promise.all(
+        commit.mutations.flatMap(({ mirror, takenOverBy }) =>
+          takenOverBy === undefined
+            ? []
+            : [
+                findTakeover(
+                  this.db,
+                  commit.sourceId,
+                  mirror.externalEventId,
+                  (reference) => transaction.get(reference)
+                ).then((found) => found?.appointmentId === takenOverBy)
+              ]
+        )
+      );
+      if (stillTakenOver.includes(false))
+        throw new Error('Calendar takeover changed before sync commit.');
       const candidateDocuments = await Promise.all(
         commit.mutations
           .filter((mutation) => mutation.candidate !== undefined)
@@ -686,7 +756,8 @@ export class FirestoreCalendarSyncRepository
       // A new card asks staff about a booking's event again, so what they
       // refused about an earlier state of it may not reach Google any more. Only
       // the jobs of those refusals: what the clinic changes itself still goes
-      // out. One field finds them, a booking has a handful.
+      // out. A job that is being sent looks again before its next attempt. One
+      // field finds them, a booking has a handful.
       const askedAgainAt = new Map(
         commit.mutations.flatMap((mutation) =>
           mutation.candidate === undefined ||
@@ -713,10 +784,8 @@ export class FirestoreCalendarSyncRepository
             return jobs.docs
               .filter(
                 (job) =>
-                  job.id.startsWith('outbox_calendar_review_') &&
-                  ['pending', 'in_progress'].includes(
-                    String(job.data()['status'])
-                  )
+                  job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX) &&
+                  job.data()['status'] === 'pending'
               )
               .map((job) => ({ job: job.ref, settledAt }));
           })
@@ -819,14 +888,12 @@ export class FirestoreCalendarSyncRepository
           ),
           this.workerLease
         );
-      // Without its lease a worker that has the job cannot settle it either.
       for (const { job, settledAt } of outdatedRefusals)
         transaction.update(job, {
           status: 'completed',
           needsOperator: false,
-          leaseOwner: FieldValue.delete(),
           leaseExpiresAt: null,
-          lastError: 'Not sent: staff have a newer Google change to decide.',
+          lastError: CALENDAR_JOB_NOT_SENT,
           settledAt
         });
       // Every open status is fenced to the mirror's ETag at review, so each
@@ -891,12 +958,7 @@ export class FirestoreCalendarSyncRepository
               kind: mutation.candidate.kind,
               occurredAt: mutation.candidate.createdAt
             });
-          } else if (
-            existingCandidate['status'] === 'superseded' &&
-            existingCandidate['supersededReason'] === LEGACY_RESYNC_REASON &&
-            (typeof existingCandidate['expectedEtag'] !== 'string' ||
-              existingCandidate['expectedEtag'].trim() === '')
-          ) {
+          } else if (isAskedOnceMore(existingCandidate)) {
             transaction.set(
               candidateRef,
               publicCandidate(
