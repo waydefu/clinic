@@ -202,6 +202,8 @@ export async function createBooking(
  * 開頁以前就放好：管理者已登入、有一筆一般姓名的預約，內容和 `login` 加 `createBooking` 做出來
  * 的一樣（少了稽核與待送的紀錄）。那兩段畫面在 CI 慢的 WebKit 上要六秒，不是在驗它們的測試用
  * 這個。`edit` 可以再改，例如改成看診完成。之後重新載入，沿用頁面自己存的。
+ *
+ * 時段取第一個初診的，門診日下午跑測試時可能已經過了；真的走畫面時選不到這種時段。
  */
 export async function seedBooked(
   page: Page,

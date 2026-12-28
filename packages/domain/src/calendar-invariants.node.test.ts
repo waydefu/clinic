@@ -7,6 +7,8 @@ import {
 } from './calendar-event-id.js';
 import {
   CALENDAR_INVARIANT_CODES,
+  CALENDAR_JOB_NOT_SENT,
+  CALENDAR_REVIEW_JOB_PREFIX,
   calendarInvariantWindow,
   calendarInvariantsPassed,
   checkCalendarInvariants,
@@ -603,9 +605,11 @@ describe('calendar invariants', () => {
 
 describe('unresolvedCalendarFailures', () => {
   type Job = Record<string, unknown>;
+  type Failed = Job & { readonly id: string };
   const at = (hour: number) =>
     `2026-12-20T${String(hour).padStart(2, '0')}:00:00.000Z`;
-  const failed = (patch: Job = {}): Job => ({
+  const failed = (patch: Job = {}): Failed => ({
+    id: 'outbox_a',
     idempotencyKey: 'key_a',
     status: 'dead_letter',
     createdAt: at(2),
@@ -619,7 +623,7 @@ describe('unresolvedCalendarFailures', () => {
   });
   const moved = { historyStartsAt: ['2026-12-19T02:00:00.000Z'] };
 
-  async function unresolved(failures: Job[], finished: Job[]) {
+  async function unresolved(failures: Failed[], finished: Job[]) {
     const asked: string[] = [];
     const left = await unresolvedCalendarFailures(
       failures,
@@ -638,7 +642,7 @@ describe('unresolvedCalendarFailures', () => {
     return { left, asked };
   }
 
-  it.each<[string, Job, Job[], boolean]>([
+  it.each<[string, Failed, Job[], boolean]>([
     ['nothing went through since', failed(), [], true],
     ['a later job went through', failed(), [done()], false],
     ['only an earlier job did', failed(), [done({ createdAt: at(1) })], true],
@@ -653,6 +657,24 @@ describe('unresolvedCalendarFailures', () => {
       failed(),
       [done({ idempotencyKey: 'key_b' })],
       true
+    ],
+    [
+      'the later job was settled without being sent',
+      failed(),
+      [done({ lastError: CALENDAR_JOB_NOT_SENT })],
+      true
+    ],
+    [
+      'the later job went through at a second attempt',
+      failed(),
+      [done({ lastError: 'Synthetic calendar failure.' })],
+      false
+    ],
+    [
+      'one later job was not sent and another went through',
+      failed(),
+      [done({ lastError: CALENDAR_JOB_NOT_SENT }), done({ createdAt: at(4) })],
+      false
     ],
     [
       'a move failed and only the main event was written since',
@@ -683,6 +705,88 @@ describe('unresolvedCalendarFailures', () => {
     expect((await unresolved([failure], finished)).left).toEqual(
       stays ? [failure] : []
     );
+  });
+
+  describe('of something that staff refused', () => {
+    const refused = (patch: Job = {}) =>
+      failed({
+        id: `${CALENDAR_REVIEW_JOB_PREFIX}card_a`,
+        settledAt: at(6),
+        ...patch
+      });
+
+    it.each<[string, Failed, Job[], boolean]>([
+      [
+        'a later job wrote after it',
+        refused(),
+        [done({ settledAt: at(7) })],
+        false
+      ],
+      [
+        'a later job wrote before it',
+        refused(),
+        [done({ settledAt: at(5) })],
+        true
+      ],
+      [
+        'one wrote at that very time',
+        refused(),
+        [done({ settledAt: at(6) })],
+        true
+      ],
+      [
+        'one wrote before and one after it',
+        refused(),
+        [done({ settledAt: at(5) }), done({ settledAt: at(7) })],
+        false
+      ],
+      [
+        'it says why it failed last, whatever that is',
+        refused({ lastError: 'Calendar get failed (503).' }),
+        [done({ settledAt: at(5) })],
+        true
+      ],
+      [
+        'a later job ended after it without being sent',
+        refused(),
+        [done({ settledAt: at(7), lastError: CALENDAR_JOB_NOT_SENT })],
+        true
+      ],
+      ...['archive', 'restore'].map(
+        (retentionOperation): [string, Failed, Job[], boolean] => [
+          `a job of an ${retentionOperation} ended after it`,
+          refused(),
+          [done({ settledAt: at(7), retentionOperation })],
+          true
+        ]
+      ),
+      [
+        'nobody knows when the later job ended',
+        refused(),
+        [done(), done({ settledAt: 'soon' })],
+        true
+      ],
+      ...[undefined, 'soon'].map(
+        (settledAt): [string, Failed, Job[], boolean] => [
+          `it was tried last at ${settledAt}`,
+          refused({ settledAt }),
+          [done({ settledAt: at(7) })],
+          true
+        ]
+      )
+    ])('when %s', async (_name, failure, finished, stays) => {
+      expect((await unresolved([failure], finished)).left).toEqual(
+        stays ? [failure] : []
+      );
+    });
+
+    it('changes nothing about any other job', async () => {
+      const other = refused({ id: 'outbox_a' });
+      for (const settledAt of [undefined, at(5), at(7)])
+        expect((await unresolved([other], [done({ settledAt })])).left).toEqual(
+          []
+        );
+    });
   });
 
   it('judges each failure of one event on its own and asks once', async () => {
