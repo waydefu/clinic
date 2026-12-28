@@ -215,8 +215,8 @@ renewal。
 
 **Symptom.** Calendar API 410；sync token 失效。
 
-**Detection.** 平常不會有告警：worker 收到 410 會自動改走全量同步，成功後更新來源狀態的
-`lastFullSyncAt`。一直補不回來時看 worker 的 `/health`（`sync_stale`）與日誌的 `sync_token_expired`。
+**Detection.** 平常不會有告警：worker 收到 410 會自動改走全量同步，同時清空來源狀態的
+`lastFullSyncAt`；清單上沒列到的預約事件也單獨讀完，才寫新的時間。新的 sync token 在單獨讀之前就存好。一直補不回來時看 worker 的 `/health`（`sync_stale`）與日誌的 `sync_token_expired`。
 目前沒有程式送出 `calendar_410_recovery` 這個 metric，API 的 operational 也不量它。
 
 **Immediate containment.** 停止用舊 sync token。不要重放 inbound 當 outbound。

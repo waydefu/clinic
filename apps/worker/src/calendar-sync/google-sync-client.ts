@@ -541,6 +541,29 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
       : undefined;
   }
 
+  /**
+   * The same refusals as above say nothing about whether the event is there, so
+   * they are no deletion.
+   */
+  public async readEvent(
+    eventId: string
+  ): Promise<ExternalCalendarEvent | 'not_found' | 'unreadable'> {
+    let raw: unknown;
+    try {
+      raw = await this.getEvent(eventId);
+    } catch (error) {
+      if (
+        isRefusedCalendarRequest(error) &&
+        (error as GoogleCalendarSyncError).status !== 401
+      )
+        return 'unreadable';
+      throw error;
+    }
+    if (raw === undefined) return 'not_found';
+    const event = safeEvent(raw);
+    return event?.id === eventId ? event : 'unreadable';
+  }
+
   /** The event as Google returns it; undefined when Google does not know it. */
   private async getEvent(eventId: string): Promise<unknown> {
     const token = await this.getAccessToken();
