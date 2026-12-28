@@ -206,12 +206,16 @@ for (const size of SIZES)
 
     test('工作臺：本週、找預約、回診', async ({ page }) => {
       await openDesk(page);
-      for (const [panel, titles] of [
-        ['week-section', []],
-        ['appointments-section', ['陳小安']],
-        ['follow-up-section', ['聯絡到了']]
+      for (const [panel, shown, titles] of [
+        ['week-section', '陳小安', []],
+        ['appointments-section', '陳小安', ['陳小安']],
+        ['follow-up-section', '聯絡到了', ['聯絡到了']]
       ] as const) {
         await showPanel(page, panel);
+        // 每一頁等自己的樣式下載完才畫內容：先等它出來，再量字。
+        await expect(
+          page.locator(`#${panel} :text("${shown}")`).first()
+        ).toBeVisible();
         if (panel === 'week-section' && size.width < 768)
           await expect(
             page.locator('.wk-today-mark').filter({ hasText: '今天' })
