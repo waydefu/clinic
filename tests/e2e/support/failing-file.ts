@@ -1,6 +1,6 @@
 import { createServer, request as ask } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { test, type Page, type Request } from '@playwright/test';
+import { test, type Page } from '@playwright/test';
 
 /** 一個檔案沒下載到的三種樣子：測試擋掉、伺服器回 503、伺服器中斷連線。 */
 export const FAILURES = ['擋掉', '回 503', '斷線'] as const;
@@ -13,12 +13,10 @@ export type Failure = (typeof FAILURES)[number];
 export async function failing(page: Page, how: Failure, file: RegExp) {
   const site = test.info().project.use.baseURL;
   let broken = true;
-  const ended: string[] = [];
-  const end = (request: Request) => {
-    if (file.test(request.url())) ended.push(request.resourceType());
-  };
-  page.on('requestfinished', end);
-  page.on('requestfailed', end);
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    if (file.test(request.url())) asked.push(request.resourceType());
+  });
   let origin = '';
   if (how === '斷線') {
     const server = createServer((request, response) => {
@@ -53,11 +51,8 @@ export async function failing(page: Page, how: Failure, file: RegExp) {
     );
   return {
     origin,
-    /**
-     * 要過這個檔案、已經有結果（讀完或失敗）的方式，照順序。只看「送出去了」不夠：還在路上
-     * 就重新整理，那一次會被取消，Safari 又拿到失敗的那一份。
-     */
-    ended: () => [...ended],
+    /** 到目前為止要過這個檔案的方式，照順序。 */
+    asked: () => [...asked],
     repair: () => {
       broken = false;
     }

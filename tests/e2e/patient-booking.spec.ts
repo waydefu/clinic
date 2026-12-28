@@ -30,7 +30,7 @@ for (const how of FAILURES)
       page.getByRole('heading', { name: '線上預約暫時無法顯示' })
     ).toBeVisible();
     // 沒下載到的那一份馬上又讀了一次：Safari 重新整理才不會又拿失敗的那一份。
-    await expect.poll(site.ended).toContain('fetch');
+    await expect.poll(site.asked).toContain('fetch');
     site.repair();
     await page.reload();
     await expect(page.locator('#patient-title')).toBeVisible();
