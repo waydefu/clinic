@@ -144,6 +144,13 @@ describe('a busy time that the clinic keeps', () => {
       }
     ],
     [
+      'a series that was the later days of its series',
+      () => {
+        save(BLOCK, mondays(3));
+        changeFollowing(BLOCK, 1, at(12), weekly(2));
+      }
+    ],
+    [
       'another day of its series',
       () => {
         save(BLOCK, mondays(2));
@@ -347,6 +354,18 @@ describe('a busy time that the clinic keeps', () => {
         await clinic.settle();
       }
     );
+
+    it('shows the series only the second time is asked about at once', async () => {
+      expireToken();
+      told.meanwhile = (read) => {
+        if (read !== 'an event') return undefined;
+        told.meanwhile = () => undefined;
+        return Promise.resolve(new Response(null, { status: 403 }));
+      };
+      await clinic.sync();
+      expect(await clinic.asked()).toContain(`release_block ${NOON}`);
+      await clinic.settle();
+    });
 
     it('does not answer is asked about by the next sync', async () => {
       answersEvents(503);
