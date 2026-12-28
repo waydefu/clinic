@@ -425,6 +425,9 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     });
     expect(accepted.statusCode).toBe(201);
     const before = await takeLogicalSnapshot(db);
+    const session = db
+      .collection('calendar_pilot_sessions')
+      .doc(managerSessionId);
     fake.addAccount({
       uid: MANAGER_UID,
       email: MANAGER_EMAIL,
@@ -452,6 +455,11 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
         disabled: false,
         refreshTokensRevoked: false
       });
+      // A stopped account loses its sessions for good; the next tests share
+      // this one, so put it back as it was.
+      const ended = (await session.get()).data()?.['revokedAt'] as unknown;
+      expect(ended !== null).toBe(state.disabled);
+      await session.update({ revokedAt: null });
     }
   });
 
