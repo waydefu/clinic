@@ -308,6 +308,9 @@ describe('GoogleCalendarClient takeover safety', () => {
   it('patch refuses a non-allowlisted body and sends nothing', async () => {
     for (const body of [
       { attendees: [{ email: 'x@example.com' }] },
+      { visibility: 'public' },
+      { attachments: [{ fileUrl: 'https://example.com/file' }] },
+      { conferenceData: { createRequest: { requestId: 'synthetic' } } },
       { diagnosis: 'synthetic' }
     ]) {
       const { client: c, calls } = client([{ status: 200 }]);

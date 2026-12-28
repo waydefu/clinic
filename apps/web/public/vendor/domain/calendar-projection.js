@@ -50,8 +50,19 @@ export const CALENDAR_ALLOWED_EVENT_KEYS = Object.freeze([
     'transparency',
     'start',
     'end',
-    'extendedProperties'
+    'extendedProperties',
+    'attendees',
+    'visibility'
 ]);
+/**
+ * Every event we write is for those who may see the calendar, and nobody else:
+ * no guests, and never public by itself. Always explicit, because an update
+ * leaves what it does not name.
+ */
+const FOR_THE_CALENDAR_ONLY = Object.freeze({
+    attendees: Object.freeze([]),
+    visibility: 'default'
+});
 export const CALENDAR_ALLOWED_OPERATIONAL_FIELDS = Object.freeze([
     'appointmentId',
     'bookingKind',
@@ -203,7 +214,8 @@ export function buildClinicCalendarEventBody(input) {
                 [CALENDAR_WRITE_CORRELATION_PROPERTY]: input.correlationId,
                 [CALENDAR_STATUS_PROPERTY]: input.appointmentStatus
             }
-        }
+        },
+        ...FOR_THE_CALENDAR_ONLY
     };
 }
 /**
@@ -230,7 +242,8 @@ export function buildClinicRescheduledEventBody(input) {
                 [CALENDAR_ROLE_PROPERTY]: CALENDAR_ROLE_HISTORY,
                 [CALENDAR_WRITE_CORRELATION_PROPERTY]: input.correlationId
             }
-        }
+        },
+        ...FOR_THE_CALENDAR_ONLY
     };
 }
 function collectKeys(value, keys) {
@@ -259,6 +272,11 @@ export function assertClinicCalendarPayloadAllowlist(payload) {
     if (!calendarPayloadUsesAllowlistedEventKeys(payload)) {
         throw new Error('Calendar payload contains a key outside the event allowlist.');
     }
+    const { attendees = [], visibility = 'default' } = payload;
+    if (!Array.isArray(attendees) || attendees.length > 0)
+        throw new Error('Calendar payload may not name guests.');
+    if (visibility !== 'default')
+        throw new Error('Calendar payload may not change who sees the event.');
     const forbidden = calendarPayloadForbiddenKeys(payload);
     if (forbidden.length > 0) {
         throw new Error(`Calendar payload contains forbidden fields: ${forbidden.join(', ')}.`);

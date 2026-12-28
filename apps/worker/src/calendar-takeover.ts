@@ -218,7 +218,7 @@ export class CalendarTakeoverProjector {
     throw new CalendarError('Calendar event changed during the update.', true);
   }
 
-  /** The standard event, written over the hand-made one: guests cleared. */
+  /** The standard event over the hand-made one, without what staff attached. */
   private body(
     request: CalendarProjectionRequest,
     link: CalendarTakeoverLinkRecord
@@ -238,7 +238,8 @@ export class CalendarTakeoverProjector {
         correlationId: request.correlationId,
         ...(request.title === undefined ? {} : { title: request.title })
       }),
-      attendees: []
+      attachments: [],
+      conferenceData: null
     };
   }
 }
