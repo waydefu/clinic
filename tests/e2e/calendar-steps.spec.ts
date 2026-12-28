@@ -1480,7 +1480,8 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       await guest(page).getByRole('button', { name: '知道了' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(reminder(page)).toHaveCount(0);
-      expect(await stored(page)).not.toContain(ID);
+      // 重讀完清單才清掉，比視窗關上晚一點點。
+      await expect.poll(() => stored(page)).not.toContain(ID);
     });
 
     test('步驟單開著時清單重畫，那一筆已經不在：再按「忙碌」被擋下，也不說資料沒有變', async ({
