@@ -787,6 +787,9 @@ async function settle(wrong: string[]): Promise<void> {
   }
   await round('in the end');
   await deliver();
+  // A change of the clinic that waited for staff looks again after a while.
+  now += 30 * MINUTE;
+  await deliver();
   for (const { story } of (await check('at rest', wrong)).open.values())
     wrong.push(`${story.join(' → ')}: still open`);
   const waiting = await unfinished();

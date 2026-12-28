@@ -18,6 +18,7 @@ import {
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 
 import {
+  CalendarChangedError,
   CalendarError,
   DEFAULT_CLINIC_ADDRESS,
   DEFAULT_CLINIC_NAME,
@@ -60,6 +61,18 @@ export class CalendarTakeoverProjector {
       address: DEFAULT_CLINIC_ADDRESS
     }
   ) {}
+
+  /** The hand-made event that is the booking's own now, if it has one. */
+  public async eventOf(appointmentId: string): Promise<string | undefined> {
+    const link = await this.db
+      .collection(CALENDAR_TAKEOVERS_COLLECTION)
+      .doc(appointmentId)
+      .get();
+    const parsed = CalendarTakeoverLinkRecordSchema.safeParse(link.data());
+    return parsed.success && parsed.data.state === 'taken_over'
+      ? parsed.data.externalEventId
+      : undefined;
+  }
 
   public async project(
     request: CalendarProjectionRequest,
@@ -116,9 +129,18 @@ export class CalendarTakeoverProjector {
           }
         : { kind: 'not_found' };
     };
+    const probe = await read();
+    // What the write was decided on. The event is read again here, and staff
+    // may have changed it in between.
+    if (
+      step === 'update' &&
+      typeof request.expected === 'object' &&
+      (probe.kind !== 'found' || probe.etag !== request.expected.etag)
+    )
+      throw new CalendarChangedError();
     const decision = planTakeoverProbe({
       step,
-      probe: await read(),
+      probe,
       etagAtLink: link.etagAtLink,
       lastEtag: link.lastEtag,
       linkState: link.state === 'released' ? 'taken_over' : link.state,

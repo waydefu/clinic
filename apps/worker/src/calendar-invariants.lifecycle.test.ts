@@ -203,7 +203,12 @@ function fakeGoogle(inTx: () => number, pageCap = 200) {
     }
     if (!s) return ans(404);
     if (init.method === 'GET')
-      return ans(200, { etag: `"v${s.v}"`, ...s.body });
+      return ans(200, {
+        id,
+        status: 'confirmed',
+        etag: `"v${s.v}"`,
+        ...s.body
+      });
     if (forbidden.has(id)) return ans(403, {});
     const im = init.headers?.['If-Match'];
     if (im && im !== `"v${s.v}"`) return ans(412);

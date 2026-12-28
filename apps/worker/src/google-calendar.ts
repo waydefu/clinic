@@ -8,14 +8,15 @@ import {
   CALENDAR_PROJECTION_SOURCE,
   CALENDAR_ROLE_PROPERTY,
   CALENDAR_SOURCE_PROPERTY,
-  CALENDAR_STATUS_PROPERTY,
-  type ExternalCalendarProjectionEvent
+  CALENDAR_STATUS_PROPERTY
 } from '@beauessence/domain';
 import type { InvariantEvent } from '@beauessence/domain/calendar-invariants.node';
 
 import {
+  CalendarChangedError,
   CalendarError,
   type CalendarEventPage,
+  type CalendarEventState,
   type CalendarPort,
   type CalendarReadPort,
   type CalendarProjectionOptions,
@@ -46,6 +47,10 @@ import {
  * | --- | --- | --- |
  * | `upsert` | `events.insert`（帶自訂 ID）；回 409 改 `events.patch` | 409＝已存在 → 冪等成功 |
  * | `cancel` | `events.delete`（永久刪除、封存、回診提醒） | 410＝早就沒了 → 成功；404 要先列得到日曆，再刪一次還是 404 才算 |
+ *
+ * 送出工作會先讀事件，把讀到的放在 `expected`：有版本就直接 `events.patch`／
+ * `events.delete` 帶 `If-Match`，沒有這個事件就只 `events.insert`。和讀到的不一樣時
+ * 什麼都不寫，丟 `CalendarChangedError`。上表是沒有帶 `expected` 時的行為。
  *
  * 預約取消與未到不是 `cancel`：事件留著，改成 `upsert`（標題開頭寫狀態、
  * `transparency: 'transparent'`）。
@@ -296,6 +301,7 @@ interface CalendarEventStatus {
   readonly status?: string;
   /** Absent when the answer could not be read. */
   readonly repeats?: boolean;
+  readonly etag?: string;
 }
 
 function hasRecurrence(event: Readonly<Record<string, unknown>>): boolean {
@@ -317,13 +323,17 @@ function calendarResponseEventStatus(raw: string): CalendarEventStatus {
     return { present: false };
   }
   const record = parsed as Record<string, unknown>;
-  const repeats = hasRecurrence(record);
+  const { etag } = record;
+  const read = {
+    repeats: hasRecurrence(record),
+    ...(typeof etag === 'string' && ETAG_PATTERN.test(etag) ? { etag } : {})
+  };
   if (!Object.hasOwn(record, 'status')) {
-    return { present: false, repeats };
+    return { present: false, ...read };
   }
   return typeof record['status'] === 'string'
-    ? { present: true, status: record['status'], repeats }
-    : { present: true, repeats };
+    ? { present: true, status: record['status'], ...read }
+    : { present: true, ...read };
 }
 
 function parseServiceAccount(serviceAccountJson: string): ServiceAccount {
@@ -765,17 +775,23 @@ export class GoogleCalendarClient
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json'
     };
-    const insert = await this.call(
-      this.writeUrl(),
-      {
-        method: 'POST',
-        headers,
-        body: this.eventBody(request, false)
-      },
-      deadlineSignal,
-      true
-    );
-    if (insert.ok) {
+    const { expected } = request;
+    // An event that is there is changed, not inserted. Google inserts only what
+    // it does not have, which is all that can guard a new one.
+    const insert =
+      expected === undefined || expected === 'absent'
+        ? await this.call(
+            this.writeUrl(),
+            {
+              method: 'POST',
+              headers,
+              body: this.eventBody(request, false)
+            },
+            deadlineSignal,
+            true
+          )
+        : undefined;
+    if (insert?.ok) {
       if (
         insert.eventStatus?.present &&
         insert.eventStatus.status !== 'confirmed'
@@ -789,20 +805,49 @@ export class GoogleCalendarClient
     }
     // 409＝事件已存在（Google 明說無法保證偵測 ID 衝突，故不得當失敗）：
     // 改為 patch 更新同一個事件並明確帶回 status=confirmed，避免殘留 cancelled。
-    if (insert.status === 409) {
+    // Somebody made it since it was read. When Google still does not find it, it
+    // is a deleted one, which only an update brings back.
+    if (
+      insert?.status === 409 &&
+      expected === 'absent' &&
+      (await this.fetchEvent(
+        this.calendarId,
+        request.idempotencyKey,
+        { signal: deadlineSignal },
+        true
+      )) !== undefined
+    )
+      throw new CalendarChangedError();
+    if (insert === undefined || insert.status === 409) {
       if (!allowConflictFallback) {
         throw new CalendarError(
           'Calendar insert conflicted with an existing or cancelled event (409).',
           false
         );
       }
+      let version = typeof expected === 'object' ? expected.etag : undefined;
       const update = async (body: string) => {
         const response = await this.call(
           this.writeUrl(request.idempotencyKey),
-          { method: 'PATCH', headers, body },
+          {
+            method: 'PATCH',
+            headers: {
+              ...headers,
+              ...(version === undefined ? {} : { 'If-Match': version })
+            },
+            body
+          },
           deadlineSignal,
           true
         );
+        if (
+          response.status === 412 ||
+          // It was there when it was read.
+          (version !== undefined && [404, 410].includes(response.status))
+        )
+          throw new CalendarChangedError();
+        // What a second update of the same event is about.
+        if (version !== undefined) version = response.eventStatus?.etag;
         if (!response.ok || response.eventStatus?.repeats !== undefined)
           return response;
         // Google took it, but nothing says whether the event repeats. It is read
@@ -820,6 +865,9 @@ export class GoogleCalendarClient
             'Calendar patch response could not be read.',
             true
           );
+        const etag = event?.['etag'];
+        if (typeof expected === 'object' && typeof etag === 'string')
+          version = etag;
         return {
           ...response,
           eventStatus: {
@@ -834,8 +882,11 @@ export class GoogleCalendarClient
       let patch = await update(this.eventBody(request, true));
       // It leaves the rule of an event that staff made repeat. Google does not
       // say what null does to one without a rule, so only such an event gets it.
-      if (patch.ok && patch.eventStatus?.repeats === true)
+      if (patch.ok && patch.eventStatus?.repeats === true) {
+        if (typeof expected === 'object' && version === undefined)
+          throw new CalendarChangedError();
         patch = await update(JSON.stringify({ recurrence: null }));
+      }
       if (patch.ok) {
         if (
           patch.eventStatus?.present &&
@@ -863,21 +914,28 @@ export class GoogleCalendarClient
     token: string,
     deadlineSignal: AbortSignal
   ): Promise<void> {
+    const { expected } = request;
     const remove = () =>
       this.call(
         this.writeUrl(request.idempotencyKey),
         {
           method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` }
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(typeof expected === 'object'
+              ? { 'If-Match': expected.etag }
+              : {})
+          }
         },
         deadlineSignal
       );
-    let response = await remove();
+    let response = expected === 'absent' ? undefined : await remove();
     // A removal that counts as done is never tried again, so one 404 is not enough.
-    if (response.status === 404) {
+    if (response === undefined || response.status === 404) {
       await this.assertCalendarFound({ signal: deadlineSignal });
       response = await remove();
     }
+    if (response.status === 412) throw new CalendarChangedError();
     // 410，或列得到日曆之後仍是 404＝事件早就不在：目標狀態（該時段清空）已達成，視為成功。
     if (response.ok || response.status === 404 || response.status === 410)
       return;
@@ -939,15 +997,38 @@ export class GoogleCalendarClient
   public async readEventState(
     eventId: string,
     options: CalendarProjectionOptions = {}
-  ): Promise<ExternalCalendarProjectionEvent & { readonly etag?: string }> {
+  ): Promise<CalendarEventState> {
     const event = await this.fetchEvent(
       this.calendarId,
       eventId,
       options,
       true
     );
-    if (event === undefined) return { id: eventId, status: 'cancelled' };
-    const { id, status, etag, start, end, extendedProperties } = event;
+    return event === undefined
+      ? { id: eventId, status: 'cancelled' }
+      : this.eventState(event, eventId);
+  }
+
+  /**
+   * As `readEventState`, but undefined when Google does not find the event.
+   * That may still be about the calendar, unless it `mustBeGone`.
+   */
+  public async findEventState(
+    eventId: string,
+    options: CalendarProjectionOptions = {},
+    mustBeGone = false
+  ): Promise<CalendarEventState | undefined> {
+    const event = await (mustBeGone
+      ? this.findEvent(this.calendarId, eventId, options, true)
+      : this.fetchEvent(this.calendarId, eventId, options, true));
+    return event === undefined ? undefined : this.eventState(event, eventId);
+  }
+
+  private eventState(
+    event: Readonly<Record<string, unknown>>,
+    eventId: string
+  ): CalendarEventState {
+    const { id, status, etag, updated, start, end, extendedProperties } = event;
     const version =
       typeof etag === 'string' && etag.trim() !== '' ? etag : undefined;
     if (
@@ -960,8 +1041,9 @@ export class GoogleCalendarClient
       id,
       status,
       ...(version === undefined ? {} : { etag: version }),
+      ...(typeof updated === 'string' ? { updated } : {}),
       ...({ start, end, extendedProperties } as Pick<
-        ExternalCalendarProjectionEvent,
+        CalendarEventState,
         'start' | 'end' | 'extendedProperties'
       >)
     };

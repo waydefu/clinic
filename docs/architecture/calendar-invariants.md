@@ -163,5 +163,9 @@ Terraform `google_cloud_scheduler_job.calendar_invariants`：台北時間每天 
 ## 執行時的前提
 
 worker 一次只處理一個請求、只開一份（`max_instance_request_concurrency = 1`、
-`max_instance_count = 1`），比對最長 200 秒，所以比對期間送日曆的工作會等它結束，不會
-同時改日曆。若改成可同時處理，比對可能讀到改到一半的日曆，要先重新評估這份文件。
+`max_instance_count = 1`），比對最長 200 秒，所以比對期間送日曆的工作平常會等它結束。
+但 Cloud Run 寫明這個上限
+[會短暫超過](https://docs.cloud.google.com/run/docs/configuring/max-instances)
+（2026-12-28 查），所以寫日曆不靠它：每次更新與刪除都帶讀到的版本，先讀事件、再讀預約，
+晚到的舊寫入會被 Google 拒絕；新增之後再讀一次預約，已經刪除就當場收回。比對若剛好讀到
+改到一半的日曆，那一晚會多出差異，隔天就沒有。

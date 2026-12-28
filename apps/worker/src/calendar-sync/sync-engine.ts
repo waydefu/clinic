@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 
 import {
+  type ExternalCalendarProjectionEvent,
   CALENDAR_LINK_PROPERTY,
   CALENDAR_PROJECTION_SOURCE,
   CALENDAR_PROJECTION_VERSION_PROPERTY,
@@ -512,8 +513,8 @@ function looksLikePilotTitle(summary: unknown): boolean {
  * version embeds appointment, status and start, so a Google-side move no
  * longer matches the (unchanged) private markers.
  */
-function isUntouchedProjection(
-  event: ExternalCalendarEvent,
+export function isUntouchedProjection(
+  event: ExternalCalendarProjectionEvent,
   appointmentId: string,
   range: { readonly startsAt: string } | undefined
 ): boolean {

@@ -3,6 +3,7 @@ import {
   assertUtcTimestamp,
   isCalendarEventId,
   type CalendarTransparency,
+  type ExternalCalendarProjectionEvent,
   SLOT_DURATION_MINUTES,
   type OutboxTraceContext
 } from '@beauessence/domain';
@@ -19,6 +20,8 @@ import {
  * | --- | --- | --- |
  * | `upsert` | `events.insert`（自訂 ID）；回 409 就改 `events.patch` | 409 = 事件已存在 → **視為成功**後續更新 |
  * | `cancel` | `events.delete`（只用於永久刪除、封存與回診提醒；預約取消與未到是 `upsert` 成空閒事件） | 410 = 早就沒了 → **視為成功**；404 要先列得到日曆，再刪一次還是 404 才算 |
+ *
+ * 帶 `expected` 時改為：更新與刪除指名版本，不一樣就不寫；沒有的事件只新增。
  *
  * 為什麼是 upsert 而不是分開的 create／update：worker 手上只有預約狀態，
  * 無法知道日曆那一側到底有沒有這個事件（Google 明說無法保證偵測 ID 衝突）。
@@ -83,7 +86,16 @@ export interface CalendarProjectionRequest extends OutboxTraceContext {
    * 不帶預約連結鍵。省略即預約本體。
    */
   readonly role?: 'history';
+  /**
+   * What the event was when it was read for this write. The write is refused
+   * (`CalendarChangedError`) when it is something else by now. Without it the
+   * write is made whatever the event is.
+   */
+  readonly expected?: ExpectedCalendarEvent;
 }
+
+/** `absent`: Google has no such event. */
+export type ExpectedCalendarEvent = 'absent' | { readonly etag: string };
 
 export interface CalendarProjectionOptions {
   /**
@@ -100,6 +112,13 @@ export interface CalendarProjectionOptions {
    */
   readonly allowConflictFallback?: boolean;
 }
+
+/** One event as Google has it. A deleted one may come without a version. */
+export type CalendarEventState = ExternalCalendarProjectionEvent & {
+  readonly etag?: string;
+  /** When it was changed last, by anybody. */
+  readonly updated?: string;
+};
 
 export interface CalendarPort {
   /**
@@ -205,6 +224,19 @@ export class CalendarError extends Error {
     super(message);
   }
 }
+
+const CALENDAR_CHANGED = 'Calendar event changed since it was read.';
+/** The event is not what it was when it was read, so nothing was written. */
+export class CalendarChangedError extends CalendarError {
+  public constructor() {
+    super(CALENDAR_CHANGED, true);
+  }
+}
+
+/** The `lastError` of a job that waits for the sync; the sync looks for it. */
+export const CALENDAR_CHANGE_UNREAD = 'Calendar change is not read yet.';
+/** The `lastError` of a job that waits for what staff decide on a card. */
+export const CALENDAR_CHANGE_ASKED = 'Calendar change waits for staff.';
 
 /**
  * 供本機驗證用的假日曆，刻意模仿 Google 的四個關鍵語意，讓錯誤在本機就爆炸，
