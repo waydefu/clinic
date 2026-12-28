@@ -341,3 +341,21 @@ describe('several data-return receipts', () => {
     ).toBe(true);
   });
 });
+
+// OWNER-ANSWERS-2026-12-28：只記姓名有換；別的值當成壞資料。
+it('reads only true as "the name was replaced"', () => {
+  const entry = {
+    schemaVersion: 1,
+    action: 'confirm_identity',
+    patientId: 'synthetic_patient',
+    actorRef: ACTOR,
+    at: NOW,
+    requestHash: HASH,
+    result: {}
+  };
+  const ok = (more: object) =>
+    BusinessRetentionLogRecordSchema.safeParse({ ...entry, ...more }).success;
+  expect([ok({}), ok({ nameReplaced: true })]).toEqual([true, true]);
+  for (const nameReplaced of [false, 'true', '合成患者', null])
+    expect(ok({ nameReplaced })).toBe(false);
+});

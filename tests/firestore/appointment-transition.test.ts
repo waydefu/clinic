@@ -421,6 +421,18 @@ describe('appointment transitions in a Firestore transaction', () => {
     });
   });
 
+  it('marks an old cancellation request as arrived, and keeps its slot and place', async () => {
+    await transition('request_cancellation');
+    await transition('arrive');
+    expect(await appointmentState()).toMatchObject({ status: 'arrived' });
+    expect(await slotState(SLOT_A)).toMatchObject({
+      reservationId: APPOINTMENT
+    });
+    expect((await patientGuardState()).data()).toMatchObject({
+      activeAppointmentIds: [APPOINTMENT]
+    });
+  });
+
   it('writes an audit event and an outbox job with every transition', async () => {
     await transition('cancel');
 

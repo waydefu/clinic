@@ -2,6 +2,11 @@ import {
   CorrectArrivalRequestSchema,
   ResolveIdentityReviewRequestSchema
 } from '@beauessence/contracts';
+import {
+  assertTransitionAllowed,
+  isReschedulableStatus,
+  mayAssignConsultant
+} from '@beauessence/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -18,6 +23,7 @@ import {
   REVERT_REASONS
 } from '../public/modules/appointment-card.js';
 import { PERMISSIONS } from '../public/modules/constants.js';
+import { consultantCell } from '../public/modules/consultant-ui.js';
 import { mapInternalTestBookingRequest } from '../public/modules/internal-test-booking-transport.js';
 import { initialState } from '../public/modules/state-schema.js';
 
@@ -57,6 +63,74 @@ const ids = (state: any, appointment: any, options = {}) =>
   cardActions(state, appointment, { today: DAY, ...options }).map(
     (action: any) => action.id
   );
+
+// 卡片給的按鈕，伺服器都要收；伺服器收而卡片沒給的，也要一樣。按了一定被拒的按鈕，
+// 重新整理再按還是一樣。
+describe('卡片的按鈕和伺服器的規則一致', () => {
+  const STATUSES = [
+    'confirmed',
+    'arrived',
+    'cancellation_requested',
+    'cancelled',
+    'completed',
+    'no_show'
+  ] as const;
+  const accepts = (work: () => void) => {
+    try {
+      work();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const moves =
+    (transition: Parameters<typeof assertTransitionAllowed>[0]) =>
+    (status: (typeof STATUSES)[number]) =>
+      accepts(() => assertTransitionAllowed(transition, status));
+  /** 卡片上的動作 → 伺服器收不收。 */
+  const SERVER = {
+    arrive: moves('arrive'),
+    complete: moves('complete'),
+    complete_without_card: moves('complete'),
+    no_show: moves('no_show'),
+    cancel: moves('cancel'),
+    card_reschedule: isReschedulableStatus,
+    consultant: mayAssignConsultant
+  };
+
+  it.each(STATUSES)('%s', (status) => {
+    const appointment = row('a1', '09:00', status);
+    const state = {
+      ...build([appointment], Object.values(PERMISSIONS), 'manager'),
+      consultants: [
+        {
+          consultantId: 'consultant_a',
+          displayName: '合成諮詢師',
+          active: true
+        }
+      ]
+    };
+    const offered = cardActions(state, appointment as any, {
+      find: true,
+      today: DAY,
+      now: NOON
+    })
+      .filter((action: any) => action.hidden !== true)
+      .map((action: any) => action.id);
+    if (consultantCell(state, appointment as any).includes('<select'))
+      offered.push('consultant');
+    const wrong = Object.entries(SERVER).flatMap(([action, takes]) => {
+      const shown = offered.includes(action);
+      return shown === takes(status)
+        ? []
+        : [`${action}：${shown ? '卡片有、伺服器不收' : '伺服器收、卡片沒有'}`];
+    });
+    // 已到診的「爽約」伺服器已經不收，卡片由工作臺那一包拿掉；拿掉之後這裡會紅，刪掉這個例外。
+    expect(wrong).toEqual(
+      status === 'arrived' ? ['no_show：卡片有、伺服器不收'] : []
+    );
+  });
+});
 
 // 找預約勾選後不能按的原因：條件由工具列算好傳進來，這裡只管怎麼說。
 describe('batchWhy', () => {
