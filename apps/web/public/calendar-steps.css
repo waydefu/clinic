@@ -68,6 +68,7 @@
   border-radius: var(--radius-md);
 }
 .cp-correction legend {
+  overflow-wrap: anywhere;
   color: var(--forest);
   font-size: var(--text-body);
   font-weight: var(--weight-bold);
@@ -245,16 +246,19 @@
   }
 }
 
-/* 為什麼不能約：四顆一樣大，選到的和工作臺的膠囊同一種樣子（淺綠底、深框、打勾）。 */
+/* 為什麼不能約：四顆一樣大，選到的和工作臺的膠囊同一種樣子（淺綠底、深框、打勾）。
+ * 格子放在裡面一層：Safari 27 會把 fieldset 的 legend 也排進格子，整組往右推一格。 */
 .cp-steps .cp-why {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2xs);
   padding: 0;
   border: 0;
 }
+.cp-why > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2xs);
+}
 @container cp-dialog (width > 28em) {
-  .cp-steps .cp-why {
+  .cp-why > div {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
@@ -264,7 +268,7 @@
   color: var(--ink);
   font-size: var(--text-md);
 }
-.cp-correction .cp-why > label {
+.cp-correction .cp-why label {
   display: grid;
   position: relative;
   min-height: var(--control-height-md);
@@ -275,7 +279,7 @@
   place-content: center;
   text-align: center;
 }
-.cp-why > label > input {
+.cp-why label > input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -285,16 +289,16 @@
   opacity: 0;
 }
 /* 沒選的紅框和欄位一樣粗；加粗畫在裡面，格子不會變大。 */
-.cp-steps .cp-why:has([aria-invalid]) > label {
+.cp-steps .cp-why:has([aria-invalid]) label {
   border-color: var(--danger);
   box-shadow: inset 0 0 0 1px var(--danger);
 }
-.cp-correction .cp-why > label:has(:checked) {
+.cp-correction .cp-why label:has(:checked) {
   border-color: var(--forest);
   background: var(--forest-light);
   box-shadow: inset 0 0 0 1px var(--forest);
 }
-.cp-why > label:has(:checked)::before {
+.cp-why label:has(:checked)::before {
   position: absolute;
   inset: 0.25em 0.45em auto auto;
   width: 0.22em;
@@ -304,7 +308,7 @@
   content: '';
   rotate: 45deg;
 }
-.cp-why > label:has(:focus-visible) {
+.cp-why label:has(:focus-visible) {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -330,7 +334,7 @@
   }
 }
 @media (forced-colors: active) {
-  .cp-why > label:has(:checked),
+  .cp-why label:has(:checked),
   [aria-current] > .cp-dot {
     border-color: Highlight;
   }

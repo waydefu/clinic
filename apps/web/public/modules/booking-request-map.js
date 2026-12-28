@@ -95,7 +95,7 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       }
     };
   }
-  // 到診改回已約（按錯人）：只有主管與維護者、預約當天。
+  // 已到診改回已約（按錯人）：只有主管與維護者、預約當天。
   const revert = /^\/bookings\/([A-Za-z0-9_-]+)\/arrival-correction$/.exec(
     path
   );

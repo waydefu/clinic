@@ -546,7 +546,7 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
 
 /** 卡片與確認框裡常用的短詞、「30 分鐘」這種數字和單位：放大文字時整組換行，不從中間拆開。 */
 const WORDS =
-  /(寫什麼|寫的是誰|這段時間|(?:不給)?客人約(?:不到|得到)?|工作臺|改時間|改期|取消|(?:已)?(?:到診|完成)|已經|不能改?|不開放|這個標題|設定|\d+ (?:分鐘|小時|[筆天分]))/;
+  /(寫什麼|寫的是誰|這段時間|(?:不給)?客人約(?:不到|得到)?|工作臺|改時間|改期|取消|(?:已)?(?:到診|完成)|已經|不能改?|不開放|不一樣|這個標題|設定|主管|(?:請先?通知)?維護者|\d+ (?:分鐘|小時|[筆天分]))/;
 
 /**
  * 一段話切成一句一句，每一句連著自己的「。」；最後一句沒有「。」也留著。不用 `(?<=`：
@@ -554,6 +554,12 @@ const WORDS =
  */
 export const sentencesOf = (text) =>
   String(text).match(/[^。]*。|[^。]+$/g) ?? [''];
+
+/** 逗號、頓號後面放 <wbr>：Safari 27.2 的 keep-all 連標點後面也不換行，句子會從詞中間拆開。 */
+const afterMarks = (words) =>
+  (words.match(/[^，、]*[，、]|[^，、]+$/g) ?? []).flatMap((piece) =>
+    /[，、]$/.test(piece) ? [piece, document.createElement('wbr')] : piece
+  );
 
 export function textNode(tag, className, text) {
   const node = document.createElement(tag);
@@ -580,8 +586,10 @@ export function textNode(tag, className, text) {
             ? textNode('span', 'cp-when', part)
             : part
                 .split(WORDS)
-                .map((word, at) =>
-                  at % 2 ? textNode('span', 'cp-nowrap', word) : word
+                .flatMap((word, at) =>
+                  at % 2
+                    ? textNode('span', 'cp-nowrap', word)
+                    : afterMarks(word)
                 )
         )
     );
@@ -683,7 +691,7 @@ export function incompleteListNotice(sync, candidates) {
   if (candidates.length >= CANDIDATE_LIST_LIMIT)
     return `這裡一次最多列出 ${CANDIDATE_LIST_LIMIT} 筆，可能還有其他變更。處理後重新整理，會接著顯示。`;
   if (missing > 0)
-    return `還有 ${missing} 筆沒有列出來。請重新整理；如果還是一樣，請通知管理者。`;
+    return `還有 ${missing} 筆沒有列出來。請重新整理；如果還是一樣，請通知維護者。`;
   return '';
 }
 
@@ -708,12 +716,12 @@ export function staleSyncNotice(sync, now = Date.now()) {
   if (!sync.lastSuccessfulSyncAt) {
     if (sync.health === 'healthy') return '';
     return now - Date.parse(sync.nextScheduledSyncAt) > SYNC_STALE_AFTER_MS
-      ? 'Google 日曆一直沒有同步完成，清單可能不完整。請通知管理者。'
+      ? 'Google 日曆一直沒有同步完成，清單可能不完整。請通知維護者。'
       : 'Google 日曆還沒有同步完成，目前看到的清單可能不完整。';
   }
   const age = now - Date.parse(sync.lastSuccessfulSyncAt);
   return age > SYNC_STALE_AFTER_MS
-    ? `Google 日曆已經 ${elapsed(age)}沒有同步，之後的變更還看不到。請通知管理者。`
+    ? `Google 日曆已經 ${elapsed(age)}沒有同步，之後的變更還看不到。請通知維護者。`
     : '';
 }
 

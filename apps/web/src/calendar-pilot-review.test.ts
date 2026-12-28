@@ -844,8 +844,8 @@ describe('stopped sync and long-waiting candidates', () => {
         },
         now
       );
-    expect(waiting(5)).not.toContain('請通知管理者');
-    expect(waiting(11)).toContain('請通知管理者');
+    expect(waiting(5)).not.toContain('請通知維護者');
+    expect(waiting(11)).toContain('請通知維護者');
     expect(synced(5000, 'expired')).toBe('');
   });
 

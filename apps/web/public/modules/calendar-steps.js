@@ -488,13 +488,12 @@ export async function createSteps(k) {
         .findLast(Boolean);
       if (after) after.after(place);
       else list.prepend(place);
-      // 日曆上還有一格要刪：先不說兩邊都一致。
-      const heading = scope.querySelector('h1[data-candidates-heading]');
-      if (heading) {
-        heading.innerHTML = assertRenderable('日曆的變更<wbr>都處理完了');
-        document.title = `${heading.textContent}｜一森渼診所`;
-      }
     }
+    // 日曆上還有一格要刪：不說兩邊都一致。
+    k.setDeletionLeft(
+      Object.entries(progress()).some(([id, step]) => step === 3 && !find(id)),
+      scope
+    );
   }
 
   /** 按了「刪好了」：收掉提醒，焦點到接下來的那一張。 */
@@ -505,6 +504,7 @@ export async function createSteps(k) {
     remind();
     const place = reminder(id);
     mark(id);
+    remind();
     const next = [
       place?.nextElementSibling,
       place?.previousElementSibling
@@ -668,7 +668,7 @@ export async function createSteps(k) {
           ? `${why}資料沒有變。`
           : changed
             ? '這筆剛更新過。請看過時間再按一次。'
-            : '這筆處理不了，再按也一樣。資料沒有變，請通知管理者。'
+            : '這筆處理不了，再按也一樣。資料沒有變，請通知維護者。'
     );
   }
 
@@ -693,14 +693,14 @@ export async function createSteps(k) {
     form.dataset.busyForm = '';
     form.dataset.now = '';
     form.innerHTML =
-      assertRenderable(`<fieldset class="cp-why"><legend>為什麼不能約？</legend>${Object.entries(
+      assertRenderable(`<fieldset class="cp-why"><legend>為什麼不能約？</legend><div>${Object.entries(
         REASONS
       )
         .map(
           ([value, label]) =>
             `<label><input type="radio" name="busyReason" value="${value}" />${label}</label>`
         )
-        .join('')}</fieldset>
+        .join('')}</div></fieldset>
       <p data-busy-note></p>
       <fieldset data-busy-time><legend>哪段時間</legend><div class="cp-form"><label>時間類型<select name="timeKind"><option value="timed">幾點到幾點</option><option value="all_day">整天／跨日</option></select></label><div class="cp-pair" data-when="timed"><label>開始日期<input name="busyStartDate" type="date" required /></label><label>開始時間<select name="busyStartTime"></select></label></div><div class="cp-pair" data-when="timed"><label>結束日期<input name="busyEndDate" type="date" required /></label><label>結束時間<select name="busyEndTime"></select></label></div><label data-when="all_day">開始日期<input name="startDate" type="date" required /></label><label data-when="all_day"><span>結束日期<span class="cp-nowrap">（不含）</span></span><input name="endDate" type="date" required /></label></div></fieldset>
       <p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-busy-error" hidden></p>`);

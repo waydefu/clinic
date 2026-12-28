@@ -6,7 +6,7 @@ import {
   readFileSync,
   rmSync
 } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
 import process from 'node:process';
@@ -441,8 +441,13 @@ describe('critical workflow browser and retry policy', () => {
     }
   }, 20_000);
 
-  it('runs every WebKit spec through the shared test that finishes downloads before leaving a page', async () => {
-    for (const spec of WEBKIT_SPECS) {
+  // 共用的 test：WebKit 離開一頁之前先等下載結束，Chromium 分頁停住時印出原因的線索。
+  it('runs every spec through the shared test, not straight from Playwright', async () => {
+    const specs = (await readdir(SPEC_DIRECTORY)).filter((name) =>
+      name.endsWith('.spec.ts')
+    );
+    expect(specs).toEqual(expect.arrayContaining([...WEBKIT_SPECS]));
+    for (const spec of specs) {
       const source = await readFile(`${SPEC_DIRECTORY}/${spec}`, 'utf8');
       expect(source, spec).toMatch(
         /import \{ expect, test \} from '\.\/support\/test';/
