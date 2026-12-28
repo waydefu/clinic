@@ -2143,6 +2143,7 @@ select {
 /* 名稱帶括號的按鈕（完成看診（未帶卡））：放大文字時括號換到下一行，不從左邊被切掉。 */
 .confirm-dialog-actions .button:has(.phrase) {
   max-width: 100%;
+  padding-inline: min(var(--space-sm), 5vw);
   white-space: normal;
 }
 
