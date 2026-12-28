@@ -91,16 +91,16 @@ export class ControlledMaintenanceGate implements MaintenanceGate {
   public async assertAvailable(): Promise<void> {
     try {
       await this.control.assertAvailable();
-    } catch {
-      throw new ServiceUnavailableError();
+    } catch (error) {
+      throw new ServiceUnavailableError(undefined, { cause: error });
     }
   }
 
   public async readState(): Promise<'open' | 'paused'> {
     try {
       return await this.control.readState();
-    } catch {
-      throw new ServiceUnavailableError();
+    } catch (error) {
+      throw new ServiceUnavailableError(undefined, { cause: error });
     }
   }
 }
