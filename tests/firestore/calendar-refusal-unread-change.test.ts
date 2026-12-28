@@ -141,6 +141,12 @@ function request(url: string, method = 'GET', body = '{}') {
     missedReads -= 1;
     return reply(404);
   }
+  if (method === 'DELETE') {
+    if (stored === undefined) return reply(404);
+    if (stored.status === 'cancelled') return reply(410);
+    save(id, { ...stored, status: 'cancelled' });
+    return reply(204);
+  }
   if (method === 'POST' && stored !== undefined) return reply(409);
   save(id, { ...stored, ...sent, status: 'confirmed' });
   return reply(200, google.get(id)!.event);
@@ -756,6 +762,143 @@ describe('a refusal while the event is something no sync has read', () => {
     for (let attempt = 0; attempt < 32; attempt += 1) await deliver();
     expect(await read(job)).toMatchObject({ status: 'dead_letter' });
     await expectOnlyOnTheList(undefined);
+  });
+
+  /** An operator sends it again. */
+  const requeue = async (job: { readonly id: string }) =>
+    expect(
+      await new OutboxProcessor(
+        db,
+        undefined as unknown as GoogleCalendarClient
+      ).requeue(job.id, 'operator_001', iso(now))
+    ).toBe(true);
+  const expectNoRow = async (event: string) => {
+    expect(starts()).toBe(event);
+    expect(await notDelivered()).toEqual([]);
+    expect(await givenUp()).toBe(0);
+  };
+
+  it('goes from the list when the sync comes back, staff refuse again and that is written', async () => {
+    await refusedTwice();
+    await deliver();
+    save(EVENT_ID, { ...google.get(EVENT_ID)!.event, status: 'cancelled' });
+    await stopSync();
+    for (let attempt = 0; attempt < 14; attempt += 1) await deliver();
+    await expectOnlyOnTheList(undefined);
+    await active().update({
+      expiresAt: '2030-01-01T04:51:37Z',
+      health: 'healthy',
+      inboundEnabled: true,
+      outboundEnabled: true
+    });
+    await sync();
+    expect(await openCards()).toMatchObject([{ kind: 'cancel_appointment' }]);
+    await refuse();
+    await deliver();
+    await expectNoRow(BOOKED);
+  });
+
+  it('goes from the list when only the later one that was given up is sent again', async () => {
+    const { later } = await refusedTwice(30 * HOUR);
+    calendarAnswer = 503;
+    await tryUntilGivenUp();
+    calendarAnswer = undefined;
+    await clinicMoves('2030-01-02T07:00:00.000Z');
+    await deliver();
+    await expectNoRow('2030-01-02T07:00:00.000Z');
+    google.set(EVENT_ID, {
+      event: { ...google.get(EVENT_ID)!.event, status: 'cancelled' },
+      revision: 0
+    });
+    oldestToken = revision += 1;
+    for (let attempt = 0; attempt < 32; attempt += 1) await deliver();
+    await expectOnlyOnTheList(undefined);
+    await requeue(later);
+    await deliver();
+    await expectNoRow('2030-01-02T07:00:00.000Z');
+  });
+
+  it('is on the list when the clinic wrote between two attempts that failed', async () => {
+    const job = await refusedMove();
+    calendarAnswer = 503;
+    for (let attempt = 0; attempt < 5; attempt += 1) await deliver();
+    calendarAnswer = undefined;
+    await clinicMoves('2030-01-02T07:00:00.000Z');
+    await job.update({ nextAttemptAt: iso(now + 2 * HOUR) });
+    await deliver();
+    change(at('2030-01-02T08:00:00.000Z'));
+    calendarAnswer = 400;
+    await deliver();
+    await deliver();
+    calendarAnswer = undefined;
+    await expectOnlyOnTheList('2030-01-02T08:00:00.000Z');
+  });
+
+  it('is on the list again when it was sent again and the clinic wrote meanwhile', async () => {
+    const job = await refusedMove();
+    change(at('2030-01-02T06:00:00.000Z'));
+    await stopSync();
+    await tryUntilGivenUp();
+    await requeue(job);
+    await deliver();
+    await clinicMoves('2030-01-02T07:00:00.000Z');
+    await job.update({ nextAttemptAt: iso(now + 2 * HOUR) });
+    await deliver();
+    change(at('2030-01-02T08:00:00.000Z'));
+    for (let attempt = 0; attempt < 14; attempt += 1) await deliver();
+    await expectOnlyOnTheList('2030-01-02T08:00:00.000Z');
+  });
+
+  it('is on the list once with two later ones, and only the newest makes them all good', async () => {
+    const { later } = await refusedTwice(60 * HOUR);
+    await later.update({
+      status: 'in_progress',
+      leaseOwner: 'another_stopped_worker',
+      generation: 1,
+      leaseExpiresAt: iso(now + 60 * HOUR)
+    });
+    save(EVENT_ID, at('2030-01-02T06:00:00.000Z'));
+    await sync();
+    const newest = await refuse();
+    calendarAnswer = 503;
+    await tryUntilGivenUp();
+    calendarAnswer = undefined;
+    for (let attempt = 0; attempt < 75; attempt += 1) await deliver();
+    expect(await givenUp()).toBe(3);
+    expect(await notDelivered()).toEqual([APPOINTMENT]);
+    await requeue(later);
+    for (let attempt = 0; attempt < 13; attempt += 1) await deliver();
+    expect(await givenUp()).toBe(3);
+    await requeue(newest);
+    await deliver();
+    await expectNoRow(BOOKED);
+  });
+
+  it('goes from the list when the patient is archived after that, once the event is gone', async () => {
+    await refusedMove();
+    change(at('2030-01-02T06:00:00.000Z'));
+    await stopSync();
+    await tryUntilGivenUp();
+    await expectOnlyOnTheList('2030-01-02T06:00:00.000Z');
+    await db
+      .collection('patients')
+      .doc('patient_001')
+      .set({ name: '合成患者甲', archivedAt: iso(now) });
+    await queueForClinic('outbox_archived', {
+      retentionOperation: 'archive',
+      retentionArchivedAt: iso(now)
+    });
+    // Until then it is there without a name.
+    calendarAnswer = 503;
+    await deliver();
+    calendarAnswer = undefined;
+    const { items } = await new FirestoreCalendarDeliveryRepository(db).list();
+    expect(items).toMatchObject([{ appointmentId: APPOINTMENT }]);
+    expect(items[0]).not.toHaveProperty('patientName');
+    await deliver();
+    expect(google.get(EVENT_ID)!.event.status).toBe('cancelled');
+    expect(await notDelivered()).toEqual([]);
+    expect(await givenUp()).toBe(0);
   });
 
   it.each([404, 410])(
