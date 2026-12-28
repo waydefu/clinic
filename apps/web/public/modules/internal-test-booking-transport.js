@@ -418,6 +418,9 @@ async function requestV1(
     }
     throw failure;
   }
+  // 讀取回了成功、內容卻斷掉：是沒讀到，不能當成「沒有資料」；和逾時一樣可以重試。
+  if (payload === undefined && mapped.method === 'GET')
+    throw toError({ status: 503 });
   onResponse?.(response);
   return payload;
 }

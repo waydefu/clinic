@@ -4540,6 +4540,70 @@ describe('idempotency key reuse after an unknown outcome', () => {
     }
   );
 
+  // 讀取回了 200、內容卻斷掉：是沒讀到，不是「沒有資料」。
+  describe('when a read answers 200 but its body is cut off', () => {
+    const EMPTY: [RegExp, unknown][] = [
+      [/^\/v1\/slots/, { slots: [], months: ['2030-01'] }],
+      [/^\/v1\/bookings\?/, { appointments: [] }],
+      [/^\/v1\/consultants/, { consultants: [] }],
+      [/^\/v1\/schedule/, { schedule: initialState().schedule }]
+    ];
+    const reading = (cut: string, pathname = '/admin') => {
+      vi.stubGlobal('location', { pathname });
+      return createInternalTestBookingTransport({
+        local: vi.fn(() => Promise.resolve(initialState())),
+        toError: httpTransportError,
+        fetchImpl: vi.fn((url: string) =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              url.startsWith(cut)
+                ? Promise.reject(new SyntaxError('cut off'))
+                : Promise.resolve(EMPTY.find(([at]) => at.test(url))?.[1] ?? {})
+          })
+        )
+      });
+    };
+    const unread = { code: 'SERVICE_UNAVAILABLE', retryable: true };
+
+    it.each([
+      ['the times', '/slots', '/v1/slots'],
+      ['one month of times', '/slots', '/v1/slots', { month: '2030-03' }],
+      ['the hours', '/schedule', '/v1/schedule'],
+      ['one booking', '/bookings/synthetic_booking_001', '/v1/bookings/'],
+      ['the contact list', '/contacts', '/v1/contacts'],
+      ['which check a deletion needs', '/staff-step-up', '/v1/staff-step-up'],
+      ['the whole page: times', '/state', '/v1/slots'],
+      ['the whole page: hours', '/state', '/v1/schedule'],
+      ['the whole page: visits', '/state', '/v1/bookings?range=upcoming'],
+      ['the whole page: last week', '/state', '/v1/bookings?range=past']
+    ])('asks to try again: %s', async (_name, path, cut, body?: object) => {
+      await expect(
+        reading(cut)(
+          path,
+          body === undefined ? {} : { body: JSON.stringify(body) }
+        )
+      ).rejects.toMatchObject(unread);
+    });
+
+    it('marks the patient page times as not read, never as none', async () => {
+      const transport = reading('/v1/slots', '/booking');
+      await expect(
+        refreshPublishedOccupancy(transport as never, initialState() as never)
+      ).resolves.toMatchObject({ slots: [], slotsUnread: true });
+    });
+
+    it.each(['/v1/consultants', '/v1/bookings?range=overdue'])(
+      'keeps the rest of the staff page: %s',
+      async (cut) => {
+        await expect(reading(cut)('/state')).resolves.toHaveProperty(
+          'appointments'
+        );
+      }
+    );
+  });
+
   it('clears exactly the expired current return session and starts a fresh context after verification', async () => {
     const { transport, requests, memory } = setup([
       () => Promise.resolve(response(503)),
