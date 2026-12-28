@@ -255,17 +255,23 @@ async function refreshGridLater(context) {
   // 讀的途中換了一位（幫其他人預約）：那一份不算，替現在這一位重讀。
   if (!currentPatientContext(context))
     return refreshGridLater(capturePatientContext());
-  // 整份重畫，焦點還給同一顆。
-  const box = calendar.list.parentElement;
+  redrawInPlace(calendar, renderSlots);
+  if (document.body.dataset.bookingFlowStep === '3') renderConfirmation();
+  // 查詢視窗正在挑新時段的那一份也換新；沒讀到就留著原本的。
+  if (!state?.slotsUnread) renderCards?.refreshPicker();
+}
+
+// 月曆整份重畫，焦點還給同一顆。
+function redrawInPlace(view, draw) {
+  const box = view.list.parentElement;
   const focused = document.activeElement;
   const same =
     box.contains(focused) &&
-    ['slot-month', 'slot-date', 'patient-slot']
+    ['slot-month', 'slot-date', view.attr]
       .map((key) => `[data-${key}="${focused.getAttribute(`data-${key}`)}"]`)
       .join();
-  renderSlots();
+  draw();
   if (same) box.querySelector(same)?.focus({ preventScroll: true });
-  if (document.body.dataset.bookingFlowStep === '3') renderConfirmation();
 }
 
 function noticeWithRetry(title, text, anchorId) {
@@ -1858,6 +1864,7 @@ async function loadBookingCards() {
     managedOperationPending,
     message,
     notReached,
+    redrawInPlace,
     refreshGridLater,
     rememberManagedAppointment,
     renderSlots,

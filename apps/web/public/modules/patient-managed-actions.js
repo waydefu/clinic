@@ -149,6 +149,7 @@ export async function createManagedCards(app) {
       );
     };
     draw();
+    view.draw = draw;
     app.bindCalendar(view, () => {
       draw();
       if (!host.isConnected) return;
@@ -566,5 +567,17 @@ export async function createManagedCards(app) {
   });
 
   // 查詢送出時記一次先後，讀到的那一筆再交回來對完成頁。
-  return Object.assign(render, { asked: () => ++clock, show });
+  return Object.assign(render, {
+    asked: () => ++clock,
+    // 時段表在背後重讀回來。正在確認或送出的那一次照畫面上看到的做完，不換。
+    refreshPicker: () => {
+      if (
+        picking?.list?.isConnected &&
+        !confirming &&
+        !app.managedOperationPending(picking.id)
+      )
+        app.redrawInPlace(picking, picking.draw);
+    },
+    show
+  });
 }

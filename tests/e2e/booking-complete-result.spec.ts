@@ -1813,6 +1813,50 @@ test.describe('時段沒讀到或剛換新時，畫面照樣能用', () => {
     );
   });
 
+  test('改期的時段被約走：重讀回來清單自己換新，看到的那一天和焦點都在原位', async ({
+    page
+  }) => {
+    const { take } = await complete(page);
+    await openCard(page);
+    await press(page.locator('[data-managed-reschedule]'));
+    const day = page.locator(
+      '.booking-lookup-card [data-slot-date="2027-01-14"]'
+    );
+    await press(day);
+    const offered = page.locator('.booking-lookup-card [data-target-slot]');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/v1\/slots/, async (route) => {
+      await held;
+      await route.fulfill({
+        json: {
+          slots: openSlots('2027-01-13', 30).map((slot) => ({
+            ...slot,
+            available: !/20270114_1[56]00/.test(slot.slotId)
+          }))
+        }
+      });
+    });
+    await press(offered.first());
+    await press(page.getByRole('button', { name: '確認改期' }));
+    await (
+      await take(1)
+    ).answer({ status: 409, code: 'CONFLICT', reason: 'SLOT_TAKEN' });
+    await expect(lookupStatus(page)).toContainText('這個時段不能約了');
+    // 剛被約走的那一格已經拿掉；另一格要等重讀回來才知道。
+    await expect(offered).toHaveCount(2);
+    await day.focus();
+    release();
+    await expect(offered).toHaveCount(1);
+    await expect(offered).toHaveAttribute(
+      'data-target-slot',
+      'slot_follow_up_20270114_1700'
+    );
+    await expect(day).toHaveAttribute('aria-selected', 'true');
+    await expect(day).toBeFocused();
+    await expect(lookupStatus(page)).toContainText('這個時段不能約了');
+  });
+
   test('改選的那一格也被約走了：重讀回來就說要重選', async ({ page }) => {
     await openBooking(page, { slots: openSlots('2027-01-13', 30) });
     await toReturnForm(page, press);
