@@ -303,7 +303,10 @@ async function closeNoon(): Promise<void> {
   expect(await shut()).toEqual([NOON]);
 }
 
-/** The event starts to repeat: from now on Google lists its days instead. */
+/**
+ * The event starts to repeat: from now on Google lists its days instead, here
+ * without what tells the first of them (calendar-repeated-block.test.ts).
+ */
 function repeatWeekly(): void {
   put(FIRST, { recurrence: ['RRULE:FREQ=WEEKLY'] });
   copyTo(SECOND_DAY, { recurrence: undefined });
@@ -565,7 +568,7 @@ describe('a copied busy time', () => {
     expect(await cards()).toMatchObject([{ kind: 'update_block' }]);
   });
 
-  it('closes each day of a series on its own, the first of which is closed already', async () => {
+  it('closes each day of a series on its own when Google does not say which day it is', async () => {
     await closeNoon();
     repeatWeekly();
     await sync();

@@ -16,6 +16,7 @@ import {
   isSelfProjectedFollowUpReminder,
   isUtcIsoTimestamp,
   parseCalendarEntry,
+  parseRfc3339Timestamp,
   planCalendarInboundDetection,
   privateCalendarProperty,
   resolveCalendarEventIdentity,
@@ -49,6 +50,17 @@ export interface ExternalCalendarEvent {
   readonly extendedProperties?: {
     readonly private?: Readonly<Record<string, unknown>>;
   };
+  /** A series. A list never shows one, only its days; reading it alone does. */
+  readonly repeats?: true;
+  /**
+   * For a day of a series, the id of that series, and when the day starts in it
+   * whatever it was moved to. Google promises both for a day that was deleted
+   * from a series that is still there, and neither once the series is gone:
+   * https://developers.google.com/workspace/calendar/api/v3/reference/events
+   */
+  readonly recurringEventId?: string;
+  readonly originalStartTime?:
+    { readonly dateTime?: unknown; readonly date?: unknown } | undefined;
 }
 
 export const MAX_CALENDAR_SYNC_MUTATIONS = 20;
@@ -134,6 +146,12 @@ export interface CalendarMirrorRecord {
   readonly sourceVersion: number;
   readonly parsed: ParsedCalendarEntry;
   readonly linkId?: string;
+  /**
+   * The event this one took the place of: the first day of a series that of the
+   * event before it repeated, and that event the day's once it repeats no more.
+   * What the clinic keeps goes along, so only one of the two has the link.
+   */
+  readonly continuesEventId?: string;
   readonly localDirty: boolean;
   readonly updatedAt: string;
 }
@@ -243,6 +261,11 @@ export interface CalendarMirrorMutation {
   /** Nothing is asked about the event only while no booking takes it over. */
   readonly isNotTakenOver?: true;
   readonly candidate?: CalendarCandidateDraft;
+  /**
+   * The mirrors of the event this one takes the place of. They lose their link,
+   * and staff cannot decide a card about it any more.
+   */
+  readonly replacesMirrorIds?: readonly string[];
   /** Transient contact data for a server-side lookup; never persisted. */
   readonly suggestionContact?: CalendarContactSuggestion;
   /**
@@ -393,6 +416,16 @@ export interface CalendarSyncRepository {
     linkId: string,
     externalEventId: string
   ): Promise<boolean>;
+  /**
+   * When the event was, as far as staff were told: the time the clinic keeps
+   * for it, and those of its open cards. A repository without it leaves it out.
+   */
+  knownStarts?(mirror: CalendarStoredMirror): Promise<readonly string[]>;
+  /** The event that took the place of this one, by its mirror. */
+  findContinuation?(
+    sourceId: string,
+    externalEventId: string
+  ): Promise<CalendarStoredMirror | undefined>;
   /** The card about one state of an event; absent when staff were not asked. */
   cardState(
     candidateId: string,
@@ -534,6 +567,16 @@ function isUntouchedProjection(
   );
 }
 
+/** The instant of a Google time, that of a whole day in Taipei. */
+function instantOf(time: ExternalCalendarEvent['originalStartTime']): number {
+  const { dateTime, date } = time ?? {};
+  return typeof dateTime === 'string'
+    ? parseRfc3339Timestamp(dateTime)
+    : typeof date === 'string'
+      ? parseRfc3339Timestamp(`${date}T00:00:00+08:00`)
+      : Number.NaN;
+}
+
 /** The same busy time, whatever else changed on the event. */
 function saysTheSame(
   parsed: ParsedCalendarEntry,
@@ -630,6 +673,84 @@ export class CalendarSyncEngine {
   }
 
   /**
+   * The event whose place this one takes with this read, if it does; with its
+   * link only while the clinic keeps something under it.
+   *
+   * An event that starts to repeat is listed by its days from then on, each
+   * with an id of its own. One of them is the time staff already know: the day
+   * that starts in the series when the event did. It goes on as that event, so
+   * that moving or deleting it is a question about what the clinic keeps. Once
+   * the series is one event again, that event goes on as the day.
+   */
+  private async replacedEvent(
+    sourceId: string,
+    listed: ExternalCalendarEvent,
+    own: CalendarStoredMirror | undefined
+  ): Promise<CalendarStoredMirror | undefined> {
+    const { recurringEventId: seriesId } = listed;
+    if (own?.etag === listed.etag && own.externalStatus === listed.status)
+      return undefined;
+    if (
+      seriesId === undefined
+        ? own === undefined || listed.status === 'cancelled'
+        : own?.continuesEventId === seriesId
+    )
+      return undefined;
+    const other = await fromRepository(
+      seriesId === undefined
+        ? (this.repository.findContinuation?.(sourceId, listed.id) ??
+            Promise.resolve(undefined))
+        : this.repository.findMirror(sourceId, seriesId)
+    );
+    if (
+      other === undefined ||
+      (seriesId !== undefined && !(await this.isFirstDay(listed, other)))
+    )
+      return undefined;
+    const { linkId, ...rest } = other;
+    const isReleased = async (link: string | undefined): Promise<boolean> =>
+      link === undefined ||
+      (await fromRepository(this.repository.isReleasedLink(link)));
+    if (linkId === undefined || (await isReleased(linkId))) return rest;
+    const busy = await fromRepository(this.repository.loadAdoptedBusy(linkId));
+    // A booking stays with its event, which the clinic writes back. And two
+    // times that the clinic keeps are two events, whatever Google calls them.
+    return busy === undefined ||
+      busy === 'absent' ||
+      !(await isReleased(own?.linkId))
+      ? undefined
+      : other;
+  }
+
+  /** Whether the event was at this time of the series before it repeated. */
+  private async isFirstDay(
+    listed: ExternalCalendarEvent,
+    series: CalendarStoredMirror
+  ): Promise<boolean> {
+    const startsAt = instantOf(listed.originalStartTime);
+    if (
+      Number.isNaN(startsAt) ||
+      // The event of a booking stays its event: the clinic writes it back.
+      resolveCalendarEventIdentity({ id: series.externalEventId })
+        .logicalKind !== undefined ||
+      (await fromRepository(
+        this.repository.mayBeTakenOver?.(
+          series.sourceId,
+          series.externalEventId
+        ) ?? Promise.resolve(false)
+      ))
+    )
+      return false;
+    const starts = [
+      ...(series.parsed.ok ? [series.parsed.startsAt] : []),
+      ...(await fromRepository(
+        this.repository.knownStarts?.(series) ?? Promise.resolve([])
+      ))
+    ];
+    return starts.some((start) => Date.parse(start) === startsAt);
+  }
+
+  /**
    * The events that a full read did not list, one by one, as one more page.
    *
    * The calendar was listed just before, so Google mostly knows them. Those it
@@ -720,6 +841,8 @@ export class CalendarSyncEngine {
     };
     const baseRequest: CalendarListRequest = fullSync ? window : { syncToken };
     const listedIds = new Set<string>();
+    // When the days that were listed start in their series; NaN is unreadable.
+    const seriesStarts = new Map<string, Set<number>>();
     // What a full read left out, while that is read after its last page.
     let unlisted: readonly string[] = [];
 
@@ -787,17 +910,31 @@ export class CalendarSyncEngine {
         });
       }
       let mutations: CalendarMirrorMutation[] = [];
+      const commitSoFar = async () => {
+        const batch = mutations;
+        mutations = [];
+        await this.repository.commitSync({
+          sourceId: configuration.activeSourceId,
+          expectedSourceVersion: configuration.sourceVersion,
+          mutations: batch,
+          fullSync
+        });
+      };
       for (const listed of page.events) {
         listedIds.add(listed.id);
-        if (mutations.length === MAX_CALENDAR_SYNC_MUTATIONS) {
-          await this.repository.commitSync({
-            sourceId: configuration.activeSourceId,
-            expectedSourceVersion: configuration.sourceVersion,
-            mutations,
-            fullSync
-          });
-          mutations = [];
-        }
+        if (listed.recurringEventId !== undefined)
+          seriesStarts.set(
+            listed.recurringEventId,
+            (seriesStarts.get(listed.recurringEventId) ?? new Set()).add(
+              instantOf(listed.originalStartTime)
+            )
+          );
+        // What one event left to another is read again from the store.
+        if (
+          mutations.length === MAX_CALENDAR_SYNC_MUTATIONS ||
+          mutations.at(-1)?.replacesMirrorIds !== undefined
+        )
+          await fromRepository(commitSoFar());
         seen += 1;
         try {
           if (listed.id.trim() === '' || listed.etag.trim() === '') {
@@ -805,9 +942,43 @@ export class CalendarSyncEngine {
             malformed += 1;
             continue;
           }
-          const existing = await fromRepository(
-            this.repository.findMirror(configuration.activeSourceId, listed.id)
+          const readOwn = () =>
+            fromRepository(
+              this.repository.findMirror(
+                configuration.activeSourceId,
+                listed.id
+              )
+            );
+          let own = await readOwn();
+          let replaced = await this.replacedEvent(
+            configuration.activeSourceId,
+            listed,
+            own
           );
+          if (replaced !== undefined && mutations.length > 0) {
+            // An earlier change of this page may be about either of the two.
+            await fromRepository(commitSoFar());
+            own = await readOwn();
+            replaced = await this.replacedEvent(
+              configuration.activeSourceId,
+              listed,
+              own
+            );
+          }
+          // From here on the two are one event, with what the clinic keeps.
+          const existing =
+            replaced?.linkId === undefined
+              ? own
+              : {
+                  ...replaced,
+                  links: new Map([
+                    ...(own?.links ?? []),
+                    ...(replaced.links ?? [])
+                  ]),
+                  continuesEventId: replaced.externalEventId
+                };
+          const continuesEventId =
+            replaced?.externalEventId ?? own?.continuesEventId;
           const mirrorId = opaqueId(
             configuration.pseudonymKey,
             'mirror',
@@ -821,22 +992,46 @@ export class CalendarSyncEngine {
             );
           // The card of the state this run may replace.
           const previousCandidateId =
-            existing === undefined || existing.etag === ''
+            own === undefined || own.etag === ''
               ? undefined
-              : cardId(existing.etag, existing.externalStatus);
+              : cardId(own.etag, own.externalStatus);
+          // A series that still has the link has no day any more at the time the
+          // clinic keeps, if it starts at another one or its days say so: that
+          // day would have the link.
+          const keptForSeries =
+            listed.repeats === true && isCalendarLinkId(existing?.linkId)
+              ? await fromRepository(
+                  this.repository.loadAdoptedBusy(existing.linkId)
+                )
+              : undefined;
+          const keptAt =
+            typeof keptForSeries === 'object' && keptForSeries.ok
+              ? Date.parse(keptForSeries.startsAt)
+              : undefined;
+          const days = seriesStarts.get(listed.id);
+          const isLeftBehind =
+            keptAt !== undefined &&
+            (keptAt !== instantOf(listed.start) ||
+              (days !== undefined &&
+                !days.has(Number.NaN) &&
+                !days.has(keptAt)));
+          const read: ExternalCalendarEvent = isLeftBehind
+            ? { ...listed, status: 'cancelled' }
+            : listed;
           const event =
-            listed.status === 'cancelled'
+            read.status === 'cancelled'
               ? {
-                  ...listed,
+                  ...read,
                   etag: await this.deletionVersion(
-                    listed,
+                    read,
                     existing,
                     configuration,
                     (etag) => cardId(etag, 'cancelled')
                   )
                 }
-              : listed;
+              : read;
           const unchanged =
+            replaced === undefined &&
             existing?.etag === event.etag &&
             existing.externalStatus === event.status;
           if (unchanged && existing.unreadable !== true) {
@@ -880,6 +1075,7 @@ export class CalendarSyncEngine {
           );
           const mirrorLinks = new Map([
             [mirrorId, undefined],
+            ...(replaced?.links ?? []),
             ...(existing?.links ??
               (existing === undefined || existing.mirrorId === ''
                 ? []
@@ -929,6 +1125,9 @@ export class CalendarSyncEngine {
           const isUnadopted =
             !isNotKept &&
             existing !== undefined &&
+            // The link of another event, unless it came along with its place.
+            (existing.linkId === undefined ||
+              existing.continuesEventId === undefined) &&
             identity.logicalKind === undefined &&
             namedLinks.length > 0 &&
             !namedLinks.some((link) => event.id === calendarEventId(link)) &&
@@ -1308,6 +1507,7 @@ export class CalendarSyncEngine {
             sourceVersion: configuration.sourceVersion,
             parsed,
             ...(managedLink === undefined ? {} : { linkId: managedLink }),
+            ...(continuesEventId === undefined ? {} : { continuesEventId }),
             localDirty:
               managedProjectionMatch || selfProjectedEcho
                 ? false
@@ -1316,6 +1516,9 @@ export class CalendarSyncEngine {
           };
           const mirrorGuards = {
             mirrorLinks,
+            ...(replaced === undefined
+              ? {}
+              : { replacesMirrorIds: [...(replaced.links?.keys() ?? [])] }),
             ...(releasedLinkIds.length === 0 ? {} : { releasedLinkIds }),
             ...(takenOver === undefined
               ? {}
