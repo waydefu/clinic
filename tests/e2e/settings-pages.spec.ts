@@ -1977,20 +1977,149 @@ test.describe('設定頁既有操作都還在', () => {
         await expect(send(page)).toBeEnabled();
       });
 
-      test('捨棄還沒做完就按「加入」：捨棄的不會跟著回來', async ({ page }) => {
+      const PUBLISHING = '正在發布營業時間，請稍候。';
+      const DISCARDING = '正在捨棄還沒發布的修改，請稍候。';
+      const day = (page: Page) =>
+        page.locator('#date-exception-form button[type="submit"]');
+      /** 沒有收下，也說了為什麼：頂端和按的那個地方都看得到，填的還在，焦點不動。 */
+      const notTaken = async (page: Page, text: string) => {
+        await expect(page.locator('#date-exception-form-status')).toHaveText(
+          text
+        );
+        await expect(top(page)).toHaveText(text);
+        expect(await topShown(page)).toBe(true);
+        await expect(page.locator('#exception-date')).toHaveValue('2030-12-30');
+        await expect(day(page)).toBeFocused();
+        await expect(day(page)).toHaveText('加入');
+      };
+
+      test('發布還沒有結果，從兩張表單各加一筆：先不收，發布好了再按就加進去', async ({
+        page
+      }) => {
+        await open(page, 390);
+        const { now } = await others(page);
+        const answer = Promise.withResolvers<void>();
+        await page.route('**/v1/schedule/publish', async (route) => {
+          await answer.promise;
+          await route.fallback();
+        });
+        await publishAt(page);
+        await expect(send(page)).toHaveText('發布中…');
+        const gate = await holdSaves(page);
+        await addTime(page);
+        await addDay(page);
+        const said = await page
+          .locator('#date-exception-form-status')
+          .textContent();
+        answer.resolve();
+        await expect.poll(() => now.publishedVersion).toBe(2);
+        await settle(page);
+        gate.resolve();
+        await saved(page);
+        await expect(page.getByText('發布中…')).toHaveCount(0);
+        await settle(page);
+        await expect(page.getByText('已被其他主管發布新版本')).toHaveCount(0);
+        expect(said).toBe(PUBLISHING);
+        await expect(top(page)).toContainText('營業時間已發布');
+        await expect(page.locator('#blocked-initial')).toHaveValue('14:00');
+        await day(page).click();
+        await expect(days(page)).toContainText('12月30日');
+        await page
+          .locator('[data-blocked-kind="initial"] button[type="submit"]')
+          .click();
+        await expect(times(page)).toContainText('14:00');
+        await saved(page);
+        await expect(send(page)).toBeEnabled();
+      });
+
+      test('捨棄還沒有結果就按「加入」：先不收；斷線以後再加，「重試」不會把它一起捨棄', async ({
+        page
+      }) => {
         await open(page, 390);
         await others(page);
-        const gate = await holdSaves(page);
+        const gate = await holdSaves(page, [1]);
         await page.locator('#discard-schedule').click();
         await page.getByRole('button', { name: '捨棄草稿' }).click();
-        await expect(send(page)).toBeDisabled();
+        await expect(page.getByText('捨棄中…')).toBeVisible();
         await addDay(page);
+        const said = await page
+          .locator('#date-exception-form-status')
+          .textContent();
         gate.resolve();
-        await expect(days(page)).toContainText('12月30日');
+        await expect(page.getByText('捨棄中…')).toHaveCount(0);
         await saved(page);
         await settle(page);
-        await expect(days(page)).not.toContainText('12月31日');
-        await expect(send(page)).toBeEnabled();
+        // 「重試」在的話，草稿裡就不能有後來才加的那一筆。
+        const retry = beside(page).getByRole('button', { name: '重試' });
+        await expect(retry).toBeVisible();
+        await expect(days(page)).not.toContainText('12月30日');
+        expect(said).toBe(DISCARDING);
+        await day(page).click();
+        await expect(days(page)).toContainText('12月30日');
+        await expect(retry).toHaveCount(0);
+      });
+
+      test('發布還沒有結果就按「加入」，發布斷線：不會有還沒存完卻能按的「重試」', async ({
+        page
+      }) => {
+        const answers = await open(page, 390);
+        answers.offline = true;
+        const answer = Promise.withResolvers<void>();
+        await page.route('**/v1/schedule/publish', async (route) => {
+          await answer.promise;
+          await route.fallback();
+        });
+        await publishAt(page);
+        await expect(send(page)).toHaveText('發布中…');
+        const gate = await holdSaves(page);
+        await addDay(page);
+        answer.resolve();
+        await expect(beside(page)).toContainText('未發布：');
+        await expect(page.getByText('儲存中…')).toHaveCount(0);
+        const retry = beside(page).getByRole('button', { name: '重試' });
+        await expect(retry).toBeEnabled();
+        // 「重試」的那一次也一樣。
+        const again = Promise.withResolvers<void>();
+        await page.route('**/v1/schedule/publish', async (route) => {
+          await again.promise;
+          await route.fallback();
+        });
+        await retry.click();
+        await expect(send(page)).toHaveText('發布中…');
+        await addDay(page);
+        await notTaken(page, PUBLISHING);
+        again.resolve();
+        await expect(retry).toBeEnabled();
+        gate.resolve();
+      });
+
+      test('發布的回答到的那一刻正按著「加入」：照樣先不收，「重試」不會少一筆', async ({
+        page
+      }) => {
+        const answers = await open(page, 390);
+        answers.offline = true;
+        const answer = Promise.withResolvers<void>();
+        await page.route('**/v1/schedule/publish', async (route) => {
+          await answer.promise;
+          await route.fallback();
+        });
+        await publishAt(page);
+        await expect(send(page)).toHaveText('發布中…');
+        await page.locator('#exception-date').fill('2030-12-30');
+        await day(page).scrollIntoViewIfNeeded();
+        await day(page).hover();
+        await page.mouse.down();
+        const lost = page.waitForEvent('requestfailed', (request) =>
+          request.url().includes('/v1/schedule/publish')
+        );
+        answer.resolve();
+        await lost;
+        await settle(page);
+        const gate = await holdSaves(page);
+        await page.mouse.up();
+        await expect(beside(page)).toContainText('未發布：');
+        await expect(page.getByText('儲存中…')).toHaveCount(0);
+        gate.resolve();
       });
 
       test('發布斷線後改別的、還沒存完：「重試」不能按，不會發布少一筆的', async ({

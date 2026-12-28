@@ -87,12 +87,15 @@ let blocked;
 let replaced = false;
 let told; // 別人發布的這一版已經說過了：底部不再提。
 let busy = 0; // 存草稿、發布、捨棄還沒有結果的有幾筆：有就都不能按「發布」「放棄」。
-let queue = Promise.resolve(); // 存草稿與捨棄排隊做。
+let doing = ''; // 發布或捨棄還沒有結果：說明是哪一種。這時不收「加入」「刪除」。
+let queue = Promise.resolve(); // 存草稿排隊做。
 let lost = 0; // 沒存成的有幾次
 const forgetBlock = () => {
   publishBlock = '';
   replaced = false;
 };
+const PUBLISHING = '正在發布營業時間，請稍候。';
+const DISCARDING = '正在捨棄還沒發布的修改，請稍候。';
 const GONE = '這段已經不在了，請再看一次。';
 const REPLACED = '別人先發布了新版，你剛才改的沒有留下，請重新修改。';
 // 也可能就是自己那一次：回應沒收到，又按了一次。
@@ -493,13 +496,17 @@ export function bindSettingsPages(ctx) {
       renderScheduleDock(ctx);
     }
   };
-  /** 等前一筆有結果，才從那時的草稿改起：兩筆不會互相蓋掉，捨棄的也不會跟著回來。 */
-  const inTurn = (send) =>
-    whileBusy(() => {
-      const turn = queue.then(send);
-      queue = turn.catch(() => {});
-      return turn;
-    });
+  /**
+   * 發布或捨棄：送出去就不收別的修改，不然會根據舊的版本、或和它互相蓋掉。說完結果才算有結果
+   * （onSuccess、failureMessage 清掉），中間正好按下的也不收。
+   */
+  const alone = (text, send) => {
+    const run = whileBusy(send);
+    return () => {
+      doing = text;
+      return run();
+    };
+  };
   async function updateDraft(
     mutator,
     text,
@@ -507,6 +514,11 @@ export function bindSettingsPages(ctx) {
     control,
     failurePrefix = '還沒加入'
   ) {
+    // 填的都留著，有結果以後再按一次。
+    if (doing !== '') {
+      message(doing, 'info', anchorId);
+      return false;
+    }
     // 一併送畫面草稿所根據的已發布版本：背景重讀看到的新版本可能還沒套用到
     // 畫面（N-d）。有未發布變更時沿用草稿原本的根據，否則就是畫面上的已發布版本。
     // 按下去就記下：排隊或按「重試」時背景可能已經換成別人的新版，那時要擋下來。
@@ -515,7 +527,8 @@ export function bindSettingsPages(ctx) {
     const baseVersion = draftDirty ? draftBaseVersion : publishedVersion;
     let before; // 按下去（或按「重試」）那時已經有幾次沒存成
     let draft;
-    const save = inTurn(async () => {
+    // 等前一筆有結果，才從那時的草稿改起：兩筆不會互相蓋掉。
+    const change = async () => {
       const now = ctx.state.scheduleDraft;
       // 上次其實存好了、只是沒讀到：不要再加一次。
       if (draft === undefined || !schedulesEqual(now, draft)) {
@@ -524,6 +537,11 @@ export function bindSettingsPages(ctx) {
       }
       // 改好了，之前擋下發布的原因才不算數；沒存成就照樣留著。
       return post('/schedule/draft', { draft, baseVersion }, forgetBlock);
+    };
+    const save = whileBusy(() => {
+      const turn = queue.then(change);
+      queue = turn.catch(() => {});
+      return turn;
     });
     return runUiAction({
       control,
@@ -1065,15 +1083,16 @@ export function bindSettingsPages(ctx) {
     await runUiAction({
       control: elements['publish-schedule'],
       pendingLabel: '發布中…',
-      pendingMessage: '正在發布營業時間，請稍候。',
+      pendingMessage: PUBLISHING,
       anchorId: 'schedule-toolbar-status',
-      action: whileBusy(() =>
+      action: alone(PUBLISHING, () =>
         post('/schedule/publish', sent, (result) => {
           own = result?.publishedVersion;
           forgetBlock();
         })
       ),
       onSuccess: () => {
+        doing = '';
         renderScheduleDock(ctx); // 沒有草稿了：按鈕照樣不能按
         // 回應沒收到、按「重試」才收到的那一次：中間可能有別人又發布了。
         message(
@@ -1085,6 +1104,7 @@ export function bindSettingsPages(ctx) {
         );
       },
       failureMessage: (error) => {
+        doing = '';
         const said = `${isOrphanError(error) ? '還不能發布' : '未發布'}：${error.message}`;
         // 伺服器不收：原因與怎麼處理留在發布列上。斷線、逾時照平常的寫，旁邊有「重試」。
         forgetBlock();
@@ -1128,10 +1148,13 @@ export function bindSettingsPages(ctx) {
       control: elements['discard-schedule'],
       pendingLabel: '捨棄中…',
       // 發布斷線留下的「重試」一起換掉：等的時候也不能再按。
-      pendingMessage: '正在捨棄還沒發布的修改，請稍候。',
+      pendingMessage: DISCARDING,
       anchorId: 'schedule-toolbar-status',
-      action: inTurn(() => post('/schedule/discard', {}, forgetBlock)),
+      action: alone(DISCARDING, () =>
+        post('/schedule/discard', {}, forgetBlock)
+      ),
       onSuccess: () => {
+        doing = '';
         renderScheduleDock(ctx);
         message(
           '未發布營業時間變更已捨棄。',
@@ -1140,7 +1163,7 @@ export function bindSettingsPages(ctx) {
         );
       },
       failureMessage: (error) => {
-        lost += 1;
+        doing = '';
         return `未能捨棄：${error.message}`;
       }
     });
