@@ -13,10 +13,12 @@ export function keepBusy(control, label) {
   const own = marks(control);
   const scope = marks(control?.closest('form, [data-contact-row]'));
   if (!own && !scope) return () => [];
-  // 取消、加上注意這幾張表單自己沒寫是哪一筆：加上所在的那一列，才不會鎖到別人的。
-  const card = control.closest('[data-appointment-card]')?.dataset
-    .appointmentCard;
-  const row = card ? `[data-appointment-card="${CSS.escape(card)}"] ` : '';
+  // 取消、加上注意這幾張表單自己沒寫是哪一筆：加上所在的那一列，才不會鎖到別人的。自己寫了的
+  // 不加：回診頁同一筆的那一顆不在這種列裡。
+  const card = marks(control.closest('[data-appointment-card]')).match(
+    /\[data-appointment-card(=[^\]]+\])/
+  );
+  const row = card && !own.includes(card[1]) ? `${card[0]} ` : '';
   const same = `${row}${scope} ${control.localName}${own || '[type="submit"]'}`;
   const locked = new Map();
   const lock = () => {

@@ -122,8 +122,6 @@ test.describe('隱私權政策頁', () => {
   // 沒走完它是隱藏的。
   test('填寫資料的那一步就看得到告知連結，且在送出鈕之前', async ({ page }) => {
     await page.goto('/booking');
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
 
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
@@ -203,8 +201,6 @@ test.describe('隱私權政策頁', () => {
   test.describe('表單裡的告知入口', () => {
     async function reachDetailsStep(page: import('@playwright/test').Page) {
       await page.goto('/booking');
-      await page.evaluate(() => window.localStorage.clear());
-      await page.reload();
       await page.locator('[data-booking-type="initial"]').click();
       await page.locator('#patient-services [data-service]').first().click();
       await expect(page.locator('[data-patient-slot]').first()).toBeVisible();

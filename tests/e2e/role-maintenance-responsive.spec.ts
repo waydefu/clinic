@@ -9,14 +9,9 @@ import {
 } from './support/workbench.js';
 import { doubleText } from './support/text-size.js';
 
-// 這份 spec 自己決定何時清空瀏覽器狀態，所以下面每個 login 都帶 `fresh: false`。
-// 角色邊界的測試會先以 admin 建好資料、登出、再以 front 登入——登入時順手清掉
-// localStorage 等於把前置資料一起抹掉，斷言就會找不到那筆預約。
-async function resetBrowserState(page: Page): Promise<void> {
-  await page.goto('/staff');
-  await page.evaluate(() => window.localStorage.clear());
-  await page.reload();
-}
+// 每條測試的瀏覽器一開始就是空的，下面每個 login 都帶 `fresh: false`：角色邊界的測試會
+// 先以 admin 建好資料、登出、再以 front 登入——登入時順手清掉 localStorage 等於把前置
+// 資料一起抹掉，斷言就會找不到那筆預約。
 
 async function callSyntheticStore<T>(
   page: Page,
@@ -61,10 +56,6 @@ async function createCompletedVisit(page: Page): Promise<string> {
 }
 
 test.describe('角色邊界', () => {
-  test.beforeEach(async ({ page }) => {
-    await resetBrowserState(page);
-  });
-
   test('櫃台的受限導覽與治理資料不留在文件 DOM', async ({ page }) => {
     await login(page, 'front', { fresh: false });
 
@@ -206,10 +197,6 @@ test.describe('角色邊界', () => {
 });
 
 test.describe('行動版 header 與重排', () => {
-  test.beforeEach(async ({ page }) => {
-    await resetBrowserState(page);
-  });
-
   test('390px 的品牌、找預約與通知在同一列', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page, 'admin', { fresh: false });
@@ -377,7 +364,6 @@ test.describe('行動版 header 與重排', () => {
 
 test.describe('患者端維護隔離', () => {
   test.beforeEach(async ({ page }) => {
-    await resetBrowserState(page);
     await login(page, 'admin', { fresh: false });
     await callSyntheticStore(page, '/workspace/maintenance', {
       method: 'POST',
@@ -443,7 +429,6 @@ test.describe('患者端維護隔離', () => {
 
 test.describe('患者端行動版', () => {
   test('三步驟只標一個目前步驟，裝飾數字不重複報讀', async ({ page }) => {
-    await resetBrowserState(page);
     await page.goto('/booking');
     await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
 
@@ -458,7 +443,6 @@ test.describe('患者端行動版', () => {
   });
 
   test('常見手機直向與橫向都可重排', async ({ page }) => {
-    await resetBrowserState(page);
     await page.goto('/booking');
     await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
     const sizes = [
@@ -490,7 +474,6 @@ test.describe('患者端行動版', () => {
 
 test.describe('介面術語', () => {
   test('工作臺不再顯示舊稱', async ({ page }) => {
-    await resetBrowserState(page);
     await login(page, 'admin', { fresh: false });
     const visibleCopy = await page.evaluate(() => document.body.textContent);
 

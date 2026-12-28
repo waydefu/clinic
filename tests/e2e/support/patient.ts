@@ -215,8 +215,6 @@ export async function pickRescheduleSlot(
 /** 從空的預約頁開始：約一筆、查出來，看得到「改期」與「取消這筆預約」。 */
 export async function openPatientRescheduleControls(page: Page): Promise<void> {
   await page.goto('/booking');
-  await page.evaluate(() => window.localStorage.clear());
-  await page.reload();
   await styled(page, 'patient-brand');
   await toRescheduleControls(page);
 }

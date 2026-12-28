@@ -4,7 +4,7 @@
 import { afterPress, dataMarks, pressing } from './press.js';
 import { createScrollKeeper, holdHeight } from './scroll-motion.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
-import { dayLabel, formatTime } from './ui-format.js';
+import { appendPhrases, dayLabel, formatTime } from './ui-format.js';
 
 // 預約卡片裡打開的面板（改期、取消、注意、改回）也算：重畫會把它收掉。
 const OPEN_FORM = '[data-appointment-card] .appt-panel:not([hidden])';
@@ -177,11 +177,12 @@ export function startWorkbenchSync({
     const word = document.createElement('span');
     word.className = 'sync-word';
     word.textContent = part;
-    elements['sync-text'].replaceChildren(
-      ...(cut < 0
-        ? [text]
-        : [text.slice(0, cut), word, text.slice(cut + part.length)])
-    );
+    const line = elements['sync-text'];
+    line.replaceChildren();
+    appendPhrases(line, cut < 0 ? text : text.slice(0, cut));
+    if (cut < 0) return;
+    line.append(word);
+    appendPhrases(line, text.slice(cut + part.length));
   };
   const report = (status) => {
     // 標題列多一行，整頁會往下移，手指底下的按鈕就跑掉了：放開再寫。
