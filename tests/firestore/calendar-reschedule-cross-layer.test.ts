@@ -20,6 +20,7 @@ import {
   type ExternalCalendarEvent
 } from '../../apps/worker/src/calendar-sync/sync-engine.js';
 import { GoogleCalendarClient } from '../../apps/worker/src/google-calendar.js';
+import { readOutboxQueueSnapshot } from '../../apps/worker/src/internal-test-outbox-runtime.js';
 import {
   APPOINTMENTS_COLLECTION,
   OUTBOX_COLLECTION,
@@ -1162,7 +1163,8 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
           needsOperator: true,
           attempts: 8,
           createdAt: OUTBOUND_AT,
-          nextAttemptAt: OUTBOUND_AT
+          nextAttemptAt: OUTBOUND_AT,
+          settledAt: OUTBOUND_AT
         });
         expect(await failures()).toEqual([APPOINTMENT]);
 
@@ -1446,6 +1448,47 @@ describe('a booking that took a hand-made event over', () => {
       expect(google.get(EVENT_ID)).toMatchObject(booked);
     }
   );
+
+  it('is on the list when an older change of the clinic gives the event up and writes no other', async () => {
+    const queue = (id: string, createdAt: string, nextAttemptAt: string) =>
+      db
+        .collection(OUTBOX_COLLECTION)
+        .doc(id)
+        .set({
+          appointmentId: APPOINTMENT,
+          correlationId: `corr_${id}`,
+          causationId: `audit_${id}`,
+          idempotencyKey: EVENT_ID,
+          type: 'calendar_projection_requested',
+          status: 'pending',
+          attempts: 0,
+          createdAt,
+          nextAttemptAt
+        });
+    const reported = async () => [
+      (await new FirestoreCalendarDeliveryRepository(db).list()).items.length,
+      (await readOutboxQueueSnapshot(db, RETRY_AT)).deadLettered
+    ];
+    // The first of two changes waits to be tried again, the second is written.
+    await queue('outbox_first', SYNC_AGAIN_AT, RETRY_AT);
+    await queue('outbox_second', LATER_SYNC_AT, REVIEW_AT);
+    const written = google.get(HAND)!.etag;
+    await deliver(REVIEW_AT);
+    expect(google.get(HAND)!.etag).not.toBe(written);
+    change(HAND, deleted);
+    refusesNew = { status: 400 };
+    await deliver(RETRY_AT);
+    refusesNew = undefined;
+    await sync(HAND, LAST_SYNC_AT);
+    expect(google.has(EVENT_ID)).toBe(false);
+    expect(await openCards()).toEqual([]);
+    expect(await reported()).toEqual([1, 1]);
+
+    await queue('outbox_third', RETRY_AT, RETRY_AGAIN_AT);
+    await deliver(RETRY_AGAIN_AT);
+    expect(google.get(EVENT_ID)).toMatchObject(booked);
+    expect(await reported()).toEqual([0, 0]);
+  });
 
   it('keeps the refusal when the event is given up while a sync reads it', async () => {
     change(HAND, allDay);

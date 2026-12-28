@@ -215,8 +215,8 @@ renewal。
 
 **Symptom.** Calendar API 410；sync token 失效。
 
-**Detection.** 平常不會有告警：worker 收到 410 會自動改走全量同步，成功後更新來源狀態的
-`lastFullSyncAt`。一直補不回來時看 worker 的 `/health`（`sync_stale`）與日誌的 `sync_token_expired`。
+**Detection.** 平常不會有告警：worker 收到 410 會自動改走全量同步，同時清空來源狀態的
+`lastFullSyncAt`；清單上沒列到的預約事件也單獨讀完，才寫新的時間。新的 sync token 在單獨讀之前就存好。一直補不回來時看 worker 的 `/health`（`sync_stale`）與日誌的 `sync_token_expired`。
 目前沒有程式送出 `calendar_410_recovery` 這個 metric，API 的 operational 也不量它。
 
 **Immediate containment.** 停止用舊 sync token。不要重放 inbound 當 outbound。
@@ -279,10 +279,11 @@ deferred，不得為了 410 去 register watch。
 | CAL-PILOT 工作 | 第 6 次失敗進死信（`MAX_ATTEMPTS`），見 [calendar-sync-failure](calendar-sync-failure.md)「錯誤分類」 | 直接進死信 |
 
 **Diagnosis.** Calendar 5xx、衝突、payload 損壞。一般 outbox 工作遇到 401（換過一次 token
-仍失敗）或一般 403，代表整本日曆的登入或權限有問題：該筆會重試，這一批不再領新工作，下一批
-再試；先修權限，不要逐筆處理。403 的原因是 `forbiddenForNonOrganizer` 時只關係到那一個事件，
-不會停下整批。哪些錯誤可重試見
-[calendar-go-live](calendar-go-live.md)「HTTP timeout 與重試邊界」。
+仍失敗）、一般 403，或新增、列出事件回 404，代表整本日曆的登入、共用權限或日曆編號有問題：該筆會
+重試，這一批不再領新工作，下一批再試；先修權限或設定，不要逐筆處理。403 的原因是
+`forbiddenForNonOrganizer` 時只關係到那一個事件，不會停下整批。哪些錯誤可重試見
+[calendar-go-live](calendar-go-live.md)「HTTP timeout 與重試邊界」；404 見
+[calendar-sync-failure](calendar-sync-failure.md)「整本日曆讀不到（404）」。
 
 移除工作卡住時 `status` 仍是 `pending`。第 12 次失敗起，主管的「還沒送到 Google 日曆的預約」
 清單與 `dead_letter_present` 告警都會算進去；在那之前，要看夜間日曆比對的 `delivery_in_time`
