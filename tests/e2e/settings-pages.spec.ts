@@ -976,10 +976,11 @@ test.describe('設定頁既有操作都還在', () => {
       expect(await topShown(page)).toBe(true);
       await showPanel(page, 'schedule-section');
       await expect(blocked(page)).toBeVisible();
+      await expect(beside(page)).toBeHidden();
       expect(await topShown(page)).toBe(false);
     });
 
-    test('按了發布就換到別頁，才斷線：那一頁按得到「重試」', async ({
+    test('按了發布就換到別頁，才斷線：那一頁看得到原因，回營業時間按得到「重試」', async ({
       page
     }) => {
       const answers = await open(page, 390);
@@ -996,10 +997,13 @@ test.describe('設定頁既有操作都還在', () => {
       await showPanel(page, 'overview');
       held.resolve();
       await expect(top(page)).toContainText('未發布：');
-      answers.offline = false;
-      await top(page).getByRole('button', { name: '重試' }).click();
-      await expect(top(page)).toContainText('12/31 14:00');
       expect(await topShown(page)).toBe(true);
+      answers.offline = false;
+      await showPanel(page, 'schedule-section');
+      await beside(page).getByRole('button', { name: '重試' }).click();
+      await expect(blocked(page)).toContainText('12/31 14:00');
+      await expect(beside(page)).toBeHidden();
+      expect(await topShown(page)).toBe(false);
     });
 
     for (const next of ['發布成功', '捨棄'] as const)

@@ -149,10 +149,10 @@ function renderScheduleDock(ctx) {
   );
   // 剛才改的已經換掉，沒有東西可以放棄或發布：只留「知道了」；本來停在「發布」的焦點跟過來。
   const seen = elements['schedule-replaced-seen'];
-  const stood = seen.parentElement.contains(document.activeElement);
+  const old = [elements['discard-schedule'], elements['publish-schedule']];
+  const stood = old.includes(document.activeElement);
   seen.hidden = !replaced;
-  for (const id of ['discard-schedule', 'publish-schedule'])
-    elements[id].hidden = replaced;
+  for (const button of old) button.hidden = replaced;
   elements['schedule-draft-status'].hidden = replaced;
   if (stood && replaced) seen.focus({ preventScroll: true });
   // 在別頁收到的那一句還在頂端：回到這一頁，底部已經寫著，頂端只留給報讀。

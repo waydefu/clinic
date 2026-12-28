@@ -956,10 +956,7 @@ function writeMessage(text, tone = 'info', anchorId, retry, aside = false) {
     target.dataset.state = tone;
     target.hidden = false;
   }
-  // 按鈕所在的那一頁已經換掉：「重試」放在頂端，才看得到、按得到。
-  const retryTarget = target?.getClientRects().length
-    ? target
-    : elements.status;
+  const retryTarget = target ?? elements.status;
   elements.status.scrollTop = 0; // 新的一句從頭看
   if (retry !== undefined) {
     const retryButton = document.createElement('button');
@@ -1063,17 +1060,16 @@ async function runUiAction({
             shownElsewhere
           });
   const { error } = outcome;
+  const elsewhere = shownElsewhere?.(error) === true;
   // 等的時候換到別頁：寫著原因的地方看不到，頂端照常寫。
-  const aside =
-    shownElsewhere?.(error) === true &&
-    elements[activePanel]?.contains(control);
+  const aside = elsewhere && elements[activePanel]?.contains(control);
   steady(() =>
     message(
       failureMessage === undefined
         ? named(about, error.message, '：')
         : named(about, failureMessage(error)),
       'error',
-      aside ? undefined : anchorId,
+      elsewhere ? undefined : anchorId,
       retry,
       aside
     )
@@ -1081,8 +1077,7 @@ async function runUiAction({
   // 可以重試時焦點給「重試」：先前從 body 要按 33 次 Tab 才到（WS-2）。
   restoreFocus(
     retry &&
-      (elements[anchorId]?.querySelector('.inline-retry') ??
-        elements.status.querySelector('.inline-retry'))
+      (elements[anchorId] ?? elements.status).querySelector('.inline-retry')
   );
   // 409：別台已改過資料，立刻重讀，畫面才不會停在舊狀態。
   void sync?.afterFailure(error);
