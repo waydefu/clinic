@@ -351,9 +351,13 @@ export class FirestoreCalendarSyncRepository
       ])
     );
     const linkId = [...links.values()].find((link) => link !== undefined);
+    const continuesEventId = [newest, ...others]
+      .map((mirror): unknown => mirror.data()?.['continuesEventId'])
+      .find((id) => typeof id === 'string' && id !== '');
     const ofEvent = {
       links,
       ...(linkId === undefined ? {} : { linkId }),
+      ...(typeof continuesEventId === 'string' ? { continuesEventId } : {}),
       ...(others.some(
         (mirror) =>
           mirror.get('linkId') !== undefined &&
@@ -371,8 +375,53 @@ export class FirestoreCalendarSyncRepository
       warnUnreadableRecord('calendar_sync_mirror_unreadable');
       return { ...salvageMirror(sourceId, externalEventId, data), ...ofEvent };
     }
-    const { linkId: _link, ...mirror } = stored.data;
+    const {
+      linkId: _link,
+      continuesEventId: _continues,
+      ...mirror
+    } = stored.data;
     return { ...mirror, ...ofEvent };
+  }
+
+  public async findContinuation(
+    sourceId: string,
+    externalEventId: string
+  ): Promise<CalendarStoredMirror | undefined> {
+    const found = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .where('continuesEventId', '==', externalEventId)
+      .get();
+    const [newest] = newestFirst(
+      found.docs.filter((mirror) => mirror.get('sourceId') === sourceId)
+    );
+    const eventId: unknown = newest?.get('externalEventId');
+    return typeof eventId === 'string'
+      ? this.findMirror(sourceId, eventId)
+      : undefined;
+  }
+
+  public async knownStarts({
+    linkId,
+    links
+  }: CalendarStoredMirror): Promise<readonly string[]> {
+    const [kept, ...cards] = await Promise.all([
+      linkId === undefined
+        ? undefined
+        : this.db.collection(PROJECTIONS).doc(linkId).get(),
+      ...[...(links?.keys() ?? [])].map((mirrorId) =>
+        this.db.collection(CANDIDATES).where('mirrorId', '==', mirrorId).get()
+      )
+    ]);
+    return [
+      kept?.get('startsAt') as unknown,
+      ...cards.flatMap(({ docs }) =>
+        docs
+          .filter((card) =>
+            OPEN_CANDIDATE_STATUSES.includes(card.get('status'))
+          )
+          .map((card): unknown => card.get('startsAt'))
+      )
+    ].filter((start): start is string => typeof start === 'string');
   }
 
   public async matchesManagedProjection(
@@ -1123,6 +1172,17 @@ export class FirestoreCalendarSyncRepository
               ]
         )
       );
+      const replaced = commit.mutations.flatMap(
+        ({ mirror, replacesMirrorIds = [] }) =>
+          replacesMirrorIds.map((mirrorId) => ({ mirrorId, mirror }))
+      );
+      for (const { mirrorId, mirror } of replaced)
+        for (const card of (
+          await transaction.get(
+            this.db.collection(CANDIDATES).where('mirrorId', '==', mirrorId)
+          )
+        ).docs)
+          supersededAt.set(card.id, mirror.updatedAt);
       const supersededDocuments = await Promise.all(
         [...supersededAt.keys()].map((candidateId) =>
           transaction.get(this.db.collection(CANDIDATES).doc(candidateId))
@@ -1243,6 +1303,14 @@ export class FirestoreCalendarSyncRepository
           occurredAt
         });
       }
+      for (const { mirrorId } of replaced)
+        transaction.update(
+          this.db.collection(CALENDAR_PILOT_COLLECTIONS.mirrors).doc(mirrorId),
+          {
+            linkId: FieldValue.delete(),
+            continuesEventId: FieldValue.delete()
+          }
+        );
       for (const mutation of commit.mutations) {
         transaction.set(
           this.db

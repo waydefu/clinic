@@ -261,6 +261,37 @@ describe('CalendarSyncEngine', () => {
     }
   );
 
+  it('lets the first day of a series go on as the event even when both have one version', async () => {
+    const repository = new MemoryRepository();
+    const busy = {
+      ...appointment('event-series', 'etag-same'),
+      summary: '[忙碌] 會議',
+      extendedProperties: { private: { beauessenceLinkId: 'block_1' } }
+    };
+    const run = (event: ExternalCalendarEvent) =>
+      new CalendarSyncEngine(
+        new FakeReader([{ events: [event], nextSyncToken: 'next' }]),
+        repository
+      ).run(NOW);
+    await run(busy);
+    const series = repository.mirrors.get('event-series')!;
+    repository.mirrors.set('event-series', { ...series, linkId: 'block_1' });
+    repository.adoptedBusy.set('block_1', series.parsed);
+    await run({
+      ...busy,
+      id: 'event-day',
+      recurringEventId: 'event-series',
+      originalStartTime: busy.start
+    });
+    expect(repository.commits.at(-1)?.mutations).toMatchObject([
+      {
+        mirror: { linkId: 'block_1', continuesEventId: 'event-series' },
+        replacesMirrorIds: [series.mirrorId]
+      }
+    ]);
+    expect(repository.commits.at(-1)?.mutations[0]?.candidate).toBeUndefined();
+  });
+
   it('keeps a real leap day with fractional UTC precision', async () => {
     const repository = new MemoryRepository();
     repository.configuration = {

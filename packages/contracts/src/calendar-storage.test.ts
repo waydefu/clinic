@@ -105,6 +105,7 @@ const cases = [
     value: mirror,
     invalid: [
       { ...mirror, sourceVersion: -1 },
+      { ...mirror, continuesEventId: '' },
       { ...mirror, externalStatus: 'unknown' },
       { ...mirror, parsed: { ok: true } },
       { ...mirror, parsed: { ok: false, errors: ['unknown'] } },
@@ -420,6 +421,13 @@ it('accepts a stored invalid-format mirror for the existing review queue', () =>
   expect(
     parseCalendarPilotRecord(CalendarPilotMirrorRecordSchema, invalidFormat)
   ).toEqual(invalidFormat);
+});
+
+it('accepts a mirror that took the place of another event', () => {
+  const value = { ...mirror, continuesEventId: 'handmade0001' };
+  expect(
+    parseCalendarPilotRecord(CalendarPilotMirrorRecordSchema, value)
+  ).toEqual(value);
 });
 
 const readBoundaryCases = [
