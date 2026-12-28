@@ -1389,6 +1389,16 @@ describe('newest-first patient lists', () => {
         createdAt: new Date(Date.UTC(2030, 0, 1, 0, index)).toISOString(),
         ...extra(index)
       });
+      if (extra(index)['identityReviewRequired'] === true)
+        batch.set(
+          db.collection(COLLECTIONS.appointments).doc(`review_${idOf(index)}`),
+          {
+            patientId: idOf(index),
+            startsAt: '2030-01-02T04:00:00.000Z',
+            status: 'confirmed',
+            identityReviewRequired: true
+          }
+        );
     }
     await batch.commit();
   }

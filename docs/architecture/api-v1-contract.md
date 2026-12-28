@@ -62,7 +62,7 @@ Routes being mounted is not production, real-data or deployment authority.
 - `POST /v1/business-delivery/retention/archive`
 - `POST /v1/business-delivery/retention/restore`
 - `GET /v1/business-delivery/retention/identity-candidates`
-- `GET /v1/business-delivery/retention/identity-reviews` (newest 20; `hasMore` says whether others are not listed)
+- `GET /v1/business-delivery/retention/identity-reviews` (newest 20 records that still have a booking marked for review, whatever its status; one opening looks up the bookings of at most 200 records, and `hasMore` says whether others are not listed, also when the list is empty)
 - `POST /v1/business-delivery/retention/patient-search` (manager or system_admin session + CSRF; strict JSON body `{ q: string }`, never a URL query parameter; newest 20, `hasMore` as above)
 - `POST /v1/business-delivery/retention/confirm-identity`
 - `POST /v1/business-delivery/retention/permanent-delete`

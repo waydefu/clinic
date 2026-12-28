@@ -482,6 +482,17 @@ export const listNote = ({ patients, hasMore }, more, full) =>
     : hasMore === false || patients.length < LIST_LIMIT
       ? ''
       : full;
+/** 「待確認的新紀錄」上面那一行。沒讀完就停的時候，一筆都沒列也不能說沒有。 */
+export const reviewsNote = (data) =>
+  data.patients.length > 0
+    ? listNote(
+        data,
+        `還有更多，這裡只列最新的 ${LIST_LIMIT} 筆，處理完會接著顯示。`,
+        `最多列出 ${LIST_LIMIT} 筆，處理完再看有沒有其他筆。`
+      )
+    : data.hasMore
+      ? '還有其他筆沒有列出來。'
+      : '沒有待確認的新紀錄。';
 const EXPORTS_FAILED = '最近的匯出讀不到，請再讀一次匯出清單';
 
 /**
@@ -1591,16 +1602,7 @@ export function initializeBusinessView({
       const data = await api('retention/identity-reviews');
       if (disposed || !isLatest()) return;
       reviewsOutput.replaceChildren();
-      writeText(
-        reviewsSummary,
-        data.patients.length === 0
-          ? '沒有待確認的新紀錄。'
-          : listNote(
-              data,
-              `還有更多，這裡只列最新的 ${LIST_LIMIT} 筆，處理完會接著顯示。`,
-              `最多列出 ${LIST_LIMIT} 筆，處理完再看有沒有其他筆。`
-            )
-      );
+      writeText(reviewsSummary, reviewsNote(data));
       for (const p of data.patients)
         reviewsOutput.append(
           listCard(p, [p.detail], '找封存的資料', () => {

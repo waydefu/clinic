@@ -4,7 +4,10 @@ import {
   MemoryFirestore,
   type MemoryDocument
 } from '../../../../tests/helpers/memory-firestore.js';
-import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
+import {
+  FirestoreBusinessRetentionRepository,
+  MAX_IDENTITY_REVIEW_CHECKS
+} from './business-delivery-retention.repository.js';
 
 // 工作台找患者：用姓名前綴或電話前綴查 patients，回傳最近一次預約，
 // 並且每次都寫一筆稽核紀錄（只記操作者、時間與筆數，不記搜尋字串、長度或雜湊）。
@@ -34,7 +37,11 @@ const PATIENTS: Record<string, MemoryDocument> = {
   }
 };
 
-function setup(patients: Record<string, MemoryDocument> = PATIENTS) {
+/** 每一位待確認的客人都有一筆還沒核對的預約；`without` 裡的沒有。 */
+function setup(
+  patients: Record<string, MemoryDocument> = PATIENTS,
+  without: (patientId: string) => boolean = () => false
+) {
   const db = new MemoryFirestore({
     patients: structuredClone(patients),
     appointments: {
@@ -47,7 +54,23 @@ function setup(patients: Record<string, MemoryDocument> = PATIENTS) {
         patientId: FIRST_ID,
         startsAt: '2030-10-25T01:00:00.000Z',
         status: 'confirmed'
-      }
+      },
+      ...Object.fromEntries(
+        Object.entries(patients)
+          .filter(
+            ([id, data]) =>
+              data['identityReviewRequired'] === true && !without(id)
+          )
+          .map(([id]) => [
+            `review_${id}`,
+            {
+              patientId: id,
+              startsAt: '2030-10-02T01:00:00.000Z',
+              status: 'cancelled',
+              identityReviewRequired: true
+            }
+          ])
+      )
     }
   });
   const repository = new FirestoreBusinessRetentionRepository(db.asFirestore());
@@ -201,6 +224,39 @@ describe('FirestoreBusinessRetentionRepository.identityReviews', () => {
     ).repository.identityReviews();
     expect(result.patients.map((p) => p.patientId)).toEqual(newest(5, 5));
     expect(result.hasMore).toBe(false);
+  });
+
+  // OWNER-ANSWERS-2026-12-28：只列名下還有待核對預約的，沒有的跳過、繼續往下讀。
+  it('finds the 21st when the 20 newest have no booking', async () => {
+    const result = await setup(
+      many(21, flagged),
+      (id) => id !== idOf(0)
+    ).repository.identityReviews();
+    expect(result.patients.map((p) => p.patientId)).toEqual([idOf(0)]);
+    expect(result.hasMore).toBe(false);
+  });
+
+  it('says nothing is waiting only after reading them all', async () => {
+    await expect(
+      setup(many(150, flagged), () => true).repository.identityReviews()
+    ).resolves.toEqual({ patients: [], hasMore: false });
+  });
+
+  it('stops at the most it may look up, and says there may be more', async () => {
+    const all = (count: number, booked?: number) =>
+      setup(
+        many(count, flagged),
+        (id) => booked === undefined || id !== idOf(booked)
+      ).repository.identityReviews();
+    // Exactly the limit is still a complete answer.
+    await expect(all(MAX_IDENTITY_REVIEW_CHECKS)).resolves.toEqual({
+      patients: [],
+      hasMore: false
+    });
+    await expect(all(MAX_IDENTITY_REVIEW_CHECKS + 1, 0)).resolves.toEqual({
+      patients: [],
+      hasMore: true
+    });
   });
 
   it('leaves out records nobody flagged', async () => {

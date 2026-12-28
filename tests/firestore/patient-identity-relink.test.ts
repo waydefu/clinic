@@ -596,6 +596,183 @@ describe('manager-confirmed archived identity restore and relink', () => {
   });
 });
 
+// OWNER-ANSWERS-2026-12-28：合併以後，沒處理完的不能不見。
+describe('what is not settled yet stays with the patient', () => {
+  const states = () => db.collection(COLLECTIONS.followUpState);
+  const state = (id: string, more: Record<string, unknown>) =>
+    states()
+      .doc(id)
+      .set({ required: false, updatedAt: REQUESTED_AT, ...more });
+  const EARLIER = '2029-12-14T09:00:00.000Z';
+  const survivor = async () => {
+    await retention.confirmArchivedIdentity(confirmCommand());
+    expect((await states().doc(PENDING_ID).get()).exists).toBe(false);
+    return (await states().doc(OLD_ID).get()).data();
+  };
+
+  it('keeps the only follow-up in force: the new record', async () => {
+    await seedFlagged();
+    await state(OLD_ID, { sourceAppointmentId: OLD_APPOINTMENT_ID });
+    await state(PENDING_ID, {
+      required: true,
+      sourceAppointmentId: NEW_APPOINTMENT_ID,
+      updatedAt: EARLIER,
+      contact: { revision: 2, openedAt: EARLIER, lastOutcome: 'no_answer' }
+    });
+    expect(await survivor()).toEqual({
+      required: true,
+      sourceAppointmentId: NEW_APPOINTMENT_ID,
+      updatedAt: CONFIRM_NOW,
+      // The same round of calls as before the merge.
+      contact: { revision: 2, openedAt: CONFIRM_NOW, lastOutcome: 'no_answer' }
+    });
+  });
+
+  it('keeps the only follow-up in force: the archived record', async () => {
+    await seedFlagged();
+    const kept = {
+      required: true,
+      sourceAppointmentId: OLD_APPOINTMENT_ID,
+      updatedAt: EARLIER,
+      contact: { revision: 1, openedAt: EARLIER }
+    };
+    await state(OLD_ID, kept);
+    await state(PENDING_ID, { sourceAppointmentId: NEW_APPOINTMENT_ID });
+    expect(await survivor()).toEqual(kept);
+  });
+
+  it('counts a booked follow-up as in force, also without a pending instruction', async () => {
+    await seedFlagged();
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(NEW_APPOINTMENT_ID)
+      .update({
+        bookingKind: 'follow_up'
+      });
+    await state(PENDING_ID, {
+      updatedAt: EARLIER,
+      activeFollowUpAppointmentId: NEW_APPOINTMENT_ID
+    });
+    await state(OLD_ID, { sourceAppointmentId: OLD_APPOINTMENT_ID });
+    expect(await survivor()).toMatchObject({
+      activeFollowUpAppointmentId: NEW_APPOINTMENT_ID
+    });
+  });
+
+  it.each([
+    ['the new record', REQUESTED_AT, EARLIER, NEW_APPOINTMENT_ID],
+    ['the archived record', EARLIER, REQUESTED_AT, OLD_APPOINTMENT_ID]
+  ])(
+    'keeps the newer of two finished ones: %s',
+    async (_name, pendingAt, oldAt, source) => {
+      await seedFlagged();
+      await state(PENDING_ID, {
+        sourceAppointmentId: NEW_APPOINTMENT_ID,
+        updatedAt: pendingAt
+      });
+      await state(OLD_ID, {
+        sourceAppointmentId: OLD_APPOINTMENT_ID,
+        updatedAt: oldAt
+      });
+      expect(await survivor()).toMatchObject({ sourceAppointmentId: source });
+    }
+  );
+
+  it.each([
+    ['an unreadable instruction', { required: 'yes' }],
+    ['no readable time on a finished one', { updatedAt: 'yesterday' }]
+  ])('still leaves it to a person: %s', async (_name, broken) => {
+    await seedFlagged();
+    await state(PENDING_ID, {});
+    await state(OLD_ID, broken);
+    await expectRejectedUnchanged(
+      confirmCommand(),
+      'PATIENT_MERGE_FOLLOW_UPS_CONFLICT'
+    );
+  });
+
+  const OTHER_ID = 'patient_relink_archived_other';
+  const seedOther = async (data: Record<string, unknown> = {}) => {
+    await patientDoc(OTHER_ID).set({
+      patientId: OTHER_ID,
+      name: '合成患者丙',
+      archivedAt: ARCHIVE_AT,
+      ...data
+    });
+    await patientDoc(PENDING_ID).update({
+      pendingArchivedPatientIds: [OLD_ID, OTHER_ID]
+    });
+  };
+
+  it('keeps asking about another archived record nobody answered yet', async () => {
+    await seedFlagged();
+    await seedOther();
+    await retention.confirmArchivedIdentity(confirmCommand());
+    expect(await patientData(OLD_ID)).toMatchObject({
+      identityReviewRequired: true,
+      pendingArchivedPatientIds: [OTHER_ID]
+    });
+    expect(await appointmentData(NEW_APPOINTMENT_ID)).toMatchObject({
+      patientId: OLD_ID,
+      identityReviewRequired: true
+    });
+    // The manager finds the patient again, with the one candidate left.
+    expect((await retention.identityReviews()).patients).toMatchObject([
+      { patientId: OLD_ID }
+    ]);
+    expect(
+      (await retention.identityCandidates(OLD_ID)).candidates
+    ).toMatchObject([{ patientId: OTHER_ID }]);
+  });
+
+  it('finds what the archived record was still asked about', async () => {
+    await seedFlagged();
+    await seedOther();
+    await patientDoc(PENDING_ID).update({
+      pendingArchivedPatientIds: [OLD_ID]
+    });
+    await patientDoc(OLD_ID).update({
+      identityReviewRequired: true,
+      pendingArchivedPatientIds: [OTHER_ID, PENDING_ID]
+    });
+    await retention.confirmArchivedIdentity(confirmCommand());
+    expect(await patientData(OLD_ID)).toMatchObject({
+      identityReviewRequired: true,
+      pendingArchivedPatientIds: [OTHER_ID]
+    });
+  });
+
+  it.each([
+    ['joined to somebody else', { retiredIntoPatientId: 'patient_elsewhere' }],
+    ['no longer archived', { archivedAt: FieldValue.delete() }],
+    ['deleted', undefined],
+    ['answered before', {}]
+  ])('asks nothing more once the last one is %s', async (name, change) => {
+    await seedFlagged();
+    await seedOther();
+    if (change === undefined) await patientDoc(OTHER_ID).delete();
+    else if (Object.keys(change).length > 0)
+      await patientDoc(OTHER_ID).update(change);
+    else
+      await patientDoc(OLD_ID).update({
+        rejectedArchivedPatientIds: [OTHER_ID]
+      });
+    // A mark from an earlier visit goes too, with the patient's own.
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(OLD_APPOINTMENT_ID)
+      .update({ identityReviewRequired: true });
+    await retention.confirmArchivedIdentity(confirmCommand());
+    const patient = await patientData(OLD_ID);
+    expect(patient, name).not.toHaveProperty('identityReviewRequired');
+    expect(patient).not.toHaveProperty('pendingArchivedPatientIds');
+    for (const id of [NEW_APPOINTMENT_ID, OLD_APPOINTMENT_ID])
+      expect(await appointmentData(id)).not.toHaveProperty(
+        'identityReviewRequired'
+      );
+  });
+});
+
 describe('stale or unsafe confirmations fail closed and change nothing', () => {
   it.each([
     [NEW_APPOINTMENT_ID, OLD_ID],

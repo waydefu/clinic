@@ -5,6 +5,7 @@ import {
   APPOINTMENT_STATUS_LABELS,
   assertUtcTimestamp,
   DomainError,
+  followUpActivePointerId,
   isUtcIsoTimestamp,
   OPEN_STATUSES,
   parsePatientBookingGuard,
@@ -12,6 +13,7 @@ import {
   planRetentionCalendarProjections,
   planRetentionOperation,
   RETENTION_EXPIRY_REASON_CODE,
+  resolveEffectiveFollowUpState,
   RETENTION_EXPIRY_SYSTEM_ACTOR_REF,
   type PlannedRetentionCalendarJob,
   type ApprovedBusinessDeliveryPolicy,
@@ -42,6 +44,7 @@ import {
   type DocumentSnapshot,
   type Firestore,
   type Query,
+  type QuerySnapshot,
   type Transaction
 } from 'firebase-admin/firestore';
 
@@ -77,6 +80,10 @@ export interface PendingDeletionPage extends PendingPatientDeletionResponse {
 /** Most rows one patient search, or the identity review list, returns. */
 export const MAX_PATIENT_SEARCH = 20;
 const IDENTITY_REVIEW_READ_SIZE = 100;
+/** Most records whose bookings one opening of that list looks up. */
+export const MAX_IDENTITY_REVIEW_CHECKS = 200;
+/** Most pages it reads of each ordering, archived records included. */
+const MAX_IDENTITY_REVIEW_PAGES = 10;
 /** A literal here, so the index matrix check can read the composite queries. */
 const PATIENTS: typeof PATIENT_COLLECTIONS.patients = 'patients';
 
@@ -928,18 +935,47 @@ export class FirestoreBusinessRetentionRepository {
     return { patients: rows, hasMore: matches.size > MAX_PATIENT_SEARCH };
   }
 
-  /** New records flagged for identity review (待櫃台確認), newest first. */
+  /**
+   * New records flagged for identity review (待櫃台確認), newest first, that
+   * still have a booking carrying the mark: the counter answers on that booking,
+   * whatever its status, so a record without one has nothing to be asked about.
+   */
   public async identityReviews(): Promise<PatientIdentityReviewsResponse> {
     const waiting = new Map<string, Record<string, unknown>>();
-    // Archived records are skipped, so keep reading until the list is full
-    // with one to spare, or every flagged record has been read.
+    const seen = new Set<string>();
+    let checks = 0;
+    let unread = false;
+    const hasMarkedBooking = async (patientId: string): Promise<boolean> => {
+      const { docs } = await this.db
+        .collection(COLLECTIONS.appointments)
+        .where('patientId', '==', patientId)
+        .get();
+      return docs.some((row) => row.data()['identityReviewRequired'] === true);
+    };
+    // Archived records and those without a booking are skipped, so keep reading
+    // until the list is full with one to spare, every flagged record has been
+    // read, or this opening has read enough.
     const collect = async (query: Query): Promise<void> => {
       let page = query.limit(IDENTITY_REVIEW_READ_SIZE);
-      while (waiting.size <= MAX_PATIENT_SEARCH) {
+      for (let pages = 0; waiting.size <= MAX_PATIENT_SEARCH; pages += 1) {
+        if (unread || pages === MAX_IDENTITY_REVIEW_PAGES) {
+          unread = true;
+          return;
+        }
         const { docs } = await page.get();
-        for (const row of docs)
-          if (!hasArchivedAt(row.data()) && !waiting.has(row.id))
-            waiting.set(row.id, row.data());
+        const active = docs.filter(
+          (row) => !seen.has(row.id) && !hasArchivedAt(row.data())
+        );
+        const asked = active.slice(0, MAX_IDENTITY_REVIEW_CHECKS - checks);
+        checks += asked.length;
+        for (const row of asked) seen.add(row.id);
+        const marked = await Promise.all(
+          asked.map((row) => hasMarkedBooking(row.id))
+        );
+        asked.forEach((row, index) => {
+          if (marked[index] === true) waiting.set(row.id, row.data());
+        });
+        if (asked.length < active.length) unread = true;
         const last = docs.at(-1);
         if (last === undefined || docs.length < IDENTITY_REVIEW_READ_SIZE)
           return;
@@ -966,7 +1002,7 @@ export class FirestoreBusinessRetentionRepository {
           label: displayLabel(data),
           detail: `建立時間：${taipeiMinute(stringField(data, 'createdAt') ?? '')}`
         })),
-      hasMore: waiting.size > MAX_PATIENT_SEARCH
+      hasMore: waiting.size > MAX_PATIENT_SEARCH || unread
     };
   }
 
@@ -1100,9 +1136,14 @@ export class FirestoreBusinessRetentionRepository {
       const archivedState = await transaction.get(states.doc(archivedId));
 
       // Two follow-up states are never merged by guesswork.
-      if (provisionalState.exists && archivedState.exists) {
-        throw new ConflictError(undefined, 'PATIENT_MERGE_FOLLOW_UPS_CONFLICT');
-      }
+      const keepsProvisionalState =
+        provisionalState.exists &&
+        (!archivedState.exists ||
+          (await this.survivingFollowUpState(
+            transaction,
+            { state: archivedState, appointments: archivedAppointments },
+            { state: provisionalState, appointments: provisionalAppointments }
+          )) === provisionalState);
       const activeIds = [
         ...new Set([
           ...guardAppointmentIds(archivedGuard),
@@ -1157,6 +1198,37 @@ export class FirestoreBusinessRetentionRepository {
         throw new ConflictError(undefined, 'PATIENT_MERGE_BOOKING_LIMIT');
       }
 
+      // What staff said about other archived records stays with the survivor.
+      const listed = (field: (typeof PATIENT_REFERENCE_LISTS)[number]) =>
+        [
+          ...new Set([
+            ...stringArrayField(archived, field),
+            ...stringArrayField(provisional, field)
+          ])
+        ].filter((id) => id !== archivedId && id !== provisionalId);
+      const rejected = listed('rejectedArchivedPatientIds');
+      // So does what nobody has answered yet, as far as it can still be asked.
+      const unanswered = listed('pendingArchivedPatientIds').filter(
+        (id) => !rejected.includes(id)
+      );
+      const pending = (
+        unanswered.length === 0
+          ? []
+          : await transaction.getAll(
+              ...unanswered.map((id) => patients.doc(id))
+            )
+      ).flatMap((row) =>
+        row.exists &&
+        hasArchivedAt(row.data()) &&
+        row.data()?.['retiredIntoPatientId'] === undefined
+          ? [row.id]
+          : []
+      );
+      const settled =
+        pending.length === 0
+          ? { identityReviewRequired: FieldValue.delete() }
+          : {};
+
       const response: PatientIdentityConfirmedResponse = {
         patientId: archivedId,
         provisionalPatientId: provisionalId,
@@ -1169,13 +1241,6 @@ export class FirestoreBusinessRetentionRepository {
         patientFlaggedAtOf(archived) === undefined ? provisional : archived;
       const flaggedAt = patientFlaggedAtOf(flagSource);
       const flagReason = patientFlagReasonOf(flagSource);
-      // So does what staff said about other archived records.
-      const rejected = [
-        ...new Set([
-          ...stringArrayField(archived, 'rejectedArchivedPatientIds'),
-          ...stringArrayField(provisional, 'rejectedArchivedPatientIds')
-        ])
-      ].filter((id) => id !== archivedId && id !== provisionalId);
       transaction.update(archivedRef, {
         archivedAt: FieldValue.delete(),
         archivedByRef: FieldValue.delete(),
@@ -1188,17 +1253,24 @@ export class FirestoreBusinessRetentionRepository {
         ...(rejected.length === 0
           ? {}
           : { rejectedArchivedPatientIds: rejected }),
+        ...(pending.length === 0
+          ? { ...settled, pendingArchivedPatientIds: FieldValue.delete() }
+          : {
+              identityReviewRequired: true,
+              pendingArchivedPatientIds: pending
+            }),
         updatedAt: command.now
       });
       for (const appointment of archivedAppointments.docs) {
         transaction.update(appointment.ref, {
-          patientArchived: FieldValue.delete()
+          patientArchived: FieldValue.delete(),
+          ...settled
         });
       }
       for (const appointment of provisionalAppointments.docs) {
         transaction.update(appointment.ref, {
           patientId: archivedId,
-          identityReviewRequired: FieldValue.delete()
+          ...settled
         });
       }
       for (const followUp of provisionalFollowUps.docs) {
@@ -1211,7 +1283,7 @@ export class FirestoreBusinessRetentionRepository {
         });
         transaction.delete(provisionalGuard.ref);
       }
-      if (provisionalState.exists) {
+      if (keepsProvisionalState) {
         const moved = provisionalState.data() ?? {};
         const contact = moved.contact as
           Readonly<Record<string, unknown>> | null | undefined;
@@ -1224,8 +1296,8 @@ export class FirestoreBusinessRetentionRepository {
             : {}),
           updatedAt: command.now
         });
-        transaction.delete(provisionalState.ref);
       }
+      if (provisionalState.exists) transaction.delete(provisionalState.ref);
       // The provisional record is retired, never deleted: it stays archived so
       // normal reads, lookups and return sessions ignore it, it points at its
       // survivor, and it cannot be restored. Its recovery boundary matches the
@@ -1267,6 +1339,64 @@ export class FirestoreBusinessRetentionRepository {
       });
       return response;
     });
+  }
+
+  /**
+   * Which of two follow-up states stays when two records turn out to be one
+   * person (OWNER-ANSWERS-2026-12-28): the one still in force, or the newer one
+   * when both are finished. Two in force, or one that cannot be read, is for a
+   * person to settle.
+   */
+  private async survivingFollowUpState(
+    transaction: Transaction,
+    ...sides: readonly {
+      readonly state: DocumentSnapshot;
+      readonly appointments: QuerySnapshot;
+    }[]
+  ): Promise<DocumentSnapshot | undefined> {
+    const read = await Promise.all(
+      sides.map(async ({ state, appointments }) => {
+        const activeId = followUpActivePointerId(state.data());
+        const active =
+          activeId === undefined
+            ? undefined
+            : (appointments.docs.find(({ id }) => id === activeId) ??
+              (await transaction.get(
+                this.db.collection(COLLECTIONS.appointments).doc(activeId)
+              )));
+        const effective = resolveEffectiveFollowUpState(
+          state.data(),
+          state.id,
+          active?.data()
+        );
+        const updatedAt = stringField(state.data(), 'updatedAt');
+        return {
+          state,
+          inForce:
+            effective.kind === 'resolved'
+              ? effective.state.required ||
+                effective.state.activeFollowUpAppointmentId !== undefined
+              : undefined,
+          at:
+            updatedAt !== undefined && isUtcIsoTimestamp(updatedAt)
+              ? Date.parse(updatedAt)
+              : undefined
+        };
+      })
+    );
+    const inForce = read.filter((side) => side.inForce === true);
+    if (
+      read.some((side) => side.inForce === undefined) ||
+      inForce.length > 1 ||
+      (inForce.length === 0 && read.some((side) => side.at === undefined))
+    )
+      throw new ConflictError(undefined, 'PATIENT_MERGE_FOLLOW_UPS_CONFLICT');
+    return (
+      inForce[0] ??
+      read.reduce((kept, side) =>
+        (side.at ?? 0) > (kept.at ?? 0) ? side : kept
+      )
+    ).state;
   }
 
   public async permanentlyDelete(

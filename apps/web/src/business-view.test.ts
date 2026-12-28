@@ -6,6 +6,7 @@ import {
   createLatestGuard,
   initializeBusinessView,
   listNote,
+  reviewsNote,
   clearBusinessWriteIdempotencyKey,
   clearBusinessWriteIdempotencyKeys,
   getBusinessWriteIdempotencyKey,
@@ -1356,6 +1357,17 @@ describe('清單沒列完（OWNER-ANSWERS-2026-12-27）', () => {
     expect(
       listNote({ patients: patients(count), hasMore }, '還有更多', '最多 20 筆')
     ).toBe(said);
+  });
+  it.each([
+    [0, undefined, '沒有待確認的新紀錄。'],
+    [0, false, '沒有待確認的新紀錄。'],
+    [0, true, '還有其他筆沒有列出來。'],
+    [3, true, '還有更多，這裡只列最新的 20 筆，處理完會接著顯示。'],
+    [3, false, '']
+  ])('waiting records: %i rows, hasMore %s', (count, hasMore, note) => {
+    expect(reviewsNote({ patients: Array(count).fill({}), hasMore })).toBe(
+      note
+    );
   });
 });
 
