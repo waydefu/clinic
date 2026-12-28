@@ -66,7 +66,10 @@ async function wipe(): Promise<void> {
     OUTBOX_COLLECTION,
     APPOINTMENTS_COLLECTION,
     FOLLOW_UPS_COLLECTION,
-    FOLLOW_UP_STATE_COLLECTION
+    FOLLOW_UP_STATE_COLLECTION,
+    // Whether a booking's patient is archived is read from here, also when
+    // another file left the patient.
+    'patients'
   ]) {
     const documents = await db.collection(collection).listDocuments();
     await Promise.all(documents.map((document) => document.delete()));

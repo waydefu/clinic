@@ -137,7 +137,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
     ): Promise<PublishedScheduleResult> => {
       const idempotencyDocument = await transaction.get(idempotencyRef);
       if (idempotencyDocument.exists) {
-        return this.replayOf(idempotencyDocument, request);
+        return this.replayOf(transaction, idempotencyDocument, request);
       }
 
       const current = await this.readPublished(transaction);
@@ -241,6 +241,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
   }
 
   private async replayOf(
+    transaction: Transaction,
     snapshot: DocumentSnapshot,
     request: SchedulePublicationRequest
   ): Promise<PublishedScheduleResult> {
@@ -254,10 +255,11 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
         'The schedule idempotency replay is unreadable.'
       );
     }
-    const audit = await this.db
-      .collection(COLLECTIONS.auditEvents)
-      .doc(`audit_schedule_v${publishedVersion}`)
-      .get();
+    const audit = await transaction.get(
+      this.db
+        .collection(COLLECTIONS.auditEvents)
+        .doc(`audit_schedule_v${publishedVersion}`)
+    );
     const event = AuditEventV2Schema.parse(audit.data());
     const slotCount =
       event.after !== null &&

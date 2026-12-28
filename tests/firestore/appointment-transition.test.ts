@@ -143,6 +143,18 @@ describe('appointment transitions in a Firestore transaction', () => {
     expect((await patientGuardState()).exists).toBe(false);
   });
 
+  it('leaves a slot that is already somebody else’s to them', async () => {
+    await db
+      .collection(COLLECTIONS.slots)
+      .doc(SLOT_A)
+      .update({ reservationId: 'appointment_other' });
+    await transition('cancel');
+    expect((await appointmentState())?.['status']).toBe('cancelled');
+    expect((await slotState(SLOT_A))?.['reservationId']).toBe(
+      'appointment_other'
+    );
+  });
+
   it.each(['cancel', 'no_show'] as const)(
     'clears the active follow-up pointer when that follow-up ends by %s',
     async (kind) => {
