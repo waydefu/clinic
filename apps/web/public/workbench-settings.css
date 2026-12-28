@@ -634,17 +634,20 @@
   order: -1;
 }
 
-/* 同一句已經寫在底部那一塊：頂端這一份只留給報讀（admin-bootstrap.js 的 aside）。 */
-#status[data-aside] {
-  border: 0;
-  clip-path: inset(50%);
-  height: 1px;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-  position: absolute;
-  white-space: nowrap;
-  width: 1px;
+/* 同一句已經寫在底部那一塊：頂端這一份只留給報讀（admin-bootstrap.js 的 aside）。畫面很矮時那一塊
+   不黏著（下面同一個條件），會捲出去：頂端照常看得到。 */
+@media not all and (max-width: 48rem) and (max-height: 40rem) {
+  #status[data-aside] {
+    border: 0;
+    clip-path: inset(50%);
+    height: 1px;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
 }
 
 /* 公告沒讀到：空的表單看起來像真的沒有公告，只留那一句。 */

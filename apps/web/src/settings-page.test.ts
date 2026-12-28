@@ -21,7 +21,6 @@ function fakeNode(): any {
     toggleAttribute() {},
     contains: () => false,
     getBoundingClientRect: () => ({ top: 0, bottom: 0 }),
-    scrollIntoView() {},
     addEventListener() {},
     append() {},
     replaceChildren() {},

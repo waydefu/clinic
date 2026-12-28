@@ -975,9 +975,8 @@ function writeMessage(text, tone = 'info', anchorId, retry, aside = false) {
 /**
  * 送出一個動作：按鈕停用、寫結果、沒做成時附「重試」。`about` 是對誰做的（「林淑芬
  * 12月28日（一）10:00」，或只有名字）：沒做成的那一句前面加上它，同時在做兩位時才分得出來。
- * 按下去的時候就要算好；等的時候可能改了時間或被刪掉。`shownElsewhere(error)`：沒做成的原因
- * 已經寫在別處，按鈕旁邊不再寫，頂端只留給報讀。`besideOnly(line)`：只寫在按鈕旁邊，頂端只留
- * 給報讀，所以要給它「把那一句捲進畫面」的做法。
+ * 按下去的時候就要算好；等的時候可能改了時間或被刪掉。`shownElsewhere()`：沒做成的原因
+ * 已經寫在別處，按鈕旁邊不再寫，頂端只留給報讀。
  */
 async function runUiAction({
   control,
@@ -988,8 +987,7 @@ async function runUiAction({
   action,
   onSuccess,
   failureMessage,
-  shownElsewhere,
-  besideOnly
+  shownElsewhere
 }) {
   // 底部的條和頂端的訊息會因為多一句、少一句變高變矮：眼前的內容不動，按鈕留在手指底下。
   const steady = (change) =>
@@ -1059,20 +1057,17 @@ async function runUiAction({
             action,
             onSuccess,
             failureMessage,
-            shownElsewhere,
-            besideOnly
+            shownElsewhere
           });
   const { error } = outcome;
-  let aside;
   steady(() => {
     const said =
       failureMessage === undefined
         ? named(about, error.message, '：')
         : named(about, failureMessage(error));
-    const elsewhere = shownElsewhere?.(error) === true;
+    const elsewhere = shownElsewhere?.() === true;
     // 等的時候換到別頁：寫著原因的地方看不到，頂端照常寫。
-    aside =
-      (elsewhere || besideOnly) && elements[activePanel]?.contains(control);
+    const aside = elsewhere && elements[activePanel]?.contains(control);
     message(said, 'error', elsewhere ? undefined : anchorId, retry, aside);
   });
   // 可以重試時焦點給「重試」：先前從 body 要按 33 次 Tab 才到（WS-2）。
@@ -1080,8 +1075,6 @@ async function runUiAction({
     retry &&
       (elements[anchorId] ?? elements.status).querySelector('.inline-retry')
   );
-  // 還完焦點才捲：還焦點也會捲。
-  if (aside) besideOnly?.(elements[anchorId]);
   // 409：別台已改過資料，立刻重讀，畫面才不會停在舊狀態。
   void sync?.afterFailure(error);
   return false;
