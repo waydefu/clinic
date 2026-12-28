@@ -32,6 +32,22 @@ function unchanged(before: DocumentSnapshot, after: DocumentSnapshot): boolean {
   );
 }
 
+/**
+ * The mirrors of one event, first the one with what a sync read last. A new
+ * pseudonym key gives an event one more when it changes.
+ */
+export function newestFirst(
+  mirrors: readonly DocumentSnapshot[]
+): readonly DocumentSnapshot[] {
+  const updatedAt = (mirror: DocumentSnapshot) => {
+    const at: unknown = mirror.get('updatedAt');
+    return typeof at === 'string' ? at : '';
+  };
+  return [...mirrors].sort((one, other) =>
+    updatedAt(other).localeCompare(updatedAt(one))
+  );
+}
+
 const OPEN_CANDIDATE_STATUSES: readonly string[] = [
   'pending',
   'conflict',

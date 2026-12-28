@@ -3,6 +3,7 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { calendarEventIdForAppointment } from '@beauessence/domain';
+import { takeoverClaimId } from '@beauessence/domain/calendar-takeover.node';
 import { ClinicCalendarReviewApplicationService } from '../../apps/api/src/calendar/clinic-calendar-review.application-service.js';
 import {
   COLLECTIONS,
@@ -71,7 +72,11 @@ let calendarAnswer: number | undefined;
 /** What reading a deleted event, or this many events that are there, gets. */
 let deletedAnswer: number;
 let missedReads: number;
+/** How many updates of an event Google makes without saying anything. */
+let silentWrites: number;
 let oldestToken: number;
+/** What the ids of the mirrors are made with. */
+let pseudonymKey: string;
 /** What the alert about failed Calendar attempts looks at. */
 let metrics: InMemoryWorkerMetrics;
 
@@ -149,7 +154,10 @@ function request(url: string, method = 'GET', body = '{}') {
   }
   if (method === 'POST' && stored !== undefined) return reply(409);
   save(id, { ...stored, ...sent, status: 'confirmed' });
-  return reply(200, google.get(id)!.event);
+  if (method === 'POST' || silentWrites === 0)
+    return reply(200, google.get(id)!.event);
+  silentWrites -= 1;
+  return { status: 200, text: '' };
 }
 
 async function deliver(): Promise<void> {
@@ -184,10 +192,7 @@ async function sync(): Promise<void> {
         return Promise.resolve(new Response(text, { status }));
       }
     ),
-    new FirestoreCalendarSyncRepository(
-      db,
-      'synthetic-pseudonym-key-32-characters-min'
-    )
+    new FirestoreCalendarSyncRepository(db, pseudonymKey)
   ).run(iso(now));
 }
 
@@ -196,8 +201,8 @@ const openCards = async () =>
   (await cards().where('status', '==', 'pending').get()).docs.map((card) =>
     card.data()
   );
-async function refuse() {
-  const [card] = await openCards();
+async function refuse(refused?: Record<string, unknown>) {
+  const card = refused ?? (await openCards())[0];
   const candidateId = String(card!['candidateId']);
   await expect(
     new ClinicCalendarReviewApplicationService(
@@ -210,7 +215,10 @@ async function refuse() {
     ).tryReview({
       candidateId,
       action: 'reject',
-      command: { idempotencyKey: `refuse_${candidateId}`, expectedVersion: 1 },
+      command: {
+        idempotencyKey: `refuse_${candidateId}`,
+        expectedVersion: Number(card!['expectedVersion'])
+      },
       authentication: { actorId: 'manager_001', actorRole: 'manager' }
     })
   ).resolves.toMatchObject({ candidate: { status: 'rejected' } });
@@ -299,7 +307,9 @@ beforeEach(async () => {
   calendarAnswer = undefined;
   deletedAnswer = 404;
   missedReads = 0;
+  silentWrites = 0;
   oldestToken = 0;
+  pseudonymKey = 'p'.repeat(32);
   metrics = new InMemoryWorkerMetrics(() => now);
   now = Date.parse('2029-12-20T08:00:00.000Z');
   await booking().set({
@@ -933,6 +943,117 @@ describe('a refusal while the event is something no sync has read', () => {
         status: 'pending',
         sourceVersion: 0
       });
+    await deliver();
+    expect(starts()).toBe(BOOKED);
+  });
+});
+
+describe('an update that Google made without saying so', () => {
+  it('is not made again over what staff changed since, before they are asked', async () => {
+    await deliver();
+    await sync();
+    await booking().update({ status: 'completed' });
+    const job = await queueForClinic('outbox_completed');
+    silentWrites = 1;
+    await deliver();
+    change(at(REFUSED));
+    await sync();
+    await deliver();
+    await sync();
+    expect(starts()).toBe(REFUSED);
+    expect(await openCards()).toMatchObject([
+      { kind: 'update_appointment', startsAt: REFUSED }
+    ]);
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      attempts: 1
+    });
+  });
+});
+
+/**
+ * An event that changes after the pseudonym key did has two mirrors. Which of
+ * them Firestore lists first depends on the keys, so both orders are tried.
+ */
+describe.each([
+  ['p'.repeat(32), 'q'.repeat(32)],
+  ['q'.repeat(32), 'p'.repeat(32)]
+])('a refusal once the pseudonym key %s became %s', (before, after) => {
+  const TYPED = 'handmade0001';
+  const LATER = '2030-01-02T06:00:00.000Z';
+
+  /** The booking has had its event moved, and staff were asked with a new key. */
+  async function movedUnderNewKey() {
+    pseudonymKey = after;
+    change(at(LATER));
+    await sync();
+    return (await openCards()).find(({ startsAt }) => startsAt === LATER)!;
+  }
+
+  beforeEach(async () => {
+    pseudonymKey = before;
+    await deliver();
+    await sync();
+  });
+
+  it('of an earlier card is left to the card of the last change', async () => {
+    change(at(REFUSED));
+    await sync();
+    const [earlier] = await openCards();
+    const card = await movedUnderNewKey();
+    const job = await refuse(earlier);
+    await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      lastError: NOT_SENT
+    });
+    expect(starts()).toBe(LATER);
+
+    await refuse(card);
+    await deliver();
+    expect(starts()).toBe(BOOKED);
+  });
+
+  it('about a typed event that was given up is left to the card about our own', async () => {
+    const link = {
+      appointmentId: APPOINTMENT,
+      candidateId: 'candidate_001',
+      sourceId: SOURCE,
+      externalEventId: TYPED
+    };
+    await db
+      .collection('calendar_event_takeover_events')
+      .doc(takeoverClaimId(SOURCE, TYPED))
+      .set({ ...link, claimedAt: iso(now) });
+    const takeover = db.collection('calendar_event_takeovers').doc(APPOINTMENT);
+    await takeover.set({
+      ...link,
+      etagAtLink: '"r1"',
+      state: 'taken_over',
+      lastEtag: '"r1"',
+      linkedBy: 'manager_001',
+      linkedAt: iso(now),
+      updatedAt: iso(now)
+    });
+    save(TYPED, { summary: 'typed', ...at(REFUSED) });
+    await sync();
+    const [typed] = await openCards();
+    expect(typed).toMatchObject({ kind: 'update_appointment' });
+    await takeover.update({
+      state: 'manual_required',
+      manualReason: 'event_gone'
+    });
+
+    const card = await movedUnderNewKey();
+    const job = await refuse(typed);
+    await deliver();
+    expect(await read(job)).toMatchObject({
+      status: 'completed',
+      lastError: NOT_SENT
+    });
+    expect(starts()).toBe(LATER);
+
+    await refuse(card);
     await deliver();
     expect(starts()).toBe(BOOKED);
   });

@@ -48,7 +48,8 @@ import {
 } from './calendar-port.js';
 import {
   currentCandidates,
-  isOpenCandidate
+  isOpenCandidate,
+  newestFirst
 } from './calendar-sync/calendar-pilot-reconcile-store.js';
 import { isDeletionEtag } from './calendar-sync/deletion-etag.js';
 import { findTakeover } from './calendar-sync/takeover-link.js';
@@ -431,13 +432,14 @@ export class OutboxProcessor {
     let reviewed: string | undefined = storedText(card, 'expectedEtag');
     const mirrorId = storedText(card, 'mirrorId');
     if (reviewed === '' || mirrorId === '') return 'write';
-    // Before the event, so that it never knows a later version than the event.
-    let mirror: DocumentSnapshot | undefined = await this.db
-      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
-      .doc(mirrorId)
-      .get();
-    const sourceId = storedText(mirror.data(), 'sourceId');
-    let eventId = storedText(mirror.data(), 'externalEventId');
+    const decided = (
+      await this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+        .doc(mirrorId)
+        .get()
+    ).data();
+    const sourceId = storedText(decided, 'sourceId');
+    let eventId = storedText(decided, 'externalEventId');
     if (eventId === '') return 'write';
     if (
       eventId !== job.idempotencyKey &&
@@ -449,14 +451,14 @@ export class OutboxProcessor {
       // that this job writes instead, which staff may have changed since.
       eventId = job.idempotencyKey;
       reviewed = undefined;
-      const mirrors = await this.db
-        .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
-        .where('sourceId', '==', sourceId)
-        .where('externalEventId', '==', eventId)
-        .limit(1)
-        .get();
-      mirror = mirrors.docs[0];
     }
+    // Before the event, so that it never knows a later version than the event.
+    const mirrors = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .where('sourceId', '==', sourceId)
+      .where('externalEventId', '==', eventId)
+      .get();
+    const [mirror] = newestFirst(mirrors.docs);
     const event = await this.calendar.readEventState(eventId, options);
     if (reviewed !== undefined && event.etag === reviewed) return 'write';
     // Never made, as far as anybody can tell.

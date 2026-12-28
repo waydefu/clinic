@@ -1072,8 +1072,17 @@ function askWhat(item, candidate, context) {
   );
   for (const row of ask.querySelectorAll('button'))
     row.addEventListener('click', async () => {
+      const { height } = row.getBoundingClientRect();
+      // 第一次按要等檔案：網路慢時不寫出來，看起來就像沒按到。
+      const unlock = lockButton(row, '正在打開…', row.querySelector('small'));
+      if (unlock === undefined) return;
+      // 字變短了也留著原來的高度，下面的卡片才不會往上跳。
+      row.style.minHeight = `${height}px`;
       try {
-        const loaded = await loadSteps();
+        const loaded = await loadSteps().finally(() => {
+          unlock();
+          row.style.minHeight = '';
+        });
         // 等檔案的時候清單可能重讀過：不為舊的卡片打開。
         if (row.isConnected && !root.querySelector('dialog[open]'))
           loaded.open(candidate, row.dataset.ask, context);
@@ -1437,7 +1446,9 @@ async function candidateFailed(candidate, error, button) {
   const next = cardsAfter(candidate.candidateId);
   // 伺服器給了明確原因（例如時段已過）就照實說，不走「請通知維護者」。
   const serverReason = error.reason && error.message;
-  let message = '這筆剛被別人處理或更新過。清單已重新讀取，請看過再按。';
+  let message = serverReason
+    ? `${serverReason}資料沒有變。`
+    : '這筆剛被別人處理或更新過。清單已重新讀取，請看過再按。';
   leaveResult(candidateCard(candidate.candidateId), message, 'error');
   try {
     await renderApplication();
