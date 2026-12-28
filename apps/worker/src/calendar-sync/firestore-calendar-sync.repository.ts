@@ -144,6 +144,15 @@ function authoritativeFields(
     : undefined;
 }
 
+/** The link on a mirror; an unreadable one counts as none. */
+function mirrorLink(
+  data: Record<string, unknown> | undefined
+): string | undefined {
+  return CalendarPilotMirrorRecordSchema.shape.linkId.safeParse(
+    data?.['linkId']
+  ).data;
+}
+
 /** What still parses in a mirror that failed as a whole; never throws. */
 function salvageMirror(
   sourceId: string,
@@ -159,7 +168,6 @@ function salvageMirror(
   const status = fields.externalStatus.safeParse(raw['externalStatus']);
   const version = fields.sourceVersion.safeParse(raw['sourceVersion']);
   const parsed = fields.parsed.safeParse(raw['parsed']);
-  const linkId = fields.linkId.safeParse(raw['linkId']);
   return {
     mirrorId: '',
     sourceId,
@@ -170,9 +178,6 @@ function salvageMirror(
     parsed: parsed.success
       ? parsed.data
       : { ok: false, errors: ['title_missing'] },
-    ...(linkId.success && linkId.data !== undefined
-      ? { linkId: linkId.data }
-      : {}),
     // Unknown counts as edited here, so a later change is reviewed as a
     // conflict instead of as a plain update.
     localDirty: raw['localDirty'] !== false,
@@ -332,23 +337,47 @@ export class FirestoreCalendarSyncRepository
       .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
       .where('sourceId', '==', sourceId)
       .where('externalEventId', '==', externalEventId)
-      .limit(1)
       .get();
-    if (query.empty) return undefined;
+    // A new pseudonym key gives an event one more mirror when it changes. The
+    // newest says what Google said last, but the link may be on another one:
+    // staff can still decide a card they had before.
+    const updatedAt = (mirror: DocumentSnapshot) => {
+      const at: unknown = mirror.get('updatedAt');
+      return typeof at === 'string' ? at : '';
+    };
+    const [newest, ...others] = query.docs.sort((one, other) =>
+      updatedAt(other).localeCompare(updatedAt(one))
+    );
+    if (newest === undefined) return undefined;
+    const links = new Map(
+      [newest, ...others].map((mirror) => [
+        mirror.id,
+        mirrorLink(mirror.data())
+      ])
+    );
+    const linkId = [...links.values()].find((link) => link !== undefined);
+    const ofEvent = {
+      links,
+      ...(linkId === undefined ? {} : { linkId }),
+      ...(others.some(
+        (mirror) =>
+          mirror.get('linkId') !== undefined &&
+          links.get(mirror.id) === undefined
+      )
+        ? { isLinkUnclear: true as const }
+        : {})
+    };
     // An unreadable stored mirror keeps the fields that still parse, so a
     // deleted event is not mistaken for one never seen; the next commit
     // rewrites it. The read itself still fails on a storage error above.
-    const data: unknown = query.docs[0]!.data();
+    const data: unknown = newest.data();
     const stored = CalendarPilotMirrorRecordSchema.safeParse(data);
     if (!stored.success) {
       warnUnreadableRecord('calendar_sync_mirror_unreadable');
-      return salvageMirror(sourceId, externalEventId, data);
+      return { ...salvageMirror(sourceId, externalEventId, data), ...ofEvent };
     }
-    const { linkId, ...mirror } = stored.data;
-    return {
-      ...mirror,
-      ...(linkId === undefined ? {} : { linkId })
-    };
+    const { linkId: _link, ...mirror } = stored.data;
+    return { ...mirror, ...ofEvent };
   }
 
   public async matchesManagedProjection(
@@ -789,8 +818,12 @@ export class FirestoreCalendarSyncRepository
             }));
         })
     );
-    const candidates = [...clinicEvents, ...busyEvents.flat()].filter(
-      ({ eventId }) => !listed.has(eventId)
+    // An event with a mirror of an earlier pseudonym key is found twice.
+    const events = [...clinicEvents, ...busyEvents.flat()];
+    const candidates = events.filter(
+      ({ eventId }, nth) =>
+        !listed.has(eventId) &&
+        nth === events.findIndex((event) => event.eventId === eventId)
     );
     // Only some are read on one day, those of visits that are over after the
     // others. Staff are asked about a deletion once, so an event that was read
@@ -932,33 +965,19 @@ export class FirestoreCalendarSyncRepository
       }
       // A review links or releases the mirror in its own transaction. Reading
       // the mirrors here keeps this rewrite from dropping that link.
-      const guardedMirrors = commit.mutations.filter(
-        (mutation) => mutation.mirrorGuard !== undefined
-      );
-      if (guardedMirrors.length > 0) {
-        const stored = new Map(
-          (
-            await transaction.getAll(
-              ...[
-                ...new Set(
-                  guardedMirrors.map((mutation) => mutation.mirror.mirrorId)
-                )
-              ].map((id) =>
-                this.db.collection(CALENDAR_PILOT_COLLECTIONS.mirrors).doc(id)
-              )
-            )
-          ).map((document) => [
-            document.id,
-            // Same reading as findMirror: an unreadable link counts as none.
-            CalendarPilotMirrorRecordSchema.shape.linkId.safeParse(
-              document.data()?.['linkId']
-            ).data
-          ])
+      const mirrorLinks = commit.mutations.flatMap((mutation) => [
+        ...(mutation.mirrorLinks ?? [])
+      ]);
+      if (mirrorLinks.length > 0) {
+        const stored = await transaction.getAll(
+          ...mirrorLinks.map(([id]) =>
+            this.db.collection(CALENDAR_PILOT_COLLECTIONS.mirrors).doc(id)
+          )
         );
+        // Same reading as findMirror: an unreadable link counts as none.
         if (
-          guardedMirrors.some(
-            ({ mirror, mirrorGuard }) =>
-              stored.get(mirror.mirrorId) !== mirrorGuard?.linkId
+          mirrorLinks.some(
+            ([, linkId], nth) => mirrorLink(stored[nth]?.data()) !== linkId
           )
         )
           throw new Error('Calendar mirror changed before sync commit.');

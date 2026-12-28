@@ -89,6 +89,9 @@ let deletedReads: Map<string, () => Response>;
 let syncFails: boolean;
 /** Whether Google takes a write and then answers that it is unavailable. */
 let writesUnanswered: boolean;
+/** What the ids of the mirrors and the cards are made with. */
+let pseudonymKey: string;
+let now: string;
 
 function put(id: string, change: Record<string, unknown>): GoogleEvent {
   revision += 1;
@@ -201,15 +204,15 @@ const runtime = () =>
     {
       CALENDAR_PILOT_RUNTIME_MODE: 'C1_SYNTHETIC_ADC',
       GOOGLE_CLOUD_PROJECT: 'beauessence-clinic-stg-c1a01',
-      CALENDAR_PILOT_PSEUDONYM_KEY: 'p'.repeat(32),
+      CALENDAR_PILOT_PSEUDONYM_KEY: pseudonymKey,
       CALENDAR_PILOT_WORKER_SERVICE_ACCOUNT_EMAIL: WORKER,
       GOOGLE_CALENDAR_AUTH: 'CLOUD_ADC',
       GOOGLE_CALENDAR_ID: 'synthetic-calendar-id'
     },
-    () => NOW,
+    () => now,
     syntheticOpenMaintenanceControl()
   );
-const run = () => runtime().run(NOW);
+const run = () => runtime().run(now);
 
 /** One whole reconciliation: does Google say what the clinic keeps? */
 async function reconcile(): Promise<boolean> {
@@ -253,6 +256,13 @@ async function decide(
 ) {
   const card = (await openCards()).find((data) => data['kind'] === kind);
   expect(card).toBeDefined();
+  return press(card, action);
+}
+
+function press(
+  card: Record<string, unknown> | undefined,
+  action: 'accept' | 'reject' | 'resolve_system'
+) {
   return calendar.reviewCandidate({
     candidateId: String(card?.['candidateId']),
     action,
@@ -417,6 +427,8 @@ beforeEach(async () => {
   listsDeletedEtags = true;
   goneStatus = 404;
   deletedReads = new Map();
+  pseudonymKey = 'p'.repeat(32);
+  now = NOW;
   syncFails = false;
   readsLimited = false;
   writesUnanswered = false;
@@ -2305,3 +2317,135 @@ describe('reconciling a booking while staff still have to decide', () => {
     );
   });
 });
+
+/**
+ * A new key names the mirrors anew, so an event that changes afterwards has two
+ * of them. Which of the two Firestore lists first depends on the keys, so both
+ * orders are tried.
+ */
+describe.each([
+  ['p'.repeat(32), 'q'.repeat(32)],
+  ['q'.repeat(32), 'p'.repeat(32)]
+])(
+  'an event read under two pseudonym keys, %s and then %s',
+  (before, after) => {
+    const kinds = [
+      ['a busy time', '[忙碌]', 'release_block'],
+      ['a booking', '[預約] A17', 'cancel_appointment']
+    ] as const;
+    const changeKey = () => {
+      pseudonymKey = after;
+      now = '2026-09-01T00:05:00.000Z';
+    };
+    /** Staff type it in Google, and it is read under the earlier key. */
+    const type = async (kind: string): Promise<void> => {
+      await publishSchedule();
+      put(EVENT_ID, {
+        status: 'confirmed',
+        summary: kind === 'release_block' ? '[忙碌] 會議' : TITLE,
+        ...time(NOON, HALF_PAST_NOON)
+      });
+      await run();
+    };
+    const kept = async (kind: string) =>
+      kind === 'release_block'
+        ? (await closures()).length
+        : (await db.collection('calendar_pilot_patient_guards').get()).size;
+
+    beforeEach(() => {
+      pseudonymKey = before;
+    });
+
+    it.each(kinds)(
+      'is asked about when %s is renamed and then deleted',
+      async (_name, summary, kind) => {
+        await type(kind);
+        await press((await openCards())[0], 'accept');
+        changeKey();
+        put(EVENT_ID, { summary });
+        await run();
+        remove(EVENT_ID);
+        await run();
+        expect(await openCards()).toMatchObject([
+          { kind, localRecordId: expect.any(String) }
+        ]);
+        expect(await kept(kind)).toBe(1);
+        await decide(kind, 'accept');
+        expect(await kept(kind)).toBe(0);
+      }
+    );
+
+    it.each(kinds)(
+      'is asked about when %s is added from a card of the earlier key',
+      async (_name, summary, kind) => {
+        await type(kind);
+        const [earlier] = await openCards();
+        changeKey();
+        put(EVENT_ID, { summary });
+        await run();
+        await press(earlier, 'accept');
+        expect(await kept(kind)).toBe(1);
+        remove(EVENT_ID);
+        await run();
+        await decide(kind, 'accept');
+        expect(await kept(kind)).toBe(0);
+      }
+    );
+
+    it.each(kinds)(
+      'is asked about when %s is added while its deletion is read',
+      async (_name, _summary, kind) => {
+        await type(kind);
+        const [earlier] = await openCards();
+        changeKey();
+        remove(EVENT_ID);
+        const written = vi.spyOn(
+          FirestoreCalendarSyncRepository.prototype,
+          'commitSync'
+        );
+        written.mockImplementationOnce(async function (
+          this: FirestoreCalendarSyncRepository,
+          commit
+        ) {
+          await press(earlier, 'accept');
+          written.mockRestore();
+          await this.commitSync(commit);
+        });
+        await expect(run()).rejects.toThrow('Calendar mirror changed');
+        await run();
+        await decide(kind, 'accept');
+        expect(await kept(kind)).toBe(0);
+      }
+    );
+
+    it('is not asked about once staff released it and it came back', async () => {
+      await type('release_block');
+      await decide('create_block', 'accept');
+      changeKey();
+      put(EVENT_ID, time(ONE_PM, HALF_PAST_ONE));
+      await run();
+      remove(EVENT_ID);
+      await run();
+      await decide('release_block', 'accept');
+      bringBack(EVENT_ID);
+      await run();
+      expect(await openCards()).toMatchObject([{ kind: 'create_block' }]);
+      remove(EVENT_ID);
+      await run();
+      expect(await openCards()).toEqual([]);
+    });
+
+    it('is still asked about when the link on its earlier mirror is unreadable', async () => {
+      await type('release_block');
+      await decide('create_block', 'accept');
+      const { docs } = await db.collection('calendar_pilot_mirrors').get();
+      changeKey();
+      await docs[0]!.ref.update({ linkId: 42 });
+      put(EVENT_ID, time(ONE_PM, HALF_PAST_ONE));
+      await run();
+      remove(EVENT_ID);
+      await run();
+      expect(await openCards()).toMatchObject([{ kind: 'release_block' }]);
+    });
+  }
+);

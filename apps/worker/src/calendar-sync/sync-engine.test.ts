@@ -52,6 +52,11 @@ class FakeReader implements CalendarEventReader {
   }
 }
 
+/** The links a commit expects on the mirrors of the event, as it read them. */
+const linksOf = (
+  mutation: CalendarSyncCommit['mutations'][number] | undefined
+) => [...(mutation?.mirrorLinks?.values() ?? [])];
+
 class MemoryRepository implements CalendarSyncRepository {
   public configuration: CalendarSyncConfiguration = {
     activeSourceId: 'source_a',
@@ -173,6 +178,13 @@ class MemoryRepository implements CalendarSyncRepository {
   >();
   public loadAdoptedBusy(linkId: string) {
     return Promise.resolve(this.adoptedBusy.get(linkId));
+  }
+  public isReleasedLink(linkId: string): Promise<boolean> {
+    return Promise.resolve(
+      this.adoptedBusy.get(linkId) === 'absent' &&
+        !this.projectionVersions.has(linkId) &&
+        !this.clinicAppointments.has(linkId)
+    );
   }
   public loadAuthoritativeAppointment(appointmentId: string): Promise<
     | {
@@ -1142,7 +1154,7 @@ describe('CalendarSyncEngine', () => {
       await run({ id: 'event-busy', etag: 'etag-3', status: 'cancelled' });
 
       const mutation = repository.commits.at(-1)?.mutations[0];
-      expect(mutation?.mirrorGuard).toEqual({ linkId: 'block_1' });
+      expect(linksOf(mutation)).toEqual(['block_1']);
       const adopted = {
         ok: true,
         kind: 'busy',
@@ -1273,9 +1285,9 @@ describe('CalendarSyncEngine', () => {
             expect(mirror).not.toHaveProperty('linkId');
             expect(candidate).not.toHaveProperty('localRecordId');
           }
-          expect(first.mirrorGuard).toEqual({ linkId: LINK });
+          expect(linksOf(first)).toEqual([LINK]);
           expect(first.releasedLinkIds).toEqual([LINK]);
-          expect(second.mirrorGuard).toEqual({});
+          expect(linksOf(second)).toEqual([undefined]);
         }
       );
 
@@ -1498,28 +1510,35 @@ describe('CalendarSyncEngine', () => {
     });
   });
 
-  it('does not guard a mirror kept under an earlier pseudonym key', async () => {
+  it('guards every mirror of an event under its own id, whatever key made it', async () => {
     const repository = new MemoryRepository();
-    const run = (etag: string) =>
-      new CalendarSyncEngine(
+    const run = async (etag: string) => {
+      await new CalendarSyncEngine(
         new FakeReader([
           { events: [appointment('event-1', etag)], nextSyncToken: etag }
         ]),
         repository
       ).run(NOW);
-    await run('etag-1');
-    expect(repository.commits.at(-1)?.mutations[0]?.mirrorGuard).toEqual({});
-    await run('etag-2');
-    expect(repository.commits.at(-1)?.mutations[0]?.mirrorGuard).toEqual({});
+      return repository.commits.at(-1)!.mutations[0]!;
+    };
+    const { mirror, ...first } = await run('etag-1');
+    expect(first.mirrorLinks).toEqual(new Map([[mirror.mirrorId, undefined]]));
+    repository.mirrors.set('event-1', { ...mirror, linkId: 'booking_1' });
+    expect((await run('etag-2')).mirrorLinks).toEqual(
+      new Map([[mirror.mirrorId, 'booking_1']])
+    );
 
-    // Its document has another id, so a guard would never match again.
     repository.configuration = {
       ...repository.configuration,
       pseudonymKey: 'another-synthetic-pseudonym-key'
     };
-    await run('etag-3');
-    expect(repository.commits.at(-1)?.mutations[0]).not.toHaveProperty(
-      'mirrorGuard'
+    const another = await run('etag-3');
+    expect(another.mirror.mirrorId).not.toBe(mirror.mirrorId);
+    expect(another.mirrorLinks).toEqual(
+      new Map([
+        [another.mirror.mirrorId, undefined],
+        [mirror.mirrorId, 'booking_1']
+      ])
     );
   });
 

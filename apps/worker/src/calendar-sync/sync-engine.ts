@@ -142,6 +142,13 @@ export interface CalendarMirrorRecord {
 export interface CalendarStoredMirror extends CalendarMirrorRecord {
   /** Set when the record failed to parse; `etag` may then be blank. */
   readonly unreadable?: true;
+  /**
+   * The link on every mirror of the event, by the mirror's id: a new pseudonym
+   * key gives an event one more. `linkId` is the first there is.
+   */
+  readonly links?: ReadonlyMap<string, string | undefined>;
+  /** Set when another mirror of the event has a link that cannot be read. */
+  readonly isLinkUnclear?: true;
 }
 
 export interface CalendarCandidateDraft {
@@ -207,11 +214,12 @@ export interface CalendarMirrorMutation {
     };
   };
   /**
-   * The link the stored mirror had when this run read it. A review that adopted
-   * or released the event since then is not overwritten: the commit fails and
-   * the next run reads it again. Transient, never persisted.
+   * The link every mirror of the event had when this run read it, by the
+   * mirror's id. A review that adopted or released the event since then is not
+   * overwritten: the commit fails and the next run reads it again. Transient,
+   * never persisted.
    */
-  readonly mirrorGuard?: { readonly linkId?: string };
+  readonly mirrorLinks?: ReadonlyMap<string, string | undefined>;
   /**
    * The links this mutation leaves out because nothing is kept under them any
    * more. The commit fails when a review closed a time under one since that
@@ -374,6 +382,8 @@ export interface CalendarSyncRepository {
     linkId: string,
     mirrorId: string
   ): Promise<boolean>;
+  /** Whether neither a busy time nor a booking is kept under the link. */
+  isReleasedLink(linkId: string): Promise<boolean>;
   /**
    * Whether the link is what another event stands for, and not this one: a copy
    * carries the marker of the event it was made from. Fails when a mirror of
@@ -868,9 +878,14 @@ export class CalendarSyncEngine {
           const namedLinks = [identity.linkId, existing?.linkId].filter(
             (link) => isCalendarLinkId(link)
           );
-          const eventMirrorIds = [
-            ...new Set([mirrorId, existing?.mirrorId ?? ''])
-          ].filter((id) => id !== '');
+          const mirrorLinks = new Map([
+            [mirrorId, undefined],
+            ...(existing?.links ??
+              (existing === undefined || existing.mirrorId === ''
+                ? []
+                : [[existing.mirrorId, existing.linkId] as const]))
+          ]);
+          const eventMirrorIds = [...mirrorLinks.keys()];
           // A copy carries the marker of the event it was made from, which only
           // says something about that other event. A clinic booking is told
           // apart by its event id instead.
@@ -890,22 +905,27 @@ export class CalendarSyncEngine {
           // Without either the clinic keeps nothing of a copy, nor of an event
           // that is deleted: Google promises only the id of that one, so its
           // marker may be missing.
-          const isUnlinked =
+          const isReadable =
             existing !== undefined &&
             existing.unreadable !== true &&
-            existing.linkId === undefined &&
+            existing.isLinkUnclear !== true &&
             identity.logicalKind === undefined;
           const isGone =
-            isUnlinked &&
+            isReadable &&
             event.status === 'cancelled' &&
             marker === undefined &&
+            (existing.linkId === undefined ||
+              (await fromRepository(
+                this.repository.isReleasedLink(existing.linkId)
+              ))) &&
             (await fromRepository(
               this.repository.mayBeTakenOver?.(
                 configuration.activeSourceId,
                 event.id
               ) ?? Promise.resolve(false)
             )) === false;
-          const isNotKept = isGone || (isUnlinked && isCopy);
+          const isNotKept =
+            isGone || (isReadable && isCopy && existing.linkId === undefined);
           const isUnadopted =
             !isNotKept &&
             existing !== undefined &&
@@ -1294,18 +1314,8 @@ export class CalendarSyncEngine {
                 : (existing?.localDirty ?? false),
             updatedAt: now
           };
-          // Guard only the document this run read. A mirror kept under another
-          // id (an earlier pseudonym key), or one whose id is unreadable, would
-          // never match and would stop every later sync.
           const mirrorGuards = {
-            ...(existing === undefined || existing.mirrorId === mirrorId
-              ? {
-                  mirrorGuard:
-                    existing?.linkId === undefined
-                      ? {}
-                      : { linkId: existing.linkId }
-                }
-              : {}),
+            mirrorLinks,
             ...(releasedLinkIds.length === 0 ? {} : { releasedLinkIds }),
             ...(takenOver === undefined
               ? {}
