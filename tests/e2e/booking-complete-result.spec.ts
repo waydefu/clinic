@@ -979,7 +979,7 @@ test.describe('結果不明之後再送', () => {
       await act(page);
       await (await take(1)).answer({ cut: true });
       await expect(lookupStatus(page)).toContainText(
-        '服務暫時無法使用，請稍後再試。'
+        `還不確定有沒有${name === '取消' ? '取消成' : '改成'}。請按「重試」，不會重複；離開了請來電 02-2577-1314。`
       );
       await expect(google(page)).toBeHidden();
       await retry(page);
@@ -1063,6 +1063,119 @@ test.describe('結果不明之後再送', () => {
     expect(sent[1]!.key).not.toBe(sent[0]!.key);
     await expect(google(page)).toBeHidden();
   });
+});
+
+// OWNER-ANSWERS-2026-12-28：不知道有沒有做成時，說不確定；重試不會做兩次。
+test.describe('查詢視窗：取消與改期結果不明', () => {
+  const says = (what: string) =>
+    `還不確定有沒有${what}。請按「重試」，不會重複；離開了請來電 02-2577-1314。`;
+  const ACTIONS = [
+    ['改期', reschedule, '改成', '預約已改期，請以新的時間為準。'],
+    ['取消', cancel, '取消成', '預約已取消。']
+  ] as const;
+  /** 診所那邊現在的樣子；回傳被問了幾次。 */
+  async function nowAtClinic(page: Page, booking: () => object | number) {
+    const asked: string[] = [];
+    await page.route(`**/v1/bookings/${MINE}`, (route) => {
+      asked.push(route.request().url());
+      const answer = booking();
+      return typeof answer === 'number'
+        ? route.fulfill({
+            status: answer,
+            json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+          })
+        : route.fulfill({
+            json: {
+              appointmentId: MINE,
+              bookingKind: 'follow_up',
+              status: 'confirmed',
+              startsAt: FIRST,
+              ...answer
+            }
+          });
+    });
+    return asked;
+  }
+  /** 第一次改期選的那一格。 */
+  const chosen = (page: Page) =>
+    page
+      .waitForRequest(/\/reschedule$/)
+      .then(
+        (request) =>
+          (request.postDataJSON() as { targetSlotId: string }).targetSlotId
+      );
+
+  for (const [name, act, what, done] of ACTIONS) {
+    test(`${name}：說不確定，「重試」是同一個請求`, async ({ page }) => {
+      const { take, sent } = await complete(page);
+      await openCard(page);
+      await act(page);
+      await (await take(1)).answer(LOST);
+      await expect(lookupStatus(page)).toContainText(says(what));
+      // 這一次確定沒送到，前一次仍然不明。
+      await retry(page);
+      await (await take(2)).answer({ status: 429, code: 'RATE_LIMITED' });
+      await expect(lookupStatus(page)).toContainText(says(what));
+      await retry(page);
+      await (await take(3)).answer();
+      await expect(lookupStatus(page)).toHaveText(done);
+      expect(new Set(sent.map(({ key }) => key)).size).toBe(1);
+    });
+
+    test(`${name}：第一次就確定沒送到，照原本的句子`, async ({ page }) => {
+      const { take } = await complete(page);
+      await openCard(page);
+      await act(page);
+      await (await take(1)).answer({ status: 429, code: 'RATE_LIMITED' });
+      await expect(lookupStatus(page)).toContainText('操作過於頻繁');
+      await expect(lookupStatus(page)).not.toContainText('還不確定');
+    });
+
+    test(`${name}：隔六分鐘才按「重試」，診所其實做好了就照實說，不再送一次`, async ({
+      page
+    }) => {
+      const { take, sent } = await complete(page);
+      await openCard(page);
+      const target = name === '改期' ? chosen(page) : undefined;
+      await act(page);
+      await (await take(1)).answer(LOST);
+      await expect(lookupStatus(page)).toContainText(says(what));
+      const slotId = await target;
+      const asked = await nowAtClinic(page, () =>
+        slotId === undefined
+          ? { status: 'cancelled' }
+          : { slotId, startsAt: LATER }
+      );
+      await page.clock.setFixedTime(new Date(Date.parse(NOW) + 360_000));
+      await retry(page);
+      await expect(lookupStatus(page)).toHaveText(done);
+      expect(asked).toHaveLength(1);
+      expect(sent).toHaveLength(1);
+      await expect(heading(page)).toHaveText(`預約已${name}`);
+    });
+
+    test(`${name}：隔六分鐘才按「重試」，還沒做成就再送一次；看不到現在的樣子就不送`, async ({
+      page
+    }) => {
+      const { take, sent } = await complete(page);
+      await openCard(page);
+      await act(page);
+      await (await take(1)).answer(LOST);
+      let reachable = false;
+      const asked = await nowAtClinic(page, () => (reachable ? {} : 503));
+      await page.clock.setFixedTime(new Date(Date.parse(NOW) + 360_000));
+      await retry(page);
+      // 讀取自己會再試一次；兩次都不行，仍然是不確定，也沒有送出新的請求。
+      await expect.poll(() => asked.length).toBe(2);
+      await expect(lookupStatus(page)).toContainText(says(what));
+      expect(sent).toHaveLength(1);
+      reachable = true;
+      await retry(page);
+      await (await take(2)).answer();
+      expect(asked).toHaveLength(3);
+      await expect(lookupStatus(page)).toHaveText(done);
+    });
+  }
 });
 
 test('建立預約回了成功、內容卻斷掉：說結果還不確定，「重試」是同一個請求', async ({

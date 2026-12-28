@@ -5943,8 +5943,8 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('.booking-lookup-card')).toBeFocused();
   });
 
-  // web-booking-1-4：暫時性錯誤與名額被搶不再說「請來電」。
-  test('reschedule and cancel failures show the server reason, not a blanket call-us message', async ({
+  // 結果不明時說不確定，不說成被拒絕（OWNER-ANSWERS-2026-12-28）。
+  test('reschedule and cancel say it is not certain when no answer came back', async ({
     page
   }) => {
     await openOnlineCard(page, { reschedule: 'closed', cancel: 'closed' });
@@ -5954,8 +5954,10 @@ test.describe('patient booking page failure and result states', () => {
       .locator('.confirm-dialog')
       .getByRole('button', { name: '確認改期' })
       .click();
-    await expect(status).toContainText('服務暫時無法使用', { timeout: 20_000 });
-    await expect(status).not.toContainText('請來電');
+    await expect(status).toContainText('還不確定有沒有改成。', {
+      timeout: 20_000
+    });
+    await expect(status).not.toContainText('無法線上');
     await expect(page.locator('.booking-lookup-card')).toBeFocused();
 
     // 月曆還開著可以改挑別的時段；要取消先按「返回」。
@@ -5965,8 +5967,10 @@ test.describe('patient booking page failure and result states', () => {
       .locator('.confirm-dialog')
       .getByRole('button', { name: '確認取消' })
       .click();
-    await expect(status).toContainText('服務暫時無法使用', { timeout: 20_000 });
-    await expect(status).not.toContainText('請來電');
+    await expect(status).toContainText('還不確定有沒有取消成。', {
+      timeout: 20_000
+    });
+    await expect(status).not.toContainText('無法線上');
   });
 
   test('a slot taken during reschedule is reported and removed from the selector', async ({
@@ -6045,7 +6049,7 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status.locator('.inline-retry')).toBeVisible();
   });
 
-  test('a connection reset on cancel does not tell the patient to call', async ({
+  test('a connection reset on cancel is not reported as a refusal', async ({
     page
   }) => {
     await openOnlineCard(page, { cancel: 'closed' });
@@ -6058,8 +6062,8 @@ test.describe('patient booking page failure and result states', () => {
       .getByRole('button', { name: '確認取消' })
       .click();
     const status = page.locator('#booking-lookup-status');
-    await expect(status).toContainText('目前無法連線');
-    await expect(status).not.toContainText('請來電');
+    await expect(status).toContainText('還不確定有沒有取消成。');
+    await expect(status).not.toContainText('無法線上');
   });
 
   // S1：回診可以走查詢路徑。
