@@ -130,6 +130,26 @@ export async function tellStory(
   typeIn(free(), pick([GOOD_TITLE, BAD_TITLE]));
   steps.push(`typed ${String(google.get(BLOCK)!.fields['summary'])}`);
 
+  const refused: Card[] = [];
+  const old = numbers(seed ^ 0x6a09e667);
+  if (isRepeating && old() < 0.25) {
+    const COPY = 'copy000001';
+    await clinic.sync();
+    for (const card of await clinic.cards()) await clinic.agree(card);
+    await clinic.sync();
+    save(COPY, { ...google.get(BLOCK)!.fields, ...timed(free()) });
+    await clinic.sync();
+    if (isWild && !isLeftAlone && old() < 0.5)
+      for (const card of await clinic.cards()) {
+        refused.push(card);
+        await clinic.refuse(card);
+      }
+    await clinic.linkAsBefore(COPY, BLOCK);
+    steps.push(
+      `copied, which an earlier version stored under its link${refused.length > 0 ? ', and staff refused' : ''}`
+    );
+  }
+
   const events = () => [...google.keys()];
   const alive = (id: string) =>
     google.get(id)!.fields['status'] !== 'cancelled';
@@ -244,7 +264,6 @@ export async function tellStory(
     apply();
   };
 
-  const refused: Card[] = [];
   /** Staff decide a card. One that is outdated is refused, and they read why. */
   const decide = async (card: Card, by?: () => number) => {
     const agrees =

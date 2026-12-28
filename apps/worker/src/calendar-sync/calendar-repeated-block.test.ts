@@ -381,6 +381,75 @@ describe('a busy time that the clinic keeps', () => {
   });
 });
 
+// An earlier version stored the link of the event that a copy was made from.
+describe.each([
+  ['refused', true],
+  ['still open', false]
+])(
+  'a copy stored under the link of the first, its card %s',
+  (_card, isRefused) => {
+    const COPY = 'copy000001';
+    const THREE = [0, 7, 14].map((day) => line(at(15, day)));
+    beforeEach(async () => {
+      typeIn(at(12));
+      await clinic.sync();
+      await clinic.press('create_block');
+      await clinic.sync();
+      save(COPY, { ...google.get(BLOCK)!.fields, ...timed(at(15)) });
+      await clinic.sync();
+      if (isRefused) await clinic.press('create_block', clinic.refuse);
+      await clinic.linkAsBefore(COPY, BLOCK);
+    });
+
+    it.each([
+      ['repeats', () => save(COPY, weekly()), THREE],
+      [
+        'repeats, its first day moved',
+        () => {
+          save(COPY, weekly());
+          saveDay(COPY, 0, timed(at(17)));
+        },
+        [line(at(17)), ...THREE.slice(1)]
+      ],
+      [
+        'repeats, its first day deleted',
+        () => {
+          save(COPY, weekly());
+          saveDay(COPY, 0, { status: 'cancelled' });
+        },
+        THREE.slice(1)
+      ],
+      [
+        'repeats, its first day deleted, which only a full read tells',
+        () => {
+          told.remembersDeletions = false;
+          save(COPY, weekly());
+          saveDay(COPY, 0, { status: 'cancelled' });
+          expireToken();
+        },
+        THREE.slice(1)
+      ],
+      [
+        'repeats from the next week on',
+        () => save(COPY, { ...weekly(), ...timed(at(15, 7)) }),
+        [7, 14, 21].map((day) => line(at(15, day)))
+      ]
+    ])(
+      'closes its own time only, and not that of the first, when it %s',
+      async (_what, change, times) => {
+        change();
+        await clinic.sync();
+        await clinic.syncNextDay();
+        expect(await clinic.asked()).toEqual(
+          times.map((time) => `create_block ${time}`)
+        );
+        expect(await clinic.shut()).toEqual([NOON]);
+        await clinic.settle();
+      }
+    );
+  }
+);
+
 it.each(['series', 'id'] as const)(
   'is asked about until staff agree once its first day, told by %s, and then the event are deleted',
   async (formerDays) => {

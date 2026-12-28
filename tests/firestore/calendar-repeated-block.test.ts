@@ -439,6 +439,43 @@ describe('a busy time whose event', () => {
   });
 });
 
+// An earlier version stored the link of the event that a copy was made from.
+it('closes its own time when staff add a copy while its first day is read', async () => {
+  const COPY = 'copy000001';
+  const THREE = [0, 7, 14].map((day) => line(at(15, day)));
+  typeIn(at(12));
+  await sync();
+  await press('create_block');
+  await sync();
+  save(COPY, { ...google.get(BLOCK)!.fields, ...timed(at(15)) });
+  await sync();
+  await clinic.linkAsBefore(COPY, BLOCK);
+  save(COPY, weekly());
+  const written = vi.spyOn(
+    FirestoreCalendarSyncRepository.prototype,
+    'commitSync'
+  );
+  written.mockImplementationOnce(async function (
+    this: FirestoreCalendarSyncRepository,
+    commit
+  ) {
+    written.mockRestore();
+    await press('create_block');
+    await this.commitSync(commit);
+  });
+  await expect(sync()).rejects.toThrow('Calendar mirror changed');
+  expect(await shut()).toEqual([NOON, THREE[0]]);
+  await sync();
+  expect(await asked()).toEqual(
+    THREE.slice(1).map((time) => `create_block ${time}`)
+  );
+  saveDay(COPY, 0, { status: 'cancelled' });
+  await sync();
+  await press('release_block');
+  expect(await shut()).toEqual([NOON]);
+  await settle();
+});
+
 it('goes on as the event that staff add while its first day is read', async () => {
   typeIn(at(12));
   await sync();
@@ -478,25 +515,43 @@ it('asks once about each day when a title that says nothing repeats', async () =
 });
 
 describe('a booking that staff typed', () => {
-  it('stays with its event when that starts to repeat', async () => {
-    await db
-      .collection('calendar_pilot_patients')
-      .doc('A17')
-      .set({ enabled: true });
-    typeIn(at(12), '[預約] A17｜初診｜止鼾');
-    await sync();
-    await press('create_appointment');
-    const linked = async () =>
-      (await db.collection('calendar_pilot_mirrors').get()).docs
-        .filter((mirror) => mirror.get('linkId') !== undefined)
-        .map((mirror): unknown => mirror.get('externalEventId'));
-    const before = await linked();
-    expect(before).toContain(BLOCK);
-    save(BLOCK, weekly());
-    await sync();
-    await syncNextDay();
-    expect(await linked()).toEqual(before);
-  });
+  it.each([
+    ['', false],
+    [
+      ' after staff refused its title, with no card that says who added it',
+      true
+    ]
+  ])(
+    'stays with its event when that starts to repeat%s',
+    async (_when, isRefused) => {
+      await db
+        .collection('calendar_pilot_patients')
+        .doc('A17')
+        .set({ enabled: true });
+      const summary = '[預約] A17｜初診｜止鼾';
+      typeIn(at(12), summary);
+      await sync();
+      await press('create_appointment');
+      const linked = async () =>
+        (await db.collection('calendar_pilot_mirrors').get()).docs
+          .filter((mirror) => mirror.get('linkId') !== undefined)
+          .map((mirror): unknown => mirror.get('externalEventId'));
+      const before = await linked();
+      expect(before).toContain(BLOCK);
+      if (isRefused) {
+        const added = await db.collection('calendar_pilot_candidates').get();
+        await Promise.all(added.docs.map(({ ref }) => ref.delete()));
+        save(BLOCK, { summary: '[預約]' });
+        await sync();
+        await press('invalid_format', refuse);
+        save(BLOCK, { summary });
+      }
+      save(BLOCK, weekly());
+      await sync();
+      await syncNextDay();
+      expect(await linked()).toEqual(before);
+    }
+  );
 });
 
 it('is all day under a title that says nothing, and its first day is gone', async () => {

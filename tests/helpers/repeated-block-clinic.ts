@@ -216,6 +216,21 @@ export class RepeatedBlockClinic {
     await answers(card!);
   }
 
+  /**
+   * As an earlier version stored a copy that staff never added: with the link
+   * of the event it was made from.
+   */
+  public async linkAsBefore(copy: string, original: string): Promise<void> {
+    const mirrors = this.db.collection('calendar_pilot_mirrors');
+    const [one, other] = await Promise.all(
+      [copy, original].map(
+        async (id) =>
+          (await mirrors.where('externalEventId', '==', id).get()).docs[0]!
+      )
+    );
+    await one!.ref.set({ ...one!.data(), linkId: other!.get('linkId') });
+  }
+
   /** The event that a card is about. */
   public async eventOf(card: Card): Promise<string> {
     const mirror = await this.db

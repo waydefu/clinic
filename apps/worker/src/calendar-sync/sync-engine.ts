@@ -723,13 +723,21 @@ export class CalendarSyncEngine {
       (await fromRepository(this.repository.isReleasedLink(link)));
     if (linkId === undefined || (await isReleased(linkId))) return rest;
     const busy = await fromRepository(this.repository.loadAdoptedBusy(linkId));
-    // A booking stays with its event, which the clinic writes back. And two
-    // times that the clinic keeps are two events, whatever Google calls them.
-    return busy === undefined ||
-      busy === 'absent' ||
-      !(await isReleased(own?.linkId))
-      ? undefined
-      : other;
+    // A booking stays with its event, which the clinic writes back.
+    if (busy === undefined || busy === 'absent') return undefined;
+    // An earlier version stored the link of the event that a copy was made from,
+    // and what the clinic keeps under it is not of the copy.
+    if (
+      other.continuesEventId === undefined &&
+      (await fromRepository(
+        this.repository.isUnadoptedAddition([
+          ...(other.links?.keys() ?? [other.mirrorId])
+        ])
+      ))
+    )
+      return rest;
+    // Two times that the clinic keeps are two events, whatever Google calls them.
+    return (await isReleased(own?.linkId)) ? other : undefined;
   }
 
   /**
