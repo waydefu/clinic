@@ -424,6 +424,11 @@ resource "google_cloud_run_v2_service" "api" {
           cpu    = "1"
           memory = "512Mi"
         }
+        # With a resources block, CPU stays allocated between requests unless this
+        # is true
+        # (https://github.com/hashicorp/terraform-provider-google/blob/v7.46.1/website/docs/r/cloud_run_v2_service.html.markdown,
+        # 2026-12-28). So work has to end before the answer does.
+        cpu_idle = true
       }
       startup_probe {
         http_get {
@@ -623,6 +628,7 @@ resource "google_cloud_run_v2_service" "worker" {
           cpu    = "1"
           memory = "512Mi"
         }
+        cpu_idle = true
       }
       startup_probe {
         http_get {
@@ -735,6 +741,7 @@ resource "google_cloud_run_v2_service" "calendar_sync" {
           cpu    = "1"
           memory = "512Mi"
         }
+        cpu_idle = true
       }
       startup_probe {
         http_get {
