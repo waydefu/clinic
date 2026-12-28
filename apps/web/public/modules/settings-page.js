@@ -86,6 +86,7 @@ let publishBlock = '';
 let blocked;
 let replaced = false;
 let told; // 別人發布的這一版已經說過了：底部不再提。
+let sending = false; // 發布或捨棄還沒做完：兩顆都不能按。
 const forgetBlock = () => {
   publishBlock = '';
   replaced = false;
@@ -93,6 +94,19 @@ const forgetBlock = () => {
 const REPLACED = '別人先發布了新版，你剛才改的沒有留下，請重新修改。';
 // 也可能就是自己那一次：回應沒收到，又按了一次。
 const SAME = '已經有一樣的營業時間發布了，不用再發布。';
+/** 真的有新的一版發布了，內容又和 `draft` 一樣。版本沒變就是草稿被捨棄，不能說發布了。 */
+const sameOut = ({ scheduleMeta, scheduleDraft }, draft) =>
+  scheduleMeta.publishedVersion !== draft.expectedVersion &&
+  schedulesEqual(scheduleDraft, draft.schedule);
+/** 底部那一塊收掉了：焦點回到標題；人已經在別頁就停在頂端那一句。 */
+function toHeading({ elements }) {
+  /** @type {HTMLElement} */
+  const title = document.querySelector('#schedule-heading');
+  title.setAttribute('tabindex', '-1');
+  if (elements['schedule-section'].hidden)
+    elements.status.focus({ preventScroll: true });
+  else title.focus();
+}
 /**
  * 人就在這一頁：底部那一塊寫著原因，頂端只留給報讀。畫面很矮時那一塊不黏著、會捲出去，頂端
  * 照常看得到（workbench-settings.css 同一個條件，轉向也跟著換）。
@@ -111,21 +125,31 @@ function topSaysBlock({ elements }) {
     }
   );
 }
-/** 被擋的那一份不在了：原本的說明不算數，改說剛才改的沒有留下。回傳頂端要不要跟著換。 */
-function noteReplaced(ctx) {
-  const { state } = ctx;
+/**
+ * 被擋的那一份不在了，看是怎麼不在的。回傳頂端要換成哪一句；頂端已經在說別的就不換。
+ * `stood`：焦點在底部那兩顆上。
+ */
+function noteReplaced(ctx, stood) {
+  const { elements, state } = ctx;
   if (publishBlock === '' || replaced || state.scheduleMeta.draftDirty === true)
     return;
-  // 沒有人發布過新的（是自己放棄的），或新的剛好一樣：不用說。
-  if (
-    state.scheduleMeta.publishedVersion === blocked.expectedVersion ||
-    schedulesEqual(state.scheduleDraft, blocked.schedule)
-  )
-    return void forgetBlock();
   const saying = topSaysBlock(ctx);
+  // 沒有人發布過新的，是草稿被捨棄了：伺服器的原因留在頂端看得到。
+  if (state.scheduleMeta.publishedVersion === blocked.expectedVersion) {
+    forgetBlock();
+    if (saying) elements.status.removeAttribute('data-aside');
+    if (stood) elements.status.focus({ preventScroll: true });
+    return;
+  }
+  if (sameOut(state, blocked)) {
+    forgetBlock();
+    told = state.scheduleMeta.publishedVersion;
+    if (stood) toHeading(ctx);
+    return saying ? SAME : undefined;
+  }
   publishBlock = REPLACED;
   replaced = true;
-  return saying;
+  return saying ? topLine(ctx) : undefined;
 }
 
 function isOrphanError(error) {
@@ -140,7 +164,7 @@ function renderScheduleDock(ctx) {
   // 先記焦點在不在這兩顆上：舊一點的 Chrome 一停用按鈕就把焦點拿走。
   const old = [elements['discard-schedule'], elements['publish-schedule']];
   const stood = old.includes(document.activeElement);
-  const saying = noteReplaced(ctx);
+  const saying = noteReplaced(ctx, stood);
   const meta = state.scheduleMeta;
   const dirty = meta.draftDirty === true;
   const conflict =
@@ -154,8 +178,7 @@ function renderScheduleDock(ctx) {
     conflict ?? (dirty ? '有還沒發布的修改' : '草稿與發布版本一致');
   elements['schedule-draft-status'].className =
     `status-chip ${conflict ? 'status-cancellation_requested' : dirty ? 'is-reserved' : 'is-available'}`;
-  elements['publish-schedule'].disabled = !dirty;
-  elements['discard-schedule'].disabled = !dirty;
+  for (const button of old) button.disabled = !dirty || sending;
   elements['schedule-diff'].hidden = !dirty;
   paint(
     elements['schedule-diff-list'],
@@ -171,8 +194,9 @@ function renderScheduleDock(ctx) {
   elements['schedule-draft-status'].hidden = replaced;
   if (stood && replaced) seen.focus({ preventScroll: true });
   // 頂端還是原本那一句的話一起換掉，也才唸得到。
-  if (saying)
-    ctx.message(topLine(ctx), 'error', undefined, undefined, here(ctx));
+  if (saying === SAME) ctx.message(SAME, 'success');
+  else if (saying)
+    ctx.message(saying, 'error', undefined, undefined, here(ctx));
   // 在別頁收到的那一句還在頂端：回到這一頁，底部已經寫著，頂端只留給報讀。
   else if (publishBlock !== '' && here(ctx) && topSaysBlock(ctx))
     elements.status.toggleAttribute('data-aside', true);
@@ -941,13 +965,7 @@ export function bindSettingsPages(ctx) {
     told = ctx.state.scheduleMeta.publishedVersion;
     renderScheduleDock(ctx);
     // 等回應時已經到別的欄位了：不搶。
-    if (!refocus) return;
-    /** @type {HTMLElement} */
-    const title = document.querySelector('#schedule-heading');
-    title.setAttribute('tabindex', '-1');
-    if (elements['schedule-section'].hidden)
-      elements.status.focus({ preventScroll: true });
-    else title.focus();
+    if (refocus) toHeading(ctx);
   };
   // 只有「別人先發布了新版」那一句要人自己收：這時已經沒有草稿可以改、可以發布。
   elements['schedule-replaced-seen'].addEventListener('click', () => {
@@ -960,20 +978,19 @@ export function bindSettingsPages(ctx) {
     leaveDock();
   });
 
-  /** 畫面已經換成別人的新版：不送出，說剛才改的沒有留下。`mine` 是按下去那一刻的。 */
-  const overtaken = (mine) => {
-    const { scheduleDraft, scheduleMeta } = ctx.state;
+  /**
+   * 問的時候畫面換成別人的新版：不送出，說剛才改的沒有留下。版本沒變（草稿在別的分頁被捨棄）
+   * 就照送：人剛確認要發布這一份。
+   */
+  const overtaken = (draft) => {
+    const { scheduleMeta } = ctx.state;
     if (
       scheduleMeta.draftDirty === true ||
-      scheduleMeta.publishedVersion === mine?.expectedVersion
+      scheduleMeta.publishedVersion === draft.expectedVersion
     )
       return false;
     forgetBlock();
-    const same =
-      mine === undefined
-        ? !scheduleMeta.draftConflict
-        : schedulesEqual(scheduleDraft, mine.schedule);
-    if (same) {
+    if (sameOut(ctx.state, draft)) {
       message(SAME, 'success');
       leaveDock();
       return true;
@@ -987,9 +1004,18 @@ export function bindSettingsPages(ctx) {
     (seen.offsetHeight ? seen : elements.status).focus({ preventScroll: true });
     return true;
   };
+  /** 發布與捨棄一次只做一件：等回應時另一顆也不能按（按「重試」的那一次也一樣）。 */
+  const oneAtATime = (send) => async () => {
+    sending = true;
+    renderScheduleDock(ctx);
+    try {
+      return await send();
+    } finally {
+      sending = false;
+      renderScheduleDock(ctx);
+    }
+  };
   elements['publish-schedule'].addEventListener('click', async () => {
-    // 剛放開的那一下，延後的背景更新可能先換上來。
-    if (overtaken()) return;
     // 送出的就是按下去這一刻畫面上的，和它根據的版本；問的時候、等的時候，背景更新可能換成
     // 別人的新版。若另一分頁已發布，伺服器會擋下而不靜默覆蓋。
     const { scheduleDraft: schedule, scheduleMeta } = ctx.state;
@@ -1014,12 +1040,14 @@ export function bindSettingsPages(ctx) {
       pendingLabel: '發布中…',
       pendingMessage: '正在發布營業時間，請稍候。',
       anchorId: 'schedule-toolbar-status',
-      action: () =>
+      action: oneAtATime(() =>
         post('/schedule/publish', sent, (result) => {
           own = result?.publishedVersion;
           forgetBlock();
-        }),
+        })
+      ),
       onSuccess: () => {
+        renderScheduleDock(ctx); // 沒有草稿了：按鈕照樣不能按
         // 回應沒收到、按「重試」才收到的那一次：中間可能有別人又發布了。
         message(
           ctx.state.scheduleMeta.publishedVersion > own
@@ -1039,21 +1067,22 @@ export function bindSettingsPages(ctx) {
         }
         renderScheduleDock(ctx);
         // 別人發布的剛好一樣：沒有原因要看，也沒有東西要處理。
-        const same = !error.retryable && publishBlock === '';
+        const gone = !error.retryable && publishBlock === '';
         // 訊息寫好、焦點還完以後（按「重試」的那一次也會走到這裡）。
-        if (same) {
-          queueMicrotask(() =>
+        if (gone && sameOut(ctx.state, sent)) {
+          queueMicrotask(() => {
+            message(SAME, 'success');
             leaveDock(
               [document.body, elements.status].includes(document.activeElement)
-            )
-          );
+            );
+          });
           return SAME;
         }
         elements['schedule-dock'].scrollTop = 0; // 原因從頭看
         // 草稿在等的時候就換掉了：「發布」已經停用，焦點交給「知道了」。
         if (replaced && document.activeElement === document.body)
           elements['schedule-replaced-seen'].focus({ preventScroll: true });
-        return error.retryable ? topLine(ctx, said) : topLine(ctx);
+        return error.retryable || gone ? topLine(ctx, said) : topLine(ctx);
       },
       // 那一塊會一直留著：同一件事只看得到一次。
       shownElsewhere: () => publishBlock !== ''
@@ -1071,9 +1100,12 @@ export function bindSettingsPages(ctx) {
     await runUiAction({
       control: elements['discard-schedule'],
       pendingLabel: '捨棄中…',
+      // 發布斷線留下的「重試」一起換掉：等的時候也不能再按。
+      pendingMessage: '正在捨棄還沒發布的修改，請稍候。',
       anchorId: 'schedule-toolbar-status',
-      action: () => post('/schedule/discard', {}, forgetBlock),
+      action: oneAtATime(() => post('/schedule/discard', {}, forgetBlock)),
       onSuccess: () => {
+        renderScheduleDock(ctx);
         message(
           '未發布營業時間變更已捨棄。',
           'success',

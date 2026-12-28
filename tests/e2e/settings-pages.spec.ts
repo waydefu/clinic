@@ -1234,6 +1234,191 @@ test.describe('設定頁既有操作都還在', () => {
       await expect(page.locator('#schedule-heading')).toBeInViewport();
     });
 
+    const SAME = '已經有一樣的營業時間發布了，不用再發布。';
+    /** 別的分頁捨棄了草稿：本機存的草稿是兩個分頁共用的。 */
+    const discardElsewhere = (page: Page) =>
+      page.evaluate((key) => {
+        const state = JSON.parse(localStorage.getItem(key)!);
+        state.scheduleDraft = state.schedule;
+        Object.assign(state.scheduleMeta, {
+          draftDirty: false,
+          draftEdited: false
+        });
+        localStorage.setItem(key, JSON.stringify(state));
+      }, STORAGE_KEY);
+
+    /**
+     * 按了發布、伺服器不收，最後看到的只看「有沒有人發布、發布了什麼」，不看誰先到，也不看等的
+     * 時候草稿有沒有被捨棄。12 格都會發生；捨棄只可能是別的分頁做的（這一頁等的時候
+     * 「放棄」不能按，另一條測試守著）。
+     *
+     * | 有沒有人發布   | 草稿 | 最後那一句       | 底部             | 焦點     |
+     * | -------------- | ---- | ---------------- | ---------------- | -------- |
+     * | 發布了一樣的   | 都一樣 | 不用再發布     | 收掉             | 標題     |
+     * | 發布了不一樣的 | 都一樣 | 沒有留下       | 只有「知道了」   | 知道了   |
+     * | 沒有人發布     | 還在 | 伺服器的原因     | 在，兩顆都能按   | 發布     |
+     * | 沒有人發布     | 捨棄 | 伺服器的原因，在頂端 | 收掉         | 頂端那句 |
+     */
+    for (const theirs of ['一樣的', '不一樣的', '沒有人發布'] as const)
+      for (const discarded of [false, true])
+        for (const first of ['伺服器先回', '重讀先到'] as const)
+          test(`發布沒收下：${theirs === '沒有人發布' ? theirs : `別人發布了${theirs}`}、${discarded ? '等的時候別的分頁捨棄了草稿' : '草稿還在'}、${first}`, async ({
+            page
+          }) => {
+            await open(page, 390);
+            const { now, publishTheirs } = await others(page);
+            const asked = Promise.withResolvers<void>();
+            const answer = Promise.withResolvers<void>();
+            await page.route('**/v1/schedule/publish', async (route) => {
+              const { schedule } = route.request().postDataJSON();
+              if (theirs === '一樣的')
+                Object.assign(now, { publishedVersion: 2, schedule });
+              if (theirs === '不一樣的') publishTheirs();
+              asked.resolve();
+              await answer.promise;
+              if (theirs !== '沒有人發布') return route.fallback();
+              await route.fulfill({
+                status: 409,
+                json: {
+                  error: {
+                    code: 'CONFLICT',
+                    reason: 'SCHEDULE_ORPHANS_APPOINTMENTS',
+                    message: SERVER
+                  }
+                }
+              });
+            });
+            await publishAt(page);
+            await asked.promise;
+            if (discarded) await discardElsewhere(page);
+            const last = Promise.withResolvers<void>();
+            if (first === '伺服器先回') {
+              await page.route('**/v1/consultants', async (route) => {
+                await last.promise;
+                await route.fallback();
+              });
+              answer.resolve();
+              // 還沒重讀：先照實寫伺服器的原因。
+              await expect(blocked(page)).toContainText(
+                theirs === '沒有人發布' ? SERVER : TAKEN
+              );
+              last.resolve();
+            } else {
+              const read = page.waitForResponse('**/v1/consultants');
+              await refresh(page);
+              await read;
+              await settle(page);
+              answer.resolve();
+            }
+            const dock = page.locator('#schedule-dock');
+            const button = page.locator('#publish-schedule');
+            if (theirs === '一樣的') {
+              await expect(top(page)).toHaveText(SAME);
+              await expect(dock).toBeHidden();
+              await expect(page.locator('#schedule-heading')).toBeFocused();
+              expect(await topShown(page)).toBe(true);
+            } else if (theirs === '不一樣的') await saysReplaced(page);
+            else {
+              if (discarded) await expect(dock).toBeHidden();
+              else await expect(button).toBeFocused();
+              await settle(page);
+              expect(spaced(await top(page).innerText())).toBe(SAID);
+              expect(await topShown(page)).toBe(discarded);
+              if (discarded) await expect(top(page)).toBeFocused();
+              else {
+                expect(spaced(await blocked(page).innerText())).toBe(SAID);
+                await expect(button).toBeEnabled();
+                await expect(page.locator('#discard-schedule')).toBeEnabled();
+              }
+            }
+            // 後面再重讀也不會變；做成的那種話，按「重新整理」本來就會收掉。
+            await expect(top(page)).toHaveAttribute(
+              'data-state',
+              theirs === '一樣的' ? 'success' : 'error'
+            );
+            const said = await top(page).innerText();
+            await refresh(page);
+            await readOver(page);
+            await settle(page);
+            expect(await top(page).innerText()).toBe(
+              theirs === '一樣的' ? '' : said
+            );
+          });
+
+    test('發布與捨棄一次只做一件：等回應時另一顆不能按，「重試」也收起來', async ({
+      page
+    }) => {
+      const answers = await open(page, 390);
+      const send = page.locator('#publish-schedule');
+      const discard = page.locator('#discard-schedule');
+      let asked = Promise.withResolvers<void>();
+      let answer = Promise.withResolvers<void>();
+      await page.route('**/v1/schedule/publish', async (route) => {
+        asked.resolve();
+        await answer.promise;
+        await route.fallback();
+      });
+      await publishAt(page);
+      await asked.promise;
+      await expect(discard).toBeDisabled();
+      // 背景重讀重畫了也一樣。
+      await refresh(page);
+      await readOver(page);
+      await settle(page);
+      await expect(discard).toBeDisabled();
+      await expect(send).toBeDisabled();
+      answers.offline = true;
+      answer.resolve();
+      const retry = beside(page).getByRole('button', { name: '重試' });
+      await expect(retry).toBeVisible();
+      await expect(discard).toBeEnabled();
+      // 按「重試」的那一次也一樣。
+      asked = Promise.withResolvers<void>();
+      answer = Promise.withResolvers<void>();
+      await retry.click();
+      await asked.promise;
+      await expect(discard).toBeDisabled();
+      answer.resolve();
+      await expect(retry).toBeVisible();
+      await expect(discard).toBeEnabled();
+      // 捨棄還沒做完：「發布」不能按，「重試」也不在了。
+      const slots = Promise.withResolvers<void>();
+      await page.route('**/v1/slots*', async (route) => {
+        await slots.promise;
+        await route.fallback();
+      });
+      await discard.click();
+      await page.getByRole('button', { name: '捨棄草稿' }).click();
+      await expect(send).toBeDisabled();
+      await expect(retry).toHaveCount(0);
+      slots.resolve();
+      await expect(top(page)).toHaveText('未發布營業時間變更已捨棄。');
+      await expect(page.locator('#schedule-dock')).toBeHidden();
+    });
+
+    test('確認框開著時別的分頁捨棄了草稿：照人確認的送出，不說已經有一樣的', async ({
+      page
+    }) => {
+      await open(page, 390);
+      const { now, sent } = await others(page);
+      await page.locator('#publish-schedule').click();
+      const dialog = page.locator('.confirm-dialog');
+      await expect(dialog).toBeVisible();
+      await discardElsewhere(page);
+      await refresh(page);
+      await expect(page.locator('#schedule-exceptions')).not.toContainText(
+        '12月31日'
+      );
+      await dialog.getByRole('button', { name: '發布營業時間' }).click();
+      await expect(top(page)).toContainText('營業時間已發布');
+      expect(sent).toHaveLength(1);
+      expect(now.publishedVersion).toBe(2);
+      await expect(page.locator('#schedule-exceptions')).toContainText(
+        '12月31日'
+      );
+      await expect(page.locator('#schedule-dock')).toBeHidden();
+    });
+
     test('確認框開著時已經有一樣的發布了：不再送出，底部收掉，焦點回到標題', async ({
       page
     }) => {
