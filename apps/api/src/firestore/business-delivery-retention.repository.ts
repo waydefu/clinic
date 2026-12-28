@@ -106,6 +106,10 @@ import {
   stepUpRecordFields,
   type PassedSensitiveCheck
 } from '../auth/step-up/sensitive-operation-gate.js';
+import {
+  isAnyRecordHeld,
+  readJoinedPatientRecords
+} from './joined-patient-records.js';
 import { assertWriteLimit } from './transaction-write-limit.js';
 const OPAQUE_REQUEST_PREFIX = 'retention_';
 /** Lists on a patient record that hold other patient ids. */
@@ -1299,50 +1303,19 @@ export class FirestoreBusinessRetentionRepository {
           { removesEvents: true, at: command.now }
         ))
       });
-      // Adds every record retired into these ids, through earlier merges too
-      // (a Set visits what is added to it), and returns the ones it found.
-      const collectRetired = async (
-        ids: Set<string>
-      ): Promise<DocumentSnapshot[]> => {
-        const records: DocumentSnapshot[] = [];
-        for (const id of ids) {
-          const found = await transaction.get(
-            patients.where('retiredIntoPatientId', '==', id)
-          );
-          for (const record of found.docs) {
-            if (ids.has(record.id)) continue;
-            ids.add(record.id);
-            records.push(record);
-          }
-        }
-        return records;
-      };
-      // Records retired into this one go with it.
-      const deletedIds = new Set([command.patientId]);
-      const retired = await collectRetired(deletedIds);
-      // Every record joined with this one counts for the hold, also when a
-      // retired record is deleted on its own: up to the last survivor, then
-      // down to everything retired into it.
-      const joinedIds = new Set(deletedIds);
-      const joined: DocumentSnapshot[] = [patientSnapshot, ...retired];
-      let survivorId = stringField(patient, 'retiredIntoPatientId');
-      while (survivorId !== undefined && !joinedIds.has(survivorId)) {
-        joinedIds.add(survivorId);
-        const survivor = await transaction.get(patients.doc(survivorId));
-        joined.push(survivor);
-        survivorId = stringField(survivor.data() ?? {}, 'retiredIntoPatientId');
-      }
-      if (joinedIds.size > deletedIds.size)
-        joined.push(...(await collectRetired(joinedIds)));
-      // Anything but an absent or false hold keeps every one of them.
-      if (
-        joined.some((record) => {
-          const hold: unknown = record.data()?.['legalHold'];
-          return hold !== undefined && hold !== false;
-        })
-      ) {
+      // Records retired into this one go with it. Every record joined with it
+      // counts for the hold, also when a retired one is deleted on its own.
+      const { retired, joined } = await readJoinedPatientRecords(
+        transaction,
+        this.db,
+        patientSnapshot
+      );
+      const deletedIds = new Set([
+        command.patientId,
+        ...retired.map((record) => record.id)
+      ]);
+      if (isAnyRecordHeld(joined))
         throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
-      }
       // Other records that name a deleted id, once each.
       const referencing = new Map<string, DocumentSnapshot>();
       for (const id of deletedIds) {

@@ -12,7 +12,15 @@ import {
   type PassedSensitiveCheck
 } from '../../auth/step-up/sensitive-operation-gate.js';
 import type { DeletionResult } from '../../appointments/appointment.repository-port.js';
-import { isLiveFollowUp } from '../../patients/patient-directory.js';
+import {
+  isLiveFollowUp,
+  PATIENT_COLLECTIONS
+} from '../../patients/patient-directory.js';
+import { ConflictError } from '../../platform/errors/api-error.js';
+import {
+  isAnyRecordHeld,
+  readJoinedPatientRecords
+} from '../joined-patient-records.js';
 import { planPhoneReleaseWithin } from '../phone-booking-guards.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
@@ -115,6 +123,12 @@ export async function deleteAppointment(
       appointment,
       patientGuardSnapshotOf(patientGuardDocument)
     );
+
+    // OWNER-ANSWERS-2026-12-28: a legal hold keeps every booking as well, for
+    // any role. Setting the hold writes the patient record read here, so the
+    // two can never both go through.
+    if (appointment !== undefined)
+      await assertPatientNotHeld(booking, transaction, appointment.patientId);
 
     const reopenSourceId = await readReopenFollowUpSource(
       booking,
@@ -289,4 +303,24 @@ export async function deleteAppointment(
       auditEventId: plan.auditEvent.eventId
     };
   });
+}
+
+async function assertPatientNotHeld(
+  booking: BookingContext,
+  transaction: Transaction,
+  patientId: string
+): Promise<void> {
+  const { joined } = await readJoinedPatientRecords(
+    transaction,
+    booking.db,
+    await transaction.get(
+      booking.db.collection(PATIENT_COLLECTIONS.patients).doc(patientId)
+    )
+  );
+  if (isAnyRecordHeld(joined))
+    throw new ConflictError(
+      undefined,
+      'PATIENT_LEGAL_HOLD',
+      '這位患者設有法律保全（也可能設在合併過的紀錄上），不能刪除這筆預約。請先由診所負責人確認並解除法律保全。'
+    );
 }
