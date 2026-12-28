@@ -693,7 +693,10 @@ export function bindSettingsPages(ctx) {
     )?.intervals[index];
     if (slot !== undefined) setEditing({ weekday, slot: { ...slot } });
   });
-  editCancel.addEventListener('click', () => leaveEditing(editing.weekday));
+  editCancel.addEventListener('click', () => {
+    refused.delete('還沒改'); // 人自己不改了，不用再請他按
+    leaveEditing(editing.weekday);
+  });
 
   async function submitEdit(control, span) {
     const { weekday, slot } = editing;

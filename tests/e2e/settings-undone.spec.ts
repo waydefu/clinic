@@ -607,6 +607,21 @@ for (const size of [
         await expect(page.locator('#status')).toBeEmpty();
       });
 
+    test('發布還沒有結果時按「改成這個時間」，再按「先不改」：不用再請人按', async ({
+      page
+    }) => {
+      const net = await open(page, size);
+      const release = net.hold();
+      await publish(page);
+      await expect(publishButton(page)).toHaveText('發布中…');
+      await pressEntry(page, ENTRIES['每週時段的「改成這個時間」']!);
+      await expect(page.locator('#status')).toContainText('還沒改：');
+      await page.locator('#weekly-edit-cancel').click();
+      release();
+      await done(page);
+      await saysDone(page, '「發布」 × 做到了，途中先不改', '營業時間已發布');
+    });
+
     test('發布還沒有結果時按「刪除」，發布斷線、按「重試」才好', async ({
       page
     }) => {
