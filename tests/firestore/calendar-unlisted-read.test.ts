@@ -1222,18 +1222,15 @@ describe('the events of an archived patient, which the system removes', () => {
       .set({ archivedAt: iso(now) });
   }
 
-  it.each([
-    ['confirmed', ['cancel_appointment']],
-    ['completed', []]
-  ])(
-    'are asked about by the list when the booking is %s: %j, and never when read alone',
-    async (status, kinds) => {
+  it.each(['confirmed', 'completed'])(
+    'are asked about neither by the list nor when read alone, when the booking is %s',
+    async (status) => {
       const asked = async () =>
         (await openCards()).map((card) => String(card['kind']));
       await archive(status);
       change({ status: 'cancelled' });
       await sync();
-      expect(await asked()).toEqual(kinds);
+      expect(await asked()).toEqual([]);
 
       await wipe();
       await start();

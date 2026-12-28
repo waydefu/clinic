@@ -269,6 +269,11 @@ export interface AuthoritativeAppointmentProjection {
   readonly status: string;
   readonly startsAt: string;
   readonly bookingKind: 'initial' | 'follow_up';
+  /**
+   * Its patient is archived. Archiving and restoring write every booking of
+   * the patient, so `readVersion` guards this too.
+   */
+  readonly isArchived?: true;
   readonly readVersion?: {
     readonly seconds: number;
     readonly nanoseconds: number;
@@ -963,7 +968,8 @@ export class CalendarSyncEngine {
                   liveAppointment: {
                     appointmentId: liveAppointment.appointmentId,
                     status: liveAppointment.status,
-                    startsAt: liveAppointment.startsAt
+                    startsAt: liveAppointment.startsAt,
+                    isArchived: liveAppointment.isArchived === true
                   }
                 }),
             ...(range === undefined ? {} : { proposedStartsAt: range.startsAt })

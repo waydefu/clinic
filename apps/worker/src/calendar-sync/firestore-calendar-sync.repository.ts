@@ -533,7 +533,8 @@ export class FirestoreCalendarSyncRepository
       .doc(appointmentId)
       .get();
     if (!document.exists) return undefined;
-    const fields = authoritativeFields(document.data());
+    const appointment = document.data();
+    const fields = authoritativeFields(appointment);
     const version = document.updateTime;
     if (version === undefined)
       throw new Error('Calendar appointment read version is missing.');
@@ -541,9 +542,26 @@ export class FirestoreCalendarSyncRepository
       seconds: version.seconds,
       nanoseconds: version.nanoseconds
     };
-    return fields === undefined
-      ? { unreadable: true, readVersion }
-      : { appointmentId, ...fields, readVersion };
+    if (fields === undefined) return { unreadable: true, readVersion };
+    // An id that names no document would fail the read, and the whole sync.
+    const patientId: unknown = appointment?.['patientId'];
+    const [patient] = isCalendarLinkId(patientId)
+      ? await this.db.getAll(
+          this.db.collection(CLINIC_COLLECTIONS.patients).doc(patientId),
+          { fieldMask: ['archivedAt'] }
+        )
+      : [];
+    const isArchived =
+      decideRetentionProjection(
+        {},
+        { appointment, patient: patient?.data() }
+      ) === 'remove';
+    return {
+      appointmentId,
+      ...fields,
+      ...(isArchived ? { isArchived } : {}),
+      readVersion
+    };
   }
 
   public loadTakeover(

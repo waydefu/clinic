@@ -390,6 +390,7 @@
 ### 日曆改動的審核
 
 - **移動或刪除預約事件**：在日曆上移動或刪除既有預約，會產生待確認項目。員工核准才走正式的改期或取消；拒絕就把日曆還原成系統的版本。員工決定之前，對帳不會先把日曆改回去。（[PHASE1-CALENDAR-DELIVERY-2026-12-01](phase-1-decision-register.md#phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限)）
+- **封存客人的預約被刪除**：客人封存之後，日曆上被刪掉的預約不再問員工（待確認）；預約紀錄不變；封存期間讀到的刪除，復原之後也不補問。事件被移到別的時間照常會問。（[PHASE1-CALENDAR-DELIVERY-2026-12-01](phase-1-decision-register.md#phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限)）
 - **不清楚就交人工**：衝突、對不到預約、刪除原因不明、同時編輯或格式不完整的項目，一律由人工審查，系統不猜。（[CAL-SYNC-DIR-2026-09-11](phase-1-decision-register.md#cal-sync-dir-2026-09-11-calendar-sync-product-slo)）
 - **誰能審核**：主管、櫃台與維護者可以看同步狀態、待審清單、已核准的時段，也可以採用、保留或修正。約診小編不行。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[PHASE1-BOOKING-ASSISTANT-2026-12-01](phase-1-decision-register.md#phase1-booking-assistant-2026-12-01-約診小編角色與主畫面捷徑)）
 - **審核卡片顯示什麼**：只顯示病人姓名，不帶電話、生日、國籍、備註與代碼；只給有日曆審核權限的人，由伺服器檢查。姓名不存進審核紀錄。（[STAFF-LIST-PATIENT-DISPLAY-2026-11-23](phase-1-decision-register.md#staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
@@ -943,7 +944,7 @@ f6f796b32350 perf-w2-workbench-budget-2026-12-03w2-工作臺鍵盤與版面後�
 54f73e65673a phase1-art-standard-2026-12-02美術與版面標準重訂舊美術技能刪除手機版細項
 2707eadfca9e phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍
 17f1e7f17aa8 phase1-booking-assistant-2026-12-01-約診小編角色與主畫面捷徑
-4a92dfc4a409 phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限
+c1ec4bd02849 phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限
 4ce85d04b839 phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留
 2608d346b278 phase1-delivery-2026-12-02交接完成日-1210窗口就緒即開
 cdc6d11d538c phase1-domain-direction-2026-12-06網域走新網域診所名義註冊
