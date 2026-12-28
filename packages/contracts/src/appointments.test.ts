@@ -572,6 +572,35 @@ describe('appointment list query and response', () => {
   });
 });
 
+// 新網頁配舊伺服器：沒有這一欄照樣讀得懂；有的時候只收這兩樣。
+describe('contactMissed on the staff list (OWNER-ANSWERS-2026-12-28)', () => {
+  const row = {
+    appointmentId: 'appointment_001',
+    status: 'cancelled',
+    startsAt: '2030-01-02T04:00:00.000Z',
+    endsAt: '2030-01-02T04:30:00.000Z',
+    bookingKind: 'initial',
+    slotId: 'slot_001'
+  };
+  const at = '2029-12-15T09:00:00.000Z';
+  it.each([
+    ['an older server', undefined, true],
+    ['nobody called', {}, true],
+    ['no answer', { lastOutcome: 'no_answer', lastOutcomeAt: at }, true],
+    ['call later', { lastOutcome: 'call_later', lastOutcomeAt: at }, true],
+    ['reached', { lastOutcome: 'reached', lastOutcomeAt: at }, false],
+    ['anything else', { nextCallOn: '2030-01-05' }, false]
+  ])('%s', (_name, contactMissed, ok) => {
+    expect(
+      ListAppointmentsResponseSchema.safeParse({
+        appointments: [
+          contactMissed === undefined ? row : { ...row, contactMissed }
+        ]
+      }).success
+    ).toBe(ok);
+  });
+});
+
 describe('consultant on an appointment (DEMO-FOLLOWUP-2026-12-15)', () => {
   const row = {
     appointmentId: 'appointment_001',

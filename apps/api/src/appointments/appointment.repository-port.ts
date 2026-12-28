@@ -11,6 +11,7 @@ import type {
   AuditContext,
   BookingKind,
   BookingRequest,
+  ContactRecord,
   DeleteAppointmentRequest,
   FollowUpDecisionRequest,
   FollowUpDecisionValue,
@@ -62,6 +63,8 @@ export interface AppointmentRecord {
   readonly patientRescheduledAt?: string;
   /** Staff-only: the patient booked it online, not the counter. */
   readonly bookedOnline?: true;
+  /** Staff-only, by its own permission: the "call the patient" record. */
+  readonly contact?: ContactRecord;
   /** Attention only: no archive identity or history is disclosed. */
   readonly identityReviewRequired?: true;
 }

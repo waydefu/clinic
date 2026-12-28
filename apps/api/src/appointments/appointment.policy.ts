@@ -37,6 +37,12 @@ export interface AppointmentAuthorizationPolicy {
     context: AuthenticationContext,
     command: { readonly appointmentPatientId?: string }
   ): Promise<void>;
+  /**
+   * Whether the staff list may say that nobody reached the patient. Not a
+   * refusal: the list is still answered, without it. A policy that lacks this
+   * never shows it.
+   */
+  mayReadContactResults?(context: AuthenticationContext): Promise<boolean>;
   assertCanDelete(context: AuthenticationContext): Promise<void>;
   assertCanCorrectNoShow(context: AuthenticationContext): Promise<void>;
   assertCanCorrectArrival(context: AuthenticationContext): Promise<void>;

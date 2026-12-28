@@ -187,6 +187,18 @@ export function createRbacAppointmentPolicy(
         resolve();
       });
     },
+    mayReadContactResults(context): Promise<boolean> {
+      // The same permission as the "call the patient" list itself.
+      return createContactAuthorizationPolicy(resolveRole)
+        .assertCanManage(context)
+        .then(
+          () => true,
+          (error: unknown) => {
+            if (error instanceof AuthorizationDeniedError) return false;
+            throw error;
+          }
+        );
+    },
     assertCanDelete(context): Promise<void> {
       return new Promise<void>((resolve) => {
         const role = resolveRole(context);

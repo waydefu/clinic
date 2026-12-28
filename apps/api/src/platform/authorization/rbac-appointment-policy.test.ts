@@ -358,6 +358,18 @@ describe('createRbacAppointmentPolicy', () => {
   });
 });
 
+describe('who may read that nobody reached the patient', () => {
+  it('is exactly who may work the contact list, and a refusal is only "no"', async () => {
+    for (const role of Object.keys(
+      CANDIDATE_ROLE_PERMISSIONS
+    ) as CandidateRole[])
+      expect(
+        await policyFor(role).mayReadContactResults?.(context()),
+        role
+      ).toBe(['front_desk', 'manager', 'system_admin'].includes(role));
+  });
+});
+
 describe('createScheduleAuthorizationPolicy grid read', () => {
   it('keeps the WP-B5-1A create_appointment gate, with no independent grid-read permission', async () => {
     for (const role of Object.keys(

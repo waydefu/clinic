@@ -12,6 +12,7 @@ import {
   PATIENT_NATIONALITIES,
   patientPhoneDigits,
   isPatientBirthMonthDay,
+  parseContactRecord,
   resolveIntakeCandidate,
   resolveReturnCandidate,
   SLOT_DURATION_MINUTES,
@@ -657,6 +658,7 @@ export function toListRecord(
   const intakeNationality = PATIENT_NATIONALITIES.find(
     (value) => value === data?.['intakeNationality']
   );
+  const contact = parseContactRecord(data?.['contact']);
   return {
     appointmentId: id,
     patientId: stringField(data, 'patientId') ?? '',
@@ -679,6 +681,7 @@ export function toListRecord(
     isUtcIsoTimestamp(data['patientRescheduledAt'])
       ? { patientRescheduledAt: data['patientRescheduledAt'] }
       : {}),
+    ...(contact === undefined ? {} : { contact }),
     // Only the server writes this channel, and only for a patient's own create.
     ...((data?.['privacyNotice'] as { channel?: unknown } | null | undefined)
       ?.channel === 'online'

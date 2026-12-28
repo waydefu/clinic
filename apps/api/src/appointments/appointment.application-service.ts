@@ -45,6 +45,7 @@ import type {
 import {
   assertUtcTimestamp,
   canReviewCalendarCandidate,
+  missedContactOf,
   DomainError,
   patientPhoneDigits,
   PRE_LAUNCH_PATIENT_AUDIT_REASON,
@@ -1007,6 +1008,11 @@ export class AppointmentApplicationService {
           )
         : []
     );
+    const showMissed =
+      scope === 'clinic' &&
+      (await this.authorization.mayReadContactResults?.(authentication)) ===
+        true;
+    const now = this.nowUtc();
     const response = {
       ...(unreadableCount === 0 ? {} : { unreadableCount }),
       appointments: records.flatMap((record) =>
@@ -1014,6 +1020,14 @@ export class AppointmentApplicationService {
           const { flagged, flagReason, ...contact }: StaffPatientDisplay =
             contacts?.get(record.patientId) ?? {};
           const state = followUpStates.get(record.patientId);
+          const contactMissed = showMissed
+            ? missedContactOf({
+                record: record.contact,
+                status: record.status,
+                startsAt: item.startsAt,
+                now
+              })
+            : undefined;
           const consultantId = record.consultantId;
           const consultantName =
             consultantId === undefined
@@ -1025,6 +1039,7 @@ export class AppointmentApplicationService {
           return {
             ...item,
             ...(Object.keys(contact).length === 0 ? {} : { patient: contact }),
+            ...(contactMissed === undefined ? {} : { contactMissed }),
             ...(flagged === true ? { patientFlagged: true as const } : {}),
             ...(flagged === true && flagReason !== undefined
               ? { patientFlagReason: flagReason }

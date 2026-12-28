@@ -3,10 +3,12 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  AppointmentApplicationService,
   toDeleteRequest,
   toRescheduleRequest,
   toTransitionRequest
 } from '../../apps/api/src/appointments/appointment.application-service.js';
+import type { AppointmentAuthorizationPolicy } from '../../apps/api/src/appointments/appointment.policy.js';
 import {
   COLLECTIONS,
   FirestoreBookingRepository
@@ -14,12 +16,17 @@ import {
 import { FirestoreConsultantRepository } from '../../apps/api/src/firestore/consultant.repository.js';
 import { FirestoreContactRepository } from '../../apps/api/src/firestore/contact.repository.js';
 import { recordContactOutcomeIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
-import { PATIENT_COLLECTIONS } from '../../apps/api/src/patients/patient-directory.js';
+import {
+  FirestorePatientDirectory,
+  PATIENT_COLLECTIONS
+} from '../../apps/api/src/patients/patient-directory.js';
+import { createRbacAppointmentPolicy } from '../../apps/api/src/platform/authorization/rbac-appointment-policy.js';
 import { ConflictError } from '../../apps/api/src/platform/errors/api-error.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
+import { ListAppointmentsResponseSchema } from '../../packages/contracts/src/appointments.js';
 import { AuditEventV2Schema } from '../../packages/contracts/src/audit.js';
 import { MAX_CONTACT_ROWS } from '../../packages/contracts/src/contacts.js';
 import { PASSED_CHECK } from '../helpers/passed-check.js';
@@ -536,6 +543,99 @@ describe('a call the staff promised or already made', () => {
       lastOutcome: 'reached',
       lastOutcomeAt: calledAt
     });
+  });
+});
+
+// OWNER-ANSWERS-2026-12-28：診所改了時間或取消，到看診時間都沒聯絡到，客人也沒來。
+describe('the staff list says when nobody reached the patient', () => {
+  const AFTER = '2030-01-02T06:00:00.000Z';
+  const policy = createRbacAppointmentPolicy(
+    (context) => context.actorRole as never
+  );
+  const listed = async (
+    now: string,
+    scope: 'clinic' | 'mine' = 'clinic',
+    authorization: AppointmentAuthorizationPolicy = policy
+  ) => {
+    const { response } = await new AppointmentApplicationService(
+      bookings,
+      authorization,
+      { next: () => 'id_contact_list' },
+      { nowUtc: () => now },
+      { next: () => 'corr_contact_list' },
+      new FirestorePatientDirectory(db)
+    ).listPage(
+      scope,
+      scope === 'clinic'
+        ? STAFF
+        : { actorId: PATIENT, actorRole: 'patient', verifiedPatientId: PATIENT }
+    );
+    expect(ListAppointmentsResponseSchema.parse(response)).toEqual(response);
+    expect(response.appointments).toHaveLength(1);
+    return response.appointments[0];
+  };
+  const missed = async (now: string) => (await listed(now))?.contactMissed;
+
+  it.each([
+    ['moved', () => reschedule('a')],
+    ['cancelled', () => cancel()]
+  ])(
+    'once the time of a visit the clinic %s is over',
+    async (_name, change) => {
+      await change();
+      expect(await missed('2030-01-02T03:59:59.000Z')).toBeUndefined();
+      // Nobody has tried yet: said all the same, with nothing in it.
+      expect(await missed(AFTER)).toEqual({});
+      await outcome(1, 'no_answer');
+      expect(await missed(AFTER)).toEqual({
+        lastOutcome: 'no_answer',
+        lastOutcomeAt: NOW
+      });
+    }
+  );
+
+  it('not before the promised day is over', async () => {
+    await cancel();
+    await outcome(1, 'call_later', APPOINTMENT, '2030-01-05');
+    expect(await missed('2030-01-05T15:59:59.000Z')).toBeUndefined();
+    expect(await missed('2030-01-05T16:00:00.000Z')).toEqual({
+      lastOutcome: 'call_later',
+      lastOutcomeAt: NOW
+    });
+  });
+
+  it('never when the patient was reached, asked for it, or came', async () => {
+    expect(await missed(AFTER)).toBeUndefined();
+    await reschedule('a');
+    for (const status of ['arrived', 'completed']) {
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc(APPOINTMENT)
+        .update({ status });
+      expect(await missed(AFTER), status).toBeUndefined();
+    }
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(APPOINTMENT)
+      .update({ status: 'confirmed' });
+    await outcome(1, 'reached');
+    expect(await missed(AFTER)).toBeUndefined();
+    await reschedule('b');
+    await cancel({ patient: true });
+    expect(await missed(AFTER)).toBeUndefined();
+  });
+
+  it('is not shown to a patient, or without the permission for call results', async () => {
+    await reschedule('a');
+    expect(await missed(AFTER)).toEqual({});
+    expect(await listed(AFTER, 'mine')).not.toHaveProperty('contactMissed');
+    for (const more of [
+      { mayReadContactResults: () => Promise.resolve(false) },
+      { mayReadContactResults: undefined }
+    ])
+      expect(
+        await listed(AFTER, 'clinic', { ...policy, ...more } as never)
+      ).not.toHaveProperty('contactMissed');
   });
 });
 

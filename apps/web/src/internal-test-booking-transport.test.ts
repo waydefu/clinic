@@ -4541,6 +4541,55 @@ describe('idempotency key reuse after an unknown outcome', () => {
     }
   );
 
+  // 舊網頁配新伺服器：清單多一欄（contactMissed），照樣列得出那一筆。
+  it('lists a visit whose row carries a field this page does not know', async () => {
+    vi.stubGlobal('location', { pathname: '/admin' });
+    const row = {
+      appointmentId: 'appointment_missed',
+      status: 'cancelled',
+      startsAt: '2030-01-02T04:00:00.000Z',
+      endsAt: '2030-01-02T04:30:00.000Z',
+      bookingKind: 'initial',
+      slotId: 'slot_missed',
+      patientId: 'patient_missed'
+    };
+    const listed = async (more: object) => {
+      const transport = createInternalTestBookingTransport({
+        local: vi.fn(() => Promise.resolve(initialState())),
+        toError: httpTransportError,
+        fetchImpl: vi.fn((url: string) =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              Promise.resolve(
+                url.startsWith('/v1/bookings')
+                  ? {
+                      appointments: url.includes('range=past')
+                        ? [{ ...row, ...more }]
+                        : []
+                    }
+                  : url.startsWith('/v1/slots')
+                    ? { slots: [], months: ['2030-01'] }
+                    : url.startsWith('/v1/schedule')
+                      ? { schedule: initialState().schedule }
+                      : { consultants: [] }
+              )
+          })
+        )
+      });
+      const state = (await transport('/state')) as {
+        appointments: { id: string; status: string }[];
+      };
+      return state.appointments.map(({ id, status }) => [id, status]);
+    };
+    const plain = await listed({});
+    expect(plain).toEqual([['appointment_missed', 'cancelled']]);
+    expect(
+      await listed({ contactMissed: { lastOutcome: 'no_answer' } })
+    ).toEqual(plain);
+  });
+
   // 暫停的 503 多帶一個標頭；別的地方（工作臺、自動重試）看到的錯誤和以前一樣。
   describe('a 503 while the booking page is paused', () => {
     const refused = async (

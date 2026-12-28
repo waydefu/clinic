@@ -8,6 +8,7 @@ import {
   followUpContactOf,
   isAppointmentContactOpen,
   isOverdueAppointment,
+  missedContactOf,
   parseContactRecord,
   planAppointmentContact,
   planContactOutcome,
@@ -683,5 +684,66 @@ describe('listing rules', () => {
         '2026-12-20T16:00:00.000Z'
       )
     ).toBe(true);
+  });
+});
+
+describe('missedContactOf', () => {
+  const START = '2026-12-20T04:00:00.000Z';
+  const END = '2026-12-20T05:00:00.000Z';
+  const judge = (
+    record: Partial<ContactRecord> | undefined,
+    more: Partial<Parameters<typeof missedContactOf>[0]> = {}
+  ) =>
+    missedContactOf({
+      record: record && {
+        revision: 1,
+        reason: 'rescheduled',
+        openUntil: END,
+        ...record
+      },
+      status: 'confirmed',
+      startsAt: START,
+      now: END,
+      ...more
+    });
+
+  it('says so once the contact has run out, whatever the visit became', () => {
+    for (const status of [
+      'confirmed',
+      'cancellation_requested',
+      'cancelled',
+      'no_show'
+    ] as const)
+      expect(judge({}, { status }), status).toEqual({});
+    expect(judge({ lastOutcome: 'no_answer', lastOutcomeAt: START })).toEqual({
+      lastOutcome: 'no_answer',
+      lastOutcomeAt: START
+    });
+    expect(judge({ lastOutcome: 'call_later' })).toEqual({
+      lastOutcome: 'call_later'
+    });
+    expect(judge({}, { startsAt: END })).toEqual({});
+  });
+
+  it('says nothing otherwise', () => {
+    expect(judge(undefined)).toBeUndefined();
+    // Still open, by one second.
+    expect(judge({}, { now: '2026-12-20T04:59:59.000Z' })).toBeUndefined();
+    // Reached, or the patient already knew: no end time is left.
+    expect(judge({ openUntil: undefined as never })).toBeUndefined();
+    for (const lastOutcome of ['reached', 'do_not_contact'] as const)
+      expect(judge({ lastOutcome })).toBeUndefined();
+    for (const status of ['arrived', 'completed'] as const)
+      expect(judge({}, { status }), status).toBeUndefined();
+    // Moved again after it ended: the record is about the earlier time.
+    expect(
+      judge(
+        {},
+        {
+          startsAt: '2026-12-25T04:00:00.000Z',
+          now: '2026-12-26T04:00:00.000Z'
+        }
+      )
+    ).toBeUndefined();
   });
 });

@@ -174,6 +174,49 @@ export function isAppointmentContactOpen(
   return record?.openUntil !== undefined && ms(record.openUntil) > ms(now);
 }
 
+/** Statuses in which the patient was at the clinic, whatever came after. */
+const CAME: ReadonlySet<AppointmentStatusValue> = new Set([
+  'arrived',
+  'completed'
+]);
+
+/**
+ * The clinic moved or cancelled this visit and its contact ran out before
+ * anybody was reached (OWNER-ANSWERS-2026-12-28); `undefined` otherwise. Judged
+ * when read, never stored. A contact that ended because the patient was reached
+ * or already knew has no `openUntil`. One that ended before the visit's present
+ * time belongs to an earlier time of the same booking.
+ */
+export function missedContactOf(input: {
+  readonly record: ContactRecord | undefined;
+  readonly status: AppointmentStatusValue;
+  readonly startsAt: string;
+  readonly now: string;
+}):
+  | {
+      readonly lastOutcome?: 'no_answer' | 'call_later';
+      readonly lastOutcomeAt?: string;
+    }
+  | undefined {
+  const { record, status, startsAt, now } = input;
+  if (
+    record?.openUntil === undefined ||
+    record.reason === undefined ||
+    ms(record.openUntil) > ms(now) ||
+    ms(record.openUntil) < ms(startsAt) ||
+    CAME.has(status)
+  )
+    return undefined;
+  const { lastOutcome, lastOutcomeAt } = record;
+  if (lastOutcome === undefined) return {};
+  if (lastOutcome !== 'no_answer' && lastOutcome !== 'call_later')
+    return undefined;
+  return {
+    lastOutcome,
+    ...(lastOutcomeAt === undefined ? {} : { lastOutcomeAt })
+  };
+}
+
 /** Who requested a change: only a verified patient is the patient, never a request field. */
 export function changeRequestedByOf(input: {
   readonly verifiedPatient: boolean;

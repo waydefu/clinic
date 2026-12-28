@@ -429,6 +429,19 @@ export const GetAppointmentResponseSchema = z
     /** Staff clinic list only: the patient booked it online, not the counter. */
     bookedOnline: z.literal(true).optional(),
     /**
+     * Staff clinic list only, for roles that may read the call results: the
+     * clinic moved or cancelled this visit, its time is over, nobody was
+     * reached and the patient never came. Empty when no call was registered.
+     * Worked out when read; absent otherwise and on an older server.
+     */
+    contactMissed: z
+      .object({
+        lastOutcome: z.enum(['no_answer', 'call_later']).optional(),
+        lastOutcomeAt: UtcIsoTimestampSchema.optional()
+      })
+      .strict()
+      .optional(),
+    /**
      * Staff clinic list only: the follow-up decision already recorded on the
      * server, so a second counter stops listing the visit as still pending.
      */
