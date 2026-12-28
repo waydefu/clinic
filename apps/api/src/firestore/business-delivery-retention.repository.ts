@@ -50,7 +50,10 @@ import { COLLECTIONS } from './booking/collections.js';
 import { planPhoneReleaseWithin } from './phone-booking-guards.js';
 import { parseStoredRecord } from './stored-record.js';
 import {
-  opaqueLookupIdentity,
+  isSamePhoneNumber,
+  opaqueLookupIdentities
+} from '@beauessence/domain/patient-lookup-identity.node';
+import {
   PATIENT_COLLECTIONS,
   patientFlaggedAtOf,
   patientFlagReasonOf,
@@ -106,6 +109,10 @@ import {
   stepUpRecordFields,
   type PassedSensitiveCheck
 } from '../auth/step-up/sensitive-operation-gate.js';
+import {
+  isAnyRecordHeld,
+  readJoinedPatientRecords
+} from './joined-patient-records.js';
 import { assertWriteLimit } from './transaction-write-limit.js';
 const OPAQUE_REQUEST_PREFIX = 'retention_';
 /** Lists on a patient record that hold other patient ids. */
@@ -418,6 +425,27 @@ function validStoredIdentity(
   return { phoneDigits, birthMonthDay };
 }
 
+/** The index entries of this phone, however it was written, and birthday. */
+async function readIdentityIndexes(
+  transaction: Transaction,
+  db: Firestore,
+  key: { readonly phoneDigits: string; readonly birthMonthDay: string }
+): Promise<DocumentSnapshot[]> {
+  return Promise.all(
+    opaqueLookupIdentities(key.phoneDigits, key.birthMonthDay).map((id) =>
+      transaction.get(db.collection(PATIENT_COLLECTIONS.lookupIndex).doc(id))
+    )
+  );
+}
+
+function indexedPatientIds(indexes: readonly DocumentSnapshot[]): string[] {
+  return [
+    ...new Set(
+      indexes.flatMap((index) => stringArrayField(index.data(), 'patientIds'))
+    )
+  ];
+}
+
 /** Unfinished-appointment ids of a guard document; unreadable fails closed. */
 function guardAppointmentIds(snapshot: DocumentSnapshot): string[] {
   if (!snapshot.exists) return [];
@@ -651,21 +679,9 @@ export class FirestoreBusinessRetentionRepository {
 
       const identity = validStoredIdentity(patient);
       if (identity !== undefined) {
-        const lookupRef = this.db
-          .collection(PATIENT_COLLECTIONS.lookupIndex)
-          .doc(
-            opaqueLookupIdentity(identity.phoneDigits, identity.birthMonthDay)
-          );
-        const lookup = await transaction.get(lookupRef);
-        const candidateIds = [
-          ...new Set(
-            Array.isArray(lookup.data()?.['patientIds'])
-              ? (lookup.data()?.['patientIds'] as unknown[]).filter(
-                  (id): id is string => typeof id === 'string' && id !== ''
-                )
-              : []
-          )
-        ];
+        const candidateIds = indexedPatientIds(
+          await readIdentityIndexes(transaction, this.db, identity)
+        );
         const candidates =
           candidateIds.length === 0
             ? []
@@ -1009,18 +1025,18 @@ export class FirestoreBusinessRetentionRepository {
       if (
         key === undefined ||
         (archivedKey !== undefined &&
-          (archivedKey.phoneDigits !== key.phoneDigits ||
+          (!isSamePhoneNumber(archivedKey.phoneDigits, key.phoneDigits) ||
             archivedKey.birthMonthDay !== key.birthMonthDay))
       ) {
         throw new ConflictError(undefined, 'PATIENT_RECORD_UNREADABLE');
       }
-      const lookupRef = this.db
-        .collection(PATIENT_COLLECTIONS.lookupIndex)
-        .doc(opaqueLookupIdentity(key.phoneDigits, key.birthMonthDay));
-      const lookup = await transaction.get(lookupRef);
-      const indexedIds = [
-        ...new Set(stringArrayField(lookup.data(), 'patientIds'))
-      ];
+      const indexes = await readIdentityIndexes(transaction, this.db, key);
+      const indexedIds = indexedPatientIds(indexes);
+      // The survivor takes the retired record's place wherever that is listed,
+      // so the patient is found however the phone is written next time.
+      const retiredFrom = indexes.filter((index) =>
+        stringArrayField(index.data(), 'patientIds').includes(provisionalId)
+      );
       if (
         !indexedIds.includes(provisionalId) ||
         !indexedIds.includes(archivedId)
@@ -1102,7 +1118,8 @@ export class FirestoreBusinessRetentionRepository {
           provisionalFollowUps.size +
           archivedAppointments.size +
           calendarJobs.length +
-          9
+          retiredFrom.length +
+          8
       );
 
       // Now what staff can clear: the hold, then the per-patient booking limit
@@ -1200,10 +1217,18 @@ export class FirestoreBusinessRetentionRepository {
         rejectedArchivedPatientIds: FieldValue.delete(),
         updatedAt: command.now
       });
-      transaction.update(lookupRef, {
-        patientIds: indexedIds.filter((id) => id !== provisionalId),
-        updatedAt: command.now
-      });
+      for (const index of retiredFrom)
+        transaction.update(index.ref, {
+          patientIds: [
+            ...new Set([
+              ...stringArrayField(index.data(), 'patientIds').filter(
+                (id) => id !== provisionalId
+              ),
+              archivedId
+            ])
+          ],
+          updatedAt: command.now
+        });
       writeCalendarJobs(transaction, this.db, calendarJobs);
       writeLog(transaction, logRef, {
         action,
@@ -1299,50 +1324,19 @@ export class FirestoreBusinessRetentionRepository {
           { removesEvents: true, at: command.now }
         ))
       });
-      // Adds every record retired into these ids, through earlier merges too
-      // (a Set visits what is added to it), and returns the ones it found.
-      const collectRetired = async (
-        ids: Set<string>
-      ): Promise<DocumentSnapshot[]> => {
-        const records: DocumentSnapshot[] = [];
-        for (const id of ids) {
-          const found = await transaction.get(
-            patients.where('retiredIntoPatientId', '==', id)
-          );
-          for (const record of found.docs) {
-            if (ids.has(record.id)) continue;
-            ids.add(record.id);
-            records.push(record);
-          }
-        }
-        return records;
-      };
-      // Records retired into this one go with it.
-      const deletedIds = new Set([command.patientId]);
-      const retired = await collectRetired(deletedIds);
-      // Every record joined with this one counts for the hold, also when a
-      // retired record is deleted on its own: up to the last survivor, then
-      // down to everything retired into it.
-      const joinedIds = new Set(deletedIds);
-      const joined: DocumentSnapshot[] = [patientSnapshot, ...retired];
-      let survivorId = stringField(patient, 'retiredIntoPatientId');
-      while (survivorId !== undefined && !joinedIds.has(survivorId)) {
-        joinedIds.add(survivorId);
-        const survivor = await transaction.get(patients.doc(survivorId));
-        joined.push(survivor);
-        survivorId = stringField(survivor.data() ?? {}, 'retiredIntoPatientId');
-      }
-      if (joinedIds.size > deletedIds.size)
-        joined.push(...(await collectRetired(joinedIds)));
-      // Anything but an absent or false hold keeps every one of them.
-      if (
-        joined.some((record) => {
-          const hold: unknown = record.data()?.['legalHold'];
-          return hold !== undefined && hold !== false;
-        })
-      ) {
+      // Records retired into this one go with it. Every record joined with it
+      // counts for the hold, also when a retired one is deleted on its own.
+      const { retired, joined } = await readJoinedPatientRecords(
+        transaction,
+        this.db,
+        patientSnapshot
+      );
+      const deletedIds = new Set([
+        command.patientId,
+        ...retired.map((record) => record.id)
+      ]);
+      if (isAnyRecordHeld(joined))
         throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
-      }
       // Other records that name a deleted id, once each.
       const referencing = new Map<string, DocumentSnapshot>();
       for (const id of deletedIds) {

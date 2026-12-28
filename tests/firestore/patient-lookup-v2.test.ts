@@ -212,6 +212,122 @@ describe('patient lookup v2 on the Firestore emulator', () => {
     expect(await indexIds(phone)).toHaveLength(1);
   });
 
+  describe('a Taiwan mobile stored or typed with its country code', () => {
+    const foreign = (phone: string, name: string) => ({
+      ...intake(phone, name),
+      nationality: 'foreign' as const
+    });
+    const patient = async (id: string) =>
+      (await db.collection(PATIENT_COLLECTIONS.patients).doc(id).get()).data();
+    const wanted = (id: string) =>
+      db
+        .collection(PATIENT_COLLECTIONS.followUpState)
+        .doc(id)
+        .set({ required: true });
+
+    it.each([
+      ['0900009201', '+886 900 009 201'],
+      ['+886900009202', '0900009202']
+    ])(
+      'finds the person stored as %s when %s is typed',
+      async (first, second) => {
+        const directory = new FirestorePatientDirectory(db);
+        const of = first.startsWith('+') ? foreign : intake;
+        const id = await directory.resolveFromIntake(
+          of(first, '合成患者己'),
+          NOW,
+          nextId('patient_form')
+        );
+        const stored = await patient(id);
+
+        await expect(
+          directory.resolveFromIntake(
+            foreign(second, '合成患者己'),
+            NOW,
+            nextId('patient_form')
+          )
+        ).resolves.toBe(id);
+        // Another name is still another person nobody may guess about.
+        await expect(
+          directory.resolveFromIntake(
+            foreign(second, '合成患者庚'),
+            NOW,
+            nextId('patient_form')
+          )
+        ).rejects.toMatchObject({ code: 'PATIENT_IDENTITY_AMBIGUOUS' });
+        expect(await patient(id)).toEqual(stored);
+
+        await wanted(id);
+        await expect(
+          directory.lookupReturn(second, '--02-29', NOW, nextId('session'))
+        ).resolves.toMatchObject({ patientId: id });
+      }
+    );
+
+    it('keeps answering with the record of the number as typed when both exist', async () => {
+      const directory = new FirestorePatientDirectory(db);
+      // Stored separately, as before the two were compared.
+      const [plain, coded] = ['patient_form_plain', 'patient_form_coded'];
+      for (const [id, digits] of [
+        [plain, '0900009203'],
+        [coded, '886900009203']
+      ] as const) {
+        await db.collection(PATIENT_COLLECTIONS.patients).doc(id).set({
+          patientId: id,
+          name: '合成患者辛',
+          phoneDigits: digits,
+          birthMonthDay: '--02-29'
+        });
+        await db
+          .collection(PATIENT_COLLECTIONS.lookupIndex)
+          .doc(opaqueLookupIdentity(digits, '--02-29'))
+          .set({ patientIds: [id], createdAt: NOW, updatedAt: NOW });
+        await wanted(id);
+      }
+      for (const [typed, id] of [
+        ['0900009203', plain],
+        ['+886900009203', coded]
+      ] as const) {
+        await expect(
+          directory.resolveFromIntake(
+            foreign(typed, '合成患者辛'),
+            NOW,
+            nextId('patient_form')
+          )
+        ).resolves.toBe(id);
+        await expect(
+          directory.lookupReturn(typed, '--02-29', NOW, nextId('session'))
+        ).resolves.toMatchObject({ patientId: id });
+      }
+
+      // Nothing to book under the way it was typed: the other one answers.
+      const states = db.collection(PATIENT_COLLECTIONS.followUpState);
+      await states.doc(plain).delete();
+      for (const typed of ['0900009203', '+886900009203'])
+        await expect(
+          directory.lookupReturn(typed, '--02-29', NOW, nextId('session'))
+        ).resolves.toMatchObject({ patientId: coded });
+      await states.doc(coded).delete();
+      await expect(
+        directory.lookupReturn('0900009203', '--02-29', NOW, nextId('session'))
+      ).resolves.toBeUndefined();
+    });
+
+    it('makes one record of two first bookings sent at the same time', async () => {
+      const directory = new FirestorePatientDirectory(db);
+      const results = await Promise.all(
+        ['0900009204', '+886900009204'].map((phone) =>
+          directory.resolveFromIntake(
+            foreign(phone, '合成患者壬'),
+            NOW,
+            nextId('patient_form')
+          )
+        )
+      );
+      expect(new Set(results).size).toBe(1);
+    });
+  });
+
   it('never reads or rewrites the legacy v1 index', async () => {
     const legacyRef = db
       .collection(PATIENT_COLLECTIONS.legacyLookupIndex)
