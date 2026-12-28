@@ -3,7 +3,9 @@
 // @ts-nocheck
 import { mkdirSync } from 'node:fs';
 import process from 'node:process';
+import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { suppressDailyNotice } from '../e2e/support/workbench';
+import { serveSignIn } from '../e2e/support/google-sign-in';
 import { serve, visit } from '../e2e/support/followup';
 import { expect, test } from '../e2e/support/test';
 import { doubleText, settle } from '../e2e/support/text-size';
@@ -82,6 +84,45 @@ for (const [width, percent] of SIZES) {
     await page.getByRole('button', { name: '發布營業時間' }).click();
     await expect(page.locator('#publish-schedule')).toBeEnabled();
     await shot(page, `3-別人剛發布過-${s}`);
+  });
+  test(`11 換成別人的新版 ${s}`, async ({ page }) => {
+    await start(page, width, percent); await refuse(page);
+    const taken = page.waitForRequest('**/v1/schedule/publish').then(() => page.route('**/v1/schedule', (route) => route.fulfill({ json: { publishedVersion: 99, publishedAt: at(DAY, '14:00'), schedule: initialState().schedule } })));
+    await showPanel(page, 'schedule-section'); await settingsReady(page);
+    await page.locator('#blocked-initial').fill('10:30');
+    await page.locator('#blocked-times-form [data-blocked-kind="initial"] button[type="submit"]').click();
+    await page.locator('#publish-schedule').click();
+    await page.getByRole('button', { name: '發布營業時間' }).click(); await taken;
+    await expect(page.locator('#schedule-publish-blocked')).toContainText('沒有留下');
+    await shot(page, `11-別人的新版換掉草稿-${s}`);
+  });
+  test(`12 換頁後才沒發布 ${s}`, async ({ page }) => {
+    await start(page, width, percent);
+    let go; const held = new Promise((resolve) => (go = resolve));
+    await page.route('**/v1/schedule/publish', async (route) => { await held; await route.fulfill({ status: 409, json: { error: { code: 'CONFLICT', reason: 'SCHEDULE_ORPHANS_APPOINTMENTS', message: '有 1 筆預約落在要關閉的時段（12/30 15:00），已到診的請先按完成，其他請先改期或取消。' } } }); });
+    await showPanel(page, 'schedule-section'); await settingsReady(page);
+    await page.locator('#blocked-initial').fill('10:30');
+    await page.locator('#blocked-times-form [data-blocked-kind="initial"] button[type="submit"]').click();
+    await page.locator('#publish-schedule').click();
+    const asked = page.waitForRequest('**/v1/schedule/publish');
+    await page.getByRole('button', { name: '發布營業時間' }).click(); await asked;
+    await showPanel(page, 'overview'); go();
+    await expect(page.locator('#status')).toContainText('還不能發布');
+    await shot(page, `12-換到今天頁才收到-${s}`);
+  });
+  test(`13 還在讀取 ${s}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.clock.install({ time: new Date(at(DAY, '14:05')) });
+    await serve(page, {}); await suppressDailyNotice(page);
+    await serveSignIn(page);
+    await page.route('**/v1/bookings**', () => {});
+    await page.goto('/staff?internalTestBooking=1');
+    await page.locator('html[data-workbench-running]').waitFor({ state: 'attached' });
+    await expect(page.locator('html')).toHaveClass(/workbench-opening/);
+    if (percent > 100) await doubleText(page, percent);
+    await page.clock.runFor(11_000);
+    await expect(page.locator('#cal-pilot-boot-status')).toHaveText('還在讀取，請再等一下。');
+    await page.screenshot({ path: `${OUT}/13-讀超過十秒-${s}.png` });
   });
   test(`4 名單 ${s}`, async ({ page }) => {
     await start(page, width, percent); await showPanel(page, 'accounts-section'); await settingsReady(page);
