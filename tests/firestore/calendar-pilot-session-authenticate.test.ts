@@ -313,9 +313,19 @@ describe('CAL-PILOT session integration through the real authenticate path', () 
     const earlier = await createSession();
     const token = fake.mintIdToken(ACTOR_ID);
     fake.unreadableAfterReads = 2;
-    await expect(sessions.create(token, NOW)).rejects.toThrow(
-      AuthenticationRequiredError
-    );
+    const events: { result: string; errorCode: string | null }[] = [];
+    await expect(
+      new CalendarPilotSessionService(
+        fake as unknown as Auth,
+        db,
+        environment,
+        { emit: (event) => events.push(event) }
+      ).create(token, NOW)
+    ).rejects.toThrow(AuthenticationRequiredError);
+    // The line says what happened: not read, not "stopped".
+    expect(events.map(({ result, errorCode }) => [result, errorCode])).toEqual([
+      ['error', 'AUTH_GATE_ACCOUNT_UNREAD']
+    ]);
     fake.unreadableAfterReads = undefined;
     // Only the new one is ended: nothing says that the account is stopped.
     expect(

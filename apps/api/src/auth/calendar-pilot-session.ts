@@ -586,8 +586,15 @@ export class CalendarPilotSessionService {
       this.emitGate({
         correlationId,
         operation: CALENDAR_SESSION_GATE_OPERATION.accountEnabled,
-        result: 'denied',
-        errorCode: CALENDAR_SESSION_GATE_ERROR.accountDisabled
+        ...(stored === undefined
+          ? {
+              result: 'error',
+              errorCode: CALENDAR_SESSION_GATE_ERROR.accountUnread
+            }
+          : {
+              result: 'denied',
+              errorCode: CALENDAR_SESSION_GATE_ERROR.accountDisabled
+            })
       });
       throw new AuthenticationRequiredError();
     }
