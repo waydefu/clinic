@@ -940,3 +940,142 @@ test.describe('畫好之後樣式才載到，正按著下面的按鈕', () => {
     });
   }
 });
+
+// 打開卡片前可能要等：第一次要下載程式，換到下一位要先問「收起來嗎」。等的時候清單重讀重畫，先前
+// 那一列已經換掉：要打開的是現在畫面上的那一列。先後用路由固定。
+test.describe('打開卡片要等的時候，清單重畫了', () => {
+  const inToday = (page: Page, id: string) =>
+    page.locator(`#today-list [data-appointment-card="appointment_${id}"]`);
+  const byName = (card: Locator) =>
+    card.locator('[data-appointment-open]').first().click();
+
+  const WAYS: Record<
+    string,
+    {
+      panel: string;
+      go: (page: Page) => Promise<void>;
+      card: (page: Page) => Locator;
+    }
+  > = {
+    '「找預約」按時間': {
+      panel: 'appointments-section',
+      go: (page) => byName(inList(page, 'a')),
+      card: (page) => inList(page, 'a')
+    },
+    '「今天」按時間': {
+      panel: 'overview',
+      go: (page) => byName(inToday(page, 'a')),
+      card: (page) => inToday(page, 'a')
+    },
+    '「今天」按「下一位」': {
+      panel: 'overview',
+      go: (page) =>
+        page.locator('#next-up [data-next-up-open]').first().click(),
+      card: (page) => inToday(page, 'f')
+    },
+    '約好後按「看這一筆」': {
+      panel: 'booking-section',
+      go: async (page) => {
+        await FLOWS['建立預約']!.send(page);
+        await page.getByRole('button', { name: '看這一筆' }).click();
+      },
+      card: (page) => inList(page, 'new')
+    }
+  };
+
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 900]
+  ] as const)
+    for (const [name, way] of Object.entries(WAYS))
+      test(`${name}（${width}px），檔案還在下載：打開的是現在畫面上那一列`, async ({
+        page
+      }) => {
+        await page.setViewportSize({ width, height });
+        let release = () => {};
+        let asked = false;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        await page.route('**/appointment-card.*.js', async (route) => {
+          asked = true;
+          await gate;
+          return route.continue();
+        });
+        const served = await start(page);
+        // 約好的那一筆，之後重讀也讀得到。
+        await page.route('**/v1/bookings', async (route) => {
+          if (route.request().method() !== 'POST') return route.fallback();
+          const booked = row(
+            'appointment_new',
+            '合成新客',
+            '17:00',
+            'confirmed'
+          );
+          served.rows.push(booked);
+          return route.fulfill({ status: 201, json: booked });
+        });
+        await showPanel(page, way.panel);
+        await way.go(page);
+        await expect.poll(() => asked).toBe(true);
+        const card = way.card(page);
+        const old = (await card.elementHandle())!;
+        await page.locator('#sync-refresh').dispatchEvent('click');
+        await expect
+          .poll(() => old.evaluate((node) => node.isConnected))
+          .toBe(false);
+        await expect(card).toBeVisible();
+        await expect(card).not.toHaveClass(/is-open/);
+        release();
+        await expect(card).toHaveClass(/is-open/);
+        await noFalseAlarm(page);
+      });
+
+  test('換到下一位，正在問「收起來嗎」：按「不存，收起來」，下一位照樣打開', async ({
+    page
+  }) => {
+    await start(page);
+    await showPanel(page, 'overview');
+    // 上一筆的到診還在存；回來時會重畫清單。
+    const held = await holdWrite(page, '存檔的回應');
+    const saving = inToday(page, 'b');
+    await openCard(saving);
+    await saving.locator('[data-appointment-action="arrive"]').first().click();
+    await confirmIn(page).click();
+    await held.reached();
+    await openCard(inToday(page, 'a'));
+    await inToday(page, 'a').locator('.appt-note-input').fill('要輪椅');
+    const next = inToday(page, 'c');
+    const old = (await next.elementHandle())!;
+    await byName(next);
+    await expect(page.locator('.confirm-dialog[open]')).toBeVisible();
+    await held.answer();
+    expect(await old.evaluate((node) => node.isConnected)).toBe(false);
+    await confirmIn(page).click();
+    await expect(next).toHaveClass(/is-open/);
+    await expect(inToday(page, 'a')).not.toHaveClass(/is-open/);
+  });
+
+  test('檔案還在下載時換到別頁：不會在新的一頁自己打開', async ({ page }) => {
+    let release = () => {};
+    let asked = false;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/appointment-card.*.js', async (route) => {
+      asked = true;
+      await gate;
+      return route.continue();
+    });
+    await start(page);
+    await showPanel(page, 'overview');
+    await page.locator('#next-up [data-next-up-open]').first().click();
+    await expect.poll(() => asked).toBe(true);
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const done = page.waitForEvent('requestfinished', (request) =>
+      request.url().includes('/appointment-card.')
+    );
+    release();
+    await done;
+    await settle(page);
+    await expect(inList(page, 'f')).toBeVisible();
+    await expect(page.locator('.appt-row.is-open')).toHaveCount(0);
+  });
+});
