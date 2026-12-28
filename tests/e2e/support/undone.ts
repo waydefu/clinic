@@ -75,6 +75,31 @@ export async function saysUndone(
 }
 export { said };
 
+/**
+ * 另一個方向：做到了，頂端最後就是綠框的那一句，看得到，也不夾著別件沒做到的。「還沒發布」
+ * 「未發布營業時間變更已捨棄」說的就是做好的這一件，不算。
+ */
+export async function saysDone(page: Page, cell: string, words: string) {
+  const verdict = async () => {
+    const top = (await said(page)).find(({ where }) => where === 'status');
+    const tone = await page.locator('#status').getAttribute('data-state');
+    const text = top?.text ?? '';
+    const rest = text
+      .replace('，還沒發布。', '')
+      .replace('未發布營業時間變更已捨棄。', '');
+    return tone === 'success' &&
+      top?.seen === true &&
+      text.includes(words) &&
+      !/未|還沒|沒有存到|讀不到/.test(rest)
+      ? '說了'
+      : `頂端是${tone}「${text}」${top?.seen ? '' : '（看不到）'}`;
+  };
+  await expect
+    .configure({ soft: true })
+    .poll(verdict, { message: cell, timeout: 2_500 })
+    .toBe('說了');
+}
+
 /** 把按鈕捲到貼著看得到的最底下（底部那一塊或選單的上緣），用真的座標按下去。 */
 export async function pressAtFloor(button: Locator) {
   const { x, y } = await button.evaluate((node) => {
