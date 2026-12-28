@@ -382,6 +382,12 @@ export function toDeleteRequest(
   };
 }
 
+/** Who a create is for, once the intake (if any) has been matched. */
+interface ResolvedCreate {
+  readonly authentication: AuthenticationContext;
+  readonly intake?: import('../patients/patient-directory.js').PreparedPatientIntake;
+}
+
 /**
  * Unrouted Stage 0 application boundary. A future controller may parse HTTP
  * input and call this service only after the authentication adapter has
@@ -477,10 +483,7 @@ export class AppointmentApplicationService {
     command: CreateAppointmentRequest,
     authentication: AuthenticationContext,
     limiter?: AnonymousIntakeLimiter
-  ): Promise<{
-    authentication: AuthenticationContext;
-    intake?: import('../patients/patient-directory.js').PreparedPatientIntake;
-  }> {
+  ): Promise<ResolvedCreate> {
     if (
       command.intake !== undefined &&
       authentication.verifiedPatientId !== undefined
@@ -624,6 +627,63 @@ export class AppointmentApplicationService {
       authentication,
       limiter
     );
+    try {
+      return await this.createResolved(
+        command,
+        authentication,
+        isStaff,
+        resolved
+      );
+    } catch (error) {
+      const again = isStaff
+        ? await this.newcomerSavedMeanwhile(
+            error,
+            command,
+            authentication,
+            resolved
+          )
+        : undefined;
+      if (again === undefined) throw error;
+      return this.createResolved(command, authentication, isStaff, again);
+    }
+  }
+
+  /**
+   * Each request makes up its own patient id for somebody not registered yet,
+   * and that id is part of what an idempotency key stands for. When a retry
+   * overtakes the first request, the first one registers the patient in
+   * between, and the retry looks like the key reused for somebody else. Look
+   * the patient up once more: the same person now has the id the first request
+   * used. Anyone else, or a changed name, leaves the refusal as it was.
+   */
+  private async newcomerSavedMeanwhile(
+    error: unknown,
+    command: CreateAppointmentRequest,
+    authentication: AuthenticationContext,
+    resolved: ResolvedCreate
+  ): Promise<ResolvedCreate | undefined> {
+    if (
+      resolved.intake === undefined ||
+      !(error instanceof DomainError) ||
+      error.code !== 'IDEMPOTENCY_KEY_REUSED'
+    )
+      return undefined;
+    const again = await this.resolveCreateAuthentication(
+      command,
+      authentication
+    ).catch(() => undefined);
+    return again?.intake?.patientId === resolved.intake.patientId
+      ? undefined
+      : again;
+  }
+
+  /** The part of `create` that depends on who the patient turned out to be. */
+  private async createResolved(
+    command: CreateAppointmentRequest,
+    authentication: AuthenticationContext,
+    isStaff: boolean,
+    resolved: ResolvedCreate
+  ): Promise<CreateAppointmentResponse> {
     const resolvedAuth = resolved.authentication;
     const patientId = resolvedCreatePatientId(command, resolvedAuth);
     // Whether the patient may book a follow-up is decided by the reserve
