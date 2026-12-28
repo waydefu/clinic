@@ -2308,9 +2308,12 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
   color: var(--ink);
   max-height: min(80vh, 44rem);
   max-width: 40rem;
-  /* 小手機把字放大兩倍時，左右留白不跟著變兩倍：條列才不會只剩三個字寬，標點掉到下一行。 */
-  padding: min(var(--space-lg), 7.5vw);
-  width: calc(100vw - 2.5rem);
+  /* 畫面窄、字又大時，視窗外和視窗裡的留白一起收小（和卡片同一個算法），一般字級照舊：
+     條列一行要放得下「Google：」「Instagram、」，標點才不會自己掉到下一行。 */
+  padding: clamp(var(--space-3xs), (100vw - 8rem) * 0.2, var(--space-lg));
+  width: calc(
+    100vw - 2 * clamp(var(--space-3xs), (100vw - 8rem) * 0.2, var(--space-md))
+  );
 }
 /* `display` **只能**掛在 [open] 上。瀏覽器是用 `dialog:not([open]){display:none}`
    把關閉的對話框藏起來的，在基礎選擇器上寫 display:flex 會蓋掉那一條，於是一個
