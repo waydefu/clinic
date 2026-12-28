@@ -7,6 +7,7 @@ import {
 } from './calendar-event-id.js';
 import {
   CALENDAR_INVARIANT_CODES,
+  CALENDAR_CHANGE_UNREAD,
   CALENDAR_JOB_NOT_SENT,
   CALENDAR_JOB_OUTDATED,
   calendarInvariantWindow,
@@ -693,6 +694,18 @@ describe('unresolvedCalendarFailures', () => {
       failed(moved),
       [done(), done({ createdAt: at(4), ...moved })],
       false
+    ],
+    [
+      'a move was given up while it waited, which wrote its other events',
+      failed({ ...moved, lastError: CALENDAR_CHANGE_UNREAD }),
+      [done()],
+      false
+    ],
+    [
+      'a move was given up while it waited and nothing went through since',
+      failed({ ...moved, lastError: CALENDAR_CHANGE_UNREAD }),
+      [],
+      true
     ],
     ['its key cannot be read', failed({ idempotencyKey: 7 }), [done()], true],
     [

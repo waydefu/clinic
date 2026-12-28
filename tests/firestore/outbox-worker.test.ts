@@ -396,8 +396,8 @@ describe('outbox worker', () => {
     expect(event?.colorId).toBe(CLINIC_EVENT_COLOR_ID);
   });
 
-  // 回診提醒的投影落在回診目標時間，而非來源就診的原時間。
-  it('projects at the job own startsAt when present, not the appointment time', async () => {
+  // 一般預約只看預約現在的時間；只有回診提醒用工作自己的日期（下一條）。
+  it('writes a booking where it is now, not at a time its job was queued with', async () => {
     await seedJob();
     await db
       .collection(OUTBOX_COLLECTION)
@@ -406,8 +406,8 @@ describe('outbox worker', () => {
     await processor.processDue(NOW);
 
     const [event] = [...calendar.events.values()];
-    expect(event?.startsAt).toBe('2030-02-01T04:15:00.000Z');
-    expect(event?.endsAt).toBe('2030-02-01T04:45:00.000Z');
+    expect(event?.startsAt).toBe('2030-01-02T04:00:00.000Z');
+    expect(event?.endsAt).toBe('2030-01-02T04:30:00.000Z');
   });
 
   it('upserts a follow-up reminder even though its source visit is completed', async () => {

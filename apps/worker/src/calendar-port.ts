@@ -1,4 +1,7 @@
-import type { InvariantEvent } from '@beauessence/domain/calendar-invariants.node';
+import {
+  CALENDAR_CHANGE_UNREAD,
+  type InvariantEvent
+} from '@beauessence/domain/calendar-invariants.node';
 import {
   assertUtcTimestamp,
   isCalendarEventId,
@@ -233,8 +236,8 @@ export class CalendarChangedError extends CalendarError {
   }
 }
 
-/** The `lastError` of a job that waits for the sync; the sync looks for it. */
-export const CALENDAR_CHANGE_UNREAD = 'Calendar change is not read yet.';
+/** The sync looks for the jobs that wait for it. */
+export { CALENDAR_CHANGE_UNREAD };
 /** The `lastError` of a job that waits for what staff decide on a card. */
 export const CALENDAR_CHANGE_ASKED = 'Calendar change waits for staff.';
 

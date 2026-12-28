@@ -49,6 +49,9 @@ function justBeforeTheWrite(change: () => void): void {
   };
 }
 
+const historyShows = () =>
+  world.shows(calendarEventIdForRescheduled(BOOKING, clock('12:00')));
+
 describe('staff adopt a time from Google and the event is dragged once more', () => {
   it.each([
     ['before they adopt it, and our write comes first', true, false],
@@ -152,9 +155,6 @@ describe('staff move the booking in the workbench', () => {
 });
 
 describe('a change of the clinic that waits for staff', () => {
-  const historyShows = () =>
-    world.shows(calendarEventIdForRescheduled(BOOKING, clock('12:00')));
-
   /** Dragged to 18:00, moved to 13:00 by the clinic, and staff are asked. */
   async function asked(): Promise<void> {
     world.drag('18:00');
@@ -373,24 +373,58 @@ describe('every change of an event that is there', () => {
 });
 
 describe('a drag that is never read', () => {
-  it('does not keep the change of the clinic waiting for good', async () => {
+  it.each([
+    ['an operator sends it again', () => world.sendAgain(3_102), '13:00'],
+    ['staff change the booking', () => world.move('13:30', 3_102), '13:30']
+  ])('does not keep the change waiting for good: %s', async (_, go, shown) => {
     world.drag('18:00');
     await world.move('13:00', 5);
-    for (let hour = 0; hour < 72; hour += 1) await world.send(10 + hour * 60);
+    for (let hour = 0; hour < 50; hour += 1) await world.send(10 + hour * 60);
     expect(world.shows()).toBe('18:00');
     expect((await world.jobs()).map(({ status }) => status).sort()).toEqual([
       'completed',
       'dead_letter'
     ]);
     expect(await world.notSent()).toEqual([BOOKING]);
-    // Only what was given up can be sent again by hand.
-    await world.sync(73 * 60);
-    await world.answer('reject', 73 * 60 + 1);
-    await world.sendAgain(73 * 60 + 2);
-    await world.hourFrom(73 * 60 + 3);
-    expect(world.shows()).toBe('13:00');
+    // Staff put the event back, and still no sync reads anything.
+    world.drag('12:00');
+    await world.send(3_101);
+    expect(await world.notSent()).toEqual([BOOKING]);
+    await go();
+    await world.send(3_103);
+    await world.hourFrom(3_105);
+    expect(world.shows()).toBe(shown);
+    expect(await world.asked()).toEqual([]);
     expect(await world.notSent()).toEqual([]);
   });
+});
+
+describe('a change of the clinic that was given up', () => {
+  it.each([
+    ['accept', '18:00'],
+    ['reject', '13:00']
+  ] as const)(
+    'goes on once staff answer the card with %s, without being sent again',
+    async (action, shown) => {
+      world.drag('18:00');
+      await world.move('13:00', 5);
+      for (let hour = 0; hour < 50; hour += 1) await world.send(10 + hour * 60);
+      expect((await world.jobs()).map(({ status }) => status)).toContain(
+        'dead_letter'
+      );
+      expect(await world.notSent()).toEqual([BOOKING]);
+      await world.sync(3_100);
+      expect(await world.asked()).toEqual(['update_appointment 18:00']);
+      await world.answer(action, 3_101);
+      await world.hourFrom(3_105);
+      expect(world.shows()).toBe(shown);
+      expect((await world.booking())?.['startsAt']).toBe(clock(shown));
+      expect(historyShows()).toBe('12:00');
+      expect(await world.asked()).toEqual([]);
+      expect(await world.notSent()).toEqual([]);
+      expect(await world.alerted(3_200)).toBe(0);
+    }
+  );
 });
 
 describe('staff keep the time of the clinic', () => {
@@ -407,6 +441,32 @@ describe('staff keep the time of the clinic', () => {
 });
 
 describe('two of our workers at once', () => {
+  describe.each([
+    ['is about to write', (method: string) => method === 'PATCH'],
+    ['has read the booking', () => true]
+  ])('and the slower one %s', (_, isIt) => {
+    it.each([
+      ['moved', () => world.move('13:30', 6), '13:30'],
+      ['deleted for good', () => world.erase(6), undefined]
+    ])('shows what a booking became that was %s', async (_, change, shown) => {
+      await world.move('12:30', 5);
+      const slower = pause('worker_a', isIt);
+      const sending = world.send(5, 'worker_a');
+      await slower.stopped;
+      await change();
+      await world.send(6, 'worker_b');
+      expect(world.shows()).toBe(shown);
+      slower.resume();
+      await sending;
+      expect(world.shows()).toBe(shown);
+      expect(world.unguarded).toEqual([]);
+      await world.hourFrom(10);
+      expect(world.shows()).toBe(shown);
+      expect(await world.asked()).toEqual([]);
+      expect(await world.notSent()).toEqual([]);
+    });
+  });
+
   it.each([
     ['is about to write', (method: string) => method === 'PATCH'],
     ['has read the booking', () => true]
