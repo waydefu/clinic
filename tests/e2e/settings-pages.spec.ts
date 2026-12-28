@@ -984,6 +984,11 @@ test.describe('設定頁既有操作都還在', () => {
       await expect(top(page)).toHaveText(REPLACED);
     });
 
+    const refresh = (page: Page) =>
+      page.evaluate(() => document.getElementById('sync-refresh')?.click());
+    /** 重讀完（換上了，或等著換上）。 */
+    const readOver = (page: Page) =>
+      expect(page.locator('#sync-said')).not.toBeEmpty();
     /** 讀到的營業時間由測試決定；`sent` 是真的送出去的發布。 */
     const others = async (page: Page) => {
       const mine = structuredClone(initialState().schedule);
@@ -1018,10 +1023,11 @@ test.describe('設定頁既有操作都還在', () => {
         now.schedule.weeklyAvailability =
           now.schedule.weeklyAvailability.slice(1);
       };
+      // 存草稿以後的那次重讀先讀完，下面按的才是新的一次。
+      await refresh(page);
+      await readOver(page);
       return { now, sent, publishTheirs };
     };
-    const refresh = (page: Page) =>
-      page.evaluate(() => document.getElementById('sync-refresh')?.click());
     /** 自己改的沒有發布出去，也沒有把別人的再發布一次；畫面說剛才改的沒有留下。 */
     const saysReplaced = async (page: Page) => {
       await expect(blocked(page)).toContainText(REPLACED);
@@ -1109,9 +1115,11 @@ test.describe('設定頁既有操作都還在', () => {
       await refresh(page);
       await asked.promise;
       await settle(page);
+      const sending = page.waitForRequest('**/v1/schedule/publish');
       await publishAt(page);
+      await sending;
       last.resolve();
-      await settle(page);
+      await readOver(page);
       refused.resolve();
       await saysReplaced(page);
       expect(sent).toHaveLength(1);
@@ -1123,8 +1131,6 @@ test.describe('設定頁既有操作都還在', () => {
     }) => {
       await open(page, 390);
       const { publishTheirs } = await others(page);
-      // 存草稿以後的那次重讀先讀完，下面按的才是新的一次。
-      await page.waitForLoadState('networkidle');
       const books = Promise.withResolvers<void>();
       const last = Promise.withResolvers<void>();
       const asked = Promise.withResolvers<void>();
@@ -1368,7 +1374,6 @@ test.describe('設定頁既有操作都還在', () => {
       await page.locator('#discard-schedule').click();
       await page.getByRole('button', { name: '捨棄草稿' }).click();
       await expect(top(page)).toContainText('已捨棄');
-      await page.waitForLoadState('networkidle');
       let offline = true;
       await page.route('**/v1/slots*', (route) =>
         offline ? route.abort() : route.fallback()
