@@ -559,6 +559,8 @@ for (const [width, percent] of [
 test.describe('頂端的訊息很長', () => {
   const REFUSED =
     '這位患者還有一筆回診預約沒處理，現在不能登錄這一次的回診指示。請先把那一筆完成看診、標記爽約或取消，再回來登錄。';
+  const AGAIN =
+    '這位患者的回診指示剛剛被另一位同事改過，現在不能存這一份。請先按重新整理看最新的內容，確認以後再重新登錄一次。';
   /** 像按 Tab 一樣停上去；回傳它的中間是不是真的看得到、按得到。 */
   const reachable = async (page: Page, target: Locator) => {
     await target.focus();
@@ -662,6 +664,22 @@ test.describe('頂端的訊息很長', () => {
       await page.keyboard.press('End');
       await expect.poll(() => seen('。')).toBe(true);
       await expect.poll(faded).toBe(false);
+
+      // 捲到最下面再被拒絕一次，換成另一句一樣長的：從第一行開始看。
+      await page.unroute('**/v1/bookings/appointment_1/**');
+      await refuse(page, AGAIN);
+      expect(
+        await status.evaluate((node) => {
+          node.scrollTop = node.scrollHeight;
+          return node.scrollTop;
+        })
+      ).toBeGreaterThan(20);
+      await send.click();
+      await expect(status).toContainText(AGAIN);
+      await settle(page);
+      expect(await status.evaluate((node) => node.scrollTop)).toBe(0);
+      expect(await seen('林淑芬')).toBe(true);
+      expect(await seen('。')).toBe(false);
 
       // 換成短的一句：回到平常的樣子，也從頭開始看。
       await page.unroute('**/v1/bookings/appointment_1/**');
