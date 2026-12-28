@@ -126,13 +126,24 @@ describe('a busy time that the clinic keeps', () => {
       await clinic.settle();
     });
 
-    it('is asked about at once when the whole series is deleted', async () => {
-      save(BLOCK, weekly());
-      save(BLOCK, { status: 'cancelled' });
-      await clinic.sync();
-      expect(await clinic.asked()).toEqual([`release_block ${NOON}`]);
-      await clinic.settle();
-    });
+    it.each([
+      ['with all it was', undefined],
+      ['by id alone', { id: BLOCK, status: 'cancelled' }]
+    ])(
+      'is asked about at once when the whole series is deleted, read %s',
+      async (_what, event) => {
+        save(BLOCK, weekly());
+        save(BLOCK, { status: 'cancelled' });
+        told.meanwhile = (read) =>
+          read === 'an event' && event !== undefined
+            ? Promise.resolve(Response.json(event))
+            : undefined;
+        await clinic.sync();
+        expect(await clinic.asked()).toEqual([`release_block ${NOON}`]);
+        told.meanwhile = () => undefined;
+        await clinic.settle();
+      }
+    );
   });
 
   describe('whose first day is deleted while Google', () => {
