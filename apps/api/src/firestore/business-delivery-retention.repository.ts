@@ -49,6 +49,7 @@ import {
 } from 'firebase-admin/firestore';
 
 import { ConflictError } from '../platform/errors/api-error.js';
+import { releaseSlot } from './booking/booking-writes.js';
 import { COLLECTIONS } from './booking/collections.js';
 import { planPhoneReleaseWithin } from './phone-booking-guards.js';
 import { parseStoredRecord } from './stored-record.js';
@@ -1473,24 +1474,6 @@ export class FirestoreBusinessRetentionRepository {
       .doc(logId(action, command.idempotencyKey));
     const patients = this.db.collection(PATIENT_COLLECTIONS.patients);
     const patientRef = patients.doc(command.patientId);
-    const appointmentsQuery = this.db
-      .collection(COLLECTIONS.appointments)
-      .where('patientId', '==', command.patientId);
-    const returnSessionsQuery = this.db
-      .collection(PATIENT_COLLECTIONS.returnSessions)
-      .where('patientId', '==', command.patientId);
-    const followUpsQuery = this.db
-      .collection(COLLECTIONS.followUps)
-      .where('patientId', '==', command.patientId);
-    const lookupQuery = this.db
-      .collection(PATIENT_COLLECTIONS.lookupIndex)
-      .where('patientIds', 'array-contains', command.patientId);
-    const patientBookingGuardRef = this.db
-      .collection(COLLECTIONS.patientBookingGuards)
-      .doc(command.patientId);
-    const patientFollowUpStateRef = this.db
-      .collection(COLLECTIONS.followUpState)
-      .doc(command.patientId);
 
     return this.db.runTransaction(async (transaction) => {
       const confirmed = await command.check.confirm(transaction);
@@ -1503,172 +1486,25 @@ export class FirestoreBusinessRetentionRepository {
 
       const patientSnapshot = await transaction.get(patientRef);
       if (!patientSnapshot.exists) throw new NotFoundException();
-      const patient = patientSnapshot.data() ?? {};
-      const appointments = await transaction.get(appointmentsQuery);
-      const patientBookingGuard = await transaction.get(patientBookingGuardRef);
-      const patientFollowUpState = await transaction.get(
-        patientFollowUpStateRef
-      );
-      const returnSessions = await transaction.get(returnSessionsQuery);
-      const followUps = await transaction.get(followUpsQuery);
-      const lookupIndexes = await transaction.get(lookupQuery);
-      // A past appointment nobody settled can still be on its phone's guard.
-      const releasePhone = await planPhoneReleaseWithin(
-        transaction,
-        this.db,
-        appointments.docs.map((appointment) => appointment.id),
-        command.now
-      );
-
-      // The calendar jobs below are the projection reconciliation: every
-      // appointment event and dated reminder is deleted by the worker.
       planRetention({
         operation: 'permanent_delete',
         command,
         requestId,
-        patient,
+        patient: patientSnapshot.data() ?? {},
         reauthenticated: confirmed.reauthenticated,
         dependenciesReconciled: true
       });
-      const calendarJobs = planRetentionCalendarProjections({
-        operation: 'permanent_delete',
+      const removal = await this.planRemoval(transaction, {
+        patient: patientSnapshot,
         requestId,
-        at: command.now,
-        ...(await calendarInputs(
-          transaction,
-          this.db,
-          command.patientId,
-          appointments,
-          followUps,
-          { removesEvents: true, at: command.now }
-        ))
+        now: command.now
       });
-      // Records retired into this one go with it. Every record joined with it
-      // counts for the hold, also when a retired one is deleted on its own.
-      const { retired, joined } = await readJoinedPatientRecords(
-        transaction,
-        this.db,
-        patientSnapshot
-      );
-      const deletedIds = new Set([
-        command.patientId,
-        ...retired.map((record) => record.id)
-      ]);
-      if (isAnyRecordHeld(joined))
-        throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
-      // Other records that name a deleted id, once each.
-      const referencing = new Map<string, DocumentSnapshot>();
-      for (const id of deletedIds) {
-        // Literal field names, so the index matrix check can read the queries.
-        for (const query of [
-          patients.where('pendingArchivedPatientIds', 'array-contains', id),
-          patients.where('rejectedArchivedPatientIds', 'array-contains', id)
-        ]) {
-          const found = await transaction.get(query);
-          for (const record of found.docs) {
-            if (!deletedIds.has(record.id)) referencing.set(record.id, record);
-          }
-        }
-      }
-      // A return session opened before a record was retired stays on it.
-      const sessions = [...returnSessions.docs];
-      for (const record of retired) {
-        const found = await transaction.get(
-          this.db
-            .collection(PATIENT_COLLECTIONS.returnSessions)
-            .where('patientId', '==', record.id)
-        );
-        sessions.push(...found.docs);
-      }
-      // Not one of the reported layers: the cards stay, without the person.
-      const reviewCards = await planReviewCardCleanupWithin(
-        transaction,
-        this.db,
-        [patientSnapshot, ...retired],
-        'all'
-      );
-      const layers = {
-        patients: deletedIds.size,
-        appointments: appointments.size,
-        patient_booking_guards: patientBookingGuard.exists ? 1 : 0,
-        patient_follow_up_states: patientFollowUpState.exists ? 1 : 0,
-        return_sessions: sessions.length,
-        follow_ups: followUps.size,
-        patient_lookup_index_v2: lookupIndexes.size
-      };
-      const writeCount =
-        deletedIds.size +
-        referencing.size +
-        appointments.size +
-        layers.patient_booking_guards +
-        layers.patient_follow_up_states +
-        sessions.length +
-        followUps.size +
-        lookupIndexes.size +
-        calendarJobs.length +
-        reviewCards.size +
-        // The phone's booking guard and the log entry.
-        2;
-      assertWriteLimit(writeCount);
-
       const response: PatientPermanentlyDeletedResponse = {
         patientId: command.patientId,
         state: 'deleted',
-        layers
+        layers: removal.layers
       };
-
-      releasePhone();
-      reviewCards.apply();
-      transaction.delete(patientRef);
-      for (const record of retired) {
-        transaction.delete(record.ref);
-      }
-      for (const record of referencing.values()) {
-        const changes: Record<string, unknown> = {};
-        for (const field of PATIENT_REFERENCE_LISTS) {
-          const values: unknown = record.data()?.[field];
-          if (!Array.isArray(values)) continue;
-          const kept = (values as unknown[]).filter(
-            (value) => typeof value !== 'string' || !deletedIds.has(value)
-          );
-          if (kept.length === values.length) continue;
-          changes[field] = kept.length === 0 ? FieldValue.delete() : kept;
-        }
-        transaction.update(record.ref, {
-          ...changes,
-          updatedAt: command.now
-        });
-      }
-      for (const appointment of appointments.docs) {
-        transaction.delete(appointment.ref);
-      }
-      if (patientBookingGuard.exists) {
-        transaction.delete(patientBookingGuardRef);
-      }
-      if (patientFollowUpState.exists) {
-        transaction.delete(patientFollowUpStateRef);
-      }
-      for (const session of sessions) {
-        transaction.delete(session.ref);
-      }
-      for (const followUp of followUps.docs) {
-        transaction.delete(followUp.ref);
-      }
-      writeCalendarJobs(transaction, this.db, calendarJobs);
-      for (const lookup of lookupIndexes.docs) {
-        const patientIds = Array.isArray(lookup.data()['patientIds'])
-          ? (lookup.data()['patientIds'] as unknown[]).filter(
-              (id): id is string => typeof id === 'string'
-            )
-          : [];
-        const remaining = patientIds.filter((id) => id !== command.patientId);
-        if (remaining.length === 0) transaction.delete(lookup.ref);
-        else
-          transaction.update(lookup.ref, {
-            patientIds: remaining,
-            updatedAt: command.now
-          });
-      }
+      removal.apply();
       writeLog(transaction, logRef, {
         action,
         patientId: command.patientId,
@@ -1681,6 +1517,302 @@ export class FirestoreBusinessRetentionRepository {
       });
       return response;
     });
+  }
+
+  /**
+   * Deletes again a patient whom a restored backup brought back
+   * (OWNER-ANSWERS-2026-12-28). The caller has read the record of the first
+   * deletion, so neither the archive nor its waiting time is asked for again; a
+   * legal hold on any record of the person still refuses. `undefined` when the
+   * record is not there, which is what a finished run finds. Not a route: only
+   * the owner-approved script of the restore runbook calls it.
+   */
+  public async redoPermanentDeletion(command: {
+    readonly patientId: string;
+    /** The log entry of the first deletion. */
+    readonly redoOf: string;
+    readonly actorRef: string;
+    readonly authorizedByRef: string;
+    readonly now: string;
+    /** `false` plans the same deletion and writes nothing. */
+    readonly apply: boolean;
+  }): Promise<
+    | (PatientPermanentlyDeletedResponse & {
+        /** The record and those joined into it, gone in the same write. */
+        readonly deletedIds: readonly string[];
+      })
+    | undefined
+  > {
+    const action = 'permanent_delete';
+    const identity = `redo:${command.redoOf}:${command.patientId}`;
+    const hash = requestHash([action, command.patientId, command.redoOf]);
+    return this.db.runTransaction(async (transaction) => {
+      const patient = await transaction.get(
+        this.db.collection(PATIENT_COLLECTIONS.patients).doc(command.patientId)
+      );
+      if (!patient.exists) return undefined;
+      const removal = await this.planRemoval(transaction, {
+        patient,
+        requestId: `${OPAQUE_REQUEST_PREFIX}${sha256(`${action}:${identity}`).slice(0, 40)}`,
+        now: command.now,
+        releasesSlots: true
+      });
+      const response: PatientPermanentlyDeletedResponse = {
+        patientId: command.patientId,
+        state: 'deleted',
+        layers: removal.layers
+      };
+      if (command.apply) {
+        removal.apply();
+        writeLog(
+          transaction,
+          this.db
+            .collection(RETENTION_COLLECTIONS.log)
+            .doc(logId(action, identity)),
+          {
+            action,
+            patientId: command.patientId,
+            actorRef: command.actorRef,
+            at: command.now,
+            requestHash: hash,
+            result: {
+              ...response,
+              redoOf: command.redoOf,
+              authorizedByRef: command.authorizedByRef
+            }
+          }
+        );
+      }
+      return { ...response, deletedIds: removal.deletedIds };
+    });
+  }
+
+  /**
+   * Everything a permanent deletion removes or cleans, read and counted;
+   * `apply` writes it. Refuses a legal hold on any record of the person.
+   */
+  private async planRemoval(
+    transaction: Transaction,
+    input: {
+      readonly patient: DocumentSnapshot;
+      readonly requestId: string;
+      readonly now: string;
+      /**
+       * An archived patient has no booking ahead. One from a restored backup
+       * may, and its slot would stay taken by a booking that is gone.
+       */
+      readonly releasesSlots?: true;
+    }
+  ): Promise<{
+    readonly layers: PatientPermanentlyDeletedResponse['layers'];
+    readonly deletedIds: readonly string[];
+    readonly apply: () => void;
+  }> {
+    const { patient: patientSnapshot, requestId, now } = input;
+    const patientId = patientSnapshot.id;
+    const patients = this.db.collection(PATIENT_COLLECTIONS.patients);
+    const appointmentsQuery = this.db
+      .collection(COLLECTIONS.appointments)
+      .where('patientId', '==', patientId);
+    const returnSessionsQuery = this.db
+      .collection(PATIENT_COLLECTIONS.returnSessions)
+      .where('patientId', '==', patientId);
+    const followUpsQuery = this.db
+      .collection(COLLECTIONS.followUps)
+      .where('patientId', '==', patientId);
+    const lookupQuery = this.db
+      .collection(PATIENT_COLLECTIONS.lookupIndex)
+      .where('patientIds', 'array-contains', patientId);
+    const patientBookingGuardRef = this.db
+      .collection(COLLECTIONS.patientBookingGuards)
+      .doc(patientId);
+    const patientFollowUpStateRef = this.db
+      .collection(COLLECTIONS.followUpState)
+      .doc(patientId);
+
+    const appointments = await transaction.get(appointmentsQuery);
+    const patientBookingGuard = await transaction.get(patientBookingGuardRef);
+    const patientFollowUpState = await transaction.get(patientFollowUpStateRef);
+    const returnSessions = await transaction.get(returnSessionsQuery);
+    const followUps = await transaction.get(followUpsQuery);
+    const lookupIndexes = await transaction.get(lookupQuery);
+    // A past appointment nobody settled can still be on its phone's guard.
+    const releasePhone = await planPhoneReleaseWithin(
+      transaction,
+      this.db,
+      appointments.docs.map((appointment) => appointment.id),
+      now
+    );
+
+    const slotIds =
+      input.releasesSlots === true
+        ? [
+            ...new Set(
+              appointments.docs.flatMap((appointment) => {
+                const data = appointment.data();
+                const slotId = stringField(data, 'slotId');
+                return slotId !== undefined &&
+                  OPEN_STATUSES.some((open) => open === data['status'])
+                  ? [slotId]
+                  : [];
+              })
+            )
+          ]
+        : [];
+    const slots =
+      slotIds.length === 0
+        ? []
+        : await transaction.getAll(
+            ...slotIds.map((id) =>
+              this.db.collection(COLLECTIONS.slots).doc(id)
+            )
+          );
+
+    // The calendar jobs below are the projection reconciliation: every
+    // appointment event and dated reminder is deleted by the worker.
+    const calendarJobs = planRetentionCalendarProjections({
+      operation: 'permanent_delete',
+      requestId,
+      at: now,
+      ...(await calendarInputs(
+        transaction,
+        this.db,
+        patientId,
+        appointments,
+        followUps,
+        { removesEvents: true, at: now }
+      ))
+    });
+    // Records retired into this one go with it. Every record joined with it
+    // counts for the hold, also when a retired one is deleted on its own.
+    const { retired, joined } = await readJoinedPatientRecords(
+      transaction,
+      this.db,
+      patientSnapshot
+    );
+    const deletedIds = new Set([
+      patientId,
+      ...retired.map((record) => record.id)
+    ]);
+    if (isAnyRecordHeld(joined))
+      throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
+    // Other records that name a deleted id, once each.
+    const referencing = new Map<string, DocumentSnapshot>();
+    for (const id of deletedIds) {
+      // Literal field names, so the index matrix check can read the queries.
+      for (const query of [
+        patients.where('pendingArchivedPatientIds', 'array-contains', id),
+        patients.where('rejectedArchivedPatientIds', 'array-contains', id)
+      ]) {
+        const found = await transaction.get(query);
+        for (const record of found.docs) {
+          if (!deletedIds.has(record.id)) referencing.set(record.id, record);
+        }
+      }
+    }
+    // A return session opened before a record was retired stays on it.
+    const sessions = [...returnSessions.docs];
+    for (const record of retired) {
+      const found = await transaction.get(
+        this.db
+          .collection(PATIENT_COLLECTIONS.returnSessions)
+          .where('patientId', '==', record.id)
+      );
+      sessions.push(...found.docs);
+    }
+    // Not one of the reported layers: the cards stay, without the person.
+    const reviewCards = await planReviewCardCleanupWithin(
+      transaction,
+      this.db,
+      [patientSnapshot, ...retired],
+      'all'
+    );
+    const layers = {
+      patients: deletedIds.size,
+      appointments: appointments.size,
+      patient_booking_guards: patientBookingGuard.exists ? 1 : 0,
+      patient_follow_up_states: patientFollowUpState.exists ? 1 : 0,
+      return_sessions: sessions.length,
+      follow_ups: followUps.size,
+      patient_lookup_index_v2: lookupIndexes.size
+    };
+    const writeCount =
+      deletedIds.size +
+      referencing.size +
+      appointments.size +
+      layers.patient_booking_guards +
+      layers.patient_follow_up_states +
+      sessions.length +
+      followUps.size +
+      lookupIndexes.size +
+      calendarJobs.length +
+      reviewCards.size +
+      slots.length +
+      // The phone's booking guard and the log entry.
+      2;
+    assertWriteLimit(writeCount);
+
+    return {
+      layers,
+      deletedIds: [...deletedIds],
+      apply: () => {
+        releasePhone();
+        for (const slot of slots)
+          for (const appointment of appointments.docs)
+            releaseSlot(transaction, slot, appointment.id);
+        reviewCards.apply();
+        transaction.delete(patientSnapshot.ref);
+        for (const record of retired) {
+          transaction.delete(record.ref);
+        }
+        for (const record of referencing.values()) {
+          const changes: Record<string, unknown> = {};
+          for (const field of PATIENT_REFERENCE_LISTS) {
+            const values: unknown = record.data()?.[field];
+            if (!Array.isArray(values)) continue;
+            const kept = (values as unknown[]).filter(
+              (value) => typeof value !== 'string' || !deletedIds.has(value)
+            );
+            if (kept.length === values.length) continue;
+            changes[field] = kept.length === 0 ? FieldValue.delete() : kept;
+          }
+          transaction.update(record.ref, {
+            ...changes,
+            updatedAt: now
+          });
+        }
+        for (const appointment of appointments.docs) {
+          transaction.delete(appointment.ref);
+        }
+        if (patientBookingGuard.exists) {
+          transaction.delete(patientBookingGuardRef);
+        }
+        if (patientFollowUpState.exists) {
+          transaction.delete(patientFollowUpStateRef);
+        }
+        for (const session of sessions) {
+          transaction.delete(session.ref);
+        }
+        for (const followUp of followUps.docs) {
+          transaction.delete(followUp.ref);
+        }
+        writeCalendarJobs(transaction, this.db, calendarJobs);
+        for (const lookup of lookupIndexes.docs) {
+          const patientIds = Array.isArray(lookup.data()['patientIds'])
+            ? (lookup.data()['patientIds'] as unknown[]).filter(
+                (id): id is string => typeof id === 'string'
+              )
+            : [];
+          const remaining = patientIds.filter((id) => id !== patientId);
+          if (remaining.length === 0) transaction.delete(lookup.ref);
+          else
+            transaction.update(lookup.ref, {
+              patientIds: remaining,
+              updatedAt: now
+            });
+        }
+      }
+    };
   }
 
   public async setLegalHold(

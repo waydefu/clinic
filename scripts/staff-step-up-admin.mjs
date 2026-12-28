@@ -279,7 +279,7 @@ export const COMMANDS = {
   'retire-login-factor': ({ auth, input }) => retireLoginFactor(auth(), input)
 };
 
-async function ask(question) {
+export async function ask(question) {
   const { createInterface } = await import('node:readline/promises');
   const prompt = createInterface({
     input: process.stdin,
