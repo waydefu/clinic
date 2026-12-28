@@ -1036,7 +1036,7 @@ requireText(
 // 告知全文（OWNER-ANSWERS-2026-12-28）：十一節都要在，而且說的是系統真的在做的事。
 // 只看讀者看到的字，標記與換行不算。換新的一版時，這些事實一件都不能漏。
 const privacyText = files.privacyHtml
-  .replace(/<!--[\s\S]*?-->/g, '')
+  .replace(new RegExp('<!--[\\s\\S]*?-->', 'g'), '')
   .replace(/<[^>]+>/g, '');
 for (const [id, heading, facts] of [
   [

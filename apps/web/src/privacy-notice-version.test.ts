@@ -70,7 +70,7 @@ describe('privacy notice version manifest (P5)', () => {
 
   it('shows readers no internal code or drafting id', () => {
     const text = readFileSync(pageUrl, 'utf8')
-      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(new RegExp('<!--[\\s\\S]*?-->', 'g'), '')
       .replace(/<[^>]+>/g, '');
     expect(text).not.toMatch(/D-0\d\d|asia-east1|-draft|privacy-v\d/);
   });
