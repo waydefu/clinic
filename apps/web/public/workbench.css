@@ -1613,7 +1613,9 @@ select {
 }
 /* 按鈕、欄位旁的說明和頂端的訊息同一種排法：記號自己一欄，折行時每一行都對齊第一行的字。 */
 .form-status:is([data-state='error'], [data-state='success']) {
-  padding-inline-start: calc(var(--space-xs) + 1.25em);
+  /* 手機放大文字時留白不跟著變大：長的一句才放得進畫面。 */
+  padding: min(var(--space-xs), 3.75vw);
+  padding-inline-start: calc(min(var(--space-xs), 3.75vw) + 1.25em);
 }
 .field-error {
   padding-inline-start: 1.25em;
