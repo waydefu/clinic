@@ -106,6 +106,11 @@ export interface CalendarSyncState {
   readonly syncToken?: string;
   readonly lastSuccessfulSyncAt?: string;
   readonly lastFullSyncAt?: string;
+  /** When this was read, by the clock of the store and not of this worker. */
+  readonly readAt?: {
+    readonly seconds: number;
+    readonly nanoseconds: number;
+  };
 }
 
 export type CalendarCandidateKind =
@@ -347,12 +352,18 @@ export interface CalendarSyncRepository {
     externalEventId: string
   ): Promise<{ readonly appointmentId: string } | undefined>;
   /**
-   * Whether a Calendar projection job for the appointment is still waiting to
-   * be delivered (`pending` or `in_progress`). Dead-lettered and completed
-   * jobs do not count, nor does the job of a refusal: it may leave the event to
-   * the sync, and then neither would do anything.
+   * Whether what this sync read of the event may be older than what the clinic
+   * writes: a Calendar projection job for the appointment is still waiting to
+   * be delivered (`pending` or `in_progress`), or wrote the event since
+   * `readAt`, so a later sync reads that. A job that was given up does not
+   * count, nor one that ended without a write. Nor does the job of a refusal
+   * that waits: it may leave the event to the sync, and then neither would do
+   * anything.
    */
-  hasPendingClinicProjection(appointmentId: string): Promise<boolean>;
+  hasPendingClinicProjection(
+    appointmentId: string,
+    readAt: CalendarSyncState['readAt']
+  ): Promise<boolean>;
   /** Whether another event of the source belongs to the same booking. */
   hasOtherEvent(
     sourceId: string,
@@ -975,12 +986,12 @@ export class CalendarSyncEngine {
             ...(range === undefined ? {} : { proposedStartsAt: range.startsAt })
           });
           // F-W12-43: the clinic already moved or cancelled the booking and the
-          // outbox has not told Google yet, so an event that is still an
-          // untouched projection of an earlier state is our own stale write, not
-          // a Google edit. Read after the live appointment: the job is written in
-          // the same transaction as the change, so a job read here is never older
-          // than that read, and a change after both reads fails the
-          // appointmentGuard at commit. An event without our markers, or moved
+          // outbox has not told Google yet, or only since Google was read, so an
+          // event that is still an untouched projection of an earlier state is
+          // our own stale write, not a Google edit. Read after the live
+          // appointment: the job is written in the same transaction as the
+          // change, so a job read here is never older than that read, and a
+          // change after both reads fails the appointmentGuard at commit. An event without our markers, or moved
           // away from the time they record, still opens a candidate. If the
           // job later dead-letters, the outbox alert reports it, not this review.
           const stalePendingProjection =
@@ -990,7 +1001,8 @@ export class CalendarSyncEngine {
             isUntouchedProjection(event, detection.appointmentId, range) &&
             (await fromRepository(
               this.repository.hasPendingClinicProjection(
-                detection.appointmentId
+                detection.appointmentId,
+                state.readAt
               )
             ));
           let kind =

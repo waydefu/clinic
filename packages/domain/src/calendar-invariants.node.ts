@@ -142,6 +142,14 @@ export const CALENDAR_JOB_NOT_SENT = `${NOT_SENT}staff have a newer Google chang
 /** The job of an archive or a restore that is over. */
 export const CALENDAR_JOB_OUTDATED = `${NOT_SENT}the patient was archived or restored since.`;
 
+/** Done, and not one of those that end without a write. */
+export function didWriteCalendarEvent(job: StoredCalendarJob): boolean {
+  return (
+    job['status'] === 'completed' &&
+    !String(job['lastError']).startsWith(NOT_SENT)
+  );
+}
+
 /** Gave up, or still retries but has asked for a person. */
 export function isCalendarDeliveryFailure(job: StoredCalendarJob): boolean {
   return (
@@ -228,7 +236,7 @@ export async function unresolvedCalendarFailures<T>(
           createdAt > event.createdAt &&
           // False when either cannot be read.
           settledAt(job) > triedAt &&
-          !String(job['lastError']).startsWith(NOT_SENT) &&
+          didWriteCalendarEvent(job) &&
           (!moved || writesMovedEvents(job))
         );
       });

@@ -277,7 +277,7 @@ const MOMENTS = [
   'after they are read',
   'before that is saved'
 ] as const;
-type Moment = (typeof MOMENTS)[number];
+type Moment = (typeof MOMENTS)[number] | 'after the changes are listed';
 let meanwhile: Map<Moment, () => Promise<void>>;
 async function reach(moment: Moment): Promise<void> {
   const happens = meanwhile.get(moment);
@@ -305,12 +305,13 @@ async function sync(later = 5 * MINUTE) {
     const listEvents = reader.listEvents.bind(reader);
     reader.listEvents = async (asked) => {
       const page = await listEvents(asked);
-      if (asked.syncToken === undefined)
-        await reach(
-          page.nextPageToken === undefined
+      await reach(
+        asked.syncToken !== undefined
+          ? 'after the changes are listed'
+          : page.nextPageToken === undefined
             ? 'after the last page'
             : 'after the first page'
-        );
+      );
       return page;
     };
     const readEvent = reader.readEvent.bind(reader);
@@ -1383,7 +1384,7 @@ describe('what the clinic does during a full read', () => {
   const EVERY = process.env['CALENDAR_UNLISTED'] === 'all' ? 1 : 5;
 
   it.each(Object.keys(WHAT).map((what, nth) => ({ what, nth })))(
-    'asks about it once at most, and takes that back in the next round: $what',
+    'asks nothing about it, whenever it was sent: $what',
     async ({ what, nth }) => {
       const { before, happens, event = eventIdOf(APPOINTMENT) } = WHAT[what]!;
       const wrong: string[] = [];
@@ -1420,12 +1421,8 @@ describe('what the clinic does during a full read', () => {
         // Changed between its read and the commit: the next round starts over.
         if (!/^done$|changed before sync commit/u.test(outcome))
           wrong.push(label);
-        const now = await openCards();
-        // It was read as it was before, and the job was done before the sync
-        // looked for one that waits. Only an event that no sync had read.
-        const mayBe =
-          how === 'sent' && what.endsWith('that no sync has read') ? 1 : 0;
-        if (now.length > mayBe) wrong.push(`${label}, ${now.length} at once`);
+        const now = (await openCards()).length;
+        if (now > 0) wrong.push(`${label}, ${now} at once`);
         await deliver();
         for (const [when, later] of [
           ['in the next round', undefined],
@@ -1442,68 +1439,116 @@ describe('what the clinic does during a full read', () => {
     120_000
   );
 
-  describe('the one card too many', () => {
-    /** The booking and its new time are done in Google, and the card says less. */
-    async function oneTooMany() {
-      await canMove('slot_moved', ONCE_FAR);
+  describe('a move that was sent since Google was read', () => {
+    const jobOfMove = () =>
+      db.collection(OUTBOX_COLLECTION).doc('outbox_moved');
+    /** The sync has the event as it was before, and then this happens. */
+    async function movedMeanwhile(
+      read: 'the changes' | 'a full read' | 'the event alone',
+      goesOn: () => Promise<unknown>
+    ): Promise<void> {
       await sync();
-      await book(APPOINTMENT, ONCE_FAR);
+      await book(APPOINTMENT, read === 'the event alone' ? ONCE_FAR : NEXT_DAY);
       await deliver();
-      forgetToken();
-      meanwhile.set('after the last page', move);
-      meanwhile.set('after they are read', () => send('sent'));
+      if (read !== 'the changes') forgetToken();
+      const moves = async () => {
+        await move();
+        if (read !== 'the event alone') await goesOn();
+      };
+      meanwhile.set(
+        read === 'the changes'
+          ? 'after the changes are listed'
+          : 'after the last page',
+        moves
+      );
+      if (read === 'the event alone')
+        meanwhile.set('after they are read', async () => {
+          await goesOn();
+        });
       await sync();
-      const [card, ...others] = await openCards();
-      expect(others).toEqual([]);
-      expect(card).toMatchObject({
-        kind: 'update_appointment',
-        startsAt: ONCE_FAR
-      });
-      expect(starts()).toBe(BOOKED);
-      return card!;
+      expect(meanwhile.size).toBe(0);
     }
-    const settled = async () => {
+    const READS = ['the changes', 'a full read', 'the event alone'] as const;
+    const earlier = (read: (typeof READS)[number]) =>
+      read === 'the event alone' ? ONCE_FAR : NEXT_DAY;
+
+    it.each(READS)(
+      'offers nobody the earlier time, and Google keeps the new one: %s',
+      async (read) => {
+        await movedMeanwhile(read, () => send('sent'));
+        expect(starts()).toBe(BOOKED);
+        for (const later of [undefined, DAY]) {
+          expect(await openCards()).toEqual([]);
+          await sync(later);
+        }
+        expect(await openCards()).toEqual([]);
+        expect((await booking().get()).data()).toMatchObject({
+          startsAt: BOOKED,
+          status: 'confirmed'
+        });
+        expect(await notDelivered()).toEqual([]);
+      }
+    );
+
+    it.each(READS)(
+      'leaves a move that staff make in Google to them: %s',
+      async (read) => {
+        await movedMeanwhile(read, async () => {
+          await send('sent');
+          change(at(REFUSED));
+        });
+        await sync();
+        expect(await openCards()).toMatchObject([
+          { kind: 'update_appointment', startsAt: REFUSED }
+        ]);
+      }
+    );
+
+    it.each(READS)(
+      'is a question at once when nothing was written: %s',
+      async (read) => {
+        for (const ended of [
+          { status: 'dead_letter', lastError: 'synthetic' },
+          {
+            status: 'completed',
+            lastError: 'Not sent: the patient was archived or restored since.'
+          }
+        ]) {
+          await wipe();
+          await start();
+          await movedMeanwhile(read, () => jobOfMove().update(ended));
+          expect(await openCards()).toMatchObject([
+            { kind: 'update_appointment', startsAt: earlier(read) }
+          ]);
+        }
+      }
+    );
+
+    it('is a question when the clinic had sent it before Google was read', async () => {
+      await sync();
+      await book(APPOINTMENT, NEXT_DAY);
       await deliver();
+      await move();
+      // Done, and Google still has the event as it was: nobody writes it again.
+      await jobOfMove().update({ status: 'completed' });
       await sync();
-      await sync(DAY);
-      expect(await openCards()).toEqual([]);
-      expect(await notDelivered()).toEqual([]);
-      // Each event of the visit, with the time it had before when it was moved.
-      expect((await booking().get()).data()).toMatchObject({
-        startsAt: starts(),
-        status: 'confirmed'
-      });
-      return [...google.values()].map(({ event }) => event.start?.dateTime);
-    };
-
-    it('moves the booking back to the earlier time when staff accept it', async () => {
-      const card = await oneTooMany();
-      await expect(review(card, 'accept')).resolves.toMatchObject({
-        candidate: { status: 'accepted' }
-      });
-      // The clinic and Google differ until the job of that decision is sent.
-      expect((await booking().get()).data()).toMatchObject({
-        startsAt: ONCE_FAR
-      });
-      expect(starts()).toBe(BOOKED);
-      // Its own event, and the free one that says where it was.
-      await expect(settled()).resolves.toEqual([ONCE_FAR, BOOKED]);
+      expect(await openCards()).toMatchObject([
+        { kind: 'update_appointment', startsAt: NEXT_DAY }
+      ]);
     });
 
-    it('changes nothing when staff refuse it', async () => {
-      const card = await oneTooMany();
-      await expect(review(card, 'reject')).resolves.toMatchObject({
-        candidate: { status: 'rejected' }
+    it('is a question when a later move was given up meanwhile', async () => {
+      await movedMeanwhile('the changes', async () => {
+        await send('sent');
+        await newJob('outbox_moved_again');
+        await db
+          .collection(OUTBOX_COLLECTION)
+          .doc('outbox_moved_again')
+          .update({ status: 'dead_letter', lastError: 'synthetic' });
       });
-      await expect(settled()).resolves.toEqual([BOOKED]);
-    });
-
-    it('can be accepted no more after the next round', async () => {
-      const card = await oneTooMany();
-      await sync();
-      expect(await openCards()).toEqual([]);
-      await expect(review(card, 'accept')).rejects.toThrow();
-      await expect(settled()).resolves.toEqual([BOOKED]);
+      expect(await openCards()).toMatchObject([
+        { kind: 'update_appointment', startsAt: NEXT_DAY }
+      ]);
     });
   });
 });

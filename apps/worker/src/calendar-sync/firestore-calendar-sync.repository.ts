@@ -33,7 +33,8 @@ import {
 } from '@beauessence/domain';
 import {
   CALENDAR_JOB_NOT_SENT,
-  CALENDAR_REVIEW_JOB_PREFIX
+  CALENDAR_REVIEW_JOB_PREFIX,
+  didWriteCalendarEvent
 } from '@beauessence/domain/calendar-invariants.node';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 
@@ -310,6 +311,7 @@ export class FirestoreCalendarSyncRepository
     );
     return {
       sourceId,
+      readAt: document.readTime,
       ...(typeof data['syncToken'] === 'string'
         ? { syncToken: data['syncToken'] }
         : {}),
@@ -436,20 +438,39 @@ export class FirestoreCalendarSyncRepository
   }
 
   public async hasPendingClinicProjection(
-    appointmentId: string
+    appointmentId: string,
+    readAt: CalendarSyncState['readAt']
   ): Promise<boolean> {
-    // Two equality filters need no composite index. Bounded: one appointment
-    // has a handful of jobs; any in-flight one is enough.
-    const jobs = await this.db
-      .collection(CLINIC_COLLECTIONS.outboxJobs)
-      .where('appointmentId', '==', appointmentId)
-      .where('status', 'in', ['pending', 'in_progress'])
-      .limit(20)
-      .get();
-    return jobs.docs.some(
+    // One query, so that a job is not missed between two while it ends. One
+    // field needs no composite index, and one appointment has a handful of jobs.
+    const jobs = (
+      await this.db
+        .collection(CLINIC_COLLECTIONS.outboxJobs)
+        .where('appointmentId', '==', appointmentId)
+        .get()
+    ).docs.filter((job) => job.get('type') === 'calendar_projection_requested');
+    if (
+      jobs.some(
+        (job) =>
+          ['pending', 'in_progress'].includes(String(job.get('status'))) &&
+          !job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX)
+      )
+    )
+      return true;
+    // Both times are of the store, so no two clocks are compared. The reminder
+    // of the visit is another event.
+    const settled = jobs.filter(
       (job) =>
-        job.data()['type'] === 'calendar_projection_requested' &&
-        !job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX)
+        job.get('idempotencyKey') ===
+          calendarEventIdForAppointment(appointmentId) &&
+        readAt !== undefined &&
+        (job.updateTime.seconds - readAt.seconds ||
+          job.updateTime.nanoseconds - readAt.nanoseconds) > 0
+    );
+    return (
+      settled.some((job) => didWriteCalendarEvent(job.data())) &&
+      // Nobody writes what came after the one that was given up.
+      !settled.some((job) => job.get('status') === 'dead_letter')
     );
   }
 
