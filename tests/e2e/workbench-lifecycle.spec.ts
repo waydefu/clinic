@@ -2322,7 +2322,9 @@ test.describe('E2b 確認框、選單與對話框', () => {
       // aria-disabled 的按鈕仍可按（按了才看得到原因）；Playwright 預設會等它變成
       // 可按，所以這一下用 force。
       await arrive.click({ force: true });
-      await expect(page.locator('#status')).toContainText('看診當天才能記到診');
+      await expect(page.locator('#status')).toHaveText(
+        /^測試患者丙 .+\d{2}:\d{2}：看診當天才能記到診。$/
+      );
       await expect(dialog).toBeHidden();
 
       await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);

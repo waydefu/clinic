@@ -474,6 +474,10 @@ test.describe('送出途中清單重畫', () => {
     expect(await look(arriveOf(page))).toEqual([
       { text: '到診', disabled: false }
     ]);
+    // 重試再沒做成，也說得出是哪一位。
+    await expect(page.locator('#status')).toContainText(
+      /^王美玲 10月16日（三）15:00：/
+    );
   });
 
   test('回診頁「不用回診」送出途中打開另一位的表單：還在更新中', async ({
