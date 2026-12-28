@@ -61,12 +61,17 @@ export async function createManagedCards(app) {
   let confirming = false;
   // 送出過、還不知道結果的改期與取消：同一個請求 → 哪一筆、做什麼、最後一次送的時間。
   const lost = new Map();
-  const failureText = (verb, id) => (error) => {
-    const open = [...lost.values()].findLast((item) => item.id === id);
-    return error.retryable && open !== undefined
-      ? unsureText(open.action)
+  const asPatient = () => JSON.stringify(app.capturePatientContext(true));
+  // 「重試」送的是這一次按的動作：不明的是另一個動作，或之後重新查詢過（看到現在的
+  // 樣子了），就不能叫人按「重試」去確認它。
+  const failureText = (verb, id, action) => (error) =>
+    error.retryable &&
+    [...lost.values()].some(
+      (item) =>
+        item.id === id && item.action === action && item.who === asPatient()
+    )
+      ? unsureText(action)
       : managedFailure(verb)(error);
-  };
   // 正在挑新時段的那一筆，與看到哪個月、哪一天；重畫卡片不會跳回第一天。
   let picking;
 
@@ -324,6 +329,7 @@ export async function createManagedCards(app) {
     const { id } = appointment;
     const sent = ++clock;
     const at = Date.now();
+    const who = asPatient();
     // 同一次身分確認底下、中間沒有對這一筆做過別的動作，同一份內容才是同一個請求
     // （booking-send-keys.js 的 forgetHeldKeys）。
     const key = JSON.stringify([
@@ -352,7 +358,8 @@ export async function createManagedCards(app) {
       for (const [other, item] of lost) if (item.id === id) lost.delete(other);
     } catch (error) {
       if (error.retryable) {
-        if (!app.notReached(error)) lost.set(key, { id, action, at: posted });
+        if (!app.notReached(error))
+          lost.set(key, { id, action, who, at: posted });
       } else if (error.code !== 'AUTHENTICATION_REQUIRED') lost.delete(key);
       const page = onPage(id);
       if (page === undefined) throw error;
@@ -424,7 +431,7 @@ export async function createManagedCards(app) {
         app.renderSlots();
         message('預約已取消。', 'success', STATUS);
       },
-      failureMessage: failureText('取消', appointment.id)
+      failureMessage: failureText('取消', appointment.id, 'cancel')
     });
   }
 
@@ -466,7 +473,7 @@ export async function createManagedCards(app) {
         app.renderSlots();
         message('預約已改期，請以新的時間為準。', 'success', STATUS);
       },
-      failureMessage: failureText('改期', appointment.id)
+      failureMessage: failureText('改期', appointment.id, 'reschedule')
     });
   }
 

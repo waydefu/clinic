@@ -1106,6 +1106,37 @@ test.describe('查詢視窗：取消與改期結果不明', () => {
           (request.postDataJSON() as { targetSlotId: string }).targetSlotId
       );
 
+  test('改期不明，接著按取消卻確定沒送到：不叫人按「重試」去確認改期', async ({
+    page
+  }) => {
+    const { take } = await complete(page);
+    await openCard(page);
+    await reschedule(page);
+    await (await take(1)).answer(LOST);
+    await expect(lookupStatus(page)).toContainText(says('改成'));
+    await press(dialog(page).getByRole('button', { name: '返回' }));
+    await cancel(page);
+    await (await take(2)).answer({ status: 429, code: 'RATE_LIMITED' });
+    await expect(lookupStatus(page)).toContainText('操作過於頻繁');
+    await expect(lookupStatus(page)).not.toContainText('還不確定');
+  });
+
+  test('取消不明，重新查詢看到現在的樣子之後，不再說還不確定', async ({
+    page
+  }) => {
+    const { take } = await complete(page);
+    await openCard(page);
+    await cancel(page);
+    await (await take(1)).answer(LOST);
+    await expect(lookupStatus(page)).toContainText(says('取消成'));
+    const found = await searchAgain(page, { id: MINE, startsAt: FIRST });
+    await found();
+    await cancel(page);
+    await (await take(2)).answer({ status: 429, code: 'RATE_LIMITED' });
+    await expect(lookupStatus(page)).toContainText('操作過於頻繁');
+    await expect(lookupStatus(page)).not.toContainText('還不確定');
+  });
+
   for (const [name, act, what, done] of ACTIONS) {
     test(`${name}：說不確定，「重試」是同一個請求`, async ({ page }) => {
       const { take, sent } = await complete(page);
