@@ -33,6 +33,8 @@ import {
   type StoryKind
 } from '../../../../tests/helpers/repeated-block-story.js';
 
+import { FirestoreCalendarSyncRepository } from './firestore-calendar-sync.repository.js';
+
 /**
  * The same stories as in `tests/firestore/calendar-repeated-block.test.ts`, by
  * the code that syncs, reviews and stores, over a database in memory: a story
@@ -160,6 +162,20 @@ describe('a busy time that the clinic keeps', () => {
       expect.arrayContaining([`release_block ${NOON}`, `create_block ${NOON}`])
     );
     await clinic.settle();
+  });
+
+  it('is written once when it repeats without its first day, and not on every day after that', async () => {
+    save(BLOCK, weekly());
+    saveDay(BLOCK, 0, { status: 'cancelled' });
+    await clinic.sync();
+    const writes = vi.spyOn(
+      FirestoreCalendarSyncRepository.prototype,
+      'commitSync'
+    );
+    await clinic.syncNextDay();
+    expect(writes.mock.calls.flatMap(([{ mutations }]) => mutations)).toEqual(
+      []
+    );
   });
 
   it('is asked about no longer when its day is back after the list was read', async () => {
