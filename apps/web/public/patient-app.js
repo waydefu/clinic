@@ -1544,7 +1544,8 @@ async function setCalendarExports(appointment, context) {
   if (!renew) clear();
   if (appointment === undefined) return;
   // 提醒來自客人自己的日曆：按鈕出現才說，也不說成診所或系統會提醒。
-  let note = '加入 Google 日曆，當天就會有提醒';
+  // 逗號後的 <wbr>：Safari 27.2 不在那裡換行，字放大時整段會比畫面寬。
+  let note = ['加入 Google 日曆，', document.createElement('wbr'), '當天就會有提醒'];
   try {
     const { googleCalendarTarget } =
       await import('./modules/calendar-export.js');
@@ -1556,9 +1557,9 @@ async function setCalendarExports(appointment, context) {
   } catch {
     if (completedAppointment !== appointment) return;
     clear();
-    note = '行事曆目前無法加入，請自行記下預約時間。';
+    note = ['行事曆目前無法加入，', document.createElement('wbr'), '請自行記下預約時間。'];
   }
-  elements['booking-complete-reminder'].textContent = note;
+  elements['booking-complete-reminder'].replaceChildren(...note);
   elements['booking-complete-reminder'].hidden = false;
 }
 
