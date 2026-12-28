@@ -241,7 +241,7 @@ gcloud scheduler jobs resume <排程名稱> --location=asia-east1 --project=<C1 
 
 - 短暫開放（§4.3.1 步驟 7.4）：到期前 10 分鐘還沒做完，由操作的工程師問過決策者再續。決策者不同意就讓它到期，
   沒做完的等下次開放接著做。
-- 正式開放：開放當天，決策者指定一位維護者，並在行事曆記下到期前 14 天。那一天由他向負責人取得核准後再續。
+- 正式開放：開放當天，決策者指定一位維護者，並在行事曆記下到期前 14 天（14 天是建議值，由決策者確認）。那一天由他向負責人取得核准後再續。
 
 **正式恢復之後，把私有設定檔改回來：** `worker_schedule_paused`、`calendar_sync_schedule_paused`、
 `calendar_invariants_schedule_paused` 三個都改回 `false`（出事前本來就暫停的那一支維持 `true`）。沒改的話，下一次套用
