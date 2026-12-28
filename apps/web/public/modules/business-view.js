@@ -1,3 +1,4 @@
+import { isPausedResponse, PAUSED_FOR_STAFF } from './paused-response.js';
 import { styleWhenFree, whenFree } from './press.js';
 import { taipeiTodayDate } from './taipei-time.js';
 import { appendPhrases } from './ui-format.js';
@@ -289,7 +290,10 @@ export async function requestBusinessApi(
         // 不是 JSON：用下面的固定文字。
       }
     }
-    const { message, code } = parsed?.error ?? {};
+    const { code } = parsed?.error ?? {};
+    const message = isPausedResponse(response)
+      ? PAUSED_FOR_STAFF
+      : parsed?.error?.message;
     // 法律保全不收這次的重新登入時也回 403，和沒有權限分不開：兩種都說。
     const refused =
       reauthToken &&

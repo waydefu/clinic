@@ -334,6 +334,41 @@ describe('CAL-PILOT session integration through the real authenticate path', () 
     await expect(sessions.authenticate(earlier, NOW)).resolves.toBeDefined();
   });
 
+  it('refuses with the same answer when ending that sign-in fails as well', async () => {
+    const token = fake.mintIdToken(ACTOR_ID);
+    fake.unreadableAfterReads = 2;
+    const events: { errorCode: string | null }[] = [];
+    const broken = Object.create(db, {
+      collection: {
+        value: (name: string) => {
+          const collection = db.collection(name);
+          const doc = collection.doc.bind(collection);
+          return Object.assign(collection, {
+            doc: (id: string) =>
+              Object.assign(doc(id), {
+                update: () => Promise.reject(new Error(`secret ${ACTOR_ID}`))
+              })
+          });
+        }
+      }
+    }) as Firestore;
+    const error: unknown = await new CalendarPilotSessionService(
+      fake as unknown as Auth,
+      broken,
+      environment,
+      { emit: (event) => events.push(event) }
+    )
+      .create(token, NOW)
+      .catch((reason: unknown) => reason);
+    fake.unreadableAfterReads = undefined;
+    expect(error).toBeInstanceOf(AuthenticationRequiredError);
+    expect(events.map(({ errorCode }) => errorCode)).toEqual([
+      'AUTH_SESSION_END_ALL_FAILED',
+      'AUTH_GATE_ACCOUNT_UNREAD'
+    ]);
+    expect(JSON.stringify(events)).not.toContain(ACTOR_ID);
+  });
+
   it('refuses all the same, and leaves a line, when they cannot be ended', async () => {
     const cookie = await createSession();
     const events: unknown[] = [];

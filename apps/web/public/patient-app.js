@@ -136,6 +136,8 @@ let bookingSubmissionPending = false;
 // 送出過、但不知道有沒有建立的內容，與最後一次送的時間：只要還有一筆，之後離線、
 // 漏填、改了內容或被拒絕，都不能只說「未送出」。
 const unsureSends = new Map();
+// 重新整理以前送出、還不知道結果的那一格。
+let restoredSlotId;
 const EARLIER_SEND = `前一次送出的結果還不確定，可能已經建立，請來電 ${CLINIC.phoneDisplay} 確認。`;
 const notSent = (label, text) =>
   unsureSends.size === 0
@@ -228,7 +230,7 @@ async function refreshPublishedGrid(context) {
   );
   // Refresh public occupancy only, never the captured patient state.
   if (
-    // 第一次整份都還沒讀到：只有時段的那一份別處不能用，等「重試」讀整份。
+    // 一直還沒讀到整份：只有時段的那一份別處不能用，等「重試」讀整份。
     state !== undefined &&
     currentPatientContext(context) &&
     readGeneration === stateReadGeneration &&
@@ -317,6 +319,7 @@ async function runUiAction({
   const unlockManaged = managedId && lockManagedOperation(context, managedId);
   if (managedId && !unlockManaged) return false;
   const unlock = lockBooking ? lockBookingControls() : undefined;
+  let done = false;
   try {
     if (pendingMessage !== undefined) message(pendingMessage, 'info', anchorId);
     const outcome = await runPendingAction({ control, pendingLabel, action });
@@ -339,6 +342,7 @@ async function runUiAction({
         elements['booking-management-dialog'].open
       )
         reveal(anchorId, control);
+      done = true;
       await afterSuccess?.();
       return true;
     }
@@ -416,7 +420,7 @@ async function runUiAction({
     return false;
   } finally {
     unlock?.();
-    unlockManaged?.();
+    unlockManaged?.(!done);
   }
 }
 
@@ -979,7 +983,17 @@ const kindText = (kind, serviceId) =>
     .filter(Boolean)
     .join('・');
 
-const chosenSlot = () => state.slots.find(({ id }) => id === selectedSlotId);
+// 選好的那一格。背景重讀後已經是別人的就不算；自己送出過、還不知道結果的那一格，
+// 佔住它的可能就是自己。
+const chosenSlot = () =>
+  state?.slots.find(
+    ({ id, reservationId }) =>
+      id === selectedSlotId &&
+      (reservationId === undefined ||
+        bookingSubmissionPending ||
+        id === restoredSlotId ||
+        [...unsureSends.keys()].some((key) => key.includes(id)))
+  );
 function renderConfirmation() {
   const slot = chosenSlot();
   elements['booking-slot-gone'].toggleAttribute('hidden', slot !== undefined);
@@ -1085,6 +1099,14 @@ function showBookingCreated(startsAt, kind) {
 }
 
 function renderAll() {
+  // 一直還沒讀到：只畫不靠資料的那幾塊。
+  if (state === undefined) {
+    if (apiMode) renderFollowUpChoice();
+    renderBookingTypeButtons();
+    renderServices();
+    renderSlots();
+    return;
+  }
   renderWorkspace();
   renderHours();
   // 維護期間不重畫或重新初始化實際流程；若使用者正在填表，由 inert + hidden
@@ -1170,12 +1192,8 @@ async function requestPatientState({ retry = false } = {}) {
     dataReady = false;
     if (state !== undefined) {
       state = { ...state, slots: [], appointments: [] };
-      renderAll();
-    } else {
-      renderBookingTypeButtons();
-      renderServices();
-      renderSlots();
     }
+    renderAll();
     loadFailed(error);
     return undefined;
   }
@@ -1385,14 +1403,15 @@ function lockManagedOperation(context, id) {
   if (pendingManagedOperations.has(key)) return;
   pendingManagedOperations.add(key);
   renderManagedAppointments();
-  return () => {
+  return (redraw) => {
     pendingManagedOperations.delete(key);
     if (!currentPatientContext(context)) return;
-    // 整份重畫；焦點在裡面的，還給結果卡。
-    const results = elements['booking-lookup-results'];
-    const held = results.contains(document.activeElement);
-    renderManagedAppointments();
-    if (held) focusCard(results);
+    if (redraw) return renderManagedAppointments();
+    // 做成了、結果也說過了：只讓按鈕可以按。重畫會把焦點再移一次，報讀就唸兩次。
+    for (const button of elements['booking-lookup-results'].querySelectorAll(
+      '[data-managed-cancel], [data-managed-reschedule]'
+    ))
+      button.toggleAttribute('disabled', false);
   };
 }
 
@@ -1625,16 +1644,32 @@ async function setCalendarExports(appointment, context) {
   if (!renew) clear();
   if (appointment === undefined) return;
   // 提醒來自客人自己的日曆：按鈕出現才說，也不說成診所或系統會提醒。
-  let note = '加入 Google 日曆，當天就會有提醒';
   const reminder = /** @type {HTMLElement} */ (
     elements['booking-complete-reminder']
   );
-  if (!renew) {
-    // 還沒好就先留著位置，補上時下面的按鈕不會移開。
-    reminder.textContent = note;
+  const below = () => elements['book-another'].getBoundingClientRect().top;
+  // 按鈕不能按的時候也留著位置：晚一點補上或改說別的，下面的按鈕都不會移開。
+  // 逗號後的 <wbr>：Safari 27.2 不在那裡換行，字放大時整段會比畫面寬。
+  const show = (ready, first, rest) => {
+    google.style.marginBottom = '';
+    reminder.replaceChildren(first, document.createElement('wbr'), rest);
     reminder.hidden = google.hidden = false;
-    reminder.style.visibility = google.style.visibility = 'hidden';
+    google.style.visibility = ready ? '' : 'hidden';
+    reminder.style.visibility = '';
+  };
+  const withButton = (ready) =>
+    show(ready, '加入 Google 日曆，', '當天就會有提醒');
+  const without = () => {
+    if (completedAppointment !== appointment) return;
+    const at = below();
+    show(false, '行事曆目前無法加入，', '請自行記下預約時間。');
+    google.style.marginBottom = `${at - below()}px`;
+  };
+  if (!renew) {
+    withButton(false);
+    reminder.style.visibility = 'hidden';
   }
+  const late = setTimeout(without, 10_000);
   try {
     const { googleCalendarTarget } =
       await import('./modules/calendar-export.js');
@@ -1642,15 +1677,12 @@ async function setCalendarExports(appointment, context) {
     if (completedAppointment !== appointment) return;
     missing.hidden = true;
     Object.assign(google, googleCalendarTarget(appointment));
-    google.hidden = false;
+    withButton(true);
   } catch {
-    if (completedAppointment !== appointment) return;
-    clear();
-    note = '行事曆目前無法加入，請自行記下預約時間。';
+    without();
+  } finally {
+    clearTimeout(late);
   }
-  reminder.style.visibility = google.style.visibility = '';
-  elements['booking-complete-reminder'].textContent = note;
-  elements['booking-complete-reminder'].hidden = false;
 }
 
 // Android 沒有 Google 日曆 App 時，Chrome 會導回本頁並帶這個 hash：留在完成頁
@@ -1718,6 +1750,7 @@ async function restoreProgress() {
     return;
   selectedServiceId = found.serviceId;
   selectedSlotId = found.slotId;
+  if (found.unsure) restoredSlotId = found.slotId;
   calendar.date = found.date;
   renderAll();
   renderConfirmation();
@@ -1730,6 +1763,7 @@ async function restoreProgress() {
 function restartBooking({ focusHeading = true } = {}) {
   keepProgress();
   unsureSends.clear();
+  restoredSlotId = undefined;
   if (apiMode) {
     client?.clearPatientContext?.();
     // 開頁時已經載入過這個模組，這裡只是再拿一次。
