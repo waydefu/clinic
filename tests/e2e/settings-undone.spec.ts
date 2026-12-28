@@ -123,8 +123,18 @@ const early = () => {
   const from = (extra++ % 50) * 10;
   return [at(from), at(from + 5)] as const;
 };
-/** 有還沒發布的修改，底部那一塊在。 */
+/**
+ * 背景的重讀先讀完，接下來的才是按的這一下遇到的。重讀和「加入」同時在做、別人剛好發布，是另一件
+ * （傳輸層，不在這裡）。
+ */
+const readOver = async (page: Page) => {
+  await page.evaluate(() => document.getElementById('sync-refresh')!.click());
+  await expect(page.locator('#sync-said')).not.toBeEmpty();
+};
+
+/** 有還沒發布的修改，底部那一塊在；背景也沒有還在讀的。 */
 async function draft(page: Page) {
+  await readOver(page);
   if (!(await publishButton(page).isEnabled())) {
     await page
       .locator('#exception-date')
@@ -133,6 +143,7 @@ async function draft(page: Page) {
     await page.locator('#date-exception-form [type="submit"]').click();
   }
   await expect(publishButton(page)).toBeEnabled();
+  await readOver(page);
 }
 async function open(page: Page, [width, height]: readonly [number, number]) {
   await page.setViewportSize({ width, height });
@@ -588,11 +599,6 @@ for (const size of [
         ]
       ] as const) {
         await draft(page);
-        // 背景的重讀先讀完：發現過期的才會是按的這一下。
-        await page.evaluate(() =>
-          document.getElementById('sync-refresh')!.click()
-        );
-        await expect(page.locator('#sync-said')).not.toBeEmpty();
         await ready();
         const before = await said(page);
         signIn.expired = true;
