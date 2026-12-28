@@ -6,6 +6,7 @@
   --tone-1: var(--tint-leaf-1);
   --tone-2: var(--tint-leaf-2);
   --appt-cols: auto;
+  --when-col: 10.75rem;
   --text-figure: 4rem;
   --text-figure-sm: 2.75rem;
 }
@@ -250,12 +251,16 @@
     3.5rem 6.5rem;
 }
 #appointments {
-  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 5.5rem
-    4.5rem;
+  --appt-cols: 2.75rem var(--when-col) minmax(5rem, 1fr) 6.75rem minmax(0, 2fr)
+    5.5rem 4.5rem;
 }
 #appointments:has(.has-consultant) {
-  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 5.5rem
-    8.5rem 4.5rem;
+  --appt-cols: 2.75rem var(--when-col) minmax(5rem, 1fr) 6.75rem minmax(0, 2fr)
+    5.5rem 8.5rem 4.5rem;
+}
+/* 清單裡有隔年的日期（前面多了年份）：日期欄加寬，一樣排成一行。 */
+#appointments:has(.has-year) {
+  --when-col: 14rem;
 }
 .appt-head,
 .appt-line {
@@ -1988,7 +1993,8 @@
         'sel when name what stat open'
         'sel when phone what cons open';
       grid-template-columns:
-        2.75rem 10.75rem minmax(6.75rem, 1fr) minmax(0, 1.2fr)
+        2.75rem min(var(--when-col), 11.25rem) minmax(6.75rem, 1fr)
+        minmax(0, 1.2fr)
         7.5rem 4.5rem;
     }
     /* 諮詢師排在狀態下面，欄名也跟過去。 */

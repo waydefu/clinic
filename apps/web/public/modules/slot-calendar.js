@@ -84,7 +84,7 @@ export function dayText(date, today = taipeiTodayDate()) {
   return `${year && `${year}年`}${dayLabel(`${date}T12:00:00+08:00`)}`;
 }
 
-/** 「12月18日（五）14:00」：底部條、結果、已選時段共用同一句。 */
+/** 「12月18日（五）14:00」：結果、已選時段共用同一句。 */
 export const slotWhen = (startsAt) =>
   `${dayText(taipeiDate(startsAt))}${formatTime(startsAt)}`;
 
