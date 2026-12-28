@@ -704,9 +704,9 @@ export class CalendarPilotSessionService {
         const presented = (
           await transaction.get(sessions.doc(digest(cookieValue)))
         ).data();
+        // Ended already or not: the account's other sessions may still be open.
         const actorId: unknown = presented?.['actorId'];
-        if (typeof actorId !== 'string' || presented?.['revokedAt'] !== null)
-          return;
+        if (typeof actorId !== 'string') return;
         const open = await transaction.get(
           sessions
             .where('actorId', '==', actorId)

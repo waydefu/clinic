@@ -233,6 +233,20 @@ describe('CAL-PILOT session integration through the real authenticate path', () 
     }
   );
 
+  it('ends the others too when the one asking was already ended', async () => {
+    const [ended, open] = [await createSession(), await createSession()];
+    await db
+      .collection('calendar_pilot_sessions')
+      .doc(sessionIdOf(ended))
+      .update({ revokedAt: '2026-09-06T07:00:00.000Z' });
+    fake.setDisabled(ACTOR_ID, true);
+    await expect(sessions.authenticate(ended, NOW)).rejects.toThrow();
+    fake.setDisabled(ACTOR_ID, false);
+    await expect(sessions.authenticate(open, NOW)).rejects.toThrow(
+      AuthenticationRequiredError
+    );
+  });
+
   it('keeps the time an earlier session was ended', async () => {
     const [first, second] = [await createSession(), await createSession()];
     await db
