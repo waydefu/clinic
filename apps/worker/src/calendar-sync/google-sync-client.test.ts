@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { deletionEtag } from './deletion-etag.js';
 import {
   GoogleCalendarEventReader,
   GoogleCalendarEventWriter,
@@ -168,6 +169,80 @@ describe('GoogleCalendarEventReader', () => {
 
     it('is not made up after an unreadable answer', async () => {
       await expect(read(new Response('{')).version).rejects.toThrow(
+        'Google Calendar returned an invalid response.'
+      );
+    });
+  });
+
+  describe('an event that is read alone', () => {
+    const read = (reply: Response) => {
+      const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(reply));
+      const event = new GoogleCalendarEventReader(
+        'synthetic',
+        () => Promise.resolve('synthetic-token'),
+        fetchImpl
+      ).readEvent('event/a');
+      return { fetchImpl, event };
+    };
+    const shown = {
+      id: 'event/a',
+      etag: '"v3"',
+      status: 'confirmed',
+      summary: 'synthetic',
+      start: { dateTime: '2026-11-06T01:00:00Z' }
+    };
+
+    it('is what Google shows', async () => {
+      const { fetchImpl, event } = read(response(shown));
+      await expect(event).resolves.toEqual(shown);
+      const [url, init] = fetchImpl.mock.calls[0]!;
+      expect(url).toBe(
+        'https://www.googleapis.com/calendar/v3/calendars/synthetic/events/event%2Fa'
+      );
+      expect(init?.method).toBe('GET');
+    });
+
+    it('is a deletion with our own version when Google gives none', async () => {
+      await expect(
+        read(response({ id: 'event/a', status: 'cancelled' })).event
+      ).resolves.toEqual({
+        id: 'event/a',
+        etag: deletionEtag('event/a'),
+        status: 'cancelled'
+      });
+    });
+
+    it.each([404, 410])('is not found after a %i', async (status) => {
+      await expect(read(new Response(null, { status })).event).resolves.toBe(
+        'not_found'
+      );
+    });
+
+    it.each([
+      ['a 400', new Response(null, { status: 400 })],
+      ['a 403', new Response(null, { status: 403 })],
+      ['no version', response({ ...shown, etag: undefined })],
+      ['no status', response({ ...shown, status: undefined })],
+      ['another event', response({ ...shown, id: 'other' })]
+    ])('is unreadable, and no deletion, after %s', async (_, reply) => {
+      await expect(read(reply).event).resolves.toBe('unreadable');
+    });
+
+    it.each([401, 408, 429, 500, 503])(
+      'is a failure after a %i',
+      async (status) => {
+        await expect(
+          read(new Response(null, { status })).event
+        ).rejects.toMatchObject({ status });
+      }
+    );
+
+    it('is a failure after a 403 for the usage limit, and after no JSON', async () => {
+      const body = { error: { errors: [{ reason: 'rateLimitExceeded' }] } };
+      await expect(
+        read(Response.json(body, { status: 403 })).event
+      ).rejects.toMatchObject({ status: 403, usageLimited: true });
+      await expect(read(new Response('{')).event).rejects.toThrow(
         'Google Calendar returned an invalid response.'
       );
     });

@@ -20,7 +20,10 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
-import { mapErrorToApiResponse } from '../../apps/api/src/platform/errors/api-error.js';
+import {
+  ConflictError,
+  mapErrorToApiResponse
+} from '../../apps/api/src/platform/errors/api-error.js';
 import { AuditEventV2Schema } from '../../packages/contracts/src/audit.js';
 import type { AppointmentTransition } from '@beauessence/domain';
 
@@ -680,13 +683,27 @@ describe('reschedule in a Firestore transaction', () => {
     expect((await db.collection(COLLECTIONS.auditEvents).get()).size).toBe(1);
   });
 
-  it('replays the first move time after moving again', async () => {
-    const first = await reschedule(SLOT_B, 'move_first');
+  it('does not confirm the first move once it was moved again', async () => {
+    await reschedule(SLOT_B, 'move_first');
     await reschedule(SLOT_A, 'move_next');
-    expect(await reschedule(SLOT_B, 'move_first')).toEqual({
-      ...first,
-      replayed: true
-    });
+    const before = await appointmentState();
+
+    await expect(reschedule(SLOT_B, 'move_first')).rejects.toBeInstanceOf(
+      ConflictError
+    );
+
+    expect(await appointmentState()).toEqual(before);
+    expect((await slotState(SLOT_B))?.['reservationId']).toBeUndefined();
+  });
+
+  it('does not confirm the move once the appointment was cancelled', async () => {
+    await reschedule(SLOT_B, 'move_first');
+    await transition('cancel', 'cancel_after_move', WITHIN_HORIZON_AT);
+
+    await expect(reschedule(SLOT_B, 'move_first')).rejects.toBeInstanceOf(
+      ConflictError
+    );
+    expect((await appointmentState())?.['status']).toBe('cancelled');
   });
 
   it('rejects the same reschedule-scoped key for another target', async () => {

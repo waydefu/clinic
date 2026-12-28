@@ -58,7 +58,7 @@ describe('InternalTestBookingModule clock wiring', () => {
       /inject:\s*\[\s*APPOINTMENT_AUTHORIZATION,\s*INTERNAL_TEST_BOOKING_CLOCK,\s*'PatientDirectory',\s*CONSULTANT_REPOSITORY,\s*STRUCTURED_LOGGER\s*\]/s
     );
     expect(source).toMatch(
-      /inject:\s*\[\s*SCHEDULE_AUTHORIZATION,\s*INTERNAL_TEST_BOOKING_CLOCK\s*\]/s
+      /inject:\s*\[\s*SCHEDULE_AUTHORIZATION,\s*INTERNAL_TEST_BOOKING_CLOCK,\s*STRUCTURED_LOGGER\s*\]/s
     );
     expect(source.match(/new Date\(\)\.toISOString\(\)/g)).toEqual([
       'new Date().toISOString()'
@@ -70,6 +70,15 @@ describe('InternalTestBookingModule clock wiring', () => {
       /inject:\s*\[\s*CALENDAR_PILOT_SESSIONS,\s*'PatientDirectory',\s*INTERNAL_TEST_BOOKING_CLOCK\s*\]/s
     );
     expect(appModule).toMatch(/InternalTestBookingModule\.register\(\)/);
+  });
+
+  it('gives the lists the real logger: a row they leave out is only seen there', () => {
+    expect(source).toContain(
+      'new FirestorePatientDirectory(openFirestore(), logger)'
+    );
+    expect(source).toContain(
+      'new FirestoreScheduleRepository(openFirestore(), logger)'
+    );
   });
 
   it('keeps Vitest AppModule slot reads on an unpublished in-memory grid', () => {

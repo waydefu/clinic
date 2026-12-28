@@ -7,7 +7,6 @@ import {
   type ArgumentsHost,
   type ExceptionFilter
 } from '@nestjs/common';
-import { GrpcStatus } from 'firebase-admin/firestore';
 import {
   isBookingWritePath,
   planDeniedAccessAudit,
@@ -25,6 +24,7 @@ import {
   DisabledAccountError,
   mapErrorToApiResponse
 } from './api-error.js';
+import { firestoreFailure } from './firestore-failure.js';
 import {
   DENIED_AUTHORIZATION_AUDIT,
   type DeniedAuthorizationAuditPort
@@ -92,17 +92,17 @@ export function structuredLogOperation(request: HttpRequest): string {
 }
 
 /**
- * The name of the gRPC status Firestore failed with, or undefined for any other
- * error. The SDK has already retried what it can retry, so an error that gets
- * here did not go away by itself. Only the status name is used: the message can
- * hold document paths.
+ * The code for the log line. A fail-closed 503 is not a failure of the system,
+ * unless the database behind it could not be read: then nobody can book or
+ * work, and the alerts count only INTERNAL_ERROR. Requests crowding one counter
+ * (ABORTED) are not that: the database works, and the next try goes through.
  */
-function firestoreFailure(error: unknown): string | undefined {
-  if (!(error instanceof Error) || !('code' in error)) return undefined;
-  const { code } = error;
-  if (typeof code !== 'number') return undefined;
-  const status: string | undefined = GrpcStatus[code];
-  return status === 'OK' ? undefined : status;
+function loggedErrorCode(code: string, status: string | undefined): string {
+  return code === 'SERVICE_UNAVAILABLE' &&
+    status !== undefined &&
+    status !== 'ABORTED'
+    ? 'INTERNAL_ERROR'
+    : code;
 }
 
 function reasonCategory(
@@ -154,6 +154,8 @@ export class ApiExceptionFilter implements ExceptionFilter {
         errorCode: mapped.body.error.code
       })
     );
+    const status = firestoreFailure(error);
+    const errorCode = loggedErrorCode(mapped.body.error.code, status);
     this.emitFailure(
       correlationId,
       structuredLogOperation(request),
@@ -163,13 +165,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
             mapped.body.error.code === 'AUTHENTICATION_REQUIRED'
           ? 'denied'
           : 'error',
-      mapped.body.error.code
+      errorCode
     );
     // The line above says that a booking write failed; this one says that it was
     // the database. Its own code keeps the 5xx alert from counting it twice.
-    const status = firestoreFailure(error);
     if (
       status !== undefined &&
+      errorCode === 'INTERNAL_ERROR' &&
       isBookingWritePath(request.method ?? 'GET', path)
     )
       this.emitFailure(

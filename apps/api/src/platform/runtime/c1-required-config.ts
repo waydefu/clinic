@@ -1,6 +1,10 @@
 import type { Probed } from '@beauessence/domain';
 
 import {
+  assertInternalTestBookingWritable,
+  internalTestBookingSettingsFromEnv
+} from '../../internal-test-booking/internal-test-booking.gate.js';
+import {
   isAuthorizedC1FirebaseAuthDomain,
   isIsolatedC1ProjectId
 } from './c1-firebase-auth-domain.js';
@@ -59,5 +63,24 @@ export function apiCloudRequiredConfigPresent(
   const enabled = (env['INTERNAL_TEST_BOOKING_ENABLED'] ?? '').trim();
   if (enabled !== 'true' && enabled !== 'false') return false;
   if (enabled !== 'true') return true;
-  return (env['INTERNAL_TEST_BOOKING_EXPIRES_AT_UTC'] ?? '').trim() !== '';
+  return isInternalTestBookingOpen(env);
+}
+
+/**
+ * Asks the check every booking goes through, so health cannot call the gate
+ * open while it refuses: an end date that has passed or cannot be read closes
+ * it as surely as the switch does.
+ */
+export function isInternalTestBookingOpen(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  try {
+    assertInternalTestBookingWritable(
+      new Date().toISOString(),
+      internalTestBookingSettingsFromEnv(env)
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }

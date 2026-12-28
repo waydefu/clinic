@@ -5,7 +5,7 @@ import type { OutboxJob } from '@beauessence/domain';
  * archive state (stage 3 of the two-year auto-archive).
  *
  * - `remove`: the patient is archived, so the event must not exist. The worker
- *   deletes it (a 404/410 is already success) instead of upserting.
+ *   deletes it (one that is gone already is success) instead of upserting.
  * - `skip`: the job was queued for an archive episode that is over, or it is a
  *   restore job for a patient who is archived again. Doing nothing is the only
  *   way a delayed job can neither resurrect an event nor delete a fresh one.

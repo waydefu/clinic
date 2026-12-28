@@ -60,7 +60,7 @@ export class WpB2RateLimiter {
       );
     } catch (error) {
       if (error instanceof RateLimitedError) throw error;
-      throw new ServiceUnavailableError();
+      throw new ServiceUnavailableError(undefined, { cause: error });
     }
   }
 
@@ -77,7 +77,7 @@ export class WpB2RateLimiter {
       if (!result.allowed) throw new RateLimitedError(result.retryAfterSeconds);
     } catch (error) {
       if (error instanceof RateLimitedError) throw error;
-      throw new ServiceUnavailableError();
+      throw new ServiceUnavailableError(undefined, { cause: error });
     }
   }
 
@@ -139,7 +139,7 @@ export class WpB2RateLimiter {
       windowStartMs = result.windowStartMs;
     } catch (error) {
       if (error instanceof RateLimitedError) throw error;
-      throw new ServiceUnavailableError();
+      throw new ServiceUnavailableError(undefined, { cause: error });
     }
     return async () => {
       if (windowStartMs === undefined) return;
@@ -164,7 +164,7 @@ export class WpB2RateLimiter {
       if (!result.allowed) throw new RateLimitedError(result.retryAfterSeconds);
     } catch (error) {
       if (error instanceof RateLimitedError) throw error;
-      throw new ServiceUnavailableError();
+      throw new ServiceUnavailableError(undefined, { cause: error });
     }
   }
 

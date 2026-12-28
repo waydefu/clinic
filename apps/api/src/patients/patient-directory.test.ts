@@ -1046,13 +1046,51 @@ describe('FirestorePatientDirectory.listClinic past the scan bound', () => {
     } as unknown as Firestore);
   }
 
-  const doc = (index: number, archived: boolean): FakeDoc => ({
+  const doc = (
+    index: number,
+    archived: boolean,
+    startsAt = '2026-07-24T04:00:00.000Z'
+  ): FakeDoc => ({
     id: `a${String(index).padStart(5, '0')}`,
     data: () => ({
-      startsAt: '2026-07-24T04:00:00.000Z',
+      startsAt,
       patientId: 'patient_opaque_001',
+      slotId: 'slot_20260724_1200',
       ...(archived ? { patientArchived: true } : {})
     })
+  });
+
+  // Sorts last on its day, and is not a position the next page can start from.
+  const unreadable = (index: number) =>
+    doc(index, false, '2026-07-24T12:00:00+08:00');
+
+  it('gives an unreadable row no place on the page', async () => {
+    const directory = directoryOver([
+      doc(0, false),
+      unreadable(1),
+      doc(2, false, '2026-07-25T04:00:00.000Z')
+    ]);
+    const { records } = await directory.listClinic(2);
+    expect(records.map((row) => row.appointmentId)).toEqual([
+      'a00000',
+      'a00002'
+    ]);
+  });
+
+  it('resumes after the last row whose start can be read', async () => {
+    const directory = directoryOver([
+      ...Array.from({ length: 1019 }, (_, index) => doc(index, true)),
+      ...Array.from({ length: 200 }, (_, index) => unreadable(1019 + index)),
+      doc(1300, false, '2026-07-25T04:00:00.000Z')
+    ]);
+    const first = await directory.listClinic(51);
+    expect(first.records).toEqual([]);
+    expect(first.resumeAfter).toEqual({
+      startsAt: '2026-07-24T04:00:00.000Z',
+      appointmentId: 'a01018'
+    });
+    const second = await directory.listClinic(51, undefined, first.resumeAfter);
+    expect(second.records.map((row) => row.appointmentId)).toEqual(['a01300']);
   });
 
   it('returns the last scanned row to resume after, then reaches the active rows behind it', async () => {
