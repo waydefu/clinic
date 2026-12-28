@@ -1,3 +1,4 @@
+import { isPausedResponse, PAUSED_FOR_STAFF } from './paused-response.js';
 import {
   calendarPilotAuthenticationGeneration,
   EXPIRED_WRITE
@@ -402,6 +403,11 @@ async function requestV1(
       message: typeof error?.message === 'string' ? error.message : undefined,
       reason: error?.reason
     });
+    // 診所暫停線上預約：伺服器還沒開始做，不是結果不明。
+    if (isPausedResponse(response)) {
+      failure.paused = true;
+      if (!isPublic) failure.message = PAUSED_FOR_STAFF;
+    }
     if (
       response.status === 401 &&
       headers['x-return-session'] !== undefined &&
@@ -418,6 +424,9 @@ async function requestV1(
     }
     throw failure;
   }
+  // 讀取回了成功、內容卻斷掉：是沒讀到，不能當成「沒有資料」；和逾時一樣可以重試。
+  if (payload === undefined && mapped.method === 'GET')
+    throw toError({ status: 503 });
   onResponse?.(response);
   return payload;
 }
@@ -916,7 +925,7 @@ export function createInternalTestBookingTransport({
           error.message = '登入過期了。';
         }
       } else if (error?.retryable !== false) {
-        if (held) held.held.unsure = true;
+        if (held && !error.paused) held.held.unsure = true;
       } else {
         releaseStickyKey(held);
         // 重新整理前那一次也跟著有結果了，畫面不必再說「還不確定」。

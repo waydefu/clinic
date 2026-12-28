@@ -167,7 +167,7 @@ describe('GET /v1/appointments/calendar-delivery-failures', () => {
     };
     const response = await get('manager');
     expect(response.statusCode).toBe(503);
-    expect(response.headers['x-clinic-maintenance']).toBeUndefined();
+    expect(response.headers['x-clinic-maintenance']).toBe('on');
     expect(repository.list).not.toHaveBeenCalled();
   });
 

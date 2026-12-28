@@ -14,6 +14,7 @@ import {
 } from '../tests/helpers/step-up-harness.ts';
 import { ISOLATED_C1_PROJECT_ID } from './internal-test-c1-identity.mjs';
 import {
+  COMMANDS,
   createPermit,
   describeResult,
   endSessions,
@@ -511,4 +512,96 @@ describe('retire-login-factor', () => {
       /^2 of 2/
     );
   });
+});
+
+describe('the Google sign-in of the account', () => {
+  const sessions = () => {
+    const db = new MemoryFirestore();
+    for (const [id, actorId] of [
+      ['session_a', 'actor_alpha'],
+      ['session_b', 'actor_beta']
+    ])
+      db.seed(`calendar_pilot_sessions/${id}`, { actorId, revokedAt: null });
+    db.seed('staff_step_up_factors/actor_alpha', {
+      status: 'active',
+      factorVersion: 1
+    });
+    return db;
+  };
+  const input = {
+    actor: 'actor_alpha',
+    operator: 'actor_owner',
+    reason: 'suspected_exposure',
+    confirmation: 'in_person',
+    now: NOW
+  };
+  const run = (command, db, revokeRefreshTokens, more) =>
+    COMMANDS[command]({
+      db: () => db,
+      auth: () => ({ revokeRefreshTokens }),
+      input: { ...input, ...more }
+    });
+  const failing = (code) =>
+    vi.fn(async () => {
+      throw Object.assign(new Error('names actor@example.com'), { code });
+    });
+  const endedAt = (db) =>
+    db.read('calendar_pilot_sessions/session_a')?.revokedAt;
+
+  it.each(['reset', 'end-sessions'])(
+    '%s only says so on a dry run',
+    async (command) => {
+      const db = sessions();
+      const revoke = vi.fn();
+      const result = await run(command, db, revoke, { apply: false });
+      expect(result.applied).toBe(false);
+      expect(result.plan).toContain('revoke its Google sign-in');
+      expect(revoke).not.toHaveBeenCalled();
+      expect(endedAt(db)).toBeNull();
+    }
+  );
+
+  it.each(['reset', 'end-sessions'])(
+    '%s revokes it after the sessions are ended',
+    async (command) => {
+      const db = sessions();
+      const revoke = vi.fn(async () => {
+        expect(endedAt(db)).not.toBeNull();
+      });
+      await expect(
+        run(command, db, revoke, { apply: true })
+      ).resolves.toMatchObject({ applied: true });
+      expect(revoke.mock.calls).toEqual([['actor_alpha']]);
+    }
+  );
+
+  it('revokes it even when no session is open', async () => {
+    const revoke = vi.fn(async () => {});
+    await run('end-sessions', new MemoryFirestore(), revoke, { apply: true });
+    expect(revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['end-sessions', /Run end-sessions again\./],
+    ['reset', /Do not run reset again; run end-sessions/]
+  ])('%s says what is left when revoking fails', async (command, left) => {
+    const db = sessions();
+    const revoke = failing('auth/internal-error');
+    const attempt = run(command, db, revoke, { apply: true });
+    await expect(attempt).rejects.toThrow(left);
+    await expect(attempt).rejects.toThrow('auth/internal-error');
+    await expect(attempt).rejects.not.toThrow('example.com');
+    expect(endedAt(db)).not.toBeNull();
+  });
+
+  it.each(['end-sessions', 'reset'])(
+    '%s says what to do when Firebase has no such account',
+    async (command) => {
+      const attempt = run(command, sessions(), failing('auth/user-not-found'), {
+        apply: true
+      });
+      await expect(attempt).rejects.toThrow('nothing is left to do');
+      await expect(attempt).rejects.toThrow('do not repeat it for this one');
+    }
+  );
 });

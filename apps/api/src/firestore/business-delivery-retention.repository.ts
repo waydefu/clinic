@@ -113,6 +113,7 @@ import {
   isAnyRecordHeld,
   readJoinedPatientRecords
 } from './joined-patient-records.js';
+import { planReviewCardCleanupWithin } from './review-card-details.js';
 import { assertWriteLimit } from './transaction-write-limit.js';
 const OPAQUE_REQUEST_PREFIX = 'retention_';
 /** Lists on a patient record that hold other patient ids. */
@@ -610,8 +611,25 @@ export class FirestoreBusinessRetentionRepository {
           { removesEvents: true, at: command.now }
         ))
       });
-      assertWriteLimit(appointments.size + calendarJobs.length + 2);
+      // Merged records are the same person, whose cards may name either.
+      const { retired, joined } = await readJoinedPatientRecords(
+        transaction,
+        this.db,
+        patientSnapshot
+      );
+      // A legal hold keeps what is stored, the cards too; the permanent
+      // deletion after it is lifted clears them all.
+      const reviewCards = await planReviewCardCleanupWithin(
+        transaction,
+        this.db,
+        isAnyRecordHeld(joined) ? [] : [patientSnapshot, ...retired],
+        'open'
+      );
+      assertWriteLimit(
+        appointments.size + calendarJobs.length + reviewCards.size + 2
+      );
 
+      reviewCards.apply();
       transaction.update(patientRef, {
         archivedAt: plan.archivedAt,
         archivedByRef: command.actorRef,
@@ -1361,6 +1379,13 @@ export class FirestoreBusinessRetentionRepository {
         );
         sessions.push(...found.docs);
       }
+      // Not one of the reported layers: the cards stay, without the person.
+      const reviewCards = await planReviewCardCleanupWithin(
+        transaction,
+        this.db,
+        [patientSnapshot, ...retired],
+        'all'
+      );
       const layers = {
         patients: deletedIds.size,
         appointments: appointments.size,
@@ -1380,6 +1405,7 @@ export class FirestoreBusinessRetentionRepository {
         followUps.size +
         lookupIndexes.size +
         calendarJobs.length +
+        reviewCards.size +
         // The phone's booking guard and the log entry.
         2;
       assertWriteLimit(writeCount);
@@ -1391,6 +1417,7 @@ export class FirestoreBusinessRetentionRepository {
       };
 
       releasePhone();
+      reviewCards.apply();
       transaction.delete(patientRef);
       for (const record of retired) {
         transaction.delete(record.ref);
