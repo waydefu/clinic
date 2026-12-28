@@ -194,6 +194,11 @@ test.describe('選好 Google 帳號之後', () => {
     expect(sessions).toHaveLength(1);
   });
 
+  // 只有工作臺才用的檔：各頁的樣式、共用的門診規則，和畫出工作臺以後才載入的程式。登入頁自己的
+  // 標誌與登入的程式不算，慢的時候登入成立了才開始抓也是對的。
+  const WORKBENCH_ONLY =
+    /^\/(workbench-|clear-banner|vendor\/domain\/|modules\/(appointment-card|booking-page|business-view|confirm-dialog|consultant-ui|daily-notice|followup-page|settings-page|slot-[a-z]+|week-[a-z]+)\b)/;
+
   /**
    * 每畫一格看一次畫面上是哪一個（連續一樣的只記一次）；登入那一頁報讀了哪些句子、整頁載入
    * 幾次、抓了哪些檔。
@@ -312,9 +317,8 @@ test.describe('選好 Google 帳號之後', () => {
         seen.screens.slice(seen.screens.indexOf('正在完成登入…', clicked))
       ).toEqual(['正在完成登入…', '正在讀取工作臺資料…', '工作臺']);
       // 剛登入的那一頁沒有先抓工作臺的檔（下載途中換頁，WebKit 偶爾會壞掉，#861）。
-      expect(early.filter((path) => !path.startsWith('/v1/'))).toEqual([
-        '/staff'
-      ]);
+      expect(early).toContain('/staff');
+      expect(early.filter((path) => WORKBENCH_ONLY.test(path))).toEqual([]);
       expect(seen.opened).toBe(before + 1);
       expect(signIn.sessions).toHaveLength(1);
       // 那一句只唸一次；重新載入以後不再唸。
