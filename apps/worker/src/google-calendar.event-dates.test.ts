@@ -6,7 +6,7 @@ import { GoogleCalendarClient } from './google-calendar.js';
 const KEY = calendarEventIdForAppointment('appointment_001');
 
 /** The project call of a booking whose event is there, and what it sent. */
-function patchOver(...answers: { status?: number; body: object }[]) {
+function patchOver(...answers: { status?: number; body: object | string }[]) {
   const calls: { method: string; body: string }[] = [];
   const client = new GoogleCalendarClient({
     calendarId: 'calendar_001',
@@ -18,7 +18,10 @@ function patchOver(...answers: { status?: number; body: object }[]) {
       ]!;
       return Promise.resolve({
         status,
-        text: () => Promise.resolve(JSON.stringify(body))
+        text: () =>
+          Promise.resolve(
+            typeof body === 'string' ? body : JSON.stringify(body)
+          )
       });
     }
   });
@@ -112,5 +115,36 @@ describe('GoogleCalendarClient event dates', () => {
       second
     );
     await expect(done).rejects.toMatchObject({ message, retryable });
+  });
+
+  // Google 收下了，但看不出那一格還在不在重複：不可以當成沒有。
+  describe.each([
+    ['空的', ''],
+    ['壞掉的 JSON', '{"id":'],
+    ['不是一個事件', '[]'],
+    [
+      '超過 65,536 字',
+      JSON.stringify({ status: 'confirmed', attendees: 'x'.repeat(65_536) })
+    ]
+  ])('PATCH 成功但回應是%s', (_name, body) => {
+    const unread = {
+      message: 'Calendar patch response could not be read.',
+      retryable: true
+    };
+
+    it('第一次更新就這樣，等下一次重試', async () => {
+      const { calls, done } = patchOver({ body });
+      await expect(done).rejects.toMatchObject(unread);
+      expect(calls).toHaveLength(2);
+    });
+
+    it('清掉重複的那次這樣，等下一次重試', async () => {
+      const { calls, done } = patchOver(
+        { body: { id: KEY, status: 'confirmed', ...RULE } },
+        { body }
+      );
+      await expect(done).rejects.toMatchObject(unread);
+      expect(calls).toHaveLength(3);
+    });
   });
 });

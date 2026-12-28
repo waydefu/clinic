@@ -294,6 +294,7 @@ export function isCalendarUsageLimitBody(raw: string): boolean {
 interface CalendarEventStatus {
   readonly present: boolean;
   readonly status?: string;
+  /** Absent when the answer could not be read. */
   readonly repeats?: boolean;
 }
 
@@ -791,13 +792,22 @@ export class GoogleCalendarClient
           false
         );
       }
-      const update = (body: string) =>
-        this.call(
+      const update = async (body: string) => {
+        const response = await this.call(
           this.writeUrl(request.idempotencyKey),
           { method: 'PATCH', headers, body },
           deadlineSignal,
           true
         );
+        // Google took it, but nothing says whether the event repeats. Writing
+        // the same again does no harm, and its answer may be read.
+        if (response.ok && response.eventStatus?.repeats === undefined)
+          throw new CalendarError(
+            'Calendar patch response could not be read.',
+            true
+          );
+        return response;
+      };
       let patch = await update(this.eventBody(request, true));
       // It leaves the rule of an event that staff made repeat. Google does not
       // say what null does to one without a rule, so only such an event gets it.

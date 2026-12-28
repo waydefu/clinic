@@ -56,7 +56,8 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
     診所下一次更新這筆預約（例如改期、到診、取消）時系統會取消。
   - 重複取消不掉的，這筆工作進死信，列在「還沒送到 Google 日曆的預約」：`lastError` 是
     `Calendar patch left the event repeating.`，或時間已經寫對、卻是 `Calendar patch failed (400).`。到 Google 把那個
-    事件的重複取消，再重送。
+    事件的重複取消，再重送。`lastError` 是 `Calendar patch response could not be read.` 的，Google 收下了，但一直
+    看不出那一格還有沒有重複：到 Google 看那個事件，有重複就取消，再重送。
   - 員工手打、後來由預約接手的那一格不同：系統不改它，改寫自己的一格，並請員工處理手打的那個。
 - **這一版上線的第一天，審核頁會多出一批卡片**：以前漏掉的變動會補問，一天最多 20 張，問完就恢復平常的量。
   員工照平常處理就好：每一張都是日曆和診所的時間真的不一樣，不是系統壞掉。主管可以先跟櫃台說一聲。
