@@ -596,6 +596,43 @@ describe('manager-confirmed archived identity restore and relink', () => {
   });
 });
 
+// OWNER-ANSWERS-2026-12-28：留下來的紀錄用客人這次填的姓名；操作紀錄只記有換過。
+describe('the name after the confirmation', () => {
+  const RENAMED = '合成患者乙新名';
+  const logged = async () =>
+    (
+      await db
+        .collection(RETENTION_COLLECTIONS.log)
+        .where('action', '==', 'confirm_identity')
+        .get()
+    ).docs.map((entry) => entry.data());
+
+  it('is the one the patient gave this time, and finds the same record again', async () => {
+    await seedFlagged();
+    await patientDoc(PENDING_ID).update({ name: RENAMED });
+    await retention.confirmArchivedIdentity(confirmCommand());
+    expect(await patientData(OLD_ID)).toMatchObject({ name: RENAMED });
+    // Nothing says "another person" the next time.
+    const next = await directory.prepareIntake(
+      { ...identity, name: RENAMED },
+      CONFIRM_NOW,
+      () => 'patient_relink_never_made'
+    );
+    expect(next.patientId).toBe(OLD_ID);
+    const [entry] = await logged();
+    expect(entry).toMatchObject({ nameReplaced: true });
+    expect(JSON.stringify(entry)).not.toMatch(/合成患者/);
+  });
+
+  it('says nothing when it is the same, and keeps the old one when none was given', async () => {
+    await seedFlagged();
+    await patientDoc(PENDING_ID).update({ name: FieldValue.delete() });
+    await retention.confirmArchivedIdentity(confirmCommand());
+    expect(await patientData(OLD_ID)).toMatchObject({ name: NAME });
+    expect((await logged())[0]).not.toHaveProperty('nameReplaced');
+  });
+});
+
 // OWNER-ANSWERS-2026-12-28：合併以後，沒處理完的不能不見。
 describe('what is not settled yet stays with the patient', () => {
   const states = () => db.collection(COLLECTIONS.followUpState);

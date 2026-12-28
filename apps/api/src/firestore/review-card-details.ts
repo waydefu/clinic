@@ -61,6 +61,30 @@ async function activeRecordsOf(
 }
 
 /**
+ * Whether a joined record's person is still a patient under the record it went
+ * into, which may write the name in another way.
+ */
+async function survivorInUse(
+  transaction: Transaction,
+  db: Firestore,
+  record: DocumentSnapshot,
+  leaving: readonly DocumentSnapshot[]
+): Promise<boolean> {
+  const seen = new Set([record.id, ...leaving.map(({ id }) => id)]);
+  let next: unknown = record.data()?.['retiredIntoPatientId'];
+  while (typeof next === 'string' && next !== '' && !seen.has(next)) {
+    seen.add(next);
+    const survivor = await transaction.get(
+      db.collection(PATIENT_COLLECTIONS.patients).doc(next)
+    );
+    if (!survivor.exists) return false;
+    next = survivor.data()?.['retiredIntoPatientId'];
+    if (next === undefined) return survivor.data()?.['archivedAt'] == null;
+  }
+  return false;
+}
+
+/**
  * Takes a person's details off the Calendar review cards when their records
  * are archived or deleted. The card itself stays, open or closed as it was:
  * staff still settle the event, and type the details themselves. Reads inside
@@ -99,13 +123,14 @@ export async function planReviewCardCleanupWithin(
     const birthMonthDay: unknown = record.data()?.['birthMonthDay'];
     const readable = typeof phone === 'string' && /^\d{8,20}$/.test(phone);
     const stillAPatient =
-      readable &&
-      typeof birthMonthDay === 'string' &&
-      (await activeRecordsOf(transaction, db, phone, birthMonthDay)).some(
-        (other) =>
-          !records.some(({ id }) => id === other.id) &&
-          (name === undefined || compact(other.data()?.['name']) === name)
-      );
+      (await survivorInUse(transaction, db, record, records)) ||
+      (readable &&
+        typeof birthMonthDay === 'string' &&
+        (await activeRecordsOf(transaction, db, phone, birthMonthDay)).some(
+          (other) =>
+            !records.some(({ id }) => id === other.id) &&
+            (name === undefined || compact(other.data()?.['name']) === name)
+        ));
 
     const suggested = await transaction.get(
       candidates.where('suggestedPatientId', '==', record.id)
