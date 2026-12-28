@@ -2307,7 +2307,8 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
   color: var(--ink);
   max-height: min(80vh, 44rem);
   max-width: 40rem;
-  padding: var(--space-lg);
+  /* 小手機把字放大兩倍時，左右留白不跟著變兩倍：條列才不會只剩三個字寬，標點掉到下一行。 */
+  padding: min(var(--space-lg), 7.5vw);
   width: calc(100vw - 2.5rem);
 }
 /* `display` **只能**掛在 [open] 上。瀏覽器是用 `dialog:not([open]){display:none}`

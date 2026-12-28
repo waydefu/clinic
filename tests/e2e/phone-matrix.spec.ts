@@ -269,7 +269,7 @@ const booking: Surface = {
       anchor: (page) =>
         page
           .locator('.policy-dialog-body')
-          .getByRole('heading', { name: '一、蒐集機構' }),
+          .getByRole('heading', { name: '一、誰在收您的資料' }),
       leave: async (page) => {
         await page.keyboard.press('Escape');
         await expect(page.locator('.policy-dialog')).toBeHidden();
