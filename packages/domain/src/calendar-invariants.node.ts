@@ -142,6 +142,9 @@ export const CALENDAR_JOB_NOT_SENT = `${NOT_SENT}staff have a newer Google chang
 /** The job of an archive or a restore that is over. */
 export const CALENDAR_JOB_OUTDATED = `${NOT_SENT}the patient was archived or restored since.`;
 
+/** The `lastError` of a job that waits until the sync has read a change. */
+export const CALENDAR_CHANGE_UNREAD = 'Calendar change is not read yet.';
+
 /** Done, and not one of those that end without a write. */
 export function didWriteCalendarEvent(job: StoredCalendarJob): boolean {
   return (
@@ -156,6 +159,11 @@ export function isCalendarDeliveryFailure(job: StoredCalendarJob): boolean {
     job['status'] === 'dead_letter' ||
     (job['needsOperator'] === true && job['status'] !== 'completed')
   );
+}
+
+/** Not one that was given up while it waited: it wrote these before waiting. */
+function owesMovedEvents(job: StoredCalendarJob): boolean {
+  return writesMovedEvents(job) && job['lastError'] !== CALENDAR_CHANGE_UNREAD;
 }
 
 function writesMovedEvents(job: StoredCalendarJob): boolean {
@@ -175,8 +183,8 @@ function settledAt(job: StoredCalendarJob): number {
  * A failure is resolved by a job for the same event (`idempotencyKey`, so a
  * reminder and its visit never answer for each other) that was created later,
  * that wrote, and that ended after the failure was tried last. A job that also
- * carried "改期" events is resolved only by one that carried them too: any other
- * job writes the main event alone. A failure whose key or creation time cannot
+ * carried "改期" events is resolved only by one that carried them too, unless it
+ * wrote them itself before it waited: any other job writes the main event alone. A failure whose key or creation time cannot
  * be read stays unresolved, and so does one when either end cannot be read.
  *
  * What was right before the last attempt says nothing about after it: somebody
@@ -201,7 +209,7 @@ export async function unresolvedCalendarFailures<T>(
     const createdAt = job['createdAt'];
     return {
       failure,
-      moved: writesMovedEvents(job),
+      moved: owesMovedEvents(job),
       triedAt: settledAt(job),
       ...(typeof key === 'string' &&
       key !== '' &&

@@ -88,6 +88,8 @@ function fakeGoogle() {
     if (stored === undefined) return answer(404);
     if (init.method === 'GET')
       return answer(200, {
+        id,
+        status: 'confirmed',
         etag: `"v${stored.version}"`,
         ...stored.body
       });
@@ -319,6 +321,15 @@ async function run(
               data: () => scenario.patient
             })
         })
+      };
+    // No sync runs here.
+    if (
+      name === 'calendar_pilot_mirrors' ||
+      name === 'calendar_pilot_configuration'
+    )
+      return {
+        where: () => ({ get: () => Promise.resolve({ docs: [] }) }),
+        doc: () => ({ get: () => Promise.resolve({ data: () => undefined }) })
       };
     throw new Error('Unexpected collection in synthetic fixture.');
   });

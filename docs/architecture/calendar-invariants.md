@@ -53,7 +53,7 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
   （`CALENDAR_JOB_NOT_SENT`）；封存或復原的工作輪到它時，客人的封存狀態已經又變了（`CALENDAR_JOB_OUTDATED`）。
 
 帶「改期」清單（`historyStartsAt`）的失敗，要由同樣帶清單的完成工作才算解決，因為其他工作只寫本體事件，不補「改期」
-事件。讀不出 `idempotencyKey`、`createdAt` 或任一邊 `settledAt` 的，一律算未解決。
+事件。例外是等同步等到滿 48 小時才失敗的（`CALENDAR_CHANGE_UNREAD`）：它開始等的時候已經寫好「改期」事件，只差本體。讀不出 `idempotencyKey`、`createdAt` 或任一邊 `settledAt` 的，一律算未解決。
 
 為什麼要看最後一次試：後來那個工作寫成功的時候是對的，不代表之後還是對的。員工可能又在 Google 動過事件，失敗的那一筆也可能
 在最後一次試時才放棄接手的手打事件。所以寧可多一列：日曆其實已經對了，那一列還在，重送就會消失。
@@ -163,5 +163,9 @@ Terraform `google_cloud_scheduler_job.calendar_invariants`：台北時間每天 
 ## 執行時的前提
 
 worker 一次只處理一個請求、只開一份（`max_instance_request_concurrency = 1`、
-`max_instance_count = 1`），比對最長 200 秒，所以比對期間送日曆的工作會等它結束，不會
-同時改日曆。若改成可同時處理，比對可能讀到改到一半的日曆，要先重新評估這份文件。
+`max_instance_count = 1`），比對最長 200 秒，所以比對期間送日曆的工作平常會等它結束。
+但 Cloud Run 寫明這個上限
+[會短暫超過](https://docs.cloud.google.com/run/docs/configuring/max-instances)
+（2026-12-28 查），所以寫日曆不靠它：每次更新與刪除都帶讀到的版本，先讀事件、再讀預約，
+晚到的舊寫入會被 Google 拒絕；新增之後再讀一次預約，已經刪除就當場收回。比對若剛好讀到
+改到一半的日曆，那一晚會多出差異，隔天就沒有。

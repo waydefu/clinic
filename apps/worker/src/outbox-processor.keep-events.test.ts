@@ -57,7 +57,13 @@ function fakeGoogle() {
     url: string,
     init: { method: string; body?: string }
   ): ReturnType<typeof answer> => {
-    if (init.method === 'GET') return answer(200);
+    const path = new URL(url).pathname;
+    if (init.method === 'GET') {
+      const stored = events.get(path.split('/').pop() ?? '');
+      if (stored !== undefined)
+        return answer(200, { status: 'confirmed', etag: '"v1"', ...stored });
+      return answer(path.endsWith('/events') ? 200 : 404);
+    }
     const body = init.body === undefined ? {} : JSON.parse(init.body);
     const id =
       init.method === 'POST'
@@ -161,6 +167,15 @@ async function run(
               data: () => scenario.patient
             })
         })
+      };
+    // No sync runs here.
+    if (
+      name === 'calendar_pilot_mirrors' ||
+      name === 'calendar_pilot_configuration'
+    )
+      return {
+        where: () => ({ get: () => Promise.resolve({ docs: [] }) }),
+        doc: () => ({ get: () => Promise.resolve({ data: () => undefined }) })
       };
     throw new Error('Unexpected collection in synthetic fixture.');
   });

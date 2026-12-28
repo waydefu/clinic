@@ -1,6 +1,7 @@
 import {
   assertOutboxTraceContext,
   assertUtcTimestamp,
+  CALENDAR_PROJECTION_VERSION_PROPERTY,
   calendarEventIdForFollowUp,
   calendarEventIdForRescheduled,
   calendarTransparencyForStatus,
@@ -16,11 +17,11 @@ import {
   planCalendarInboundDetection,
   parseOutboxSnapshot,
   planOutboxAttempt,
+  privateCalendarProperty,
   resolveEffectiveFollowUpState,
   DomainError,
   type AttemptOutcome,
   type EffectiveFollowUpState,
-  type ExternalCalendarProjectionEvent,
   type OutboxJob
 } from '@beauessence/domain';
 import {
@@ -37,10 +38,14 @@ import { performance } from 'node:perf_hooks';
 import { randomUUID } from 'node:crypto';
 
 import {
+  CALENDAR_CHANGE_ASKED,
+  CALENDAR_CHANGE_UNREAD,
+  CalendarChangedError,
   CalendarError,
   CLINIC_EVENT_COLOR_ID,
   clinicEventEnd,
   type CalendarAction,
+  type CalendarEventState,
   type CalendarProjectionOptions,
   type CalendarProjectionRequest,
   type CalendarPort,
@@ -52,6 +57,7 @@ import {
   newestFirst
 } from './calendar-sync/calendar-pilot-reconcile-store.js';
 import { isDeletionEtag } from './calendar-sync/deletion-etag.js';
+import { isUntouchedProjection } from './calendar-sync/sync-engine.js';
 import { findTakeover } from './calendar-sync/takeover-link.js';
 import { CalendarTakeoverProjector } from './calendar-takeover.js';
 import {
@@ -290,6 +296,19 @@ const LASTING_READ_CODES: ReadonlySet<unknown> = new Set([
 /** A batch claims no new job once it has been running this long. */
 const BATCH_CLAIM_WINDOW_MS = 100_000;
 
+/** Google gave no version of a deletion, so the write could not name one. */
+function warnUnversionedWrite(appointmentId: string): void {
+  console.warn(
+    JSON.stringify({
+      severity: 'WARNING',
+      service: 'internal-test-outbox-worker',
+      event: 'calendar_write_unversioned',
+      errorCode: 'calendar_write_unversioned',
+      appointmentId
+    })
+  );
+}
+
 /** The event was written without its name because the title was not readable. */
 function warnTitleUnavailable(appointmentId: string): void {
   console.warn(
@@ -312,7 +331,80 @@ export interface CalendarEventStateReader {
   readEventState?(
     eventId: string,
     options?: CalendarProjectionOptions
-  ): Promise<ExternalCalendarProjectionEvent & { readonly etag?: string }>;
+  ): Promise<CalendarEventState>;
+  /**
+   * Undefined when Google does not find the event; with `mustBeGone` only when
+   * it finds the calendar. Without this reader our writes name no version, and
+   * no change of the clinic waits for staff.
+   */
+  findEventState?(
+    eventId: string,
+    options?: CalendarProjectionOptions,
+    mustBeGone?: boolean
+  ): Promise<CalendarEventState | undefined>;
+}
+
+/** What Google had when a write was decided on. */
+interface SeenEvent {
+  readonly eventId: string;
+  readonly state: CalendarEventState | undefined;
+}
+
+/** A sync reads every five minutes, and each event at least once a day. */
+const WAIT_MS = 5 * 60_000;
+const LONG_WAIT_MS = 30 * 60_000;
+const LONG_WAIT_AFTER_MS = 60 * 60_000;
+const WAIT_NEEDS_OPERATOR_AFTER_MS = 10 * 60_000;
+const WAIT_GIVEN_UP_AFTER_MS = 48 * 60 * 60_000;
+
+/**
+ * Somebody changed the event in Google, and staff have not said what counts.
+ * The change of the clinic stays queued. It is no failed attempt, so it does
+ * not use one up, however long staff take.
+ */
+class CalendarWait extends Error {
+  public constructor(
+    reason: string,
+    public readonly delayMs?: number,
+    /** When Google says that the event was changed. */
+    public readonly changedAt?: string
+  ) {
+    super(reason);
+  }
+}
+const isWaitReason = (reason: string | undefined): boolean =>
+  reason === CALENDAR_CHANGE_UNREAD || reason === CALENDAR_CHANGE_ASKED;
+
+/** The sync read the event as it is now, or its deletion without a version. */
+function isReadBySync(
+  event: CalendarEventState,
+  mirror: Readonly<Record<string, unknown>> | undefined
+): boolean {
+  const read = storedText(mirror, 'etag');
+  return (
+    event.etag === read ||
+    (event.status === 'cancelled' &&
+      storedText(mirror, 'externalStatus') === 'cancelled' &&
+      (event.etag === undefined || isDeletionEtag(read, event.id)))
+  );
+}
+
+/** Whether a later change of the booking asks for another event than this one. */
+function isSameBooking(
+  one: DocumentSnapshot,
+  other: DocumentSnapshot
+): boolean {
+  const shown = (booking: DocumentSnapshot) => {
+    const data = booking.data();
+    return JSON.stringify([
+      booking.exists,
+      data?.['status'],
+      data?.['startsAt'],
+      data?.['patientId'],
+      storedHistoryStarts(data)
+    ]);
+  };
+  return shown(one) === shown(other);
 }
 
 const storedText = (
@@ -340,6 +432,8 @@ interface ClaimedOutboxJob extends OutboxJob {
    */
   readonly leaseOwner: string;
   readonly generation: number;
+  /** When it was queued, or sent again by an operator. */
+  readonly queuedAtMs: number;
 }
 
 /**
@@ -384,12 +478,28 @@ export class OutboxProcessor {
     request: CalendarProjectionRequest,
     options: CalendarProjectionOptions,
     isFollowUpProjection: boolean,
-    now: string
+    now: string,
+    seen?: SeenEvent
   ): Promise<{ readonly error: unknown } | undefined> {
     let failure: { readonly error: unknown } | undefined;
+    const isOwnEvent = seen?.eventId === request.idempotencyKey;
     if (this.takeover !== undefined && !isFollowUpProjection) {
+      // A deleted one is given up, whatever version that has.
+      const etag =
+        isOwnEvent || seen?.state?.status === 'cancelled'
+          ? undefined
+          : seen?.state?.etag;
       try {
-        if ((await this.takeover.project(request, now, options)) === 'handled')
+        if (
+          (await this.takeover.project(
+            {
+              ...request,
+              ...(etag === undefined ? {} : { expected: { etag } })
+            },
+            now,
+            options
+          )) === 'handled'
+        )
           return undefined;
       } catch (error) {
         // A removal still takes the system's own event away; the caller fails
@@ -398,8 +508,143 @@ export class OutboxProcessor {
         failure = { error };
       }
     }
-    await this.calendar.project(request, options);
+    await this.project(request, options, isOwnEvent ? seen : undefined);
     return failure;
+  }
+
+  private async look(
+    eventId: string,
+    options: CalendarProjectionOptions
+  ): Promise<SeenEvent | undefined> {
+    return this.calendar.findEventState === undefined
+      ? undefined
+      : {
+          eventId,
+          state: await this.calendar.findEventState(eventId, options)
+        };
+  }
+
+  /**
+   * One write, about the event as it was seen: when it is something else by
+   * then, whoever changed it, nothing is written.
+   */
+  private async project(
+    request: CalendarProjectionRequest,
+    options: CalendarProjectionOptions,
+    seen?: SeenEvent
+  ): Promise<void> {
+    const found = seen ?? (await this.look(request.idempotencyKey, options));
+    const state = found?.state;
+    if (found === undefined) return this.calendar.project(request, options);
+    // It is gone already.
+    if (request.action === 'cancel' && state?.status === 'cancelled') return;
+    if (state !== undefined && state.etag === undefined)
+      warnUnversionedWrite(request.appointmentId);
+    await this.calendar.project(
+      {
+        ...request,
+        ...(state === undefined
+          ? { expected: 'absent' }
+          : state.etag === undefined
+            ? {}
+            : { expected: { etag: state.etag } })
+      },
+      options
+    );
+  }
+
+  /**
+   * What a change of the clinic waits for before it is written over the event,
+   * or undefined. Whoever moved or deleted the event in Google is asked first.
+   * Nothing else that staff change there is asked about.
+   *
+   * It is never left to the card: the sync counts on it being written, and
+   * closes the card when staff put the event back.
+   */
+  private async planChange(
+    job: ClaimedOutboxJob,
+    booking: Readonly<Record<string, unknown>> | undefined,
+    { eventId, state }: SeenEvent,
+    options: CalendarProjectionOptions,
+    now: string
+  ): Promise<CalendarWait | undefined> {
+    const { appointmentId } = job;
+    const live = {
+      appointmentId,
+      status: storedText(booking, 'status'),
+      startsAt: storedText(booking, 'startsAt')
+    };
+    // We removed the event ourselves while the patient was archived.
+    if (job.retentionOperation === 'restore') return undefined;
+    const mirrors = (
+      await this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+        .where('externalEventId', '==', eventId)
+        .get()
+    ).docs;
+    const configuration = (
+      await this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
+        .doc('active')
+        .get()
+    ).data();
+    const sourceId = storedText(configuration, 'activeSourceId');
+    const [mirror] = newestFirst(
+      mirrors.filter((stored) => stored.data()['sourceId'] === sourceId)
+    );
+    // One that no sync ever read was not made yet.
+    if (state === undefined && mirror === undefined) return undefined;
+    // Google may not find an event that staff deleted.
+    const event = state ??
+      (await this.calendar.findEventState?.(eventId, options, true)) ?? {
+        id: eventId,
+        status: 'cancelled'
+      };
+    const range = extractCalendarEventRange(event);
+    const detection = planCalendarInboundDetection({
+      selfProjectedEcho: isSelfProjectedCalendarEcho({
+        event,
+        appointmentId,
+        appointmentStatus: live.status,
+        startsAt: live.startsAt
+      }),
+      appointmentId,
+      logicalKind: 'appointment',
+      eventCancelled: event.status === 'cancelled',
+      liveAppointment: live,
+      ...(range === undefined ? {} : { proposedStartsAt: range.startsAt })
+    });
+    if (
+      detection.action === 'skip_echo' ||
+      isUntouchedProjection(event, appointmentId, range) ||
+      // One without the marker of what we wrote last is still where we put it.
+      (range !== undefined &&
+        event.status !== 'cancelled' &&
+        privateCalendarProperty(event, CALENDAR_PROJECTION_VERSION_PROPERTY) ===
+          undefined &&
+        storedHistoryStarts(booking).includes(range.startsAt))
+    )
+      return undefined;
+    // Nobody will be asked while the calendar is not read, or another one is.
+    if (
+      configuration?.['inboundEnabled'] !== true ||
+      !(Date.parse(storedText(configuration, 'expiresAt')) > Date.parse(now)) ||
+      (mirror === undefined && mirrors.length > 0)
+    )
+      return undefined;
+    if (mirror === undefined || !isReadBySync(event, mirror.data()))
+      return new CalendarWait(CALENDAR_CHANGE_UNREAD, undefined, event.updated);
+    const generation: unknown = configuration['version'];
+    const isAsked = (await currentCandidates(this.db, [mirror])).some(
+      (card) =>
+        typeof generation === 'number' &&
+        isOpenCandidate(card, generation) &&
+        card.kind !== 'unmatched' &&
+        // A card about the booking as it was before is out of date.
+        card['appointmentStatusAtDetection'] === live.status &&
+        card['appointmentStartsAtAtDetection'] === live.startsAt
+    );
+    return isAsked ? new CalendarWait(CALENDAR_CHANGE_ASKED) : undefined;
   }
 
   /**
@@ -413,7 +658,9 @@ export class OutboxProcessor {
     job: ClaimedOutboxJob,
     recorded: unknown,
     live: { readonly status: string; readonly startsAt: string },
-    options: CalendarProjectionOptions
+    options: CalendarProjectionOptions,
+    /** Told what a write is decided on, once the event was read for that. */
+    onSeen: (seen: SeenEvent) => void
   ): Promise<'write' | 'wait' | 'leave'> {
     if (
       this.calendar.readEventState === undefined ||
@@ -460,6 +707,7 @@ export class OutboxProcessor {
       .get();
     const [mirror] = newestFirst(mirrors.docs);
     const event = await this.calendar.readEventState(eventId, options);
+    onSeen({ eventId, state: event });
     if (reviewed !== undefined && event.etag === reviewed) return 'write';
     // Never made, as far as anybody can tell.
     if (mirror === undefined && event.etag === undefined) return 'write';
@@ -485,11 +733,7 @@ export class OutboxProcessor {
     // What the sync read last. A deletion without a version, there or here,
     // cannot be told from another, and Google may never list it again.
     const read = storedText(mirror?.data(), 'etag');
-    const isRead =
-      event.etag === read ||
-      (event.status === 'cancelled' &&
-        storedText(mirror?.data(), 'externalStatus') === 'cancelled' &&
-        (event.etag === undefined || isDeletionEtag(read, eventId)));
+    const isRead = isReadBySync(event, mirror?.data());
     const configuration = (
       await this.db
         .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
@@ -674,6 +918,9 @@ export class OutboxProcessor {
           typeof stored['generation'] === 'number'
             ? stored['generation'] + 1
             : 1;
+        const queuedAt = [stored['createdAt'], stored['requeuedAt']]
+          .map((value) => (typeof value === 'string' ? Date.parse(value) : NaN))
+          .filter((value) => !Number.isNaN(value));
         transaction.update(reference, {
           status: 'in_progress',
           leaseExpiresAt,
@@ -684,7 +931,11 @@ export class OutboxProcessor {
           ...job,
           leaseExpiresAt,
           leaseOwner: this.workerId,
-          generation
+          generation,
+          queuedAtMs:
+            queuedAt.length === 0
+              ? Date.parse(claimedAt)
+              : Math.max(...queuedAt)
         };
       });
 
@@ -737,12 +988,67 @@ export class OutboxProcessor {
           ).toISOString()
         : undefined;
 
+    const owned = await this.update(job, {
+      status: decision.status,
+      attempts: decision.attempts,
+      needsOperator: decision.needsOperator,
+      ...(jitteredNextAttemptAt === undefined
+        ? {}
+        : { nextAttemptAt: jitteredNextAttemptAt }),
+      ...(lastError === undefined ? {} : { lastError }),
+      settledAt: now
+    });
+    if (!owned) return 'superseded';
+
+    if (decision.status === 'completed') return 'completed';
+    if (decision.status === 'dead_letter') return 'deadLettered';
+    return 'retried';
+  }
+
+  /**
+   * Queues a job again that waits. An operator is told when no sync reads what
+   * staff changed; a card that waits for staff is there for all of them. When
+   * two days did not help either, the job is given up: only then can it be sent
+   * again by hand, and it stays on the same list.
+   */
+  private async postpone(
+    job: ClaimedOutboxJob,
+    wait: CalendarWait,
+    now: string
+  ): Promise<'retried' | 'deadLettered' | 'superseded'> {
+    const nowMs = Date.parse(now);
+    const changedAtMs = Date.parse(wait.changedAt ?? '');
+    const waitedMs =
+      nowMs -
+      Math.max(job.queuedAtMs, Number.isNaN(changedAtMs) ? 0 : changedAtMs);
+    const isForStaff = wait.message === CALENDAR_CHANGE_ASKED;
+    const isGivenUp = !isForStaff && waitedMs >= WAIT_GIVEN_UP_AFTER_MS;
+    const delayMs =
+      wait.delayMs ?? (waitedMs < LONG_WAIT_AFTER_MS ? WAIT_MS : LONG_WAIT_MS);
+    const owned = await this.update(job, {
+      status: isGivenUp ? 'dead_letter' : 'pending',
+      needsOperator: !isForStaff && waitedMs >= WAIT_NEEDS_OPERATOR_AFTER_MS,
+      ...(isGivenUp
+        ? {}
+        : { nextAttemptAt: new Date(nowMs + delayMs).toISOString() }),
+      lastError: wait.message,
+      settledAt: now
+    });
+    if (!owned) return 'superseded';
+    return isGivenUp ? 'deadLettered' : 'retried';
+  }
+
+  /** False when another worker has the job by now, and nothing was stored. */
+  private async update(
+    job: ClaimedOutboxJob,
+    fields: Readonly<Record<string, unknown>>
+  ): Promise<boolean> {
     // Fenced settlement: only the current lease owner holding the claimed
     // generation may write. A stale worker whose lease was reclaimed (or a
     // job that moved on otherwise) skips the write instead of clobbering
     // the new owner's settlement.
     const reference = this.db.collection(OUTBOX_COLLECTION).doc(job.id);
-    const owned = await this.db.runTransaction(async (transaction) => {
+    return this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(reference);
       if (!snapshot.exists) return false;
       // An unreadable job cannot prove this worker still holds the lease, so it
@@ -760,24 +1066,12 @@ export class OutboxProcessor {
       )
         return false;
       transaction.update(reference, {
-        status: decision.status,
-        attempts: decision.attempts,
-        needsOperator: decision.needsOperator,
+        ...fields,
         leaseOwner: FieldValue.delete(),
-        leaseExpiresAt: null,
-        ...(jitteredNextAttemptAt === undefined
-          ? {}
-          : { nextAttemptAt: jitteredNextAttemptAt }),
-        ...(lastError === undefined ? {} : { lastError }),
-        settledAt: now
+        leaseExpiresAt: null
       });
       return true;
     });
-    if (!owned) return 'superseded';
-
-    if (decision.status === 'completed') return 'completed';
-    if (decision.status === 'dead_letter') return 'deadLettered';
-    return 'retried';
   }
 
   private readFollowUpProjection(
@@ -878,6 +1172,7 @@ export class OutboxProcessor {
       let outcome: AttemptOutcome;
       let action: CalendarAction | undefined;
       let calendarWide = false;
+      let wait: CalendarWait | undefined;
       let outlastsTheLimit = false;
       let notSent: string | undefined;
       // Until the action is known, only the stored job says if this removes.
@@ -888,10 +1183,10 @@ export class OutboxProcessor {
       // Only a removal is ever claimed with this many attempts.
       removal ||= job.attempts >= OUTBOX_MAX_ATTEMPTS;
       try {
-        const appointment = await this.db
+        const appointmentRef = this.db
           .collection(APPOINTMENTS_COLLECTION)
-          .doc(job.appointmentId)
-          .get();
+          .doc(job.appointmentId);
+        const appointment = await appointmentRef.get();
 
         const recorded = appointment.data();
         const liveStatus =
@@ -910,12 +1205,12 @@ export class OutboxProcessor {
           : appointmentStatus;
         // Dated follow-up reminders use the stored due date (below). Required-but-
         // unscheduled must not inherit the completed visit's time as a fake
-        // appointment.
+        // appointment. A booking is written where it is now, whatever its job
+        // was queued with.
         let startsAt = isFollowUpProjection
           ? (job.startsAt ?? '')
-          : (job.startsAt ??
-            (appointment.data()?.['startsAt'] as string) ??
-            '');
+          : (((appointment.exists ? recorded?.['startsAt'] : job.startsAt) as
+              string | undefined) ?? '');
         // An archived patient is "no longer used": re-read the latest archive
         // state and delete (never upsert) their events, and let a job from a
         // finished archive episode do nothing. Read inside the try so a
@@ -986,18 +1281,48 @@ export class OutboxProcessor {
           timeoutMs: projectionTimeoutMs,
           signal: projectionSignal
         };
+        // What Google has, before what the clinic has: the other way round, a
+        // slower worker could name the version of what a faster one wrote and
+        // still write the booking as it was before.
+        let seen: SeenEvent | undefined;
+        let waiting: CalendarWait | undefined;
         if (action === 'upsert') {
           const plan = await this.planReview(
             job,
             recorded,
             { status: projectionStatus, startsAt },
-            projectionOptions
+            projectionOptions,
+            (event) => {
+              seen = event;
+            }
           );
           // Without a write this is no Calendar attempt, and none that failed.
           if (plan !== 'write') action = undefined;
           if (plan === 'wait')
-            throw new CalendarError('Calendar change is not read yet.', true);
+            throw new CalendarError(CALENDAR_CHANGE_UNREAD, true);
           if (plan === 'leave') notSent = CALENDAR_JOB_NOT_SENT;
+          if (plan === 'write' && !isFollowUpProjection) {
+            const isReview = seen !== undefined;
+            seen ??= await this.look(
+              (await this.takeover?.eventOf(job.appointmentId)) ??
+                job.idempotencyKey,
+              projectionOptions
+            );
+            if (
+              seen !== undefined &&
+              !isSameBooking(appointment, await appointmentRef.get())
+            )
+              throw new CalendarChangedError();
+            // An unreadable stored appointment is given up below.
+            if (seen !== undefined && !isReview && liveStatus !== undefined)
+              waiting = await this.planChange(
+                job,
+                recorded,
+                seen,
+                projectionOptions,
+                projectionStartedAt
+              );
+          }
         }
         // Only the dedicated C1 appointment calendar receives the approved
         // title fields.
@@ -1056,25 +1381,30 @@ export class OutboxProcessor {
                 passing || error instanceof CalendarTitleReadError;
             }
           }
-          let takeoverFailure = await this.projectMain(
-            {
-              idempotencyKey: job.idempotencyKey,
-              action,
-              appointmentId: job.appointmentId,
-              correlationId: job.correlationId,
-              causationId: job.causationId,
-              appointmentStatus: projectionStatus,
-              startsAt,
-              endsAt: startsAt === '' ? '' : clinicEventEnd(startsAt),
-              colorId: CLINIC_EVENT_COLOR_ID,
-              transparency: calendarTransparencyForStatus(projectionStatus),
-              bookingKind,
-              ...(title === undefined ? {} : { title })
-            },
-            projectionOptions,
-            isFollowUpProjection,
-            projectionStartedAt
-          );
+          const main: CalendarProjectionRequest = {
+            idempotencyKey: job.idempotencyKey,
+            action,
+            appointmentId: job.appointmentId,
+            correlationId: job.correlationId,
+            causationId: job.causationId,
+            appointmentStatus: projectionStatus,
+            startsAt,
+            endsAt: startsAt === '' ? '' : clinicEventEnd(startsAt),
+            colorId: CLINIC_EVENT_COLOR_ID,
+            transparency: calendarTransparencyForStatus(projectionStatus),
+            bookingKind,
+            ...(title === undefined ? {} : { title })
+          };
+          let takeoverFailure =
+            waiting === undefined
+              ? await this.projectMain(
+                  main,
+                  projectionOptions,
+                  isFollowUpProjection,
+                  projectionStartedAt,
+                  seen
+                )
+              : undefined;
           if (titleUnavailable) warnTitleUnavailable(job.appointmentId);
           // The free "改期" events of this booking: one per listed start
           // except its current one, and none at all once the booking is
@@ -1085,7 +1415,7 @@ export class OutboxProcessor {
             historyStartsAt: string,
             historyAction: CalendarAction
           ): Promise<void> =>
-            this.calendar.project(
+            this.project(
               {
                 idempotencyKey: calendarEventIdForRescheduled(
                   job.appointmentId,
@@ -1117,7 +1447,12 @@ export class OutboxProcessor {
             // A move puts the whole list right, so it also repairs an event an
             // earlier failed job never wrote or never took away.
             if (action === 'upsert') {
-              if (job.historyStartsAt !== undefined)
+              // They do not wait, and are written once while the event does.
+              // `unresolvedCalendarFailures` counts on that.
+              if (
+                job.historyStartsAt !== undefined &&
+                !(waiting !== undefined && isWaitReason(job.lastError))
+              )
                 for (const historyStartsAt of listedHistory)
                   await projectHistory(
                     historyStartsAt,
@@ -1144,7 +1479,14 @@ export class OutboxProcessor {
                 patient: await this.readPatient(patientId)
               }
             ) === 'remove';
-          if (archivedDuringProjection) {
+          // Or the booking was deleted meanwhile. Its removal found no event
+          // when ours was only made after it.
+          const deletedDuringProjection =
+            action === 'upsert' &&
+            !isFollowUpProjection &&
+            !(await appointmentRef.get()).exists;
+          if (archivedDuringProjection || deletedDuringProjection) {
+            waiting = undefined;
             removal = true;
             if (action === 'upsert') {
               takeoverFailure = await this.projectMain(
@@ -1189,7 +1531,7 @@ export class OutboxProcessor {
                   ? 'cancel'
                   : actionForStatus(latest.projectionStatus);
               removal = latestAction === 'cancel';
-              await this.calendar.project(
+              await this.project(
                 {
                   idempotencyKey: job.idempotencyKey,
                   action: latestAction,
@@ -1219,11 +1561,16 @@ export class OutboxProcessor {
           // Everything else is removed by now; the job stays for the event
           // that was taken over.
           if (takeoverFailure !== undefined) throw takeoverFailure.error;
+          if (waiting !== undefined) throw waiting;
         }
         // Or it would pass for one that made the earlier failures good.
         if (gate === 'skip') notSent = CALENDAR_JOB_OUTDATED;
         outcome = { kind: 'succeeded' };
       } catch (error) {
+        if (error instanceof CalendarWait) wait = error;
+        // The next batch looks again. A removal goes on as any that failed.
+        else if (error instanceof CalendarChangedError && !removal)
+          wait = new CalendarWait(error.message, 0);
         calendarWide = error instanceof CalendarError && error.calendarWide;
         outlastsTheLimit =
           error instanceof CalendarError
@@ -1243,15 +1590,18 @@ export class OutboxProcessor {
 
       // 結算用結算當下的時刻：退避的起點是「這次嘗試何時失敗」，不是「這批
       // 何時開始」，settledAt 也才不會讓整批看起來同時完成。
-      const result = await this.settle(
-        job,
-        outcome,
-        at(),
-        removal,
-        outlastsTheLimit,
-        notSent
-      );
-      if (action !== undefined) {
+      const result =
+        wait === undefined
+          ? await this.settle(
+              job,
+              outcome,
+              at(),
+              removal,
+              outlastsTheLimit,
+              notSent
+            )
+          : await this.postpone(job, wait, at());
+      if (action !== undefined && wait === undefined) {
         this.recordMetric(() =>
           this.metrics.recordCalendarAttempt({
             destination: 'calendar',

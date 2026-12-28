@@ -494,18 +494,20 @@ describe('a typed event that Google does not find in a calendar it finds', () =>
     await takenOver();
     await clinic({ startsAt: MOVED });
     await deliver();
-    expect(asked).toEqual(['GET typed', 'PATCH typed']);
+    // Once to decide whether staff are asked, once for the write itself.
+    expect(asked).toEqual(['GET typed', 'GET typed', 'PATCH typed']);
   });
 
-  it.each([
-    ['listed as deleted', () => change(HAND, { status: 'cancelled' }), 1],
-    ['gone altogether', () => google.delete(HAND), 3]
-  ])('is given up at once when it is %s', async (_, remove, reads) => {
+  it('is given up when it was deleted and staff keep the booking', async () => {
     await takenOver();
-    remove();
+    change(HAND, { status: 'cancelled' });
     await clinic({ startsAt: MOVED });
-    expect(await deliver()).toMatchObject({ completed: 1 });
-    expect(asked.filter((call) => !call.endsWith('own'))).toHaveLength(reads);
+    // Staff are asked first.
+    expect(await deliver()).toMatchObject({ completed: 0, retried: 1 });
+    expect(await read(link())).toMatchObject({ state: 'taken_over' });
+    await sync();
+    await refuse();
+    await deliver();
     expect(await read(link())).toMatchObject({ state: 'released' });
     expect(cells()).toEqual([['own', MOVED]]);
   });
@@ -538,11 +540,16 @@ describe('a typed event that Google does not find in a calendar it finds', () =>
   ])('is given up as before when it is %s', async (_, value, manualReason) => {
     await takenOver();
     change(HAND, value);
-    await clinic({ startsAt: MOVED });
-    expect(await deliver()).toMatchObject({ completed: 1 });
-    expect(asked.filter((call) => !call.endsWith('own'))).toEqual([
-      'GET typed'
-    ]);
+    await clinic({ startsAt: MOVED, calendarRescheduledFrom: [BOOKED] });
+    await deliver();
+    // An all-day event says another time, so staff are asked first.
+    if ('start' in value) {
+      expect(await read(link())).toMatchObject({ state: 'taken_over' });
+      await sync();
+      await refuse();
+      await deliver();
+    }
+    expect(asked).not.toContain('PATCH typed');
     expect(await read(link())).toMatchObject({
       state: 'manual_required',
       manualReason
@@ -612,13 +619,15 @@ describe('a typed event that Google does not find in a calendar it finds', () =>
     'is kept when reading the calendar gets a %i, and the job is %s',
     async (status, expected) => {
       await takenOver();
-      google.delete(HAND);
       const job = await clinic({ startsAt: MOVED });
+      instead.push({ what: 'GET', status: 404 }, { what: 'GET', status: 404 });
       // A 401 is asked once more with a new token.
-      instead = Array.from({ length: status === 401 ? 2 : 1 }, () => ({
-        what: 'LIST',
-        status
-      }));
+      instead.push(
+        ...Array.from({ length: status === 401 ? 2 : 1 }, () => ({
+          what: 'LIST',
+          status
+        }))
+      );
       await deliver();
       expect(await read(link())).toMatchObject({ state: 'taken_over' });
       expect(await read(job)).toMatchObject({
@@ -628,6 +637,10 @@ describe('a typed event that Google does not find in a calendar it finds', () =>
       expect(await notDelivered()).toEqual(
         expected === 'pending' ? [] : [APPOINTMENT]
       );
+      // Then it is a deletion that staff are asked about.
+      change(HAND, { status: 'cancelled' });
+      await sync();
+      await refuse();
       await sendAgain();
       expect(cells()).toEqual([['own', MOVED]]);
     }
@@ -665,7 +678,7 @@ describe('an ordinary booking while Google does not find the calendar', () => {
       retried: 1,
       deadLettered: 0
     });
-    expect(asked).toEqual(['POST own']);
+    expect(asked).toEqual(['GET own', 'POST own']);
     const states = await Promise.all(written.map(read));
     expect(states.map((job) => job!['attempts'])).toEqual([1, 0, 0]);
     expect(states[0]).toMatchObject({
@@ -683,18 +696,18 @@ describe('an ordinary booking while Google does not find the calendar', () => {
   it('starts over with the insert when its event is gone after a 409', async () => {
     const [first, second] = [await book(OTHERS[0]!), await book(OTHERS[1]!)];
     const id = calendarEventIdForAppointment(OTHERS[0]!);
-    save(id, at(MOVED));
-    // Only that event, so the next job goes on.
-    instead = [{ what: 'PATCH', status: 404, then: () => google.delete(id) }];
+    // It is there after all when it is inserted.
+    instead = [{ what: 'GET', status: 404, then: () => save(id, at(MOVED)) }];
     expect(await deliver()).toMatchObject({ claimed: 2, completed: 1 });
     expect(await read(first)).toMatchObject({
       status: 'pending',
-      attempts: 1,
-      lastError: 'Calendar patch failed (404).'
+      attempts: 0,
+      lastError: 'Calendar event changed since it was read.'
     });
     expect(await read(second)).toMatchObject({ status: 'completed' });
+    google.delete(id);
     await deliver();
-    expect(asked).toEqual(['POST own']);
+    expect(asked).toEqual(['GET own', 'POST own']);
     expect(await read(first)).toMatchObject({ status: 'completed' });
     expect(google.get(id)!.event).toMatchObject(at(BOOKED));
   });
@@ -767,7 +780,8 @@ describe('a removal while Google does not find the calendar', () => {
       job: async () => {
         await takenOver();
         change(HAND, { status: 'cancelled' });
-        await clinic({ startsAt: MOVED });
+        await sync();
+        await refuse();
         await deliver();
         expect(await read(link())).toMatchObject({ state: 'released' });
         return clinic({ deleted: true }, deletedJob);
@@ -977,7 +991,7 @@ describe('removing events from a calendar that Google finds', () => {
       expect(await deliver()).toMatchObject({ completed: count });
       expect(asked).toEqual(
         Array.from({ length: count * (moves + 1) }).flatMap(() => [
-          'DELETE own',
+          'GET own',
           'LIST',
           'DELETE own'
         ])
@@ -985,21 +999,21 @@ describe('removing events from a calendar that Google finds', () => {
     }
   );
 
-  it('asks once when the event is there, or answers 410', async () => {
+  it('asks no more than it has to when the event is there, or was deleted', async () => {
     await removeWritten();
     await deliver();
-    expect(asked).toEqual(['DELETE own']);
+    expect(asked).toEqual(['GET own', 'DELETE own']);
     // Google knows that it was deleted.
     await clinic({ deleted: true }, deletedJob);
     expect(await deliver()).toMatchObject({ completed: 1 });
-    expect(asked).toEqual(['DELETE own']);
+    expect(asked).toEqual(['GET own']);
   });
 
   it('removes an event that Google did not find once', async () => {
     const job = await removeWritten();
     instead = [{ what: 'DELETE', status: 404 }];
     expect(await deliver()).toMatchObject({ completed: 1 });
-    expect(asked).toEqual(['DELETE own', 'LIST', 'DELETE own']);
+    expect(asked).toEqual(['GET own', 'DELETE own', 'LIST', 'DELETE own']);
     expect(isThere(OWN)).toBe(false);
     expect(await read(job)).toMatchObject({ status: 'completed' });
   });

@@ -62,6 +62,7 @@ import type {
   CalendarSyncState,
   UnreadableAppointment
 } from './sync-engine.js';
+import { CALENDAR_CHANGE_UNREAD } from '../calendar-port.js';
 import { newestFirst } from './calendar-pilot-reconcile-store.js';
 import { findTakeover, mayBeTakenOver } from './takeover-link.js';
 import {
@@ -741,7 +742,8 @@ export class FirestoreCalendarSyncRepository
 
   /**
    * The bookings with a refusal that is not done, whatever its last attempt
-   * said: the change it waits for may be one that no sync has read. A dead
+   * said, or with a change of the clinic that waits for the sync: what they
+   * wait for may be one that no sync has read. A dead
    * letter stays one for good, so it counts until a later job made it good.
    */
   private async awaitedBookings(): Promise<readonly unknown[]> {
@@ -750,7 +752,11 @@ export class FirestoreCalendarSyncRepository
         .collection(CLINIC_COLLECTIONS.outboxJobs)
         .where('status', 'in', ['pending', 'in_progress', 'dead_letter'])
         .get()
-    ).docs.filter(({ id }) => id.startsWith(CALENDAR_REVIEW_JOB_PREFIX));
+    ).docs.filter(
+      (job) =>
+        job.id.startsWith(CALENDAR_REVIEW_JOB_PREFIX) ||
+        job.get('lastError') === CALENDAR_CHANGE_UNREAD
+    );
     const isGivenUp = (job: DocumentSnapshot) =>
       job.get('status') === 'dead_letter';
     return [
