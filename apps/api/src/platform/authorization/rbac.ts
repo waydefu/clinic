@@ -141,7 +141,9 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'manage_contacts',
     'decide_follow_up'
   ],
-  consultant: ['assign_case_manager', 'decide_follow_up', 'read_audit'],
+  // 諮詢師帳號這一期不開放（current-rules.md「目前開放的角色」）：和 physician 一樣先保持
+  // 空集合，帳號開放時再照核准的內容給。
+  consultant: [],
   // D-006 已核准 physician 的存在，但它能做什麼分屬 D-014（臨床紀錄）與
   // D-015（金額）——兩者都尚未核准。角色先就位、權限保持空集合，是為了讓
   // 「這個角色存在但還沒有被授權」與「這個角色不存在」在程式裡分得出來；

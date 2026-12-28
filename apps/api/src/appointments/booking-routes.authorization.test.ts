@@ -160,7 +160,7 @@ const ROUTES: readonly Route[] = [
   },
   {
     route: `POST ${ONE}/follow-up`,
-    allowed: [...COUNTER, 'consultant'],
+    allowed: COUNTER,
     anonymous: 403,
     body: { ...KEY, decision: 'not_required' },
     readsOwner: true
