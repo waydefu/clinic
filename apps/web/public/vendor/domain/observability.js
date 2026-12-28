@@ -278,6 +278,9 @@ export function sanitizeStructuredLog(input) {
             !/^[A-Z][A-Z0-9_]+$/.test(input.errorCode))) {
         throw new Error('structured log errorCode must be a stable code');
     }
+    if (input.rowCount !== undefined &&
+        (!Number.isSafeInteger(input.rowCount) || input.rowCount < 1))
+        throw new Error('structured log rowCount must be a positive integer');
     return {
         timestamp: input.timestamp,
         environment: input.environment,
@@ -287,7 +290,8 @@ export function sanitizeStructuredLog(input) {
         result: input.result,
         errorCode: input.errorCode,
         durationMs: input.durationMs,
-        retryState: input.retryState
+        retryState: input.retryState,
+        ...(input.rowCount === undefined ? {} : { rowCount: input.rowCount })
     };
 }
 export function renderWeekdayOperationalSummary(input) {

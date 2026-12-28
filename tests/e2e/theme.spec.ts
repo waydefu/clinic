@@ -1,10 +1,14 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
 
 import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 
-import { openCorrection } from './support/calendar-review.js';
+import {
+  CALENDAR_NOTICE_LISTS,
+  openCorrection
+} from './support/calendar-review.js';
 import {
   clickDelete,
   chooseCalendarSlot,
@@ -682,7 +686,9 @@ async function mockCalendarPilot(
                       sourceVersion: 1,
                       blocks: []
                     }
-                  : [];
+                  : CALENDAR_NOTICE_LISTS.test(path)
+                    ? { items: [], truncated: false }
+                    : [];
     await route.fulfill({ json });
   });
 }

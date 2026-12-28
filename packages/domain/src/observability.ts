@@ -446,6 +446,8 @@ export interface StructuredLog {
   readonly errorCode: string | null;
   readonly durationMs: number;
   readonly retryState: 'none' | 'retrying' | 'dead_lettered';
+  /** How many stored rows one line stands for. A count, never which ones. */
+  readonly rowCount?: number;
 }
 
 const OPAQUE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -493,6 +495,11 @@ export function sanitizeStructuredLog(input: StructuredLog): StructuredLog {
   ) {
     throw new Error('structured log errorCode must be a stable code');
   }
+  if (
+    input.rowCount !== undefined &&
+    (!Number.isSafeInteger(input.rowCount) || input.rowCount < 1)
+  )
+    throw new Error('structured log rowCount must be a positive integer');
   return {
     timestamp: input.timestamp,
     environment: input.environment,
@@ -502,7 +509,8 @@ export function sanitizeStructuredLog(input: StructuredLog): StructuredLog {
     result: input.result,
     errorCode: input.errorCode,
     durationMs: input.durationMs,
-    retryState: input.retryState
+    retryState: input.retryState,
+    ...(input.rowCount === undefined ? {} : { rowCount: input.rowCount })
   };
 }
 

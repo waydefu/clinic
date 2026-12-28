@@ -2,7 +2,11 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 
 import { contact, said, serve, taipeiDay, visit } from './support/followup';
-import { linesOf, splitWords as cutWords } from './support/line-breaks';
+import {
+  linesOf,
+  splitWords as cutWords,
+  textLines
+} from './support/line-breaks';
 import { expectSpokenAsShown } from './support/spoken-names';
 import {
   doubleText,
@@ -264,6 +268,31 @@ for (const [width, percent] of [
     expect(await strays(page, '#booking-section .sc-note')).toEqual([]);
   });
 
+for (const [width, listed] of [
+  [320, true],
+  [390, false],
+  [1280, false]
+] as const)
+  test(`還沒選日期的說明照看得到的寫：只列出能約的日期時不說底色（${width}px）`, async ({
+    page
+  }) => {
+    await open(page, () => ({ rows: DAY() }), width, at('14:05'));
+    await showPanel(page, 'booking-section');
+    const calendar = page.locator('#booking-section .sc:not(.is-hold)');
+    await expect(calendar).toBeVisible();
+    await expect(calendar.locator('.sc-day.is-empty').first()).toBeVisible({
+      visible: !listed
+    });
+    expect(
+      (await calendar.locator('.sc-note').innerText()).replace(/\s/g, '')
+    ).toBe(
+      listed
+        ? '先選日期。沒列出來的是休診、約滿，或還沒開放。'
+        : '先選日期。有底色的日期才能約，其他是休診、約滿，或還沒開放。'
+    );
+    expect(await strays(page, '#booking-section .sc-note')).toEqual([]);
+  });
+
 for (const width of [360, 375])
   test(`找預約：名字六個字時，電話不拆開（${width}px）`, async ({ page }) => {
     await open(
@@ -506,6 +535,7 @@ for (const [width, percent] of [
       await torn(blocked, [
         '1 筆',
         '時段',
+        ...['發布', '關閉'],
         ...(loud ? ['（12/31', '14:00）。'] : ['（12/31\u00a014:00）。'])
       ])
     ).toEqual([]);
@@ -535,11 +565,15 @@ for (const [width, percent] of [
       await torn(status, [
         ...(loud ? [...day, '10:00：'] : ['12月28日（一）10:00：']),
         ...['患者', '預約', '不能', '登錄', '回診'],
-        ...['完成', '看診', '爽約', '取消']
+        ...['完成', '看診', '爽約', '取消'],
+        ...['處理', '指示', '標記']
       ])
     ).toEqual([]);
+    // 沒存成之後在背景重讀，標題下多一句「有新資料，填完或取消勾選後會更新。」。
+    await expect(page.locator('#sync-text')).toContainText('會更新。');
     expect(
       await torn(page.locator('#sync-text'), [
+        ...['更新', '取消'],
         loud ? '14:05' : '更新於\u00a014:05'
       ])
     ).toEqual([]);
@@ -550,6 +584,8 @@ for (const [width, percent] of [
 test.describe('頂端的訊息很長', () => {
   const REFUSED =
     '這位患者還有一筆回診預約沒處理，現在不能登錄這一次的回診指示。請先把那一筆完成看診、標記爽約或取消，再回來登錄。';
+  const AGAIN =
+    '這位患者的回診指示剛剛被另一位同事改過，現在不能存這一份。請先按重新整理看最新的內容，確認以後再重新登錄一次。';
   /** 像按 Tab 一樣停上去；回傳它的中間是不是真的看得到、按得到。 */
   const reachable = async (page: Page, target: Locator) => {
     await target.focus();
@@ -654,6 +690,22 @@ test.describe('頂端的訊息很長', () => {
       await expect.poll(() => seen('。')).toBe(true);
       await expect.poll(faded).toBe(false);
 
+      // 捲到最下面再被拒絕一次，換成另一句一樣長的：從第一行開始看。
+      await page.unroute('**/v1/bookings/appointment_1/**');
+      await refuse(page, AGAIN);
+      expect(
+        await status.evaluate((node) => {
+          node.scrollTop = node.scrollHeight;
+          return node.scrollTop;
+        })
+      ).toBeGreaterThan(20);
+      await send.click();
+      await expect(status).toContainText(AGAIN);
+      await settle(page);
+      expect(await status.evaluate((node) => node.scrollTop)).toBe(0);
+      expect(await seen('林淑芬')).toBe(true);
+      expect(await seen('。')).toBe(false);
+
       // 換成短的一句：回到平常的樣子，也從頭開始看。
       await page.unroute('**/v1/bookings/appointment_1/**');
       await send.click();
@@ -702,6 +754,111 @@ test.describe('頂端的訊息很長', () => {
     ).toBe(0);
   });
 
+  for (const [width, percent] of [
+    [390, 100],
+    [1280, 100],
+    [1280, 200]
+  ] as const)
+    test(`一行就寫得下的訊息：不淡掉，也不是可以捲的框（${width}px，文字 ${percent}%）`, async ({
+      page
+    }) => {
+      await open(page, () => ({ rows: [] }), width, at('14:05'), 'admin');
+      if (percent > 100) await doubleText(page, percent);
+      await showPanel(page, 'schedule-section');
+      await settingsReady(page);
+      await page.locator('#blocked-initial').fill('10:30');
+      await page
+        .locator(
+          '#blocked-times-form [data-blocked-kind="initial"] button[type="submit"]'
+        )
+        .click();
+      const status = page.locator('#status');
+      await expect(status).toHaveText('固定不開放的時間加好了，還沒發布。');
+      await settle(page);
+      expect(await textLines(status)).toHaveLength(1);
+      await expect(status).not.toHaveAttribute('data-more');
+      await expect(status).toHaveAttribute('tabindex', '-1');
+      expect(
+        await status.evaluate((node) => {
+          node.scrollTop = 99;
+          return [
+            node.scrollTop,
+            getComputedStyle(node.querySelector('span')!, '::after').content
+          ];
+        })
+      ).toEqual([0, 'none']);
+    });
+
+  for (const [width, percent] of [
+    [320, 200],
+    [390, 200],
+    [390, 100],
+    [1280, 100]
+  ] as const)
+    for (const label of ['重試', '重新載入頁面'])
+      test(`訊息後面的「${label}」整顆在框裡，不用左右捲（${width}px，文字 ${percent}%）`, async ({
+        page
+      }) => {
+        await open(
+          page,
+          () => ({
+            rows: [booking('appointment_1', '林淑芬', '15:00', 'confirmed')]
+          }),
+          width,
+          at('14:05')
+        );
+        if (percent > 100) await doubleText(page, percent);
+        await showPanel(page, 'overview');
+        const row = page.locator(
+          '#today-list [data-appointment-card="appointment_1"]'
+        );
+        if (label === '重試') {
+          await page.route('**/v1/bookings/*/arrive', (route) =>
+            route.fulfill({
+              status: 503,
+              json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+            })
+          );
+          await row.locator('[data-appointment-action="arrive"]').click();
+          await page.locator('.confirm-dialog[open] button').last().click();
+        } else {
+          await page.route('**/appointment-card*.js', (route) => route.abort());
+          await row.locator('[data-appointment-open]').first().click();
+        }
+        const status = page.locator('#status');
+        const button = status.getByRole('button', { name: label });
+        await expect(button).toBeAttached();
+        await settle(page);
+        const shape = await button.evaluate((node) => {
+          const banner = node.closest<HTMLElement>('.status-banner')!;
+          const box = node.getBoundingClientRect();
+          const around = banner.getBoundingClientRect();
+          const words = banner.querySelector('span')!.getBoundingClientRect();
+          return {
+            sideways: banner.scrollWidth - banner.clientWidth,
+            left: box.left - around.left,
+            right: around.right - box.right,
+            // 文字和按鈕並排、或按鈕在下一行：不疊在一起。
+            apart: box.left >= words.right - 1 || box.top >= words.bottom - 1
+          };
+        });
+        expect(shape.sideways).toBe(0);
+        expect(shape.left).toBeGreaterThanOrEqual(8);
+        expect(shape.right).toBeGreaterThanOrEqual(8);
+        expect(shape.apart).toBe(true);
+        // 最窄、最大時六個字比整個框還寬，只從「頁面」前面換行。
+        expect(
+          (await textLines(button)).map((line) => line.replace('\u200b', ''))
+        ).toEqual(
+          width === 320 && label !== '重試' ? ['重新載入', '頁面'] : [label]
+        );
+        expect(await reachable(page, button)).toBe(true);
+        if (process.env['LOOK'])
+          await page.screenshot({
+            path: `${process.env['LOOK']}/${label}-${width}-${percent}.png`
+          });
+      });
+
   test('手機橫放，改期被拒絕：焦點停在被訊息蓋住的日期，會捲出來', async ({
     page
   }) => {
@@ -736,3 +893,28 @@ test.describe('頂端的訊息很長', () => {
       expect(await reachable(page, day)).toBe(true);
   });
 });
+
+// 「找維護者」「找主管」：角色的名字不從中間拆成兩行。
+for (const [width, percent] of [
+  [320, 100],
+  [390, 100],
+  [320, 200],
+  [390, 200]
+] as const)
+  test(`設定頁的「維護者」不拆成兩行（${width}px，文字 ${percent}%）`, async ({
+    page
+  }) => {
+    await open(page, () => ({ rows: [] }), width, at('14:05'), 'admin');
+    if (percent > 100) await doubleText(page, percent);
+    for (const panel of [
+      'accounts-section',
+      'communications-section',
+      'audit-section'
+    ]) {
+      await showPanel(page, panel);
+      await settingsReady(page);
+      const said = page.locator(`#${panel} .section-description`).first();
+      await expect(said).toContainText('維護者');
+      expect(await cutWords(said, ['維護者'])).toEqual([]);
+    }
+  });

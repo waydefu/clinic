@@ -1,6 +1,8 @@
 import {
   calendarPilotAuthenticationGeneration,
-  invalidateCalendarPilotAuthority
+  calendarPilotVerifiedActor,
+  invalidateCalendarPilotAuthority,
+  subscribeCalendarPilotClientAuthority
 } from '../public/modules/calendar-pilot-authority.js';
 import {
   CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT,
@@ -128,7 +130,9 @@ function portsWith(
 }
 
 it('the shared incomplete-logout notice tells staff to have a manager disable the account', () => {
-  expect(CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT).toContain('主管停用帳號');
+  expect(CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT).toContain(
+    '請通知主管，主管會請維護者停用帳號。'
+  );
 });
 
 describe('clearCalendarPilotClientAuthState', () => {
@@ -645,6 +649,35 @@ describe('abandonFirebaseClientSession', () => {
     ).rejects.toThrow('sign-out-failed');
     expect(storage.getItem('calPilotCsrf')).toBeNull();
   });
+});
+
+// 剛登入、接著要整頁重新載入：確認照做，但不通知別的程式，工作臺才不會先畫一次。
+it('verifies without telling anyone when asked not to publish', async () => {
+  const role = OPERATIONAL_ROLES[0];
+  invalidateCalendarPilotAuthority();
+  const storage = memoryStorage({
+    calPilotCsrf: 'csrf_test',
+    calPilotRole: role
+  });
+  const told = vi.fn();
+  const stop = subscribeCalendarPilotClientAuthority(told);
+  const me = (actorId: string) => () =>
+    Promise.resolve(Response.json({ actorId, actorRole: role }));
+  const ask = (actorId: string) =>
+    verifyCalendarPilotClientSession('opaque_staff', {
+      storage,
+      fetchImpl: me(actorId),
+      publish: false
+    });
+  await expect(ask('opaque_staff')).resolves.toMatchObject({
+    actorId: 'opaque_staff'
+  });
+  expect(calendarPilotVerifiedActor()).toBeUndefined();
+  expect(told).not.toHaveBeenCalled();
+  // 不是同一個人：照樣確認不過，登入狀態清掉。
+  await expect(ask('someone_else')).resolves.toBeUndefined();
+  expect(storage.getItem('calPilotCsrf')).toBeNull();
+  stop();
 });
 
 describe('verifyCalendarPilotClientSession transient failures (web-workbench-3-4)', () => {

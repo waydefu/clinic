@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { storageKey } from '../../apps/web/public/modules/state-schema.js';
 import { linesOf } from './support/line-breaks';
 import {
   fillLookup,
@@ -979,7 +980,7 @@ test.describe('結果不明之後再送', () => {
       await act(page);
       await (await take(1)).answer({ cut: true });
       await expect(lookupStatus(page)).toContainText(
-        '服務暫時無法使用，請稍後再試。'
+        `還不確定有沒有${name === '取消' ? '取消成' : '改成'}。請按「重試」，不會重複；離開了請來電 02-2577-1314。`
       );
       await expect(google(page)).toBeHidden();
       await retry(page);
@@ -1065,6 +1066,150 @@ test.describe('結果不明之後再送', () => {
   });
 });
 
+// OWNER-ANSWERS-2026-12-28：不知道有沒有做成時，說不確定；重試不會做兩次。
+test.describe('查詢視窗：取消與改期結果不明', () => {
+  const says = (what: string) =>
+    `還不確定有沒有${what}。請按「重試」，不會重複；離開了請來電 02-2577-1314。`;
+  const ACTIONS = [
+    ['改期', reschedule, '改成', '預約已改期，請以新的時間為準。'],
+    ['取消', cancel, '取消成', '預約已取消。']
+  ] as const;
+  /** 診所那邊現在的樣子；回傳被問了幾次。 */
+  async function nowAtClinic(page: Page, booking: () => object | number) {
+    const asked: string[] = [];
+    await page.route(`**/v1/bookings/${MINE}`, (route) => {
+      asked.push(route.request().url());
+      const answer = booking();
+      return typeof answer === 'number'
+        ? route.fulfill({
+            status: answer,
+            json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+          })
+        : route.fulfill({
+            json: {
+              appointmentId: MINE,
+              bookingKind: 'follow_up',
+              status: 'confirmed',
+              startsAt: FIRST,
+              ...answer
+            }
+          });
+    });
+    return asked;
+  }
+  /** 第一次改期選的那一格。 */
+  const chosen = (page: Page) =>
+    page
+      .waitForRequest(/\/reschedule$/)
+      .then(
+        (request) =>
+          (request.postDataJSON() as { targetSlotId: string }).targetSlotId
+      );
+
+  test('改期不明，接著按取消卻確定沒送到：不叫人按「重試」去確認改期', async ({
+    page
+  }) => {
+    const { take } = await complete(page);
+    await openCard(page);
+    await reschedule(page);
+    await (await take(1)).answer(LOST);
+    await expect(lookupStatus(page)).toContainText(says('改成'));
+    await press(dialog(page).getByRole('button', { name: '返回' }));
+    await cancel(page);
+    await (await take(2)).answer({ status: 429, code: 'RATE_LIMITED' });
+    await expect(lookupStatus(page)).toContainText('操作過於頻繁');
+    await expect(lookupStatus(page)).not.toContainText('還不確定');
+  });
+
+  test('取消不明，重新查詢看到現在的樣子之後，不再說還不確定', async ({
+    page
+  }) => {
+    const { take } = await complete(page);
+    await openCard(page);
+    await cancel(page);
+    await (await take(1)).answer(LOST);
+    await expect(lookupStatus(page)).toContainText(says('取消成'));
+    const found = await searchAgain(page, { id: MINE, startsAt: FIRST });
+    await found();
+    await cancel(page);
+    await (await take(2)).answer({ status: 429, code: 'RATE_LIMITED' });
+    await expect(lookupStatus(page)).toContainText('操作過於頻繁');
+    await expect(lookupStatus(page)).not.toContainText('還不確定');
+  });
+
+  for (const [name, act, what, done] of ACTIONS) {
+    test(`${name}：說不確定，「重試」是同一個請求`, async ({ page }) => {
+      const { take, sent } = await complete(page);
+      await openCard(page);
+      await act(page);
+      await (await take(1)).answer(LOST);
+      await expect(lookupStatus(page)).toContainText(says(what));
+      // 這一次確定沒送到，前一次仍然不明。
+      await retry(page);
+      await (await take(2)).answer({ status: 429, code: 'RATE_LIMITED' });
+      await expect(lookupStatus(page)).toContainText(says(what));
+      await retry(page);
+      await (await take(3)).answer();
+      await expect(lookupStatus(page)).toHaveText(done);
+      expect(new Set(sent.map(({ key }) => key)).size).toBe(1);
+    });
+
+    test(`${name}：第一次就確定沒送到，照原本的句子`, async ({ page }) => {
+      const { take } = await complete(page);
+      await openCard(page);
+      await act(page);
+      await (await take(1)).answer({ status: 429, code: 'RATE_LIMITED' });
+      await expect(lookupStatus(page)).toContainText('操作過於頻繁');
+      await expect(lookupStatus(page)).not.toContainText('還不確定');
+    });
+
+    test(`${name}：隔六分鐘才按「重試」，診所其實做好了就照實說，不再送一次`, async ({
+      page
+    }) => {
+      const { take, sent } = await complete(page);
+      await openCard(page);
+      const target = name === '改期' ? chosen(page) : undefined;
+      await act(page);
+      await (await take(1)).answer(LOST);
+      await expect(lookupStatus(page)).toContainText(says(what));
+      const slotId = await target;
+      const asked = await nowAtClinic(page, () =>
+        slotId === undefined
+          ? { status: 'cancelled' }
+          : { slotId, startsAt: LATER }
+      );
+      await page.clock.setFixedTime(new Date(Date.parse(NOW) + 360_000));
+      await retry(page);
+      await expect(lookupStatus(page)).toHaveText(done);
+      expect(asked).toHaveLength(1);
+      expect(sent).toHaveLength(1);
+      await expect(heading(page)).toHaveText(`預約已${name}`);
+    });
+
+    test(`${name}：隔六分鐘才按「重試」，還沒做成就再送一次；看不到現在的樣子就不送`, async ({
+      page
+    }) => {
+      const { take, sent } = await complete(page);
+      await openCard(page);
+      await act(page);
+      await (await take(1)).answer(LOST);
+      let reachable = false;
+      const asked = await nowAtClinic(page, () => (reachable ? {} : 503));
+      await page.clock.setFixedTime(new Date(Date.parse(NOW) + 360_000));
+      await retry(page);
+      // 讀取自己會再試一次；兩次都不行，仍然是不確定，也沒有送出新的請求。
+      await expect.poll(() => asked.length).toBe(2);
+      await expect(lookupStatus(page)).toContainText(says(what));
+      expect(sent).toHaveLength(1);
+      reachable = true;
+      await retry(page);
+      await (await take(2)).answer();
+      expect(asked).toHaveLength(3);
+      await expect(lookupStatus(page)).toHaveText(done);
+    });
+  }
+});
+
 test('建立預約回了成功、內容卻斷掉：說結果還不確定，「重試」是同一個請求', async ({
   page
 }) => {
@@ -1089,4 +1234,83 @@ test('建立預約回了成功、內容卻斷掉：說結果還不確定，「�
   await status.getByRole('button', { name: '重試' }).click();
   await expect(heading(page)).toHaveText('預約已建立');
   expect(keys[1]).toBe(keys[0]);
+});
+
+// OWNER-ANSWERS-2026-12-28：不是診所提供的網址不能預約。把那個網址整個轉到本機建好的
+// 檔案；任何送出都記下來。
+
+async function openAt(page: Page, origin: string) {
+  const local = String(test.info().project.use.baseURL);
+  const calls: string[] = [];
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname.startsWith('/v1/')) {
+      calls.push(`${route.request().method()} ${url.pathname}`);
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+      });
+    }
+    try {
+      await route.fulfill({
+        response: await route.fetch({
+          url: `${local}${url.pathname}${url.search}`,
+          maxRetries: 2
+        })
+      });
+    } catch (error) {
+      // 測試結束時還在路上的檔案。
+      if (!/disposed|closed|Test ended|ECONNRESET/.test(String(error)))
+        throw error;
+    }
+  });
+  await page.goto(`${origin}/booking`);
+  return calls;
+}
+
+for (const width of [390, 1280])
+  test(`不認得的網址：只說不能預約，電話可以點（${width}px）`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const calls = await openAt(
+      page,
+      'https://beauessence-clinic-stg-c1a01.firebaseapp.com'
+    );
+    const said = page.getByRole('heading', { level: 1 });
+    await expect(said).toHaveText(
+      '這個網址不能預約，請改用診所提供的網址，或來電 02-2577-1314。'
+    );
+    await expect(
+      said.getByRole('link', { name: '02-2577-1314' })
+    ).toHaveAttribute('href', 'tel:+886225771314');
+    await expect(page.locator('#patient-booking-app')).toBeHidden();
+    await expect(page.locator('#booking-management-open')).toBeHidden();
+    await expect(page.locator('.patient-notice')).toBeHidden();
+    await expect(page.locator('.booking-loading')).toBeHidden();
+    // 別的分頁動到這台瀏覽器的示範資料，也不會把流程叫出來。
+    await page.evaluate(
+      (key) => window.dispatchEvent(new StorageEvent('storage', { key })),
+      storageKey
+    );
+    await expect(page.locator('#patient-booking-app')).toBeHidden();
+    expect(calls).toEqual([]);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+    ).toBeLessThanOrEqual(0);
+  });
+
+test('診所的網址照常去問診所，不會被擋', async ({ page }) => {
+  const calls = await openAt(
+    page,
+    'https://beauessence-clinic-stg-c1a01.web.app'
+  );
+  await expect(page.locator('#patient-booking-app')).toBeVisible();
+  await expect.poll(() => calls).toContain('GET /v1/slots');
+  await expect(page.locator('#booking-fallback')).toBeHidden();
 });

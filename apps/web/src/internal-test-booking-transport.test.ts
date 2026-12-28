@@ -6,7 +6,8 @@ import { SERVICE_LABELS, STAFF_NOTE_TAG_LABELS } from '@beauessence/domain';
 import {
   ApiClientError,
   httpTransportError,
-  isInternalTestBookingEnabled
+  isInternalTestBookingEnabled,
+  isUnknownBookingAddress
 } from '../public/modules/api-client.js';
 import {
   appointmentPage,
@@ -351,6 +352,55 @@ const C1_LOCATION = {
   pathname: '/staff',
   search: '?internalTestBooking=1'
 };
+
+describe('isUnknownBookingAddress', () => {
+  const at = (hostname: string, rest: object = {}) =>
+    isUnknownBookingAddress({
+      ...C1_LOCATION,
+      pathname: '/booking',
+      search: '',
+      hostname,
+      ...rest
+    });
+
+  it.each([
+    ['the clinic address', C1_LOCATION.hostname],
+    ['a local page', '127.0.0.1'],
+    ['a local page by name', 'localhost'],
+    [
+      'the registered preview channel',
+      'beauessence-clinic-staging--synthetic-review-a1b2c3d4.web.app'
+    ]
+  ])('knows %s', (_name, hostname) => {
+    expect(at(hostname)).toBe(false);
+  });
+
+  it.each([
+    [
+      'the other default address',
+      'beauessence-clinic-stg-c1a01.firebaseapp.com'
+    ],
+    [
+      'an old preview channel',
+      'beauessence-clinic-stg-c1a01--internal-preproduction-3u85hkcz.web.app'
+    ],
+    ['the preview project itself', 'beauessence-clinic-staging.web.app'],
+    [
+      'a look-alike',
+      'beauessence-clinic-staging--synthetic-review-a1.web.app.example'
+    ],
+    ['somewhere else', 'unapproved.example'],
+    ['no address', '']
+  ])('does not know %s', (_name, hostname) => {
+    expect(at(hostname)).toBe(true);
+    expect(at(hostname, { search: '?internalTestBooking=1' })).toBe(true);
+  });
+
+  it('does not run the demo on the clinic address either', () => {
+    expect(at(C1_LOCATION.hostname, { protocol: 'http:' })).toBe(true);
+    expect(at(C1_LOCATION.hostname, { pathname: '/patient' })).toBe(true);
+  });
+});
 
 describe('isInternalTestBookingEnabled', () => {
   it('rejects expired preview and sibling hosts even with a copied opt-in query', () => {
@@ -1672,7 +1722,9 @@ describe('createInternalTestBookingTransport', () => {
     const dependencies = { local, toError: httpTransportError, fetchImpl };
     const transport = createInternalTestBookingTransport(dependencies);
 
-    await expect(transport('/state')).rejects.toThrow('營業時間設定無效');
+    await expect(transport('/state')).rejects.toThrow(
+      '營業時間裡有日期或時間不對，請檢查後再試一次。'
+    );
     expect(snapshot.schedule).toEqual(initialState().schedule);
   });
 
@@ -4690,7 +4742,7 @@ describe('idempotency key reuse after an unknown outcome', () => {
     const arrive = '/bookings/appointment_key_001/arrive';
     const revert = '/bookings/appointment_key_001/arrival-correction';
 
-    it('uses a new key for 到診 after 到診改回, even when the first answer was lost', async () => {
+    it('uses a new key for 到診 after 改回還沒到診, even when the first answer was lost', async () => {
       const { send, sent } = staff([timeout, ok, ok]);
       await expect(send(arrive, post())).rejects.toBeDefined();
       await send(revert, post({ reason: '按錯了' }));

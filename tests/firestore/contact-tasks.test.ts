@@ -21,6 +21,7 @@ import {
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
 import { AuditEventV2Schema } from '../../packages/contracts/src/audit.js';
+import { MAX_CONTACT_ROWS } from '../../packages/contracts/src/contacts.js';
 import { PASSED_CHECK } from '../helpers/passed-check.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
@@ -467,6 +468,123 @@ describe('the list after a long time', () => {
       ['follow_up_unbooked', 'patient_002'],
       ['overdue', APPOINTMENT]
     ]);
+  });
+});
+
+describe('a clinic that has asked many patients to come back', () => {
+  const OPENED = '2029-06-01T04:00:00.000Z';
+  type Row = Record<string, unknown>;
+  const wanted = (id: string, updatedAt: string, contact?: Row): Row => ({
+    required: true,
+    sourceAppointmentId: `visit_${id}`,
+    sourceFollowUpId: `visit_${id}`,
+    updatedAt,
+    ...(contact === undefined ? {} : { contact })
+  });
+  const settled = (id: string): Row =>
+    wanted(id, OPENED, {
+      revision: 1,
+      openedAt: OPENED,
+      sourceAppointmentId: `visit_${id}`,
+      sourceFollowUpId: `visit_${id}`,
+      lastOutcome: 'reached',
+      lastOutcomeAt: OPENED,
+      settledAt: OPENED
+    });
+  /** Stored states by patient; those with a visit can be listed. */
+  async function store(states: Record<string, Row>, visits: string[]) {
+    const writer = db.bulkWriter();
+    for (const [id, state] of Object.entries(states))
+      void writer.set(db.collection(COLLECTIONS.followUpState).doc(id), state);
+    for (const id of visits) {
+      void writer.set(
+        db.collection(COLLECTIONS.appointments).doc(`visit_${id}`),
+        {
+          patientId: id,
+          status: 'completed',
+          startsAt: OPENED,
+          slotId: 'slot_20290601_1200',
+          bookingKind: 'initial'
+        }
+      );
+      void writer.set(db.collection(PATIENT_COLLECTIONS.patients).doc(id), {
+        patientId: id,
+        name: '合成客人'
+      });
+    }
+    await writer.close();
+  }
+  const numbered = (count: number, prefix: string) =>
+    Array.from(
+      { length: count },
+      (_, index) => `${prefix}${String(index).padStart(5, '0')}`
+    );
+
+  it('still lists a new one after a thousand who were already called', async () => {
+    const called = numbered(1_050, 'patient_a');
+    await store(
+      {
+        ...Object.fromEntries(called.map((id) => [id, settled(id)])),
+        patient_z_new: wanted('patient_z_new', NOW)
+      },
+      ['patient_z_new']
+    );
+
+    const list = await contacts.list(LATER);
+
+    expect(list.contacts).toMatchObject([
+      { target: { kind: 'follow_up', id: 'patient_z_new' } },
+      // The unfinished visit every test here starts with.
+      { target: { kind: 'appointment', id: APPOINTMENT }, reason: 'overdue' }
+    ]);
+    expect(list.truncated).toBe(false);
+  });
+
+  it('keeps the ones waiting longest when more are open than the list holds', async () => {
+    const recent = numbered(MAX_CONTACT_ROWS, 'patient_a');
+    await store(
+      {
+        ...Object.fromEntries(recent.map((id) => [id, wanted(id, NOW)])),
+        patient_z_oldest: wanted('patient_z_oldest', OPENED)
+      },
+      [...recent, 'patient_z_oldest']
+    );
+
+    const list = await contacts.list(LATER);
+
+    expect(list.contacts).toHaveLength(MAX_CONTACT_ROWS);
+    expect(list.contacts[0]?.target.id).toBe('patient_z_oldest');
+    expect(list.truncated).toBe(true);
+  });
+
+  it('says so when there are more than one answer may read', async () => {
+    const called = numbered(6, 'patient_a');
+    await store(
+      {
+        ...Object.fromEntries(called.map((id) => [id, settled(id)])),
+        patient_z_new: wanted('patient_z_new', NOW)
+      },
+      ['patient_z_new']
+    );
+    const lines: object[] = [];
+    const reading = (limit: number) =>
+      new FirestoreContactRepository(
+        db,
+        new FirestoreConsultantRepository(db),
+        { emit: (line) => lines.push(line) },
+        { page: 2, limit }
+      ).list(LATER);
+
+    expect(await reading(6)).toMatchObject({ truncated: true });
+    expect(lines).toMatchObject([{ errorCode: 'CONTACT_LIST_INCOMPLETE' }]);
+    // Pages that end exactly on the last row are a complete list.
+    lines.length = 0;
+    const whole = await reading(8);
+    expect(whole.truncated).toBe(false);
+    expect(whole.contacts.map((row) => row.target.id)).toContain(
+      'patient_z_new'
+    );
+    expect(lines).toEqual([]);
   });
 });
 
