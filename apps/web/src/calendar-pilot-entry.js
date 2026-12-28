@@ -2141,8 +2141,7 @@ async function refreshAll(button) {
     return;
   }
   // 先顯示訊息再移焦點：焦點落在訊息底下時才會被讓開。
-  // 零寬空格：放大字時在這裡換行，句號不會自己一行。
-  announce('已讀取最新的\u200b清單。');
+  announce('已讀取最新的清單。');
   // 從卡片按的留在那張卡，不跳回頁面最上面。
   const card = candidateCard(id);
   (
