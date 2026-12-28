@@ -1240,11 +1240,15 @@
 
 ## OWNER-ANSWERS-2026-12-28
 
-登記簿：[OWNER-ANSWERS-2026-12-28 預約與客人資料：五題的答覆](phase-1-decision-register.md#owner-answers-2026-12-28-預約與客人資料五題的答覆)
+登記簿：[OWNER-ANSWERS-2026-12-28 預約與客人資料：兩次答覆](phase-1-decision-register.md#owner-answers-2026-12-28-預約與客人資料兩次答覆)
 
 **2026-12-28 15:10（台北時間）**｜題目：主代理把五題一次列出、逐題附建議
 
 > 「五題都照建议」
+
+**2026-12-28 16:00（台北時間）**｜題目：主代理再列出六題、逐題附建議
+
+> 「刪，都照建议」
 
 ## E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27
 
