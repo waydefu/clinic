@@ -112,9 +112,14 @@ describe('arguments', () => {
   });
 });
 
+const AUDIT = [{ id: 'audit_1', occurredAt: '2031-03-01T00:00:00.000Z' }];
+
 describe('reading', () => {
   it('reads every page at the given time, in read-only transactions', async () => {
-    const db = fakeDb({ appointments: bookings(1_001) });
+    const db = fakeDb({
+      appointments: bookings(1_001),
+      audit_events: AUDIT
+    });
     const manifest = await buildRecoveryManifest(db, READ_TIME);
     expect(manifest.expectedCounts.appointments).toBe(1_001);
     // Three pages of appointments and one of each other collection.
@@ -127,12 +132,16 @@ describe('reading', () => {
 
   it('stops when it cannot make a manifest that checks anything', async () => {
     await expect(
-      buildRecoveryManifest(fakeDb({ appointments: bookings(9) }), READ_TIME)
+      buildRecoveryManifest(
+        fakeDb({ appointments: bookings(9), audit_events: AUDIT }),
+        READ_TIME
+      )
     ).rejects.toThrow(/9 appointments/);
     await expect(
       buildRecoveryManifest(
         fakeDb({
-          appointments: bookings(10).map(({ id }) => ({ id, status: 1 }))
+          appointments: bookings(10).map(({ id }) => ({ id, status: 1 })),
+          audit_events: AUDIT
         }),
         READ_TIME
       )
@@ -146,6 +155,12 @@ describe('reading', () => {
         READ_TIME
       )
     ).rejects.toThrow(/1 audit events/);
+  });
+
+  it('stops at a moment that has bookings but no audit events', async () => {
+    await expect(
+      buildRecoveryManifest(fakeDb({ appointments: bookings(10) }), READ_TIME)
+    ).rejects.toThrow(/10 appointments but no audit events/);
   });
 });
 

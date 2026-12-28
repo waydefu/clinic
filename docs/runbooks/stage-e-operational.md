@@ -181,10 +181,11 @@ overwrite restore。
 **Diagnosis.** 配額、Rules、emulator 誤連、IAM。C1 isolated 專案 id 必須是
 `beauessence-clinic-stg-c1a01`。
 
-**Recovery.** 依 [backup-and-restore.md](backup-and-restore.md)：inspect →
-plan → restore 到新 database → 驗證 V1–V6 → 才切連線。
+**Recovery.** 依 [backup-and-restore.md](backup-and-restore.md) §4.3 的順序：停寫 → restore 到新 database →
+V0–V3 → 切連線 → 短暫開放 → 重新套用還原時間點之後的刪除、補回改期與新預約（§4.5.1）→ V4–V6 → 正式開放。
 
-**Rollback.** 切回事故 database 連線；原庫保留 ≥ 7 天。
+**Rollback.** 照 backup-and-restore.md §4.3.1「切回來」；已經開放過寫入的，不能只換連線。原庫保留 ≥ 7 天，
+什麼時候可以刪見 §4.6。
 
 **Verification.** 合成預約可讀寫；pending outbox 以同一冪等鍵安全續跑。
 
@@ -460,12 +461,12 @@ apply）；快照要含 `gcloud firestore backups list` 的輸出，48 小時內
 
 **Diagnosis.** 先 inspect 備份是否存在、PITR 是否開。
 
-**Recovery.** restore 到新 database；驗證 bookings 可讀、pending outbox
-以冪等鍵續跑。
+**Recovery.** 順序和上面「Firestore incident」相同，照 [backup-and-restore.md](backup-and-restore.md) §4.3 做：
+V0–V3 通過才切連線，重新套用刪除、補回預約之後才做 V5、V6 與正式開放。還沒對過的 pending outbox 不要先執行。
 
-**Rollback.** 不切換連線。
+**Rollback.** 切換前：不切換連線。切換後：照 §4.3.1「切回來」。
 
-**Verification.** V1–V6。Stage F 才做 cloud 證據。
+**Verification.** V0–V6 與 §4.5.1「怎樣算過」。Stage F 才做 cloud 證據。
 
 **Escalation.** SEV1。
 

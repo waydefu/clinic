@@ -81,7 +81,8 @@ callback 計數也不是 provider 排空或分散式停寫證據；abort／timeo
 驗證；不能降低既有權限、稽核或停寫要求來繞過這個前置。
 
 **保留現場**：止血的動作不得刪除日誌、稽核或資料。需要還原時，一律還原到新的
-database（[備份與還原 runbook](backup-and-restore.md) §4.3）。
+database，照[備份與還原 runbook](backup-and-restore.md) §4.3 的順序：停寫 → 還原 → V0～V3 → 切換 → 短暫開放 →
+重新套用還原時間點之後的刪除、補回改期與新預約 → V4～V6 → 正式開放。原本的資料庫在清單重做完之前不可以刪。
 
 ### 3.4 溝通
 

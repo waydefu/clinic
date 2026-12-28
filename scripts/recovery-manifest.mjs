@@ -157,6 +157,12 @@ export async function buildRecoveryManifest(db, readTime) {
   const read = {};
   for (const name of RECOVERY_COLLECTIONS)
     read[name] = await readCollection(db, name, at);
+  // Every booking writes an audit event with it, so this moment is damaged. A
+  // copy of the same moment would still match it.
+  if (read.appointments.length > 0 && read.audit_events.length === 0)
+    throw new Error(
+      `The database has ${read.appointments.length} appointments but no audit events at that time; choose an earlier time.`
+    );
   return {
     schemaVersion: 1,
     readTime,

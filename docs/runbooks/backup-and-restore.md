@@ -237,6 +237,12 @@ gcloud scheduler jobs resume <排程名稱> --location=asia-east1 --project=<C1 
 
 **算過：** `state` 是 `open`、`verified` 是 `true`；`gcloud scheduler jobs list` 看到那支排程是 `ENABLED`。
 
+**到期之前要續：** 到期就自動停寫，客人約不進來。續的做法是用新的時間再跑一次上面兩個 `open`，不用先關。
+
+- 短暫開放（§4.3.1 步驟 7.4）：到期前 10 分鐘還沒做完，由操作的工程師問過決策者再續。決策者不同意就讓它到期，
+  沒做完的等下次開放接著做。
+- 正式開放：開放當天，決策者指定一位維護者，並在行事曆記下到期前 14 天。那一天由他向負責人取得核准後再續。
+
 **正式恢復之後，把私有設定檔改回來：** `worker_schedule_paused`、`calendar_sync_schedule_paused`、
 `calendar_invariants_schedule_paused` 三個都改回 `false`（出事前本來就暫停的那一支維持 `true`）。沒改的話，下一次套用
 Terraform 會把排程又停掉。這三個值預設都是 `true`，整行刪掉也一樣會停。
@@ -251,17 +257,25 @@ Terraform 會把排程又停掉。這三個值預設都是 `true`，整行刪掉
 **一律還原到新的 database，不要覆蓋現有的。** 覆蓋會把「事故現場」也一起銷毀，
 而事故現場是事後檢討與（若涉及個資）通報判斷的依據。
 
-1. 照下面的「甲」或「乙」建立**新的 database**。名稱用小寫英文、數字與連字號，例如 `restore-20300102`。
-2. 做比對清單，並在新 database 上驗證（見 §4.4）。**事故後盡早做比對清單**：它要讀原本的資料庫過去的樣子，
-   只能讀七天內的。
-3. 驗證通過後才切換應用連線；不通過就換一個還原時間點重來。
-4. 原 database 保留至少 7 天，供調查使用。
+**整個順序**（其他手冊都照這個，不另外寫一套）：停寫（§4.2）→ 選時間、還原到新的 database（這一節）→ V0～V3（§4.4）→
+切換、V4、列清單（§4.3.1）→ 短暫開放 → 重做刪除、改期與新預約（§4.5.1）→ V5、送日曆、V6 → 正式開放（§4.5）→
+對齊日曆（§6）→ 清理（§4.6）。
 
-切換連線的做法在下一節。
+1. **先定還原時間點**（下面都叫「還原時間點」）。選事故**之前**最後一個整分鐘。
+   1. 在現在的資料庫找 3～5 筆已知壞掉的資料，記下編號、哪一欄、正確應該是什麼。V0 要用。
+   2. 在紀錄上把時間寫成兩行：台北時間與 UTC。台北減 8 小時是 UTC，例如台北 2030-01-02 12:00 是 `2030-01-02T04:00:00Z`。
+   3. 由**第二個人**核對：兩行差 8 小時，而且早於第一筆壞掉的資料。
+
+   **算過：** 兩個人都簽名。不知道資料從什麼時候開始壞的，就先查清楚，不要用猜的。
+2. 照下面的「甲」或「乙」建立**新的 database**。名稱用小寫英文、數字與連字號，例如 `restore-20300102`。
+3. 做比對清單，並在新 database 上驗證 V0～V3（見 §4.4）。**事故後盡早做比對清單**：它要讀原本的資料庫過去的樣子，
+   只能讀七天內的。
+4. V0～V3 都通過才切換應用連線（§4.3.1）；不通過就換一個還原時間點重來。V4～V6 是切換之後才做的。
+5. 原 database 保留至少 7 天，供調查使用；什麼時候可以刪，見 §4.6。
 
 #### 甲、七天內：用時間點複製（優先用這個）
 
-（未演練）選事故**之前**最後一個整分鐘，寫成 UTC。
+（未演練）時間用上面第 1 步核對過的那個 UTC。
 
 > **以前切換過資料庫的，先看這裡。** 第 1 步的 `(default)` 要換成現在用的資料庫。第 2 步的工具不管現在用哪一個，
 > 印出來的來源都是 `databases/(default)`；照貼會複製到已經停用的舊資料庫。貼上之前，把那一行
@@ -276,10 +290,11 @@ Terraform 會把排程又停掉。這三個值預設都是 `true`，整行刪掉
 
    **算過：** 是 `POINT_IN_TIME_RECOVERY_ENABLED`，而且最早時間早於你要的時間。不是就改用乙。
 
-2. 印出複製指令。工具只印，不執行：
+2. 印出複製指令。工具只印，不執行。第一行照**核准文件**抄那 40 碼，不要從終端機取：工具會拿它和現在的 commit 比，
+   兩邊都從終端機取就永遠相同：
 
    ```bash
-   export INTERNAL_TEST_RESTORE_SHA=$(git rev-parse HEAD)
+   export INTERNAL_TEST_RESTORE_SHA=<核准文件上的 40 碼 commit>
    export INTERNAL_TEST_RESTORE_PROJECT=<C1 專案編號>
    export INTERNAL_TEST_RESTORE_DESTINATION_DATABASE=<新資料庫>
    export INTERNAL_TEST_RESTORE_SNAPSHOT_TIME=<整分鐘 UTC，例如 2030-01-02T04:00:00Z>
@@ -288,7 +303,8 @@ Terraform 會把排程又停掉。這三個值預設都是 `true`，整行刪掉
    corepack pnpm inspect:internal-test-backup -- plan $(git rev-parse HEAD)
    ```
 
-   **算過：** 印出 `cloneCommand`。出現錯誤訊息就照訊息改：時間不是整分鐘、超過七天，或名稱不合規定。
+   **算過：** 印出 `cloneCommand`。出現錯誤訊息就照訊息改：時間不是整分鐘、超過七天，或名稱不合規定。說 commit
+   不符，就是這個資料夾不在核准的那一版，切到那一版再做，不要改那 40 碼。
 
 3. 核對專案、來源資料庫（`--source-database` 是現在用的那一個）、時間、新名稱，再把 `cloneCommand` 那一行貼上執行。
 4. 等它完成，看法在「乙」下面。
@@ -356,6 +372,17 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 | 刪除保護、PITR、備份排程 | 官方文件沒寫會跟著來 | 逐項查；沒有就補。`c5-firestore` 只管 `(default)`，不會替新的補（下面 E） |
 | 維護控制 `platform_controls/maintenance` | 會，但內容是**備份當時**的狀態 | 切換前先在新 database 寫成停寫；備份當時若是開放又還沒到期，一切過去就會開始收單（下面 A，**第一個做**） |
 
+先登入（同一個終端機；未演練）。遠端機器打不開瀏覽器時，第一個加 `--no-launch-browser`，第二個加 `--no-localhost`：
+
+```bash
+gcloud auth login
+firebase login
+gcloud auth list
+firebase projects:list
+```
+
+**算過：** 第三個指令標星號的是核准的操作帳號；第四個的清單裡有 C1 專案。
+
 每一項的指令（未演練；都對新資料庫下，不要漏掉 `--database`）：
 
 - **A. 先把新資料庫寫成停寫：**
@@ -397,16 +424,16 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 
   **算過：** `firestore.indexes.json` 裡的每一條都有，而且 `state` 都是 `READY`。是 `CREATING` 就等。
 
-- **D. 三條自動刪除：**
+- **D. 三條自動刪除。** 加 `--async` 才不會卡在那裡等：
 
   ```bash
-  gcloud firestore fields ttls update purgeAt --collection-group=bd_export_chunks --enable-ttl --database=<新資料庫> --project=<C1 專案編號>
-  gcloud firestore fields ttls update purgeAt --collection-group=calendar_invariant_runs --enable-ttl --database=<新資料庫> --project=<C1 專案編號>
-  gcloud firestore fields ttls update purgeAt --collection-group=return_sessions --enable-ttl --database=<新資料庫> --project=<C1 專案編號>
+  gcloud firestore fields ttls update purgeAt --collection-group=bd_export_chunks --enable-ttl --async --database=<新資料庫> --project=<C1 專案編號>
+  gcloud firestore fields ttls update purgeAt --collection-group=calendar_invariant_runs --enable-ttl --async --database=<新資料庫> --project=<C1 專案編號>
+  gcloud firestore fields ttls update purgeAt --collection-group=return_sessions --enable-ttl --async --database=<新資料庫> --project=<C1 專案編號>
   gcloud firestore fields ttls list --database=<新資料庫> --project=<C1 專案編號>
   ```
 
-  **算過：** 最後一個指令列出這三條，狀態都是 `ACTIVE`。官方說一條至少要十分鐘，等的時候可以先做 E。
+  前三個只代表收下了，先做 E，再回來跑最後一個。**算過：** 最後一個指令列出這三條，狀態都是 `ACTIVE`。官方說一條至少要十分鐘。
 
 - **E. 刪除保護、時間點還原、備份排程：**
 
@@ -427,7 +454,8 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
 任何一項不過，就停在這裡，不要切換；舊資料庫還是停寫，兩邊都不會變。
 
 官方文件（2026-12-28 查）：
-[規則與索引指定資料庫](https://firebase.google.com/docs/cli)（Configuration for multiple Cloud Firestore databases）、
+[gcloud auth login](https://docs.cloud.google.com/sdk/gcloud/reference/auth/login)、
+[firebase login、規則與索引指定資料庫](https://firebase.google.com/docs/cli)（Configuration for multiple Cloud Firestore databases）、
 [indexes composite list](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/indexes/composite/list)、
 [fields ttls update](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/fields/ttls/update)、
 [TTL 要多久](https://docs.cloud.google.com/firestore/native/docs/ttl)、
@@ -441,12 +469,30 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
    私有設定檔把 `worker_schedule_paused`、`calendar_sync_schedule_paused`、
    `calendar_invariants_schedule_paused` 設成 `true`：排程的開關由設定檔決定，漏了的話，
    步驟 3 的計畫會多出「把排程打開」的變更，照著套用就提早恢復。
-2. 確認上表每一項，且 §4.4 的 V1～V3 已通過。
-3. 在私有設定檔把 `firestore_database_id` 設成新 database 的名稱，除了步驟 1 的三個
-   排程，其他值不動，產生計畫。計畫只能有三個服務（沒開日曆同步就是兩個）各多一個
-   `FIRESTORE_DATABASE_ID`，而且值相同，最多再加上三個排程改成暫停；有別的變更就停手。
+2. 確認上表每一項，且 §4.4 的 V0～V3 已通過。**員工驗證碼已切到新模式（`server`）的，再查誰要重新綁定：** 到主控台看**舊**資料庫的
+   `staff_step_up_audit`，`at` 晚於還原時間點、`event` 是 `enrolled` 或 `reset` 的帳號都要，例如主管換過手機。
+   有這種人而綁定沒開，他過不了驗證，永久刪除就做不下去。
+3. 在私有設定檔把 `firestore_database_id` 設成新 database 的名稱；步驟 2 查到有人要重新綁定的，同一次把
+   `staff_step_up_enrollment_open` 設成 `true`。除了這些和步驟 1 的三個排程，其他值不動。產生計畫、存檔、轉成 JSON（未演練）：
+
+   ```bash
+   terraform -chdir=infra/terraform/c1-internal-test-run init \
+     -backend-config=bucket=<放 state 的 bucket> \
+     -backend-config=prefix=c1-internal-test-run
+   terraform -chdir=infra/terraform/c1-internal-test-run plan -input=false \
+     -var-file=<私有設定檔的完整路徑> -out=<私有資料夾的完整路徑>/switch.tfplan
+   terraform -chdir=infra/terraform/c1-internal-test-run show -json \
+     <私有資料夾的完整路徑>/switch.tfplan > <私有資料夾的完整路徑>/switch.plan.json
+   ```
+
+   bucket 照[C1 部署批次](../plans/2026-10-01-c1-batch-deployment-packet.md) §D。計畫檔與 JSON 裡的敏感值是明文，放在倉庫外，套用完就刪。
+   官方文件（2026-12-28 查）：[plan](https://developer.hashicorp.com/terraform/cli/commands/plan)、
+   [show](https://developer.hashicorp.com/terraform/cli/commands/show)。
+
+   **算過：** 計畫只有三個服務（沒開日曆同步就是兩個）各多一個 `FIRESTORE_DATABASE_ID`，而且值相同，最多再加上
+   三個排程改成暫停、API 的 `STAFF_STEP_UP_ENROLLMENT` 改成 `true`；有別的變更就停手。
    用開窗檢查確認（員工驗證碼已開窗的，再加上
-   [staff-step-up.md](staff-step-up.md) 的 `--expect-step-up`）：
+   [staff-step-up.md](staff-step-up.md) 的 `--expect-step-up`；這次打開綁定的寫 `server:open`）：
 
    ```bash
    node scripts/c1-window-plan-check.mjs <計畫.json> \
@@ -491,38 +537,45 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
    ```
 
    對 `event="firestore_database_opened"` 查三個服務**現在接流量的版本**，每一行的
-   `databaseId` 都要是新 database。服務沒有流量時不會啟動，看不到紀錄就先呼叫一次
-   再查；看不到不等於已經切過去。還要確認 Hosting 指向的 API 版本就是這一版。查法
-   （[gcloud logging read](https://docs.cloud.google.com/sdk/gcloud/reference/logging/read)，2026-12-28 查；未演練）：
+   `databaseId` 都要是新 database。還要確認 Hosting 指向的 API 版本就是這一版。服務沒有流量時不會啟動，所以先叫醒，再查
+   （[gcloud logging read](https://docs.cloud.google.com/sdk/gcloud/reference/logging/read)，2026-12-28 查；未演練）。
+   API 用瀏覽器開 `<頻道網址>/v1/health/live`；兩支背景程式只收排程的呼叫，所以手動執行排程。
+   現在還在停寫，它們會啟動但不做事，執行結果失敗是正常的。沒開日曆同步的跳過第二行：
 
    ```bash
+   gcloud scheduler jobs run internal-test-outbox-drain --location=asia-east1 --project=<C1 專案編號>
+   gcloud scheduler jobs run internal-test-calendar-sync --location=asia-east1 --project=<C1 專案編號>
    gcloud logging read 'jsonPayload.event="firestore_database_opened"' \
      --project=<C1 專案編號> --freshness=1h \
      --format='table(timestamp,resource.labels.service_name,resource.labels.revision_name,jsonPayload.databaseId)'
    ```
+
+   看不到不等於已經切過去；等一分鐘再查，還是沒有就停在這裡。暫停中的排程被拒絕執行時，做法見步驟 7.8。
 7. **驗證與復原，順序不能換**（新 database 還在停寫，V5 建不了預約）：
    1. 做 §4.4 的 V4，不需要開放寫入。
    2. 做 §4.5 第 1 項：清掉跟著備份回來的舊登入與驗證狀態。沒清完不得開放。
-   3. 做 [§4.5.1](#451-重新套用還原時間點之後的刪除) 的第一步：從舊資料庫把清單列好。只讀，開放之前就能做完，
-      短暫開放的時間才不會花在找資料。
+   3. 做 [§4.5.1](#451-重新套用還原時間點之後的刪除) 的第一步：從舊資料庫把三張清單（刪除與收回、還要來的客人、過去補不回的）列好。
+      只讀，開放之前就能做完，短暫開放的時間才不會花在找資料。
    4. **短暫開放**新 database 的寫入，到期時間設短，夠做完下面 5 到 8 就好。開放要另外核准；這段時間
       客人的預約也會進來。**先** `export FIRESTORE_DATABASE_ID=<新資料庫>`，再用 §4.2「恢復寫入」的
-      `open` 指令；輸出的 `database` 不是新資料庫就停。三支排程這時都還暫停著，不要恢復。
-   5. **一開放就先做 §4.5.1 的第二步：** 主管重新登入（剛才全部結束了），重做還原時間點之後的刪除與其他收回動作。
+      `open` 指令；輸出的 `database` 不是新資料庫就停。把開放的時間（UTC）記下來。三支排程這時都還暫停著，不要恢復。
+   5. **一開放就先做 §4.5.1 的第二步：** 主管重新登入（剛才全部結束了；步驟 2 查到的人先照
+      [綁定](staff-step-up.md#綁定)重新綁定），重做刪除與收回，再重做改期、補建新預約。這幾件做完才做 V5，不然時段會先被別人約走。
    6. 做 V5。
-   7. **對過還沒送出的日曆工作。** 還原會把當時還沒送出的工作一起帶回來。直接執行的話，還原時間點的舊內容會蓋掉日曆上較新的
-      時間；蓋掉之後兩邊一樣，V6 就看不出來了。（未演練）
+   7. **對過還沒送出的日曆工作。** 工作送出時讀的是新資料庫**當下**的時間與狀態，不是工作裡寫的。所以漏了重做的改期，送出去就會用
+      還原時間點的舊時間蓋掉日曆上較新的；蓋掉之後兩邊一樣，V6 就看不出來了。（未演練）
       1. 到主控台的 Firestore 選新資料庫，查 `outbox_jobs`：`status` 等於 `pending` 查一次，等於 `in_progress` 再查一次。
-         只看 `createdAt` 早於還原時間點的；之後的是開放以後才有的，不用對。
+         **全部都要看**，不管什麼時候建立的：重做合併、封存也會產生新的工作。只有兩種不用對：V5 的合成預約、開放之後客人自己新約的。
       2. 每一筆用 `appointmentId` 到 `appointments` 看現在的 `status` 與 `startsAt`（UTC，台北要加 8 小時），再和
          Google 日曆上那一格的時間、標題狀態比。有 `followUpSourceId` 的是回診提醒，對那筆回診決定的日期。
+         剛補建的預約，日曆上還沒有新的一格，對清單上的時間就好。
       3. 一樣的不用動。這筆預約或這位客人已經刪除、封存的也不用動，工作只會把日曆那一格拿掉。
-      4. 日曆比較新的：先確認哪一邊對，在工作臺把那筆預約改期或取消成和日曆一樣（回診提醒就重存那筆決定）。
-         工作送出時讀的是預約當下的狀態與時間，改好就不會寫回舊的。
-      5. **怎樣算過：** 每一筆都是「一樣」「已刪除或封存」或「已改好」。有一筆改不了（時段被占、預約已經結束、讀不懂），
+      4. 剛才重做的改期或取消，日曆還停在舊的樣子：正常，送出去就會對。
+      5. 日曆比較新的：先確認哪一邊對，在工作臺把那筆預約改期或取消成和日曆一樣（回診提醒就重存那筆決定），改好再送。
+      6. **怎樣算過：** 每一筆都是「一樣」「已刪除或封存」「剛重做的」或「已改好」。有一筆改不了（時段被占、預約已經結束、讀不懂），
          就不要做下一步，交決策者與工程師。
-   8. 手動執行一次 outbox，再做 V6。outbox 排程還暫停著，V5 的預約和剛才重做的刪除不會自己寫進日曆；這一步也要列進核准的
-      操作包。一次最多送 50 筆，第 7 步查到的更多就多執行幾次。5 到 8 任何一步沒過，就立刻改回停寫（`close --apply`）。手動執行一次
+   8. 手動執行 outbox，送完再做 V6。outbox 排程還暫停著，V5 的預約和剛才重做的都不會自己寫進日曆；這一步也要列進核准的
+      操作包。執行之前，先記下 `outbox_jobs` 裡 `status` 是 `dead_letter` 的有幾筆（跟著還原回來的）。手動執行一次
       （未演練；[scheduler jobs run](https://docs.cloud.google.com/sdk/gcloud/reference/scheduler/jobs/run)，2026-12-28 查）：
 
       ```bash
@@ -531,9 +584,21 @@ database：沒設或空字串就是 `(default)`；格式不對就不啟動，不
         --format='table(timestamp,jsonPayload.outcome)'
       ```
 
-      **算過：** 執行之後多了一行 `completed`。官方文件沒有寫暫停中的排程能不能這樣執行；指令被拒絕時，
-      先 `resume` 這一支，看到一行 `completed` 就馬上 `pause`。
+      多了一行 `completed` 只代表這一輪跑完了，不代表都送到：一次最多送 50 筆，單筆失敗、日曆讀不到、時間不夠也會印 `completed`。
+      每次執行完，到主控台查 `outbox_jobs`，還有 `pending` 就再執行一次。**算過：**
+
+      - `pending` 與 `in_progress` 都是 0 筆；
+      - `dead_letter` 沒有比執行之前多。
+
+      **連續兩次沒有減少就停**，看那幾筆的 `lastError`，交工程師照[日曆同步失敗](calendar-sync-failure.md)處理。只有一種可以留著往下做：編號
+      `outbox_calendar_review_` 開頭、`lastError` 是 `Calendar change is not read yet.` 的，它在等日曆同步；記下來，恢復同步後再看。
+
+      官方文件沒有寫暫停中的排程能不能手動執行；指令被拒絕時，先 `resume` 這一支，看到一行紀錄就馬上 `pause`。
    9. V4～V6 都過、§4.5.1 的「怎樣算過」也成立，才照 §4.5 第 3 項起正式恢復。
+
+   **5 到 8 任何一步沒過，立刻改回停寫**（`close --apply`）。修不好、要換一份還原重來時，**先救開放期間的客人**：停寫之後，從失敗的
+   這一份再列一次清單，查法同 §4.5.1 第一步，`<開始時間>` 用 7.4 記下的開放時間往前 5 分鐘。V5 的合成預約不列；照清單重做、
+   補建的，原本的清單已經有，不要列兩次。剩下的（客人自己約的、取消的、改期的）併進原本的清單，才可以回 §4.3。
 
 **切換以後不可以退到切換前的版本。** 資料庫的設定跟著每一次部署的版本走，切換前部署的
 Cloud Run 版本（映像相同也一樣）開的是舊 database，Hosting 的上一版也指向它。
@@ -589,14 +654,20 @@ Admin SDK 指定 database 的 `getFirestore(app, databaseId)` 在
 
 | # | 檢查 | 通過條件 |
 | --- | --- | --- |
+| V0 | 還原時間點選對了 | §4.3 第 1 步記下的 3～5 筆壞掉的資料，工程師到主控台的**新**資料庫一筆一筆打開，那一欄都是正確的樣子；時間的兩行有第二個人簽名。有一筆還是壞的，就是時間選太晚，換更早的重來 |
 | V1 | 資料筆數 | 比對報告的 `checks.V1.status` 是 `PASS`：六種資料（預約、客人、時段、電話查詢索引、稽核、日曆工作）的筆數，和原本資料庫在還原時間點時相同 |
 | V2 | 抽樣比對 | `checks.V2.status` 是 `PASS`：固定挑出的 10 筆預約，編號、狀態、時間、種類都相同 |
 | V3 | 稽核沒有少 | `checks.V3.status` 是 `PASS`：還原時間點之前的每一筆稽核都在，時間相同，也沒有多出來的 |
-| V4 | 不會重做已完成的動作 | V1 報告裡 `outbox_jobs` 的 `expected` 等於 `actual`，而且新資料庫是照 §4.3 甲或乙一次整個還原的，沒有手動補過或只還原一部分 |
-| V5 | 應用可用 | 建立並完成一筆合成預約；另建立並取消一筆，全程成功。要先做 §4.5 第 1 項才能開放寫入。要完成的那一筆約**當天**的時段，不是當天不能按到診 |
-| V6 | 日曆沒有不明的差異 | 手動跑一次日曆比對，`incomplete` 是 `false`，而且每一筆差異都查得出是還原時間點之後的變更造成的，列成清單交給 §6。說不出原因的一筆都不能有 |
+| V4 | 不會重做已完成的動作 | **這一項是從 V1 推論的，沒有另外測。** V1 報告裡 `outbox_jobs` 的 `expected` 等於 `actual`，而且新資料庫是照 §4.3 甲或乙一次整個還原的，沒有手動補過或只還原一部分 |
+| V5 | 應用可用 | 建立並完成一筆合成預約；另建立並取消一筆，全程成功。要先做 §4.5 第 1 項才能開放寫入。要完成的那一筆約**當天**的時段，還沒到那一天不能按到診。當天沒有時段的，見表下 |
+| V6 | 日曆沒有不明的差異 | **這一步要工程師。** 手動跑一次日曆比對，`incomplete` 是 `false`，而且每一筆差異都查得出是還原時間點之後的變更造成的，列成清單交給 §6。說不出原因的一筆都不能有 |
 
-> **V1～V3 看不出刪除過的客人回來了，要做 [§4.5.1](#451-重新套用還原時間點之後的刪除)。** 這三項比的就是還原時間點
+**V5 當天沒有時段**（休診、太晚、約滿）：建立並取消那一筆約之後的日子照做；「完成」那一筆記成「沒有驗證」，由決策者決定
+要不要先正式開放。開放的話，下一個看診日第一件事就補做。不要為了驗證去改營業時間。
+
+> **V1～V3 是拿還原時間點的資料比它自己。** 時間選到已經壞掉之後，也會全部 `PASS`，所以要先做 V0。
+>
+> **V1～V3 也看不出刪除過的客人回來了，要做 [§4.5.1](#451-重新套用還原時間點之後的刪除)。** 這三項比的就是還原時間點
 > 當時的樣子，那時候客人還沒刪，所以全部 `PASS`。V6 也看不出來。
 
 **負責人 2026-12-28 同意的核對標準**（登記編號 `OWNER-ANSWERS-2026-12-28`）：預約、客人、營業時間的筆數，抽 10 筆預約對
@@ -621,7 +692,8 @@ gcloud logging read 'jsonPayload.event="calendar_invariants_completed"' --projec
   --format='yaml(timestamp,jsonPayload)'
 ```
 
-看那一行的 `incomplete` 與 `violations`（差異筆數）。還原之後 `violations` 通常不是 0，這是正常的。要知道是哪幾筆，照
+看那一行的 `incomplete` 與 `violations`（差異筆數）。還原之後 `violations` 通常不是 0，這是正常的。結果只有筆數與代碼，不會說是哪幾筆，
+所以要工程師逐筆找出來、寫下原因。找法照
 [日曆同步失敗](calendar-sync-failure.md)「夜間日曆比對」；它只看前 30 天到後 120 天。`incomplete` 是 `true` 等於沒檢查，要重跑。
 暫停中的排程被拒絕執行時，做法同 §4.3.1 步驟 7.8。
 
@@ -644,6 +716,8 @@ node scripts/recovery-manifest.mjs \
 `manifestSha256`，把這一行存進開窗紀錄。檔案裡只有編號、狀態、時間、種類，沒有姓名、電話、生日、備註，但仍然放在
 倉庫外（工具會拒絕寫進倉庫，也不會蓋掉已經有的檔）。
 
+- 說 `The database has N appointments but no audit events at that time`：每筆預約都會留稽核，所以那個時間點的資料已經壞了。
+  不要用這個時間還原，回 §4.3 第 1 步選更早的。
 - 說預約不到 10 筆：這個時間點沒有足夠的資料可以抽樣，V1～V3 做不了。
 - 說 `read_time` 太舊，或時間不在七天內：看 §4.3 甲第 1 步的最早時間。
 - 說 `A sampled appointment is not readable.`：抽到的預約裡有一筆缺狀態，或欄位格式不對。
@@ -671,10 +745,8 @@ Firestore 一次交易最長 270 秒的上限。官方文件（2026-12-28 查）
 clone database 做唯讀的 V1～V3：六個 collection 的筆數、manifest 列出的 10 筆
 合成預約的指定欄位、manifest 列出的 audit 收據清單。它不呼叫任何寫入方法。
 
-**V4～V6 不在這支腳本內，留給 CP-06-E。** V4（outbox／冪等不重播）、V5（在
-named database 建立並完成、另建立並取消一筆合成預約）、V6（專屬 recovery
-Calendar 的一次對帳）需要另行核准的 restore、隔離 runner 與專屬 recovery
-Calendar（見 [CP-06 執行包](../plans/2026-09-22-current-project-execution-packets.md)）。
+**這支腳本只做 V1～V3。** V0 用眼睛看；V4 從 V1 的報告推論；V5、V6 在切換之後照 §4.3.1 步驟 7 做。第一次對真的還原做這些，
+就是 CP-06-E 演練，要另外核准（見 [CP-06 執行包](../plans/2026-09-22-current-project-execution-packets.md)）。
 驗證器 V1～V3 PASS 不是 restore 成功，也不是 RTO／RPO 證據；它不能取代 CP-06-E。
 
 指令（只在 CP-06-E 的核准時窗內，對核准的 clone 執行；`<…>` 由操作者在受控
@@ -727,10 +799,13 @@ node scripts/recovery-clone-verify.mjs \
       **算過：** 印出的 `Firestore database:` 是新資料庫，而且加 `--apply` 之後再試跑一次，寫的是
       `end 0 session(s)`。驗證記號存在登入紀錄裡，登入結束就一起失效。
    3. 到主控台的 Firestore 看**舊**資料庫的 `staff_step_up_audit`，找 `event` 是 `reset`、`at` 晚於還原時間點的。
-      每一筆都要對新資料庫重做一次[重設](staff-step-up.md#重設)，不然掉了的手機又能用。還原點之後才綁定的
-      人，新資料庫裡沒有他的驗證器，要重新綁定。
+      每一筆都要對新資料庫重做一次[重設](staff-step-up.md#重設)，不然掉了的手機又能用。印出 `That account has no authenticator.`
+      代表新資料庫裡本來就沒有他的驗證器，這一筆算完成。重設過的，和還原點之後才綁定的人，短暫開放之後要重新綁定。
    4. **怎樣算清完：** 第 1 步抄的每一個帳號，試跑都是 0；第 3 步的每一筆都重做了。少一個都不能開放。
-2. **重新套用還原時間點之後的刪除。** 照下面的 [§4.5.1](#451-重新套用還原時間點之後的刪除) 做，少一個都不能正式開放。
+
+   為了這件事打開綁定的（§4.3.1 步驟 3），要重新綁定的人都綁完後就關掉：`staff_step_up_enrollment_open` 改回 `false`，照
+   [staff-step-up.md](staff-step-up.md#開窗步驟)「第 6 步」套用並重新部署 Hosting。`firestore_database_id` 要留著。
+2. **重新套用還原時間點之後的刪除，並補回預約與改期。** 照下面的 [§4.5.1](#451-重新套用還原時間點之後的刪除) 做，少一個都不能正式開放。
    停寫時網頁做不了刪除，所以在短暫開放（§4.3.1 步驟 7.4）之後、正式開放之前做完。
 3. 只有上兩項、停寫、還原驗證與解禁授權均已確認後，才解除實際生效且經驗證的維護
    控制，恢復 worker 排程；不要以修改本機 static gate 或切換 UI 代替驗證。唯一的例外
@@ -740,22 +815,29 @@ node scripts/recovery-clone-verify.mjs \
    - `expiresAt`（到期日）變回續期前的日子，可能已經過期：照[日曆設定續期手冊](c1-calendar-config-renewal.md)再續一次。
    - 舊資料庫裡有 `disabledAt`，或 `inboundEnabled`、`outboundEnabled` 是 `false`，新資料庫卻是開的：還原時間點之後有人停用過，
      或舊的設定後來到期了。先查清楚；是人工停用的，不要恢復 `internal-test-calendar-sync` 排程，照續期手冊第 5 節經負責人核准再停用一次。
+   - **日曆同步自己的佇列也退回去了。** 到主控台查新資料庫的 `calendar_pilot_outbox`，`status` 是 `pending` 或 `processing`、`kind` 是
+     `calendar_projection_upsert` 或 `calendar_projection_restore` 的，一恢復同步就會寫日曆。每一筆拿 `calendar_pilot_appointments`
+     的時間和 Google 日曆比；不一樣的先不要恢復同步，交工程師。
+   - **§4.5.1 的預約與改期都補完了，才恢復同步。** 同步不會刪掉「日曆上有、資料庫沒有」的那幾格
+     （`tests/firestore/calendar-restored-database.test.ts`），只會各開一張卡片；先恢復的話，已經在補的客人也會變成一堆卡片。
 
    正式恢復之後，照 §4.2「恢復寫入」把設定檔的三個 `*_schedule_paused` 改回來。
 4. 照 §6 處理日曆和預約不一樣的地方。系統不會自己補齊。
-5. 清點**還原時間點之後遺失的操作**，交給櫃台補登：[紙本紀錄](front-desk-guide.md#系統整個不能用時先記在紙上)，加上 §6
-   從日曆上找到的預約。
+5. 把停機期間的[紙本紀錄](front-desk-guide.md#系統整個不能用時先記在紙上)交給櫃台補登。
 6. 若涉及個資，走[事故應變 runbook](incident-response.md) 的隱私路徑。
-7. 寫事後檢討。
+7. 照 §4.6 清理用不到的資料庫。
+8. 寫事後檢討。
 
 #### 4.5.1 重新套用還原時間點之後的刪除
 
 > **未演練。** 重做刪除的工具另外在做（做好之後不用等 30 天）。**工具做好前照這裡。**
 
 **為什麼要做：** 還原時間點之後才永久刪除的客人，還原後資料和預約都會回來；刪除的紀錄反而只在舊資料庫裡。封存、法律保全、取消預約這些
-「做了之後資料庫才記著」的動作也一樣會倒回去。
+「做了之後資料庫才記著」的動作也一樣會倒回去。反過來，還原時間點之後才約的客人、改過的時間，新資料庫都沒有；停寫時還沒送出的那幾筆，
+日曆上也沒有，**只剩舊資料庫找得到**，V1～V6 都看不出來。
 
 **誰做：** 工程師或維護者看主控台、列清單、核對結果；主管在工作臺重做（永久刪除、法律保全只有主管能做，維護者也不行）。
+改期、補建預約櫃台可以一起做。
 
 **第一步：從舊資料庫列清單**（只讀；停寫之後、短暫開放之前）
 
@@ -785,6 +867,29 @@ node scripts/recovery-clone-verify.mjs \
 5. 看下面「其他會倒回去的動作」那張表，把有發生的一起列進來。
 6. 到新資料庫的 `patients` 用編號查出姓名、電話末 3 碼、生日，單筆預約查出時間，寫在紙上當面交給主管：工作臺不顯示編號，主管只能用
    這些找人。查不到那個編號的，寫「新資料庫沒有」，不用重做。紙做完當天碎掉，不要拍照、不要放進倉庫。
+7. **列「還要來的客人」清單。** 查舊資料庫：
+   - **新預約：** `appointments`，條件 `createdAt` `>=` `<開始時間>`。留下 `status` 是 `confirmed`、`cancellation_requested`、`arrived` 的，
+     新資料庫已經有同一個編號的劃掉。
+   - **改過的：** 用第 1 點查到的 `audit_events`，看下面這些 `action`，`resourceId` 是預約編號（回診決定是來源那次看診的編號）。
+     同一筆預約只抄**舊資料庫 `appointments` 現在的樣子**，不用抄中間每一次。
+
+     | `action` | 要抄什麼 |
+     | --- | --- |
+     | `appointment_rescheduled` | 現在的時間（`startsAt`） |
+     | `cancellation_requested` | 客人提出取消，等櫃台確認 |
+     | `appointment_arrived`、`appointment_no_show` | 到診或爽約 |
+     | `appointment_completed`、`appointment_completed_without_nhi_card`，以及 `appointment_nhi_card_missing_` 開頭的 | 完成、有沒有帶健保卡 |
+     | `appointment_notes_updated` | 備註 |
+     | `appointment_consultant_assigned` | 諮詢師 |
+     | `follow_up_decided` | 要不要回診、哪一天 |
+
+   每一筆寫在紙上：時間（換成台北）、姓名、電話、生日月日（舊資料庫 `patients`）、初診或回診、服務、備註、諮詢師。生日的年份沒有存，
+   系統要問的時候再問客人。紙的規矩和第 6 點一樣。
+8. 每一筆新預約，再查舊資料庫的 `outbox_jobs`（`appointmentId` 等於它），在旁邊記一個字：有 `completed` 的寫「**有舊格**」，補建之後日曆上
+   會多一格，§6 要刪；全部還沒送出的寫「**沒有舊格**」。
+9. **列「過去、系統補不回」清單。** 看診時間已經過了的新預約，和已經完成、爽約的新預約，系統不能再建（不能選過去的時段）；
+   改期改到已經過去的時間也一樣。只記編號、時間、狀態、日曆上有沒有那一格，不寫姓名。**決策者簽收**，並寫下日曆那幾格**留到哪一天**：那是系統外唯一的紀錄，在那之前誰都不可以刪。
+   涉及完成的看診時，也要告訴算薪資的人。
 
 舊資料庫讀不到、列不出清單時：記成「沒有驗證」，不能正式開放，交決策者。
 
@@ -795,7 +900,8 @@ node scripts/recovery-clone-verify.mjs \
 2. **其他的照原本的時間先後，一筆一筆做。** 做法見[管理者操作手冊](manager-operations-manual.md)第 5 節；原因選原本紀錄的 `reasonCode` 那一種。
    - 取消預約、刪除單筆預約：在工作臺打開那筆預約。客人還有未來的預約就不能封存，所以封存他之前要先做完這兩種。
    - 封存、取消封存、法律保全：在「封存與刪除」頁用「找患者」選人。
-   - 合併：在「待確認的新紀錄」選。清單上沒有那一筆，代表它是還原時間點之後才建立的，要等 §6 補建預約之後再合併，列入待辦。
+   - 刪除單筆預約被擋、說客人有法律保全：先停，交決策者，不要為了刪它去解除保全。
+   - 合併：在「待確認的新紀錄」選。清單上沒有那一筆，代表它是還原時間點之後才建立的，等第 4 步補建預約之後再合併。
    - 一位客人在清單上的**最後一筆是永久刪除**時，他前面的合併、封存、取消封存都不用重做，直接做第 3 步。
 3. **永久刪除**，清單上每一個編號：
    1. 看新資料庫 `patients` 的那一份。`legalHold` 是 `true`，就先解除法律保全：能刪掉，代表當時已經解除了。
@@ -804,6 +910,13 @@ node scripts/recovery-clone-verify.mjs \
    4. **永久刪除不能復原，按之前核對姓名、電話末 3 碼、生日、最近的預約。** 兩筆看起來一樣、分不出來時先停，請工程師確認
       （兩筆都在清單上的，先刪哪一筆都可以）。每刪一位，
       工程師馬上查那個編號真的不見了，再做下一位。
+4. **把還要來的客人補回來**，照第一步第 7 點的紙，馬上做，不要等到 §6：
+   1. **先改期**，改到紙上的時間，空出來的時段才能給別人。被清單上另一筆占著的，先做那一筆再回來。
+   2. **再補建新預約。** 先找這位客人在那個時間有沒有預約，沒有才建立，照紙上填。新的預約編號會和原本不一樣。
+   3. 時段已經被別人約走的，打電話和客人改時間，把新時間寫在紙上。
+   4. 其他的照抄：等櫃台確認的取消、備註、諮詢師、回診決定。
+   5. 到診、完成、爽約：當天和已經過去的，都可以在新資料庫裡那筆預約上再按一次。完成的時間會記成**今天**，薪資照它算月份；
+      跨月的先告訴算薪資的人再按。
 
 **這段時間客人的預約會進來，有沒有影響：**
 
@@ -816,19 +929,22 @@ node scripts/recovery-clone-verify.mjs \
 
 - **用七天內的時間點還原，不會碰到。** 能永久刪除，代表那時已經封存滿 30 天；還原時間點最多早七天，所以客人在還原時間點就已經封存
   超過 23 天，還原回來還是同一個封存日期，現在也已經滿 30 天。
-- **用備份還原，而備份比封存那一天還早，才會碰到。** 這時客人回來是沒有封存的。先重新封存，30 天從今天重新算。
-- 碰到的，在還原紀錄裡開一張待辦：客人編號（不寫姓名）、哪一天可以刪（封存成功後畫面會寫「幾月幾日起列入人工審理清單」，就是
-  新資料庫的 `restorableUntil`）、誰追。追的人由決策者當場指定一位主管；到那一天刪完，工程師查過編號不見了才結案。
+- **用備份還原，而備份比封存那一天還早，才會碰到。** 這時客人回來是沒有封存的；重新封存的話，30 天從今天重新算。
+- **碰到就停在這裡，由決策者逐案決定。** 這不算過，也不能自己先往下做。給決策者看：客人編號（不寫姓名）、原本哪一天刪的、現在為什麼刪不掉、
+  重新封存的話哪一天才能刪。每一位的決定、誰追、哪一天之前，寫進還原紀錄並簽名。
 
 **怎樣算過**（工程師逐一查新資料庫，少一個都不能正式開放）：
 
-- 永久刪除清單上的每一個編號，包括併進來的：`patients` 沒有這一份，`appointments` 用 `patientId` 等於它也查不到；或者已封存
-  （`archivedAt` 有值）而且有上面的待辦。
+- 永久刪除清單上的每一個編號，包括併進來的：`patients` 沒有這一份，`appointments` 用 `patientId` 等於它也查不到。
+  刪不掉的不算過，要有決策者逐案簽名的決定。
+- 「還要來的客人」清單的每一筆，在新資料庫都找得到：改期的 `startsAt` 相同；新預約有一筆同一個人、同一個時間的。找不到的寫明原因
+  （例如客人改了時間、客人說不來了）。
+- 「過去、系統補不回」清單有決策者的簽名，和日曆那幾格留到哪一天。
 - 刪掉的每一筆單筆預約：`appointments` 沒有這一份。取消的每一筆：`status` 是 `cancelled`。
 - 封存、取消封存、法律保全：每一位客人停在他最後那一筆的樣子（`archivedAt` 有沒有值、`legalHold` 是不是 `true`）。
 - 下表有發生的每一列都做完，或寫明為什麼做不到、誰追。寫「§6」和「§4.5 第 3 項」的兩列是之後才做，這時只要列在清單上。
 
-驗證沒過、換一份還原重來時，這一整節要對新的那一份再做一次。
+驗證沒過、換一份還原重來時，先照 §4.3.1 步驟 7 最後一段把開放期間的動作併進清單，再對新的那一份把這一整節做一次。
 
 **其他會倒回去的動作**（查法同第一步；在 `audit_events` 的看 `action`）：
 
@@ -836,6 +952,7 @@ node scripts/recovery-clone-verify.mjs \
 | --- | --- | --- | --- |
 | 永久刪除、封存、取消封存、法律保全、合併客人 | `patients`；紀錄在 `bd_retention_log` | 會 | 上面第二步 |
 | 刪除單筆預約、取消預約（員工或客人） | `appointments`；紀錄在 `audit_events` | 會 | 上面第二步 |
+| 新預約、改期、到診、完成、爽約、備註、諮詢師 | `appointments`；紀錄在 `audit_events` | 會 | 上面第二步第 4 點 |
 | 發布休診與營業時間 | `schedules` 的 `current`；`schedule_published` | 會 | 第二步第 1 點；內容看舊資料庫的 `schedules` |
 | 更正爽約、到診改回 | `appointments`；`appointment_no_show_corrected`、`appointment_arrival_corrected` | 會 | 只能更正當天的。過了那天做不到，寫進檢討 |
 | 決定不用回診、登記聯絡結果 | `follow_ups`、`patient_follow_up_states`；`follow_up_decided`、`contact_outcome_recorded` | 會 | 在回診頁重存；聯絡之前先問櫃台是不是已經打過 |
@@ -855,6 +972,49 @@ node scripts/recovery-clone-verify.mjs \
 | 停用員工帳號 | Firebase 的帳號，不在資料庫 | **不會** | 不用做 |
 | 從員工名單拿掉（主管、櫃台、維護者） | 雲端的密鑰與服務的環境設定，不在資料庫 | **不會** | 不用做。每次操作都會重看名單 |
 
+### 4.6 清理用不到的資料庫
+
+> **未演練。** 刪掉就救不回來。由決策者書面核准資料庫名稱之後，負責人執行；本文件不授權執行。
+
+還原出來的每一份都有客人資料，包括已經刪除的客人，而且照 §4.3.1 的 E 每天還在產生新的備份。
+
+| 哪一個 | 什麼時候可以刪 | 期限 |
+| --- | --- | --- |
+| 驗證沒過、換掉的還原副本；沒有切換過去的副本 | 開放過的，先把開放期間的動作併進清單（§4.3.1 步驟 7 最後一段） | 正式開放後 7 天內 |
+| 原本的資料庫（出事的那一個） | §4.5.1 與 §6 都算過、「過去、系統補不回」清單簽收、至少留了 7 天、調查與通報也不再需要它 | 條件都成立後 7 天內 |
+
+期限的 7 天是建議值，由決策者核准時確認。原本的資料庫是 `(default)` 時，Terraform（`c5-firestore`）還管著它，不要照下面刪，請工程師先提出設定
+怎麼改，另外核准。
+
+1. **確認沒有人在用它。** 私有設定檔的 `firestore_database_id` 不是它，§4.3.1 步驟 6 的查詢裡三個服務也都不是它。
+2. **先停備份。** 列出排程，一個一個刪；再列出它已經產生的備份，也一個一個刪：
+
+   ```bash
+   gcloud firestore backups schedules list --database=<要刪的資料庫> --project=<C1 專案編號>
+   gcloud firestore backups schedules delete --backup-schedule=<排程編號> --database=<要刪的資料庫> --project=<C1 專案編號>
+   gcloud firestore backups list --location=asia-east1 --project=<C1 專案編號> --format='table(name,database,snapshotTime,expireTime)'
+   gcloud firestore backups delete --backup=<備份編號> --location=asia-east1 --project=<C1 專案編號>
+   ```
+
+   **算過：** 第一個指令是空的；第三個指令沒有 `database` 是它的。**原本的資料庫只刪排程，備份留著自然過期**（§5），還可能要用。
+   官方文件沒有寫刪掉資料庫之後備份會怎樣，所以自己刪、自己看。
+3. **再關刪除保護，刪掉：**
+
+   ```bash
+   gcloud firestore databases update --database=<要刪的資料庫> --no-delete-protection --project=<C1 專案編號>
+   gcloud firestore databases delete --database=<要刪的資料庫> --project=<C1 專案編號>
+   ```
+
+   問要不要繼續時，核對名稱再回答。
+4. **確認：** `gcloud firestore databases list --project=<C1 專案編號>` 沒有它，現在用的那一個還在，工作臺打得開。
+   把名稱、時間、誰核准寫進還原紀錄。
+
+官方文件（2026-12-28 查）：
+[刪除保護](https://docs.cloud.google.com/firestore/native/docs/manage-databases)、
+[databases delete](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/databases/delete)、
+[backups schedules delete](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/backups/schedules/delete)、
+[backups delete](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/backups/delete)。
+
 ## 5. 備份與「刪除權」的衝突
 
 患者要求刪除資料時，備份裡仍然有他的資料。這不是疏漏，是備份的本質。處理方式：
@@ -862,7 +1022,7 @@ node scripts/recovery-clone-verify.mjs \
 - 從**線上資料**刪除，並記錄刪除稽核事件；
 - 備份中的副本隨保留期限自然過期，期間**不得**用於還原個別資料；
 - 若必須從備份還原，還原後照 [§4.5.1](#451-重新套用還原時間點之後的刪除) 重做還原時間點之後的每一筆刪除，做完才能正式開放。
-  清單來自舊資料庫的 `bd_retention_log`（只有編號、原因代碼與時間），所以舊資料庫在清單列完、重做完之前不可以刪。
+  清單來自舊資料庫的 `bd_retention_log`（只有編號、原因代碼與時間），所以舊資料庫在清單列完、重做完之前不可以刪（§4.6）。
 
 這份例外處理必須寫進隱私政策，由法務確認（D-001～D-003）。工程端不能自行決定
 「備份可以留多久」。
@@ -875,7 +1035,7 @@ node scripts/recovery-clone-verify.mjs \
 現在做得到的是把日曆讀回同步打開，由員工一張一張處理卡片。
 
 > **先補預約，再刪日曆。** 日曆上有我們的標記、資料庫卻沒有這筆預約的那幾格，是**還原時間點之後才約的客人**。
-> 他們當天會來，診所這邊只剩日曆上這一格有他們的資料。沒有把預約補建回來之前，**不可以刪掉那一格**。
+> 他們當天會來。§4.5.1 已經照舊資料庫補建過，這裡是對日曆、抓漏掉的。沒有確認預約補建回來之前，**不可以刪掉那一格**。
 > 還原之後，[日曆同步失敗](calendar-sync-failure.md)「診所已經沒有的預約，日曆上還有一格」那一節的刪除步驟先不要用。
 
 **先做完 [§4.5.1](#451-重新套用還原時間點之後的刪除)，再做這一節。** 不然刪除過、取消過的預約會被當成「日曆上少了」，又寫回日曆。
@@ -886,15 +1046,17 @@ node scripts/recovery-clone-verify.mjs \
    - `one_main_event`：預約還在，日曆上少了那一格。
    - `no_orphan_events`：日曆上有我們的一格，資料庫沒有這筆預約。
    - `event_matches_booking`、`reschedule_events`、`follow_up_events`：時間、狀態、改期或回診提醒不同。
-2. 新資料庫開放寫入後，恢復 `internal-test-calendar-sync` 與 `internal-test-outbox-drain` 兩支排程（指令見 §4.2
+2. 新資料庫**正式開放**、§4.5 第 3 項看過之後，恢復 `internal-test-calendar-sync` 與 `internal-test-outbox-drain` 兩支排程（指令見 §4.2
    「恢復寫入」）。等 5 到 10 分鐘，日曆審核頁會出現卡片。先告訴櫃台這是還原造成的。
-3. **先處理日曆上多出來的那幾格。** 這段時間在系統裡是空的，別人約得到，所以要最先做。它們的卡片標題是
-   「診所自己的一筆預約現在讀不到」。**平常看到這張卡片不要再新增預約，還原之後相反：要補建。** 卡片是照平常寫的，
-   不會提醒這件事，所以一定要先跟櫃台講清楚。順序不能換：
-   1. 到 Google 日曆打開那一格。到工作臺先找這位客人在這個時間有沒有預約，沒有才照那一格的時間、姓名、電話、
-      生日月日、初診或回診、服務，把預約補建回來。生日的年份日曆上沒有，要問客人。時段已經被別人約走的，先打電話
-      和客人改時間。那一格標題開頭寫著已取消或「改期」的，不用補建。
-   2. 確認工作臺找得到這筆預約，日曆上也出現新的一格，才回卡片按 **標記已處理**。
+3. **先處理日曆上多出來的那幾格。** 它們的卡片標題是「診所自己的一筆預約現在讀不到」。補建的預約編號不一樣，所以清單上寫「有舊格」的
+   每一筆都會有一張；寫「沒有舊格」的不會有。由主管做，當天做完，順序不能換：
+   1. 到 Google 日曆打開那一格，看它是哪一種：
+      - 在「過去、系統補不回」清單上：**不要刪**，留到決策者寫的那一天。卡片按 **標記已處理**，這一格就做完了。
+      - 工作臺找得到這位客人同一個時間的預約（§4.5.1 補建的），或紙上寫了他改到別的時間：往下做。
+      - 都不是：漏掉了，這段時間在系統裡是空的，馬上補建。**平常看到這張卡片不要再新增預約，還原之後相反**；卡片不會提醒，
+        要先跟櫃台講清楚。照那一格的時間、姓名、電話、生日月日、初診或回診、服務填，生日的年份要問客人；時段已經被約走的，
+        打電話改時間。那一格標題開頭寫著已取消或「改期」的，不用補建。
+   2. 確認日曆上已經有這筆預約新的一格，才回卡片按 **標記已處理**。
    3. 最後才到 Google 日曆刪掉舊的那一格。
 4. **日曆上少了的那幾格：** 卡片寫預約在日曆被刪除時，先確認客人是不是在還原時間點之後取消的。還要來的，按
    **保留診所預約**，系統會把那一格寫回去；真的取消了，按 **取消這筆預約**。
@@ -903,7 +1065,8 @@ node scripts/recovery-clone-verify.mjs \
 6. 沒有卡片、比對卻說不同的：先看日曆那一格的標題。寫著已取消、工作臺卻還在的，是漏了重做的取消，在工作臺取消它。其他的
    讓那筆預約再變更一次，做法見 [日曆同步失敗](calendar-sync-failure.md)「操作步驟」
    第 4 步。回診提醒要重存那筆回診決定。
-7. 再跑一次 V6 的日曆比對。**算過：** `incomplete` 是 `false`、`violations` 是 0。不是 0 就回第 1 步看剩下哪幾筆。
+7. 再跑一次 V6 的日曆比對。**算過：** `incomplete` 是 `false`，而且剩下的每一筆差異都在簽收過的「過去、系統補不回」清單上；沒有那張清單的，
+   `violations` 就是 0。有清單以外的，回第 1 步看是哪幾筆，不要為了變成 0 去刪清單上的那幾格。那一格過了 30 天，比對就不會再算它。
 
 員工自己在日曆上建立、沒有我們標記的行程，比對不會算，系統也不會動。
 
@@ -918,7 +1081,7 @@ node scripts/recovery-clone-verify.mjs \
 - 任何改動備份設定、資料模型或 PITR 視窗之後。
 
 符合季度／上線 gate 的演練必須是**真的從 cloud backup／PITR 還原**，不是「確認
-備份檔存在」，也不是 Emulator logical copy。通過條件是 §4.4 的 V1～V6 全部
+備份檔存在」，也不是 Emulator logical copy。通過條件是 §4.4 的 V0～V6 全部
 通過，且**實際耗時記錄下來並與 §2 的 RTO 比較**。演練耗時超過 RTO，就代表 RTO
 是假的，要嘛改設計、要嘛改目標。
 
@@ -933,7 +1096,7 @@ node scripts/recovery-clone-verify.mjs \
 | 還原來源 | 每日備份（日期）/ PITR（時間點） |
 | 開始～可用耗時 | ____ 分鐘（目標 RTO ____） |
 | 資料遺失範圍 | ____（目標 RPO ____） |
-| V1～V6 | 各項通過／失敗 |
+| V0～V6 | 各項通過／失敗 |
 | 發現的問題 | |
 ```
 
