@@ -200,22 +200,68 @@ const onCalendar = (appointmentId: string) => {
     ? undefined
     : new Date(event.start!.dateTime).toISOString();
 };
+/** What is on the calendar now: the booking of each event, and which kind. */
+const onTheCalendar = () =>
+  [...google.values()]
+    .filter((event) => event.status !== 'cancelled')
+    .map((event) => {
+      const [, kind, owner] =
+        /^calendar_(history_|followup_)?(appointment_\w+?)(?:_\d{4}-.*)?$/u.exec(
+          fromCalendarEventId(event.id)
+        )!;
+      return {
+        id: event.id,
+        kind: kind === undefined ? 'main' : kind.slice(0, -1),
+        owner: owner!,
+        startsAt: new Date(event.start!.dateTime).toISOString(),
+        title: event['summary'] as string
+      };
+    });
 /** Our events whose booking this database does not have. */
 const orphans = async (db: Firestore) => {
-  const found: string[] = [];
-  for (const event of google.values()) {
-    if (event.status === 'cancelled') continue;
-    const owner =
-      /^calendar_(?:history_)?(appointment_\w+?)(?:_\d{4}-.*)?$/u.exec(
-        fromCalendarEventId(event.id)
-      )?.[1];
-    if (!(await db.doc(`appointments/${owner}`).get()).exists)
-      found.push(owner!);
-  }
-  return found.sort();
+  const found = [];
+  for (const event of onTheCalendar())
+    if (!(await db.doc(`appointments/${event.owner}`).get()).exists)
+      found.push(event);
+  return found;
 };
+const eventUrl = (id: string) => `https://calendar.invalid/events/${id}`;
+/** Deleted by hand in Google Calendar. */
+const deleteByHand = (id: string) => answer(eventUrl(id), { method: 'DELETE' });
 
 // ---- The services behind the buttons, on one database --------------------
+
+/** One more publication of the opening hours, on top of what is there. */
+async function publish(db: Firestore, draft: Schedule) {
+  const version = (await read(db, 'schedules/current'))?.[
+    'publishedVersion'
+  ] as number | undefined;
+  const expectedVersion = version ?? 0;
+  await new FirestoreScheduleRepository(db).publish({
+    draft,
+    expectedVersion,
+    slotGeneration: {
+      startDate: slotAt(now())
+        .slice(5, 13)
+        .replace(/(\d{4})(\d\d)/u, '$1-$2-'),
+      dayCount: 32
+    },
+    audit: {
+      ...MANAGER,
+      correlationId: `corr_schedule_drill_${expectedVersion}`,
+      source: 'api',
+      reasonCode: null,
+      policyVersion: null
+    },
+    requestedAt: now(),
+    idempotency: publishScheduleIdempotency({
+      key: `schedule_publish_drill_${expectedVersion}`,
+      actorId: MANAGER.actorId,
+      expectedVersion,
+      schedule: draft
+    })
+  });
+}
 
 function clinic(db: Firestore, name: string) {
   const ids = {
@@ -336,6 +382,41 @@ function clinic(db: Firestore, name: string) {
       );
       return appointmentId;
     },
+    /** From the list of patients, or as one from before the system. */
+    async followUp(
+      startsAt: string,
+      who:
+        | { readonly onBehalfPatientId: string }
+        | {
+            readonly preLaunchPatient: true;
+            readonly intake: {
+              readonly name: string;
+              readonly phone: string;
+              readonly birthDate: string;
+              readonly nationality: 'domestic' | 'foreign';
+            };
+          }
+    ) {
+      const { appointmentId } = await appointments.create(
+        {
+          idempotencyKey: key(),
+          slotId: slotAt(startsAt),
+          serviceId: 'service_snoring',
+          bookingKind: 'follow_up',
+          noticeChannel: 'phone',
+          ...who
+        },
+        FRONT_DESK
+      );
+      return appointmentId;
+    },
+    async comeBack(appointmentId: string, dueAt: string) {
+      await appointments.recordFollowUp(
+        appointmentId,
+        { idempotencyKey: key(), decision: 'required', ...dueOf(dueAt) },
+        FRONT_DESK
+      );
+    },
     async visit(appointmentId: string) {
       const command = () => ({ idempotencyKey: key() });
       await appointments.arrive(appointmentId, command(), FRONT_DESK);
@@ -380,6 +461,13 @@ async function wallMoment() {
 
 // ---- §4.5.1, first step: the lists, read from the old database ----------
 
+interface Listed {
+  readonly id: string;
+  readonly booking: DocumentData;
+  readonly patient: DocumentData;
+  readonly nationality: 'domestic' | 'foreign';
+  readonly hasOldEvent: boolean;
+}
 interface Lists {
   readonly deleted: readonly string[];
   readonly actions: readonly {
@@ -395,12 +483,15 @@ interface Lists {
     readonly id: string;
     readonly decision: DocumentData | undefined;
   }[];
-  readonly added: readonly {
-    readonly id: string;
-    readonly booking: DocumentData;
-    readonly patient: DocumentData;
-    readonly hasOldEvent: boolean;
-  }[];
+  readonly added: readonly Listed[];
+  /** New bookings that are over: the system can not take them again. */
+  readonly past: readonly Listed[];
+  /** New bookings that were cancelled: nothing to redo, one event to delete. */
+  readonly cancelled: readonly Listed[];
+  /** Of these two, the people the front desk has to telephone, and when to come. */
+  readonly toCall: readonly (Listed & { readonly dueAt?: string })[];
+  /** Whether the opening hours were published again. */
+  readonly schedule: Schedule | undefined;
 }
 
 async function listChanges(from: Firestore, to: Firestore): Promise<Lists> {
@@ -436,24 +527,62 @@ async function listChanges(from: Firestore, to: Firestore): Promise<Lists> {
       }
 
   const booked = await missing('appointments', 'createdAt');
-  const added = [];
+  const added: Listed[] = [];
+  const past: Listed[] = [];
+  const cancelled: Listed[] = [];
+  const toCall: (Listed & { dueAt?: string })[] = [];
   for (const { id, data } of booked) {
-    if (
-      !['confirmed', 'cancellation_requested', 'arrived'].includes(
-        text(data, 'status')
-      )
-    )
-      continue;
     const jobs = await rows(
       from.collection('outbox_jobs').where('appointmentId', '==', id)
     );
-    added.push({
+    const patientId = text(data, 'patientId');
+    // A follow-up does not carry the nationality; his first booking does.
+    const nationality = [
+      data,
+      ...(
+        await rows(
+          from.collection('appointments').where('patientId', '==', patientId)
+        )
+      ).map((row) => row.data)
+    ].find((row) => row['intakeNationality'] !== undefined);
+    const listed: Listed = {
       id,
       booking: data,
-      patient: (await read(from, `patients/${text(data, 'patientId')}`))!,
+      patient: (await read(from, `patients/${patientId}`))!,
+      nationality: text(nationality, 'intakeNationality') as 'domestic',
       hasOldEvent: jobs.some((job) => job.data['status'] === 'completed')
-    });
+    };
+    if (
+      ['confirmed', 'cancellation_requested', 'arrived'].includes(
+        text(data, 'status')
+      )
+    ) {
+      added.push(listed);
+      continue;
+    }
+    if (data['status'] === 'completed') {
+      past.push(listed);
+      const decision = await read(from, `follow_ups/${id}`);
+      const state = await read(from, `patient_follow_up_states/${patientId}`);
+      if (
+        decision?.['decision'] === 'required' &&
+        state?.['activeFollowUpAppointmentId'] === undefined
+      )
+        toCall.push({ ...listed, dueAt: text(decision, 'dueAt') });
+    }
+    if (data['status'] === 'cancelled') cancelled.push(listed);
+    // The clinic cancelled it, and nobody has told the patient yet.
+    const contact = data['contact'] as DocumentData | undefined;
+    if (contact?.['reason'] === 'cancelled' && !contact['settledAt'])
+      toCall.push(listed);
   }
+  const removed = audits
+    .filter(({ data }) =>
+      ['appointment_deleted', 'appointment_cancelled'].includes(
+        text(data, 'action')
+      )
+    )
+    .map(({ data }) => text(data, 'resourceId'));
   /** The bookings the point already had, and this happened to since. */
   const changed = (action: string) =>
     [
@@ -465,8 +594,10 @@ async function listChanges(from: Firestore, to: Firestore): Promise<Lists> {
     ].filter((id) => !booked.some((booking) => booking.id === id));
   const moved = [];
   for (const id of changed('appointment_rescheduled')) {
+    if (removed.includes(id)) continue;
     const startsAt = text(await read(from, `appointments/${id}`), 'startsAt');
-    moved.push({ id, startsAt });
+    if (startsAt !== text(await read(to, `appointments/${id}`), 'startsAt'))
+      moved.push({ id, startsAt });
   }
   const visited = [];
   for (const id of changed('appointment_completed'))
@@ -476,6 +607,12 @@ async function listChanges(from: Firestore, to: Firestore): Promise<Lists> {
     moved,
     visited,
     added,
+    past,
+    cancelled,
+    toCall,
+    schedule: audits.some(({ data }) => data['action'] === 'schedule_published')
+      ? ((await read(from, 'schedules/current'))!['schedule'] as Schedule)
+      : undefined,
     actions: [
       ...retention.map(({ data }) => ({
         at: text(data, 'at'),
@@ -504,6 +641,12 @@ async function listChanges(from: Firestore, to: Firestore): Promise<Lists> {
 async function redoRemovals(to: Clinic, lists: Lists) {
   for (const { action, target, data } of lists.actions) {
     if (lists.deleted.includes(target)) continue;
+    // Not in the new database: a new booking that was cancelled, or a new
+    // patient, whose hold is set again once he has been put back.
+    const where = action.startsWith('appointment_')
+      ? 'appointments'
+      : 'patients';
+    if ((await read(to.db, `${where}/${target}`)) === undefined) continue;
     const command = { idempotencyKey: key(), patientId: target };
     if (action === 'appointment_deleted')
       await to.appointments.delete(
@@ -514,6 +657,12 @@ async function redoRemovals(to: Clinic, lists: Lists) {
         }),
         RELOGIN,
         MANAGER
+      );
+    else if (action === 'appointment_cancelled')
+      await to.appointments.cancel(
+        target,
+        { idempotencyKey: key() },
+        FRONT_DESK
       );
     else if (action === 'archive')
       await to.retention.archive(command, RELOGIN, MANAGER);
@@ -563,6 +712,39 @@ async function redoPermanentDeletions(
       MANAGER
     );
     expect(await read(to.db, `patients/${patientId}`)).toBeUndefined();
+  }
+}
+
+/** What the clinic opened since goes first: bookings were moved there. */
+async function publishOpenings(to: Clinic, lists: Lists) {
+  if (lists.schedule === undefined) return;
+  const current = (await read(to.db, 'schedules/current'))![
+    'schedule'
+  ] as Schedule;
+  await publish(to.db, {
+    ...current,
+    dateExceptions: lists.schedule.dateExceptions.filter(
+      ({ kind }) => kind === 'extra_open'
+    )
+  });
+}
+
+/** The hold of a patient who was new after the point. */
+async function redoNewHolds(to: Clinic, from: Firestore, lists: Lists) {
+  for (const { action, target, data } of lists.actions) {
+    if (action !== 'legal_hold' || lists.deleted.includes(target)) continue;
+    if ((await read(to.db, `patients/${target}`)) !== undefined) continue;
+    const patient = (await read(from, `patients/${target}`))!;
+    await to.retention.setLegalHold(
+      {
+        idempotencyKey: key(),
+        patientId: (await samePerson(to.db, patient))!,
+        hold: (data['result'] as { legalHold: boolean }).legalHold,
+        reasonCode: text(data, 'reasonCode')
+      },
+      RELOGIN,
+      MANAGER
+    );
   }
 }
 
@@ -621,10 +803,18 @@ async function sameBooking(db: Firestore, listed: Lists['added'][number]) {
   return undefined;
 }
 
+const intakeOf = ({ patient, nationality }: Listed) => ({
+  name: text(patient, 'name'),
+  phone: text(patient, 'phoneDigits'),
+  birthDate: text(patient, 'birthMonthDay'),
+  nationality
+});
+
 async function redoBookings(to: Clinic, lists: Lists) {
   for (const listed of lists.added) {
     if ((await sameBooking(to.db, listed)) !== undefined) continue;
-    const { booking, patient } = listed;
+    const { booking } = listed;
+    const known = await samePerson(to.db, listed.patient);
     await to.appointments.create(
       CreateAppointmentRequestSchema.parse({
         idempotencyKey: key(),
@@ -632,16 +822,12 @@ async function redoBookings(to: Clinic, lists: Lists) {
         serviceId: text(booking, 'itemId'),
         bookingKind: booking['bookingKind'] as unknown,
         noticeChannel: 'phone',
-        ...(booking['bookingKind'] === 'follow_up'
-          ? { onBehalfPatientId: await samePerson(to.db, patient) }
-          : {
-              intake: {
-                name: patient['name'] as unknown,
-                phone: patient['phoneDigits'] as unknown,
-                birthDate: patient['birthMonthDay'] as unknown,
-                nationality: booking['intakeNationality'] as unknown
-              }
-            })
+        ...(booking['bookingKind'] !== 'follow_up'
+          ? { intake: intakeOf(listed) }
+          : known === undefined
+            ? // Seen after the point, so the new database never saw him.
+              { preLaunchPatient: true, intake: intakeOf(listed) }
+            : { onBehalfPatientId: known })
       }),
       FRONT_DESK
     );
@@ -674,13 +860,19 @@ async function unexplainedJobs(
       // Rebuilt a moment ago: only the time on the paper can be compared.
       if (
         shown === undefined &&
-        lists.added.some(
-          (listed) => listed.booking['startsAt'] === booking['startsAt']
-        )
+        [
+          ...lists.added.map((listed) => text(listed.booking, 'startsAt')),
+          ...lists.toCall.map((listed) => listed.dueAt)
+        ].includes(text(booking, 'startsAt'))
       )
         continue;
       const listed = lists.moved.find((move) => move.id === id);
-      if (redone.has(id) && listed?.startsAt === booking['startsAt']) continue;
+      if (
+        redone.has(id) &&
+        (listed?.startsAt === booking['startsAt'] ||
+          booking['status'] === 'cancelled')
+      )
+        continue;
       unexplained.push(`${id}: ${text(booking, 'startsAt')}, not ${shown}`);
     }
   return unexplained;
@@ -708,7 +900,11 @@ const ids = {
   held: '',
   removed: '',
   moved: '',
-  visited: ''
+  visited: '',
+  movedTwice: '',
+  movedThenCancelled: '',
+  movedAndBack: '',
+  closedDay: ''
 };
 const people = { deleted: '', archived: '', held: '' };
 const drill = {} as {
@@ -717,13 +913,38 @@ const drill = {} as {
   unexplained: string[];
   deadLetters: number[];
   v6: Record<string, number>;
-  v6Orphans: string[];
+  v6Orphans: Awaited<ReturnType<typeof orphans>>;
+  extraMoves: string[];
+  publishAtOnce: string;
   cards: Awaited<ReturnType<typeof openCards>>;
   final: Record<string, number>;
   finalCards: Awaited<ReturnType<typeof openCards>>;
+  whenThePastIsCleared: Record<string, number>;
 };
 const DUE_AT = '2030-01-16T07:15:00.000Z';
 const MOVED_TO = '2030-01-10T06:00:00.000Z';
+const SEEN_DUE_AT = '2030-01-17T07:15:00.000Z';
+const BOOKED_DUE_AT = '2030-01-18T07:15:00.000Z';
+/** Saturday 2030-01-12 closes; Sunday morning opens for the people of it. */
+const CLOSED_DAY = 10;
+const OPENED: Schedule = {
+  ...SCHEDULE,
+  dateExceptions: [
+    {
+      date: '2030-01-13',
+      kind: 'extra_open',
+      intervals: [{ startLocalTime: '10:00', endLocalTime: '11:30' }]
+    }
+  ]
+};
+const CLOSED: Schedule = {
+  ...OPENED,
+  dateExceptions: [
+    { date: '2030-01-12', kind: 'closed' },
+    ...OPENED.dateExceptions
+  ]
+};
+const OPENED_AT = '2030-01-13T02:00:00.000Z';
 
 /** A clinic with history, up to the restore point. */
 async function beforeThePoint(from: Clinic) {
@@ -740,30 +961,7 @@ async function beforeThePoint(from: Clinic) {
   await from.db
     .doc(`calendar_pilot_sources/${C1_SYNTHETIC_CALENDAR_SOURCE_ID}`)
     .set({ displayName: 'synthetic source' });
-  await new FirestoreScheduleRepository(from.db).publish({
-    draft: SCHEDULE,
-    expectedVersion: 0,
-    slotGeneration: {
-      startDate: slotAt(now())
-        .slice(5, 13)
-        .replace(/(\d{4})(\d\d)/u, '$1-$2-'),
-      dayCount: 32
-    },
-    audit: {
-      ...MANAGER,
-      correlationId: 'corr_schedule_drill_001',
-      source: 'api',
-      reasonCode: null,
-      policyVersion: null
-    },
-    requestedAt: now(),
-    idempotency: publishScheduleIdempotency({
-      key: 'schedule_publish_drill_0001',
-      actorId: MANAGER.actorId,
-      expectedVersion: 0,
-      schedule: SCHEDULE
-    })
-  });
+  await publish(from.db, SCHEDULE);
 
   ids.deleted = await from.book(slot(-50, '1200'), '合成林刪除', '0912000001');
   people.deleted = await patientOf(from.db, ids.deleted);
@@ -794,6 +992,26 @@ async function beforeThePoint(from: Clinic) {
       `09120001${String(index).padStart(2, '0')}`
     );
   ids.visited = await from.book(slot(0, '1200'), '合成周看診', '0912000007');
+  ids.movedTwice = await from.book(
+    slot(2, '1400'),
+    '合成鄭改兩次',
+    '0912000008'
+  );
+  ids.movedThenCancelled = await from.book(
+    slot(3, '1400'),
+    '合成王改完取消',
+    '0912000009'
+  );
+  ids.movedAndBack = await from.book(
+    slot(4, '1400'),
+    '合成馮改走改回',
+    '0912000010'
+  );
+  ids.closedDay = await from.book(
+    slot(CLOSED_DAY, '1200'),
+    '合成褚休診',
+    '0912000011'
+  );
   await from.drain();
   await from.syncCalendar();
 
@@ -847,23 +1065,74 @@ async function afterThePoint(from: Clinic) {
     { idempotencyKey: key(), targetSlotId: slotAt(MOVED_TO) },
     FRONT_DESK
   );
-  // Seen today, told to come back, and booked again on the spot.
-  await from.visit(ids.visited);
-  await from.appointments.recordFollowUp(
-    ids.visited,
-    { idempotencyKey: key(), decision: 'required', ...dueOf(DUE_AT) },
+  const move = async (id: string, targetSlotId: string) => {
+    await from.appointments.reschedule(
+      id,
+      { idempotencyKey: key(), targetSlotId },
+      FRONT_DESK
+    );
+    await from.drain();
+  };
+  await move(ids.movedTwice, slot(2, '1500'));
+  await move(ids.movedTwice, slot(2, '1600'));
+  await move(ids.movedThenCancelled, slot(3, '1500'));
+  await from.appointments.cancel(
+    ids.movedThenCancelled,
+    { idempotencyKey: key() },
     FRONT_DESK
   );
-  await from.appointments.create(
+  await move(ids.movedAndBack, slot(4, '1500'));
+  await move(ids.movedAndBack, slot(4, '1400'));
+  // A day closes, and its booking goes to a morning opened for it.
+  await publish(from.db, OPENED);
+  await move(ids.closedDay, slotAt(OPENED_AT));
+  await publish(from.db, CLOSED);
+
+  // Seen today, told to come back, and booked again on the spot.
+  await from.visit(ids.visited);
+  await from.comeBack(ids.visited, DUE_AT);
+  await from.followUp(DUE_AT, {
+    onBehalfPatientId: await patientOf(old, ids.visited)
+  });
+  // The same for somebody new today, and for one who has not booked it yet.
+  const seen = await from.book(slot(0, '1230'), '合成新客要回診', '0912000204');
+  await from.visit(seen);
+  await from.comeBack(seen, SEEN_DUE_AT);
+  const again = await from.book(
+    slot(0, '1300'),
+    '合成新客已約回診',
+    '0912000205'
+  );
+  await from.visit(again);
+  await from.comeBack(again, BOOKED_DUE_AT);
+  await from.followUp(BOOKED_DUE_AT, {
+    onBehalfPatientId: await patientOf(old, again)
+  });
+  // New, and put on hold; new, and cancelled by the clinic; new, and moved.
+  const held = await from.book(slot(9, '1330'), '合成新客保全', '0912000206');
+  await from.retention.setLegalHold(
     {
       idempotencyKey: key(),
-      slotId: slotAt(DUE_AT),
-      serviceId: 'service_snoring',
-      bookingKind: 'follow_up',
-      noticeChannel: 'front_desk',
-      onBehalfPatientId: await patientOf(old, ids.visited)
+      patientId: await patientOf(old, held),
+      hold: true,
+      reasonCode: 'other'
     },
+    RELOGIN,
+    MANAGER
+  );
+  const cancelled = await from.book(
+    slot(9, '1400'),
+    '合成新客被取消',
+    '0912000207'
+  );
+  await from.appointments.cancel(
+    cancelled,
+    { idempotencyKey: key(), changeRequestedBy: 'clinic' },
     FRONT_DESK
+  );
+  await move(
+    await from.book(slot(9, '1430'), '合成新客改期', '0912000208'),
+    slot(9, '1500')
   );
   wait(1);
   await from.book(slot(9, '1200'), '合成新客甲', '0912000201');
@@ -921,11 +1190,36 @@ async function runDrill() {
 
   // Steps 7.4 and 7.5: open for a short while and redo it all.
   await to.maintenance('open', new Date(clock + 120 * MINUTE).toISOString());
-  await redoRemovals(to, drill.lists);
-  await redoPermanentDeletions(to, old, drill.lists);
+  // The final hours at once are refused: a booking is still on the closed day.
+  drill.publishAtOnce = await publish(restored, drill.lists.schedule!).then(
+    () => 'published',
+    (error: unknown) => (error as { code: string }).code
+  );
+  await publishOpenings(to, drill.lists);
   await redoMoves(to, drill.lists);
+  await redoRemovals(to, drill.lists);
+  await publish(restored, drill.lists.schedule!);
+  await redoPermanentDeletions(to, old, drill.lists);
   await redoVisits(to, drill.lists);
+  // Marked first: a rebuilt booking gets an event that looks the same.
+  for (const { id } of drill.lists.added.filter((row) => row.hasOldEvent)) {
+    const eventId = calendarEventIdForAppointment(id);
+    const event = google.get(eventId);
+    if (event !== undefined && event.status !== 'cancelled')
+      await answer(eventUrl(eventId), {
+        method: 'PATCH',
+        body: JSON.stringify({ summary: `舊 ${event['summary'] as string}` })
+      });
+  }
   await redoBookings(to, drill.lists);
+  await redoNewHolds(to, old, drill.lists);
+  // The front desk telephones, and books whoever has to come back.
+  for (const listed of drill.lists.toCall)
+    if (listed.dueAt !== undefined)
+      await to.followUp(listed.dueAt, {
+        preLaunchPatient: true,
+        intake: intakeOf(listed)
+      });
 
   // Step 7.6, V5: one synthetic visit today, one booked and cancelled.
   const today = await to.book(slot(0, '1700'), '合成驗證甲', '0912000301');
@@ -954,6 +1248,7 @@ async function runDrill() {
   wait(15);
 
   // V6, and which ones: the calendar has them, the database does not.
+  drill.extraMoves = [];
   drill.v6 = await violations(to);
   drill.v6Orphans = await orphans(restored);
 
@@ -965,6 +1260,8 @@ async function runDrill() {
   for (const listed of drill.lists.added.filter((row) => row.hasOldEvent)) {
     const rebuilt = await sameBooking(restored, listed);
     if (rebuilt === undefined || onCalendar(rebuilt) === undefined) continue;
+    const eventId = calendarEventIdForAppointment(listed.id);
+    expect(google.get(eventId)!['summary']).toMatch(/^舊 /u);
     const card = drill.cards.find(
       ({ appointmentId }) => appointmentId === listed.id
     );
@@ -975,15 +1272,44 @@ async function runDrill() {
       { idempotencyKey: key(), expectedVersion: card.expectedVersion },
       MANAGER
     );
-    await answer(
-      `https://calendar.invalid/events/${calendarEventIdForAppointment(listed.id)}`,
-      { method: 'DELETE' }
+    await deleteByHand(eventId);
+  }
+  // Not to be redone: settle the card. The event of a cancelled booking goes,
+  // the one of a visit that is over stays.
+  for (const listed of [...drill.lists.past, ...drill.lists.cancelled]) {
+    const card = drill.cards.find(
+      ({ appointmentId }) => appointmentId === listed.id
+    )!;
+    await to.review.reviewCandidate(
+      card.candidateId,
+      'reject',
+      { idempotencyKey: key(), expectedVersion: card.expectedVersion },
+      MANAGER
     );
+    if (drill.lists.cancelled.includes(listed))
+      await deleteByHand(calendarEventIdForAppointment(listed.id));
+  }
+  // §6 step 6: a "moved" event the history of the booking does not know, and
+  // the reminder of a visit this database does not have.
+  for (const event of onTheCalendar()) {
+    const owner = await read(restored, `appointments/${event.owner}`);
+    const known = (owner?.['calendarRescheduledFrom'] ?? []) as string[];
+    if (event.kind === 'history' && !known.includes(event.startsAt)) {
+      drill.extraMoves.push(event.title.slice(0, 2));
+      await deleteByHand(event.id);
+    }
+    if (event.kind === 'followup' && owner === undefined)
+      await deleteByHand(event.id);
   }
   wait(15);
   await to.syncCalendar();
   drill.final = await violations(to);
   drill.finalCards = await openCards(to);
+  // The day the decision maker wrote down has come.
+  for (const { id } of drill.lists.past)
+    await deleteByHand(calendarEventIdForAppointment(id));
+  wait(15);
+  drill.whenThePastIsCleared = await violations(to);
 }
 
 beforeAll(async () => {
@@ -1009,17 +1335,23 @@ describe('the restore runbook, followed once from stop to calendar', () => {
   it('passes V1 to V3 on the copy and lists everything after the point', () => {
     expect(drill.report.overall).toBe('PASS');
     expect(drill.report.checks.V1.collections['appointments']).toEqual({
-      expected: 14,
-      actual: 14
+      expected: 18,
+      actual: 18
     });
     expect(drill.lists.deleted).toEqual([people.deleted]);
     expect(drill.lists.actions.map(({ action }) => action)).toEqual([
       'permanent_delete',
       'archive',
       'legal_hold',
-      'appointment_deleted'
+      'appointment_deleted',
+      'appointment_cancelled',
+      'legal_hold',
+      'appointment_cancelled'
     ]);
-    expect(drill.lists.moved).toEqual([{ id: ids.moved, startsAt: MOVED_TO }]);
+    expect(
+      drill.lists.moved.map(({ id }) => id).sort(),
+      'moved and back is where it was'
+    ).toEqual([ids.moved, ids.movedTwice, ids.closedDay].sort());
     expect(
       drill.lists.added.map(({ patient, hasOldEvent }) => [
         patient['name'],
@@ -1027,6 +1359,9 @@ describe('the restore runbook, followed once from stop to calendar', () => {
       ])
     ).toEqual([
       ['合成周看診', true],
+      ['合成新客已約回診', true],
+      ['合成新客保全', true],
+      ['合成新客改期', true],
       ['合成新客甲', true],
       ['合成新客乙', true],
       ['合成新客丙', false]
@@ -1047,7 +1382,7 @@ describe('the restore runbook, followed once from stop to calendar', () => {
       startsAt: MOVED_TO
     });
     expect(onCalendar(ids.moved)).toBe(MOVED_TO);
-    expect(drill.unexplained).toEqual([]);
+    expect(drill.unexplained.join()).toBe('');
     expect(drill.deadLetters).toEqual([0, 0]);
   });
 
@@ -1072,19 +1407,89 @@ describe('the restore runbook, followed once from stop to calendar', () => {
       expect(onCalendar(id)).toBeUndefined();
   });
 
-  it('explains every difference of V6, and has none after §6', async () => {
-    const replaced = drill.lists.added
-      .filter(({ hasOldEvent }) => hasOldEvent)
-      .map(({ id }) => id);
-    expect(drill.v6Orphans).toEqual([...replaced].sort());
-    expect(drill.v6).toEqual({ no_orphan_events: replaced.length });
+  it('telephones the new client who was told to come back', async () => {
+    expect(drill.lists.toCall.map(({ patient }) => patient['name'])).toEqual([
+      '合成新客要回診',
+      '合成新客被取消'
+    ]);
+    const booking = (
+      await rows(
+        restored.collection('appointments').where('startsAt', '==', SEEN_DUE_AT)
+      )
+    )[0]!;
+    expect(booking.data).toMatchObject({
+      bookingKind: 'follow_up',
+      status: 'confirmed'
+    });
+    expect(onCalendar(booking.id)).toBe(SEEN_DUE_AT);
+  });
+
+  it('books the follow-up of a new client who was seen the same day', async () => {
+    const listed = drill.lists.added.find(
+      ({ patient }) => patient['name'] === '合成新客已約回診'
+    )!;
+    const id = (await sameBooking(restored, listed))!;
+    expect(await read(restored, `appointments/${id}`)).toMatchObject({
+      bookingKind: 'follow_up',
+      startsAt: BOOKED_DUE_AT
+    });
+  });
+
+  it('holds the new client again', async () => {
+    const [patient] = await rows(
+      restored.collection('patients').where('name', '==', '合成新客保全')
+    );
+    expect(patient?.data).toMatchObject({ legalHold: true });
+  });
+
+  it('closes the day after its booking moved to the morning opened for it', async () => {
+    expect(drill.publishAtOnce).toBe('SCHEDULE_ORPHANS_APPOINTMENTS');
+    expect((await read(restored, 'schedules/current'))!['schedule']).toEqual(
+      (await read(old, 'schedules/current'))!['schedule']
+    );
+    expect(onCalendar(ids.closedDay)).toBe(OPENED_AT);
+  });
+
+  it('ends with the booking that moved twice, and the one cancelled after', async () => {
+    expect(onCalendar(ids.movedTwice)).toBe(
+      (await read(old, `appointments/${ids.movedTwice}`))!['startsAt']
+    );
+    expect(
+      await read(restored, `appointments/${ids.movedThenCancelled}`)
+    ).toMatchObject({ status: 'cancelled' });
+    // Twice, cancelled, there and back, and the new booking that moved.
+    expect(drill.extraMoves).toEqual(Array(4).fill('改期'));
+  });
+
+  it('explains every difference of V6, and has none left but the past', async () => {
+    const replaced = drill.lists.added.filter((row) => row.hasOldEvent);
+    const { past, cancelled } = drill.lists;
+    expect(
+      drill.v6Orphans
+        .filter(({ kind }) => kind === 'main')
+        .map(({ owner }) => owner)
+        .sort()
+    ).toEqual([...replaced, ...past, ...cancelled].map(({ id }) => id).sort());
+    // Plus the "moved" event of the new booking, and the reminder of the visit
+    // of today; the three moved bookings of before have one each too many.
+    expect(drill.v6).toEqual({
+      no_orphan_events: replaced.length + past.length + cancelled.length + 1,
+      reschedule_events: 3,
+      follow_up_events: 1
+    });
     expect(
       drill.cards
         .map(({ kind, appointmentId }) => `${kind} ${appointmentId}`)
         .sort()
-    ).toEqual(replaced.map((id) => `unmatched ${id}`).sort());
-    expect(drill.final).toEqual({});
-    expect(await orphans(restored)).toEqual([]);
+    ).toEqual(
+      [...replaced, ...past, ...cancelled]
+        .map(({ id }) => `unmatched ${id}`)
+        .sort()
+    );
+    // What stays is what the decision maker signed for, until that day.
+    expect(drill.final).toEqual({ no_orphan_events: past.length });
+    expect((await orphans(restored)).length).toBe(0);
     expect(drill.finalCards).toEqual([]);
+    expect(drill.whenThePastIsCleared).toEqual({});
   });
 });
