@@ -7,10 +7,11 @@ import {
   Query,
   WriteBatch
 } from 'firebase-admin/firestore';
+import { afterAll, afterEach } from 'vitest';
 
 /**
  * Loaded before every emulator test. Two things throw here that nothing in a
- * result shows:
+ * result shows, and fail the test even when the API catches what is thrown:
  *
  * - While the body of a Firestore transaction runs, a read or a write that goes
  *   around that transaction, or a second transaction. Such a read is not
@@ -25,6 +26,25 @@ import {
 const body = new AsyncLocalStorage<true>();
 /** Inside a direct write that was already allowed: the SDK commits a batch. */
 const allowed = new AsyncLocalStorage<true>();
+
+/** What was refused since the last test, whoever caught the error. */
+const refused: string[] = [];
+function refuse(message: string): never {
+  refused.push(message);
+  throw new Error(message);
+}
+
+/** Only for the tests of this guard: what it refused, taken off the list. */
+export const takeRefused = (): string[] => refused.splice(0);
+
+// The API may log an error and go on, or answer something else instead.
+const failIfRefused = (): void => {
+  const messages = takeRefused();
+  if (messages.length > 0) throw new Error(messages.join('\n'));
+};
+afterEach(failIfRefused);
+// What runs on after the last test of a file.
+afterAll(failIfRefused);
 
 /** Single documents that nothing else has to agree with: file → collection. */
 const ON_ITS_OWN: ReadonlySet<string> = new Set([
@@ -102,9 +122,7 @@ for (const [methods, writes] of [
           function (...args) {
             const call = `${prototype.constructor.name}.${name}()`;
             if (body.getStore() === true)
-              throw new Error(
-                `${call} inside a transaction does not go through it.`
-              );
+              refuse(`${call} inside a transaction does not go through it.`);
             const caller =
               writes && allowed.getStore() !== true ? apiCaller() : undefined;
             if (caller !== undefined) {
@@ -114,7 +132,7 @@ for (const [methods, writes] of [
                   ? `${this.parent.id}/patient_search`
                   : this.parent.id;
               if (!ON_ITS_OWN.has(`${caller} ${collection}`))
-                throw new Error(
+                refuse(
                   `${call} on ${collection} in ${caller} is outside any transaction.`
                 );
             }
@@ -130,7 +148,7 @@ wrap(
   (original) =>
     function (work, ...rest) {
       if (body.getStore() === true)
-        throw new Error(
+        refuse(
           'Firestore.runTransaction() inside a transaction: pass that one on.'
         );
       return original.call(

@@ -26,6 +26,7 @@ import {
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
 import { OPEN_STATUSES, type Schedule } from '@beauessence/domain';
+import { asSomeoneElse } from '../helpers/strict-transactions.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 const projectId = LOCAL_FIREBASE_PROJECT_ID;
@@ -443,7 +444,9 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
           // Start the booking while the publication holds its reads and has
           // buffered its writes, and give it a bounded window to commit. A transaction that pessimistically
           // blocks it is also a valid outcome, so do not wait forever.
-          const started = bookings.reserve(bookingRequest());
+          const started = asSomeoneElse(() =>
+            bookings.reserve(bookingRequest())
+          );
           booking = started;
           await Promise.race([
             started.then(

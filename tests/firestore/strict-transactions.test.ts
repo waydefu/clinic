@@ -12,7 +12,7 @@ import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
-import { asSomeoneElse } from '../helpers/strict-transactions.js';
+import { asSomeoneElse, takeRefused } from '../helpers/strict-transactions.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
@@ -38,6 +38,44 @@ afterAll(async () => {
 
 const probe = () => db.collection(COLLECTION).doc('one');
 
+/** As if somebody had taken the transaction out of the repository. */
+const createWithout = () => {
+  const loose = new Proxy(db, {
+    get(target, name) {
+      if (name === 'runTransaction')
+        return (work: (transaction: unknown) => Promise<unknown>) =>
+          work({
+            get: (from: { get(): unknown }) => from.get(),
+            create: (to: { create(data: unknown): unknown }, data: unknown) =>
+              to.create(data)
+          });
+      const value: unknown = Reflect.get(target, name, target);
+      return typeof value === 'function'
+        ? (value.bind(target) as unknown)
+        : value;
+    }
+  });
+  const audit = {
+    actorId: 'actor_manager_001',
+    actorRole: 'manager',
+    correlationId: 'corr_strict',
+    source: 'api' as const,
+    reasonCode: null,
+    policyVersion: null
+  };
+  return new FirestoreConsultantRepository(loose).create({
+    consultantId: 'consultant_strict',
+    displayName: '林虛構',
+    requestedAt: '2030-01-02T04:00:00.000Z',
+    audit,
+    idempotency: createConsultantIdempotency({
+      key: 'strict-create-0001',
+      actorId: audit.actorId,
+      displayName: '林虛構'
+    })
+  });
+};
+
 describe('what goes around a running transaction', () => {
   it.each<[string, (transaction: Transaction) => Promise<unknown>]>([
     ['a document read', () => probe().get()],
@@ -54,6 +92,9 @@ describe('what goes around a running transaction', () => {
         await around(transaction);
       })
     ).rejects.toThrow('inside a transaction');
+    expect(takeRefused()).toEqual([
+      expect.stringContaining('inside a transaction')
+    ]);
     expect((await probe().get()).exists).toBe(false);
   });
 
@@ -73,42 +114,27 @@ describe('what the API writes outside any transaction', () => {
   });
 
   it('throws', async () => {
-    // As if somebody had taken the transaction out of the repository.
-    const loose = new Proxy(db, {
-      get(target, name) {
-        if (name === 'runTransaction')
-          return (work: (transaction: unknown) => Promise<unknown>) =>
-            work({
-              get: (from: { get(): unknown }) => from.get(),
-              create: (to: { create(data: unknown): unknown }, data: unknown) =>
-                to.create(data)
-            });
-        const value: unknown = Reflect.get(target, name, target);
-        return typeof value === 'function'
-          ? (value.bind(target) as unknown)
-          : value;
-      }
-    });
-    const audit = {
-      actorId: 'actor_manager_001',
-      actorRole: 'manager',
-      correlationId: 'corr_strict',
-      source: 'api' as const,
-      reasonCode: null,
-      policyVersion: null
-    };
-    await expect(
-      new FirestoreConsultantRepository(loose).create({
-        consultantId: 'consultant_strict',
-        displayName: '林虛構',
-        requestedAt: '2030-01-02T04:00:00.000Z',
-        audit,
-        idempotency: createConsultantIdempotency({
-          key: 'strict-create-0001',
-          actorId: audit.actorId,
-          displayName: '林虛構'
-        })
-      })
-    ).rejects.toThrow('outside any transaction');
+    await expect(createWithout()).rejects.toThrow('outside any transaction');
+    expect(takeRefused()).toEqual([
+      expect.stringContaining('outside any transaction')
+    ]);
+  });
+});
+
+// 本體把錯都接住了，自己不會失敗；只有每個測試跑完後的檢查，能讓它照 it.fails 說的失敗。
+describe('an error the API catches and goes on from', () => {
+  it.fails.each<[string, () => Promise<unknown>]>([
+    ['a read', () => db.runTransaction(() => probe().get())],
+    [
+      'a second transaction',
+      () => db.runTransaction(() => db.runTransaction(() => probe().get()))
+    ],
+    ['a write outside any transaction', createWithout]
+  ])('fails the test all the same: %s', async (_name, call) => {
+    try {
+      await call();
+    } catch {
+      // Logged, or answered with something else.
+    }
   });
 });
