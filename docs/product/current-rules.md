@@ -309,7 +309,7 @@
 - **每列寫什麼**：客人、電話、為什麼要聯絡、上次結果、下次哪天打、誰在追。結果只有聯絡到、沒接、之後再打、不要再聯絡四種。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
 - **說好哪天再打**：今天的標「約好今天打」，過了還沒打的標「約好的日子過了」，之後的收在「之後再打」；日期寫「下次打電話」。（[SMALL-LEFTOVERS-2026-12-27](phase-1-decision-register.md#small-leftovers-2026-12-27-工作臺以前記下的小瑕疵一次清完)）
 - **何時結束**：聯絡到就結束，沒接與之後再打會留著；同一筆預約只留最新一件；新舊時間都過了還沒聯絡到，自動以「沒聯絡到」結束（約好改天再打的看下一條）。客人自己改期或取消、打電話來改、已到診，也一併結束（以上待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
-- **約好改天再打的**：留到約好的那一天，不因為原本的預約時間過了就消失；每列寫出上次聯絡時間。一直沒聯絡到而自動結束的，記「沒聯絡到」。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **約好改天再打的**：留到約好的那一天，不因為原本的預約時間過了就消失；每列寫出上次聯絡時間。一直沒聯絡到而自動結束的，記「沒聯絡到」；打過的寫出上次結果，例如「沒聯絡到，上次 1月3日 沒接」。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **「不要再聯絡」**：只結束那一件，之後診所再改期仍會列出（待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
 - **誰在追**：預設是那筆預約的諮詢師，可以改；停用一位諮詢師時，列出他手上的客人一次轉交（待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
 - **誰在追不能改回沒有人**：已經有諮詢師在追的，只能換成另一位，不能改回「還沒指派」；本來就沒有人的照樣顯示「還沒指派」。程式還沒改好，完成前畫面仍可以選。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
@@ -352,7 +352,7 @@
 
 - **暫停時**：客人預約頁整個停用；已登入的員工可以看，不能改。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
 - **暫停時的細節**：新增、修改、日曆審核與登入都停用；員工仍可登出，但登出會結束這個帳號在所有裝置上的登入，暫停結束前不能再登入（以上待確認）。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
-- **暫停時寫什麼**：客人頁寫「目前暫停線上預約，請來電 02-2577-1314。」；工作臺頂端寫「預約頁暫停中，現在只能看、不能改」。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **暫停時寫什麼**：客人頁寫「目前暫停線上預約，請來電 02-2577-1314。」，這時按送出也寫這一句，不寫成不確定有沒有約成；工作臺頂端寫「預約頁暫停中，現在只能看、不能改」。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 
 ### 用量、匯出與封存頁
 
@@ -956,7 +956,7 @@ a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診�
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
 9b50915acdd2 owner-answers-2026-12-27-已記錄瑕疵的收尾負責人的答覆
-b13545e53d1a owner-answers-2026-12-28-預約客人資料與上線前的題目
+2bda44b79824 owner-answers-2026-12-28-預約客人資料與上線前的題目
 d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
