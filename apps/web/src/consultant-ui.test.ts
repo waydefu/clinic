@@ -139,7 +139,7 @@ describe('who can still change the consultant', () => {
     }
   );
 
-  it.each(['completed', 'cancelled', 'no_show', 'cancellation_requested'])(
+  it.each(['completed', 'cancelled', 'no_show'])(
     'shows only the name once the appointment is %s',
     (status) => {
       const html = cellFor(

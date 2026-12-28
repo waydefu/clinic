@@ -209,7 +209,8 @@ describe('every field of a request counts', () => {
         consultantId: 'consultant_b',
         noticeChannel: 'front_desk',
         preLaunchPatient: true,
-        calendarCandidateId: 'candidate_001'
+        calendarCandidateId: 'candidate_001',
+        staffNote: { noteTags: ['same_day'], noteText: '合成備註' }
       }
     ],
     transitionAppointmentIdempotency: [

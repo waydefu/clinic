@@ -15,7 +15,8 @@ const ALLOWED: Record<
   readonly AppointmentStatusValue[]
 > = {
   request_cancellation: ['confirmed'],
-  arrive: ['confirmed'],
+  // 以前留下的「取消待確認」：卡片當成已約，人來了就要能標到診。
+  arrive: ['confirmed', 'cancellation_requested'],
   complete: ['arrived'],
   cancel: ['confirmed', 'arrived', 'cancellation_requested'],
   no_show: ['confirmed', 'cancellation_requested']

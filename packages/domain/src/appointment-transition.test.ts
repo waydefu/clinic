@@ -404,12 +404,8 @@ describe('planTransition', () => {
     );
   });
 
-  it('refuses to complete, arrive, or re-request cancellation once it is pending', () => {
-    for (const transition of [
-      'complete',
-      'arrive',
-      'request_cancellation'
-    ] as const) {
+  it('refuses to complete or re-request cancellation once it is pending', () => {
+    for (const transition of ['complete', 'request_cancellation'] as const) {
       expect(
         codeOf(() =>
           request(transition, { status: 'cancellation_requested' }).plan()

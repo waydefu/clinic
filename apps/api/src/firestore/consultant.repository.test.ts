@@ -249,7 +249,7 @@ describe('assign a consultant to an appointment', () => {
     expect(db.docs.get(path)).not.toHaveProperty('consultantId');
   });
 
-  it.each(['completed', 'cancellation_requested', 'cancelled', 'no_show'])(
+  it.each(['completed', 'cancelled', 'no_show'])(
     'refuses assigning and clearing once the visit is %s',
     async (status) => {
       db.docs.set(`appointments/${APPOINTMENT}`, {
