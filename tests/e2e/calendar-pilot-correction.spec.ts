@@ -6994,6 +6994,153 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
     await expect(page.locator('[data-takeover-notice]')).toHaveCount(1);
   });
 
+  // 重讀和「知道了」誰先到都可能：讀到的是收下以前的清單，也不能留著或又跑回來。
+  test.describe('知道了還在送，同時重新整理', () => {
+    const [mine, other] = NOTICES.items as [
+      (typeof NOTICES.items)[number],
+      (typeof NOTICES.items)[number]
+    ];
+    const rows = (page: import('@playwright/test').Page) =>
+      page.locator('[data-takeover-notice]');
+    const one = (page: import('@playwright/test').Page) =>
+      page.locator(`[data-takeover-notice="${mine.appointmentId}"]`);
+    const refresh = (page: import('@playwright/test').Page) =>
+      page.getByRole('button', { name: '重新整理資料' });
+    /** 櫃台的審核頁，兩筆要看；收下的就不再列。 */
+    async function review(
+      page: import('@playwright/test').Page,
+      options: Omit<NonNullable<Parameters<typeof mockReview>[1]>, 'role'> = {}
+    ) {
+      await page.addInitScript(() => {
+        sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+        sessionStorage.setItem('calPilotRole', 'front_desk');
+      });
+      const state = await mockReview(page, {
+        role: 'front_desk',
+        takeoverNotices: async (_count, route) => {
+          await route.fulfill({
+            json: {
+              items: [mine, other].filter(
+                (item) => !state.acknowledged.includes(item.appointmentId)
+              ),
+              truncated: false
+            }
+          });
+          return true;
+        },
+        ...options
+      });
+      return state;
+    }
+    /** 扣住「知道了」的回答。 */
+    async function holdAcknowledge(
+      page: import('@playwright/test').Page,
+      answer: (route: import('@playwright/test').Route) => Promise<void>
+    ) {
+      const asked = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      await page.route('**/acknowledge', async (route) => {
+        asked.resolve();
+        await released.promise;
+        return answer(route);
+      });
+      return { asked: asked.promise, release: released.resolve };
+    }
+
+    test('先畫好重讀到的（還有那一筆），才收下：那一筆拿掉，焦點不亂跑', async ({
+      page
+    }) => {
+      const state = await review(page);
+      const sent = await holdAcknowledge(page, (route) => route.fallback());
+      await page.goto('/staff?calendarPilot=1');
+      await one(page).getByRole('button').click();
+      await sent.asked;
+      await refresh(page).click();
+      await expect.poll(() => state.noticeReads).toBe(2);
+      await expect(one(page).getByRole('button')).toHaveText('知道了');
+      await refresh(page).focus();
+      sent.release();
+      await expect(one(page)).toHaveCount(0);
+      await expect(rows(page)).toHaveCount(1);
+      await expect(refresh(page)).toBeFocused();
+    });
+
+    test('先收下，才畫出收下以前讀到的清單：不會又跑回來', async ({ page }) => {
+      const asked = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      let slow = false;
+      const state = await review(page, {
+        candidatesGet: async () => {
+          if (slow) {
+            asked.resolve();
+            await released.promise;
+          }
+          return false;
+        }
+      });
+      await page.goto('/staff?calendarPilot=1');
+      await expect(rows(page)).toHaveCount(2);
+      slow = true;
+      const read = page.waitForResponse('**/calendar-takeover-notices');
+      await refresh(page).click();
+      await read;
+      await asked.promise;
+      await one(page).getByRole('button').click();
+      await expect.poll(() => state.acknowledged).toEqual([mine.appointmentId]);
+      await expect(one(page)).toHaveCount(0);
+      // 記住畫面上這一個區塊，等它整個換掉才算重畫好。
+      const old = (await page.locator('[data-undelivered]').elementHandle())!;
+      released.resolve();
+      await expect
+        .poll(() => old.evaluate((node) => node.isConnected))
+        .toBe(false);
+      await expect(rows(page)).toHaveCount(1);
+      await expect(one(page)).toHaveCount(0);
+    });
+
+    test('收下以後，同一筆又有新的一件：照樣列出來', async ({ page }) => {
+      const later = { ...mine, recordedAt: '2030-09-20T07:00:00.000Z' };
+      const state = await review(page, {
+        takeoverNotices: async (count, route) => {
+          await route.fulfill({
+            json: { items: [count === 1 ? mine : later], truncated: false }
+          });
+          return true;
+        }
+      });
+      await page.goto('/staff?calendarPilot=1');
+      await one(page).getByRole('button').click();
+      await expect.poll(() => state.acknowledged).toHaveLength(1);
+      await expect(one(page)).toHaveCount(0);
+      await refresh(page).click();
+      await expect(one(page)).toHaveCount(1);
+    });
+
+    test('重畫以後才知道沒有收下：看得到原因，那一筆還在，可以再按', async ({
+      page
+    }) => {
+      const state = await review(page);
+      const sent = await holdAcknowledge(page, (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+        })
+      );
+      await page.goto('/staff?calendarPilot=1');
+      await one(page).getByRole('button').click();
+      await sent.asked;
+      await refresh(page).click();
+      await expect.poll(() => state.noticeReads).toBe(2);
+      await expect(one(page).getByRole('button')).toHaveText('知道了');
+      sent.release();
+      await expect(page.locator('.cp-shell')).toContainText('請稍後再試');
+      await page.unroute('**/acknowledge');
+      await one(page).getByRole('button').click();
+      await expect(one(page)).toHaveCount(0);
+      await expect(rows(page)).toHaveCount(1);
+    });
+  });
+
   test('a role without calendar review sends no notice request and sees no block', async ({
     page
   }) => {
