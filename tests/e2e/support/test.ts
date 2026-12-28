@@ -6,6 +6,7 @@ import {
 } from '@playwright/test';
 
 import { held } from './hold.js';
+import { reportStuckTab } from './stuck-tab.js';
 
 // Linux 版 WebKit 在下載途中換頁，取消的請求偶爾會弄壞它的網路程序：接下來的
 // goto／reload／goBack／goForward 停到逾時，或報 internal error（waydefu/clinic#861，
@@ -104,5 +105,14 @@ export const test = base.extend({
     if (browserName === 'webkit')
       context.on('page', finishDownloadsBeforeLeaving);
     await use(context);
+  },
+  // 逾時才看：分頁整個停住時印出原因的線索。
+  page: async ({ page, browserName }, use, testInfo) => {
+    const tab =
+      browserName === 'chromium'
+        ? await page.context().newCDPSession(page)
+        : undefined;
+    await use(page);
+    if (tab !== undefined) await reportStuckTab(page, tab, testInfo);
   }
 });
