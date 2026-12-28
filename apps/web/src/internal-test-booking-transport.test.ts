@@ -5,6 +5,7 @@ import { SERVICE_LABELS, STAFF_NOTE_TAG_LABELS } from '@beauessence/domain';
 
 import {
   ApiClientError,
+  createApiClient,
   httpTransportError,
   isInternalTestBookingEnabled,
   isUnknownBookingAddress
@@ -4539,6 +4540,139 @@ describe('idempotency key reuse after an unknown outcome', () => {
       expect(retry).toBe(first);
     }
   );
+
+  // 暫停的 503 多帶一個標頭；別的地方（工作臺、自動重試）看到的錯誤和以前一樣。
+  describe('a 503 while the booking page is paused', () => {
+    const refused = async (
+      paused: boolean,
+      pathname: string,
+      method: string
+    ) => {
+      vi.stubGlobal('location', { pathname });
+      const fetchImpl = vi.fn(() =>
+        Promise.resolve({
+          ok: false,
+          status: 503,
+          headers: new Headers(paused ? { 'X-Clinic-Maintenance': 'on' } : {}),
+          json: () =>
+            Promise.resolve({
+              error: {
+                code: 'SERVICE_UNAVAILABLE',
+                message: '目前暫停線上預約，請來電 02-2577-1314。'
+              }
+            })
+        })
+      );
+      const client = createApiClient(
+        createInternalTestBookingTransport({
+          local: vi.fn(() => Promise.resolve({})),
+          toError: httpTransportError,
+          fetchImpl
+        }) as never
+      );
+      const error: ApiClientError = await client
+        .request(
+          method === 'GET' ? '/slots' : '/bookings',
+          method === 'GET'
+            ? {}
+            : {
+                method,
+                body: JSON.stringify({ slotId: 'slot_a', serviceId: 'svc_a' })
+              }
+        )
+        .then(
+          () => Promise.reject(new Error('should refuse')),
+          (reason: ApiClientError) => reason
+        );
+      const { name, message, code, retryable, reason, correlationId } = error;
+      return {
+        paused: (error as { paused?: boolean }).paused,
+        same: { name, message, code, retryable, reason, correlationId },
+        calls: fetchImpl.mock.calls.length
+      };
+    };
+
+    it.each([
+      ['/booking', 'POST', 1],
+      ['/booking', 'GET', 2],
+      ['/admin', 'POST', 1],
+      ['/admin', 'GET', 2]
+    ])('%s %s only gains the mark', async (pathname, method, calls) => {
+      const marked = await refused(true, pathname, method);
+      const plain = await refused(false, pathname, method);
+      expect([marked.paused, plain.paused]).toEqual([true, undefined]);
+      expect(marked.same).toEqual(plain.same);
+      expect(marked.same).toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        retryable: true
+      });
+      expect([marked.calls, plain.calls]).toEqual([calls, calls]);
+    });
+  });
+
+  // 讀取回了 200、內容卻斷掉：是沒讀到，不是「沒有資料」。
+  describe('when a read answers 200 but its body is cut off', () => {
+    const EMPTY: [RegExp, unknown][] = [
+      [/^\/v1\/slots/, { slots: [], months: ['2030-01'] }],
+      [/^\/v1\/bookings\?/, { appointments: [] }],
+      [/^\/v1\/consultants/, { consultants: [] }],
+      [/^\/v1\/schedule/, { schedule: initialState().schedule }]
+    ];
+    const reading = (cut: string, pathname = '/admin') => {
+      vi.stubGlobal('location', { pathname });
+      return createInternalTestBookingTransport({
+        local: vi.fn(() => Promise.resolve(initialState())),
+        toError: httpTransportError,
+        fetchImpl: vi.fn((url: string) =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              url.startsWith(cut)
+                ? Promise.reject(new SyntaxError('cut off'))
+                : Promise.resolve(EMPTY.find(([at]) => at.test(url))?.[1] ?? {})
+          })
+        )
+      });
+    };
+    const unread = { code: 'SERVICE_UNAVAILABLE', retryable: true };
+
+    it.each([
+      ['the times', '/slots', '/v1/slots'],
+      ['one month of times', '/slots', '/v1/slots', { month: '2030-03' }],
+      ['the hours', '/schedule', '/v1/schedule'],
+      ['one booking', '/bookings/synthetic_booking_001', '/v1/bookings/'],
+      ['the contact list', '/contacts', '/v1/contacts'],
+      ['which check a deletion needs', '/staff-step-up', '/v1/staff-step-up'],
+      ['the whole page: times', '/state', '/v1/slots'],
+      ['the whole page: hours', '/state', '/v1/schedule'],
+      ['the whole page: visits', '/state', '/v1/bookings?range=upcoming'],
+      ['the whole page: last week', '/state', '/v1/bookings?range=past']
+    ])('asks to try again: %s', async (_name, path, cut, body?: object) => {
+      await expect(
+        reading(cut)(
+          path,
+          body === undefined ? {} : { body: JSON.stringify(body) }
+        )
+      ).rejects.toMatchObject(unread);
+    });
+
+    it('marks the patient page times as not read, never as none', async () => {
+      const transport = reading('/v1/slots', '/booking');
+      await expect(
+        refreshPublishedOccupancy(transport as never, initialState() as never)
+      ).resolves.toMatchObject({ slots: [], slotsUnread: true });
+    });
+
+    it.each(['/v1/consultants', '/v1/bookings?range=overdue'])(
+      'keeps the rest of the staff page: %s',
+      async (cut) => {
+        await expect(reading(cut)('/state')).resolves.toHaveProperty(
+          'appointments'
+        );
+      }
+    );
+  });
 
   it('clears exactly the expired current return session and starts a fresh context after verification', async () => {
     const { transport, requests, memory } = setup([

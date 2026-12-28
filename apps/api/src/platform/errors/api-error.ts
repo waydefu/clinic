@@ -115,6 +115,9 @@ export class ServiceUnavailableError extends PlatformError {
   }
 }
 
+/** The booking page was paused on purpose: nothing was done. */
+export class BookingPausedError extends ServiceUnavailableError {}
+
 export class ConflictError extends PlatformError {
   public readonly apiCode = 'CONFLICT' as const;
   public constructor(
@@ -453,14 +456,22 @@ function retryAfterHeader(error: unknown): Record<string, string> {
   return { 'Retry-After': String(Math.max(1, Math.ceil(seconds))) };
 }
 
+const BOOKING_PAUSED_MESSAGE = '目前暫停線上預約，請來電 02-2577-1314。';
+
 /**
- * What the caller can do about it, in a sentence of its own; `undefined` keeps
- * the fixed one of the code (OWNER-ANSWERS-2026-12-28).
+ * What the caller can do about it (OWNER-ANSWERS-2026-12-28): the clinic's
+ * number during a pause, and the time really left once a limit is used up.
+ * `undefined` keeps the fixed sentence of the code.
  */
 function nextStepOf(error: unknown): string | undefined {
-  return error instanceof PastScheduleDateError
-    ? '這一天已經過了，請檢查年份。'
-    : undefined;
+  if (error instanceof BookingPausedError) return BOOKING_PAUSED_MESSAGE;
+  if (error instanceof PastScheduleDateError)
+    return '這一天已經過了，請檢查年份。';
+  if (!(error instanceof RateLimitedError)) return undefined;
+  const seconds = error.retryAfterSeconds;
+  return seconds === undefined || !Number.isFinite(seconds)
+    ? undefined
+    : `操作過於頻繁，請 ${Math.max(1, Math.ceil(seconds / 60))} 分鐘後再試。`;
 }
 
 function classify(error: unknown): ApiErrorCode {
