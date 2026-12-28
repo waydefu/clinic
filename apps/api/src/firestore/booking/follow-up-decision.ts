@@ -5,7 +5,6 @@ import {
   followUpActivePointerId,
   followUpSourceRefusal,
   resolveEffectiveFollowUpState,
-  parsePublishedScheduleSnapshot,
   planFollowUpDecision,
   taipeiInstant,
   type ExistingFollowUpSnapshot,
@@ -16,6 +15,7 @@ import type { DocumentSnapshot } from 'firebase-admin/firestore';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { FollowUpResult } from '../../appointments/appointment.repository-port.js';
 import { DomainReasonError } from '../../platform/errors/api-error.js';
+import { publishedScheduleOf } from '../published-schedule.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
 import {
@@ -137,9 +137,7 @@ export async function recordFollowUp(
     }
 
     const scheduleDocument = await transaction.get(scheduleRef);
-    const published = scheduleDocument.exists
-      ? parsePublishedScheduleSnapshot(scheduleDocument.data())
-      : undefined;
+    const published = publishedScheduleOf(scheduleDocument);
     const hasTarget =
       request.dueDate !== undefined || request.dueTime !== undefined;
     if (hasTarget && (published === undefined || published.schedule === null)) {
