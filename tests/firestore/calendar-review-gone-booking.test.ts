@@ -6,6 +6,7 @@ import { FirestoreBookingRepository } from '../../apps/api/src/firestore/booking
 import { FirestoreCalendarPilotRepository } from '../../apps/api/src/firestore/calendar-pilot.repository.js';
 import { FirestoreClinicCalendarCandidateStore } from '../../apps/api/src/firestore/clinic-calendar-review.repository.js';
 import {
+  at,
   BOOKING,
   CalendarWorld,
   clock,
@@ -14,28 +15,33 @@ import {
 
 /**
  * A card about a booking is still on the page after the booking was deleted or
- * cancelled. Whatever staff press, the answer may not say that the booking was
+ * has ended. Whatever staff press, the answer may not say that the booking was
  * kept, and the card is done with.
  */
-const NOW = '2029-12-15T12:00:00.000Z';
+/** Minutes from the start until the visit is to begin. */
+const VISIT = (Date.parse(clock('12:00')) - Date.parse(at(0))) / 60_000;
+let now: string;
 let world: CalendarWorld;
 beforeAll(() => {
   world = CalendarWorld.open('calendar-review-gone-booking');
 });
 afterAll(() => world.close());
-beforeEach(() => world.reset());
+beforeEach(() => {
+  now = at(180);
+  return world.reset();
+});
 
 /** As the page sends it: through both review services. */
 const reviews = () =>
   new CalendarPilotApplicationService(
     new FirestoreCalendarPilotRepository(world.db),
-    { nowUtc: () => NOW },
+    { nowUtc: () => now },
     new ClinicCalendarReviewApplicationService(
       new FirestoreClinicCalendarCandidateStore(
         world.db,
         new FirestoreBookingRepository(world.db)
       ),
-      () => NOW,
+      () => now,
       () => undefined
     )
   );
@@ -85,25 +91,42 @@ describe.each(changes)('staff in Google %s', (_, change) => {
     }
   );
 
-  it.each(['accept', 'reject'] as const)(
-    'and the booking was cancelled: %s closes the card and keeps nothing',
-    async (action) => {
-      change();
-      await world.sync(5);
-      await world.cancel(6);
+  describe.each([
+    ['cancelled', () => world.cancel(6), 10, /^取消｜/u],
+    [
+      'no_show',
+      async () => {
+        await world.db
+          .collection('calendar_pilot_configuration')
+          .doc('active')
+          .update({ expiresAt: '2030-02-01T00:00:00Z' });
+        await world.noShow(VISIT + 5);
+      },
+      VISIT + 10,
+      /^爽約｜/u
+    ]
+  ] as const)('and the booking became %s', (status, end, later, title) => {
+    it.each(['accept', 'reject'] as const)(
+      '%s closes the card and keeps nothing',
+      async (action) => {
+        change();
+        await world.sync(5);
+        await end();
+        now = at(later);
 
-      expect((await press(action)).candidate.status).toBe('superseded');
-      await world.hourFrom(10);
-      expect((await world.booking())?.['status']).toBe('cancelled');
-      expect(world.google.get(EVENT_ID)).toMatchObject({
-        summary: expect.stringMatching(/^取消｜/u) as string,
-        transparency: 'transparent'
-      });
-      expect(world.shows()).toBe('12:00');
-      expect(await world.openCards()).toEqual([]);
-      expect(await restores()).toBe(0);
-    }
-  );
+        expect((await press(action)).candidate.status).toBe('superseded');
+        await world.hourFrom(later);
+        expect((await world.booking())?.['status']).toBe(status);
+        expect(world.google.get(EVENT_ID)).toMatchObject({
+          summary: expect.stringMatching(title) as string,
+          transparency: 'transparent'
+        });
+        expect(world.shows()).toBe('12:00');
+        expect(await world.openCards()).toEqual([]);
+        expect(await restores()).toBe(0);
+      }
+    );
+  });
 
   it('and the booking is as it was: keeping it is what happens', async () => {
     change();
