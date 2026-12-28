@@ -6,6 +6,10 @@ import {
   moveBy,
   scrollToElement
 } from '../public/modules/scroll-motion.js';
+import {
+  isPausedResponse,
+  PAUSED_FOR_STAFF
+} from '../public/modules/paused-response.js';
 import { showSessionEnded } from '../public/modules/session-ended.js';
 import {
   afterPress,
@@ -50,7 +54,8 @@ import {
   obtainFreshIdToken,
   wantsCalendarPilotOverlay,
   WRONG_ACCOUNT_MESSAGE,
-  showBootFailure
+  showBootFailure,
+  STUCK_MS
 } from './calendar-pilot-boot.js';
 import { totpHelp } from './totp-help.js';
 import {
@@ -176,15 +181,18 @@ async function read(path, options = {}) {
     // API 的訊息是固定中文；代理或 SDK 的英文原文不給員工看。
     const { code = 'REQUEST_FAILED', reason, ...refusal } = body?.error ?? {};
     // 伺服器自己擋下的，還沒開始做；沒有這個代碼的 429 可能是中間的代理，結果不明。
-    const message =
-      code === 'RATE_LIMITED'
+    // 暫停預約也是還沒開始做；伺服器那一句是給客人看的，會叫人打給自己的診所。
+    const paused = isPausedResponse(response);
+    const message = paused
+      ? PAUSED_FOR_STAFF
+      : code === 'RATE_LIMITED'
         ? '操作太快了，請等一分鐘再按。'
         : (refusal.message ?? '');
     throw Object.assign(
       new Error(
         /[\u4e00-\u9fff]/.test(message) ? message : GENERIC_ERROR_MESSAGE
       ),
-      { code, reason, status: response.status }
+      { code, reason, status: response.status, paused }
     );
   }
   return body;
@@ -642,16 +650,23 @@ function showLoginMark() {
     .catch(() => {});
 }
 
-function bootStatusView(message) {
+/**
+ * 標誌沿用開機畫面已經載好的那一張：不先閃一格替代文字，也不從頭再描一次。
+ * `silent`：接著開機畫面的同一句，只給人看、不報讀。
+ */
+function bootStatusView(message, { silent = false } = {}) {
   root.innerHTML = assertRenderable(`
     <main class="login-view" aria-labelledby="cp-boot-heading">
       <section class="login-card">
         ${LOGIN_MARK}
         <h1 id="cp-boot-heading" class="visually-hidden">診所工作臺</h1>
-        <p data-login-status role="status" aria-live="polite">${escapeHtml(message)}</p>
+        <p data-login-status${silent ? '' : ' role="status" aria-live="polite"'}>${escapeHtml(message)}</p>
         <div data-otp-region hidden></div>
       </section>
     </main>`);
+  const still = document.querySelector('.cp-boot-status img[src]');
+  if (still)
+    root.querySelector('img').setAttribute('src', still.getAttribute('src'));
   showLoginMark();
 }
 
@@ -758,7 +773,7 @@ const HEALTH_LABELS = {
   idle: '待命',
   syncing: '同步中',
   healthy: '正常',
-  degraded: '異常，請通知管理者',
+  degraded: '異常，請通知維護者',
   expired: '已到期'
 };
 
@@ -1379,10 +1394,11 @@ async function candidateDecided(candidate, message, response) {
   announceResult(text, tone, next);
 }
 
-/** 伺服器明確說沒有做；斷線、5xx 和沒有代碼的 429 都不知道做了沒有。 */
+/** 伺服器明確說沒有做（暫停預約也是）；斷線、其他 5xx 和沒有代碼的 429 都不知道做了沒有。 */
 const isRefusal = (error) =>
-  error?.status < 500 &&
-  (error.status !== 429 || error.code === 'RATE_LIMITED');
+  error?.paused === true ||
+  (error?.status < 500 &&
+    (error.status !== 429 || error.code === 'RATE_LIMITED'));
 /**
  * 前一次不知道做了沒有，後來才被擋下的，還是不知道：可能就是前一次做好的。哪個動作結果
  * 不明，記在這張卡片的資料上；重讀清單後是新的一份，就不再記得。
@@ -1411,7 +1427,7 @@ async function candidateFailed(candidate, error, button) {
   }
   // 409：別人已處理或資料已更新。自動重讀清單，再把說明留在同一張卡上。
   const next = cardsAfter(candidate.candidateId);
-  // 伺服器給了明確原因（例如時段已過）就照實說，不走「請通知管理者」。
+  // 伺服器給了明確原因（例如時段已過）就照實說，不走「請通知維護者」。
   const serverReason = error.reason && error.message;
   let message = '這筆剛被別人處理或更新過。清單已重新讀取，請看過再按。';
   leaveResult(candidateCard(candidate.candidateId), message, 'error');
@@ -1434,7 +1450,7 @@ async function candidateFailed(candidate, error, button) {
     serverReason
       ? `${serverReason}資料沒有變。不採用時，請按卡片上的另一個按鈕。`
       : unchanged
-        ? '這筆處理不了，再按也一樣，診所那筆預約可能已經不在了。資料沒有變，請通知管理者。'
+        ? '這筆處理不了，再按也一樣，診所那筆預約可能已經不在了。資料沒有變，請通知維護者。'
         : message
   );
   focusTitle(card);
@@ -1548,7 +1564,15 @@ const loadSteps = lazy(
   async () =>
     (steps = await (
       await import('../public/modules/calendar-steps.js')
-    ).createSteps({ ...shared, handoff, loadTools }))
+    ).createSteps({
+      ...shared,
+      handoff,
+      loadTools,
+      setDeletionLeft(value, shell) {
+        deletionLeft = value;
+        paintEmpty(shell);
+      }
+    }))
 );
 
 /** 工具沒載入：錯誤訊息後面附「重新整理頁面」。 */
@@ -1823,6 +1847,8 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   }
   if (reviewPage) {
     const lead = shell.querySelector('[data-lead]');
+    emptySync = undefined;
+    deletionLeft = false;
     if (candidates.length > 0)
       lead.append(
         ...textNode(
@@ -1834,26 +1860,15 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     else {
       lead.textContent = sync ? emptyListText(sync) : '';
       if (sync && allClear(sync)) {
-        lead.setAttribute('data-clear', '');
-        // 樣子在 clear-banner.css，和「今天沒有預約」同一套。最大的那一句就是結論：頁首的
-        // 標題整個移到樹下面，不再另外放一句更大的字；焦點也回到它。
-        lead.innerHTML = assertRenderable(
-          `<span>有新的變更會列在這裡</span>${sync.lastSuccessfulSyncAt ? `<span>上次同步 <span class="cp-when">${displayTime(sync.lastSuccessfulSyncAt)}</span></span>` : ''}`
-        );
-        // 還有沒送到或要看一下的（或這個角色讀不到有沒有）就不說「都一致」。
+        emptySync = sync;
+        // 頁首的標題移到清單的位置，全頁只有這一個；焦點也回到它。
         const heading = shell.querySelector('h1');
-        heading.innerHTML = assertRenderable(
-          sync.lastSuccessfulSyncAt &&
-            unsent?.items.length === 0 &&
-            takeoverNotices?.items.length === 0
-            ? '日曆和診所<wbr>都一致了'
-            : '日曆的變更<wbr>都處理完了'
-        );
-        lead.prepend(heading);
-        document.title = `${heading.textContent}｜一森渼診所`;
+        lead.replaceChildren(heading);
+        lead.setAttribute('data-empty', '');
         candidatesHeading(shell).remove();
         heading.dataset.candidatesHeading = '';
         heading.tabIndex = -1;
+        paintEmpty(shell);
       }
     }
     const candidateList = shell.querySelector('[data-candidates]');
@@ -2054,10 +2069,52 @@ const within = (ms, reading) =>
     new Promise((resolve) => setTimeout(resolve, ms, null))
   ]);
 
+/** 整份讀完了，而且一筆都沒有。 */
+const isNothingLeft = (list) =>
+  list?.items.length === 0 && list.truncated !== true;
+
+/** 清單空了、同步也正常時的同步狀態；清單還有東西時沒有。 */
+let emptySync;
+/** 日曆上還有一格要自己刪（calendar-steps.js 說的）。 */
+let deletionLeft = false;
+
+/**
+ * 清單空了：兩份清單都讀完、都沒有東西，日曆上也沒有要刪的，才畫成完成的樣子（在
+ * clear-banner.css，和「今天沒有預約」同一套）。上面收掉一筆、讀到一份之後再算一次。
+ */
+function paintEmpty(shell = root) {
+  const lead = shell.querySelector('[data-lead][data-empty]');
+  if (lead === null) return;
+  const lists = [unsent, takeoverNotices];
+  const left = deletionLeft
+    ? '還有一格要到\u00a0Google\u00a0日曆刪掉。'
+    : lists.some((list) => list && !isNothingLeft(list))
+      ? '上面還有要處理的。'
+      : '';
+  const { lastSuccessfulSyncAt } = emptySync;
+  const clear =
+    left === '' && lastSuccessfulSyncAt && lists.every(isNothingLeft);
+  lead.toggleAttribute('data-clear', Boolean(clear));
+  const heading = lead.querySelector('h1');
+  heading.innerHTML = assertRenderable(
+    clear ? '日曆和診所<wbr>都一致了' : '沒有要確認的<wbr>變更'
+  );
+  lead.replaceChildren(heading);
+  heading.insertAdjacentHTML(
+    'afterend',
+    assertRenderable(
+      clear
+        ? `<span>有新的變更會列在這裡</span><span>上次同步 <span class="cp-when">${displayTime(lastSuccessfulSyncAt)}</span></span>`
+        : `<span>${left}</span>`
+    )
+  );
+  document.title = `${heading.textContent}｜一森渼診所`;
+}
+
 let noticeView;
 /** 有東西要列才載入那一區的畫面檔；載不到就回傳錯誤，寫在那一區，其他照常。 */
 async function loadNoticeView(...lists) {
-  if (lists.every((list) => (list?.items ?? []).length === 0)) return undefined;
+  if (lists.every((list) => !list || isNothingLeft(list))) return undefined;
   try {
     noticeView ??= await import('../public/modules/calendar-notices.js');
     return undefined;
@@ -2088,6 +2145,7 @@ function showNotices(section, loadError) {
       unsent = answer;
       // 重畫會拿掉剛按的按鈕：焦點放回新的按鈕，或清單的標題。
       showNotices(section, failed);
+      paintEmpty();
       (section.querySelector('button, h2') ?? candidatesHeading())?.focus();
     });
     note.append(retry);
@@ -2110,6 +2168,7 @@ function showNotices(section, loadError) {
           takeoverNotices.items = takeoverNotices.items.filter(
             (item) => item.appointmentId !== appointmentId
           );
+          paintEmpty();
         }
       }
     );
@@ -2166,6 +2225,27 @@ async function handoffToStaffWorkbench() {
   }
   document.documentElement.classList.remove('calendar-pilot-active');
   document.documentElement.classList.add('synthetic-workbench-ready');
+  // 工作臺還在讀第一次的資料：留著「正在讀取工作臺資料…」，不露出空白（renderGate 收掉）。
+  if (document.querySelector('.app-shell[hidden]')) {
+    document.documentElement.classList.add('workbench-opening');
+    // 這麼久還在、也沒有別的說明：工作臺的程式沒有下載到，就沒有人會收掉它，請人重新整理；
+    // 程式在跑（admin-bootstrap.js 記的），只是資料還沒讀完，就請人再等，讀不到它自己會說。
+    setTimeout(() => {
+      const status = document.getElementById('cal-pilot-boot-status');
+      if (status.getClientRects().length === 0) return;
+      if (document.documentElement.hasAttribute('data-workbench-running'))
+        status.replaceChildren(
+          // 放大文字時在逗號換行，「一下」不拆開。
+          ...['還在讀取，', '請再等一下。'].map((text) =>
+            Object.assign(document.createElement('span'), {
+              className: 'phrase',
+              textContent: text
+            })
+          )
+        );
+      else showBootFailure();
+    }, STUCK_MS);
+  }
   if (workbenchTitle !== undefined) document.title = workbenchTitle;
   root?.remove();
 }

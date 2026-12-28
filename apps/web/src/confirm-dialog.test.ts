@@ -90,7 +90,7 @@ it('授權碼欄在下一個一般確認框收起（委派刪除後不殘留）'
 
   const deletion = confirmWithReason('刪除這筆？', {
     reasons: [{ id: 'duplicate', label: '重複建立' }],
-    secret: { label: '管理者提供的授權碼' }
+    secret: { label: '主管給的授權碼' }
   });
   expect(secretField().hidden).toBe(false);
   const secretInput = secretField().children.find(
@@ -150,7 +150,7 @@ it('登入過期時整個被拿掉：等人回來的期間不打開；之後照�
     title: '刪除合成客人',
     items: ['合成客人的一筆'],
     reasons: [{ id: 'duplicate', label: '重複建立' }],
-    secret: { label: '管理者提供的授權碼' }
+    secret: { label: '主管給的授權碼' }
   });
   const dialog = find('dialog');
   find('input', 'password').value = 'morning-key';

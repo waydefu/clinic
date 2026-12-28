@@ -163,13 +163,14 @@ for (const [width, height] of VIEWS)
   }) => {
     const { rows } = await openStaff(page, width, height);
     await showPanel(page, 'appointments-section');
+    // 先確認五筆都在，「最下面」和筆數才算數。
+    const lines = page.locator('#appointments [data-appointment-card]');
+    await expect(lines).toHaveCount(rows.length);
     await toBottom(page);
     const before = await page.evaluate(() => window.scrollY);
-    const lines = page.locator('#appointments [data-appointment-card]');
-    const count = await lines.count();
     rows.splice(1, 3);
     await REFRESH.按重新整理(page);
-    await expect(lines).toHaveCount(count - 3);
+    await expect(lines).toHaveCount(rows.length);
     await waitForScrollIdle(page);
     const now = await page.evaluate(() => ({
       scroll: Math.round(window.scrollY),

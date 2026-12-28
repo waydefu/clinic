@@ -33,9 +33,9 @@ export function monthCells(ym) {
   ];
 }
 
-/** 還沒選日期時的說明。 */
+/** 還沒選日期時的說明。窄的時候只列出能約的日期（.sc-listed），沒有別的日期可以比。 */
 export const pickNote = (optional) =>
-  `${optional ? '不約可以<wbr>直接儲存；要約，先選日期。' : '先選日期。'}有底色的日期<wbr>才能約，其他是休診、約滿，或還沒開放。`;
+  `${phraseBreaks(optional ? '不約可以<wbr>直接儲存；要約，先選日期。' : '先選日期。')}<span class="sc-tinted">${phraseBreaks('有底色的日期<wbr>才能約，其他是休診、約滿，或還沒開放。')}</span><span class="sc-listed">${phraseBreaks('沒列出來的是休診、約滿，或還沒開放。')}</span>`;
 
 const FOLLOW_UP_LABEL =
   '<p class="field-label"><span>直接約<span class="nowrap">回診時段</span><span class="nowrap">（可以不選）</span></span></p>';
@@ -70,8 +70,8 @@ export function slotHoldHtml(
   const note =
     open.size > 0
       ? pickNote(optional)
-      : `${Number(ym.slice(5))}月沒有可約的時段，請看別的月份。`;
-  return `<div class="sc is-hold"><div class="sc-nav" aria-hidden="true"><span class="sc-nav-button"></span><span class="sc-month"></span><span class="sc-nav-button"></span></div><div class="sc-month-body"><div class="sc-grid" aria-hidden="true">${WEEKDAYS.map((name) => `<span class="sc-weekday">${name}</span>`).join('')}${monthCells(ym).map(cell).join('')}</div><div class="sc-status"><p role="status">載入月曆中…</p></div></div><div class="sc-times" aria-hidden="true"><p class="sc-note">${phraseBreaks(note)}</p></div></div>`;
+      : phraseBreaks(`${Number(ym.slice(5))}月沒有可約的時段，請看別的月份。`);
+  return `<div class="sc is-hold"><div class="sc-nav" aria-hidden="true"><span class="sc-nav-button"></span><span class="sc-month"></span><span class="sc-nav-button"></span></div><div class="sc-month-body"><div class="sc-grid" aria-hidden="true">${WEEKDAYS.map((name) => `<span class="sc-weekday">${name}</span>`).join('')}${monthCells(ym).map(cell).join('')}</div><div class="sc-status"><p role="status">載入月曆中…</p></div></div><div class="sc-times" aria-hidden="true"><p class="sc-note">${note}</p></div></div>`;
 }
 
 /**
