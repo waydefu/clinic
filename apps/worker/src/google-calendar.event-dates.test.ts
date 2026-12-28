@@ -117,7 +117,8 @@ describe('GoogleCalendarClient event dates', () => {
     await expect(done).rejects.toMatchObject({ message, retryable });
   });
 
-  // Google 收下了，但看不出那一格還在不在重複：不可以當成沒有。
+  // Google 收下了，但看不出那一格還在不在重複：不可以當成沒有。先讀一次，不直接
+  // 重寫，因為員工可能剛好改過。
   describe.each([
     ['空的', ''],
     ['壞掉的 JSON', '{"id":'],
@@ -127,24 +128,69 @@ describe('GoogleCalendarClient event dates', () => {
       JSON.stringify({ status: 'confirmed', attendees: 'x'.repeat(65_536) })
     ]
   ])('PATCH 成功但回應是%s', (_name, body) => {
-    const unread = {
-      message: 'Calendar patch response could not be read.',
-      retryable: true
-    };
+    const single = { body: { id: KEY, status: 'confirmed' } };
+    const repeating = { body: { id: KEY, status: 'confirmed', ...RULE } };
+    const methods = (calls: readonly { readonly method: string }[]) =>
+      calls.map(({ method }) => method);
 
-    it('第一次更新就這樣，等下一次重試', async () => {
-      const { calls, done } = patchOver({ body });
-      await expect(done).rejects.toMatchObject(unread);
-      expect(calls).toHaveLength(2);
+    it('第一次更新就這樣，讀一次就知道，不重寫', async () => {
+      const { calls, done } = patchOver({ body }, single);
+      await expect(done).resolves.toBeUndefined();
+      expect(methods(calls)).toEqual(['POST', 'PATCH', 'GET']);
     });
 
-    it('清掉重複的那次這樣，等下一次重試', async () => {
+    it('讀到還在重複，只清掉重複', async () => {
+      const { calls, done } = patchOver({ body }, repeating, single);
+      await expect(done).resolves.toBeUndefined();
+      expect(methods(calls)).toEqual(['POST', 'PATCH', 'GET', 'PATCH']);
+      expect(calls[3]?.body).toBe('{"recurrence":null}');
+    });
+
+    it('清掉重複的那次這樣，讀一次就知道', async () => {
+      const { calls, done } = patchOver(repeating, { body }, single);
+      await expect(done).resolves.toBeUndefined();
+      expect(methods(calls)).toEqual(['POST', 'PATCH', 'PATCH', 'GET']);
+    });
+
+    it('清掉之後讀到還在重複，這筆不算寫好', async () => {
+      const { done } = patchOver(repeating, { body }, repeating);
+      await expect(done).rejects.toMatchObject({
+        message: 'Calendar patch left the event repeating.',
+        retryable: false
+      });
+    });
+
+    it('再讀也讀不懂，等下一次重試', async () => {
+      const { calls, done } = patchOver({ body }, { body });
+      await expect(done).rejects.toMatchObject({ retryable: true });
+      expect(methods(calls)).toEqual(['POST', 'PATCH', 'GET']);
+    });
+
+    it('再讀時已經被刪掉，本來還在重複，也不再寫', async () => {
       const { calls, done } = patchOver(
-        { body: { id: KEY, status: 'confirmed', ...RULE } },
-        { body }
+        { body },
+        { body: { id: KEY, status: 'cancelled', ...RULE } }
       );
-      await expect(done).rejects.toMatchObject(unread);
-      expect(calls).toHaveLength(3);
+      await expect(done).resolves.toBeUndefined();
+      expect(methods(calls)).toEqual(['POST', 'PATCH', 'GET']);
+    });
+
+    it('再讀時 Google 已經查不到，不把它寫回來', async () => {
+      const gone = { status: 404, body: {} };
+      const { calls, done } = patchOver(
+        { body },
+        gone,
+        { body: { items: [] } },
+        gone
+      );
+      await expect(done).resolves.toBeUndefined();
+      expect(methods(calls)).toEqual(['POST', 'PATCH', 'GET', 'GET', 'GET']);
+    });
+
+    it('再讀時整本日曆讀不到，等下一次重試', async () => {
+      const gone = { status: 404, body: {} };
+      const { done } = patchOver({ body }, gone, gone);
+      await expect(done).rejects.toMatchObject({ retryable: true });
     });
   });
 });

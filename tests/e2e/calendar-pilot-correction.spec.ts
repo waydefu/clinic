@@ -4967,7 +4967,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await page.goto('/staff?calendarPilot=1');
       const busy = card(page, '忙碌：教育訓練');
       await expect(busy).toBeVisible();
-      await expect(busy).toContainText('新增後，客人約不到這段時間。');
+      await expect(busy).toContainText('新增後，客人約不到這一天的這段時間。');
       await expect(page.locator('[data-candidates]')).not.toContainText(
         '還沒接到'
       );
@@ -8715,6 +8715,35 @@ test.describe('CAL-PILOT a decided place keeps its result', () => {
     await expect(place(page)).toHaveAttribute('data-tone', 'error');
     expect(await underPoint(page, point)).toBeNull();
     expect(Math.abs((await top(next)) - below)).toBeLessThanOrEqual(1);
+  });
+
+  test('a card that is gone because its event was deleted says so', async ({
+    page
+  }) => {
+    const state = await mockReview(page, {
+      decide: async ({ candidateId }, route) => {
+        state.candidates = state.candidates.filter(
+          (candidate) => candidate.candidateId !== candidateId
+        );
+        await route.fulfill({
+          status: 409,
+          json: {
+            error: {
+              code: 'CONFLICT',
+              message: '這一格在 Google 日曆上已經刪掉了。',
+              reason: 'CALENDAR_TAKEOVER_NOT_AVAILABLE'
+            }
+          }
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    await decide(page, add(card(page, '忙碌：教育訓練')));
+    await expect(place(page)).toHaveText(
+      '這一格在 Google 日曆上已經刪掉了。資料沒有變。'
+    );
+    await expect(place(page)).toHaveAttribute('data-tone', 'error');
   });
 });
 

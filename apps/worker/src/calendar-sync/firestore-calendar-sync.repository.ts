@@ -62,7 +62,8 @@ import type {
   CalendarSyncState,
   UnreadableAppointment
 } from './sync-engine.js';
-import { findTakeover } from './takeover-link.js';
+import { newestFirst } from './calendar-pilot-reconcile-store.js';
+import { findTakeover, mayBeTakenOver } from './takeover-link.js';
 import {
   assertCalendarPilotWorkerLease,
   type CalendarPilotWorkerLease
@@ -144,6 +145,15 @@ function authoritativeFields(
     : undefined;
 }
 
+/** The link on a mirror; an unreadable one counts as none. */
+function mirrorLink(
+  data: Record<string, unknown> | undefined
+): string | undefined {
+  return CalendarPilotMirrorRecordSchema.shape.linkId.safeParse(
+    data?.['linkId']
+  ).data;
+}
+
 /** What still parses in a mirror that failed as a whole; never throws. */
 function salvageMirror(
   sourceId: string,
@@ -159,7 +169,6 @@ function salvageMirror(
   const status = fields.externalStatus.safeParse(raw['externalStatus']);
   const version = fields.sourceVersion.safeParse(raw['sourceVersion']);
   const parsed = fields.parsed.safeParse(raw['parsed']);
-  const linkId = fields.linkId.safeParse(raw['linkId']);
   return {
     mirrorId: '',
     sourceId,
@@ -170,9 +179,6 @@ function salvageMirror(
     parsed: parsed.success
       ? parsed.data
       : { ok: false, errors: ['title_missing'] },
-    ...(linkId.success && linkId.data !== undefined
-      ? { linkId: linkId.data }
-      : {}),
     // Unknown counts as edited here, so a later change is reviewed as a
     // conflict instead of as a plain update.
     localDirty: raw['localDirty'] !== false,
@@ -332,23 +338,95 @@ export class FirestoreCalendarSyncRepository
       .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
       .where('sourceId', '==', sourceId)
       .where('externalEventId', '==', externalEventId)
-      .limit(1)
       .get();
-    if (query.empty) return undefined;
+    // The link may be on another one than the newest: staff can still decide a
+    // card they had before the pseudonym key changed.
+    const [newest, ...others] = newestFirst(query.docs);
+    if (newest === undefined) return undefined;
+    const links = new Map(
+      [newest, ...others].map((mirror) => [
+        mirror.id,
+        mirrorLink(mirror.data())
+      ])
+    );
+    const linkId = [...links.values()].find((link) => link !== undefined);
+    const continuesEventId = [newest, ...others]
+      .map((mirror): unknown => mirror.data()?.['continuesEventId'])
+      .find((id) => typeof id === 'string' && id !== '');
+    const ofEvent = {
+      links,
+      ...(linkId === undefined ? {} : { linkId }),
+      ...(typeof continuesEventId === 'string' ? { continuesEventId } : {}),
+      ...(others.some(
+        (mirror) =>
+          mirror.get('linkId') !== undefined &&
+          links.get(mirror.id) === undefined
+      )
+        ? { isLinkUnclear: true as const }
+        : {})
+    };
     // An unreadable stored mirror keeps the fields that still parse, so a
     // deleted event is not mistaken for one never seen; the next commit
     // rewrites it. The read itself still fails on a storage error above.
-    const data: unknown = query.docs[0]!.data();
+    const data: unknown = newest.data();
     const stored = CalendarPilotMirrorRecordSchema.safeParse(data);
     if (!stored.success) {
       warnUnreadableRecord('calendar_sync_mirror_unreadable');
-      return salvageMirror(sourceId, externalEventId, data);
+      return { ...salvageMirror(sourceId, externalEventId, data), ...ofEvent };
     }
-    const { linkId, ...mirror } = stored.data;
-    return {
-      ...mirror,
-      ...(linkId === undefined ? {} : { linkId })
-    };
+    const {
+      linkId: _link,
+      continuesEventId: _continues,
+      ...mirror
+    } = stored.data;
+    return { ...mirror, ...ofEvent };
+  }
+
+  public async findContinuation(
+    sourceId: string,
+    externalEventId: string
+  ): Promise<CalendarStoredMirror | undefined> {
+    const found = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .where('continuesEventId', '==', externalEventId)
+      .get();
+    const [newest] = newestFirst(
+      found.docs.filter((mirror) => mirror.get('sourceId') === sourceId)
+    );
+    const eventId: unknown = newest?.get('externalEventId');
+    return typeof eventId === 'string'
+      ? this.findMirror(sourceId, eventId)
+      : undefined;
+  }
+
+  public async knownStarts({
+    linkId,
+    links
+  }: CalendarStoredMirror): Promise<readonly string[]> {
+    const [kept, ...cards] = await Promise.all([
+      linkId === undefined
+        ? undefined
+        : this.db.collection(PROJECTIONS).doc(linkId).get(),
+      ...[...(links?.keys() ?? [])].map((mirrorId) =>
+        this.db.collection(CANDIDATES).where('mirrorId', '==', mirrorId).get()
+      )
+    ]);
+    return [
+      kept?.get('startsAt') as unknown,
+      ...cards.flatMap(({ docs }) =>
+        docs
+          .filter((card) =>
+            OPEN_CANDIDATE_STATUSES.includes(card.get('status'))
+          )
+          .map((card): unknown => {
+            const days = card.get('allDay') as
+              { readonly startDate?: unknown } | undefined;
+            return typeof days?.startDate === 'string'
+              ? `${days.startDate}T00:00:00+08:00`
+              : card.get('startsAt');
+          })
+      )
+    ].filter((start): start is string => typeof start === 'string');
   }
 
   public async matchesManagedProjection(
@@ -491,6 +569,25 @@ export class FirestoreCalendarSyncRepository
     );
   }
 
+  public async isLinkOfAnotherEvent(
+    linkId: string,
+    externalEventId: string
+  ): Promise<boolean> {
+    // Of any source: the event may have been adopted while the same calendar
+    // was read under another name.
+    const mirrors = await this.db
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+      .where('linkId', '==', linkId)
+      .get();
+    const events = mirrors.docs.map(
+      (mirror): unknown => mirror.data()['externalEventId']
+    );
+    if (events.includes(externalEventId)) return false;
+    if (events.some((event) => typeof event !== 'string'))
+      throw new Error('A calendar mirror does not say whose event it is.');
+    return events.length > 0;
+  }
+
   public async cardState(
     candidateId: string,
     sourceVersion: number
@@ -590,6 +687,13 @@ export class FirestoreCalendarSyncRepository
     externalEventId: string
   ): Promise<{ readonly appointmentId: string } | undefined> {
     return findTakeover(this.db, sourceId, externalEventId);
+  }
+
+  public mayBeTakenOver(
+    sourceId: string,
+    externalEventId: string
+  ): Promise<boolean> {
+    return mayBeTakenOver(this.db, sourceId, externalEventId);
   }
 
   /** Some documents of one collection, by id; an id that is none is left out. */
@@ -763,8 +867,12 @@ export class FirestoreCalendarSyncRepository
             }));
         })
     );
-    const candidates = [...clinicEvents, ...busyEvents.flat()].filter(
-      ({ eventId }) => !listed.has(eventId)
+    // An event with a mirror of an earlier pseudonym key is found twice.
+    const events = [...clinicEvents, ...busyEvents.flat()];
+    const candidates = events.filter(
+      ({ eventId }, nth) =>
+        !listed.has(eventId) &&
+        nth === events.findIndex((event) => event.eventId === eventId)
     );
     // Only some are read on one day, those of visits that are over after the
     // others. Staff are asked about a deletion once, so an event that was read
@@ -906,33 +1014,19 @@ export class FirestoreCalendarSyncRepository
       }
       // A review links or releases the mirror in its own transaction. Reading
       // the mirrors here keeps this rewrite from dropping that link.
-      const guardedMirrors = commit.mutations.filter(
-        (mutation) => mutation.mirrorGuard !== undefined
-      );
-      if (guardedMirrors.length > 0) {
-        const stored = new Map(
-          (
-            await transaction.getAll(
-              ...[
-                ...new Set(
-                  guardedMirrors.map((mutation) => mutation.mirror.mirrorId)
-                )
-              ].map((id) =>
-                this.db.collection(CALENDAR_PILOT_COLLECTIONS.mirrors).doc(id)
-              )
-            )
-          ).map((document) => [
-            document.id,
-            // Same reading as findMirror: an unreadable link counts as none.
-            CalendarPilotMirrorRecordSchema.shape.linkId.safeParse(
-              document.data()?.['linkId']
-            ).data
-          ])
+      const mirrorLinks = commit.mutations.flatMap((mutation) => [
+        ...(mutation.mirrorLinks ?? [])
+      ]);
+      if (mirrorLinks.length > 0) {
+        const stored = await transaction.getAll(
+          ...mirrorLinks.map(([id]) =>
+            this.db.collection(CALENDAR_PILOT_COLLECTIONS.mirrors).doc(id)
+          )
         );
+        // Same reading as findMirror: an unreadable link counts as none.
         if (
-          guardedMirrors.some(
-            ({ mirror, mirrorGuard }) =>
-              stored.get(mirror.mirrorId) !== mirrorGuard?.linkId
+          mirrorLinks.some(
+            ([, linkId], nth) => mirrorLink(stored[nth]?.data()) !== linkId
           )
         )
           throw new Error('Calendar mirror changed before sync commit.');
@@ -981,7 +1075,22 @@ export class FirestoreCalendarSyncRepository
               ]
         )
       );
-      if (stillTakenOver.includes(false))
+      // Nor may a booking have taken over one that was deleted with nothing kept.
+      const takenOverSince = await Promise.all(
+        commit.mutations.flatMap(({ mirror, isNotTakenOver }) =>
+          isNotTakenOver === true
+            ? [
+                mayBeTakenOver(
+                  this.db,
+                  commit.sourceId,
+                  mirror.externalEventId,
+                  (reference) => transaction.get(reference)
+                )
+              ]
+            : []
+        )
+      );
+      if (stillTakenOver.includes(false) || takenOverSince.includes(true))
         throw new Error('Calendar takeover changed before sync commit.');
       const candidateDocuments = await Promise.all(
         commit.mutations
@@ -1063,6 +1172,17 @@ export class FirestoreCalendarSyncRepository
               ]
         )
       );
+      const replaced = commit.mutations.flatMap(
+        ({ mirror, replacesMirrorIds = [] }) =>
+          replacesMirrorIds.map((mirrorId) => ({ mirrorId, mirror }))
+      );
+      for (const { mirrorId, mirror } of replaced)
+        for (const card of (
+          await transaction.get(
+            this.db.collection(CANDIDATES).where('mirrorId', '==', mirrorId)
+          )
+        ).docs)
+          supersededAt.set(card.id, mirror.updatedAt);
       const supersededDocuments = await Promise.all(
         [...supersededAt.keys()].map((candidateId) =>
           transaction.get(this.db.collection(CANDIDATES).doc(candidateId))
@@ -1183,6 +1303,14 @@ export class FirestoreCalendarSyncRepository
           occurredAt
         });
       }
+      for (const { mirrorId } of replaced)
+        transaction.update(
+          this.db.collection(CALENDAR_PILOT_COLLECTIONS.mirrors).doc(mirrorId),
+          {
+            linkId: FieldValue.delete(),
+            continuesEventId: FieldValue.delete()
+          }
+        );
       for (const mutation of commit.mutations) {
         transaction.set(
           this.db

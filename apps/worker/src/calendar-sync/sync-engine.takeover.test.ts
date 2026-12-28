@@ -70,6 +70,11 @@ class Repository implements CalendarSyncRepository {
   public hasOtherEvent(): Promise<boolean> {
     return Promise.resolve(false);
   }
+  /** The booking had an event before, whose stored copy names it as well. */
+  public hadAnotherEvent = false;
+  public isLinkOfAnotherEvent(): Promise<boolean> {
+    return Promise.resolve(this.hadAnotherEvent);
+  }
   public cardState(): Promise<undefined> {
     return Promise.resolve(undefined);
   }
@@ -178,6 +183,20 @@ describe('an event the system took over', () => {
     // And the stored copy now knows which booking it belongs to.
     expect(mirror?.linkId).toBe(APPOINTMENT_ID);
   });
+
+  it.each([
+    ['', true],
+    [', even when that booking cannot be found', false]
+  ])(
+    'stays the event of the booking that had another one before%s',
+    async (_name, found) => {
+      const repository = found ? repositoryWithBooking() : new Repository();
+      repository.takeovers.set(HAND_ID, APPOINTMENT_ID);
+      repository.hadAnotherEvent = true;
+      const { mirror } = await sync(repository, takenOverEvent());
+      expect(mirror?.linkId).toBe(APPOINTMENT_ID);
+    }
+  );
 
   it('the same event without a takeover would be a new unmatched candidate', async () => {
     const repository = repositoryWithBooking();

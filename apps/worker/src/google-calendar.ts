@@ -298,6 +298,11 @@ interface CalendarEventStatus {
   readonly repeats?: boolean;
 }
 
+function hasRecurrence(event: Readonly<Record<string, unknown>>): boolean {
+  const rules = event['recurrence'];
+  return Array.isArray(rules) && rules.length > 0;
+}
+
 function calendarResponseEventStatus(raw: string): CalendarEventStatus {
   if (raw.trim() === '' || raw.length > MAX_ERROR_RESPONSE_BYTES) {
     return { present: false };
@@ -312,8 +317,7 @@ function calendarResponseEventStatus(raw: string): CalendarEventStatus {
     return { present: false };
   }
   const record = parsed as Record<string, unknown>;
-  const rules = record['recurrence'];
-  const repeats = Array.isArray(rules) && rules.length > 0;
+  const repeats = hasRecurrence(record);
   if (!Object.hasOwn(record, 'status')) {
     return { present: false, repeats };
   }
@@ -799,14 +803,33 @@ export class GoogleCalendarClient
           deadlineSignal,
           true
         );
-        // Google took it, but nothing says whether the event repeats. Writing
-        // the same again does no harm, and its answer may be read.
-        if (response.ok && response.eventStatus?.repeats === undefined)
+        if (!response.ok || response.eventStatus?.repeats !== undefined)
+          return response;
+        // Google took it, but nothing says whether the event repeats. It is read
+        // first: staff may have changed it since, and writing the same again
+        // would undo that before anybody is asked. One that they deleted needs
+        // no second write.
+        const event = await this.findEvent(
+          this.calendarId,
+          request.idempotencyKey,
+          { signal: deadlineSignal },
+          true
+        );
+        if (event !== undefined && event['id'] !== request.idempotencyKey)
           throw new CalendarError(
             'Calendar patch response could not be read.',
             true
           );
-        return response;
+        return {
+          ...response,
+          eventStatus: {
+            present: false,
+            repeats:
+              event !== undefined &&
+              event['status'] !== 'cancelled' &&
+              hasRecurrence(event)
+          }
+        };
       };
       let patch = await update(this.eventBody(request, true));
       // It leaves the rule of an event that staff made repeat. Google does not
@@ -875,21 +898,15 @@ export class GoogleCalendarClient
   // --- Takeover of a hand-made event (see calendar-takeover.ts) ---
 
   /**
-   * On `not_found` the booking gives the event up for good, so one 404 is not
-   * enough. Only when Google finds the calendar at that moment, and then still
-   * not the event, is that one gone. An event deleted lately is read as
-   * `cancelled` and costs no further read.
+   * On `not_found` the booking gives the event up for good. An event deleted
+   * lately is read as `cancelled` and costs no further read.
    */
   public async getEvent(
     calendarId: string,
     eventId: string,
     options: CalendarProjectionOptions = {}
   ): Promise<TakeoverGetResult> {
-    let event = await this.fetchEvent(calendarId, eventId, options);
-    if (event === undefined) {
-      await this.assertCalendarFound(options);
-      event = await this.fetchEvent(calendarId, eventId, options);
-    }
+    const event = await this.findEvent(calendarId, eventId, options);
     if (event === undefined || event['status'] === 'cancelled')
       return { kind: 'not_found' };
     const etag = event['etag'];
@@ -948,6 +965,24 @@ export class GoogleCalendarClient
         'start' | 'end' | 'extendedProperties'
       >)
     };
+  }
+
+  /**
+   * As `fetchEvent`, but one 404 is not enough: only when Google finds the
+   * calendar at that moment, and then still not the event, is that one gone.
+   */
+  private async findEvent(
+    calendarId: string,
+    eventId: string,
+    options: CalendarProjectionOptions,
+    retryUnreadable = false
+  ): Promise<Readonly<Record<string, unknown>> | undefined> {
+    const read = () =>
+      this.fetchEvent(calendarId, eventId, options, retryUnreadable);
+    const event = await read();
+    if (event !== undefined) return event;
+    await this.assertCalendarFound(options);
+    return read();
   }
 
   /** The body of one event; undefined when Google does not know the event. */

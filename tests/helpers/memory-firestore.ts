@@ -20,12 +20,14 @@ interface Reference {
   readonly collection: string;
   get(): Promise<Snapshot>;
   create(data: MemoryDocument): Promise<void>;
+  set(data: MemoryDocument): Promise<void>;
 }
 interface Snapshot {
   readonly id: string;
   readonly ref: Reference;
   readonly exists: boolean;
   data(): MemoryDocument | undefined;
+  get(field: string): unknown;
 }
 interface Query {
   run(): Snapshot[];
@@ -143,25 +145,36 @@ export class MemoryFirestore {
       id: ref.id,
       ref,
       exists: data !== undefined,
-      data: () => structuredClone(data)
+      data: () => structuredClone(data),
+      get: (field) => {
+        if (field.includes('.'))
+          throw new Error(`Unsupported Firestore read of field ${field}.`);
+        return structuredClone(data?.[field]);
+      }
     };
   }
 
   private reference(collection: string, id: string): Reference {
+    const alone = (
+      write: 'create' | 'set',
+      data: MemoryDocument
+    ): Promise<void> =>
+      this.runTransaction((transaction) => {
+        (
+          transaction as Record<
+            typeof write,
+            (ref: Reference, data: MemoryDocument) => void
+          >
+        )[write](ref, data);
+        return Promise.resolve();
+      });
     const ref: Reference = {
       id,
       collection,
       path: `${collection}/${id}`,
       get: () => Promise.resolve(this.snapshot(ref)),
-      create: (data) =>
-        this.runTransaction((transaction) => {
-          (
-            transaction as {
-              create(ref: Reference, data: MemoryDocument): void;
-            }
-          ).create(ref, data);
-          return Promise.resolve();
-        })
+      create: (data) => alone('create', data),
+      set: (data) => alone('set', data)
     };
     return ref;
   }
@@ -299,7 +312,13 @@ export class MemoryFirestore {
       }
     });
     if (paths.some(this.failWrite)) throw new Error('write failed');
-    const committed = structuredClone(this.collections);
+    // A write replaces a whole document, so the others need no copy.
+    const committed = Object.fromEntries(
+      Object.entries(this.collections).map(([name, bucket]) => [
+        name,
+        { ...bucket }
+      ])
+    );
     for (const apply of writes) apply(committed);
     this.collections = committed;
     return result;

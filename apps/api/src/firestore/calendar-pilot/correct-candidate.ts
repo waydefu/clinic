@@ -29,6 +29,7 @@ import {
   type CandidateRecord,
   assertActive,
   assertPilotEnabled,
+  closedCandidateError,
   documentData,
   hash,
   parsePilotIdempotencyRecord,
@@ -89,9 +90,10 @@ export function correctCandidate(
       if (record.fingerprint !== fingerprint) throw new ConflictError();
       return record.response;
     }
+    if (candidate.status !== 'pending')
+      throw await closedCandidateError(context, transaction, candidate);
     if (
       candidate.kind !== 'invalid_format' ||
-      candidate.status !== 'pending' ||
       candidate.expectedVersion !== command.expectedVersion ||
       candidate.sourceVersion !== configuration.version
     )
