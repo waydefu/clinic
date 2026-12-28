@@ -269,15 +269,17 @@ function proofLifetime(token: DecodedIdToken, now: string) {
   };
 }
 
-function sdkDenial(error: unknown): never {
-  if (
+function isAccountDisabled(error: unknown): boolean {
+  return (
     typeof error === 'object' &&
     error !== null &&
     'code' in error &&
     error.code === 'auth/user-disabled'
-  ) {
-    throw new DisabledAccountError();
-  }
+  );
+}
+
+function sdkDenial(error: unknown): never {
+  if (isAccountDisabled(error)) throw new DisabledAccountError();
   throw new AuthenticationRequiredError();
 }
 
@@ -617,7 +619,9 @@ export class CalendarPilotSessionService {
     if (cookieValue.trim() === '') throw new AuthenticationRequiredError();
     const decoded = await this.auth
       .verifySessionCookie(cookieValue, true)
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
+        if (isAccountDisabled(error))
+          await this.endSessionsOfDisabledAccount(cookieValue, now);
         // The SDK's decoder raises these, without a code, for an unreadable cookie.
         if (!(
           error instanceof SyntaxError ||
@@ -643,7 +647,10 @@ export class CalendarPilotSessionService {
         assertSessionRefusal(error);
         return sdkDenial(error);
       });
-    if (user.disabled) throw new DisabledAccountError();
+    if (user.disabled) {
+      await this.endSessionsOfDisabledAccount(cookieValue, now);
+      throw new DisabledAccountError();
+    }
 
     const sessionId = digest(cookieValue);
     const ref = this.db.collection(STEP_UP_COLLECTIONS.sessions).doc(sessionId);
@@ -678,6 +685,39 @@ export class CalendarPilotSessionService {
       sessionId,
       ...(usageClass === undefined ? {} : { usageClass })
     };
+  }
+
+  /**
+   * Stopping an account ends every one of its sessions for good, so enabling
+   * it again later does not bring them back. Firebase only refuses while the
+   * account is stopped; the first request it refuses marks them all here. The
+   * request is refused whatever happens to this write: when it fails, the next
+   * one tries again.
+   */
+  private async endSessionsOfDisabledAccount(
+    cookieValue: string,
+    now: string
+  ): Promise<void> {
+    try {
+      const sessions = this.db.collection(STEP_UP_COLLECTIONS.sessions);
+      await this.db.runTransaction(async (transaction) => {
+        const presented = (
+          await transaction.get(sessions.doc(digest(cookieValue)))
+        ).data();
+        const actorId: unknown = presented?.['actorId'];
+        if (typeof actorId !== 'string' || presented?.['revokedAt'] !== null)
+          return;
+        const open = await transaction.get(
+          sessions
+            .where('actorId', '==', actorId)
+            .where('revokedAt', '==', null)
+        );
+        for (const session of open.docs)
+          transaction.update(session.ref, { revokedAt: now });
+      });
+    } catch {
+      // The refusal stands on its own.
+    }
   }
 
   public async assertCsrf(sessionId: string, csrfToken: string): Promise<void> {

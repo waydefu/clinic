@@ -39,6 +39,8 @@ class FakeAuth {
   private idTokens = new Map<string, string>();
   private sessionCookies = new Map<string, string>();
   private minted = 0;
+  /** The account is stopped between the cookie check and the account read. */
+  public disabledSeenLate = false;
 
   addAccount(account: FakeAccount): void {
     this.accounts.set(account.uid, account);
@@ -88,6 +90,9 @@ class FakeAuth {
     const account = this.accounts.get(uid);
     if (account === undefined)
       return Promise.reject(sdkError('auth/user-not-found'));
+    // The SDK reads the account only when asked to check for revocation.
+    if (checkRevoked && account.disabled && !this.disabledSeenLate)
+      return Promise.reject(sdkError('auth/user-disabled'));
     if (checkRevoked && account.refreshTokensRevoked)
       return Promise.reject(sdkError('auth/session-cookie-revoked'));
     return Promise.resolve(this.decodedFor(uid));
@@ -199,6 +204,52 @@ describe('CAL-PILOT session integration through the real authenticate path', () 
     await expect(sessions.authenticate(cookie, NOW)).rejects.toThrow(
       AuthenticationRequiredError
     );
+  });
+
+  it.each([false, true])(
+    'does not bring its sessions back when the account is enabled again (stopped after the cookie check: %s)',
+    async (seenLate) => {
+      const OTHER = 'pilot_user_002';
+      addManager(OTHER);
+      const [used, idle] = [await createSession(), await createSession()];
+      const others = await createSession(OTHER);
+      fake.disabledSeenLate = seenLate;
+
+      fake.setDisabled(ACTOR_ID, true);
+      await expect(sessions.authenticate(used, NOW)).rejects.toThrow(
+        AuthenticationRequiredError
+      );
+      fake.setDisabled(ACTOR_ID, false);
+
+      for (const cookie of [used, idle])
+        await expect(sessions.authenticate(cookie, NOW)).rejects.toThrow(
+          AuthenticationRequiredError
+        );
+      await expect(sessions.authenticate(others, NOW)).resolves.toBeDefined();
+      // Signing in again works as for anyone else.
+      await expect(
+        sessions.authenticate(await createSession(), NOW)
+      ).resolves.toBeDefined();
+    }
+  );
+
+  it('keeps the time an earlier session was ended', async () => {
+    const [first, second] = [await createSession(), await createSession()];
+    await db
+      .collection('calendar_pilot_sessions')
+      .doc(sessionIdOf(second))
+      .update({ revokedAt: '2026-09-06T07:00:00.000Z' });
+    fake.setDisabled(ACTOR_ID, true);
+    await expect(sessions.authenticate(first, NOW)).rejects.toThrow();
+    const revokedAt = async (cookie: string) =>
+      (
+        await db
+          .collection('calendar_pilot_sessions')
+          .doc(sessionIdOf(cookie))
+          .get()
+      ).data()?.['revokedAt'] as unknown;
+    expect(await revokedAt(first)).toBe(NOW);
+    expect(await revokedAt(second)).toBe('2026-09-06T07:00:00.000Z');
   });
 
   it('keeps an untouched session active until the absolute limit', async () => {
