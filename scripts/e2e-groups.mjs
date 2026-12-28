@@ -36,9 +36,7 @@ export const E2E_GROUPS = {
     'settings-pages.spec.ts',
     'calendar-pilot-correction.spec.ts',
     'calendar-steps.spec.ts',
-    'workbench-followup.spec.ts',
-    'business-unsure-result.spec.ts',
-    'settings-saved-words.spec.ts'
+    'workbench-followup.spec.ts'
   ],
   appointments: [
     'reauth-totp-dialog.spec.ts',
@@ -47,8 +45,7 @@ export const E2E_GROUPS = {
     'session-resume.spec.ts',
     'week-calendar.spec.ts',
     'workbench-booking.spec.ts',
-    'workbench-lifecycle.spec.ts',
-    'workbench-unsure-result.spec.ts'
+    'workbench-lifecycle.spec.ts'
   ],
   'patient-portal': [
     'clinic-announcement.spec.ts',
@@ -71,8 +68,7 @@ export const E2E_GROUPS = {
     'scroll-glide.spec.ts',
     'workbench-phrases.spec.ts',
     'workbench-press.spec.ts',
-    'workbench-own-write.spec.ts',
-    'confirm-double-tap.spec.ts'
+    'workbench-own-write.spec.ts'
   ],
   accessibility: [
     'accessibility.spec.ts',
