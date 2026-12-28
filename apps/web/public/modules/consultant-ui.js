@@ -6,7 +6,7 @@
 // 清單的列由 admin-view.js 畫；這裡只提供「諮詢師」那一格的內容（consultantCell，純字串，
 // 可在沒有瀏覽器的測試裡直接驗），以及選單與解除注意標記的事件。
 
-import { appointmentTarget } from './admin-view.js';
+import { appointmentTarget, patientName } from './admin-view.js';
 import { auditLabels } from './settings-view.js';
 import { PERMISSIONS } from './constants.js';
 import { isNotHere } from './contact-view-model.js';
@@ -105,16 +105,6 @@ export function rosterPanelHtml(roster) {
     .join('');
   return `<h3>諮詢師</h3><p class="st-hint">櫃台在預約上選的諮詢師由這份名單決定；客人看不到。${DEACTIVATE_NOTE}</p><ul class="consultant-list">${rows === '' ? '<li class="consultant-row is-muted">還沒有諮詢師。</li>' : rows}</ul><div data-client-form data-consultant-add class="consultant-add"><label>新的諮詢師<input name="displayName" maxlength="20" autocomplete="off" required></label><button class="button button-secondary" type="submit">新增</button></div>`;
 }
-
-/** 這筆預約的客人姓名；沒有留姓名時用中性說法。 */
-const patientName = (state, appointmentId) => {
-  const patientId = state.appointments.find(
-    (item) => item.id === appointmentId
-  )?.patientId;
-  return (
-    state.patients?.find((item) => item.id === patientId)?.name ?? '這位客人'
-  );
-};
 
 const sameName = (roster, name, exceptId) =>
   roster.some(

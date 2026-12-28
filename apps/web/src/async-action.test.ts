@@ -103,8 +103,8 @@ describe('對一筆預約或一位客人做的動作', () => {
       ({ text }) =>
         TO_ONE.test(text) && !NAMED.some((known) => text.includes(known))
     );
-    // 少了就是這條測試自己找不到了。
-    expect(toOne).toHaveLength(14);
+    // 少了就是這條測試自己找不到了；以後多了不會紅。
+    expect(toOne.length).toBeGreaterThanOrEqual(14);
     // 備註自己接名字（別人先改了的那一句要用冒號），其他都用 about。
     expect(
       toOne

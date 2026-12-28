@@ -925,8 +925,9 @@ describe('只有 scroll-motion.js 能自己捲整頁', () => {
   it('程式：例外逐一列在這裡', () => {
     expect(files.length).toBeGreaterThan(80);
     expect(linesWith(CALLS)).toEqual([]);
-    // 對話框、日期列自己的內容，不是整頁。
+    // 對話框、日期列、頂端訊息自己的內容，不是整頁。
     expect(linesWith(SETS)).toEqual([
+      'public/admin-bootstrap.js：elements.status.scrollTop = 0; // 新的一句從頭看',
       'public/modules/calendar-steps.js：node.scrollTop = 0;',
       'public/modules/calendar-steps.js：node.scrollTop = Math.ceil(',
       'public/modules/policy-dialog-content.js：bodyNode.scrollTop = 0;',

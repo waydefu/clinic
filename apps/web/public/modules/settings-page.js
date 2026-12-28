@@ -24,6 +24,7 @@ import {
 import { styleWhenFree, whenFree } from './press.js';
 import { taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
+import { phraseHtml } from './ui-format.js';
 
 // 營業時間、員工權限、公告與稽核頁的事件與重畫；admin-bootstrap 在打開這幾頁時才載入。
 // ctx 同 slot-pickers：state 是 getter，永遠讀到最新；confirm 是確認框。
@@ -106,7 +107,7 @@ function renderScheduleDock({ elements, state }) {
   );
   const blocked = elements['schedule-publish-blocked'];
   blocked.hidden = publishBlock === '';
-  blocked.textContent = publishBlock;
+  paint(blocked, phraseHtml(publishBlock));
 }
 
 // ---- 公告：線上走 announcement-transport，本機走 store ----

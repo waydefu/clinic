@@ -62,6 +62,12 @@ export function datedLabel(value) {
 }
 
 // 確認句、稽核與日曆列寫「哪一位、哪個時段」，不露內部 id（workbench-5、workbench-8）。
+/** 這筆預約的客人姓名；沒有留姓名時用中性說法。 */
+export const patientName = (state, id) => {
+  const item = state.appointments.find((entry) => entry.id === id);
+  return patient(state, item?.patientId)?.name ?? '這位客人';
+};
+
 export function appointmentTarget(state, id) {
   const item = state.appointments.find((entry) => entry.id === id);
   if (item === undefined)
@@ -294,9 +300,7 @@ function appointmentRow(state, entry, options) {
     const date = datedLabel(entry.effectiveStart);
     const time = waitingDate ? '稍後再排期' : formatTime(entry.effectiveStart);
     const when = `${date}${time}`;
-    const whenHtml = date.includes('年')
-      ? `<span class="appt-when has-year" ${open}>${phrase(escapeHtml(date))}${escapeHtml(time)}</span>`
-      : `<span class="appt-when" ${open}>${escapeHtml(when)}</span>`;
+    const whenHtml = `<span class="appt-when${date.includes('年') ? ' has-year' : ''}" ${open}>${phrase(escapeHtml(date))}${phrase(time)}</span>`;
     return `<li ${attributes}><div class="appt-line"><label class="row-select-hit"><input type="checkbox" class="row-select" data-appointment-select="${id}" aria-label="${escapeHtml(`選取 ${who} ${when}`)}"${options.selected ? ' checked' : ''}></label>${whenHtml}<span class="appt-name-text">${escapeHtml(who)}</span>${phoneHtml}${whatHtml}${statusHtml}${consultantHtml}<button class="appt-open" type="button" ${open} aria-expanded="false" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`打開 ${who} 的預約`)}" data-who="${escapeHtml(who)}">打開</button></div></li>`;
   }
   const move =

@@ -273,8 +273,15 @@ it('內文逐句可以換行，一字不少；標點留在前一句', async () =
   const message = nodes.find(
     (node) => node.className === 'confirm-dialog-message'
   )!;
-  expect(message.children.filter((child) => typeof child === 'string')).toEqual(
-    ['取消後，', '時段會放出來。', '\n要取消嗎']
+  // 常用的詞各自包成一小段；換行點之間拼起來就是一句。
+  const words = (child: unknown): string =>
+    typeof child === 'string'
+      ? child
+      : (child as FakeNode).tag === 'wbr'
+        ? '｜'
+        : (child as FakeNode).children.map(words).join('');
+  expect(message.children.map(words).join('')).toBe(
+    '取消後，｜時段會放出來。｜\n要取消嗎｜'
   );
   nodes.find((node) => node.className === 'button button-secondary')!.click();
   await expect(asked).resolves.toBe(false);
