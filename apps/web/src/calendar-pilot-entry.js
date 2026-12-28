@@ -2226,7 +2226,15 @@ async function handoffToStaffWorkbench() {
       const status = document.getElementById('cal-pilot-boot-status');
       if (status.getClientRects().length === 0) return;
       if (document.documentElement.hasAttribute('data-workbench-running'))
-        status.textContent = '還在讀取，請再等一下。';
+        status.replaceChildren(
+          // 放大文字時在逗號換行，「一下」不拆開。
+          ...['還在讀取，', '請再等一下。'].map((text) =>
+            Object.assign(document.createElement('span'), {
+              className: 'phrase',
+              textContent: text
+            })
+          )
+        );
       else showBootFailure();
     }, STUCK_MS);
   }

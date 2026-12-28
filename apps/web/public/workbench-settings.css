@@ -575,6 +575,15 @@
   min-width: 0;
 }
 
+/* 只剩「知道了」的時候這一列是空的：不佔位置，按鈕留在右邊。 */
+.st-dock-main:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.st-dock-actions {
+  grid-column: -2 / -1;
+}
+
 /* 還沒發布是這一頁最要緊的一句，和內文一樣大。 */
 .st-dock-main > .status-chip {
   color: var(--ink);
