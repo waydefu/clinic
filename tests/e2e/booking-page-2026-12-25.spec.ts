@@ -2366,7 +2366,7 @@ test.describe('大按鍵：電腦靠右，手機撐滿', () => {
           after: Math.round(box.right - parseFloat(style.paddingRight) - right)
         };
       },
-      await button.elementHandle()
+      (await button.elementHandle())!
     );
 
   for (const [width, height] of [...PHONES, [1280, 800]] as const) {

@@ -114,25 +114,6 @@ const EXPECTED_SYNTHETIC_PROBE_PATH = '/v1/calendar-session/client-config';
 const RESOURCE_404 =
   'Failed to load resource: the server responded with a status of 404 (Not Found)';
 
-// `Permissions-Policy`（firebase.json）關掉的廣告功能裡，有四項新版 Chromium 已經移除，
-// 每次載入各印一句警告。標頭要留著：舊版 Chrome 還認得，拿掉等於對那些人放寬。
-// 只放行這四句，整句相符才算；其他警告仍讓擷取失敗。
-// 版本是 2026-12-28 查 Chromium 各版的 permissions_policy_features.json5 得到的：
-// 右邊那一版起不認得。計畫見 https://privacysandbox.google.com/blog/update-on-plans-for-privacy-sandbox-technologies
-// 官方頁：Attribution Reporting https://chromestatus.com/feature/6320639375966208 ，
-// Protected Audience（後兩項）https://chromestatus.com/feature/6552486106234880 ，
-// Topics（browsing-topics）的移除頁沒查到。
-const RETIRED_POLICY_FEATURES = [
-  'browsing-topics', // 159
-  'attribution-reporting', // 152
-  'join-ad-interest-group', // 153
-  'run-ad-auction' // 153
-];
-const EXPECTED_WARNINGS = RETIRED_POLICY_FEATURES.map(
-  (feature) =>
-    `Error with Permissions-Policy header: Unrecognized feature: '${feature}'.`
-);
-
 type CaptureEntry = {
   file: string;
   route: string;
@@ -323,11 +304,7 @@ function observeConsole(page: Page) {
         expectedProbe404s.push(url);
       else errors.push(`${message.text()} @ ${url}`);
     }
-    if (
-      message.type() === 'warning' &&
-      !EXPECTED_WARNINGS.includes(message.text())
-    )
-      warnings.push(message.text());
+    if (message.type() === 'warning') warnings.push(message.text());
   });
   page.on('pageerror', (error) => {
     errors.push(`pageerror: ${error.message}`);
@@ -959,48 +936,6 @@ async function captureScenario(
     await context.close();
   }
 }
-
-test('only the four retired policy features may warn', async ({ page }) => {
-  const observed = observeConsole(page);
-  const response = await page.goto('/booking');
-  const policy = response!.headers()['permissions-policy']!;
-  for (const feature of RETIRED_POLICY_FEATURES)
-    expect(policy).toContain(`${feature}=()`);
-  assertConsoleClean('/booking', observed);
-  // 不認得的只是略過：同一個標頭裡的其他項目照樣關著。
-  const allowed = await page.evaluate(() =>
-    (
-      document as unknown as {
-        featurePolicy: { allowedFeatures(): string[] };
-      }
-    ).featurePolicy.allowedFeatures()
-  );
-  expect(allowed).toContain('fullscreen');
-  for (const feature of ['camera', 'microphone', 'geolocation', 'payment'])
-    expect(allowed).not.toContain(feature);
-
-  const known = EXPECTED_WARNINGS[0]!;
-  await page.route('**/one-more-feature', (route) =>
-    route.fulfill({
-      contentType: 'text/html',
-      headers: { 'permissions-policy': `${policy}, synthetic-unknown=()` },
-      body: `<script>console.warn(${JSON.stringify(`${known} `)}); console.warn('something else');</script>`
-    })
-  );
-  await page.goto('/one-more-feature');
-  await expect
-    .poll(() => [...observed.warnings].sort())
-    .toEqual(
-      [
-        known.replace(RETIRED_POLICY_FEATURES[0]!, 'synthetic-unknown'),
-        `${known} `,
-        'something else'
-      ].sort()
-    );
-  expect(() => assertConsoleClean('/one-more-feature', observed)).toThrow(
-    'console warnings'
-  );
-});
 
 test('capture the current synthetic UI reference set', async ({ browser }) => {
   const metadata = resolveCaptureMetadata(
