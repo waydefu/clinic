@@ -72,8 +72,10 @@ export interface CalendarEventReader {
   listEvents(request: CalendarListRequest): Promise<CalendarEventPage>;
   /**
    * The version of a deletion that was listed without one; nothing when Google
-   * has none for it either, or when the event is no longer deleted. A reader
-   * that cannot read one event leaves it out.
+   * has none for it either, when the event is no longer deleted, or when Google
+   * will not let us read that event: it must not stop the others. Any other
+   * failure is thrown, and the sync starts again. A reader that cannot read one
+   * event leaves it out.
    */
   getDeletedEventVersion?(eventId: string): Promise<string | undefined>;
 }
@@ -203,6 +205,19 @@ export interface CalendarMirrorMutation {
    * Transient, never persisted.
    */
   readonly releasedLinkIds?: readonly string[];
+  /**
+   * The mirrors of an event read as one that staff never took anything from.
+   * The commit fails when they have since: what became of the event is a
+   * question about what they added. Transient, never persisted.
+   */
+  readonly unadoptedMirrorIds?: readonly string[];
+  /**
+   * The booking this event was read as belonging to, because staff had typed it
+   * by hand and the booking took it over. The commit fails when the worker has
+   * given it up since: nobody would be asked about the event the booking has
+   * now. Transient, never persisted.
+   */
+  readonly takenOverBy?: string;
   readonly candidate?: CalendarCandidateDraft;
   /** Transient contact data for a server-side lookup; never persisted. */
   readonly suggestionContact?: CalendarContactSuggestion;
@@ -260,6 +275,13 @@ export interface UnreadableAppointment {
   };
 }
 
+/**
+ * `open`: staff can decide it. `decided`: they did, or an operator closed it.
+ * `closed`: a sync closed it for a newer state, or its source generation is
+ * over, so nobody decided it and nobody can.
+ */
+export type CalendarCardState = 'open' | 'decided' | 'closed';
+
 export interface CalendarSyncRepository {
   loadConfiguration(): Promise<CalendarSyncConfiguration>;
   loadSyncState(sourceId: string): Promise<CalendarSyncState>;
@@ -313,7 +335,8 @@ export interface CalendarSyncRepository {
   /**
    * Whether a Calendar projection job for the appointment is still waiting to
    * be delivered (`pending` or `in_progress`). Dead-lettered and completed
-   * jobs do not count.
+   * jobs do not count, nor does the job of a refusal: it may leave the event to
+   * the sync, and then neither would do anything.
    */
   hasPendingClinicProjection(appointmentId: string): Promise<boolean>;
   /** Whether another event of the source belongs to the same booking. */
@@ -322,8 +345,16 @@ export interface CalendarSyncRepository {
     linkId: string,
     mirrorId: string
   ): Promise<boolean>;
-  /** Whether staff were ever asked about this state of an event. */
-  hasCandidate(candidateId: string): Promise<boolean>;
+  /** The card about one state of an event; absent when staff were not asked. */
+  cardState(
+    candidateId: string,
+    sourceVersion: number
+  ): Promise<CalendarCardState | undefined>;
+  /**
+   * Whether staff were asked to add the event of these mirrors and never took
+   * anything from it. Without any card nothing is known, so it is not.
+   */
+  isUnadoptedAddition(mirrorIds: readonly string[]): Promise<boolean>;
   commitSync(commit: CalendarSyncCommit): Promise<void>;
   clearSyncToken(
     sourceId: string,
@@ -483,37 +514,56 @@ export class CalendarSyncEngine {
   ) {}
 
   /**
-   * Which deletion Google means when it lists one without a version. The event
-   * may have been written back and deleted again since the last sync, by staff
-   * in Google or by any of our writers, and a deletion that looks like an
-   * earlier one is never asked about. Reading the event tells them apart. When
-   * that gives no version either it counts as a new deletion: staff may be
-   * asked twice, but never not at all.
+   * Which deletion this is. Google mostly lists one without a version, so the
+   * event is read for it: it may have been written back and deleted again since
+   * the last sync, by staff in Google or by any of our writers. A version that
+   * was asked about before is still that deletion, whatever became of its card.
+   *
+   * Without a version nobody can tell, and Google will not list the deletion
+   * again, so it counts as a new one: the card staff have, about the booking as
+   * it was, makes way for one about the booking as it is. They may be asked
+   * twice, but never not at all. A card that was closed is not used again,
+   * because staff may have decided the one that replaced it.
+   *
+   * So the stored version is always the state read last, or says that it had no
+   * version. The outbox relies on that to know whether staff will be asked.
    */
   private async deletionVersion(
     listed: ExternalCalendarEvent,
     existing: CalendarStoredMirror | undefined,
-    pseudonymKey: string
+    { pseudonymKey, sourceVersion }: CalendarSyncConfiguration,
+    cardId: (etag: string) => string
   ): Promise<string> {
     const stored =
       existing?.externalStatus === 'cancelled' ? existing.etag : '';
+    const given =
+      listed.etag === deletionEtag(listed.id) ? undefined : listed.etag;
     const { appointmentId, linkId } = resolveCalendarEventIdentity(listed);
     if ((existing?.linkId ?? linkId ?? appointmentId) === undefined)
-      // The clinic keeps nothing under this event, so it need not be read.
-      return stored === '' ? deletionEtag(listed.id, existing?.etag) : stored;
-    const version = await fromRepository(
-      this.reader.getDeletedEventVersion?.(listed.id) ??
-        Promise.resolve(undefined)
-    );
-    return (
-      version ??
-      deletionEtag(
-        listed.id,
-        stored === ''
-          ? existing?.etag
-          : opaqueId(pseudonymKey, 'deletion', stored)
-      )
-    );
+      // The clinic keeps nothing under this event, so it need not be read, and
+      // no version of its deletion asks anything new.
+      return stored === ''
+        ? (given ?? deletionEtag(listed.id, existing?.etag))
+        : stored;
+    const version =
+      given ??
+      (await fromRepository(
+        this.reader.getDeletedEventVersion?.(listed.id) ??
+          Promise.resolve(undefined)
+      ));
+    const cardAbout = (etag: string): Promise<CalendarCardState | undefined> =>
+      fromRepository(this.repository.cardState(cardId(etag), sourceVersion));
+    if (version !== undefined) {
+      if ((await cardAbout(version)) === undefined) return version;
+      if (stored !== '' && (await cardAbout(stored)) !== 'closed')
+        return stored;
+    }
+    const next = (etag: string) =>
+      deletionEtag(listed.id, opaqueId(pseudonymKey, 'deletion', etag));
+    let unread =
+      stored === '' ? deletionEtag(listed.id, existing?.etag) : next(stored);
+    while ((await cardAbout(unread)) !== undefined) unread = next(unread);
+    return unread;
   }
 
   private async runOnce(
@@ -626,23 +676,26 @@ export class CalendarSyncEngine {
             'mirror',
             `${configuration.activeSourceId}:${listed.id}`
           );
+          const cardId = (etag: string, status: string) =>
+            opaqueId(
+              configuration.pseudonymKey,
+              'candidate',
+              `${mirrorId}:${etag}:${status}`
+            );
           // The card of the state this run may replace.
           const previousCandidateId =
             existing === undefined || existing.etag === ''
               ? undefined
-              : opaqueId(
-                  configuration.pseudonymKey,
-                  'candidate',
-                  `${mirrorId}:${existing.etag}:${existing.externalStatus}`
-                );
+              : cardId(existing.etag, existing.externalStatus);
           const event =
-            listed.etag === deletionEtag(listed.id)
+            listed.status === 'cancelled'
               ? {
                   ...listed,
                   etag: await this.deletionVersion(
                     listed,
                     existing,
-                    configuration.pseudonymKey
+                    configuration,
+                    (etag) => cardId(etag, 'cancelled')
                   )
                 }
               : listed;
@@ -682,6 +735,23 @@ export class CalendarSyncEngine {
                   logicalKind: 'appointment' as const,
                   linkId: takenOver.appointmentId
                 };
+          // Any event but our own that names something the clinic keeps is one
+          // more, until staff adopt it. Nothing that happens to it says anything
+          // about what the clinic keeps, even after staff refused it.
+          const namedLinks = [identity.linkId, existing?.linkId].filter(
+            (link) => isCalendarLinkId(link)
+          );
+          const eventMirrorIds = [
+            ...new Set([mirrorId, existing?.mirrorId ?? ''])
+          ].filter((id) => id !== '');
+          const isOneMore =
+            existing !== undefined &&
+            identity.logicalKind === undefined &&
+            namedLinks.length > 0 &&
+            !namedLinks.some((link) => event.id === calendarEventId(link)) &&
+            (await fromRepository(
+              this.repository.isUnadoptedAddition(eventMirrorIds)
+            ));
           // The busy time the clinic adopted from this event and keeps closed.
           // The mirror only knows the last Google state, which nobody may have
           // reviewed.
@@ -693,7 +763,7 @@ export class CalendarSyncEngine {
                 )
               : undefined;
           const closedInClinic =
-            typeof adopted === 'object' ? adopted : undefined;
+            typeof adopted === 'object' && !isOneMore ? adopted : undefined;
           // What a deletion takes back is what the clinic adopted. The event's
           // last title may no longer say so (renamed first, then deleted), and
           // an adopted busy time keeps customers out until it is released. One
@@ -701,7 +771,9 @@ export class CalendarSyncEngine {
           const adoptedBusy =
             event.status !== 'cancelled'
               ? undefined
-              : adopted === 'unreadable' && existing?.parsed.ok === true
+              : adopted === 'unreadable' &&
+                  !isOneMore &&
+                  existing?.parsed.ok === true
                 ? existing.parsed
                 : closedInClinic;
           let parsed =
@@ -713,6 +785,7 @@ export class CalendarSyncEngine {
           const unknownBusy =
             event.status === 'cancelled' &&
             adopted === 'unreadable' &&
+            !isOneMore &&
             !parsed.ok;
           const clinicAppointmentId =
             identity.logicalKind === 'appointment'
@@ -818,7 +891,11 @@ export class CalendarSyncEngine {
             ));
           let kind =
             adoptedBusy === undefined
-              ? candidateKind(existing, event.status, parsed)
+              ? candidateKind(
+                  isOneMore ? undefined : existing,
+                  event.status,
+                  parsed
+                )
               : 'release_block';
           if (detection.action === 'skip_echo' || stalePendingProjection)
             kind = undefined;
@@ -911,6 +988,7 @@ export class CalendarSyncEngine {
           const unknownDeletion =
             unknownBusy ||
             (existing?.unreadable === true &&
+              !isOneMore &&
               !parsed.ok &&
               existing.externalStatus !== 'cancelled' &&
               event.status === 'cancelled' &&
@@ -928,13 +1006,23 @@ export class CalendarSyncEngine {
               ? undefined
               : 'unmatched';
           // Nothing changed since the mirror and its candidate were committed
-          // together: only the mirror is rewritten.
-          if (unchanged) kind = undefined;
+          // together: only the mirror is rewritten. Nor is there anything to
+          // decide about a deletion that was read before, once staff released
+          // what the clinic kept, whatever version Google lists it in now.
+          if (
+            unchanged ||
+            (event.status === 'cancelled' &&
+              existing?.externalStatus === 'cancelled' &&
+              managedLink === undefined &&
+              releasedLinkIds.length > 0)
+          )
+            kind = undefined;
           // An adopted busy time is released, whatever booking had its id.
           const deletesBooking =
             event.status === 'cancelled' &&
             adoptedBusy === undefined &&
-            !unknownBusy;
+            !unknownBusy &&
+            !isOneMore;
           const projection =
             managedLink === undefined
               ? undefined
@@ -959,7 +1047,7 @@ export class CalendarSyncEngine {
             (existing === undefined
               ? managedLink !== undefined &&
                 event.id === calendarEventId(managedLink)
-              : existing.externalStatus === 'cancelled') &&
+              : existing.externalStatus === 'cancelled' && !isOneMore) &&
             (projection?.booking !== undefined ||
               closedInClinic !== undefined ||
               adopted === 'unreadable')
@@ -981,9 +1069,12 @@ export class CalendarSyncEngine {
               (existing.externalStatus === 'cancelled' &&
                 !existing.parsed.ok &&
                 previousCandidateId !== undefined &&
-                !(await fromRepository(
-                  this.repository.hasCandidate(previousCandidateId)
-                )))) &&
+                (await fromRepository(
+                  this.repository.cardState(
+                    previousCandidateId,
+                    configuration.sourceVersion
+                  )
+                )) === undefined)) &&
             (await fromRepository(
               this.repository.hasOtherEvent(
                 configuration.activeSourceId,
@@ -1041,7 +1132,11 @@ export class CalendarSyncEngine {
                       : { linkId: existing.linkId }
                 }
               : {}),
-            ...(releasedLinkIds.length === 0 ? {} : { releasedLinkIds })
+            ...(releasedLinkIds.length === 0 ? {} : { releasedLinkIds }),
+            ...(takenOver === undefined
+              ? {}
+              : { takenOverBy: takenOver.appointmentId }),
+            ...(isOneMore ? { unadoptedMirrorIds: eventMirrorIds } : {})
           };
           const supersedes =
             previousCandidateId === undefined || unchanged
@@ -1078,15 +1173,12 @@ export class CalendarSyncEngine {
             parsed.ok || range !== undefined || kind === 'cancel_appointment'
               ? undefined
               : extractCalendarAllDay(event);
-          const candidateId = opaqueId(
-            configuration.pseudonymKey,
-            'candidate',
-            `${mirrorId}:${event.etag}:${event.status}`
-          );
+          const candidateId = cardId(event.etag, event.status);
           // The clinic side of the card is what the clinic keeps, not the last
           // Google time. An event to add has none.
-          const clinicSide =
-            lostBooking !== undefined
+          const clinicSide = isOneMore
+            ? undefined
+            : lostBooking !== undefined
               ? parsed
               : (closedInClinic ??
                 (kind === 'create_appointment'
