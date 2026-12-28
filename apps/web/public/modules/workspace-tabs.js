@@ -288,7 +288,6 @@ export async function bootStaffWorkbench(workbench) {
           '你目前沒有權限開啟這個主管工作區，已返回營運首頁。',
           'error'
         );
-        workbench.elements.status.setAttribute('tabindex', '-1');
         workbench.elements.status.focus({ preventScroll: true });
       }
     });

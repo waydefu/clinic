@@ -851,12 +851,20 @@ function setText(node, text) {
 
 // 手機上成功、錯誤訊息黏在頂端；長句或放大文字時比預留的 8rem 高，捲動與焦點
 // 定位要讓出它的實際高度，否則蓋住下方欄位（E2b 第三輪 #2，見 workbench.css）。
-new ResizeObserver(() =>
+function fitStatus() {
+  const { status } = elements;
   document.documentElement.style.setProperty(
     '--status-height',
-    `${elements.status.offsetHeight}px`
-  )
-).observe(elements.status);
+    `${status.offsetHeight}px`
+  );
+  // 長到要在裡面捲、又沒有按鈕可以停：Tab 停得到，用鍵盤也捲得到底。只給報讀的（縮成 1px、
+  // overflow: hidden）不算，不然會停在看不見的地方。
+  const long =
+    status.scrollHeight > status.clientHeight &&
+    getComputedStyle(status).overflowY === 'auto';
+  status.tabIndex = long && !status.querySelector('button') ? 0 : -1;
+}
+new ResizeObserver(fitStatus).observe(elements.status);
 
 // 手機底部選單也一樣：只放大文字時它會變高，頁尾的留白跟著實際高度走。鍵盤叫出來、選單
 // 收起時（高度 0）維持原本的留白，頁面不會跳。電腦的側欄不算。
@@ -911,6 +919,7 @@ function writeMessage(text, tone = 'info', anchorId, retry) {
     target.hidden = false;
   }
   const retryTarget = target ?? elements.status;
+  elements.status.scrollTop = 0; // 新的一句從頭看
   if (retry !== undefined) {
     const retryButton = document.createElement('button');
     retryButton.className = 'button button-tertiary inline-retry';
@@ -921,6 +930,8 @@ function writeMessage(text, tone = 'info', anchorId, retry) {
     });
     retryTarget.append(' ', retryButton);
   }
+  // 框一樣高、只有字換了，量高度的那個不會通知。
+  fitStatus();
 }
 
 /**
@@ -960,7 +971,6 @@ async function runUiAction({
   const restoreFocus = (preferred) => {
     if (control === undefined || document.activeElement !== document.body)
       return;
-    elements.status.tabIndex = -1;
     // 依序試，focus() 沒成功（隱藏、停用）就換下一個。
     for (const target of [
       preferred,
