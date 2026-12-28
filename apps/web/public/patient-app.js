@@ -232,7 +232,7 @@ async function refreshPublishedGrid(context) {
     readGeneration === stateReadGeneration &&
     generation === gridRefreshGeneration &&
     // 沒讀到、客人又已經選好另一格：留著現在這份，不把他選的收走。
-    !(slotsUnread && selectedSlotId !== undefined)
+    !(slotsUnread && chosenSlot())
   )
     state = { ...state, slots, slotsUnread };
 }
