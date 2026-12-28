@@ -83,6 +83,12 @@ export async function updateNotes(
         'The appointment does not exist.'
       );
     }
+    await assertBookingNotArchived(
+      booking,
+      transaction,
+      document,
+      appointment.patientId
+    );
     // A cancelled or no-show appointment is a settled fact: no more notes.
     if (
       appointment.status === 'cancelled' ||
@@ -93,12 +99,6 @@ export async function updateNotes(
         'The appointment can no longer take a note.'
       );
     }
-    await assertBookingNotArchived(
-      booking,
-      transaction,
-      document,
-      appointment.patientId
-    );
     if (request.seenNotes !== undefined) {
       // Read the way the staff list reads it, which is what the writer saw.
       const stored = noteKey(noteFieldsOf(document.data()));
@@ -184,18 +184,18 @@ export async function setNhiCardMissing(
         'The appointment does not exist.'
       );
     }
-    if (appointment.status !== 'completed') {
-      throw new DomainError(
-        'TRANSITION_NOT_ALLOWED',
-        'The missing NHI card is corrected only on a completed visit.'
-      );
-    }
     await assertBookingNotArchived(
       booking,
       transaction,
       document,
       appointment.patientId
     );
+    if (appointment.status !== 'completed') {
+      throw new DomainError(
+        'TRANSITION_NOT_ALLOWED',
+        'The missing NHI card is corrected only on a completed visit.'
+      );
+    }
     if (
       (document.data()?.['nhiCardMissing'] === true) !==
       request.nhiCardMissing
@@ -281,6 +281,12 @@ export async function assignConsultant(
         'The appointment does not exist.'
       );
     }
+    await assertBookingNotArchived(
+      booking,
+      transaction,
+      document,
+      appointment.patientId
+    );
     if (
       appointment.status !== 'confirmed' &&
       appointment.status !== 'arrived'
@@ -290,12 +296,6 @@ export async function assignConsultant(
         'A consultant is assigned only until the visit is completed.'
       );
     }
-    await assertBookingNotArchived(
-      booking,
-      transaction,
-      document,
-      appointment.patientId
-    );
     if (request.consultantId !== null)
       await assertConsultantAssignable(
         booking,

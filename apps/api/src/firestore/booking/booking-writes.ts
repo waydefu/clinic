@@ -24,6 +24,7 @@ import type { DocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 import { FieldValue } from 'firebase-admin/firestore';
 import {
   followUpSourceOwnerCompatible,
+  assertPatientNotArchived,
   isArchivedPatient,
   PATIENT_COLLECTIONS
 } from '../../patients/patient-directory.js';
@@ -66,6 +67,20 @@ export async function assertBookingNotArchived(
     isArchivedPatient(patient.data())
   )
     throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
+}
+
+/**
+ * The same for a caller that has read the patient already. Ask as soon as the
+ * booking is known to exist and to be the caller's: any later refusal would send
+ * staff to change a date or an instruction for nothing.
+ */
+export function refuseArchived(
+  booking: DocumentSnapshot,
+  patient: DocumentSnapshot | undefined
+): void {
+  if (booking.data()?.['patientArchived'] === true)
+    throw new ConflictError(undefined, 'PATIENT_ARCHIVED');
+  assertPatientNotArchived(patient?.data());
 }
 
 /** Statuses in which a visit still has the time it was given. */

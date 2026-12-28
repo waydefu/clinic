@@ -91,6 +91,21 @@ export async function transitionAppointment(
     }
     const appointmentDocument = await transaction.get(appointmentRef);
     const appointment = snapshotOf(appointmentDocument);
+    // Not for a Calendar review: refusing there would leave its card open for
+    // good, and the change it settles has already happened on the calendar.
+    // Somebody else's booking is refused below as one that does not exist.
+    if (
+      within === undefined &&
+      appointment !== undefined &&
+      (request.expectedPatientId ?? appointment.patientId) ===
+        appointment.patientId
+    )
+      await assertBookingNotArchived(
+        booking,
+        transaction,
+        appointmentDocument,
+        appointment.patientId
+      );
     const patientGuardDocument =
       appointment === undefined
         ? undefined
@@ -122,16 +137,6 @@ export async function transitionAppointment(
       appointment,
       patientGuardSnapshotOf(patientGuardDocument)
     );
-    // Not for a Calendar review: refusing there would leave its card open for
-    // good, and the change it settles has already happened on the calendar.
-    if (within === undefined && appointment !== undefined)
-      await assertBookingNotArchived(
-        booking,
-        transaction,
-        appointmentDocument,
-        appointment.patientId
-      );
-
     const reopenSourceId =
       plan.releaseSlotId === undefined
         ? undefined
