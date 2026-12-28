@@ -47,6 +47,10 @@ describe('短詞整組換行的標記', () => {
     ],
     ['請按「發布」。', `請按${blocks('[「發][布」。]')}`],
     [
+      '要停用請找維護者，或主管。',
+      '要停用請找<span class="nowrap">維護者</span>，或<span class="nowrap">主管</span>。'
+    ],
+    [
       '2026年12月3日',
       '<span class="nowrap">2026年</span><span class="cut"></span><span class="nowrap">12月3日</span>'
     ],

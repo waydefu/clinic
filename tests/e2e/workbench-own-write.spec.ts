@@ -310,7 +310,7 @@ const FLOWS: Record<string, Flow> = {
       await expect(dialog).toContainText('更正理由');
       await reason(page);
     }),
-    said: '李俊傑 10月16日（三）10:00 已更正爽約，稽核已留存。',
+    said: '李俊傑 10月16日（三）10:00 已更正爽約，並留下操作紀錄。',
     refusal: `李俊傑 10月16日（三）10:00 未更正：${REASON}`
   },
   取消預約: {

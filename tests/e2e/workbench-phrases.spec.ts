@@ -736,3 +736,28 @@ test.describe('頂端的訊息很長', () => {
       expect(await reachable(page, day)).toBe(true);
   });
 });
+
+// 「找維護者」「找主管」：角色的名字不從中間拆成兩行。
+for (const [width, percent] of [
+  [320, 100],
+  [390, 100],
+  [320, 200],
+  [390, 200]
+] as const)
+  test(`設定頁的「維護者」不拆成兩行（${width}px，文字 ${percent}%）`, async ({
+    page
+  }) => {
+    await open(page, () => ({ rows: [] }), width, at('14:05'), 'admin');
+    if (percent > 100) await doubleText(page, percent);
+    for (const panel of [
+      'accounts-section',
+      'communications-section',
+      'audit-section'
+    ]) {
+      await showPanel(page, panel);
+      await settingsReady(page);
+      const said = page.locator(`#${panel} .section-description`).first();
+      await expect(said).toContainText('維護者');
+      expect(await cutWords(said, ['維護者'])).toEqual([]);
+    }
+  });

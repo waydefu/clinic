@@ -1719,7 +1719,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       .click();
     await expect.poll(() => state.decisions.length).toBe(1);
     const alert = card(page, '測試患者 20 回診 止鼾').getByRole('alert');
-    await expect(alert).toContainText('通知管理者');
+    await expect(alert).toContainText('通知維護者');
     await expect(alert).not.toContainText('其他人');
   });
 
@@ -2696,7 +2696,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await useGoogleTime(page);
     const alert = card(page, '測試患者 17 初診 止鼾').getByRole('alert');
     await expect(alert).toContainText('這個時段已過');
-    await expect(alert).not.toContainText('通知管理者');
+    await expect(alert).not.toContainText('通知維護者');
   });
 
   test('a list read failure keeps the session and offers to read again', async ({
@@ -5246,6 +5246,47 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
     });
   });
 
+  // 角色的名字不從中間拆成兩行，看得出是找誰。
+  for (const [width, percent] of [
+    [320, 100],
+    [390, 100],
+    [320, 200],
+    [390, 200]
+  ] as const)
+    test(`「維護者」不拆成兩行（${width}px，文字 ${percent}%）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await mockReview(page, {
+        role: 'manager',
+        // 同步停了、清單又沒列完：兩句都會請人找維護者。
+        statusGet: async (_count, route) => {
+          await route.fulfill({
+            json: {
+              health: 'healthy',
+              activeSource: null,
+              lastSuccessfulSyncAt: '2020-01-01T00:00:00.000Z',
+              nextScheduledSyncAt: null,
+              pendingCandidateCount: 11,
+              conflictCount: 0,
+              expiresAt: '2030-09-30T00:00:00.000Z'
+            }
+          });
+          return true;
+        },
+        deliveryFailures: async (_count, route) => {
+          await route.fulfill({ json: UNSENT });
+          return true;
+        }
+      });
+      await page.goto('/staff?calendarPilot=1');
+      await expect(page.locator('[data-undelivered]')).toBeVisible();
+      if (percent > 100) await doubleText(page, percent);
+      const said = page.locator('.cp-shell p').filter({ hasText: '維護者' });
+      await expect(said).toHaveCount(3);
+      expect(await splitWords(said, ['維護者', '主管'])).toEqual([]);
+    });
+
   test('a manager sees who, when, what and the last try, without any button', async ({
     page
   }) => {
@@ -5265,7 +5306,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       section.getByRole('heading', { name: '還沒送到 Google 日曆的預約' })
     ).toBeVisible();
     await expect(section).toContainText(
-      '診所的預約是對的，日曆上還是舊的。一直都在的話，請通知管理者。'
+      '診所的預約是對的，日曆上的不一樣。一直都在的話，請通知維護者。'
     );
     await expect(section.locator('li')).toHaveText([
       '林小安・9月4日（三）09:00要更新，最後一次試是 9月1日（日）10:05',

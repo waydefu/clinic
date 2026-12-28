@@ -87,13 +87,13 @@ function drawUnsent(section, { items, truncated }, { displayTime, phrases }) {
     row(deliveryFailureLines(item, displayTime), phrases)
   );
   // 先列兩筆，其餘收起來：Google 出狀況時可能有幾十筆，不能把要確認的卡推到很下面。
+  const lead = make('p', 'cp-subtle');
+  lead.append(
+    ...phrases('診所的預約是對的，日曆上的不一樣。一直都在的話，請通知維護者。')
+  );
   section.append(
     heading('還沒送到 Google 日曆的預約'),
-    make(
-      'p',
-      'cp-subtle',
-      '診所的預約是對的，日曆上還是舊的。一直都在的話，請通知管理者。'
-    ),
+    lead,
     listOf(rows.slice(0, 2))
   );
   if (rows.length > 2) {

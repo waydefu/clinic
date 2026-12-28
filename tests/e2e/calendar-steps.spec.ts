@@ -1480,7 +1480,8 @@ test.describe('還沒刪 Google 那一格的提醒', () => {
       await guest(page).getByRole('button', { name: '知道了' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(reminder(page)).toHaveCount(0);
-      expect(await stored(page)).not.toContain(ID);
+      // 對話框先從畫面上消失，清掉紀錄的 close 事件晚一瞬間才到。
+      await expect.poll(() => stored(page)).not.toContain(ID);
     });
 
     test('步驟單開著時清單重畫，那一筆已經不在：再按「忙碌」被擋下，也不說資料沒有變', async ({
@@ -1958,7 +1959,7 @@ test.describe('沒有成功', () => {
         const button = dialog.getByRole('button', { name: send });
         await button.click();
         await expect(dialog.getByRole('alert')).toHaveText(
-          '這筆處理不了，再按也一樣。資料沒有變，請通知管理者。'
+          '這筆處理不了，再按也一樣。資料沒有變，請通知維護者。'
         );
         await button.click();
         if (later === '被別人先處理') {

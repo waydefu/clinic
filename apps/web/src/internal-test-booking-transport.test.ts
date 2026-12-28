@@ -1672,7 +1672,9 @@ describe('createInternalTestBookingTransport', () => {
     const dependencies = { local, toError: httpTransportError, fetchImpl };
     const transport = createInternalTestBookingTransport(dependencies);
 
-    await expect(transport('/state')).rejects.toThrow('營業時間設定無效');
+    await expect(transport('/state')).rejects.toThrow(
+      '結束時間要晚於開始時間。'
+    );
     expect(snapshot.schedule).toEqual(initialState().schedule);
   });
 

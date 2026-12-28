@@ -597,7 +597,7 @@ test.describe('設定頁既有操作都還在', () => {
     await page.locator('#exception-end').fill('14:00');
     await add.click();
     await expect(page.locator('#date-exception-form-status')).toContainText(
-      '未加入草稿'
+      '還沒加入：結束時間要晚於開始時間。'
     );
     // 換頁再回來會重畫。
     await showPanel(page, 'overview');

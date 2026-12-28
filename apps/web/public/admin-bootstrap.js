@@ -2874,7 +2874,7 @@ async function runBatch(event) {
   if (notDue !== undefined) return message(`未處理：${notDue}`, 'error');
   // 寫出是哪幾位、哪些時段：確認框的遮罩蓋住清單，無法對照（N7）。
   const confirmed = await confirmDialog(
-    `${verb}以下 ${ids.length} 筆預約：${ids.map((id) => appointmentTarget(state, id)).join('、')}。時段會一併釋放，此動作會逐筆寫入稽核。`,
+    `${verb}以下 ${ids.length} 筆預約：${ids.map((id) => appointmentTarget(state, id)).join('、')}。時段會一併釋放，每一筆都會留下操作紀錄。`,
     {
       danger: true,
       title: `${verb} ${ids.length} 筆預約？`,
@@ -3183,9 +3183,7 @@ onRows('click', async (event) => {
         title: '刪除預約紀錄？',
         confirmLabel: '刪除紀錄',
         cancelLabel: '返回',
-        ...(needsAuthorization
-          ? { secret: { label: '管理者提供的授權碼' } }
-          : {})
+        ...(needsAuthorization ? { secret: { label: '主管給的授權碼' } } : {})
       }
     );
     if (answer === undefined) return;

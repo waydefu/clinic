@@ -760,7 +760,7 @@ test.describe('工作臺其餘資料表', () => {
     await expect(rows).toHaveCount(1);
     await add('2030-01-04', '14:00', '15:00');
     await expect(page.locator('#closure-form-status')).toHaveText(
-      '已加入草稿，發布後才生效。'
+      '這段時間加好了，還沒發布。'
     );
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText('1月4日（五）');

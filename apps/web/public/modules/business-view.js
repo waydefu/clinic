@@ -1496,7 +1496,7 @@ export function initializeBusinessView({
       'archive',
       () => ({}),
       (result, who) =>
-        `已封存：${who}。資料不會自動刪除，管理者可復原；${dateLabel(result.restorableUntil)} 起列入人工審理清單。`,
+        `已封存：${who}。資料不會自動刪除，主管或維護者可以復原；${dateLabel(result.restorableUntil)} 起列入人工審理清單。`,
       { reauthenticate: true }
     );
   });

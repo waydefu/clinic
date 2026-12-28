@@ -29,7 +29,7 @@ export async function correctNoShow({
   });
   if (target === undefined) return;
   const answer = await confirmWithReason(
-    '確定更正這筆爽約？原時段若仍可預約會重新占用，並寫入稽核。',
+    '確定更正這筆爽約？原本的時段如果還空著，會重新占用。這次更正會留下操作紀錄。',
     {
       reasons: REASONS,
       label: '更正理由',
@@ -48,7 +48,7 @@ export async function correctNoShow({
         restoreTo: target.reasonCode,
         reasonCode: answer.reasonCode
       }),
-    onSuccess: () => message(`${who} 已更正爽約，稽核已留存。`, 'success'),
+    onSuccess: () => message(`${who} 已更正爽約，並留下操作紀錄。`, 'success'),
     failureMessage: (error) => `未更正：${error.message}`
   });
 }

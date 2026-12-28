@@ -344,7 +344,7 @@ export function bindSettingsPages(ctx) {
     text,
     anchorId,
     control,
-    failurePrefix = '未套用'
+    failurePrefix = '還沒加入'
   ) {
     const draft = structuredClone(ctx.state.scheduleDraft);
     mutator(draft);
@@ -588,7 +588,7 @@ export function bindSettingsPages(ctx) {
         : '這一天加好了，還沒發布。',
       'date-exception-form-status',
       event.submitter,
-      '未加入草稿'
+      '還沒加入'
     );
   });
 
@@ -602,7 +602,7 @@ export function bindSettingsPages(ctx) {
     };
     if (entry.startLocalTime >= entry.endLocalTime)
       return message(
-        '未加入草稿：結束時間要晚於開始時間。',
+        '還沒加入：結束時間要晚於開始時間。',
         'error',
         'closure-form-status'
       );
@@ -621,10 +621,10 @@ export function bindSettingsPages(ctx) {
             a.startLocalTime.localeCompare(b.startLocalTime)
         );
       },
-      '已加入草稿，發布後才生效。',
+      '這段時間加好了，還沒發布。',
       'closure-form-status',
       event.submitter,
-      '未加入草稿'
+      '還沒加入'
     );
   });
 
@@ -649,7 +649,7 @@ export function bindSettingsPages(ctx) {
       '固定不開放的時間加好了，還沒發布。',
       'blocked-times-form-status',
       event.submitter,
-      '未套用'
+      '還沒加入'
     );
     if (saved) field.value = '';
   });

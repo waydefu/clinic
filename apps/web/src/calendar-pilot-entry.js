@@ -762,7 +762,7 @@ const HEALTH_LABELS = {
   idle: '待命',
   syncing: '同步中',
   healthy: '正常',
-  degraded: '異常，請通知管理者',
+  degraded: '異常，請通知維護者',
   expired: '已到期'
 };
 
@@ -1415,7 +1415,7 @@ async function candidateFailed(candidate, error, button) {
   }
   // 409：別人已處理或資料已更新。自動重讀清單，再把說明留在同一張卡上。
   const next = cardsAfter(candidate.candidateId);
-  // 伺服器給了明確原因（例如時段已過）就照實說，不走「請通知管理者」。
+  // 伺服器給了明確原因（例如時段已過）就照實說，不走「請通知維護者」。
   const serverReason = error.reason && error.message;
   let message = '這筆剛被別人處理或更新過。清單已重新讀取，請看過再按。';
   leaveResult(candidateCard(candidate.candidateId), message, 'error');
@@ -1438,7 +1438,7 @@ async function candidateFailed(candidate, error, button) {
     serverReason
       ? `${serverReason}資料沒有變。不採用時，請按卡片上的另一個按鈕。`
       : unchanged
-        ? '這筆處理不了，再按也一樣，診所那筆預約可能已經不在了。資料沒有變，請通知管理者。'
+        ? '這筆處理不了，再按也一樣，診所那筆預約可能已經不在了。資料沒有變，請通知維護者。'
         : message
   );
   focusTitle(card);

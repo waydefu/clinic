@@ -1850,7 +1850,7 @@ test.describe('用量與匯出工作區', () => {
 
     await search('測試乙');
     await page.getByRole('button', { name: '重新登入並封存' }).click();
-    await expect(section).toContainText('管理者可復原');
+    await expect(section).toContainText('主管或維護者可以復原');
     await expect(section).toContainText('不會自動刪除');
     await expect(section).not.toContainText('可復原至');
     await settled('重新登入並封存');

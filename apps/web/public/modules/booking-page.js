@@ -385,7 +385,7 @@ const slotText = (slot, when = slotWhen) =>
     ? '還沒選時間'
     : `${when(slot.startsAt)} ${KIND_LABELS[kind]}`;
 
-/** 底部的條只寫月日：上面的月曆看得到是哪一年，隔年的時段條也不會變高。 */
+/** 底部的條只寫月日，隔年的時段條也不會變高；約好後的結果訊息會寫年份。 */
 const barWhen = (startsAt) => `${dayLabel(startsAt)}${formatTime(startsAt)}`;
 
 /** 還缺的，照表單順序：名稱 → 要跳去的欄位。生日的月、日算一項，跳到先缺的那一格。 */
