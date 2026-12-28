@@ -724,4 +724,34 @@ test.describe('伺服器拒絕', () => {
     await submit(page).click();
     await expect(page.locator('#booking-done')).toBeVisible();
   });
+
+  // 條是彈性排版：字放大時，附著「重試」的那一句不能把自己撐得比條寬。
+  test('小手機文字放大兩倍：底部的條裡每一行都不超出條', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await openOnline(page, {
+      bookingFails: [{ status: 503, error: { code: 'SERVICE_UNAVAILABLE' } }]
+    });
+    await doubleText(page);
+    const room = (line: string) =>
+      page.locator(line).evaluate((node) => {
+        const dock = node.closest('#booking-dock')!;
+        const { paddingLeft, paddingRight } = getComputedStyle(dock);
+        return (
+          dock.clientWidth -
+          parseFloat(paddingLeft) -
+          parseFloat(paddingRight) -
+          node.getBoundingClientRect().width
+        );
+      });
+    await submit(page).click();
+    await expect(page.locator('#booking-lacks > .button')).toHaveCount(7);
+    expect(await room('#booking-lacks')).toBeGreaterThan(-1);
+    await chooseCalendarSlot(page.locator('#slots'));
+    await fillIdentity(page);
+    await fillVisit(page);
+    await submit(page).click();
+    const status = page.locator('#booking-form-status');
+    await expect(status.getByRole('button', { name: '重試' })).toBeVisible();
+    expect(await room('#booking-form-status')).toBeGreaterThan(-1);
+  });
 });

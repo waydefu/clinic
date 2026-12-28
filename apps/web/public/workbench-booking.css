@@ -294,6 +294,7 @@
 }
 .booking-dock > .form-status {
   flex: 1 0 100%;
+  min-width: 0;
 }
 /* 漏填：缺的逐項排在下一行，按了到那一欄；同一份名單由頂端那一份唸出來。 */
 #booking-lacks {
@@ -301,6 +302,7 @@
   flex: 1 0 100%;
   flex-wrap: wrap;
   gap: var(--space-2xs);
+  min-width: 0;
 }
 #booking-lacks:empty {
   display: none;
