@@ -1543,7 +1543,7 @@ for (const [file, panel, text] of [
       route.abort()
     );
     await login(page);
-    await showPanel(page, panel);
+    await showPanel(page, panel, { styled: false });
     const alert = page.locator(`#${panel}`).getByRole('alert');
     await expect(alert).toContainText(text);
     await expect(

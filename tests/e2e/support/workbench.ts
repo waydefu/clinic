@@ -299,13 +299,19 @@ export async function switchRole(
 /**
  * 換到某個工作區面板（網址井號），並等它顯示。工作臺一次只畫一個面板，
  * 所以要看另一頁的內容，先用這個換過去。
+ *
+ * `styled: false`：測試故意讓那一頁載不到或載得慢時用，不等它的樣式。
  */
-export async function showPanel(page: Page, panelId: string): Promise<void> {
+export async function showPanel(
+  page: Page,
+  panelId: string,
+  { styled = true } = {}
+): Promise<void> {
   await page.evaluate((id) => {
     window.location.hash = id;
   }, panelId);
   await expect(page.locator(`#${panelId}`)).toBeVisible();
-  await panelStyled(page, panelId);
+  if (styled) await panelStyled(page, panelId);
 }
 
 const PANEL_STYLES: Record<string, string> = {
