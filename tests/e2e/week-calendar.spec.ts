@@ -463,6 +463,10 @@ test.describe('桌機日期欄事件', () => {
   });
 });
 
+const NEXT_UP = '#next-up button';
+const NAME_B =
+  '#today-list [data-appointment-card="appointment_b"] [data-appointment-open]';
+
 // 每次打開工作臺，第一次按名字要等卡片的程式下載。等的時候人已經走開：不在別頁打開卡片，
 // 回到本週也不留一個收不掉的空框。
 test.describe('第一次打開卡片，還在下載的時候', () => {
@@ -480,7 +484,7 @@ test.describe('第一次打開卡片，還在下載的時候', () => {
     };
   };
   /** 在本週按了名字，卡片的程式還扣著；`arrive` 讓它下載完。 */
-  async function press(page: Page, width: number) {
+  async function press(page: Page, width: number, extra = {}) {
     const file = Promise.withResolvers<void>();
     const asked = Promise.withResolvers<void>();
     await page.route(/\/appointment-card(\.\w+)?\.js/, async (route) => {
@@ -495,12 +499,14 @@ test.describe('第一次打開卡片，還在下載的時候', () => {
         visit('appointment_a', {
           startsAt: '2030-10-16T06:00:00.000Z',
           endsAt: '2030-10-16T06:30:00.000Z',
-          patient: { name: '王美玲', phone: '0912345678' }
+          patient: { name: '王美玲', phone: '0912345678' },
+          ...extra
         }),
         visit('appointment_b', {
           startsAt: '2030-10-16T07:00:00.000Z',
           endsAt: '2030-10-16T07:30:00.000Z',
-          patient: { name: '李俊傑', phone: '0912000222' }
+          patient: { name: '李俊傑', phone: '0912000222' },
+          ...extra
         })
       ]
     });
@@ -653,4 +659,58 @@ test.describe('第一次打開卡片，還在下載的時候', () => {
         await expect(page.locator('.appt-detail')).toHaveCount(1);
         await expect(page.locator('.is-open')).toHaveCount(1);
       });
+
+  for (const width of [1280, 390])
+    test(`在今天按了名字，換到找預約才下載好：不在那一頁自己打開（${width}px）`, async ({
+      page
+    }) => {
+      const arrive = await press(page, width);
+      await showPanel(page, 'overview');
+      await page
+        .locator(
+          '#today-list [data-appointment-card="appointment_a"] [data-appointment-open]'
+        )
+        .first()
+        .click();
+      await showPanel(page, 'appointments-section');
+      await showAllAppointments(page);
+      await expect(
+        page.locator('#appointments [data-appointment-card]')
+      ).toHaveCount(2);
+      await arrive();
+      await expect(page.locator('.appt-detail, .is-open')).toHaveCount(0);
+      // 再按一次就打開。
+      await page
+        .locator(
+          '#appointments [data-appointment-card="appointment_a"] [data-appointment-open]'
+        )
+        .first()
+        .click();
+      await expect(page.locator('.appt-detail')).toHaveCount(1);
+    });
+
+  // 上面大大的「下一位」（甲）也會打開卡片：和按名字一樣，只有最後一次算數。
+  for (const last of ['甲', '乙'] as const)
+    test(`在今天，「下一位」的甲和乙的名字接連按，最後按${last}：只打開${last}`, async ({
+      page
+    }) => {
+      const arrive = await press(page, 1280, { status: 'confirmed' });
+      await showPanel(page, 'overview');
+      await expect(page.locator('#next-up button')).toBeVisible();
+      await page.evaluate(
+        (order) => {
+          for (const selector of order)
+            document.querySelector<HTMLElement>(selector)!.click();
+        },
+        last === '甲' ? [NAME_B, NEXT_UP] : [NEXT_UP, NAME_B]
+      );
+      await arrive();
+      await expect(
+        page.locator(
+          `#today-list [data-appointment-card="appointment_${last === '甲' ? 'a' : 'b'}"] .appt-detail`
+        )
+      ).toBeVisible();
+      await settle(page);
+      await expect(page.locator('.appt-detail')).toHaveCount(1);
+    });
 });
