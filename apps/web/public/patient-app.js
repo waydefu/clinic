@@ -1894,7 +1894,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   if (bookingSubmissionPending) return;
   const verification = lookupVerification();
-  // 欄位留著客人打的樣子，只有送出去的改寫。
+  // 欄位留著客人打的樣子，只有送出去的整理過。
   verification.phone = lookupPhone(verification.phone);
   // 送出當下就記住：查詢途中關掉視窗會清空查詢表單，成功時不能再從欄位讀。
   const typedContact = [

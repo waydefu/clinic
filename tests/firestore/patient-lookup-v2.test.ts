@@ -299,6 +299,18 @@ describe('patient lookup v2 on the Firestore emulator', () => {
           directory.lookupReturn(typed, '--02-29', NOW, nextId('session'))
         ).resolves.toMatchObject({ patientId: id });
       }
+
+      // Nothing to book under the way it was typed: the other one answers.
+      const states = db.collection(PATIENT_COLLECTIONS.followUpState);
+      await states.doc(plain).delete();
+      for (const typed of ['0900009203', '+886900009203'])
+        await expect(
+          directory.lookupReturn(typed, '--02-29', NOW, nextId('session'))
+        ).resolves.toMatchObject({ patientId: coded });
+      await states.doc(coded).delete();
+      await expect(
+        directory.lookupReturn('0900009203', '--02-29', NOW, nextId('session'))
+      ).resolves.toBeUndefined();
     });
 
     it('makes one record of two first bookings sent at the same time', async () => {

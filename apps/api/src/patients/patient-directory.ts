@@ -509,6 +509,14 @@ function isAfterPosition(
   return compareListOrder(item, after) > 0;
 }
 
+/** One is booked, or may be. */
+function hasReturnVisit(state: PatientFollowUpState | undefined): boolean {
+  return (
+    state !== undefined &&
+    (state.required || state.activeFollowUpAppointmentId !== undefined)
+  );
+}
+
 function isArchivedPatient(data: Record<string, unknown> | undefined): boolean {
   return data?.['archivedAt'] !== undefined && data['archivedAt'] !== null;
 }
@@ -895,14 +903,25 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       const candidate = candidates[index];
       return candidate?.exists === true && !isArchivedPatient(records[index]);
     });
-    // As for a booking: the number as typed answers first, the other ways of
-    // writing it only when nobody is registered under that one.
+    // The number as typed answers first; the other ways of writing it only
+    // when nobody under that one has a return visit.
     const typed = active.filter((id) => typedIds.includes(id));
-    const patientId = resolveReturnCandidate(typed.length > 0 ? typed : active);
-    if (patientId === undefined) return undefined;
-    const { state, activeAppointment, source } =
-      await this.effectiveFollowUp(patientId);
-    if (state === undefined) return undefined;
+    const others = active.filter((id) => !typedIds.includes(id));
+    let patientId = resolveReturnCandidate(typed);
+    let followUp =
+      patientId === undefined
+        ? undefined
+        : await this.effectiveFollowUp(patientId);
+    if (typed.length < 2 && !hasReturnVisit(followUp?.state)) {
+      patientId = resolveReturnCandidate(others);
+      followUp =
+        patientId === undefined
+          ? undefined
+          : await this.effectiveFollowUp(patientId);
+    }
+    if (patientId === undefined || followUp?.state === undefined)
+      return undefined;
+    const { state, activeAppointment, source } = followUp;
     const patientIndex = candidateIds.indexOf(patientId);
     const rawName = stringField(records[patientIndex], 'name');
     const maskedName =

@@ -6300,7 +6300,7 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).toHaveText('找到您的回診資料。');
   });
 
-  // 手機自動填入的 +886 換成 09 查，只送一次：伺服器兩種寫法都會查
+  // 照客人打的寫法只送一次：伺服器 09 和帶國碼的都會查，先認他打的那一種
   //（OWNER-ANSWERS-2026-12-28），查錯的次數也只算一次。
   // 他打的寫法伺服器不一定收，所以先整理過才送；欄位照他打的留著。
   for (const {
@@ -6320,24 +6320,24 @@ test.describe('patient booking page failure and result states', () => {
       says: '找到您的回診資料'
     },
     {
-      name: '存 09',
-      stored: '0912000001',
+      name: '打 +886，照樣送出去',
+      stored: '+886912000001',
       limited: false,
-      asked: ['0912000001'],
+      asked: ['+886912000001'],
       says: '找到您的回診資料'
     },
     {
       name: '沒有這位',
       stored: undefined,
       limited: false,
-      asked: ['0912000001'],
+      asked: ['+886912000001'],
       says: '找不到'
     },
     {
       name: '已經查太多次',
       stored: undefined,
       limited: true,
-      asked: ['0912000001'],
+      asked: ['+886912000001'],
       says: '操作過於頻繁'
     }
   ])
@@ -6356,7 +6356,7 @@ test.describe('patient booking page failure and result states', () => {
                 expiresAt: upcomingIso(0.25)
               }
             })
-          : limited && phone === '0912000001'
+          : limited && phone === '+886912000001'
             ? route.fulfill({
                 status: 429,
                 json: {
