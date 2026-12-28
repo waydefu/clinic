@@ -65,7 +65,7 @@ production 權限與告警仍未演練。上線前必須做一次完整 tabletop
 - 需要停寫時，照[備份與還原 runbook 的「停止寫入的步驟」](backup-and-restore.md#停止寫入的步驟)做，指令與怎樣算停好都在那裡；
 - 回滾到前一個 revision（照 [Stage E 營運 runbook 的 Rollback](stage-e-operational.md#rollback)，切流量前要先處理不開放的時段）；
 - 暫停 worker 排程，避免錯誤狀態被投影到日曆；
-- 櫃台改用紙本，事後補登。
+- 櫃台改用紙本，事後補登：要寫哪些欄位、怎麼補登，見[櫃台操作說明](front-desk-guide.md#系統整個不能用時先記在紙上)。
 
 ```text
 MAINTENANCE_WRITE_QUIESCENCE = RUNTIME_PROOF_REQUIRED
