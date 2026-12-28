@@ -369,6 +369,10 @@ test('批次處理到一半過期：每一筆都說登入過期、沒有送出�
   });
   await page.goto('/staff?internalTestBooking=1#appointments-section');
   await showAllAppointments(page);
+  // 三筆都畫出來才全選：清單等樣式下載完才畫，先勾等於沒勾到。
+  await expect(
+    page.locator('#appointments [data-appointment-card]')
+  ).toHaveCount(3);
   await page.locator('#appointment-select-all').check();
   const cancel = page.locator('#appointment-batch-cancel');
   await cancel.click();
@@ -411,6 +415,10 @@ test('批次第一筆還沒回來就過期、又接回來：剩下的不自己�
   });
   await page.goto('/staff?internalTestBooking=1#appointments-section');
   await showAllAppointments(page);
+  // 三筆都畫出來才全選：清單等樣式下載完才畫，先勾等於沒勾到。
+  await expect(
+    page.locator('#appointments [data-appointment-card]')
+  ).toHaveCount(3);
   await page.locator('#appointment-select-all').check();
   const cancel = page.locator('#appointment-batch-cancel');
   await cancel.click();

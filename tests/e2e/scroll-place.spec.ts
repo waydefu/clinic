@@ -6,6 +6,7 @@ import {
   chooseWho,
   login,
   openRescheduleFromCard,
+  settingsReady,
   showAllAppointments,
   showPanel,
   waitForScrollIdle
@@ -68,6 +69,20 @@ const seen = (page: Page) =>
   page.evaluate(() => [
     ...new Set((window as unknown as { seenScroll: number[] }).seenScroll)
   ]);
+/** 每一頁打開才載自己的樣式與程式，載好才畫：內容出來了才算到了這一頁。 */
+const CONTENT: Record<string, string> = {
+  overview: '#today-list [data-appointment-card]',
+  'week-section': '[data-week-event]',
+  'appointments-section': '#appointments [data-appointment-card]',
+  'follow-up-section': '#contact-list [data-contact-row]',
+  'booking-section': '#booking-workflow'
+};
+async function drawn(page: Page, panel: string) {
+  await settingsReady(page);
+  const content = CONTENT[panel];
+  if (content !== undefined)
+    await expect(page.locator(content).first()).toBeVisible();
+}
 /** 停在最下面。剛換頁時內容還在載、頁面也會自己回到最上面：真的停在那裡才算。 */
 const toBottom = (page: Page) =>
   expect(async () => {
@@ -137,6 +152,7 @@ for (const [width, height] of VIEWS)
         // 「更多」只有手機有。
         if (panel === 'more-section' && width > 1000) continue;
         await showPanel(page, panel);
+        await drawn(page, panel);
         await page.waitForLoadState('networkidle');
         await toBottom(page);
         minute += 3;
