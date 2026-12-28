@@ -1,7 +1,10 @@
 import type { AppointmentStatusValue } from './appointment-rules.js';
 import { isUtcIsoTimestamp } from './timestamp.js';
 
-export { opaquePhoneBookingGuardKey } from './patient-lookup-identity.node.js';
+export {
+  opaquePhoneBookingGuardKey,
+  phoneNumberForms
+} from './patient-lookup-identity.node.js';
 
 /** OR-22: one phone = one person; at most 1 not-yet-attended appointment. */
 export const PHONE_ACTIVE_BOOKING_LIMIT = 1;
@@ -34,6 +37,22 @@ export type PhoneBookingGuardPlan =
       kind: 'reject';
       reason: 'PHONE_ACTIVE_BOOKING_LIMIT' | 'PHONE_GUARD_UNVERIFIABLE';
     };
+
+/**
+ * One guard out of those stored under each way of writing the number. One that
+ * cannot be read is passed on, so the plan refuses as it would for that alone.
+ */
+export function mergePhoneBookingGuards(guards: readonly unknown[]): unknown {
+  const stored = guards.filter((guard) => guard !== undefined);
+  const ids = stored.map(parseGuard);
+  const unreadable = ids.indexOf(undefined);
+  if (unreadable !== -1) return stored[unreadable];
+  return stored.length === 0
+    ? undefined
+    : {
+        pendingAppointmentIds: [...new Set(ids.flatMap((list) => list ?? []))]
+      };
+}
 
 function parseGuard(guard: unknown): string[] | undefined {
   if (guard === undefined) return [];

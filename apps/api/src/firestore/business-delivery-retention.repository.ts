@@ -50,7 +50,10 @@ import { COLLECTIONS } from './booking/collections.js';
 import { planPhoneReleaseWithin } from './phone-booking-guards.js';
 import { parseStoredRecord } from './stored-record.js';
 import {
-  opaqueLookupIdentity,
+  isSamePhoneNumber,
+  opaqueLookupIdentities
+} from '@beauessence/domain/patient-lookup-identity.node';
+import {
   PATIENT_COLLECTIONS,
   patientFlaggedAtOf,
   patientFlagReasonOf,
@@ -422,6 +425,27 @@ function validStoredIdentity(
   return { phoneDigits, birthMonthDay };
 }
 
+/** The index entries of this phone, however it was written, and birthday. */
+async function readIdentityIndexes(
+  transaction: Transaction,
+  db: Firestore,
+  key: { readonly phoneDigits: string; readonly birthMonthDay: string }
+): Promise<DocumentSnapshot[]> {
+  return Promise.all(
+    opaqueLookupIdentities(key.phoneDigits, key.birthMonthDay).map((id) =>
+      transaction.get(db.collection(PATIENT_COLLECTIONS.lookupIndex).doc(id))
+    )
+  );
+}
+
+function indexedPatientIds(indexes: readonly DocumentSnapshot[]): string[] {
+  return [
+    ...new Set(
+      indexes.flatMap((index) => stringArrayField(index.data(), 'patientIds'))
+    )
+  ];
+}
+
 /** Unfinished-appointment ids of a guard document; unreadable fails closed. */
 function guardAppointmentIds(snapshot: DocumentSnapshot): string[] {
   if (!snapshot.exists) return [];
@@ -655,21 +679,9 @@ export class FirestoreBusinessRetentionRepository {
 
       const identity = validStoredIdentity(patient);
       if (identity !== undefined) {
-        const lookupRef = this.db
-          .collection(PATIENT_COLLECTIONS.lookupIndex)
-          .doc(
-            opaqueLookupIdentity(identity.phoneDigits, identity.birthMonthDay)
-          );
-        const lookup = await transaction.get(lookupRef);
-        const candidateIds = [
-          ...new Set(
-            Array.isArray(lookup.data()?.['patientIds'])
-              ? (lookup.data()?.['patientIds'] as unknown[]).filter(
-                  (id): id is string => typeof id === 'string' && id !== ''
-                )
-              : []
-          )
-        ];
+        const candidateIds = indexedPatientIds(
+          await readIdentityIndexes(transaction, this.db, identity)
+        );
         const candidates =
           candidateIds.length === 0
             ? []
@@ -1013,18 +1025,18 @@ export class FirestoreBusinessRetentionRepository {
       if (
         key === undefined ||
         (archivedKey !== undefined &&
-          (archivedKey.phoneDigits !== key.phoneDigits ||
+          (!isSamePhoneNumber(archivedKey.phoneDigits, key.phoneDigits) ||
             archivedKey.birthMonthDay !== key.birthMonthDay))
       ) {
         throw new ConflictError(undefined, 'PATIENT_RECORD_UNREADABLE');
       }
-      const lookupRef = this.db
-        .collection(PATIENT_COLLECTIONS.lookupIndex)
-        .doc(opaqueLookupIdentity(key.phoneDigits, key.birthMonthDay));
-      const lookup = await transaction.get(lookupRef);
-      const indexedIds = [
-        ...new Set(stringArrayField(lookup.data(), 'patientIds'))
-      ];
+      const indexes = await readIdentityIndexes(transaction, this.db, key);
+      const indexedIds = indexedPatientIds(indexes);
+      // The survivor takes the retired record's place wherever that is listed,
+      // so the patient is found however the phone is written next time.
+      const retiredFrom = indexes.filter((index) =>
+        stringArrayField(index.data(), 'patientIds').includes(provisionalId)
+      );
       if (
         !indexedIds.includes(provisionalId) ||
         !indexedIds.includes(archivedId)
@@ -1106,7 +1118,8 @@ export class FirestoreBusinessRetentionRepository {
           provisionalFollowUps.size +
           archivedAppointments.size +
           calendarJobs.length +
-          9
+          retiredFrom.length +
+          8
       );
 
       // Now what staff can clear: the hold, then the per-patient booking limit
@@ -1204,10 +1217,18 @@ export class FirestoreBusinessRetentionRepository {
         rejectedArchivedPatientIds: FieldValue.delete(),
         updatedAt: command.now
       });
-      transaction.update(lookupRef, {
-        patientIds: indexedIds.filter((id) => id !== provisionalId),
-        updatedAt: command.now
-      });
+      for (const index of retiredFrom)
+        transaction.update(index.ref, {
+          patientIds: [
+            ...new Set([
+              ...stringArrayField(index.data(), 'patientIds').filter(
+                (id) => id !== provisionalId
+              ),
+              archivedId
+            ])
+          ],
+          updatedAt: command.now
+        });
       writeCalendarJobs(transaction, this.db, calendarJobs);
       writeLog(transaction, logRef, {
         action,

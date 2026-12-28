@@ -50,6 +50,7 @@ const audit = {
 function matches(data: Data, [field, op, value]: Filter): boolean {
   const stored = data[field];
   if (op === '==') return stored === value;
+  if (op === 'in') return (value as unknown[]).includes(stored);
   if (op === 'array-contains')
     return Array.isArray(stored) && stored.includes(value);
   if (typeof stored !== 'string' || typeof value !== 'string') return false;
