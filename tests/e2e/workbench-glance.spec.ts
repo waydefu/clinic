@@ -1456,6 +1456,42 @@ test.describe('預約卡片', () => {
     await expect(hint).toHaveText('還沒選日期，還沒選是誰要改的');
   });
 
+  for (const [width, zoom] of [
+    [320, false],
+    [390, true],
+    [320, true]
+  ] as const)
+    test(`「改回還沒到診」：按鈕整顆看得到，「還沒到診」不從中間斷行（${width}px，文字 ${zoom ? 200 : 100}%）`, async ({
+      page
+    }) => {
+      await openStaff(page, { rows: DAY() }, { role: 'admin', width });
+      await showPanel(page, 'appointments-section');
+      if (zoom) await doubleText(page);
+      const card = row(page, '蔡雅婷', '#appointments');
+      await openCard(card);
+      const whole = async (...parts: Locator[]) => {
+        for (const part of parts) {
+          await part.scrollIntoViewIfNeeded();
+          const lines = await linesOf(part);
+          expect(lines.some((text) => text.includes('還沒到診'))).toBe(true);
+          const { x, right } = await box(part);
+          expect(x).toBeGreaterThanOrEqual(0);
+          expect(right).toBeLessThanOrEqual(width);
+          expect(
+            await part.evaluate((node) => node.scrollWidth - node.clientWidth)
+          ).toBeLessThanOrEqual(0);
+        }
+      };
+      const open = card.locator('[data-appointment-action="revert_arrival"]');
+      await expect(open).toHaveText('改回還沒到診');
+      await whole(open);
+      await open.click();
+      const panel = card.locator('[data-appointment-form="revert"]');
+      const send = panel.locator('button[type="submit"]');
+      await expect(send).toHaveText('改回還沒到診');
+      await whole(panel.locator('label'), send);
+    });
+
   for (const [name, open, form, close] of [
     [
       '取消',
@@ -1470,7 +1506,7 @@ test.describe('預約卡片', () => {
       '先不加'
     ],
     [
-      '改回已約',
+      '改回還沒到診',
       '[data-appointment-action="revert_arrival"]',
       '[data-appointment-form="revert"]',
       '不改回'
@@ -1483,7 +1519,7 @@ test.describe('預約卡片', () => {
       await showPanel(page, 'appointments-section');
       const card = row(
         page,
-        name === '改回已約' ? '蔡雅婷' : '陳小安',
+        name === '改回還沒到診' ? '蔡雅婷' : '陳小安',
         '#appointments'
       );
       await openCard(card);

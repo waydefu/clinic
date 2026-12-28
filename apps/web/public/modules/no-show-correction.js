@@ -38,17 +38,19 @@ export async function correctNoShow({
     }
   );
   if (answer === undefined) return;
+  const { label } = RESTORE_TARGETS.find(({ id }) => id === target.reasonCode);
   await runUiAction({
     control: button,
     about: who,
     pendingLabel: '處理中…',
-    pendingMessage: '正在更正爽約，請稍候。',
+    pendingMessage: `正在把爽約改成${label}，請稍候。`,
     action: () =>
       post(`/bookings/${id}/correct-no-show`, {
         restoreTo: target.reasonCode,
         reasonCode: answer.reasonCode
       }),
-    onSuccess: () => message(`${who} 已更正爽約，並留下操作紀錄。`, 'success'),
-    failureMessage: (error) => `未更正：${error.message}`
+    onSuccess: () =>
+      message(`${who} 已從爽約改成${label}，並留下操作紀錄。`, 'success'),
+    failureMessage: (error) => `沒有從爽約改成${label}：${error.message}`
   });
 }

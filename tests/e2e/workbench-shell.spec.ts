@@ -643,7 +643,9 @@ test.describe('線上資料', () => {
     await dialog.getByRole('button', { name: '下一步' }).click();
     await dialog.locator('select').selectOption('no_show_staff_error');
     await dialog.getByRole('button', { name: '更正爽約' }).click();
-    await expect(page.locator('#status')).toContainText('已更正爽約');
+    await expect(page.locator('#status')).toContainText(
+      '已從爽約改成已約，並留下操作紀錄。'
+    );
     await expect(card.locator('.appt-notes')).toHaveCount(1);
     await expect(said).toBeHidden();
   });

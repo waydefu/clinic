@@ -72,7 +72,6 @@ import { upsertPatient } from './modules/patient-registry.js';
 import { latestTurn, runPendingAction } from './modules/async-action.js';
 import { icon } from './modules/icons.js';
 import {
-  APPOINTMENT_STATUS_LABELS,
   BOOKABLE_ITEMS,
   DELETE_APPOINTMENT_REASONS,
   PERMISSIONS
@@ -2630,7 +2629,7 @@ async function loadCard() {
   }
 }
 
-// 卡片裡取消、加上注意、到診改回的送出：路徑與內文各自一條，結果訊息寫明是哪一位。
+// 卡片裡取消、加上注意、改回還沒到診的送出：路徑與內文各自一條，結果訊息寫明是哪一位。
 const CARD_ACTIONS = {
   cancel: {
     path: 'cancel',
@@ -2651,23 +2650,23 @@ const CARD_ACTIONS = {
   revert: {
     path: 'arrival-correction',
     pending: '處理中…',
-    working: `正在把到診改回${APPOINTMENT_STATUS_LABELS.confirmed}，請稍候。`,
+    working: '正在改回還沒到診，請稍候。',
     // 到診會把「要打電話」那一件結掉；舊版伺服器不回這一欄，也不會放回，照舊提醒。
     done: (who) =>
-      `${who}已改回${APPOINTMENT_STATUS_LABELS.confirmed}。` +
+      `${who}已改回還沒到診。` +
       (contactReopened === true
         ? '要打電話通知客人的那一件已回到「要聯絡的客人」。'
         : contactReopened === false
           ? ''
           : '如果還沒通知客人新時間，請記得打電話。'),
-    failed: '未改回',
+    failed: '沒有改回還沒到診',
     body: ({ reasonCode }) => {
       contactReopened = undefined;
       return { reasonCode };
     }
   }
 };
-// 到診改回的回應：那一件有沒有回到「要聯絡的客人」。
+// 改回還沒到診的回應：那一件有沒有回到「要聯絡的客人」。
 let contactReopened;
 function runCardAction(kind, id, payload, control) {
   const plan = CARD_ACTIONS[kind] ?? cardModule.CARD_PLANS[kind];
@@ -3138,7 +3137,7 @@ onRows('click', async (event) => {
     await runCardAction(action, id, {}, button);
     return;
   }
-  // 改期、取消、加上注意、到診改回、「待櫃台確認」：都在展開的卡片裡開一個面板，寫明原因再送出。
+  // 改期、取消、加上注意、改回還沒到診、「待櫃台確認」：都在展開的卡片裡開一個面板，寫明原因再送出。
   if (action === 'reschedule') {
     // 選「繼續填」時開著的仍是別人的卡片，改期面板不能開在那裡。
     if (await openCardFor(id))

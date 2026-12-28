@@ -72,7 +72,7 @@ export type Seed = {
   contacts?: Contact[];
   rows?: Contact[];
   truncated?: boolean;
-  /** 到診改回的回應多帶的欄位；不給就是舊版伺服器。 */
+  /** 改回還沒到診的回應多帶的欄位；不給就是舊版伺服器。 */
   contactReopened?: boolean | undefined;
   /** 讀清單時的失敗：網路中斷，或這個角色不給看。 */
   contactsFail?: 'network' | 'denied';

@@ -4692,7 +4692,7 @@ describe('idempotency key reuse after an unknown outcome', () => {
     const arrive = '/bookings/appointment_key_001/arrive';
     const revert = '/bookings/appointment_key_001/arrival-correction';
 
-    it('uses a new key for 到診 after 到診改回, even when the first answer was lost', async () => {
+    it('uses a new key for 到診 after 改回還沒到診, even when the first answer was lost', async () => {
       const { send, sent } = staff([timeout, ok, ok]);
       await expect(send(arrive, post())).rejects.toBeDefined();
       await send(revert, post({ reason: '按錯了' }));

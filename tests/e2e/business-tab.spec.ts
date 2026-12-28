@@ -1953,6 +1953,7 @@ test.describe('用量與匯出工作區', () => {
     await section.getByRole('button', { name: '選這位' }).click();
     await page.getByRole('button', { name: '復原封存患者' }).click();
     await expect(section).toContainText('封存資料已復原：原清單第 1 位');
+    await expect(section).toContainText('清單上又看得到了。');
     expect(writes).toHaveLength(1);
   });
 
@@ -2365,7 +2366,9 @@ test.describe('用量與匯出工作區', () => {
     await expect(
       page.getByLabel('確認原因').locator('option[value="retention_expired"]')
     ).toHaveCount(0);
-    const confirm = page.getByRole('button', { name: '確認為同一人並復原' });
+    const confirm = page.getByRole('button', {
+      name: '確認為同一人並復原封存資料'
+    });
     const size = page.viewportSize()!;
     for (const [, refusal] of refusals) {
       await confirm.click();

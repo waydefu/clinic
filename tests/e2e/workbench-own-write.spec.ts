@@ -310,8 +310,8 @@ const FLOWS: Record<string, Flow> = {
       await expect(dialog).toContainText('更正理由');
       await reason(page);
     }),
-    said: '李俊傑 10月16日（三）10:00 已更正爽約，並留下操作紀錄。',
-    refusal: `李俊傑 10月16日（三）10:00 未更正：${REASON}`
+    said: '李俊傑 10月16日（三）10:00 已從爽約改成已約，並留下操作紀錄。',
+    refusal: `李俊傑 10月16日（三）10:00 沒有從爽約改成已約：${REASON}`
   },
   取消預約: {
     panel: 'appointments-section',
@@ -366,11 +366,11 @@ const FLOWS: Record<string, Flow> = {
     said: '已補記',
     refusal: `張雅婷 10月16日（三）11:00 未更新健保卡註記：${REASON}`
   },
-  到診改回: {
+  改回還沒到診: {
     panel: 'appointments-section',
     send: panel('c', 'revert_arrival', 'revert'),
-    said: '已改回已約',
-    refusal: `林淑芬 10月16日（三）13:30 未改回：${REASON}`
+    said: '已改回還沒到診。',
+    refusal: `林淑芬 10月16日（三）13:30 沒有改回還沒到診：${REASON}`
   },
   加上注意: {
     panel: 'appointments-section',

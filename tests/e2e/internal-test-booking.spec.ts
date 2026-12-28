@@ -3938,7 +3938,9 @@ test.describe('internal-test booking occupancy overlay', () => {
         .selectOption('no_show_patient_arrived_late');
       await dialog.getByRole('button', { name: '更正爽約' }).click();
 
-      await expect(page.locator('#status')).toContainText('已更正爽約');
+      await expect(page.locator('#status')).toContainText(
+        '已從爽約改成已到診，並留下操作紀錄。'
+      );
       expect(corrections).toHaveLength(1);
       expect(corrections[0]).toMatchObject({
         restoreTo: 'arrived',

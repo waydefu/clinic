@@ -118,7 +118,9 @@ describe('appointment status labels', () => {
       const state = stateWith(status);
       return renderCardBody(state, state.appointments[0]);
     };
-    expect(card('arrived')).toContain(`>改回${WEB_LABELS.confirmed}</button>`);
+    expect(card('arrived').replaceAll(/<[^>]*>/g, '')).toContain(
+      '不改回改回還沒到診'
+    );
     expect(card('cancellation_requested')).toContain(
       `現在當成${WEB_LABELS.confirmed}；`
     );
