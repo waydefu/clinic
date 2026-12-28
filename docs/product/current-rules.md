@@ -545,7 +545,7 @@
 - **查回診的紀錄**：每次查詢都記下結果是成功、查無、超過次數或錯誤，但不記電話、生日或病人編號。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **身分不能混用**：初診、回診與員工的身分各自分開；同一個請求同時帶員工與回診憑證就拒絕，系統不猜。重新開始預約時，清掉先前的回診資料。（[2026-10-05 AUD-01 預約身分上下文隔離](phase-1-decision-register.md#2026-10-05-aud-01-預約身分上下文隔離)）
 - **一般次數限制**：客人與未登入的讀取，每個網路位址每分鐘 60 次。已登入員工的讀取改算個人額度，每人每分鐘 60 次；已辨識身分的寫入每人每分鐘 30 次。超過時會告知多久後再試。（[STAFF-READ-QUOTA-2026-11-30](phase-1-decision-register.md#staff-read-quota-2026-11-30-已登入員工讀取改用自己的額度)、[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
-- **次數用完寫什麼**：寫「請 N 分鐘後再試」，照系統實際剩下的時間，不滿 1 分鐘寫 1 分鐘。程式還沒做好。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
+- **次數用完寫什麼**：寫「請 N 分鐘後再試」，照系統實際剩下的時間，不滿 1 分鐘寫 1 分鐘。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **線上預約的總量**：數字由負責人看過實際量再定（待定）。（[OWNER-ANSWERS-2026-12-28](phase-1-decision-register.md#owner-answers-2026-12-28-預約客人資料與上線前的題目)）
 - **網路位址不能當身分**：網路位址只用來計次數，不能證明是誰；安全檢查不依賴網路位址或入口。IPv6 用完整位址計算，不合併成網段。（[2026-11-02 Sol：INGRESS 方案 A 的來源驗…](phase-1-decision-register.md#2026-11-02-solingress-方案-a-的來源驗收單更正)、[2026-11-04：INGRESS K6 與 LIST 清單契約](phase-1-decision-register.md#2026-11-04ingress-k6-與-list-清單契約)）
 
