@@ -3478,7 +3478,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.getByRole('button', { name: '發布營業時間' }).click();
     // 怎麼處理只照伺服器說的寫一次：已到診的不能改期，不能先叫人改期或取消。
     await expect(page.locator('#schedule-publish-blocked')).toHaveText(
-      '還不能發布：有客人約在要關掉的時段。有 1 筆預約落在要關閉的時段（12/31 14:00），已到診的請先按完成，其他請先改期或取消。'
+      '還不能發布：有 1 筆預約落在要關閉的時段（12/31 14:00），已到診的請先按完成，其他請先改期或取消。'
     );
     await expect(page.locator('#schedule-publish-blocked')).toContainText(
       '12/31 14:00'

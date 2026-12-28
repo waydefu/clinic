@@ -574,20 +574,41 @@
   font-size: var(--text-body);
 }
 
+/* 條太高、要在裡面捲時（放大文字），兩顆按鈕黏在條的底部，一直按得到。 */
 .st-dock-actions {
+  background: var(--surface);
+  bottom: calc(var(--space-xs) * -1);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs);
+  margin-bottom: calc(var(--space-xs) * -1);
+  padding-bottom: var(--space-xs);
+  position: sticky;
 }
 
 .st-dock-actions .button {
   white-space: nowrap;
 }
 
+/* 說明排在最上面：多一句時往上長，「放棄」「發布」留在原來的位置。 */
 .st-dock > .form-status,
 .st-dock > .st-blocked {
   grid-column: 1 / -1;
   margin: 0;
+  order: -1;
+}
+
+/* 同一句已經寫在底部那一塊：頂端這一份只留給報讀（admin-bootstrap.js 的 aside）。 */
+#status[data-aside] {
+  border: 0;
+  clip-path: inset(50%);
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
 }
 
 .st-blocked {

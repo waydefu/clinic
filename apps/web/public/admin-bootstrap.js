@@ -102,6 +102,7 @@ import {
   clearDockForFocus,
   createScrollKeeper,
   holdHeight,
+  keepPlace,
   motionMs,
   moveTo,
   scrollToElement
@@ -910,11 +911,13 @@ function wipeStatus() {
     elements.status.replaceChildren(); // 讓 :empty 成立
   });
 }
-function writeMessage(text, tone = 'info', anchorId, retry) {
-  if (held) held.said = [text, tone, anchorId, retry];
+/** `aside`：同一句已經寫在別處看得到了，頂端這一份只留給報讀；下一句一寫進來就照常看得到。 */
+function writeMessage(text, tone = 'info', anchorId, retry, aside = false) {
+  if (held) held.said = [text, tone, anchorId, retry, aside];
   statusHash = window.location.hash;
   setText(elements.status, text);
   elements.status.dataset.state = tone;
+  elements.status.toggleAttribute('data-aside', aside);
   // 成功的訊息黏在頂端幾秒就夠了；之後回到原來的位置，不一直蓋住下面的內容。
   window.clearTimeout(statusSettle);
   statusSeen = false;
@@ -954,7 +957,8 @@ function writeMessage(text, tone = 'info', anchorId, retry) {
 /**
  * 送出一個動作：按鈕停用、寫結果、沒做成時附「重試」。`about` 是對誰做的（「林淑芬
  * 12月28日（一）10:00」，或只有名字）：沒做成的那一句前面加上它，同時在做兩位時才分得出來。
- * 按下去的時候就要算好；等的時候可能改了時間或被刪掉。
+ * 按下去的時候就要算好；等的時候可能改了時間或被刪掉。`shownElsewhere(error)`：沒做成的原因
+ * 已經寫在別處，按鈕旁邊不再寫，頂端只留給報讀。
  */
 async function runUiAction({
   control,
@@ -964,9 +968,19 @@ async function runUiAction({
   anchorId,
   action,
   onSuccess,
-  failureMessage
+  failureMessage,
+  shownElsewhere
 }) {
-  if (pendingMessage !== undefined) message(pendingMessage, 'info', anchorId);
+  // 底部的條和頂端的訊息會因為多一句、少一句變高變矮：眼前的內容不動，按鈕留在手指底下。
+  const steady = (change) =>
+    control?.closest('.st-dock')
+      ? keepPlace(
+          () => control.getBoundingClientRect().top,
+          () => keepPlace(panelTop, change)
+        )
+      : change();
+  if (pendingMessage !== undefined)
+    steady(() => message(pendingMessage, 'info', anchorId));
   const id = control?.closest('[data-appointment-card]')?.dataset
     .appointmentCard;
   const settleBusy = keepBusy(control, pendingLabel);
@@ -999,7 +1013,11 @@ async function runUiAction({
         ),
       elements.status
     ]) {
-      target?.focus({ preventScroll: target === elements.status });
+      // 黏在底部的條一直看得到：還它焦點不用捲，瀏覽器會為了讓開那個條而多捲一段。
+      target?.focus({
+        preventScroll:
+          target === elements.status || target.closest('.st-dock') !== null
+      });
       if (document.activeElement === target) return;
     }
   };
@@ -1020,16 +1038,21 @@ async function runUiAction({
             anchorId,
             action,
             onSuccess,
-            failureMessage
+            failureMessage,
+            shownElsewhere
           });
   const { error } = outcome;
-  message(
-    failureMessage === undefined
-      ? named(about, error.message, '：')
-      : named(about, failureMessage(error)),
-    'error',
-    anchorId,
-    retry
+  const aside = shownElsewhere?.(error) === true;
+  steady(() =>
+    message(
+      failureMessage === undefined
+        ? named(about, error.message, '：')
+        : named(about, failureMessage(error)),
+      'error',
+      aside ? undefined : anchorId,
+      retry,
+      aside
+    )
   );
   // 可以重試時焦點給「重試」：先前從 body 要按 33 次 Tab 才到（WS-2）。
   restoreFocus(

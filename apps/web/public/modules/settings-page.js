@@ -787,11 +787,13 @@ export function bindSettingsPages(ctx) {
       failureMessage: (error) => {
         // 有客人約在要關掉的時段：把伺服器說的時間與怎麼處理留在發布列上。
         publishBlock = isOrphanError(error)
-          ? `還不能發布：有客人約在要關掉的時段。${error.message}`
+          ? `還不能發布：${error.message}`
           : '';
         renderScheduleDock(ctx);
-        return `未發布：${error.message}`;
-      }
+        return publishBlock || `未發布：${error.message}`;
+      },
+      // 那一塊會一直留著：同一件事只看得到一次。
+      shownElsewhere: isOrphanError
     });
   });
 
