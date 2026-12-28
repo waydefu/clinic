@@ -106,11 +106,11 @@ describe('evaluateAccess', () => {
     ).toThrowError(AuthenticationRequiredError);
   });
 
-  it('scopes a case manager to assigned patients unless the role is broad', () => {
+  it('keeps an assigned-patient action to assigned patients unless the role is broad', () => {
     const request: AccessRequest = {
-      role: 'consultant',
+      role: 'front_desk',
       accountActive: true,
-      permission: 'assign_case_manager',
+      permission: 'decide_follow_up',
       scope: { kind: 'assigned_patient', patientId: 'patient_007' }
     };
     expect(() =>
@@ -130,6 +130,15 @@ describe('evaluateAccess', () => {
       evaluateAccess(context(), { ...request, role: 'manager' })
     ).not.toThrow();
   });
+});
+
+describe('roles without accounts in this phase', () => {
+  it.each(['consultant', 'physician', 'service_account'] as const)(
+    'gives %s nothing until its rules are approved',
+    (role) => {
+      expect(CANDIDATE_ROLE_PERMISSIONS[role]).toEqual([]);
+    }
+  );
 });
 
 describe('MAINTAINER-ROLE-2026-12-15 system_admin grants', () => {
