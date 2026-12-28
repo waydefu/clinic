@@ -157,5 +157,6 @@
 | CALENDAR-LEFTOVERS-2026-12-27 日曆審核以前記下的小瑕疵 | 2026-12-27 | approved |
 | OWNER-ANSWERS-2026-12-28 預約、客人資料與上線前的題目 | 2026-12-28 | approved |
 | STEP-BASELINE-2026-12-28 調整步數標準：櫃台建一筆預約 5 格 | 2026-12-28 | approved |
+| OWNER-ANSWERS-2026-12-29 隱私頁的告知文字改六處 | 2026-12-29 | approved |
 | Approval record template | — | （未標 Status） |
 | E2E-WEBKIT-GOTO-ALLOWANCE-EXT-2026-12-27 WebKit 首次導覽逾時的放行延到 2027-01-31 | 2026-12-27 | approved |

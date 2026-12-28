@@ -1,17 +1,74 @@
+import type { Locator, Page } from '@playwright/test';
+
 import { expect, test } from './support/test';
 
 import {
+  fillLookup,
+  openBooking,
+  openSlots,
+  toReturnForm
+} from './support/online-booking';
+import {
   chooseNationality,
   fillBirthDate,
+  pickRescheduleSlot,
+  rescheduleDone,
   submitBooking
 } from './support/patient';
+import { press } from './support/tap';
+import { doubleText } from './support/text-size';
 import { STORAGE_KEY } from './support/workbench';
 
 // 個資法第 8 條要求「蒐集前告知」六項事項。這支測試把六項事項釘成頁面必須成立的
 // 內容，而不是靠人記得——政策頁最常見的退步不是寫錯，是改版時整段被刪掉。
 //
-// 這裡驗的是「該說的有沒有說」與「找不找得到」，不是法律用語是否精確；文字本身
-// 仍待法務審閱（D-003）。
+// 這裡驗的是「該說的有沒有說」「說的是不是真的」與「找不找得到」，不是法律用語是否
+// 精確；第 4 版的文字由負責人 2026-12-28 看過同意（OWNER-ANSWERS-2026-12-28），
+// 正式發布前還是草稿。
+
+/** 第 8 條的六項，對到告知的哪一節。 */
+const DUTIES = [
+  ['s1', '一、誰在收您的資料'], // 機構名稱
+  ['s2', '二、為什麼要收'], // 蒐集目的
+  ['s3', '三、我們會存哪些資料'], // 個資類別
+  ['s4', '四、存多久'], // 利用期間
+  ['s5', '五、放在哪裡'], // 地區
+  ['s6', '六、誰看得到'], // 對象及方式
+  ['s7', '七、您可以要求什麼'], // 權利及行使方式
+  ['s8', '八、不提供會怎樣'] // 不提供的影響
+] as const;
+/** 電話、日期、法定編號與空格各佔幾行：一個一塊，只能有一行。 */
+const linesOfWholeParts = (root: Locator) =>
+  root.locator('a[href^="tel:"], .whole').evaluateAll((parts) =>
+    parts.map((part) => {
+      const range = document.createRange();
+      range.selectNodeContents(part);
+      const tops = [...range.getClientRects()].map((r) => Math.round(r.top));
+      return `${part.textContent?.trim() ?? ''}：${new Set(tops).size} 行`;
+    })
+  );
+const expectWholePartsUnbroken = async (root: Locator) => {
+  const parts = await linesOfWholeParts(root);
+  expect(parts).toEqual(
+    expect.arrayContaining([
+      '02-2577-1314：1 行',
+      '0800-000-913：1 行',
+      '2026年12月28日：1 行',
+      '（〇六四）、：1 行'
+    ])
+  );
+  expect(parts.filter((part) => !part.endsWith('：1 行'))).toEqual([]);
+};
+const REST = [
+  '九、您的瀏覽器裡會留什麼',
+  '十、怎麼保護',
+  '十一、這一頁改了會怎樣'
+];
+const section = (page: Page, id: string) =>
+  page.locator(`section[aria-labelledby="${id}"]`);
+/** 一節的字，換行與空格不算。 */
+const words = async (page: Page, id: string) =>
+  (await section(page, id).innerText()).replace(/\s+/g, '');
 
 test.describe('隱私權政策頁', () => {
   test('/privacy 可直接開啟，/privacy.html 則 301 導向它', async ({
@@ -33,72 +90,73 @@ test.describe('隱私權政策頁', () => {
 
   test('個資法第 8 條要求告知的六項事項都在頁面上', async ({ page }) => {
     await page.goto('/privacy');
-    const body = page.locator('body');
+    for (const [id, heading] of DUTIES)
+      await expect(
+        section(page, id).getByRole('heading', { name: heading, exact: true })
+      ).toBeVisible();
+    // 十一節一節不少，順序也照這樣。
+    await expect(page.locator('section[aria-labelledby^="s"] > h2')).toHaveText(
+      [...DUTIES.map(([, heading]) => heading), ...REST]
+    );
 
-    // 一、機構名稱 / 二、蒐集目的 / 三、個資類別 /
-    // 四、期間、地區、對象及方式 / 五、當事人權利及行使方式
-    await expect(body).toContainText('一森渼診所');
-    await expect(body).toContainText('蒐集目的');
-    await expect(body).toContainText('個人資料類別');
-    await expect(body).toContainText('利用的期間、地區、對象與方式');
-    await expect(body).toContainText('您可以行使的權利');
-    // 「不提供的影響」也是第 8 條列舉的事項之一。
-    await expect(body).toContainText('不提供個人資料的影響');
-
-    // 草稿至少要列出候選聯絡管道，並在頁面明說正式窗口仍待 D-001。
-    await expect(
-      page.locator('a[href="tel:+886225771314"]').first()
-    ).toBeVisible();
-    await expect(body).toContainText(/正式\s*窗口須待 D-001 核准/);
+    // 現在就打得通的兩支電話。登記全名與信箱還沒有，所以頁面一定還是草稿。
+    const who = section(page, 's1');
+    await expect(who.locator('a[href="tel:+886225771314"]')).toBeVisible();
+    await expect(who.locator('a[href="tel:+886800000913"]')).toBeVisible();
+    await expect(who).toContainText('一森渼診所');
+    await expect(page.locator('.policy-meta')).toContainText('草稿，尚未生效');
   });
 
-  test('保存期限與提供對象明確標示為待核准草案', async ({ page }) => {
+  test('存多久、放哪裡、誰看得到，說的是系統現在的做法', async ({ page }) => {
     await page.goto('/privacy');
-    const section = page.locator('section[aria-labelledby="s4"]');
-    await expect(section).toContainText(
-      '「兩年」、「asia-east1」與「Google」均為待核准草案'
-    );
-    const definitions = section.locator('dd');
-    await expect(definitions.nth(0)).toContainText('草案');
-    await expect(definitions.nth(0)).toContainText('兩年');
     // 負責人 2026-10-30 的決定：滿兩年封存、不自動刪除；頁面不得再說「期滿後刪除」。
-    const period = (await definitions.nth(0).innerText()).replace(/\s+/g, '');
-    expect(period).toContain('封存並停止一般使用，不自動刪除');
-    expect(period).toContain('稽核與安全紀錄保存三年');
-    expect(period).not.toContain('期滿後刪除');
-    await expect(definitions.nth(1)).toContainText('草案');
-    await expect(definitions.nth(1)).toContainText('asia-east1');
-    await expect(definitions.nth(2)).toContainText('草案');
-    await expect(definitions.nth(2)).toContainText('Google');
+    const keep = await words(page, 's4');
+    expect(keep).toContain('從最後一次預約的日期起2年');
+    expect(keep).toContain('封存的不會自動刪除');
+    expect(keep).toContain('誰做了什麼的紀錄：3年');
+    expect(keep).not.toContain('期滿後刪除');
+    expect(await words(page, 's5')).toContain('資料庫和備份放在臺灣');
     // ADR-0002（OWNER-BATCH-2026-09-29B）：專用預約日曆的事件標題含姓名、電話、出生月日、
     // 看診類型與項目、備註；頁面必須照實說，不能再說「不含您的姓名」。
-    const audience = (await definitions.nth(2).innerText()).replace(/\s+/g, '');
+    const audience = await words(page, 's6');
     expect(audience).toContain(
-      '事件標題會顯示您的姓名、電話、出生月日、看診類型與項目，以及備註'
+      '標題有姓名、電話、出生月日、初診或回診、看診項目，和您寫的備註'
     );
-    expect(audience).toContain('僅獲授權的診所人員看得到');
+    expect(audience).toContain('只有診所授權的人看得到');
     expect(audience).not.toContain('不含您的姓名');
   });
 
-  test('蒐集類別與目前合成表單欄位一致', async ({ page }) => {
+  // 表單多問一格、告知沒有跟著寫，這裡會紅。
+  test('預約表單問的每一格，告知都寫了', async ({ page }) => {
+    await openBooking(page);
+    const asked = await page
+      .locator('#patient-booking-form :is(input, select, textarea)')
+      .evaluateAll((fields) =>
+        fields.map((field) => field.getAttribute('name') ?? field.id)
+      );
+    const told: Record<string, string> = {
+      'patient-name': '姓名',
+      'patient-nationality': '國籍（本國或外國）',
+      'patient-phone': '電話',
+      'patient-birth-month': '出生月日（不收年份）',
+      'patient-birth-day': '出生月日（不收年份）',
+      'patient-note': '想先告訴診所的話，選填，最多 120 字，請不要寫病情'
+    };
+    // 「我知道這是測試版」那一格不是客人的資料。
+    expect(
+      [...new Set(asked)].filter((name) => name !== 'synthetic-confirmation')
+    ).toEqual(Object.keys(told));
+
     await page.goto('/privacy');
-    const categories = page.locator('section[aria-labelledby="s3"]');
+    const categories = section(page, 's3');
     for (const field of [
-      '姓名',
-      '聯絡電話',
-      '出生月、日（不收年份）',
-      '國籍（本國或外國）',
-      '簡短備註',
-      '時段',
-      '看診類型',
-      '看診項目',
-      '狀態異動'
+      ...Object.values(told),
+      '哪天幾點、初診或回診、看診項目，還有改期、取消、到診、沒來',
+      '我們不收身分證字號、居留證號、護照號碼、健保卡號、電子郵件和付款資料'
     ])
       await expect(categories).toContainText(field);
     // OWNER-ANSWERS-2026-12-27：線上預約不收需求標籤。
     await expect(page.locator('body')).not.toContainText('需求標籤');
-    await expect(categories).toContainText('D-002');
-    await expect(categories).toContainText('D-006');
   });
 
   // 目前資料根本沒有離開裝置。若政策頁講得像診所已經在蒐集，那是反向的不實陳述。
@@ -242,15 +300,8 @@ test.describe('隱私權政策頁', () => {
       const body = page.locator('.policy-dialog-body');
       await expect(body).toBeVisible();
       expect(moduleRequests).toHaveLength(1);
-      for (const fact of [
-        '一森渼診所',
-        '蒐集目的',
-        '個人資料類別',
-        '利用的期間、地區、對象與方式',
-        '您可以行使的權利',
-        '不提供個人資料的影響'
-      ])
-        await expect(body).toContainText(fact);
+      for (const [, heading] of DUTIES)
+        await expect(body).toContainText(heading);
       // web-css-16：全文和這一頁的內文一樣大。
       const pageText = await page
         .locator('body')
@@ -262,6 +313,21 @@ test.describe('隱私權政策頁', () => {
         );
       expect(sizes.length).toBeGreaterThan(10);
       expect(Math.min(...sizes)).toBeGreaterThanOrEqual(pageText);
+    });
+
+    test('小手機的彈窗：電話、日期與編號不拆成兩行；字放大兩倍也不用左右捲', async ({
+      page
+    }) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await reachDetailsStep(page);
+      await page.locator('#open-privacy-policy').click();
+      const body = page.locator('.policy-dialog-body');
+      await expect(body).toContainText(REST.at(-1)!);
+      await expectWholePartsUnbroken(body);
+      await doubleText(page);
+      expect(
+        await body.evaluate((node) => node.scrollWidth - node.clientWidth)
+      ).toBe(0);
     });
 
     test('告知模組載入失敗仍可讀全文，且不建立同意或預約', async ({ page }) => {
@@ -322,8 +388,8 @@ test.describe('隱私權政策頁', () => {
       const body = page.locator('.policy-dialog-body');
       await expect(body).toBeVisible();
       // 取自 /privacy 的實際段落，抄一份在預約頁裡不會有這些。
-      await expect(body).toContainText('五、您可以行使的權利');
-      await expect(body).toContainText('六、不提供個人資料的影響');
+      await expect(body).toContainText('七、您可以要求什麼');
+      await expect(body).toContainText('八、不提供會怎樣');
       // 彈窗自己有標題，內文的 h1 要拿掉避免重複報讀。
       await expect(body.locator('h1')).toHaveCount(0);
 
@@ -390,6 +456,34 @@ test.describe('隱私權政策頁', () => {
     });
   });
 
+  for (const width of [320, 390])
+    test(`${width} 寬：電話、日期與編號不拆成兩行；字放大兩倍真的變大，也不用左右捲`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/privacy');
+      const sideways = () =>
+        page.evaluate(() => {
+          const { scrollWidth, clientWidth } = document.documentElement;
+          return scrollWidth - clientWidth;
+        });
+      const sizes = () =>
+        page
+          .locator('header :is(a, strong, small), main *, footer *')
+          .evaluateAll((nodes) =>
+            nodes.map((node) => parseFloat(getComputedStyle(node).fontSize))
+          );
+      expect(await sideways()).toBe(0);
+      await expectWholePartsUnbroken(page.locator('main'));
+
+      const before = await sizes();
+      await doubleText(page);
+      const after = await sizes();
+      for (const [index, size] of after.entries())
+        expect(size / before[index]!).toBeCloseTo(2, 2);
+      expect(await sideways()).toBe(0);
+    });
+
   test('本頁維持零指令碼與零字型下載', async ({ page }) => {
     const scripts: string[] = [];
     const fonts: string[] = [];
@@ -403,5 +497,132 @@ test.describe('隱私權政策頁', () => {
     ).toBeVisible();
     expect(scripts).toEqual([]);
     expect(fonts).toEqual([]);
+  });
+
+  // 第九節說這個分頁只記三樣、姓名電話生日備註不留。照客人會走的路真的走一遍，
+  // 每一步都看瀏覽器裡多了什麼。
+  test.describe('瀏覽器裡留了什麼', () => {
+    const NAME = '合成瀏覽器甲';
+    const PHONE = '0912345678';
+    const NOTE = '合成備註請勿保存';
+
+    /**
+     * 只准有告知寫的三樣和深淺色。每一樣都照格式逐欄看，放不進別的字；再把姓名、電話、
+     * 備註、遮過的姓名直接找一次。
+     */
+    async function kept(page: Page) {
+      const { tab, device, databases } = await page.evaluate(async () => ({
+        tab: { ...window.sessionStorage },
+        device: { ...window.localStorage },
+        databases: (await indexedDB.databases()).map(({ name }) => name)
+      }));
+      expect(await page.context().cookies()).toEqual([]);
+      expect(databases).toEqual([]);
+      const { beauessence_theme: theme, ...onDevice } = device;
+      expect(onDevice).toEqual({});
+      const {
+        bookingProgress: progress = '',
+        bookingRetry: retry = '[]',
+        itrs: pass,
+        ...others
+      } = tab;
+      expect(others).toEqual({});
+      expect(progress).toMatch(/^(?:service_\w+ slot_\w+ \d*)?$/);
+      const sends = JSON.parse(retry) as Record<string, unknown>[];
+      for (const { h, k, at, older, ...more } of sends) {
+        expect(more).toEqual({});
+        expect(h).toMatch(/^[0-9a-f]{64}$/);
+        expect(k).toMatch(/^idem_[0-9a-f]{32}$/);
+        expect(at).toEqual(expect.any(Number));
+        expect([true, undefined]).toContain(older);
+      }
+      expect([undefined, 'return_session_synthetic']).toContain(pass);
+      const all = JSON.stringify([tab, device]);
+      for (const word of [NAME, PHONE, NOTE, '測○甲', '05-20', 'appointment_'])
+        expect(all).not.toContain(word);
+      return { progress, sends: sends.length, pass, theme };
+    }
+
+    test('約、沒等到結果再送、查詢、改期、取消，都不留姓名電話生日備註', async ({
+      page
+    }) => {
+      await openBooking(page, {
+        slots: openSlots('2027-01-13', 30),
+        posts: [{ status: 503, code: 'SERVICE_UNAVAILABLE' }]
+      });
+      await page.route('**/v1/bookings/*/cancel', (route) =>
+        route.fulfill({
+          json: {
+            appointmentId: 'appointment_synthetic_0042',
+            status: 'cancelled'
+          }
+        })
+      );
+      const nothing = { progress: '', sends: 0, pass: undefined };
+      expect(await kept(page)).toMatchObject(nothing);
+
+      // 選到一半：記看診項目和時段。
+      await press(page.locator('[data-booking-type="initial"]'));
+      await press(page.locator('#patient-services [data-service]').first());
+      await press(page.locator('[data-patient-slot]').first());
+      await page.locator('#patient-name').fill(NAME);
+      await chooseNationality(page);
+      await page.locator('#patient-phone').fill(PHONE);
+      await fillBirthDate(page, { month: '05', day: '20' });
+      await page.locator('#patient-note').fill(NOTE);
+      await page.locator('#synthetic-confirmation').check();
+      expect((await kept(page)).progress).not.toBe('');
+
+      // 送出去沒等到結果：多一個避免重複送出的編號。
+      await press(page.locator('#confirm-patient-booking'));
+      const retry = page
+        .locator('#patient-submit-status')
+        .getByRole('button', { name: '重試' });
+      await expect(retry).toBeVisible();
+      expect((await kept(page)).sends).toBe(1);
+
+      // 約成了：兩樣都清掉。
+      await press(retry);
+      await expect(page.locator('#booking-result')).toContainText(
+        '2027年1月13日'
+      );
+      expect(await kept(page)).toMatchObject(nothing);
+
+      // 查詢：只多一張通行碼。
+      await press(page.locator('#booking-management-open'));
+      await press(page.locator('[data-lookup-again]'));
+      await fillLookup(page, press);
+      await expect(page.locator('.booking-lookup-card')).toBeVisible();
+      expect((await kept(page)).pass).toBe('return_session_synthetic');
+
+      await pickRescheduleSlot(page, 'last', press);
+      await press(page.getByRole('button', { name: '確認改期' }));
+      await rescheduleDone(page);
+      await kept(page);
+
+      await press(page.locator('[data-managed-cancel]'));
+      await press(page.getByRole('button', { name: '確認取消' }));
+      await expect(page.locator('#booking-lookup-status')).toContainText(
+        '已取消'
+      );
+      await kept(page);
+    });
+
+    test('約回診也一樣；選過的深色會一直記著', async ({ page }) => {
+      await openBooking(page, { slots: openSlots('2027-01-13', 30) });
+      await page.locator('#theme-picker').selectOption('dark');
+      await toReturnForm(page, press);
+      await page.locator('#patient-note').fill(NOTE);
+      expect(await kept(page)).toEqual({
+        progress: '',
+        sends: 0,
+        pass: 'return_session_synthetic',
+        theme: 'dark'
+      });
+      await submitBooking(page, press);
+      expect((await kept(page)).theme).toBe('dark');
+      await page.reload();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    });
   });
 });
