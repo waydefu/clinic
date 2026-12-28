@@ -23,6 +23,7 @@ import {
   FirestoreBusinessExportRepository
 } from '../../apps/api/src/firestore/business-delivery-export.repository.js';
 import { COLLECTIONS } from '../../apps/api/src/firestore/booking.repository.js';
+import { CALENDAR_PILOT_COLLECTIONS } from '../../apps/api/src/firestore/calendar-pilot/collections.js';
 import {
   FirestorePatientDirectory,
   opaqueLookupIdentity,
@@ -77,6 +78,7 @@ async function wipe(): Promise<void> {
     COLLECTIONS.patientBookingGuards,
     COLLECTIONS.phoneBookingGuards,
     COLLECTIONS.followUps,
+    CALENDAR_PILOT_COLLECTIONS.candidates,
     RETENTION_COLLECTIONS.log,
     ...Object.values(EXPORT_COLLECTIONS)
   ]) {
@@ -877,6 +879,298 @@ describe('permanent deletion', () => {
     });
     // Only the active patient's row is exported.
     expect(job.rowCount).toBe(1);
+  });
+});
+
+// 日曆審核的待審卡片自己存了一份標題上的姓名、電話、生日。
+describe('the person on Calendar review cards', () => {
+  const cards = () => db.collection(CALENDAR_PILOT_COLLECTIONS.candidates);
+  const title = (over: Record<string, unknown> = {}) => ({
+    bookingKind: 'initial',
+    name: '合成患者甲',
+    phoneDigits: '0900000001',
+    birthMonthDay: '--05-20',
+    ...over
+  });
+  const card = (id: string, fields: Record<string, unknown>) =>
+    cards()
+      .doc(id)
+      .set({
+        candidateId: id,
+        kind: 'unmatched',
+        status: 'pending',
+        expectedVersion: 1,
+        displayLabel: '未對應事件',
+        ...fields
+      });
+  const suggestion = {
+    suggestedPatientId: PATIENT_ID,
+    suggestionMethod: 'phone_month_day'
+  };
+  const read = async (id: string) => (await cards().doc(id).get()).data();
+  const plain = (id: string, status = 'pending') => ({
+    candidateId: id,
+    kind: 'unmatched',
+    status,
+    expectedVersion: 1,
+    displayLabel: '未對應事件'
+  });
+  const deletion = {
+    ...baseCommand(),
+    idempotencyKey: 'delete-cards-key-01',
+    now: RESTORABLE_UNTIL,
+    reasonCode: 'patient_request' as const
+  };
+
+  it('leaves the open cards, without the person, on archive and nothing at all after deletion', async () => {
+    await seedPatient();
+    await card('card_suggested', { titlePrefill: title(), ...suggestion });
+    await card('card_id_only', {
+      status: 'unmatched',
+      suggestedPatientId: PATIENT_ID
+    });
+    await card('card_other_form', {
+      status: 'conflict',
+      titlePrefill: title({
+        phoneDigits: '886900000001',
+        name: ' 合成　患者甲 '
+      })
+    });
+    await card('card_closed', { status: 'rejected', ...suggestion });
+
+    await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
+    expect(await read('card_suggested')).toEqual(plain('card_suggested'));
+    expect(await read('card_id_only')).toEqual(
+      plain('card_id_only', 'unmatched')
+    );
+    expect(await read('card_other_form')).toEqual(
+      plain('card_other_form', 'conflict')
+    );
+    expect(await read('card_closed')).toMatchObject(suggestion);
+
+    // One that came in later, before the deletion.
+    await card('card_late', { titlePrefill: title() });
+    await repository.permanentlyDelete(deletion);
+    expect(await read('card_closed')).toEqual(plain('card_closed', 'rejected'));
+    expect(await read('card_late')).toEqual(plain('card_late'));
+    // ADR-0010 item 5: the log and the audit keep the opaque id.
+    const kept: readonly string[] = [
+      RETENTION_COLLECTIONS.log,
+      COLLECTIONS.auditEvents
+    ];
+    for (const collection of await db.listCollections()) {
+      if (kept.includes(collection.id)) continue;
+      const stored = JSON.stringify(
+        (await collection.get()).docs.map((item) => [item.id, item.data()])
+      );
+      for (const value of [
+        PATIENT_ID,
+        '合成患者甲',
+        '0900000001',
+        '886900000001'
+      ])
+        expect(stored, collection.id).not.toContain(value);
+    }
+  });
+
+  it('leaves the cards of other people alone, on the same phone too', async () => {
+    await seedPatient();
+    const others = {
+      card_birthday: { titlePrefill: title({ birthMonthDay: '--05-21' }) },
+      card_twin: { titlePrefill: title({ name: '合成患者乙' }) },
+      card_phone: { titlePrefill: title({ phoneDigits: '0900000002' }) },
+      card_suggests_other: {
+        titlePrefill: title({ phoneDigits: '0900000002' }),
+        ...suggestion,
+        suggestedPatientId: 'patient_ret_other'
+      }
+    };
+    for (const [id, fields] of Object.entries(others)) await card(id, fields);
+    // The sync suggests by phone and birthday alone: the twin's card names
+    // this patient as the suggestion.
+    const twin = { titlePrefill: title({ name: '合成患者乙' }) };
+    await card('card_twin_suggested', { ...twin, ...suggestion });
+    await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
+    await repository.permanentlyDelete(deletion);
+    for (const [id, fields] of Object.entries(others))
+      expect(await read(id)).toEqual({ ...plain(id), ...fields });
+    expect(await read('card_twin_suggested')).toEqual({
+      ...plain('card_twin_suggested'),
+      ...twin
+    });
+  });
+
+  it('clears the cards of a record merged into this one', async () => {
+    await seedPatient();
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc('patient_ret_old')
+      .set({
+        patientId: 'patient_ret_old',
+        name: '合成患者舊名',
+        phoneDigits: '0900000009',
+        birthMonthDay: '--05-20',
+        archivedAt: ARCHIVE_NOW,
+        retiredIntoPatientId: PATIENT_ID
+      });
+    await card('card_old_title', {
+      titlePrefill: title({ name: '合成患者舊名', phoneDigits: '0900000009' })
+    });
+    await card('card_old_id', {
+      ...suggestion,
+      suggestedPatientId: 'patient_ret_old'
+    });
+    await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
+    expect(await read('card_old_title')).toEqual(plain('card_old_title'));
+    expect(await read('card_old_id')).toEqual(plain('card_old_id'));
+  });
+
+  it('clears them for a record retired into the deleted one, on deletion too', async () => {
+    await seedPatient();
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc('patient_ret_old')
+      .set({
+        name: '合成患者舊名',
+        phoneDigits: '0900000009',
+        birthMonthDay: '--05-20',
+        archivedAt: ARCHIVE_NOW,
+        retiredIntoPatientId: PATIENT_ID
+      });
+    await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
+    // Came in after the archive.
+    await card('card_old_late', {
+      titlePrefill: title({ name: '合成患者舊名', phoneDigits: '0900000009' })
+    });
+    await repository.permanentlyDelete(deletion);
+    expect(await read('card_old_late')).toEqual(plain('card_old_late'));
+  });
+
+  it('finds a title written 09 for a record written with the country code', async () => {
+    await seedPatient();
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc(PATIENT_ID)
+      .update({ phoneDigits: '886900000001' });
+    await card('card_local_form', { titlePrefill: title() });
+    await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
+    expect(await read('card_local_form')).toEqual(plain('card_local_form'));
+  });
+
+  // The same person may still be a patient under another record. What the title
+  // says is theirs, and nobody could put it back.
+  describe('with another record of the same person in use', () => {
+    const others = () => db.collection(PATIENT_COLLECTIONS.patients);
+    const inUse = {
+      patientId: 'patient_ret_in_use',
+      name: '合成 患者甲',
+      phoneDigits: '886900000001',
+      birthMonthDay: '--05-20'
+    };
+    const theirs = {
+      titlePrefill: title(),
+      ...suggestion,
+      suggestedPatientId: 'patient_ret_in_use'
+    };
+    beforeEach(async () => {
+      await others().doc('patient_ret_in_use').set(inUse);
+      await db
+        .collection(PATIENT_COLLECTIONS.lookupIndex)
+        .doc(opaqueLookupIdentity('886900000001', '--05-20'))
+        .set({ patientIds: ['patient_ret_in_use'], updatedAt: ARCHIVE_NOW });
+      await card('card_in_use', theirs);
+      await card('card_points_here', { titlePrefill: title(), ...suggestion });
+    });
+    const left = async () => {
+      expect(await read('card_in_use')).toEqual({
+        ...plain('card_in_use'),
+        ...theirs
+      });
+      expect(await read('card_points_here')).toEqual({
+        ...plain('card_points_here'),
+        titlePrefill: title()
+      });
+    };
+
+    it('only takes the suggestion away when one of two is archived', async () => {
+      await seedPatient();
+      await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
+      await left();
+    });
+
+    it('only takes the suggestion away when a record retired into it is deleted', async () => {
+      await seedPatient({ archived: true });
+      await others()
+        .doc(PATIENT_ID)
+        .update({ retiredIntoPatientId: 'patient_ret_in_use' });
+      await repository.permanentlyDelete(deletion);
+      await left();
+    });
+
+    it('clears them once that one is archived as well', async () => {
+      await others()
+        .doc('patient_ret_in_use')
+        .update({ archivedAt: ARCHIVE_NOW });
+      await seedPatient();
+      await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
+      expect(await read('card_points_here')).toEqual(plain('card_points_here'));
+    });
+  });
+
+  // A hold stops deletion, and this is one: the cards wait for the deletion
+  // that follows once the hold is lifted.
+  it('keeps the cards of a person under a legal hold until they are deleted', async () => {
+    await seedPatient({ legalHold: true });
+    const held = { titlePrefill: title(), ...suggestion };
+    await card('card_held', held);
+    await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
+    expect(await read('card_held')).toEqual({ ...plain('card_held'), ...held });
+    await repository.setLegalHold({
+      ...baseCommand(),
+      idempotencyKey: 'legal-hold-cards-01',
+      hold: false,
+      reasonCode: 'other'
+    });
+    await repository.permanentlyDelete(deletion);
+    expect(await read('card_held')).toEqual(plain('card_held'));
+  });
+
+  it('counts them in the write limit of a deletion', async () => {
+    await seedPatient({ archived: true });
+    const batch = db.batch();
+    // The patient, the index, the phone's guard, the log and 397 cards.
+    for (let index = 0; index < 397; index += 1)
+      batch.set(cards().doc(`card_cap_${index}`), {
+        ...plain(`card_cap_${index}`),
+        ...suggestion
+      });
+    await batch.commit();
+    await expect(repository.permanentlyDelete(deletion)).rejects.toBeInstanceOf(
+      ConflictError
+    );
+    expect(await read('card_cap_0')).toMatchObject(suggestion);
+    await cards().doc('card_cap_0').delete();
+    await repository.permanentlyDelete(deletion);
+    expect(await read('card_cap_1')).toEqual(plain('card_cap_1'));
+  });
+
+  it('counts them in the write limit', async () => {
+    await seedPatient();
+    const batch = db.batch();
+    // The patient, the log and 399 cards.
+    for (let index = 0; index < 399; index += 1)
+      batch.set(cards().doc(`card_cap_${index}`), {
+        ...plain(`card_cap_${index}`),
+        ...suggestion
+      });
+    await batch.commit();
+    await expect(
+      repository.archive(baseCommand({ now: ARCHIVE_NOW }))
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await read('card_cap_0')).toMatchObject(suggestion);
+    await cards().doc('card_cap_0').delete();
+    await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
+    expect(await read('card_cap_1')).toEqual(plain('card_cap_1'));
   });
 });
 
