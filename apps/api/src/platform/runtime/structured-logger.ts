@@ -15,6 +15,37 @@ export const NOOP_STRUCTURED_LOGGER: StructuredLogger = {
 };
 
 /**
+ * One stored row a list had to leave out. Nobody sees it on a screen, so the
+ * line carries the code the WP-B4 5xx alert counts. The document id is opaque
+ * and stands in for a correlation id: it is how the row is found again.
+ */
+export function emitUnreadableRow(
+  logger: StructuredLogger,
+  operation: 'appointment_list_read' | 'slot_list_read',
+  documentId: string
+): void {
+  try {
+    logger.emit(
+      sanitizeStructuredLog({
+        timestamp: new Date().toISOString(),
+        environment: 'internal_test',
+        service: 'api',
+        correlationId: /^[A-Za-z0-9_-]{1,128}$/.test(documentId)
+          ? documentId
+          : 'unreadable_document_id',
+        operation,
+        result: 'error',
+        errorCode: 'INTERNAL_ERROR',
+        durationMs: 0,
+        retryState: 'none'
+      })
+    );
+  } catch {
+    // Logging must never change the answer.
+  }
+}
+
+/**
  * JSON stdout logger with a per-minute volume cap so isolated tests cannot
  * run away on log cost. Forbidden PII keys throw rather than print.
  */

@@ -21,7 +21,7 @@ PRODUCTION_CALENDAR_INBOUND = GO_LIVE_DEFERRED
 | --- | --- | --- |
 | `GET /v1/health` | Process liveness (`{service:'api', status:'ok'}`) | Compatible with existing smoke |
 | `GET /v1/health/live` | Process alive | Infrastructure liveness |
-| `GET /v1/health/ready` | Process + required config + Firestore not unavailable → 200; otherwise 503. The API does not probe Firestore, so this cannot show a Firestore outage | Readiness. Dead-letter and Calendar lag do **not** fail this |
+| `GET /v1/health/ready` | Process + required config + booking end date (when booking is on) + maintenance control readable from Firestore within 2 seconds → 200; otherwise 503. A deliberate pause is 200 | Readiness. Dead-letter and Calendar lag do **not** fail this |
 | `GET /v1/health/operational` | Always 200. Body `healthy` / `degraded` / `unhealthy`; unprobed checks are `unknown` (so `degraded` at best). `checks` and `firingAlerts` need a staff session, otherwise empty | Humans and Stage F inspect |
 
 Worker `/live` stays 200 when `/health` is `degraded`.
@@ -36,7 +36,7 @@ Immediate WP-B4 thresholds (stricter existing Canon kept for outbox age):
 
 | Alert | Threshold |
 | --- | --- |
-| HTTP 5xx | ≥ 3 / 5 min (not fail-closed `SERVICE_UNAVAILABLE`) |
+| HTTP 5xx | ≥ 3 / 5 min (not fail-closed `SERVICE_UNAVAILABLE`; a 503 caused by Firestore itself is logged as `INTERNAL_ERROR` and counts, except contention on one rate-limit counter; a list that left out an unreadable row counts too) |
 | Booking write failures (create, reschedule, cancel; `INTERNAL_ERROR` only) | ≥ 3 / 5 min |
 | Auth / authz spike | ≥ 10 / 5 min |
 | Dead-letter | > 0 |

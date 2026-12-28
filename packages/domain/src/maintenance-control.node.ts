@@ -33,6 +33,14 @@ export function isMaintenancePaused(control: unknown): boolean {
   );
 }
 
+/**
+ * A failed read is not evidence that admission is safe. The cause tells a
+ * control that could not be read from one that is closed.
+ */
+function unreadableControl(cause: unknown): Error {
+  return new Error('Maintenance control is unavailable.', { cause });
+}
+
 /** Callback accounting is not distributed quiescence or provider cancellation. */
 export class SharedMaintenanceControl {
   private active = 0;
@@ -55,8 +63,8 @@ export class SharedMaintenanceControl {
     try {
       if (isMaintenanceWriteAllowed(await this.readControl(), this.clock()))
         return;
-    } catch {
-      // Failed reads are not evidence that admission is safe.
+    } catch (error) {
+      throw unreadableControl(error);
     }
     throw new Error('Maintenance control is unavailable.');
   }
@@ -70,8 +78,8 @@ export class SharedMaintenanceControl {
       const control = await this.readControl();
       if (isMaintenanceWriteAllowed(control, this.clock())) return 'open';
       if (isMaintenancePaused(control)) return 'paused';
-    } catch {
-      // Failed reads are not evidence that admission is safe.
+    } catch (error) {
+      throw unreadableControl(error);
     }
     throw new Error('Maintenance control is unavailable.');
   }

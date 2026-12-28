@@ -10,6 +10,7 @@ import {
   createAppointmentIdempotency,
   deleteAppointmentIdempotency,
   followUpAppointmentIdempotency,
+  rescheduleAppointmentIdempotency,
   transitionAppointmentIdempotency
 } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import {
@@ -18,7 +19,10 @@ import {
 } from '../../packages/config/src/index.js';
 import { AuditEventV2Schema } from '../../packages/contracts/src/audit.js';
 import { IdempotencyRecordV1Schema } from '../../packages/contracts/src/idempotency.js';
-import { ServiceUnavailableError } from '../../apps/api/src/platform/errors/api-error.js';
+import {
+  mapErrorToApiResponse,
+  ServiceUnavailableError
+} from '../../apps/api/src/platform/errors/api-error.js';
 import {
   FirestorePatientDirectory,
   PATIENT_COLLECTIONS
@@ -730,6 +734,96 @@ describe('booking write path in a Firestore transaction', () => {
     const outbox = await db.collection(COLLECTIONS.outboxJobs).get();
     expect(appointments.size).toBe(1);
     expect(outbox.size).toBe(1);
+  });
+
+  describe('the same key sent again after somebody else changed the booking', () => {
+    const audit = bookingRequest().audit;
+    const step = (transition: 'arrive' | 'complete' | 'cancel' | 'no_show') =>
+      repository.transition({
+        appointmentId: 'appointment_001',
+        transition,
+        audit: { ...audit, reasonCode: 'test_operator_action' },
+        requestedAt: '2030-01-02T04:10:00.000Z',
+        idempotency: transitionAppointmentIdempotency({
+          key: `idem_after_${transition}`,
+          actorId: audit.actorId,
+          appointmentId: 'appointment_001',
+          transition
+        })
+      });
+    const changes = {
+      cancelled: () => step('cancel'),
+      'marked as a no-show': () => step('no_show'),
+      deleted: () =>
+        repository.deleteAppointment(
+          {
+            appointmentId: 'appointment_001',
+            audit: { ...audit, reasonCode: 'created_in_error' },
+            requestedAt: REQUESTED_AT,
+            idempotency: deleteAppointmentIdempotency({
+              key: 'idem_after_delete',
+              actorId: audit.actorId,
+              appointmentId: 'appointment_001',
+              reasonCode: 'created_in_error'
+            })
+          },
+          PASSED_CHECK
+        ),
+      'moved to another time': () =>
+        repository.reschedule({
+          appointmentId: 'appointment_001',
+          targetSlotId: OTHER_SLOT_ID,
+          audit: { ...audit, reasonCode: 'test_operator_reschedule' },
+          requestedAt: REQUESTED_AT,
+          idempotency: rescheduleAppointmentIdempotency({
+            key: 'idem_after_move',
+            actorId: audit.actorId,
+            appointmentId: 'appointment_001',
+            targetSlotId: OTHER_SLOT_ID
+          })
+        })
+    } as const;
+
+    it.each(Object.keys(changes) as (keyof typeof changes)[])(
+      'does not confirm the first time once it was %s',
+      async (change) => {
+        await repository.reserve(bookingRequest());
+        await changes[change]();
+        const before = (await db.collection(COLLECTIONS.auditEvents).get())
+          .size;
+
+        const again = await repository.reserve(bookingRequest()).then(
+          () => undefined,
+          (error: unknown) => error
+        );
+
+        // No reason: the caller learns only that the booking changed.
+        expect(
+          again && mapErrorToApiResponse(again, 'corr_retry', { staff: true })
+        ).toMatchObject({ status: 409, body: { error: { code: 'CONFLICT' } } });
+        expect(again).toMatchObject({ reason: undefined });
+        // Nothing is written, and the freed time is not taken again.
+        expect((await db.collection(COLLECTIONS.auditEvents).get()).size).toBe(
+          before
+        );
+        expect(
+          (await db.collection(COLLECTIONS.slots).doc(SLOT_ID).get()).data()?.[
+            'reservationId'
+          ]
+        ).toBeUndefined();
+      }
+    );
+
+    it('still answers with the first result while the visit keeps its time', async () => {
+      const first = await repository.reserve(bookingRequest());
+      for (const transition of ['arrive', 'complete'] as const) {
+        await step(transition);
+        await expect(repository.reserve(bookingRequest())).resolves.toEqual({
+          ...first,
+          replayed: true
+        });
+      }
+    });
   });
 
   it('rejects the same scoped key when request content changes', async () => {

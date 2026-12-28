@@ -68,8 +68,11 @@ exact-SHA isolated 包內驗證。缺少接線、控制或證據時為 **BLOCKED
 （不含 fail-closed `SERVICE_UNAVAILABLE`）。
 
 **Detection.** WP-B4 `api_outage_or_5xx_burst`；`GET /v1/health/live`；
-`GET /v1/health/operational`。operational 只量 process、必要設定與預約 gate，
-其餘是 `unknown`，看不出 Firestore、備份、outbox 或日曆同步是否正常。`checks`
+`GET /v1/health/ready`；`GET /v1/health/operational`。operational 量 process、Firestore
+（2 秒內讀不讀得到維護控制）、必要設定與預約 gate，其餘是 `unknown`，看不出備份、outbox
+或日曆同步是否正常。預約開放期限過了或讀不懂，ready 是 503，`booking_gate` 是 `disabled`、
+`required_config` 是 `unhealthy`；`firestore` 是 `ok` 而 `required_config` 是 `unhealthy`、預約期限
+也沒過時，看維護控制文件是不是不見了或開放時段已到期。`checks`
 要帶員工登入的 session（用已登入工作臺的瀏覽器開）才有，否則是空陣列。
 `required_config` 只認得 C1 專案的必要設定清單；其他雲端專案顯示 `unknown`，
 代表沒有檢查，不代表齊全。
@@ -81,6 +84,15 @@ exact-SHA isolated 包內驗證。缺少接線、控制或證據時為 **BLOCKED
 
 **Diagnosis.** 看 structured log 的 `correlationId`、`errorCode`、`operation`。
 404 表示 API 未掛載，不是健康的 fail-closed。Gate 關閉應為 503。
+
+`operation=appointment_list_read` 或 `slot_list_read`、`errorCode=INTERNAL_ERROR`：清單裡有一筆存著的
+資料讀不懂，被略過了，其他照常。`correlationId` 就是那一筆的文件編號（不是客人資料）。
+
+- `appointment_list_read`：`appointments` 裡那一筆。狀態、時段、病人編號或開始時間讀不懂的，
+  工作臺與客人自己的清單都看不到這筆預約，客人當天仍會來；只有回診日期讀不懂的，預約還在
+  清單上，只是沒有日期。先查出是哪一位客人並通知櫃台。
+- `slot_list_read`：`slots` 裡那一格，當成已被占用，沒有人約得到。
+- 當成資料毀損事件處理，不要直接改預約列。修好之前，每次讀清單都會再記一行。
 
 **Recovery.** 修根因後先恢復 health，再打開寫入。不要重放未確認的 booking。
 
@@ -106,7 +118,8 @@ booking。
 
 **Detection.** WP-B4 `durable_booking_write_failure`：建立、改期、取消的 log
 `errorCode=INTERNAL_ERROR`。時段被別人先約走（`CONFLICT`）、輸入不合格、gate 關閉或維護暫停
-（`SERVICE_UNAVAILABLE`）都不算。
+（`SERVICE_UNAVAILABLE`）都不算。客人看到 503、但原因是讀不到 Firestore 的，記錄寫
+`INTERNAL_ERROR`，算。
 
 **Immediate containment.** 保持 IP-001 gate 現況。不要用 localStorage 當
 SoT。不要重試未帶同一 `idempotencyKey` 的建立。
@@ -142,12 +155,14 @@ code、SHA。禁止 phone／DOB／姓名。
 
 ## Firestore incident
 
-**Symptom.** HTTP 5xx、交易失敗尖峰。`/v1/health/ready` 與 operational 看不出
-Firestore 故障：API 不探測 Firestore，ready 照樣 200，`firestore` 是 `unknown`。
+**Symptom.** HTTP 5xx、交易失敗尖峰。`/v1/health/ready` 是 503，operational 的 `firestore` 是
+`unhealthy`（讀不到，或 2 秒沒有回答）。只有寫入壞掉時 ready 仍是 200。
 
 **Detection.** HTTP 5xx（WP-B4 `api_outage_or_5xx_burst`）；Cloud Run 記錄裡 API
 structured log 的 `errorCode`（`SERVICE_UNAVAILABLE`、`INTERNAL_ERROR`）與
-`operation`。`SERVICE_UNAVAILABLE` 不計入 5xx 告警，要直接看記錄。預約寫入是被 Firestore 自己中斷時
+`operation`。每一支路由都先讀維護控制與次數限制；這兩處讀不到 Firestore 時客人收到 503，記錄寫
+`INTERNAL_ERROR`，計入 5xx 告警。其他 `SERVICE_UNAVAILABLE`（刻意關閉、暫停、
+同一個計數被太多請求搶著寫、登入驗證服務連不上）不計入，要直接看記錄。預約寫入是被 Firestore 自己中斷時
 （SDK 重試過仍失敗），API 多寫一行 `operation=booking_transaction`，`errorCode` 是 `FIRESTORE_` 加
 狀態名稱（例如 `FIRESTORE_UNAVAILABLE`），由 WP-B4 `persistent_firestore_transaction_failure` 告警。
 

@@ -26,6 +26,7 @@ type Reply = {
   startsAt?: string;
   status?: number;
   code?: string;
+  reason?: string;
   /** 伺服器回 200，內容卻斷在一半。 */
   cut?: boolean;
 };
@@ -107,7 +108,10 @@ async function complete(page: Page) {
                       })
                 }
               }
-            : { status: reply.status, json: { error: { code: reply.code } } }
+            : {
+                status: reply.status,
+                json: { error: { code: reply.code, reason: reply.reason } }
+              }
       );
       done();
     }
@@ -930,9 +934,9 @@ test.describe('先送出的晚回來：後來發生的事 × 最後的結果', (
 });
 
 test.describe('結果不明之後再送', () => {
-  for (const [name, act] of [
-    ['改期', reschedule],
-    ['取消', cancel]
+  for (const [name, act, refused] of [
+    ['改期', reschedule, { ...REFUSED, reason: 'SLOT_TAKEN' }],
+    ['取消', cancel, { status: 403, code: 'AUTHORIZATION_DENIED' }]
   ] as const) {
     test(`${name}按「重試」得到明確拒絕：那一次沒有改成，日曆按鈕放回來`, async ({
       page
@@ -943,10 +947,28 @@ test.describe('結果不明之後再送', () => {
       await (await take(1)).answer(LOST);
       await expect(google(page)).toBeHidden();
       await retry(page);
-      await (await take(2)).answer(REFUSED);
+      await (await take(2)).answer(refused);
       expect(sent[1]!.key).toBe(sent[0]!.key);
       await expectCalendar(page, FIRST);
       await expect(heading(page)).toHaveText('預約已建立');
+    });
+
+    // 伺服器不說原因的拒絕：那一次可能做成了，之後又被診所改過。
+    test(`${name}按「重試」只得到「資料變了」：完成頁的時間仍然不確定，不放回來`, async ({
+      page
+    }) => {
+      const { take, sent } = await complete(page);
+      await openCard(page);
+      await act(page);
+      await (await take(1)).answer(LOST);
+      await expect(google(page)).toBeHidden();
+      await retry(page);
+      await (await take(2)).answer(REFUSED);
+      expect(sent[1]!.key).toBe(sent[0]!.key);
+      await expect(lookupStatus(page)).toContainText('請來電');
+      await settled(page);
+      await expect(google(page)).toBeHidden();
+      await expect(reminder(page)).toBeHidden();
     });
 
     test(`${name}回 200 但內容斷掉：和逾時一樣說，「重試」還是同一個請求`, async ({
