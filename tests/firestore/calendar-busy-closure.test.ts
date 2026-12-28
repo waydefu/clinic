@@ -80,13 +80,16 @@ async function wipe(): Promise<void> {
   }
 }
 
-async function publishFirst(draft: Schedule = schedule): Promise<void> {
+async function publishFirst(
+  draft: Schedule = schedule,
+  requestedAt = NOW
+): Promise<void> {
   await schedules.publish({
     draft,
     expectedVersion: 0,
     slotGeneration: { startDate: '2029-12-15', dayCount: 32 },
     audit,
-    requestedAt: NOW,
+    requestedAt,
     idempotency: publishScheduleIdempotency({
       key: 'calendar_closure_seed_0001',
       actorId: audit.actorId,
@@ -460,10 +463,11 @@ describe('adopting a Google busy event closes that time for customers', () => {
       reason: 'meeting' as const,
       calendarBlockId: 'block_long_gone'
     };
-    await publishFirst({
-      ...schedule,
-      closures: [manual, pastManual, pastCalendar]
-    });
+    // Published while those days were still ahead: a past one cannot be added.
+    await publishFirst(
+      { ...schedule, closures: [manual, pastManual, pastCalendar] },
+      '2029-11-30T09:00:00.000Z'
+    );
     await seedCandidate({
       id: 'cand_mixed',
       kind: 'create_block',

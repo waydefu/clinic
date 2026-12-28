@@ -60,7 +60,13 @@ export const UpdateConsultantRequestSchema = z
 export const AssignConsultantRequestSchema = z
   .object({
     consultantId: OpaqueIdentifierSchema.nullable(),
-    idempotencyKey: IdempotencyKeySchema
+    idempotencyKey: IdempotencyKeySchema,
+    /**
+     * Who the card showed; `null` is nobody. When it is somebody else by now,
+     * nothing is written (409 `CONSULTANT_CHANGED`), unless it is already the
+     * one asked for. Absent: not compared.
+     */
+    seenConsultantId: OpaqueIdentifierSchema.nullable().optional()
   })
   .strict();
 

@@ -1391,10 +1391,17 @@ function lockManagedOperation(context, id) {
     if (!currentPatientContext(context)) return;
     if (redraw) return renderManagedAppointments();
     // 做成了、結果也說過了：只讓按鈕可以按。重畫會把焦點再移一次，報讀就唸兩次。
+    // 另一筆還在送的，它的按鈕照樣不能按。
     for (const button of elements['booking-lookup-results'].querySelectorAll(
       '[data-managed-cancel], [data-managed-reschedule]'
     ))
-      button.toggleAttribute('disabled', false);
+      button.toggleAttribute(
+        'disabled',
+        managedOperationPending(
+          button.getAttribute('data-managed-cancel') ??
+            button.getAttribute('data-managed-reschedule')
+        )
+      );
   };
 }
 

@@ -148,6 +148,8 @@ export interface FollowUpDecisionRequest {
   readonly dueDate?: string;
   /** Optional Taipei time (HH:MM) on the follow-up grid. Paired with `dueDate`. */
   readonly dueTime?: string;
+  /** The instruction the form showed, `null` for none; absent: not compared. */
+  readonly seenFollowUp?: ExistingFollowUpSnapshot | null;
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;

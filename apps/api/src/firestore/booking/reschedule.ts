@@ -24,6 +24,7 @@ import {
   applyPatientGuardMutation,
   refuseArchived
 } from './booking-writes.js';
+import { assertAppointmentAsSeen } from './seen.js';
 
 /**
  * 改期：同一筆交易內先占用新時段，再釋出原時段。
@@ -102,6 +103,7 @@ export async function rescheduleAppointment(
         appointment.patientId
     )
       refuseArchived(appointmentDocument, patientDocument);
+    assertAppointmentAsSeen(request, appointment);
 
     const existingTarget = targetDocument.exists
       ? parseSlotSnapshot(targetDocument.id, targetDocument.data())

@@ -130,7 +130,17 @@ export function stickyKey({ method, url, body }, returnSession) {
   // Scope only actual return-authenticated requests. Anonymous intake clears
   // the previous return context on every attempt; its retry key must survive.
   const keys = heldKeysFor(returnSession);
-  const fp = JSON.stringify([url, { ...body, idempotencyKey: 0 }]);
+  // 畫面在中間重讀過、「看到的」換了，要做的還是同一件事：伺服器先回原本的結果。
+  const fp = JSON.stringify([
+    url,
+    {
+      ...body,
+      idempotencyKey: 0,
+      seen: undefined,
+      seenFollowUp: undefined,
+      seenConsultantId: undefined
+    }
+  ]);
   forgetHeldKeys(keys, url, fp);
   let held = keys.get(fp);
   if (held && Date.now() - held.at < RETRY_WINDOW_MS) {
