@@ -27,9 +27,11 @@ import {
   type ConfirmArchivedIdentityCommand
 } from '../../apps/api/src/firestore/business-delivery-retention.repository.js';
 import {
+  AppointmentApplicationService,
   toFollowUpRequest,
   toTransitionRequest
 } from '../../apps/api/src/appointments/appointment.application-service.js';
+import { createRbacAppointmentPolicy } from '../../apps/api/src/platform/authorization/rbac-appointment-policy.js';
 import { createAppointmentIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import {
   FirestorePatientDirectory,
@@ -838,22 +840,44 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
           }
         })
       );
-    const bookAgain = (key: string) =>
-      bookings.reserve({
-        ...bookingRequest({
-          patientId: OLD_ID,
-          appointmentId: SECOND_APPOINTMENT_ID,
-          slotId: OTHER_SLOT_ID,
-          idempotencyKey: key
-        }),
+    const bookAgain = (key: string, actorRole: 'front_desk' | 'patient') => {
+      const request = bookingRequest({
+        patientId: OLD_ID,
+        appointmentId: SECOND_APPOINTMENT_ID,
+        slotId: OTHER_SLOT_ID,
+        idempotencyKey: key
+      });
+      return bookings.reserve({
+        ...request,
+        audit: { ...request.audit, actorRole },
         requestedAt: CONFIRM_NOW
       });
+    };
+    /** What the counter's own list of unfinished visits shows. */
+    const unfinished = async () => {
+      const { response } = await new AppointmentApplicationService(
+        bookings,
+        createRbacAppointmentPolicy((context) => context.actorRole as never),
+        { next: () => 'id_relink_list' },
+        { nowUtc: () => CONFIRM_NOW },
+        { next: () => 'corr_relink_list' },
+        directory
+      ).listPage(
+        'clinic',
+        { actorId: 'actor_front_desk_001', actorRole: 'front_desk' },
+        { range: 'overdue' }
+      );
+      return response.appointments.map(({ appointmentId }) => appointmentId);
+    };
 
     it('do not stop the confirmation, and still count for the next booking', async () => {
       await seedOld(OVER);
+      expect(await unfinished()).toEqual([]);
       await expect(
         retention.confirmArchivedIdentity(confirmCommand())
       ).resolves.toMatchObject({ patientId: OLD_ID, state: 'active' });
+      // The counter sees them again, and settles them below.
+      expect([...(await unfinished())].sort()).toEqual([...PAST].sort());
       expect(
         (
           await db
@@ -864,22 +888,26 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
       ).toEqual([...PAST, NEW_APPOINTMENT_ID]);
       // The ordinary limit is unchanged: three on the list, then two.
       for (const [index, id] of PAST.entries()) {
-        await expect(bookAgain(`book-again-000${index}`)).rejects.toMatchObject(
-          {
-            code: 'DUPLICATE_ACTIVE_BOOKING'
-          }
-        );
+        for (const role of ['front_desk', 'patient'] as const)
+          await expect(
+            bookAgain(`book-again-${role}-${index}`, role)
+          ).rejects.toMatchObject({ code: 'DUPLICATE_ACTIVE_BOOKING' });
         await settle(
           id,
           index === 0 ? 'no_show' : 'cancel',
           `settle-old-000${index}`
         );
       }
-      // The new visit is over the phone's own limit of one ahead, not this one.
+      expect(await unfinished()).toEqual([]);
+      // One is left, still ahead: now the phone's own limit of one says no.
+      for (const role of ['front_desk', 'patient'] as const)
+        await expect(
+          bookAgain(`book-again-${role}-8`, role)
+        ).rejects.toMatchObject({ reason: 'PHONE_ACTIVE_BOOKING_LIMIT' });
       await settle(NEW_APPOINTMENT_ID, 'cancel', 'settle-new-0001');
-      await expect(bookAgain('book-again-0009')).resolves.toMatchObject({
-        replayed: false
-      });
+      await expect(
+        bookAgain('book-again-patient-9', 'patient')
+      ).resolves.toMatchObject({ replayed: false });
     });
 
     it.each([
