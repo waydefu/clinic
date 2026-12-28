@@ -1145,7 +1145,26 @@ export class FirestoreBusinessRetentionRepository {
       if (provisional['legalHold'] === true || archived['legalHold'] === true) {
         throw new ConflictError(undefined, 'PATIENT_LEGAL_HOLD');
       }
-      if (activeIds.length > ACTIVE_BOOKING_LIMIT) {
+      // Nobody can settle an old booking of an archived patient, and the new
+      // record stops a plain restore: one whose time has passed without anybody
+      // coming must not stop this too (OWNER-ANSWERS-2026-12-28). It stays in
+      // the guard, so it counts for the next booking until staff settle it.
+      const unsettled = new Set(
+        archivedAppointments.docs
+          .filter((appointment) => {
+            const startsAt = stringField(appointment.data(), 'startsAt') ?? '';
+            return (
+              appointment.data()['status'] === 'confirmed' &&
+              isUtcIsoTimestamp(startsAt) &&
+              Date.parse(startsAt) < Date.parse(command.now)
+            );
+          })
+          .map((appointment) => appointment.id)
+      );
+      if (
+        activeIds.filter((id) => !unsettled.has(id)).length >
+        ACTIVE_BOOKING_LIMIT
+      ) {
         throw new ConflictError(undefined, 'PATIENT_MERGE_BOOKING_LIMIT');
       }
 

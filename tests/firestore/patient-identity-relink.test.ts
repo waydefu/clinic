@@ -801,6 +801,132 @@ describe('stale or unsafe confirmations fail closed and change nothing', () => {
     );
   });
 
+  // 封存的客人不能處理舊預約，復原又會因為新的那一筆被擋：過了時間沒處理的舊預約，確認身分時不算。
+  describe('old bookings nobody settled before the archive', () => {
+    const PAST = ['appointment_relink_past_a', 'appointment_relink_past_b'];
+    const seedOld = async (startsAt: readonly string[]) => {
+      await seedFlagged(async () => {
+        for (const [index, id] of PAST.entries())
+          await db
+            .collection(COLLECTIONS.appointments)
+            .doc(id)
+            .set({
+              patientId: OLD_ID,
+              slotId: `slot_past_${index}`,
+              bookingKind: 'initial',
+              status: 'confirmed',
+              startsAt: startsAt[index]
+            });
+        await db
+          .collection(COLLECTIONS.patientBookingGuards)
+          .doc(OLD_ID)
+          .set({ activeAppointmentIds: PAST, updatedAt: ARCHIVE_AT });
+      });
+    };
+    const OVER = ['2029-12-01T04:00:00.000Z', '2029-12-02T04:00:00.000Z'];
+    const settle = (id: string, step: 'cancel' | 'no_show', key: string) =>
+      bookings.transition(
+        toTransitionRequest(id, { idempotencyKey: key }, step, {
+          requestedAt: CONFIRM_NOW,
+          audit: {
+            actorId: 'actor_front_desk_001',
+            actorRole: 'front_desk',
+            correlationId: `corr_${key}`,
+            source: 'api',
+            reasonCode: null,
+            policyVersion: null
+          }
+        })
+      );
+    const bookAgain = (key: string) =>
+      bookings.reserve({
+        ...bookingRequest({
+          patientId: OLD_ID,
+          appointmentId: SECOND_APPOINTMENT_ID,
+          slotId: OTHER_SLOT_ID,
+          idempotencyKey: key
+        }),
+        requestedAt: CONFIRM_NOW
+      });
+
+    it('do not stop the confirmation, and still count for the next booking', async () => {
+      await seedOld(OVER);
+      await expect(
+        retention.confirmArchivedIdentity(confirmCommand())
+      ).resolves.toMatchObject({ patientId: OLD_ID, state: 'active' });
+      expect(
+        (
+          await db
+            .collection(COLLECTIONS.patientBookingGuards)
+            .doc(OLD_ID)
+            .get()
+        ).data()?.['activeAppointmentIds']
+      ).toEqual([...PAST, NEW_APPOINTMENT_ID]);
+      // The ordinary limit is unchanged: three on the list, then two.
+      for (const [index, id] of PAST.entries()) {
+        await expect(bookAgain(`book-again-000${index}`)).rejects.toMatchObject(
+          {
+            code: 'DUPLICATE_ACTIVE_BOOKING'
+          }
+        );
+        await settle(
+          id,
+          index === 0 ? 'no_show' : 'cancel',
+          `settle-old-000${index}`
+        );
+      }
+      // The new visit is over the phone's own limit of one ahead, not this one.
+      await settle(NEW_APPOINTMENT_ID, 'cancel', 'settle-new-0001');
+      await expect(bookAgain('book-again-0009')).resolves.toMatchObject({
+        replayed: false
+      });
+    });
+
+    it.each([
+      [
+        'one of them is still ahead',
+        [OVER[0]!, '2030-01-04T04:00:00.000Z'],
+        true
+      ],
+      [
+        'both are still ahead',
+        ['2030-01-04T04:00:00.000Z', '2030-01-05T04:00:00.000Z'],
+        false
+      ]
+    ])('count when %s', async (_name, startsAt, confirms) => {
+      await seedOld(OVER);
+      // An archive refuses a patient with a booking ahead; stored so by hand.
+      for (const [index, id] of PAST.entries())
+        await db
+          .collection(COLLECTIONS.appointments)
+          .doc(id)
+          .update({ startsAt: startsAt[index] });
+      // With the new one that makes two ahead, or three.
+      if (confirms)
+        await expect(
+          retention.confirmArchivedIdentity(confirmCommand())
+        ).resolves.toMatchObject({ state: 'active' });
+      else
+        await expectRejectedUnchanged(
+          confirmCommand(),
+          'PATIENT_MERGE_BOOKING_LIMIT'
+        );
+    });
+
+    it('are left out only while nobody has come for them', async () => {
+      await seedOld(OVER);
+      for (const id of PAST)
+        await db
+          .collection(COLLECTIONS.appointments)
+          .doc(id)
+          .update({ status: 'arrived' });
+      await expectRejectedUnchanged(
+        confirmCommand(),
+        'PATIENT_MERGE_BOOKING_LIMIT'
+      );
+    });
+  });
+
   // 照「超過 2 筆」的說明一步一步做：完成預約、回診指示先不登錄、確認身分、再登錄。
   describe('following the booking-limit message', () => {
     const VISIT_AT = '2030-01-02T05:00:00.000Z';
