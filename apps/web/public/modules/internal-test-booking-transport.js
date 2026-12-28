@@ -1,3 +1,4 @@
+import { isPausedResponse, PAUSED_FOR_STAFF } from './paused-response.js';
 import {
   calendarPilotAuthenticationGeneration,
   EXPIRED_WRITE
@@ -403,11 +404,10 @@ async function requestV1(
       reason: error?.reason
     });
     // 診所暫停線上預約：伺服器還沒開始做，不是結果不明。
-    if (
-      response.status === 503 &&
-      response.headers?.get?.('X-Clinic-Maintenance') === 'on'
-    )
+    if (isPausedResponse(response)) {
       failure.paused = true;
+      if (!isPublic) failure.message = PAUSED_FOR_STAFF;
+    }
     if (
       response.status === 401 &&
       headers['x-return-session'] !== undefined &&
