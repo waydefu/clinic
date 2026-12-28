@@ -731,7 +731,7 @@ export async function closeAppointmentCard({
   if (live() === undefined || (only !== undefined && current.id !== only))
     return true;
   if (!force && isCardDirty()) {
-    const { id } = current;
+    const { id, deps } = current;
     const keep = await current.deps.confirm(
       '這張卡片有還沒存的內容，收起來就會不見。',
       {
@@ -742,8 +742,8 @@ export async function closeAppointmentCard({
       }
     );
     if (!keep) return false;
-    // 確認框開著的時候那一列可能已經重畫掉：說了要丟，就不收著。
-    parked.delete(id);
+    // 確認框開著的時候那一列可能已經重畫掉、換了頁：說了要丟，就不收著。
+    if (parked.delete(id)) deps.dropped?.(id);
     if (current === undefined || current.id !== id) return true;
     if (!current.row.isConnected) {
       discard();
@@ -982,7 +982,7 @@ function nameTargets(detail, state, appointment) {
 /**
  * 在這一列原地展開成卡片。`deps`：getState()、confirm()、run(kind, id, payload,
  * control)（取消、注意、改回的送出）、mountReschedule(form, id)、cover（黏住的結果訊息）、
- * parked(id)（沒存的卡片先收著時告訴員工）。
+ * parked(id)（沒存的卡片先收著時告訴員工）、dropped(id)（先收著的又說不要了）。
  * 傳入的 row 只要是帶 data-appointment-card 的元素。
  */
 export async function openAppointmentCard(row, appointment, deps) {

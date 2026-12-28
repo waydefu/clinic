@@ -583,6 +583,8 @@ test.describe('第一次打開卡片，還在下載的時候', () => {
       await ask.getByRole('button', { name: '不存，收起來' }).click();
       await expect(ask).toBeHidden();
       await settle(page);
+      // 說了不存：不再寫「先幫你留著」。
+      await expect(page.locator('#status')).toBeEmpty();
       // 那一頁沒有自己打開任何一張。
       await expect(page.locator('.appt-detail')).toHaveCount(0);
       await expect(page.locator('.is-open')).toHaveCount(0);

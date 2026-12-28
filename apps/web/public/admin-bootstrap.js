@@ -2659,6 +2659,8 @@ function runCardAction(kind, id, payload, control) {
       `${plan.failed}：${(error.code === 'CONFLICT' && !error.reason && plan.conflict) || error.message}`
   });
 }
+const keptMessage = (id) =>
+  `${appointmentTarget(state, id)}還有沒存的內容，先幫你留著；再打開這一筆就會接回來。`;
 const cardDeps = {
   getState: () => state,
   confirm: (text, options) => confirmDialog(text, options),
@@ -2674,10 +2676,12 @@ const cardDeps = {
   // 換頁、換篩選讓那一列不見：換頁清掉舊訊息之後、捲動之前就說，捲完才說會蓋住標題。
   parked: (id) => {
     keptCards.add(id);
-    message(
-      `${appointmentTarget(state, id)}還有沒存的內容，先幫你留著；再打開這一筆就會接回來。`,
-      'info'
-    );
+    message(keptMessage(id), 'info');
+  },
+  // 問「收起來嗎？」時換了頁，先收著了，才選「不存」：那一句收掉，離開時也不再問。
+  dropped: (id) => {
+    keptCards.delete(id);
+    if (elements.status.textContent === keptMessage(id)) clearStatus();
   },
   run: runCardAction
 };
