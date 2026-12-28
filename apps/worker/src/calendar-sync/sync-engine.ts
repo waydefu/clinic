@@ -1073,9 +1073,15 @@ export class CalendarSyncEngine {
           const namedLinks = [identity.linkId, existing?.linkId].filter(
             (link) => isCalendarLinkId(link)
           );
+          const replacedLinks = new Map(
+            replaced?.links ??
+              (replaced === undefined
+                ? []
+                : [[replaced.mirrorId, replaced.linkId] as const])
+          );
           const mirrorLinks = new Map([
             [mirrorId, undefined],
-            ...(replaced?.links ?? []),
+            ...replacedLinks,
             ...(existing?.links ??
               (existing === undefined || existing.mirrorId === ''
                 ? []
@@ -1518,7 +1524,7 @@ export class CalendarSyncEngine {
             mirrorLinks,
             ...(replaced === undefined
               ? {}
-              : { replacesMirrorIds: [...(replaced.links?.keys() ?? [])] }),
+              : { replacesMirrorIds: [...replacedLinks.keys()] }),
             ...(releasedLinkIds.length === 0 ? {} : { releasedLinkIds }),
             ...(takenOver === undefined
               ? {}

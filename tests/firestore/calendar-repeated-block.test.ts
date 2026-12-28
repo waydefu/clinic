@@ -16,6 +16,7 @@ import {
   C1_SYNTHETIC_CALENDAR_SOURCE_ID,
   CalendarPilotRuntime
 } from '../../apps/worker/src/calendar-sync/calendar-pilot-runtime.js';
+import { FirestoreCalendarSyncRepository } from '../../apps/worker/src/calendar-sync/firestore-calendar-sync.repository.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -86,6 +87,8 @@ let oldestToken: number;
  * again, or starts at another time. Google does not say, so both.
  */
 let tellsFormerDays: boolean;
+/** Google promises no order. */
+let listsBackwards: boolean;
 /** What Google says about when a day was in its series, unless that is right. */
 let toldOriginally: Fields | undefined;
 
@@ -245,8 +248,9 @@ function list(query: URLSearchParams): Response {
         .filter(([, changed]) => changed > seen)
         .map(([id]) => ({ id, status: 'cancelled' }))
     : [];
+  const all = [...items, ...gone];
   return Response.json({
-    items: [...items, ...gone],
+    items: listsBackwards ? all.reverse() : all,
     nextSyncToken: String(revision)
   });
 }
@@ -428,6 +432,16 @@ async function press(kind: string, answers = agree): Promise<void> {
   await answers(card!);
 }
 
+const isInGoogle = async (card: Card) =>
+  find(
+    (
+      await db
+        .collection('calendar_pilot_mirrors')
+        .doc(String(card['mirrorId']))
+        .get()
+    ).get('externalEventId') as string
+  ) !== undefined;
+
 /**
  * Staff agree with every card until none is left, on this day and the next. A
  * time that another card still keeps closed has to wait for that one. A
@@ -448,6 +462,8 @@ async function settle(): Promise<void> {
           isQuiet = false;
         } catch (error) {
           expect(error).toMatchObject({ reason: 'SLOT_TAKEN' });
+          // Staff see in Google that this day of a former series is no more.
+          if (!(await isInGoogle(card))) await refuse(card);
         }
     }
   }
@@ -479,6 +495,7 @@ async function open(): Promise<void> {
   revision = 0;
   oldestToken = 0;
   tellsFormerDays = true;
+  listsBackwards = false;
   toldOriginally = undefined;
   pseudonymKey = 'p'.repeat(32);
   now = Date.parse(START);
@@ -722,13 +739,18 @@ describe.each(ADOPTED.map((adopted, start) => ({ ...adopted, start })))(
       ['gone', () => save(BLOCK, { status: 'cancelled' })]
     ];
     const STORIES = CHANGES.flatMap(([change, apply]) =>
-      [true, false].map((tells) => ({ change, apply, tells }))
+      ['listed first', 'listed last', 'not listed'].map((former) => ({
+        change,
+        apply,
+        former
+      }))
     );
 
     it.each(share(STORIES))(
-      'ends as Google shows it: $change, former days listed $tells',
-      async ({ apply, tells }) => {
-        tellsFormerDays = tells;
+      'ends as Google shows it: $change, former days $former',
+      async ({ apply, former }) => {
+        tellsFormerDays = former !== 'not listed';
+        listsBackwards = former === 'listed first';
         apply();
         await settle();
       }
@@ -788,6 +810,104 @@ describe('a busy time whose event', () => {
     );
     expect(await shut()).toEqual([NOON]);
   });
+
+  it.each([
+    ['at another time', timed(at(14))],
+    ['with a title that says nothing', { summary: BAD_TITLE }]
+  ])(
+    'was last read %s, and is back when it repeats, is closed already',
+    async (_what, change) => {
+      save(BLOCK, change);
+      await sync();
+      expect(await cards()).toHaveLength(1);
+      save(BLOCK, { summary: GOOD_TITLE, ...timed(at(12)), ...weekly() });
+      await sync();
+      expect(await asked()).toEqual(
+        LATER_DAYS.map((time) => `create_block ${time}`)
+      );
+      expect(await shut()).toEqual([NOON]);
+    }
+  );
+
+  it('was moved, which staff refused, is asked about again when it repeats', async () => {
+    save(BLOCK, timed(at(14)));
+    await sync();
+    await press('update_block', refuse);
+    save(BLOCK, weekly());
+    await sync();
+    await syncNextDay();
+    expect(await asked()).toEqual([
+      `update_block ${NOON} ${line(at(14))}`,
+      ...[7, 14].map((day) => `create_block ${line(at(14, day))}`)
+    ]);
+    await settle();
+  });
+
+  it('repeats from a day too far ahead to be listed is asked about', async () => {
+    save(BLOCK, { ...weekly(), ...timed(at(12, 800)) });
+    await syncNextDay();
+    await syncNextDay();
+    expect(await asked()).toContain(`release_block ${NOON}`);
+  });
+
+  it('has a time of its own besides that of a day, and staff keep both', async () => {
+    // Staff keep noon when the event moves, and add the day it repeats from.
+    save(BLOCK, timed(at(14)));
+    await sync();
+    await press('update_block', refuse);
+    toldOriginally = { dateTime: 'not a time' };
+    save(BLOCK, weekly());
+    await sync();
+    await press('create_block');
+    const both = [NOON, line(at(14))];
+    expect(await shut()).toEqual(both);
+    // The day says where it is from now, but it has its own time already.
+    toldOriginally = undefined;
+    saveDay(BLOCK, 0, timed(at(15)));
+    await sync();
+    expect((await asked())[0]).toBe(
+      `update_block ${line(at(14))} ${line(at(15))}`
+    );
+    expect(await shut()).toEqual(both);
+  });
+});
+
+it('goes on as the event that staff add while its first day is read', async () => {
+  typeIn(at(12));
+  await sync();
+  save(BLOCK, weekly());
+  // Before the sync writes what it read, staff press the card they still see.
+  const written = vi.spyOn(
+    FirestoreCalendarSyncRepository.prototype,
+    'commitSync'
+  );
+  written.mockImplementationOnce(async function (
+    this: FirestoreCalendarSyncRepository,
+    commit
+  ) {
+    written.mockRestore();
+    await press('create_block');
+    await this.commitSync(commit);
+  });
+  await expect(sync()).rejects.toThrow('Calendar mirror changed');
+  await sync();
+  const others = LATER_DAYS.map((time) => `create_block ${time}`);
+  expect(await asked()).toEqual(others);
+  expect(await shut()).toEqual([NOON]);
+  saveDay(BLOCK, 0, { status: 'cancelled' });
+  await sync();
+  expect(await asked()).toEqual([`release_block ${NOON}`, ...others]);
+});
+
+it('asks once about each day when a title that says nothing repeats', async () => {
+  typeIn(at(12), BAD_TITLE);
+  await sync();
+  save(BLOCK, weekly());
+  await sync();
+  await syncNextDay();
+  expect(await asked()).toEqual(
+    [NOON, ...LATER_DAYS].map((time) => `invalid_format ${time}`)
+  );
 });
 
 describe('a booking that staff typed', () => {
@@ -840,6 +960,7 @@ describe('busy times in any order', () => {
         await work();
       };
       tellsFormerDays = next() < 0.5;
+      listsBackwards = next() < 0.5;
       typeIn(free(), pick([GOOD_TITLE, BAD_TITLE]));
       steps.push(`typed ${String(google.get(BLOCK)!.fields['summary'])}`);
 
@@ -970,7 +1091,7 @@ describe('busy times in any order', () => {
         await settle();
       } catch (error) {
         throw new Error(
-          `Seed ${seed}, former days listed ${tellsFormerDays}:\n${steps.map((step, nth) => `${nth + 1}. ${step}`).join('\n')}\n${(error as Error).message}`,
+          `Seed ${seed}, former days listed ${tellsFormerDays}, backwards ${listsBackwards}:\n${steps.map((step, nth) => `${nth + 1}. ${step}`).join('\n')}\n${(error as Error).message}`,
           { cause: error }
         );
       }
