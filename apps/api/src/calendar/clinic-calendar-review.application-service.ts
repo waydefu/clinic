@@ -241,6 +241,8 @@ export class ClinicCalendarReviewApplicationService {
         reads
       );
       if (decision.kind !== 'decide') return decision;
+      // The booking is gone or has ended, so neither side is chosen.
+      if (decision.status === 'superseded') return decision;
       if (
         input.resolution !== 'system' ||
         stored.status !== 'conflict' ||
@@ -277,10 +279,16 @@ export class ClinicCalendarReviewApplicationService {
         return { kind: 'defer' };
       try {
         const record = await reads.readAppointment(appointmentId);
+        if (record !== undefined) linked = { appointmentId, record };
         // Not a clinic booking: the CAL-PILOT repository owns this candidate,
-        // including its idempotent replay, so nothing below may run here.
-        if (record === undefined) return { kind: 'defer' };
-        linked = { appointmentId, record };
+        // including its idempotent replay, so nothing below may run here. Only
+        // a card about a booking of the clinic says what status that had, so
+        // that one was deleted since.
+        else if (
+          unmatched ||
+          typeof stored.appointmentStatusAtDetection !== 'string'
+        )
+          return { kind: 'defer' };
       } catch (error) {
         // A clinic booking that cannot be read is what opens an unmatched card.
         // Closing the card needs nothing from the booking, so it goes on as an
@@ -301,6 +309,13 @@ export class ClinicCalendarReviewApplicationService {
     )
       throw new ConflictError();
 
+    if (linked === undefined && !unmatched)
+      return {
+        kind: 'decide',
+        status: 'superseded',
+        auditAction: CALENDAR_INBOUND_AUDIT_ACTIONS.superseded,
+        restoreCalendar: false
+      };
     if (linked === undefined) {
       return {
         kind: 'decide',
@@ -359,7 +374,10 @@ export class ClinicCalendarReviewApplicationService {
         status: plan.nextStatus,
         auditAction: plan.auditAction,
         restoreCalendar: false,
-        ...refusalReasonOf(plan.reason, stored.startsAt, live.bookingKind)
+        // The reasons say why the time in Google was not adopted.
+        ...(command.action === 'accept'
+          ? refusalReasonOf(plan.reason, stored.startsAt, live.bookingKind)
+          : {})
       };
     }
     if (plan.outcome === 'noop') {

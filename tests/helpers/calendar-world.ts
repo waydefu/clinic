@@ -498,18 +498,28 @@ export class CalendarWorld {
     });
   }
   /** Staff cancel the booking in the workbench. */
-  public async cancel(minutes: number): Promise<void> {
-    const key = `cancel_${minutes}`;
+  public cancel(minutes: number): Promise<void> {
+    return this.end('cancel', minutes);
+  }
+  /** The patient did not come. That is known once the visit was to begin. */
+  public noShow(minutes: number): Promise<void> {
+    return this.end('no_show', minutes);
+  }
+  private async end(
+    transition: 'cancel' | 'no_show',
+    minutes: number
+  ): Promise<void> {
+    const key = `${transition}_${minutes}`;
     await this.bookings.transition({
       appointmentId: BOOKING,
-      transition: 'cancel',
+      transition,
       audit: this.audit(key),
       requestedAt: at(minutes),
       idempotency: transitionAppointmentIdempotency({
         key,
         actorId: 'actor_front_desk_001',
         appointmentId: BOOKING,
-        transition: 'cancel'
+        transition
       })
     });
   }

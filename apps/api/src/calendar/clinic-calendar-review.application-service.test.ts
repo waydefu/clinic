@@ -510,6 +510,36 @@ describe('ClinicCalendarReviewApplicationService', () => {
     expect(replay).not.toHaveBeenCalled();
   });
 
+  it.each(['accept', 'reject'] as const)(
+    'closes the card of a clinic booking that was deleted since: %s, and once more',
+    async (action) => {
+      const { service, committed, reschedule, transition } = harness({
+        live: undefined,
+        candidate: { ...pending, appointmentStatusAtDetection: 'confirmed' }
+      });
+      const press = () =>
+        service.tryReview({
+          candidateId: 'candidate_001',
+          action,
+          command: {
+            idempotencyKey: 'calendar_candidate_0021',
+            expectedVersion: 1
+          },
+          authentication: { actorId: 'manager_001', actorRole: 'manager' }
+        });
+      const first = await press();
+      expect(first).toMatchObject({ candidate: { status: 'superseded' } });
+      expect(first).not.toHaveProperty('refusalReason');
+      await expect(press()).resolves.toEqual(first);
+      expect(committed).toHaveBeenCalledTimes(1);
+      expect(committed.mock.calls[0]?.[0]).toMatchObject({
+        restoreCalendar: false
+      });
+      expect(reschedule).not.toHaveBeenCalled();
+      expect(transition).not.toHaveBeenCalled();
+    }
+  );
+
   it('defers a replayed review of a non-clinic appointment so the CAL-PILOT idempotency record answers it', async () => {
     const { service, committed, replay } = harness({
       live: undefined,
