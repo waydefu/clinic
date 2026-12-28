@@ -6306,6 +6306,42 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     expect(state.bookings[1]).not.toHaveProperty('calendarCandidateId');
   });
 
+  // 審核頁先畫好，工作臺自己的程式還在下載：這時按下去，也要等到它開始聽，不能默默丟掉那一筆。
+  for (const [name, button, seeded, filled] of [
+    ['新增這筆預約', '新增這筆預約', {}, '#booking-name'],
+    [
+      '為某某建立預約',
+      `為${TAKE_NAME}建立預約`,
+      {
+        kind: 'invalid_format',
+        status: 'pending',
+        titlePrefill: undefined,
+        suggestedPatientId: 'patient_opaque_001',
+        suggestedPatientName: TAKE_NAME
+      },
+      '#booking-suggestion-label'
+    ]
+  ] as const)
+    test(`工作臺的程式還在下載就按「${name}」：載好之後照樣帶過去`, async ({
+      page
+    }) => {
+      const arrived = Promise.withResolvers<void>();
+      await page.route(/\/online-panels(\.\w+)?\.js/, async (route) => {
+        await arrived.promise;
+        await route.continue();
+      });
+      await mockTakeover(page, { candidates: [takeCandidate(seeded)] });
+      await page.goto(TAKE_REVIEW, { waitUntil: 'commit' });
+      await page.getByRole('button', { name: button, exact: true }).click();
+      await expect(page.locator('.cp-shell')).toHaveCount(0);
+      arrived.resolve();
+      const field = page.locator(filled);
+      await expect(field).toBeVisible();
+      if (filled === '#booking-name')
+        await expect(field).toHaveValue(TAKE_NAME);
+      else await expect(field).toContainText(TAKE_NAME);
+    });
+
   // 工作臺還沒讀完資料就按「為某某建立預約」：等它讀完，不能默默丟掉客人與時間。
   test('按得比工作臺讀資料快，建議的客人與時間還是帶得進來', async ({
     page
