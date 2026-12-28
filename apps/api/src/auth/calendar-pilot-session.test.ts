@@ -127,7 +127,7 @@ describe('CAL-PILOT session policy', () => {
       'CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS'
     ]
   ])(
-    'fails closed for every caller when one address is on the %s lists',
+    'refuses only the address that is on the %s lists',
     (_label, first, second) => {
       const environment: NodeJS.ProcessEnv = {
         CALENDAR_PILOT_MANAGER_EMAILS: 'pilot.manager@example.com',
@@ -136,16 +136,19 @@ describe('CAL-PILOT session policy', () => {
       };
       environment[first] = `${environment[first] ?? ''},Shared@example.com`;
       environment[second] = `${environment[second] ?? ''}, shared@example.com `;
-      for (const email of [
-        'shared@example.com',
-        'pilot.manager@example.com',
-        'desk@example.com',
-        'maintainer@example.com',
-        undefined
-      ])
+      for (const email of ['shared@example.com', ' SHARED@example.com '])
         expect(() => roleForCalendarPilotEmail(email, environment)).toThrow(
           AuthenticationRequiredError
         );
+      // OWNER-ANSWERS-2026-12-28: one wrong address must not stop everybody.
+      for (const [email, role] of [
+        ['pilot.manager@example.com', 'manager'],
+        ['desk@example.com', 'front_desk'],
+        ['maintainer@example.com', 'system_admin'],
+        ['somebody.else@example.com', undefined],
+        [undefined, undefined]
+      ] as const)
+        expect(roleForCalendarPilotEmail(email, environment)).toBe(role);
     }
   );
 

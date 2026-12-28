@@ -170,43 +170,51 @@ function storedSessionRecord(
   };
 }
 
-function splitAllowlist(value: string | undefined): ReadonlySet<string> {
-  return new Set(
-    (value ?? '')
-      .split(',')
-      .map((item) => item.trim().toLowerCase())
-      .filter((item) => item !== '')
+function splitAllowlist(value: string | undefined): readonly string[] {
+  return (value ?? '')
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter((item) => item !== '');
+}
+
+/** Every address with the roles its lists give it; more than one is a mistake. */
+function staffRolesByEmail(
+  environment: NodeJS.ProcessEnv
+): ReadonlyMap<string, ReadonlySet<CalendarPilotStaffRole>> {
+  const roles = new Map<string, Set<CalendarPilotStaffRole>>();
+  const add = (role: CalendarPilotStaffRole, list: string | undefined) => {
+    for (const email of splitAllowlist(list))
+      roles.set(email, (roles.get(email) ?? new Set()).add(role));
+  };
+  add('manager', environment['CALENDAR_PILOT_MANAGER_EMAILS']);
+  add('front_desk', environment['CALENDAR_PILOT_FRONT_DESK_EMAILS']);
+  add('system_admin', environment['CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS']);
+  return roles;
+}
+
+/** The readiness check turns red for it; only that address is refused. */
+export function hasStaffEmailOnTwoLists(
+  environment: NodeJS.ProcessEnv
+): boolean {
+  return [...staffRolesByEmail(environment).values()].some(
+    (roles) => roles.size > 1
   );
 }
 
+/**
+ * One address, one list. An address on two is refused, because nobody may guess
+ * which role was meant; everybody else signs in as usual
+ * (OWNER-ANSWERS-2026-12-28).
+ */
 export function roleForCalendarPilotEmail(
   email: string | undefined,
   environment: NodeJS.ProcessEnv = process.env
 ): CalendarPilotStaffRole | undefined {
-  const managers = splitAllowlist(environment['CALENDAR_PILOT_MANAGER_EMAILS']);
-  const frontDesk = splitAllowlist(
-    environment['CALENDAR_PILOT_FRONT_DESK_EMAILS']
-  );
-  const maintainers = splitAllowlist(
-    environment['CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS']
-  );
-  // One address, one list: any overlap fails closed for every caller.
-  const lists = [managers, frontDesk, maintainers];
-  if (
-    lists.some((list, index) =>
-      lists
-        .slice(index + 1)
-        .some((other) => [...list].some((address) => other.has(address)))
-    )
-  ) {
-    throw new AuthenticationRequiredError();
-  }
   if (email === undefined) return undefined;
-  const normalized = email.trim().toLowerCase();
-  if (managers.has(normalized)) return 'manager';
-  if (frontDesk.has(normalized)) return 'front_desk';
-  if (maintainers.has(normalized)) return 'system_admin';
-  return undefined;
+  const roles = staffRolesByEmail(environment).get(email.trim().toLowerCase());
+  if (roles !== undefined && roles.size > 1)
+    throw new AuthenticationRequiredError();
+  return roles?.values().next().value;
 }
 
 export function tokenHasTotpSecondFactor(token: DecodedIdToken): boolean {

@@ -323,7 +323,7 @@ describe('readiness asks the database', () => {
   it('is not ready once the end date of booking has passed', async () => {
     for (const [name, value] of Object.entries({
       ...Object.fromEntries(
-        API_CLOUD_ALWAYS_REQUIRED_ENV.map((name) => [name, 'set'])
+        API_CLOUD_ALWAYS_REQUIRED_ENV.map((name) => [name, `set_${name}`])
       ),
       GOOGLE_CLOUD_PROJECT: 'beauessence-clinic-stg-c1a01',
       CALENDAR_PILOT_FIREBASE_AUTH_DOMAIN:

@@ -8,7 +8,9 @@ import { ProcessOnlyOperationalHealthProbe } from './operational-health.js';
 
 function presentEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const present: NodeJS.ProcessEnv = {};
-  for (const name of API_CLOUD_ALWAYS_REQUIRED_ENV) present[name] = 'set';
+  // A value of its own for each: the staff lists may not share an address.
+  for (const name of API_CLOUD_ALWAYS_REQUIRED_ENV)
+    present[name] = `set_${name}`;
   present.GOOGLE_CLOUD_PROJECT = 'beauessence-clinic-stg-c1a01';
   present.INTERNAL_TEST_BOOKING_ENABLED = 'false';
   present.INTERNAL_TEST_SOURCE_SHA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -55,6 +57,25 @@ describe('isolated C1 API required config', () => {
       })
     ).toBe(false);
     expect(apiCloudRequiredConfigPresent(presentEnv())).toBe(true);
+  });
+
+  // 同一個信箱在兩份名單：只擋那一位，這裡亮紅燈（OWNER-ANSWERS-2026-12-28）。
+  it('is not ready while one address is on two staff lists', () => {
+    const lists = {
+      CALENDAR_PILOT_MANAGER_EMAILS: 'a@example.com, shared@example.com',
+      CALENDAR_PILOT_FRONT_DESK_EMAILS: 'b@example.com',
+      CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS: 'c@example.com'
+    };
+    expect(apiCloudRequiredConfigPresent(presentEnv(lists))).toBe(true);
+    for (const name of [
+      'CALENDAR_PILOT_FRONT_DESK_EMAILS',
+      'CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS'
+    ] as const)
+      expect(
+        apiCloudRequiredConfigPresent(
+          presentEnv({ ...lists, [name]: `${lists[name]},Shared@example.com` })
+        )
+      ).toBe(false);
   });
 
   it('fails closed when isolated C1 authDomain is missing or unauthorized', () => {
