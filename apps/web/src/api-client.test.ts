@@ -419,6 +419,19 @@ describe('reason and isSlotLost', () => {
     ).toBe('SLOT_TAKEN');
     expect(httpTransportError({ status: 409 }).reason).toBeUndefined();
   });
+  // API 先部署、網頁還是舊的：舊網頁不認得新的原因代碼，照樣顯示伺服器寫的那一句。
+  it('shows the sentence of the server for a reason the page does not know', () => {
+    const error = httpTransportError({
+      status: 409,
+      code: 'CONFLICT',
+      reason: 'A_REASON_FROM_A_NEWER_API',
+      message: '這位客人已封存，請主管先復原。'
+    });
+    expect(userErrorMessage(error)).toBe('這位客人已封存，請主管先復原。');
+    expect(isSlotLost(error)).toBe(false);
+    expect(error.retryable).toBe(false);
+  });
+
   it('detects a taken slot by reason even if the message changed', () => {
     for (const reason of ['SLOT_TAKEN', 'SLOT_TOO_SOON', 'SLOT_KIND_MISMATCH'])
       expect(
