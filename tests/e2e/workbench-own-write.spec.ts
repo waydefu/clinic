@@ -550,7 +550,9 @@ const FLOWS: Record<string, Flow> = {
       await confirmIn(page).click();
     },
     said: '營業時間已發布',
-    status: '#schedule-toolbar-status'
+    status: '#schedule-toolbar-status',
+    // 沒發布成的原因在發布列上，頂端那一份給報讀。
+    refused: '#status'
   },
   存公告: {
     panel: 'communications-section',

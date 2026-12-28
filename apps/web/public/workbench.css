@@ -1619,6 +1619,7 @@ select {
   margin: var(--space-2xs) 0 var(--space-md);
 }
 #follow-up-list [aria-invalid='true'],
+#schedule-section [aria-invalid='true'],
 #booking-form [aria-invalid='true'],
 .confirm-dialog-reason [aria-invalid='true'] {
   border: 2px solid var(--danger);

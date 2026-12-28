@@ -78,7 +78,7 @@ function placeBars(root) {
         element.style.setProperty(`--${name}`, element.dataset[name]);
 }
 
-// 發布被擋時伺服器回的說明（含哪幾個時間有客人）；下一次改草稿或發布成功就清掉。
+// 發布被擋時伺服器回的說明（例如哪幾個時間有客人）；下一次改草稿或發布成功就清掉。
 let publishBlock = '';
 
 function isOrphanError(error) {
@@ -92,7 +92,8 @@ function renderScheduleDock({ elements, state }) {
   const meta = state.scheduleMeta;
   const dirty = meta.draftDirty === true;
   const conflict = meta.draftConflict;
-  elements['schedule-dock'].hidden = !dirty && !conflict;
+  // 沒發布成的原因只寫在這裡：別人剛發布過，草稿換掉了也要看得到。
+  elements['schedule-dock'].hidden = !dirty && !conflict && publishBlock === '';
   // 底部已經說有還沒發布的修改：標題旁不再說「已發布」。
   elements['schedule-version-chip'].hidden = dirty || Boolean(conflict);
   // 另一位主管發布了新版：草稿已改為新版，用既有的琥珀提示色，不新增色碼。
@@ -265,6 +266,8 @@ function loadAnnouncement(ctx) {
         return announcementReading(line, false);
       announcementFailure = `公告暫時讀不到：${error.message}`;
       ctx.message(announcementFailure, 'error', 'announcement-form-status');
+      // 回到這一頁會再讀一次：換到別頁就收掉，不像別的錯誤要留著。
+      elements.status.dataset.pageOnly = '';
     });
 }
 
@@ -385,6 +388,52 @@ export function bindSettingsPages(ctx) {
     });
   }
 
+  // 時間不對：說是哪一種，把要改的那一格標出來、連到下面那一句；改對了就拿掉。
+  const UNFILLED = '請填開始和結束時間。';
+  const TIME_NOTES = {
+    weekly: 'weekly-form-status',
+    exception: 'date-exception-form-status',
+    closure: 'closure-form-status'
+  };
+  const timeFields = (name) => [
+    elements[`${name}-start`],
+    elements[`${name}-end`]
+  ];
+  const timeProblem = (name) => {
+    const [start, end] = timeFields(name).map(({ value }) => value);
+    if (start === '' || end === '') return UNFILLED;
+    return start >= end ? '結束時間要晚於開始時間。' : '';
+  };
+  const marked = {};
+  const markTimes = (name, problem = '') => {
+    marked[name] = problem;
+    for (const field of timeFields(name))
+      if (problem !== '' && (problem !== UNFILLED || field.value === '')) {
+        field.setAttribute('aria-invalid', 'true');
+        field.setAttribute('aria-describedby', TIME_NOTES[name]);
+      } else {
+        field.removeAttribute('aria-invalid');
+        field.removeAttribute('aria-describedby');
+      }
+    return problem;
+  };
+  for (const name of Object.keys(TIME_NOTES))
+    for (const field of timeFields(name))
+      field.addEventListener('input', () => {
+        if (marked[name])
+          markTimes(
+            name,
+            timeProblem(name) === marked[name] ? marked[name] : ''
+          );
+      });
+  /** 時間不對就說明，回傳 true。 */
+  const badTimes = (name, prefix = '還沒加入') => {
+    const problem = markTimes(name, timeProblem(name));
+    if (problem !== '')
+      message(`${prefix}：${problem}`, 'error', TIME_NOTES[name]);
+    return problem !== '';
+  };
+
   // 改已經有的一段：同一張表單，星期固定，時間先填好。
   let editing;
   const weeklyForm = elements['weekly-form'];
@@ -405,6 +454,7 @@ export function bindSettingsPages(ctx) {
   };
   const setEditing = (next) => {
     editing = next;
+    markTimes('weekly');
     weeklyForm.querySelector('.weekday-picker').hidden = next !== undefined;
     editWhat.hidden = editCancel.hidden = next === undefined;
     const save = weeklyForm.querySelector('[type="submit"]');
@@ -455,18 +505,18 @@ export function bindSettingsPages(ctx) {
     const hours = `${span.startLocalTime}–${span.endLocalTime}`;
     // 時間沒有動：和按「先不改」一樣，沒有東西要發布。
     if (now.some(same) && same(span)) return leaveEditing(weekday);
-    const problem = !now.some(same)
+    const stay = now.some(same);
+    if (stay && badTimes('weekly', '還沒改')) return;
+    const problem = !stay
       ? '這段已經不在了，請先按「先不改」再看一次。'
-      : span.startLocalTime >= span.endLocalTime
-        ? '還沒改：結束時間要晚於開始時間。'
-        : now.some(
-              (item) =>
-                !same(item) &&
-                item.startLocalTime < span.endLocalTime &&
-                span.startLocalTime < item.endLocalTime
-            )
-          ? `還沒改：${day}已經有和 ${hours} 重疊的時段。`
-          : undefined;
+      : now.some(
+            (item) =>
+              !same(item) &&
+              item.startLocalTime < span.endLocalTime &&
+              span.startLocalTime < item.endLocalTime
+          )
+        ? `還沒改：${day}已經有和 ${hours} 重疊的時段。`
+        : undefined;
     if (problem !== undefined)
       return message(problem, 'error', 'weekly-form-status');
     const saved = await updateDraft(
@@ -504,6 +554,7 @@ export function bindSettingsPages(ctx) {
       startLocalTime: elements['weekly-start'].value,
       endLocalTime: elements['weekly-end'].value
     };
+    if (badTimes('weekly')) return;
     const named = (days) => days.map((day) => WEEKDAY_LABELS[day]).join('、');
     const hours = `${span.startLocalTime}–${span.endLocalTime}`;
     // 重疊時先說是星期幾，不等存檔才收到一句「不可重疊」。
@@ -577,11 +628,10 @@ export function bindSettingsPages(ctx) {
     );
     const replaced =
       old !== undefined && exceptionText(old) !== exceptionText(entry);
-    // 換掉之前先問；時間填反的不會存進去，不用問。
-    const [span] = entry.intervals;
+    if (kind === 'extra_open' && badTimes('exception')) return;
+    // 換掉之前先問。
     if (
       replaced &&
-      !(span?.startLocalTime >= span?.endLocalTime) &&
       !(await confirmDialog(
         `${chineseDate(entry.date)}原本是${exceptionText(old)}，要換成${exceptionText(entry)}${kind === 'extra_open' ? ' ' : ''}嗎？\n發布後才生效。`,
         { title: '換掉這一天原本的設定？', confirmLabel: '換成新的' }
@@ -612,12 +662,7 @@ export function bindSettingsPages(ctx) {
       endLocalTime: elements['closure-end'].value,
       reason: elements['closure-reason'].value
     };
-    if (entry.startLocalTime >= entry.endLocalTime)
-      return message(
-        '還沒加入：結束時間要晚於開始時間。',
-        'error',
-        'closure-form-status'
-      );
+    if (badTimes('closure')) return;
     await updateDraft(
       (draft) => {
         // 同一天同起訖的舊筆以新的取代；已過去的順手清掉，才不會撞到 366 筆上限。
@@ -797,16 +842,15 @@ export function bindSettingsPages(ctx) {
         );
       },
       failureMessage: (error) => {
-        // 有客人約在要關掉的時段：把伺服器說的時間與怎麼處理留在發布列上。
-        publishBlock = isOrphanError(error)
-          ? `還不能發布：${error.message}`
-          : '';
+        const said = `${isOrphanError(error) ? '還不能發布' : '未發布'}：${error.message}`;
+        // 伺服器不收：原因與怎麼處理留在發布列上。斷線、逾時照平常的寫，旁邊有「重試」。
+        publishBlock = error.retryable ? '' : said;
         renderScheduleDock(ctx);
         elements['schedule-dock'].scrollTop = 0; // 原因從頭看
-        return publishBlock || `未發布：${error.message}`;
+        return said;
       },
       // 那一塊會一直留著：同一件事只看得到一次。
-      shownElsewhere: isOrphanError
+      shownElsewhere: (error) => !error.retryable
     });
   });
 

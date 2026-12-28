@@ -679,6 +679,7 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   background: none;
   border: 0;
   box-shadow: none;
+  container: roster / inline-size;
   display: block;
   margin-top: var(--space-xl);
   padding: 0;
@@ -698,7 +699,7 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   padding: var(--space-3xs) 0;
 }
 
-/* 名字、改名、狀態、停用排在同一行，320 寬的手機也放得下。 */
+/* 名字、改名、狀態、停用排在同一行。 */
 #accounts-section .consultant-row form {
   flex: 1 1 9rem;
   max-width: 24rem;
@@ -711,6 +712,47 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   font-weight: var(--weight-bold);
   /* 平常看不到框，字要和標題的左緣對齊。 */
   margin-inline-start: calc(-1px - var(--space-xs));
+}
+
+/* 輸入框只有一行，長的名字會被切掉：沒有在打字時，看到的是疊在同一格、會換行的那一份。 */
+#accounts-section .consultant-row label {
+  align-items: center;
+  display: grid;
+}
+
+#accounts-section .consultant-row :is(input, .roster-name) {
+  grid-area: 1 / 1;
+}
+
+#accounts-section .roster-name {
+  color: var(--ink);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  word-break: normal;
+}
+
+#accounts-section .consultant-row input:not(:focus) {
+  color: transparent;
+}
+
+#accounts-section .consultant-row input:focus + .roster-name {
+  visibility: hidden;
+}
+
+/* 窄的手機、放大文字：名字自己一行，按鈕都在下一行，看得出停用的是哪一位。 */
+@container roster (width < 21rem) {
+  #accounts-section .consultant-row form {
+    display: contents;
+  }
+
+  #accounts-section .consultant-row label {
+    flex: 1 0 100%;
+  }
+
+  #accounts-section .consultant-row > .st-mute {
+    margin-inline-start: auto;
+  }
 }
 
 #accounts-section .consultant-row input:hover,

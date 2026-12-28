@@ -478,7 +478,10 @@ function leaveBusinessView() {
 // 換頁（網址井號變了，或程式用 openPanel 換）時的收尾；面板的內容由 drawPanel 畫。
 function panelChanged() {
   if (held) return;
-  if (statusHash !== window.location.hash) clearStatus();
+  if (statusHash !== window.location.hash) {
+    if ('pageOnly' in elements.status.dataset) wipeStatus();
+    else clearStatus();
+  }
   if (window.location.hash === '#business-section') {
     void activateBusinessView();
     return;
@@ -926,6 +929,7 @@ function writeMessage(text, tone = 'info', anchorId, retry, aside = false) {
   setText(elements.status, text);
   elements.status.dataset.state = tone;
   elements.status.toggleAttribute('data-aside', aside);
+  elements.status.removeAttribute('data-page-only');
   // 成功的訊息黏在頂端幾秒就夠了；之後回到原來的位置，不一直蓋住下面的內容。
   window.clearTimeout(statusSettle);
   statusSeen = false;

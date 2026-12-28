@@ -2959,7 +2959,9 @@ test.describe('手機版面', () => {
       ).toBeLessThanOrEqual(0);
     });
 
-    test(`諮詢師名單的「停用」和名字同一行（${width}px）`, async ({ page }) => {
+    test(`諮詢師名單的「停用」和名字${width < 360 ? '緊接著上下兩行' : '同一行'}（${width}px）`, async ({
+      page
+    }) => {
       await openStaff(page, {}, { width, role: 'admin' });
       await showPanel(page, 'accounts-section');
       await settingsReady(page);
@@ -2967,7 +2969,11 @@ test.describe('手機版面', () => {
       const name = person.getByLabel('諮詢師姓名');
       await expect(name).toHaveValue('合成諮詢師甲');
       const stop = person.getByRole('button', { name: '停用' });
-      expect(await sameLine(name, stop)).toBe(true);
+      if (width >= 360) return expect(await sameLine(name, stop)).toBe(true);
+      // 320 寬放不下六個字：名字自己一行，按鈕緊接在下面，下一位在線的另一邊。
+      const [text, button] = [await box(name), await box(stop)];
+      expect(button.y - text.bottom).toBeGreaterThanOrEqual(0);
+      expect(button.y - text.bottom).toBeLessThanOrEqual(12);
     });
   }
 
