@@ -986,10 +986,18 @@ describe('the person on Calendar review cards', () => {
       }
     };
     for (const [id, fields] of Object.entries(others)) await card(id, fields);
+    // The sync suggests by phone and birthday alone: the twin's card names
+    // this patient as the suggestion.
+    const twin = { titlePrefill: title({ name: '合成患者乙' }) };
+    await card('card_twin_suggested', { ...twin, ...suggestion });
     await repository.archive(baseCommand({ now: ARCHIVE_NOW }));
     await repository.permanentlyDelete(deletion);
     for (const [id, fields] of Object.entries(others))
       expect(await read(id)).toEqual({ ...plain(id), ...fields });
+    expect(await read('card_twin_suggested')).toEqual({
+      ...plain('card_twin_suggested'),
+      ...twin
+    });
   });
 
   it('clears the cards of a record merged into this one', async () => {
