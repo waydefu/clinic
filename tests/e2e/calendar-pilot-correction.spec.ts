@@ -3191,7 +3191,10 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     ['none', '日曆和診所都一致了'],
     ['unreadable', '日曆的變更都處理完了'],
     // No successful read on record: an empty list proves nothing about Google.
-    ['never read', '日曆的變更都處理完了']
+    ['never read', '日曆的變更都處理完了'],
+    // 只讀到一部分、讀到的剛好沒有東西：其他的可能就有。
+    ['unsent cut short', '日曆的變更都處理完了'],
+    ['notices cut short', '日曆的變更都處理完了']
   ] as const)
     test(`an empty list says everything matches only when nothing is unsent (${unsent})`, async ({
       page
@@ -3221,14 +3224,31 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
           return true;
         },
         deliveryFailures: async (_count, route) => {
-          if (unsent !== 'unreadable') return false;
-          await route.fulfill({ status: 503, json: {} });
+          if (unsent === 'unsent cut short')
+            await route.fulfill({ json: { items: [], truncated: true } });
+          else if (unsent === 'unreadable')
+            await route.fulfill({ status: 503, json: {} });
+          else return false;
           return true;
         }
       });
+      if (unsent === 'notices cut short')
+        await page.route(
+          '**/v1/appointments/calendar-takeover-notices',
+          (route) => route.fulfill({ json: { items: [], truncated: true } })
+        );
       await page.goto('/staff?calendarPilot=1');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
       await expect(page).toHaveTitle(`${title}｜一森渼診所`);
+      const cut = unsent.endsWith('cut short');
+      const area = page.locator('[data-undelivered]');
+      await expect(area).toBeVisible({
+        visible: cut || unsent === 'unreadable'
+      });
+      if (!cut) return;
+      await expect(area).toContainText('還有其他筆沒有列出來。');
+      await expect(area.locator('h2')).toHaveCount(1);
+      await expect(area.locator('ul')).toHaveCount(0);
     });
 
   test('sending the next decision takes the last result off the page', async ({

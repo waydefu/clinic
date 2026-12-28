@@ -1844,12 +1844,12 @@ async function renderApplication({ rereadUnsent = false } = {}) {
         lead.innerHTML = assertRenderable(
           `<span>有新的變更會列在這裡</span>${sync.lastSuccessfulSyncAt ? `<span>上次同步 <span class="cp-when">${displayTime(sync.lastSuccessfulSyncAt)}</span></span>` : ''}`
         );
-        // 還有沒送到或要看一下的（或這個角色讀不到有沒有）就不說「都一致」。
+        // 還有沒送到或要看一下的（或沒讀到、沒列完）就不說「都一致」。
         const heading = shell.querySelector('h1');
         heading.innerHTML = assertRenderable(
           sync.lastSuccessfulSyncAt &&
-            unsent?.items.length === 0 &&
-            takeoverNotices?.items.length === 0
+            isNothingLeft(unsent) &&
+            isNothingLeft(takeoverNotices)
             ? '日曆和診所<wbr>都一致了'
             : '日曆的變更<wbr>都處理完了'
         );
@@ -2058,10 +2058,14 @@ const within = (ms, reading) =>
     new Promise((resolve) => setTimeout(resolve, ms, null))
   ]);
 
+/** 整份讀完了，而且一筆都沒有。 */
+const isNothingLeft = (list) =>
+  list?.items.length === 0 && list.truncated !== true;
+
 let noticeView;
 /** 有東西要列才載入那一區的畫面檔；載不到就回傳錯誤，寫在那一區，其他照常。 */
 async function loadNoticeView(...lists) {
-  if (lists.every((list) => (list?.items ?? []).length === 0)) return undefined;
+  if (lists.every((list) => !list || isNothingLeft(list))) return undefined;
   try {
     noticeView ??= await import('../public/modules/calendar-notices.js');
     return undefined;

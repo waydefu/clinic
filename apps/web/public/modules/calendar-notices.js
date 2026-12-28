@@ -91,11 +91,8 @@ function drawUnsent(section, { items, truncated }, { displayTime, phrases }) {
   lead.append(
     ...phrases('診所的預約是對的，日曆上的不一樣。一直都在的話，請通知維護者。')
   );
-  section.append(
-    heading('還沒送到 Google 日曆的預約'),
-    lead,
-    listOf(rows.slice(0, 2))
-  );
+  section.append(heading('還沒送到 Google 日曆的預約'), lead);
+  if (rows.length > 0) section.append(listOf(rows.slice(0, 2)));
   if (rows.length > 2) {
     const more = document.createElement('details');
     const fold = make('summary');
@@ -147,8 +144,9 @@ function drawTakeovers(section, { items, truncated }, k) {
       k.onAcknowledged(notice.appointmentId);
       const next =
         shown.item.nextElementSibling ?? shown.item.previousElementSibling;
-      shown.item.remove();
-      if (next === null) shown.block.remove();
+      if (next !== null) shown.item.remove();
+      else if (truncated) shown.item.parentElement.remove();
+      else shown.block.remove();
       shown.section.hidden = shown.section.childElementCount === 0;
       announce('已收起。');
       if (focused)
@@ -160,15 +158,18 @@ function drawTakeovers(section, { items, truncated }, k) {
     return item;
   });
   // 這些預約已經送到了，只是日曆那一格要看，所以自己一個標題。
-  block.append(heading('Google 日曆上沒跟著改的'), listOf(rows));
+  block.append(heading('Google 日曆上沒跟著改的'));
+  if (rows.length > 0) block.append(listOf(rows));
   if (truncated) block.append(make('p', 'cp-subtle', MORE));
   section.append(block);
 }
 
-/** 畫在 section 現有內容的後面；沒有東西就什麼都不加。 */
+/** 畫在 section 現有內容的後面；沒有東西、也沒有漏列的，就什麼都不加。 */
 export function drawNotices(section, { unsent, takeovers }, k) {
-  if (unsent?.items.length > 0) drawUnsent(section, unsent, k);
+  if (unsent?.items.length > 0 || unsent?.truncated)
+    drawUnsent(section, unsent, k);
   // 收下以前讀到的清單，畫的時候已經收下了：不再列出來。
   const items = takeovers?.items.filter((item) => !putAway.has(keyOf(item)));
-  if (items?.length > 0) drawTakeovers(section, { ...takeovers, items }, k);
+  if (items?.length > 0 || takeovers?.truncated)
+    drawTakeovers(section, { ...takeovers, items }, k);
 }
