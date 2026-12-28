@@ -29,7 +29,8 @@ export const CALENDAR_INBOUND_AUDIT_ACTIONS = Object.freeze({
     unmatched: 'calendar_candidate_unmatched',
     goneRecovered: 'calendar_sync_token_410_recovered',
     mappingRepaired: 'calendar_mapping_repaired',
-    projectionRestored: 'calendar_projection_restored'
+    projectionRestored: 'calendar_projection_restored',
+    projectionRemovedAgain: 'calendar_projection_removed_again'
 });
 export function canReviewCalendarCandidate(role) {
     return (role !== undefined &&

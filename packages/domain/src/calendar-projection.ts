@@ -171,6 +171,25 @@ export function withCalendarStatusPrefix(
     : `${prefix}${CALENDAR_ENTRY_SEPARATOR}${title}`;
 }
 
+/** Whether the word before the title, and free or busy, are those of the status. */
+export function showsCalendarStatus(
+  event: { readonly summary?: unknown; readonly transparency?: unknown },
+  appointmentStatus: string
+): boolean {
+  const { summary, transparency } = event;
+  const shown = Object.values(OPERATIONAL_STATUS_PREFIX).find(
+    (prefix) =>
+      typeof summary === 'string' &&
+      summary.startsWith(`${prefix}${CALENDAR_ENTRY_SEPARATOR}`)
+  );
+  return (
+    shown === OPERATIONAL_STATUS_PREFIX[appointmentStatus] &&
+    // Google leaves out the default, which is busy.
+    (transparency ?? 'opaque') ===
+      calendarTransparencyForStatus(appointmentStatus)
+  );
+}
+
 export function formatClinicCalendarSummary(input: {
   readonly clinicName: string;
   readonly bookingKind: string;

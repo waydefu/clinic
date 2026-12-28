@@ -21,6 +21,7 @@ import {
   planCalendarInboundDetection,
   privateCalendarProperty,
   resolveCalendarEventIdentity,
+  showsCalendarStatus,
   type CalendarAllDay,
   type CalendarEntryValidationCode,
   type CalendarContactSuggestion,
@@ -40,6 +41,8 @@ export interface ExternalCalendarEvent {
   readonly etag: string;
   readonly status: 'confirmed' | 'tentative' | 'cancelled';
   readonly summary?: unknown;
+  /** Absent when the event is busy. */
+  readonly transparency?: unknown;
   readonly start?: {
     readonly dateTime?: unknown;
     readonly date?: unknown;
@@ -212,8 +215,30 @@ export interface CalendarCandidateDraft {
   readonly allDay?: CalendarAllDay;
 }
 
+/** Why no event of a booking may be in Google. */
+export type CalendarRemoval =
+  | { readonly reason: 'deleted' }
+  | {
+      readonly reason: 'archived';
+      readonly patientId: string;
+      readonly archivedAt: string;
+    };
+
+export interface CalendarRemovesAgain {
+  /** One for every time it is put back. */
+  readonly jobId: string;
+  readonly removal: CalendarRemoval;
+  /** Staff had typed the event, and the booking had taken it over. */
+  readonly isTyped: boolean;
+}
+
 export interface CalendarMirrorMutation {
   readonly mirror: CalendarMirrorRecord;
+  /**
+   * Somebody put back the event we removed, as it was. The commit queues its
+   * removal once more, for the booking of the `appointmentGuard`.
+   */
+  readonly removesAgain?: CalendarRemovesAgain;
   /** Transient database baseline, never persisted or exposed through the API. */
   readonly appointmentGuard?: {
     readonly appointmentId: string;
@@ -400,6 +425,26 @@ export interface CalendarSyncRepository {
     appointmentId: string,
     readAt: CalendarSyncState['readAt']
   ): Promise<boolean>;
+  /**
+   * Whether the clinic puts the event of the booking back itself, because the
+   * patient is in use again, or did since `readAt`. A repository without
+   * removals leaves these three out.
+   */
+  isBeingPutBack?(
+    appointmentId: string,
+    readAt: CalendarSyncState['readAt']
+  ): Promise<boolean>;
+  /**
+   * Why no event of the booking may be in Google. Nothing for a booking that is
+   * in use, and nothing for one the clinic knows nothing of: after a restore
+   * that may be one made since the backup.
+   */
+  findRemoval?(appointmentId: string): Promise<CalendarRemoval | undefined>;
+  /** The booking that had taken this event over, and has it no more. */
+  findReleasedTakeover?(
+    sourceId: string,
+    externalEventId: string
+  ): Promise<string | undefined>;
   /** Whether another event of the source belongs to the same booking. */
   hasOtherEvent(
     sourceId: string,
@@ -614,6 +659,17 @@ function candidateKind(
   return parsed.kind === 'appointment' ? 'update_appointment' : 'update_block';
 }
 
+type CalendarEventIdentity = ReturnType<typeof resolveCalendarEventIdentity>;
+
+/** The booking whose event is back at the time we last wrote, though it had to go. */
+interface RemovedBooking {
+  readonly appointmentId: string;
+  readonly isTyped: boolean;
+  readonly removal: CalendarRemoval;
+  /** Nor do its title and its busy time say anything else. */
+  readonly isAsWritten: boolean;
+}
+
 export class CalendarSyncEngine {
   public constructor(
     private readonly reader: CalendarEventReader,
@@ -721,6 +777,42 @@ export class CalendarSyncEngine {
       !(await isReleased(own?.linkId))
       ? undefined
       : other;
+  }
+
+  /** The booking whose event we removed, when somebody put it back as it was. */
+  private async removedBooking(
+    sourceId: string,
+    event: ExternalCalendarEvent,
+    { appointmentId, logicalKind, linkId }: CalendarEventIdentity,
+    range: { readonly startsAt: string } | undefined
+  ): Promise<RemovedBooking | undefined> {
+    if (linkId === undefined || !isUntouchedProjection(event, linkId, range))
+      return undefined;
+    // The marker alone proves nothing: a copy has it as well.
+    const isTyped = logicalKind === undefined;
+    const owner = isTyped
+      ? await fromRepository(
+          this.repository.findReleasedTakeover?.(sourceId, event.id) ??
+            Promise.resolve(undefined)
+        )
+      : logicalKind === 'appointment'
+        ? appointmentId
+        : undefined;
+    if (owner !== linkId) return undefined;
+    const removal = await fromRepository(
+      this.repository.findRemoval?.(owner) ?? Promise.resolve(undefined)
+    );
+    return removal === undefined
+      ? undefined
+      : {
+          appointmentId: owner,
+          isTyped,
+          removal,
+          isAsWritten: showsCalendarStatus(
+            event,
+            privateCalendarProperty(event, CALENDAR_STATUS_PROPERTY) ?? ''
+          )
+        };
   }
 
   /** Whether the event was at this time of the series before it repeated. */
@@ -1060,13 +1152,26 @@ export class CalendarSyncEngine {
                   )
                 )
               : undefined;
-          const identity =
+          const range = extractCalendarEventRange(event);
+          const removed =
             takenOver === undefined
+              ? await this.removedBooking(
+                  configuration.activeSourceId,
+                  event,
+                  stored,
+                  range
+                )
+              : undefined;
+          const typedOwner =
+            takenOver?.appointmentId ??
+            (removed?.isTyped === true ? removed.appointmentId : undefined);
+          const identity =
+            typedOwner === undefined
               ? stored
               : {
-                  appointmentId: takenOver.appointmentId,
+                  appointmentId: typedOwner,
                   logicalKind: 'appointment' as const,
-                  linkId: takenOver.appointmentId
+                  linkId: typedOwner
                 };
           // Any event but our own that names something the clinic keeps is one
           // more, until staff adopt it. Nothing that happens to it says anything
@@ -1239,7 +1344,6 @@ export class CalendarSyncEngine {
                   appointmentStatus: liveAppointment.status,
                   startsAt: liveAppointment.startsAt
                 });
-          const range = extractCalendarEventRange(event);
           const detection = planCalendarInboundDetection({
             selfProjectedEcho,
             ...(clinicAppointmentId === undefined
@@ -1289,7 +1393,34 @@ export class CalendarSyncEngine {
                   parsed
                 )
               : 'release_block';
-          if (detection.action === 'skip_echo' || stalePendingProjection)
+          // Our own removal, or the write after it, may not have got through.
+          const isStillAtWork =
+            removed !== undefined
+              ? await fromRepository(
+                  this.repository.hasPendingClinicProjection(
+                    removed.appointmentId,
+                    state.readAt
+                  )
+                )
+              : detection.action === 'candidate' &&
+                detection.status === 'pending' &&
+                detection.changeType === 'delete' &&
+                (await fromRepository(
+                  this.repository.isBeingPutBack?.(
+                    detection.appointmentId,
+                    state.readAt
+                  ) ?? Promise.resolve(false)
+                ));
+          // Nothing says what became of a booking that cannot be read.
+          const isPutBack =
+            removed !== undefined &&
+            unreadableAppointment === undefined &&
+            !isStillAtWork;
+          if (
+            detection.action === 'skip_echo' ||
+            stalePendingProjection ||
+            isStillAtWork
+          )
             kind = undefined;
           else if (
             detection.status === 'unmatched' &&
@@ -1405,6 +1536,9 @@ export class CalendarSyncEngine {
             kind = isUntouchedProjection(event, clinicAppointmentId, range)
               ? undefined
               : 'unmatched';
+          // It goes again as long as it is what we wrote. Staff decide about one
+          // that says something else now.
+          if (isPutBack) kind = removed.isAsWritten ? undefined : 'unmatched';
           // Nothing changed since the mirror and its candidate were committed
           // together: only the mirror is rewritten. Nor is there anything to
           // decide about a deletion that was read before, once staff released
@@ -1540,10 +1674,19 @@ export class CalendarSyncEngine {
           if (
             kind === undefined ||
             managedProjectionMatch ||
-            selfProjectedEcho
+            (selfProjectedEcho && !isPutBack)
           ) {
             mutations.push({
               mirror,
+              ...(isPutBack && removed.isAsWritten && !unchanged
+                ? {
+                    removesAgain: {
+                      jobId: `outbox_calendar_put_back_${cardId(event.etag, event.status)}`,
+                      removal: removed.removal,
+                      isTyped: removed.isTyped
+                    }
+                  }
+                : {}),
               ...mirrorGuards,
               ...appointmentGuard,
               ...managedProjectionGuard,

@@ -136,6 +136,9 @@ function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
         }
       : {}),
     ...(raw['summary'] === undefined ? {} : { summary: raw['summary'] }),
+    ...(raw['transparency'] === undefined
+      ? {}
+      : { transparency: raw['transparency'] }),
     ...(start === undefined ? {} : { start }),
     ...(end === undefined ? {} : { end }),
     ...(extendedProperties === undefined ? {} : { extendedProperties })
