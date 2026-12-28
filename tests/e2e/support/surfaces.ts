@@ -4,6 +4,7 @@ import { PERMISSIONS } from '../../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../../apps/web/public/vendor/domain/roles.js';
 
+import { CALENDAR_NOTICE_LISTS } from './calendar-review.js';
 import { login, suppressDailyNotice } from './workbench.js';
 
 /** 稽核證據用：可在三個主題下開啟的介面。全部是合成資料。 */
@@ -82,7 +83,9 @@ async function mockCalendarPilot(page: Page) {
                       sourceVersion: 1,
                       blocks: []
                     }
-                  : [];
+                  : CALENDAR_NOTICE_LISTS.test(path)
+                    ? { items: [], truncated: false }
+                    : [];
     await route.fulfill({ json });
   });
 }

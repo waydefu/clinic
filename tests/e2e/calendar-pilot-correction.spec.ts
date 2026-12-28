@@ -12,6 +12,7 @@ import {
 } from './support/workbench.js';
 import { visit } from './support/followup.js';
 import {
+  CALENDAR_NOTICE_LISTS,
   openCorrection,
   openSteps,
   reviewCard as card
@@ -195,6 +196,10 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
         await route.fulfill({
           json: { candidate: {}, projection: { projectionId: 'opaque_001' } }
         });
+        return;
+      }
+      if (CALENDAR_NOTICE_LISTS.test(path)) {
+        await route.fulfill({ json: { items: [], truncated: false } });
         return;
       }
       await route.fulfill({ status: 404, json: {} });
@@ -440,6 +445,10 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
         handledCandidate = request.postDataJSON() as Record<string, unknown>;
         candidatePending = false;
         await route.fulfill({ json: { candidate: {}, projection: null } });
+        return;
+      }
+      if (CALENDAR_NOTICE_LISTS.test(path)) {
+        await route.fulfill({ json: { items: [], truncated: false } });
         return;
       }
       await route.fulfill({ status: 404, json: {} });

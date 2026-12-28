@@ -50,6 +50,7 @@ import {
   showAllAppointments,
   waitForScrollIdle
 } from './support/workbench';
+import { CALENDAR_NOTICE_LISTS } from './support/calendar-review.js';
 
 // PHONE-GATE：三個介面 × 狀態清單 × 六個視窗格，Chromium 與 WebKit 各跑一次
 // （WebKit 清單在 scripts/e2e-webkit-specs.mjs）。狀態清單是
@@ -746,6 +747,8 @@ const MANY = [
 ];
 
 type Review = {
+  /** 用哪個角色開審核頁；沒寫就是能建立預約、權限最少的那一個。 */
+  role?: string;
   signedIn: boolean;
   candidates: unknown[];
   listFails: boolean;
@@ -769,7 +772,10 @@ async function mockReview(page: Page, review: Review) {
     if (path === '/v1/calendar-session/me') {
       if (review.signedIn)
         await route.fulfill({
-          json: { actorId: 'opaque_server_staff', actorRole: reviewRole }
+          json: {
+            actorId: 'opaque_server_staff',
+            actorRole: review.role ?? reviewRole
+          }
         });
       else
         await route.fulfill({
@@ -794,7 +800,7 @@ async function mockReview(page: Page, review: Review) {
         json: {
           health: 'healthy',
           activeSource: null,
-          lastSuccessfulSyncAt: null,
+          lastSuccessfulSyncAt: '2030-09-01T00:00:00.000Z',
           nextScheduledSyncAt: null,
           pendingCandidateCount: review.candidates.filter(
             ({ status }) => status === 'pending'
@@ -840,6 +846,11 @@ async function mockReview(page: Page, review: Review) {
       });
       return;
     }
+    // 還沒送到 Google 日曆的、日曆改了要看一下的：這些畫面都沒有。
+    if (CALENDAR_NOTICE_LISTS.test(path)) {
+      await route.fulfill({ json: { items: [], truncated: false } });
+      return;
+    }
     if (path === '/v1/calendar/synthetic-patients') {
       await route.fulfill({ json: [{ patientCode: 'A17' }] });
       return;
@@ -877,8 +888,17 @@ const REVIEW_URL = '/staff?calendarPilot=1';
 const reviewHeading = (page: Page) => page.locator('[data-candidates-heading]');
 
 function calendarSurface(review: Review): Surface {
-  const show = async (page: Page, candidates: unknown[]) => {
+  const show = async (
+    page: Page,
+    candidates: unknown[],
+    role = reviewRole as string
+  ) => {
+    await page.addInitScript(
+      (value) => sessionStorage.setItem('calPilotRole', value),
+      role
+    );
     Object.assign(review, {
+      role,
       signedIn: true,
       candidates: [...candidates],
       listFails: false,
@@ -903,7 +923,13 @@ function calendarSurface(review: Review): Surface {
         anchor: (page) => page.getByRole('heading', { name: '日曆審核登入' })
       },
       {
+        // 「沒送到」那份清單只有主管和維護者讀得到，兩份都讀完才有這個畫面。
         id: 'list-zero',
+        enter: (page) => show(page, [], 'manager'),
+        anchor: (page) => page.getByText('有新的變更會列在這裡')
+      },
+      {
+        id: 'list-zero-front-desk',
         enter: (page) => show(page, []),
         anchor: (page) =>
           page.getByRole('heading', { name: '沒有要確認的變更' })
