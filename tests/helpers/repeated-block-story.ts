@@ -21,6 +21,8 @@ import {
   expireToken,
   find,
   google,
+  inGoogle,
+  line,
   mondays,
   once,
   onMondays,
@@ -67,6 +69,13 @@ export interface StoryKind {
    */
   readonly isRepeating?: boolean;
   /**
+   * An earlier version may have stored a copy under the link of the event that
+   * it was made from, a series may start a week earlier than it did, and a list
+   * may say things of its days that cannot be read. Unless it is wild too, no sync may ask
+   * to open a time that Google still shows.
+   */
+  readonly isUncommon?: boolean;
+  /**
    * Staff refuse nothing, and touch no event in the end, which would have the
    * clinic look at it again. So a time that nobody asks about is seen.
    */
@@ -85,6 +94,7 @@ export async function tellStory(
     formerDays = 'id',
     isWild = false,
     isRepeating = false,
+    isUncommon = false,
     isLeftAlone = false
   }: StoryKind = {}
 ): Promise<void> {
@@ -125,6 +135,17 @@ export async function tellStory(
     told.timeZone = TAIPEI + pick([0, -8, -16, 5], rare) * HOUR;
     told.showsStart = rare() < 0.5;
   }
+  let isGarbled = false;
+  if (isUncommon) {
+    const unread = numbers(seed ^ 0x3c6ef372);
+    const { order } = told;
+    told.order = (items) =>
+      order(items).map((item) =>
+        isGarbled && item['recurringEventId'] !== undefined && unread() < 0.3
+          ? { ...item, etag: '' }
+          : item
+      );
+  }
   const { order: _order, meanwhile: _meanwhile, ...settings } = told;
   steps.push(`Google: ${JSON.stringify({ ...settings, isBackwards })}`);
   typeIn(free(), pick([GOOD_TITLE, BAD_TITLE]));
@@ -132,7 +153,7 @@ export async function tellStory(
 
   const refused: Card[] = [];
   const old = numbers(seed ^ 0x6a09e667);
-  if (isRepeating && old() < 0.25) {
+  if (isUncommon && old() < 0.5) {
     const COPY = 'copy000001';
     await clinic.sync();
     for (const card of await clinic.cards()) await clinic.agree(card);
@@ -165,6 +186,7 @@ export async function tellStory(
       return id === undefined ? undefined : () => change(id);
     };
   const living = () => events().filter(alive);
+  const startOf = (id: string) => spanOf(google.get(id)!.fields).from;
   const longer = () => series().filter((id) => repeats(google.get(id)!) > 1);
   const titles = isWild
     ? [GOOD_TITLE, BAD_TITLE, OWN_TITLE]
@@ -252,10 +274,29 @@ export async function tellStory(
             save(id, cutTo(google.get(id)!, 1))
           )
         }
+      : {}),
+    ...(isUncommon
+      ? {
+          'the series starts a week earlier': to(
+            () => series().filter((id) => startOf(id) >= at(0)),
+            (id) => {
+              const entry = google.get(id)!;
+              const week = startOf(id) - 7 * DAY;
+              save(id, {
+                ...cutTo(entry, repeats(entry) + 1),
+                ...('date' in (entry.fields['start'] as object)
+                  ? wholeDay(week)
+                  : timed(week))
+              });
+            }
+          )
+        }
       : {})
   };
   const names = Object.keys(changes);
-  const often = names.filter((name) => /repeated|again|following/u.test(name));
+  const often = names.filter((name) =>
+    /repeated|again|following|earlier/u.test(name)
+  );
   const change = (by = next) => {
     const name = pick(isRepeating && rare() < 0.6 ? often : names, by);
     const apply = changes[name]!();
@@ -316,7 +357,31 @@ export async function tellStory(
     commit: CalendarSyncCommit
   ) => Promise<void>;
   const runs = (sync: () => Promise<unknown>) => async () => {
-    if (!isWild) return sync();
+    if (!isWild) {
+      const before = new Set(
+        (await clinic.cards()).map((card) => card['candidateId'])
+      );
+      await sync();
+      if (!isUncommon) return;
+      const cards = await clinic.cards();
+      const lineOf = (startsAt: unknown) =>
+        typeof startsAt === 'string' ? line(Date.parse(startsAt)) : undefined;
+      // A day that is one event now has a card that closes it again.
+      const kept = inGoogle().filter(
+        (time) =>
+          !cards.some(
+            ({ kind, startsAt }) =>
+              kind !== 'release_block' && lineOf(startsAt) === time
+          )
+      );
+      const wrong = cards
+        .filter((card) => !before.has(card['candidateId']))
+        .filter(({ kind }) => /^(release|update)_block$/u.test(String(kind)))
+        .map((card) => lineOf((card['before'] as Card | null)?.['startsAt']))
+        .filter((time) => time !== undefined && kept.includes(time));
+      expect(wrong, 'asked to open, and there in Google').toEqual([]);
+      return;
+    }
     isDisturbed = isLost = false;
     told.meanwhile = async (read) => {
       const status = await disturb(read);
@@ -350,6 +415,7 @@ export async function tellStory(
     }
   };
 
+  isGarbled = isUncommon;
   try {
     for (let step = 0; step < 14; step += 1) {
       const chance = next();
@@ -368,6 +434,7 @@ export async function tellStory(
         if (card !== undefined) await decide(card, isWild ? odd : undefined);
       }
     }
+    isGarbled = false;
     if (!isWild) {
       await clinic.settle();
       return;

@@ -12,6 +12,7 @@ import {
   answer,
   at,
   changeFollowing,
+  daysOf,
   expireToken,
   google,
   line,
@@ -242,11 +243,64 @@ describe('a busy time that the clinic keeps', () => {
   );
 
   // Neither says that the day is not there, so nobody is asked until it is read.
-  it.each<[string, Fields]>([
+  const UNREAD: [string, Fields][] = [
     ['has no version', { etag: '' }],
     ['says no time', { start: undefined, originalStartTime: undefined }],
     ['says only its time in the series', { start: undefined }]
-  ])(
+  ];
+  /** Nobody is asked about the time that the clinic keeps, and it stays closed. */
+  const stays = async () => {
+    expect((await clinic.asked()).join()).not.toMatch(/update|release/u);
+    expect(await clinic.shut()).toEqual([NOON]);
+  };
+  it.each(UNREAD)(
+    'is not asked about while the series starts a week before, on a day that %s',
+    async (_what, unread) => {
+      save(BLOCK, { ...weekly(), ...timed(at(12, -7)) });
+      expireToken();
+      const day = String(daysOf(BLOCK, google.get(BLOCK)!)[1]!.event['id']);
+      told.order = (items) =>
+        items.map((item) =>
+          item['id'] === day ? { ...item, ...unread } : item
+        );
+      await clinic.sync();
+      await stays();
+      told.order = (items) => items;
+      save(BLOCK, {});
+      await clinic.syncNextDay();
+      expect(await clinic.asked()).toEqual(
+        [-7, 7].map(
+          (week) => expect.stringContaining(line(at(12, week))) as string
+        )
+      );
+      await clinic.settle();
+    }
+  );
+
+  it('is asked about no longer once its day is back, although that cannot be read', async () => {
+    save(BLOCK, weekly());
+    told.originally = { dateTime: 'not a time' };
+    saveDay(BLOCK, 0, timed(at(12, 100)));
+    await clinic.syncNextDay();
+    expect(await clinic.asked()).toContain(`release_block ${NOON}`);
+    told.originally = undefined;
+    saveDay(BLOCK, 0, timed(at(12)));
+    const day = String(daysOf(BLOCK, google.get(BLOCK)!)[0]!.event['id']);
+    told.order = (items) =>
+      items.map((item) => (item['id'] === day ? { ...item, etag: '' } : item));
+    await clinic.syncNextDay();
+    await stays();
+  });
+
+  it('is not asked about when the series starts a week before and no day says when it was in that', async () => {
+    told.originally = { dateTime: 'not a time' };
+    save(BLOCK, { ...weekly(), ...timed(at(12, -7)) });
+    await clinic.sync();
+    await clinic.syncNextDay();
+    await stays();
+  });
+
+  it.each(UNREAD)(
     'stays closed while a full read lists a day that %s',
     async (_what, unread) => {
       save(BLOCK, weekly());
@@ -383,72 +437,84 @@ describe('a busy time that the clinic keeps', () => {
 
 // An earlier version stored the link of the event that a copy was made from.
 describe.each([
-  ['refused', true],
-  ['still open', false]
-])(
-  'a copy stored under the link of the first, its card %s',
-  (_card, isRefused) => {
-    const COPY = 'copy000001';
-    const THREE = [0, 7, 14].map((day) => line(at(15, day)));
-    beforeEach(async () => {
-      typeIn(at(12));
-      await clinic.sync();
-      await clinic.press('create_block');
-      await clinic.sync();
-      save(COPY, { ...google.get(BLOCK)!.fields, ...timed(at(15)) });
-      await clinic.sync();
-      if (isRefused) await clinic.press('create_block', clinic.refuse);
-      await clinic.linkAsBefore(COPY, BLOCK);
-    });
+  ['stored under the link of the first, its card refused', true, true],
+  ['stored under the link of the first, its card still open', false, true],
+  ['stored as now, its card refused', true, false],
+  ['stored as now, its card still open', false, false]
+])('a copy %s', (_how, isRefused, isOld) => {
+  const COPY = 'copy000001';
+  const THREE = [0, 7, 14].map((day) => line(at(15, day)));
+  beforeEach(async () => {
+    typeIn(at(12));
+    await clinic.sync();
+    await clinic.press('create_block');
+    await clinic.sync();
+    save(COPY, { ...google.get(BLOCK)!.fields, ...timed(at(15)) });
+    await clinic.sync();
+    if (isRefused) await clinic.press('create_block', clinic.refuse);
+    if (isOld) await clinic.linkAsBefore(COPY, BLOCK);
+  });
 
-    it.each([
-      ['repeats', () => save(COPY, weekly()), THREE],
-      [
-        'repeats, its first day moved',
-        () => {
-          save(COPY, weekly());
-          saveDay(COPY, 0, timed(at(17)));
-        },
-        [line(at(17)), ...THREE.slice(1)]
-      ],
-      [
-        'repeats, its first day deleted',
-        () => {
-          save(COPY, weekly());
-          saveDay(COPY, 0, { status: 'cancelled' });
-        },
-        THREE.slice(1)
-      ],
-      [
-        'repeats, its first day deleted, which only a full read tells',
-        () => {
-          told.remembersDeletions = false;
-          save(COPY, weekly());
-          saveDay(COPY, 0, { status: 'cancelled' });
-          expireToken();
-        },
-        THREE.slice(1)
-      ],
-      [
-        'repeats from the next week on',
-        () => save(COPY, { ...weekly(), ...timed(at(15, 7)) }),
-        [7, 14, 21].map((day) => line(at(15, day)))
-      ]
-    ])(
-      'closes its own time only, and not that of the first, when it %s',
-      async (_what, change, times) => {
-        change();
-        await clinic.sync();
-        await clinic.syncNextDay();
-        expect(await clinic.asked()).toEqual(
-          times.map((time) => `create_block ${time}`)
-        );
-        expect(await clinic.shut()).toEqual([NOON]);
-        await clinic.settle();
-      }
-    );
-  }
-);
+  type Change = [string, () => void, string[]];
+  const LISTED: Change[] = [
+    ['is moved', () => save(COPY, timed(at(17))), [line(at(17))]],
+    [
+      'gets another title',
+      () => save(COPY, { summary: '[忙碌] 教育訓練' }),
+      THREE.slice(0, 1)
+    ],
+    ['repeats', () => save(COPY, weekly()), THREE],
+    [
+      'repeats, its first day moved',
+      () => {
+        save(COPY, weekly());
+        saveDay(COPY, 0, timed(at(17)));
+      },
+      [line(at(17)), ...THREE.slice(1)]
+    ],
+    [
+      'repeats, its first day deleted',
+      () => {
+        save(COPY, weekly());
+        saveDay(COPY, 0, { status: 'cancelled' });
+      },
+      THREE.slice(1)
+    ]
+  ];
+  // Without a link the event is not read once more when no list has it.
+  const UNLISTED: Change[] = [
+    [
+      'repeats, its first day deleted, which only a full read tells',
+      () => {
+        told.remembersDeletions = false;
+        save(COPY, weekly());
+        saveDay(COPY, 0, { status: 'cancelled' });
+        expireToken();
+      },
+      THREE.slice(1)
+    ],
+    [
+      'repeats from the next week on',
+      () => save(COPY, { ...weekly(), ...timed(at(15, 7)) }),
+      [7, 14, 21].map((day) => line(at(15, day)))
+    ]
+  ];
+  it.each(isOld ? [...LISTED, ...UNLISTED] : LISTED)(
+    'closes its own time only, and not that of the first, when it %s',
+    async (_what, change, times) => {
+      change();
+      await clinic.sync();
+      await clinic.syncNextDay();
+      const asked = await clinic.asked();
+      expect(asked).toEqual(
+        times.map((time) => expect.stringContaining(time) as string)
+      );
+      expect(asked.join()).not.toContain(NOON);
+      expect(await clinic.shut()).toEqual([NOON]);
+      await clinic.settle();
+    }
+  );
+});
 
 it.each(['series', 'id'] as const)(
   'is asked about until staff agree once its first day, told by %s, and then the event are deleted',
@@ -495,6 +561,24 @@ describe.each([
     await clinic.sync();
     expect(await clinic.asked()).toEqual([]);
   });
+
+  it.each([
+    ['the calendar', undefined],
+    ['Taipei', TAIPEI]
+  ])(
+    'is not asked about while a series of the week before has it, in the time zone of %s',
+    async (_zone, zone) => {
+      told.timeZone = zone ?? told.timeZone;
+      const week = 7 * DAY;
+      save(BLOCK, {
+        ...weekly(2),
+        ...('date' in time.start ? wholeDay(from - week) : timed(from - week))
+      });
+      await clinic.sync();
+      expect((await clinic.asked()).join()).not.toMatch(/update|release/u);
+      expect(await clinic.shut()).toEqual([line(from, to)]);
+    }
+  );
 
   it('is asked about before it comes, once it is not there', async () => {
     save(BLOCK, mondays(1));
@@ -543,7 +627,9 @@ describe('closes what Google shows after random stories', () => {
     [21636, { isWild: true }],
     [31748, { isWild: true }],
     [51, { isRepeating: true }],
-    [355, { isWild: true, isRepeating: true, isLeftAlone: true }]
+    [355, { isWild: true, isRepeating: true, isLeftAlone: true }],
+    [141, { isRepeating: true, isUncommon: true }],
+    [1069, { isRepeating: true, isUncommon: true }]
   ])('of seed %i, %o', (seed, kind) => tellStory(clinic, seed, kind));
 
   it.each<[string, StoryKind]>([
@@ -566,6 +652,16 @@ describe('closes what Google shows after random stories', () => {
     [
       'that mostly repeat, in which anything goes, left alone in the end',
       { isWild: true, isRepeating: true, isLeftAlone: true }
+    ],
+    ['that are less common', { isRepeating: true, isUncommon: true }],
+    [
+      'that are less common, in which anything goes, former days with their series',
+      {
+        formerDays: 'series',
+        isWild: true,
+        isRepeating: true,
+        isUncommon: true
+      }
     ]
   ])(
     '%s',

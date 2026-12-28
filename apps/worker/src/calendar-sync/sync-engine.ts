@@ -1093,6 +1093,18 @@ export class CalendarSyncEngine {
             continue;
           }
           if (existing?.unreadable === true) malformed += 1;
+          // Nor does anything say that the day is gone, or it is there by itself.
+          // When the series starts says nothing about it. A card that asked about
+          // its deletion goes on below, which takes that back.
+          if (
+            typeof kept === 'object' &&
+            kept.ok &&
+            event.status !== 'cancelled' &&
+            existing?.externalStatus !== 'cancelled'
+          ) {
+            skipped += 1;
+            continue;
+          }
 
           // The free "改期" event is not a booking or a busy time: no mirror,
           // no candidate, whatever staff move, rename or delete.
