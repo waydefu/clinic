@@ -40,7 +40,10 @@ import {
   toBookingRequest,
   toRescheduleRequest
 } from './appointment.application-service.js';
-import { AuthorizationDeniedError } from '../platform/errors/api-error.js';
+import {
+  AuthorizationDeniedError,
+  mapErrorToApiResponse
+} from '../platform/errors/api-error.js';
 import {
   createAppointmentIdempotency,
   notesAppointmentIdempotency,
@@ -913,6 +916,20 @@ describe('AppointmentApplicationService query', () => {
     });
     expect(assertCanQuery).toHaveBeenCalledWith(AUTHENTICATION, {
       appointmentPatientId: 'patient_opaque_001'
+    });
+  });
+
+  // 預約還在、只是缺開始時間：說「找不到」的話，日曆與客人都會當成被刪掉了。
+  it('answers a row without a start time as a system failure, not as missing', async () => {
+    const { read, service } = createBoundary();
+    const row = await read('appointment_server_001');
+    read.mockResolvedValueOnce({ ...row, startsAt: undefined } as never);
+    const error: unknown = await service
+      .get('appointment_server_001', AUTHENTICATION)
+      .catch((reason: unknown) => reason);
+    expect(mapErrorToApiResponse(error, 'corr_no_start')).toMatchObject({
+      status: 500,
+      body: { error: { code: 'INTERNAL_ERROR' } }
     });
   });
 

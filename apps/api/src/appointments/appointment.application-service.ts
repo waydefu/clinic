@@ -868,12 +868,16 @@ export class AppointmentApplicationService {
       authentication,
       record === undefined ? {} : { appointmentPatientId: record.patientId }
     );
-    if (record === undefined || record.startsAt === undefined) {
+    if (record === undefined) {
       throw new DomainError(
         'APPOINTMENT_NOT_FOUND',
         'The appointment does not exist.'
       );
     }
+    // It is there and cannot be read: a fault of ours, never "not found", which
+    // would tell the Calendar review and the patient that it is gone.
+    if (record.startsAt === undefined)
+      throw new Error('The stored appointment has no start time.');
     return {
       appointmentId: record.appointmentId,
       status: record.status,
