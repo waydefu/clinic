@@ -968,6 +968,25 @@ a.button {
   pointer-events: none;
   position: sticky;
 }
+/* 往下的箭頭：看得出還能捲（底部那一塊的在 workbench-settings.css）。 */
+.status-banner[data-more]::after,
+.st-dock[data-more] > .st-dock-actions::after {
+  border-bottom: 3px solid currentColor;
+  border-inline-end: 3px solid currentColor;
+  height: var(--space-xs);
+  rotate: 45deg;
+  width: var(--space-xs);
+}
+.status-banner[data-more]::after {
+  align-self: flex-end;
+  bottom: 0;
+  content: '';
+  flex: none;
+  margin-block: auto 0;
+  margin-inline-start: calc(var(--space-xs) * -1);
+  pointer-events: none;
+  position: sticky;
+}
 /* 手機橫放時畫面很矮：焦點移到欄位時，也讓開黏著的訊息（直放的在下面 48rem 那一段）。 */
 @media (max-height: 34rem) {
   html {
@@ -2120,6 +2139,12 @@ select {
 .appointment-primary-action > span > svg {
   height: 72%;
   width: 72%;
+}
+/* 名稱帶括號的按鈕（完成看診（未帶卡））：放大文字時括號換到下一行，不從左邊被切掉。 */
+.confirm-dialog-actions .button:has(.phrase) {
+  max-width: 100%;
+  padding-inline: min(var(--space-sm), 5vw);
+  white-space: normal;
 }
 
 /* F-W12-05：769～1023px 沒有收合的設定選單，主題、患者預約頁與登出會換行、

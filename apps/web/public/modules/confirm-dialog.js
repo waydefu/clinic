@@ -1,7 +1,8 @@
 // 自製確認彈窗，取代瀏覽器原生確認框：<dialog>.showModal() 內建
 // 焦點陷阱、Esc 關閉與 inert 背景（WAI-ARIA APG dialog pattern），
 // 樣式與主題跟著頁面走。回傳 Promise<boolean>。
-import { appendPhrases } from './ui-format.js';
+import { assertRenderable } from './trusted-html.js';
+import { appendPhrases, escapeHtml, phraseBreaks } from './ui-format.js';
 
 let dialog;
 let titleNode;
@@ -171,6 +172,16 @@ function askFor(control, label, missing) {
  */
 // title 與 cancelLabel 是選填（booking-2）：不給時維持舊的「操作確認」與「取消」，
 // 既有呼叫端行為不變。取消預約之類的動作應傳「返回」，免得關閉鍵也叫「取消」。
+// 放大文字時，括號連同裡面的字整段換到下一行，不從中間斷開。
+function grouped(node, text) {
+  if (text.includes('（'))
+    // 按鈕是 flex：包成一個，才不會變成並排的兩欄。
+    node.innerHTML = assertRenderable(
+      `<span>${phraseBreaks(escapeHtml(text))}</span>`
+    );
+  else node.textContent = text;
+}
+
 /** @param {string} message @param {DialogLabels} labels */
 function open(
   message,
@@ -184,7 +195,7 @@ function open(
   }
 ) {
   showReasonError(false);
-  titleNode.textContent = title;
+  grouped(titleNode, title);
   cancelButton.textContent = cancelLabel;
   // 提醒框只有一顆按鈕（沒有可取消的動作）；焦點直接給它。
   cancelButton.hidden = notice;
@@ -209,7 +220,7 @@ function open(
     'aria-describedby',
     `${itemsNode.hidden ? '' : `${itemsNode.id} `}${messageNode.id}`
   );
-  confirmButton.textContent = confirmLabel ?? (danger ? '確定執行' : '確定');
+  grouped(confirmButton, confirmLabel ?? (danger ? '確定執行' : '確定'));
   confirmButton.className = danger
     ? 'button button-danger'
     : 'button button-primary';

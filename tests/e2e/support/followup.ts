@@ -73,7 +73,7 @@ export type Seed = {
   contacts?: Contact[];
   rows?: Contact[];
   truncated?: boolean;
-  /** 改回還沒到診的回應多帶的欄位；不給就是舊版伺服器。 */
+  /** 改回還沒到診的回應多帶的欄位；要裝成舊版伺服器就寫 undefined。 */
   contactReopened?: boolean | undefined;
   /** 讀清單時的失敗：網路中斷，或這個角色不給看。 */
   contactsFail?: 'network' | 'denied';
@@ -295,7 +295,11 @@ export async function serve(page: Page, seed: Seed = {}) {
           }[step[2]!] ?? 'confirmed';
       return json(
         step[2] === 'arrival-correction'
-          ? { ...row, contactReopened: seed.contactReopened }
+          ? {
+              ...row,
+              contactReopened:
+                'contactReopened' in seed ? seed.contactReopened : false
+            }
           : row
       );
     }

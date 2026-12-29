@@ -3164,11 +3164,14 @@ test.describe('followup page: register a follow-up and book it', () => {
       await openCard(card);
       await card.locator('[data-appointment-action="revert_arrival"]').click();
       const panel = card.locator('[data-appointment-form="revert"]');
-      await expect(panel).toContainText('為什麼要改回還沒到診？');
+      // 問原因之前先說改了會怎樣。
+      await expect(panel).toHaveText(
+        /^這一筆會變回還沒到診，預約時間不變；客人到了再按一次「到診」。為什麼要改回還沒到診？/
+      );
       await panel.locator('select').selectOption({ index: 1 });
       await panel.getByRole('button', { name: '改回還沒到診' }).click();
       await expect(page.locator('#status')).toContainText(
-        `已改回還沒到診。${said}`
+        ` 已改回還沒到診。${said}`
       );
       if (contactReopened === false)
         await expect(page.locator('#status')).not.toContainText('打電話');

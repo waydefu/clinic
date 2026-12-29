@@ -18,6 +18,9 @@ function fakeNode(): any {
     classList: { add() {}, remove() {}, toggle() {} },
     setAttribute() {},
     removeAttribute() {},
+    toggleAttribute() {},
+    contains: () => false,
+    getBoundingClientRect: () => ({ top: 0, bottom: 0 }),
     addEventListener() {},
     append() {},
     replaceChildren() {},
@@ -37,8 +40,13 @@ async function open(reply: () => Promise<unknown>, topMessage = '') {
   });
   vi.stubGlobal('document', {
     addEventListener() {},
+    documentElement: fakeNode(),
+    body: fakeNode(),
     createElement: () => fakeNode()
   });
+  vi.stubGlobal('getComputedStyle', () => ({}));
+  vi.stubGlobal('requestAnimationFrame', () => 0);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
   vi.stubGlobal('fetch', reply);
   const nodes: Record<string, any> = {};
   const elements = new Proxy(nodes, {

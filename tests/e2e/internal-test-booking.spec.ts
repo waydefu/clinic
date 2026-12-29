@@ -3655,12 +3655,14 @@ test.describe('internal-test booking occupancy overlay', () => {
     ).toBeEnabled();
   });
 
-  test('公告第一次讀不到，先打了字再讀到：打的字也不會被蓋掉', async ({
+  test('公告還在讀就先打了字、第一次讀不到，再讀到：打的字也不會被蓋掉', async ({
     page
   }) => {
     let down = true;
-    await openOnlineAnnouncement(page, 'admin', (route) =>
-      down
+    const failed = Promise.withResolvers<void>();
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      if (down) await failed.promise;
+      return down
         ? route.fulfill({
             status: 503,
             json: { error: { code: 'SERVICE_UNAVAILABLE' } }
@@ -3673,12 +3675,14 @@ test.describe('internal-test booking occupancy overlay', () => {
               revision: 2,
               updatedAt: null
             }
-          })
-    );
+          });
+    });
+    // 讀不到以後空的表單會收起來，所以要在還在讀的時候打。
+    await page.locator('#announcement-title').fill('颱風停診');
+    failed.resolve();
     await expect(page.locator('#announcement-form-status')).toContainText(
       '公告暫時讀不到'
     );
-    await page.locator('#announcement-title').fill('颱風停診');
     down = false;
     // 離開這一頁再回來就會重讀。
     for (const hash of ['overview', 'communications-section']) {

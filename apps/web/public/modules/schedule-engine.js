@@ -27,7 +27,7 @@ const MESSAGES = {
   BLOCKED_TIME_OFF_GRID:
     '固定不開放時間要選有開放的時間點：初診為整點或 30 分，回診為 15 分或 45 分。',
   SCHEDULE_VERSION_CONFLICT:
-    '營業時間已被其他主管更新，請重新載入後再發布，以免覆蓋對方的變更。',
+    '營業時間已被其他主管更新，請先放棄草稿再改，以免覆蓋對方的變更。',
   SCHEDULE_ORPHANS_APPOINTMENTS:
     '這份營業時間會讓尚未結束的預約失去時段，請先處理那些預約。'
 };

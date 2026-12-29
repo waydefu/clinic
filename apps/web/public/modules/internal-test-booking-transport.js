@@ -254,7 +254,7 @@ export async function commitInternalTestBookingWrite({
     forgetSettledKeys(`/v1${path}`);
   }
 
-  onAccepted?.();
+  onAccepted?.(result);
 
   if (Array.isArray(result?.appointments)) {
     await released();
